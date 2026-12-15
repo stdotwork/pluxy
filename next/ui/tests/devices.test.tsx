@@ -1033,6 +1033,14 @@ test("a backup folder over the take-over cap is refused before any file is read"
   expect(a.wasRead() || b.wasRead()).toBe(false);
 });
 
+test("a backup folder under the cap whose request would be over it is refused", async () => {
+  const body = `{"pad":"${"a".repeat(MAX_BACKUP_BYTES - 20)}"}`;
+  const only = backupFile("only.json", body, body.length);
+  const read = await readBackup([only.file]);
+  expect(body.length).toBeLessThanOrEqual(MAX_BACKUP_BYTES);
+  expect(read?.kind === "refused" && read.problem).toContain("more than 1 MiB");
+});
+
 test("a backup folder reads only its own .json files, and says when it has none", async () => {
   const work = backupFile("work.json", '{"id":"work"}');
   const notes = backupFile("notes.txt", "hello", MAX_BACKUP_BYTES * 2);

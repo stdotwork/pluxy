@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -15,8 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
-	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -410,32 +411,41 @@ func runHomeTakeOver(x *invocation) error {
 			}
 		}
 		x.printf("this pluxy is now a home, with %d sign-ins: %s\n", len(r.Accounts), strings.Join(r.Accounts, ", "))
+		if len(r.MovesCancelled) > 0 {
+			x.printf("moves to the old home cancelled, as the backup does not hold them: %s; this pluxy keeps and refreshes them\n", strings.Join(r.MovesCancelled, ", "))
+		}
 		x.printf("other devices: run pluxy unlink, then pluxy link to this pluxy's address\n")
 	})
 }
 
 func readBackupAccounts(dir string) ([]json.RawMessage, error) {
-	entries, err := os.ReadDir(dir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, fmt.Errorf("the backup folder cannot be read: %w", err)
 	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return nil, fmt.Errorf("the backup folder cannot be read: %w", err)
+	}
+	tooLarge := fmt.Errorf("the account records in %s total more than %d bytes, the most pluxy takes in one request: check that this is a copy of the home's credentials folder", dir, respond.MaxBody)
 	var out []json.RawMessage
-	total := int64(0)
+	left := int64(respond.MaxBody)
 	for _, e := range entries {
 		if !e.Type().IsRegular() || !strings.EqualFold(filepath.Ext(e.Name()), ".json") {
 			continue
 		}
-		info, err := e.Info()
+		b, err := readBackupFile(root, e.Name(), left)
+		if errors.Is(err, bounded.ErrTooLarge) {
+			return nil, tooLarge
+		}
 		if err != nil {
 			return nil, err
 		}
-		if total += info.Size(); total > respond.MaxBody {
-			return nil, fmt.Errorf("the account records in %s total more than %d bytes, the most pluxy takes in one request: check that this is a copy of the home's credentials folder", dir, respond.MaxBody)
+		if b == nil {
+			continue
 		}
-		b, err := private.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			return nil, err
-		}
+		left -= int64(len(b))
 		var obj map[string]json.RawMessage
 		if err := json.Unmarshal(b, &obj); err != nil {
 			return nil, fmt.Errorf("%s is not an account record: %v", e.Name(), err)
@@ -445,5 +455,35 @@ func readBackupAccounts(dir string) ([]json.RawMessage, error) {
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no account records (.json files) in %s", dir)
 	}
+	body, err := json.Marshal(management.TakeOverRequest{Accounts: out})
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > respond.MaxBody {
+		return nil, tooLarge
+	}
 	return out, nil
+}
+
+func readBackupFile(root *os.Root, name string, most int64) ([]byte, error) {
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, nil
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
+		return nil, fmt.Errorf("%s changed while it was read: run the command again", name)
+	}
+	return bounded.ReadAll(f, most)
 }

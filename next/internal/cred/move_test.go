@@ -336,3 +336,30 @@ func TestAFinishMoveThatFailsKeepsTheCopyPausedForTheNextConnect(t *testing.T) {
 		t.Fatal("the next FinishMove left the device's copy")
 	}
 }
+
+func TestACredentialPutOnAMovingSignInCancelsTheMove(t *testing.T) {
+	m, _ := emptyManager(t, &fakeProvider{}, Options{})
+	if _, err := m.Create(ownSignIn("mine", "refresh-1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.StartMove("mine", "home-1", "move-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SetDisabled("mine", true); err != nil {
+		t.Fatal(err)
+	}
+	fresh := ownSignIn("mine", "refresh-new").Credential
+	rec, err := m.Adopt("mine", fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Moving != nil || rec.Credential.RefreshToken != "refresh-new" {
+		t.Fatalf("after Adopt: moving %+v, refresh %q; want the new credential and no move", rec.Moving, rec.Credential.RefreshToken)
+	}
+	if err := m.FinishMove("mine", "move-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Record("mine"); !ok {
+		t.Fatal("the home's confirmation of the cancelled move deleted the new credential")
+	}
+}

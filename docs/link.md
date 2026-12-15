@@ -255,12 +255,18 @@ A sign-in a device made itself stays its own. To give it to the home, run `pluxy
    again, so the account comes back to the device as a lent one, with no refresh token. From then
    on only the home refreshes it.
 
-Only a move the home refuses (409 `conflict`: it already has that account ID, or that refresh token
-under another ID; 400 `invalid_request` for a record it cannot read) leaves the device's copy as it
-was, refreshing again. With the home offline the move is not started: `move-to-home` fails with 502
-`home_unreachable` and nothing changes. Any other failure after the move was sent (the connection
-drops, the home answers with another error, or its answer cannot be read) means the home may have
-taken the account, refresh token included, so the move is pending: `move-to-home` fails with 502
+A move the home's pluxy answers without keeping the account leaves the device's copy as it was,
+refreshing again, and `move-to-home` says the home did not take it: 409 `conflict` when the home
+already has that account ID, or that refresh token under another ID, or does not run the account's
+extension (install or turn it on there, then move again); 400 `invalid_request` for a record it
+cannot read; 502 `home_refused` for any other refusal: the home no longer knows this device (401),
+refuses the call (403), has no such route, as a home whose pluxy is older than moving sign-ins
+answers (404: update pluxy on the home), finds the request too large (413), or answers another 4xx
+with pluxy's error shape. The same holds when nothing was sent (the link ended just before). With the
+home offline the move is not started: `move-to-home` fails with 502 `home_unreachable` and nothing
+changes. Any other failure after the move was sent (no answer, the connection drops, a 5xx, an answer
+that cannot be read, or a reply that names no account or another one) means the home may have taken
+the account, refresh token included, so the move is pending: `move-to-home` fails with 502
 `move_pending`, the account stays moving (no refresh, as two holders refreshing one single-use token
 would break it) and the device finishes the move the next time it connects to that home, with the
 same `move` ID, so the home takes nothing twice. When the home took the account but the device could
@@ -268,11 +274,28 @@ not delete its own copy, the copy stays moving the same way and goes on that nex
 account list shows a pending move as `moving` (`pluxy account list` and the panel say its refresh is
 paused until the home confirms).
 
-`pluxy unlink` does not cancel a pending move: the account stays moving, unrefreshed. It ends in one
-of two ways: link to that home again, and the move finishes on the first connect; or, when that home
-is gone for good, make this pluxy the home from that home's backup ([below](#when-the-home-is-gone-for-good)),
-which takes the backup's copy of the account in place of the paused one. A moving account whose
-access token runs out meanwhile cannot refresh until that move ends.
+`pluxy unlink` does not cancel a pending move: the account stays moving, unrefreshed, and the move
+finishes on the first connect if this pluxy links to that home again. These end it instead, and the
+account is this pluxy's own again, refreshed here:
+
+- linking to another home: a move pending to the old one is cancelled when the new home approves the
+  link;
+- making this pluxy the home from a backup ([below](#when-the-home-is-gone-for-good)): a move whose
+  account the backup holds under that move ends with the backup's copy, and every other pending move
+  is cancelled;
+- a new sign-in to the account (`pluxy account login`, or putting a sign-in on it when a new one turns
+  out to be for it): the move is cancelled, and the sign-in's reply says so (`move_cancelled`).
+
+A cancelled move does not reach the old home: if that home is still running and took the account
+before the reply was lost, it keeps its copy too; remove the account there.
+
+The device checks the account's settings before a move to a home on another computer: a `proxy_url`,
+or any setting holding an address (such as `base_url`), that names this computer (a loopback address,
+`localhost` or one of its own IP addresses) is refused with 409 `conflict` naming the setting, since
+the home and its other devices would reach their own computer instead. Change the setting to an
+address they can reach, or clear it, then move again. Every other setting moves as it is, headers,
+timeouts and model lists included: they mean the same on any computer. An address of another computer
+on the home network moves too; the home must be able to reach it.
 
 A move sends a refresh token, which keeps a sign-in alive for as long as the provider allows, so it
 goes only where it cannot be read on the way: over `https`, or over plain `http` to this computer
@@ -298,16 +321,19 @@ a person makes one device the new home from a backup, with one explicit action:
    every record passes, it unlinks from the old home if linked (the old home cannot be told; the
    command says so), then takes each record as its own sign-in, under the same ID. A record whose ID
    is an account this pluxy is still moving to that home, under the same move, takes that paused
-   account's place, since the home may have refreshed it since. A record this pluxy already holds as
-   its own, with the same extension and credential, counts as taken, so running the same take-over
-   again after it stopped partway goes on where it stopped. If taking the records fails after the
+   account's place, since the home may have refreshed it since; every other pending move is cancelled,
+   as the backup does not hold it, and the command lists them. A record this pluxy already holds as
+   its own, with the same extension and the same upstream account (the identity the provider gave,
+   or the same credential when it gave none), counts as taken, so running the same take-over again
+   after it stopped partway goes on where it stopped, even when it refreshed those accounts since. If taking the records fails after the
    unlink, those added are removed again and the error says the link has already ended. Settings,
    client keys and usage are not in the copy: the new home keeps its own.
 3. On each other device, run `pluxy unlink`, then `pluxy link <new home>`, and approve it on the new
    home (`pluxy device approve`). Its lent accounts then come from the new home.
 
 The panel's Devices page does the same as step 2 with a confirmation that says what happens; it refuses a
-folder whose account records total more than 1 MiB before reading them.
+folder whose account records total more than 1 MiB before reading them, and one whose request
+would be larger than that once read.
 
 ## Keys a home shares
 
@@ -510,7 +536,7 @@ under `/v0/link/` that is no call (404 `not_found`) and for a call made with ano
 | `DELETE /v0/link/requests/{id}` | the device that asked, with its secret | Withdraws the request. After an approval, before the device first connects, it also removes the device that approval linked. 204; 500 `internal` when the home cannot save its devices file |
 | `GET /v0/link/connect` | a device, with `Authorization: Bearer <link token>` | The WebSocket above |
 | `DELETE /v0/link/device` | a device, with its link token | The home forgets the device. 204 |
-| `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home already has the account ID or refresh token, 400 `invalid_request` for a record it cannot read |
+| `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home already has the account ID or refresh token or does not run the account's extension, 400 `invalid_request` for a record it cannot read |
 
 A wrong secret or link token is 401 `unauthorized` and counts toward the same per-address lockout
 as a wrong management key from another machine ([management-api.md](management-api.md#where-a-call-comes-from)):

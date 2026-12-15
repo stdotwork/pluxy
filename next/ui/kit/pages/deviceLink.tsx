@@ -292,6 +292,9 @@ export async function readBackup(files: readonly BackupFile[]): Promise<BackupRe
     const accounts: unknown[] = await Promise.all(
       list.map(async (f): Promise<unknown> => JSON.parse(await f.text())),
     );
+    if (new TextEncoder().encode(JSON.stringify({ accounts })).length > MAX_BACKUP_BYTES) {
+      return { kind: "refused", problem: t("makeHomeTooLarge") };
+    }
     return accounts.length === 0 ? { kind: "none", folder } : { kind: "read", folder, accounts };
   } catch {
     return { kind: "refused", problem: t("makeHomeBad") };

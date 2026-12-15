@@ -1073,6 +1073,9 @@ func (x *invocation) loginEnded(l management.Login, body []byte, done string) er
 	case management.LoginDone:
 		if !x.json {
 			x.printf("account %s %s\n", x.cell(accountShown(l.Account, l.Name)), done)
+			if l.MoveCancelled {
+				x.printf("its pending move to your home was cancelled: this pluxy keeps the new sign-in and refreshes it\n")
+			}
 		}
 		return nil
 	case management.LoginCancelled:

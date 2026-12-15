@@ -166,6 +166,9 @@ func TestADeviceMadeTheHomeFromABackupAndAnotherDeviceLinksToIt(t *testing.T) {
 	if got := a.sources(t)["work"]; got != "login" {
 		t.Fatalf("after the take-over device a holds the account as %q, want its own login", got)
 	}
+	if r := a.cli(t, "account", "refresh", "work"); r.code != 0 {
+		t.Fatalf("pluxy account refresh work on the new home: %+v", r)
+	}
 	again := a.cli(t, "home", "take-over", backup)
 	if again.code != 0 || !strings.Contains(again.stdout, "with 1 sign-ins: work") {
 		t.Fatalf("the same take-over run again, as after a crash partway: %+v", again)
@@ -183,11 +186,18 @@ func TestADeviceMadeTheHomeFromABackupAndAnotherDeviceLinksToIt(t *testing.T) {
 	}
 }
 
+func otherUser(t *testing.T) *oauthtest.Server {
+	t.Helper()
+	srv := oauthtest.New(t)
+	srv.Email, srv.UserID = "other@example.test", "user-2"
+	return srv
+}
+
 func TestARefusedTakeOverLeavesTheLinkAsItWas(t *testing.T) {
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")
-	deviceLogin(t, dev.base, srv, "mine")
+	deviceLogin(t, dev.base, otherUser(t), "mine")
 	linkDevice(t, home.linkCore, dev)
 	within(t, 10*time.Second, "the device lists the home's account", func() bool {
 		return dev.sources(t)["work"] == "home"
@@ -249,12 +259,25 @@ func frontHome(t *testing.T, base string) *failingFront {
 			proxy.ServeHTTP(w, r)
 			return
 		}
+		switch mode {
+		case "404":
+			http.NotFound(w, r)
+			return
+		case "401":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			w.Write([]byte(`{"error":{"code":"unauthorized","message":"unknown link token"}}`))
+			return
+		}
 		rec := httptest.NewRecorder()
 		proxy.ServeHTTP(rec, r)
 		if rec.Code == http.StatusOK {
 			f.moves.Add(1)
 		}
 		switch mode {
+		case "empty":
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{}`))
 		case "500":
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusInternalServerError)
@@ -321,7 +344,7 @@ func movePendingBehindAFront(t *testing.T, srv *oauthtest.Server, mode string) (
 }
 
 func TestAMoveWhoseReplyFailsStaysPausedUntilTheHomeConfirms(t *testing.T) {
-	for _, mode := range []string{"500", "502"} {
+	for _, mode := range []string{"500", "502", "empty"} {
 		t.Run(mode, func(t *testing.T) {
 			srv := oauthtest.New(t)
 			home, dev, front := movePendingBehindAFront(t, srv, mode)
@@ -442,4 +465,151 @@ func TestAMoveTheHomeTookButTheDeviceCouldNotFinishEndsOnTheNextConnect(t *testi
 	if n := len(home.sources(t)); n != 1 {
 		t.Fatalf("the home has %d accounts, want exactly one copy of mine", n)
 	}
+}
+
+func behindAFront(t *testing.T, srv *oauthtest.Server) (*stoppableHome, linkCore, *failingFront) {
+	t.Helper()
+	home, dev := startStoppableHome(t), oauthLinkCore(t)
+	deviceLogin(t, dev.base, srv, "mine")
+	front := frontHome(t, home.base)
+	linkDevice(t, linkCore{base: front.URL, state: home.state, env: home.env}, dev)
+	within(t, 10*time.Second, "the device is online with its home", func() bool {
+		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
+	})
+	return home, dev, front
+}
+
+func refreshesItsOwn(t *testing.T, dev linkCore, srv *oauthtest.Server, id string) {
+	t.Helper()
+	m, refreshable := dev.moving(t, id)
+	if m != nil || !refreshable || dev.sources(t)[id] != "login" {
+		t.Fatalf("account %s: moving %+v, refreshable %v, source %q; want this pluxy's own sign-in, refreshed here", id, m, refreshable, dev.sources(t)[id])
+	}
+	if status := plainChat(t, dev); status != http.StatusOK {
+		t.Fatalf("a chat through the device: status %d", status)
+	}
+	refreshed := srv.RefreshCalls()
+	srv.RevokeAccess(lastChatToken(t, srv))
+	if status := plainChat(t, dev); status != http.StatusOK {
+		t.Fatalf("a chat through the device after the provider revoked its token: status %d", status)
+	}
+	if n := srv.RefreshCalls() - refreshed; n != 1 {
+		t.Errorf("refresh calls after the revoke = %d, want exactly 1, made by the device", n)
+	}
+}
+
+func TestAMoveTheHomesPluxyDidNotTakeLeavesTheSignInOnTheDevice(t *testing.T) {
+	for _, mode := range []string{"404", "401"} {
+		t.Run(mode, func(t *testing.T) {
+			srv := oauthtest.New(t)
+			home, dev, front := behindAFront(t, srv)
+			front.fail.Store(mode)
+
+			r := dev.cli(t, "account", "move-to-home", "mine")
+			if r.code == 0 || !strings.Contains(r.stderr, "the home did not take the account") || !strings.Contains(r.stderr, "stays on this pluxy") {
+				t.Fatalf("a move the home's pluxy answered %s: %+v", mode, r)
+			}
+			if mode == "404" && !strings.Contains(r.stderr, "update pluxy on the home") {
+				t.Errorf("a 404 from the home does not say to update pluxy there: %q", r.stderr)
+			}
+			if _, held := home.sources(t)["mine"]; held {
+				t.Fatalf("the home holds mine, though its front answered %s", mode)
+			}
+			refreshesItsOwn(t, dev, srv, "mine")
+		})
+	}
+}
+
+func TestATakeOverFromABackupWithoutAPendingMoveGivesTheAccountBack(t *testing.T) {
+	srv := oauthtest.New(t)
+	home, dev, _ := movePendingBehindAFront(t, srv, "502")
+	deviceLogin(t, home.base, otherUser(t), "work")
+	backup := t.TempDir()
+	copyCredentials(t, filepath.Join(filepath.Dir(home.path), "credentials"), backup)
+	if err := os.Remove(filepath.Join(backup, "mine.json")); err != nil {
+		t.Fatal(err)
+	}
+	home.stop()
+
+	r := dev.cli(t, "home", "take-over", backup)
+	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: work") || !strings.Contains(r.stdout, "moves to the old home cancelled, as the backup does not hold them: mine") {
+		t.Fatalf("a take-over from a backup that lacks the pending move: %+v", r)
+	}
+	if r := dev.cli(t, "account", "set", "work", "disabled=true"); r.code != 0 {
+		t.Fatalf("turning work off, so chats go to mine: %+v", r)
+	}
+	refreshesItsOwn(t, dev, srv, "mine")
+}
+
+func TestLinkingToAnotherHomeEndsAMoveToTheOldOne(t *testing.T) {
+	srv := oauthtest.New(t)
+	old, dev, _ := movePendingBehindAFront(t, srv, "502")
+	old.stop()
+	if r := dev.cli(t, "unlink"); r.code != 0 {
+		t.Fatalf("pluxy unlink: %+v", r)
+	}
+	if m, _ := dev.moving(t, "mine"); m == nil {
+		t.Fatalf("pluxy unlink ended the pending move")
+	}
+
+	linkDevice(t, startStoppableHome(t).linkCore, dev)
+	refreshesItsOwn(t, dev, srv, "mine")
+	within(t, 10*time.Second, "the device is online with its new home", func() bool {
+		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
+	})
+	if r := dev.cli(t, "account", "move-to-home", "mine"); r.code != 0 {
+		t.Fatalf("moving mine to the new home: %+v", r)
+	}
+}
+
+func TestSigningInAgainCancelsAPendingMove(t *testing.T) {
+	srv := oauthtest.New(t)
+	home, dev, front := movePendingBehindAFront(t, srv, "502")
+
+	var l loginReply
+	if code := manage(t, dev.base, http.MethodPost, "/accounts/mine/login", map[string]any{"method": "device"}, &l); code != http.StatusAccepted || l.Login.Prompt == nil {
+		t.Fatalf("signing in again: status %d, %+v", code, l.Login)
+	}
+	srv.ApproveDevice(l.Login.Prompt.UserCode)
+	var done struct {
+		Login struct {
+			State         string `json:"state"`
+			MoveCancelled bool   `json:"move_cancelled"`
+		} `json:"login"`
+	}
+	within(t, 15*time.Second, "the sign-in ends", func() bool {
+		manage(t, dev.base, http.MethodGet, "/logins/"+l.Login.ID, nil, &done)
+		return done.Login.State != "pending"
+	})
+	if done.Login.State != "done" || !done.Login.MoveCancelled {
+		t.Fatalf("the sign-in again: %+v, want done with the move cancelled", done.Login)
+	}
+
+	front.fail.Store("")
+	home.stop()
+	home.start(t)
+	within(t, 30*time.Second, "the device is online with its home again", func() bool {
+		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
+	})
+	time.Sleep(2 * time.Second)
+	refreshesItsOwn(t, dev, srv, "mine")
+}
+
+func TestAMoveToAHomeWithoutTheProviderIsRefusedAndKept(t *testing.T) {
+	srv := oauthtest.New(t)
+	home, dev := startLinkCore(t), oauthLinkCore(t)
+	deviceLogin(t, dev.base, srv, "mine")
+	linkDevice(t, home, dev)
+	within(t, 10*time.Second, "the device is online with its home", func() bool {
+		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
+	})
+
+	r := dev.cli(t, "account", "move-to-home", "mine")
+	if r.code == 0 || !strings.Contains(r.stderr, "does not run extension") || !strings.Contains(r.stderr, "install it on the home") {
+		t.Fatalf("a move to a home without the account's provider: %+v", r)
+	}
+	if n := len(home.sources(t)); n != 0 {
+		t.Fatalf("the home holds %d accounts, want none", n)
+	}
+	refreshesItsOwn(t, dev, srv, "mine")
 }

@@ -1,6 +1,9 @@
 package link
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestMoveSafeAllowsOnlyEncryptedOrThisComputerOrATailnet(t *testing.T) {
 	for address, want := range map[string]bool{
@@ -18,6 +21,33 @@ func TestMoveSafeAllowsOnlyEncryptedOrThisComputerOrATailnet(t *testing.T) {
 	} {
 		if got := MoveSafe(address); got != want {
 			t.Errorf("MoveSafe(%q) = %v, want %v", address, got, want)
+		}
+	}
+}
+
+func TestOnlyAnAnswerFromTheHomesPluxyThatKeptNothingEndsAMove(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"not linked":            {ErrNotLinked, true},
+		"unsafe address":        {ErrMoveUnsafe, true},
+		"conflict":              {&HomeError{Code: "conflict", Status: 409, Shaped: true}, true},
+		"invalid request":       {&HomeError{Code: "invalid_request", Status: 400, Shaped: true}, true},
+		"unknown device":        {&HomeError{Code: "unauthorized", Status: 401, Shaped: true}, true},
+		"forbidden, plain":      {&HomeError{Code: "unexpected", Status: 403}, true},
+		"no such route, plain":  {&HomeError{Code: "unexpected", Status: 404}, true},
+		"too large, plain":      {&HomeError{Code: "unexpected", Status: 413}, true},
+		"rate limited, shaped":  {&HomeError{Code: "rate_limited", Status: 429, Shaped: true}, true},
+		"bad request, plain":    {&HomeError{Code: "unexpected", Status: 400}, false},
+		"internal":              {&HomeError{Code: "internal", Status: 500, Shaped: true}, false},
+		"bad gateway, plain":    {&HomeError{Code: "unexpected", Status: 502}, false},
+		"empty reply":           {&HomeError{Code: "unexpected", Status: 200}, false},
+		"no answer":             {homeUnreachable(errors.New("connection reset by peer")), false},
+		"an answer cut too big": {&HomeError{Code: "unexpected"}, false},
+	} {
+		if got := MoveRefused(c.err); got != c.want {
+			t.Errorf("%s: MoveRefused = %v, want %v", name, got, c.want)
 		}
 	}
 }

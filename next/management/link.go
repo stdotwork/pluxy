@@ -205,7 +205,8 @@ type TakeOverRequest struct {
 }
 
 type TakeOverReply struct {
-	Accounts []string `json:"accounts"`
-	Unlinked bool     `json:"unlinked"`
-	HomeTold bool     `json:"home_told"`
+	Accounts       []string `json:"accounts"`
+	MovesCancelled []string `json:"moves_cancelled,omitempty"`
+	Unlinked       bool     `json:"unlinked"`
+	HomeTold       bool     `json:"home_told"`
 }

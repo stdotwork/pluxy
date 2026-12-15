@@ -80,6 +80,21 @@ func TestHomeTakeOverRefusesAFolderLargerThanARequestBeforeSending(t *testing.T)
 	}
 }
 
+func TestHomeTakeOverRefusesAFolderUnderTheCapWhoseRequestIsOverIt(t *testing.T) {
+	dir := t.TempDir()
+	record := `{"id":"x","pad":"` + strings.Repeat("a", respond.MaxBody-30) + `"}`
+	if err := os.WriteFile(filepath.Join(dir, "only.json"), []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if len(record) > respond.MaxBody {
+		t.Fatalf("the record is %d bytes, want it under the cap", len(record))
+	}
+	sent, out, errOut, code := takeOverWith(t, dir)
+	if code == 0 || len(sent) != 0 || !strings.Contains(errOut, "the most pluxy takes in one request") {
+		t.Fatalf("code=%d requests=%d out=%q err=%q: a request over the server's cap was sent", code, len(sent), out, errOut)
+	}
+}
+
 func TestAccountListAndShowMarkAPendingMove(t *testing.T) {
 	account := `{"id":"mine","name":"mine","source":"login","state":"active","refreshable":false,"health":{"state":"ok"},"moving":{"home":"0123456789abcdef0123456789abcdef","since":"2026-12-01T10:00:00Z"}}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

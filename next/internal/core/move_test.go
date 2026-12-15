@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -83,4 +84,33 @@ func bigIdentity() map[string]string {
 		id[fmt.Sprintf("field%d", i)] = "x"
 	}
 	return id
+}
+
+func TestAMoveRefusesAnAddressOnTheDeviceWhenTheHomeIsElsewhere(t *testing.T) {
+	signIn := func(proxy, settings string) cred.Record {
+		return cred.Record{ID: "mine", Extension: "example/oauth", Account: route.Account{ProxyURL: proxy, Settings: json.RawMessage(settings)}}
+	}
+	for name, c := range map[string]struct {
+		rec  cred.Record
+		home string
+		bad  string
+	}{
+		"loopback proxy":            {signIn("http://127.0.0.1:3128", ""), "https://home.example.net", "proxy_url"},
+		"localhost socks proxy":     {signIn("socks5://user:pw@localhost:1080", ""), "https://home.example.net", "proxy_url"},
+		"loopback base_url":         {signIn("", `{"base_url":"http://localhost:11434/v1"}`), "https://home.example.net", "base_url"},
+		"loopback in a nested list": {signIn("", `{"hosts":{"token":["https://[::1]:9/t"]}}`), "http://100.64.1.2:7589", "hosts"},
+		"a proxy on another host":   {signIn("http://proxy.lan:3128", `{"base_url":"https://api.example.com"}`), "https://home.example.net", ""},
+		"a home on this computer":   {signIn("http://127.0.0.1:3128", `{"base_url":"http://localhost:1"}`), "http://127.0.0.1:7589", ""},
+		"no proxy":                  {signIn("direct", ""), "https://home.example.net", ""},
+	} {
+		err := deviceLocal(c.rec, c.home)
+		switch {
+		case c.bad == "" && err != nil:
+			t.Errorf("%s: refused: %v", name, err)
+		case c.bad != "" && (!errors.Is(err, cred.ErrConflict) || !strings.Contains(err.Error(), c.bad)):
+			t.Errorf("%s: %v, want a conflict naming %s", name, err, c.bad)
+		case strings.Contains(fmt.Sprint(err), "pw@"):
+			t.Errorf("%s: the refusal shows the proxy's password: %v", name, err)
+		}
+	}
 }

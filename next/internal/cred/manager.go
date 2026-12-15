@@ -964,7 +964,7 @@ func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
 			return cur, fmt.Errorf("%w: account %q's credential is being renewed", ErrConflict, id)
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
-			r.Credential = c
+			r.Credential, r.Moving = c, nil
 			r.State, r.Reason = StateActive, ""
 		})
 		if errors.Is(err, ErrStale) {
@@ -976,6 +976,9 @@ func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
 		m.mu.Lock()
 		delete(m.renewals, id)
 		m.mu.Unlock()
+		if cur.Moving != nil {
+			log.Printf("credentials: account %s: the credential put on it cancelled its move to home %s; this pluxy keeps it and refreshes it", route.LogName(id, cur.Name()), cur.Moving.Home)
+		}
 		m.changed()
 		m.credentialChanged(id)
 		return next, nil
@@ -1241,6 +1244,11 @@ func (m *Manager) SetLeaseHome(home string) error {
 	defer m.leaseMu.Unlock()
 	m.leaseHome = home
 	var errs []error
+	if home != "" {
+		if _, err := m.AbortMoves(home, "this pluxy is linked to another home now"); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	for _, r := range m.store.List() {
 		if r.Home == "" || r.Home == home {
 			continue

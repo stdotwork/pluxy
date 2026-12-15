@@ -37,6 +37,8 @@ var (
 type HomeError struct {
 	Code    string
 	Message string
+	Status  int
+	Shaped  bool
 }
 
 func (e *HomeError) Error() string { return e.Message }
@@ -840,13 +842,13 @@ func call(ctx context.Context, method, u, token string, in, out any) error {
 			Error struct{ Code, Message string } `json:"error"`
 		}
 		if json.Unmarshal(b, &e) != nil || e.Error.Code == "" {
-			return &HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: HTTP %d", u, resp.StatusCode)}
+			return &HomeError{Code: "unexpected", Status: resp.StatusCode, Message: fmt.Sprintf("%s did not answer as a pluxy home: HTTP %d", u, resp.StatusCode)}
 		}
 		code := e.Error.Code
 		if !wordy(code, maxName) {
 			code = "unexpected"
 		}
-		return &HomeError{Code: code, Message: "the home says: " + cleanTo(e.Error.Message, maxReason)}
+		return &HomeError{Code: code, Status: resp.StatusCode, Shaped: true, Message: "the home says: " + cleanTo(e.Error.Message, maxReason)}
 	}
 	if out == nil {
 		return nil

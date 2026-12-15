@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/netip"
@@ -106,7 +107,7 @@ func (h *Home) serveMove(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 }
 
-func (n *Node) MoveAccount(ctx context.Context, move string, account json.RawMessage) (string, error) {
+func (n *Node) MoveAccount(ctx context.Context, id, move string, account json.RawMessage) (string, error) {
 	n.mu.Lock()
 	l := n.link
 	n.mu.Unlock()
@@ -122,7 +123,26 @@ func (n *Node) MoveAccount(ctx context.Context, move string, account json.RawMes
 	if err := call(ctx, http.MethodPost, l.Address+movesPath, l.Token, moveMessage{Move: move, Account: account}, &reply); err != nil {
 		return "", err
 	}
+	if reply.Account != id {
+		return "", &HomeError{Code: "unexpected", Status: http.StatusOK,
+			Message: fmt.Sprintf("%s did not answer as a pluxy home: its reply names account %q, not %q", l.Address, cleanTo(reply.Account, maxName), id)}
+	}
 	return reply.Account, nil
+}
+
+func MoveRefused(err error) bool {
+	if errors.Is(err, ErrNotLinked) || errors.Is(err, ErrMoveUnsafe) {
+		return true
+	}
+	var he *HomeError
+	if !errors.As(err, &he) {
+		return false
+	}
+	switch he.Status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusRequestEntityTooLarge:
+		return true
+	}
+	return he.Shaped && he.Status >= 400 && he.Status < 500
 }
 
 func (n *Node) LeasesAgain() {

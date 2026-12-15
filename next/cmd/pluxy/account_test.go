@@ -41,6 +41,7 @@ type fakeAccountCore struct {
 	firstLabel   string
 	resetCalls   []map[string]any
 	resetStatus  int
+	cancelsMove  bool
 }
 
 type fakeAccountLogin struct {
@@ -61,6 +62,7 @@ type fakeAccountLogin struct {
 	onInput                func(*fakeAccountLogin, map[string]string) bool
 	sameAs                 string
 	updated                int
+	moveCancelled          bool
 }
 
 func (l *fakeAccountLogin) view(id string) map[string]any {
@@ -74,6 +76,9 @@ func (l *fakeAccountLogin) view(id string) map[string]any {
 	if l.sameAs != "" {
 		view["same_as"] = l.sameAs
 		view["error"] = map[string]any{"code": "same_account", "message": l.reason}
+	}
+	if l.moveCancelled {
+		view["move_cancelled"] = true
 	}
 	return map[string]any{"login": view}
 }
@@ -325,6 +330,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 		if state != management.LoginPending {
 			f.logins[id].prompt = nil
 		}
+		f.logins[id].moveCancelled = f.cancelsMove
 		w.WriteHeader(http.StatusAccepted)
 		write(f.logins[id].view(id))
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/logins/"):
@@ -655,6 +661,21 @@ func TestCLIAccountAddDevice(t *testing.T) {
 	out, errOut, code := f.run("account", "add", "test/ext", "--method", "device", "--id", "work-7")
 	if code != 0 || !strings.Contains(out, "account work-7 added") || !strings.Contains(errOut, "TEST-1234") {
 		t.Fatalf("account add device: code=%d out=%q err=%q", code, out, errOut)
+	}
+}
+
+func TestCLIAccountLoginSaysWhenItCancelledAMove(t *testing.T) {
+	f := newFakeAccountCore(t)
+	out, _, code := f.runIn("a-key\n", false, "account", "login", "work", "--method", "api_key")
+	if code != 0 || strings.Contains(out, "move") {
+		t.Fatalf("a sign-in again with no move pending: code=%d out=%q", code, out)
+	}
+	f.mu.Lock()
+	f.cancelsMove = true
+	f.mu.Unlock()
+	out, _, code = f.runIn("a-key\n", false, "account", "login", "work", "--method", "api_key")
+	if code != 0 || !strings.Contains(out, "account work signed in again") || !strings.Contains(out, "its pending move to your home was cancelled") {
+		t.Fatalf("a sign-in again that cancelled a move: code=%d out=%q", code, out)
 	}
 }
 

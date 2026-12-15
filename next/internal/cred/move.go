@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 
@@ -113,6 +114,9 @@ func (m *Manager) acceptMove(device, move string, r Record) (string, error) {
 	if !ValidID(r.ID) {
 		return "", fmt.Errorf("%w: account ID %q is not valid", ErrInvalid, r.ID)
 	}
+	if m.provs.Provider(r.Extension) == nil {
+		return "", fmt.Errorf("%w: this home does not run extension %s, so it could neither lend nor refresh account %q: install it on the home or turn it on there, then move the account again", ErrConflict, r.Extension, r.ID)
+	}
 	a := r.Account
 	a.ID, a.Credential = r.ID, nil
 	if err := a.Check(); err != nil {
@@ -179,7 +183,7 @@ func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error
 			switch {
 			case s.Home == "" && s.Moving != nil && r.MovedFrom != nil && r.MovedFrom.Move == s.Moving.Move && s.Extension == r.Extension:
 				step.kind, step.id, step.move = takePaused, s.ID, s.Moving.Move
-			case s.Home == "" && s.Moving == nil && s.Extension == r.Extension && sameCredential(s.Credential, m.store.Viewed(r).Credential):
+			case s.Home == "" && s.Moving == nil && s.Extension == r.Extension && sameSignIn(s, m.store.Viewed(r)):
 				step.kind, step.id = takeHeld, s.ID
 			default:
 				return nil, fmt.Errorf("%w: this pluxy already has an account %q", ErrConflict, s.ID)
@@ -234,6 +238,30 @@ func (m *Manager) TakeOver(p *TakeOverPlan) ([]string, error) {
 		ids = append(ids, s.id)
 	}
 	return ids, nil
+}
+
+func (m *Manager) AbortMoves(keep, why string) ([]string, error) {
+	var ids []string
+	var errs []error
+	for _, r := range m.Moving() {
+		if r.Home != "" || r.Moving.Home == keep {
+			continue
+		}
+		if err := m.AbortMove(r.ID, r.Moving.Move); err != nil {
+			errs = append(errs, fmt.Errorf("account %s: %w", r.ID, err))
+			continue
+		}
+		ids = append(ids, r.ID)
+		log.Printf("credentials: account %s: its move to home %s was cancelled, as %s; this pluxy keeps it and refreshes it again", route.LogName(r.ID, r.Name()), r.Moving.Home, why)
+	}
+	return ids, errors.Join(errs...)
+}
+
+func sameSignIn(own, backup Record) bool {
+	if len(own.Identity) > 0 && len(backup.Identity) > 0 {
+		return maps.EqualFunc(own.Identity, backup.Identity, strings.EqualFold)
+	}
+	return sameCredential(own.Credential, backup.Credential)
 }
 
 func (m *Manager) replacePaused(id, move string, r Record) error {
