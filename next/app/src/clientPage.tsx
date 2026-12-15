@@ -1,16 +1,23 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import type { SetupClient } from "../../ui/kit/api";
+import { problem, type SetupClient } from "../../ui/kit/api";
 import { chatModelGroups, type ModelGroup } from "../../ui/kit/api/system";
 import { StateChip } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
+import {
+  AgentToolsSection,
+  agentToolsProblemText,
+  choiceFor,
+  useAgentToolsChoice,
+} from "../../ui/kit/pages/agentTools";
 import { sendTestWord, TestLine, toolStateChip, useToolTest } from "../../ui/kit/pages/tool";
-import { ToolMark } from "../../ui/kit/pages/tools";
+import { NoteLine, type RowNote, ToolMark } from "../../ui/kit/pages/tools";
 import { providerName } from "../../ui/kit/parts";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { toolState } from "../../ui/kit/parts/toolRow";
+import { usePrivacy } from "../../ui/kit/privacy";
 import { strings } from "../../ui/kit/strings";
-import { Button, Choices, Notice, useAction, useKit, useLoad } from "../../ui/kit/ui";
+import { Button, Choices, Notice, useAction, useCoreEvents, useKit, useLoad } from "../../ui/kit/ui";
 import { LAUNCHER } from "./addonItems";
 import { folderWait } from "./clientHelp";
 import { type DeviceCatalog, device } from "./device";
@@ -101,6 +108,7 @@ const t = strings("toolPage", {
   no: "No",
   backups: "Backups",
   restoreNote: "Puts the file back as it was before pluxy first changed it.",
+  agentOffFailed: "Disconnect stopped: could not first take pluxy's agent tools out of {tool}. {reason}",
 });
 
 export interface Secret {
@@ -301,7 +309,8 @@ export function useToolSetup<P extends ToolPreview>(o: {
   settings: (p: P) => ReadBack;
   onRead: (p: P) => void;
 }) {
-  const { api } = useKit();
+  const { api, unauthorized } = useKit();
+  const p = usePrivacy();
   const { catalog, data, unread, again } = useCatalog();
   const addon: AddonState = unread ? "unread" : addonState(data, o.pkg);
   const launcher: AddonState = unread ? "unread" : addonState(data, LAUNCHER);
@@ -319,21 +328,26 @@ export function useToolSetup<P extends ToolPreview>(o: {
   const key = keyFor(o.pkg, core, known, chosen);
   const served = useLoad(() => api.servedModels());
   const [scan, setScan] = useState<SetupClient>();
+  const [scanAgain, setScanAgain] = useState(0);
+  const rescan = () => setScanAgain((n) => n + 1);
+  useCoreEvents(["client.changed", "config.changed", "core.started"], rescan);
   const local = !!conn && conn.mode !== "remote";
   useEffect(() => {
     if (!local) return;
     let live = true;
     api.setup().then(
       (r) => {
-        if (live) setScan(r.body?.found.clients.find((c) => c.id === o.scan));
+        if (live && r.body) setScan(r.body.found.clients.find((c) => c.id === o.scan));
       },
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [local]);
+  }, [local, scanAgain]);
   const found = local && !o.env?.selection ? scan : undefined;
+  const agentChoice = useAgentToolsChoice();
+  const [agentNote, setAgentNote] = useState<RowNote>();
 
   const environment = o.env ? { environment: o.env.selection } : {};
   const call: ToolCall = (op, input) =>
@@ -377,6 +391,8 @@ export function useToolSetup<P extends ToolPreview>(o: {
   const stale = !!preview && failed !== undefined;
   const settings = preview ? o.settings(preview) : undefined;
   const state = settings ? readingState(found?.installed, settings) : undefined;
+  const agentClient = o.isDefault && settings && settings.state !== "refused" ? found : undefined;
+  const agentConnected = settings?.state === "configured";
 
   const live = useRef(true);
   const tickets = useRef(new Set<string>());
@@ -399,6 +415,17 @@ export function useToolSetup<P extends ToolPreview>(o: {
     }
   };
   const still = (at: string) => live.current && isCurrent(at);
+  const setAgentTools = async (on: boolean): Promise<string | undefined> => {
+    const r = await api.setAgentTools(o.scan, on);
+    if (r.status === 401) {
+      unauthorized();
+      return "";
+    }
+    const why = problem(r);
+    if (why !== undefined) return p.text(why);
+    if (r.body && live.current) setScan(r.body.client);
+    return undefined;
+  };
   const takeIntent = (): ToolIntent | undefined => {
     const next = intent.current;
     intent.current = undefined;
@@ -417,6 +444,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
     setError(undefined);
     setDone(false);
     setKept(false);
+    setAgentNote(undefined);
     const out = await step();
     busyNow.current = false;
     if (!live.current) return;
@@ -434,6 +462,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
       const at = selected;
       const shown = preview;
       if (!shown || stale) return undefined;
+      const addTools = !!agentClient && choiceFor(agentClient, agentChoice, agentConnected) === true;
       let id = key?.id;
       let fresh = false;
       if (!id) {
@@ -462,6 +491,11 @@ export function useToolSetup<P extends ToolPreview>(o: {
         return e;
       }
       setDone("connect");
+      if (addTools) {
+        const why = await setAgentTools(true);
+        if (!live.current) return undefined;
+        if (why) setAgentNote({ tone: "danger", text: agentToolsProblemText(why), reason: why });
+      }
       load();
       if (local) void api.scanSetup();
       return undefined;
@@ -470,6 +504,11 @@ export function useToolSetup<P extends ToolPreview>(o: {
     run(op, async () => {
       const at = selected;
       if (!preview || stale) return undefined;
+      if (op === "clear" && agentClient?.agent_tools === "on") {
+        const why = await setAgentTools(false);
+        if (why !== undefined) return why && t("agentOffFailed", { tool: o.name, reason: sentence(why) });
+        if (!still(at)) return undefined;
+      }
       const r = await writeCall(op, { targets: preview.targets });
       if (!still(at)) return undefined;
       const e = failure(r, (m) => (m.includes(NOT_APPLIED) ? t("noBackup") : m));
@@ -554,6 +593,14 @@ export function useToolSetup<P extends ToolPreview>(o: {
     disconnect: () => undo("clear"),
     restore: () => undo("restore"),
     write,
+    agent: agentClient && {
+      client: agentClient,
+      connected: agentConnected,
+      choice: agentChoice,
+      note: agentNote,
+      setNote: setAgentNote,
+      changed: rescan,
+    },
   };
 }
 
@@ -610,6 +657,22 @@ export function ToolHead(props: {
         </div>
       )}
     </>
+  );
+}
+
+export function ToolAgentTools(props: { s: ToolSetup }) {
+  const agent = props.s.agent;
+  if (!agent) return null;
+  return (
+    <AgentToolsSection
+      client={agent.client}
+      connected={agent.connected}
+      choice={agent.connected ? undefined : agent.choice}
+      onDone={agent.setNote}
+      onChanged={agent.changed}
+    >
+      {agent.note && <NoteLine note={agent.note} />}
+    </AgentToolsSection>
   );
 }
 
