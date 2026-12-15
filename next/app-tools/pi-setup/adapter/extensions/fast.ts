@@ -1,4 +1,3 @@
-/** Global Fast preference plus the capability set advertised by CPA. */
 export class FastModeController {
 	private supportedModelIds = new Set<string>();
 

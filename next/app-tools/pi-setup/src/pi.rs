@@ -112,7 +112,6 @@ pub fn check_files(
     settings_object(settings).map(|_| ())
 }
 
-/// A `PLUXY_PI_PROVIDER_ID` in Pi's environment would win
 pub fn provider_of(config: Option<&[u8]>) -> Result<String, Error> {
     config_object(config).map(|m| provider_in(&m))
 }

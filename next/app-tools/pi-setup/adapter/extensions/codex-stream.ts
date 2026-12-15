@@ -53,14 +53,6 @@ function extractContentText(content: unknown): string {
 	return "";
 }
 
-/**
- * Adapt a pi >=0.86.0 TranscriptContext into a classic Context with top-level systemPrompt and tools.
- *
- * In pi >=0.86.0, custom provider stream handlers receive a normalized TranscriptContext where
- * system prompt sections and tool declarations are encoded into system messages inside context.messages.
- * Classic openai-codex-responses expects context.systemPrompt and context.tools, and fails when
- * encountering system messages inside context.messages during token estimation or payload generation.
- */
 export function adaptTranscriptContext(context: Context | { messages?: unknown[]; [key: string]: unknown }): Context {
 	if (!context || !Array.isArray(context.messages)) {
 		return context as Context;
@@ -142,10 +134,6 @@ export function adaptTranscriptContext(context: Context | { messages?: unknown[]
 	};
 }
 
-/**
- * Ensure a classic context with top-level systemPrompt/tools is represented as a TranscriptContext.
- * If the context already contains a system message in context.messages, it is returned untouched.
- */
 export function ensureTranscriptContext(context: Context | { messages?: unknown[]; [key: string]: unknown }): Context {
 	if (!context || !Array.isArray(context.messages)) return context as Context;
 	const hasSystemMessage = (context.messages as Array<{ role?: string }>).some((m) => m && m.role === "system");
@@ -190,7 +178,6 @@ export function withPriorityServiceTier(payload: unknown): unknown {
 	};
 }
 
-/** Apply Fast before pi's shared payload hooks so later extensions retain final control. */
 export async function applyFastPayloadHook(
 	payload: unknown,
 	model: Model<Api>,
@@ -232,7 +219,6 @@ const EXTRACT_ACCOUNT_ID_PATCH = `function extractAccountId(token) {
     }
 }`;
 
-/** Request-level reasoning.effort pinned while configuration_update items carry the level. */
 export const MID_CONVO_BASELINE_EFFORT = "medium";
 
 interface MidConvoModelLike {
@@ -240,12 +226,6 @@ interface MidConvoModelLike {
 	thinkingLevelMap?: Record<string, string | null | undefined>;
 }
 
-/**
- * Resolve the effort to carry in configuration_update items, or undefined to
- * keep the classic request-level effort. Mirrors pi-ai openai-responses, plus
- * the Codex adapter's special case: raw efforts of "none" route through the
- * thinkingLevelMap off entry, whose null disables the update entirely.
- */
 export function resolveConfigurationUpdateEffort(
 	model: MidConvoModelLike,
 	options?: { reasoningEffort?: string; reasoningSummary?: string },
@@ -266,21 +246,7 @@ interface WireInputItemLike {
 	reasoning?: { effort?: unknown };
 }
 
-/**
- * Reshape configuration_update placement to the documented mid-conversation
- * semantics (https://developers.openai.com/api/docs/guides/reasoning#change-reasoning-mid-conversation):
- * the effort in force for the first assistant turn becomes the request-level
- * reasoning.effort (which then never changes), and each later effort change
- * is a single configuration_update item placed immediately before the user
- * message it applies to. The shared converter instead emits one update
- * immediately before the assistant turn it governed, plus a trailing one
- * for the current turn; that layout must be mapped per turn: the update
- * before an assistant turn belongs before the user message that prompted
- * it, and a trailing update is pulled back before the last user message.
- * Only effort changes survive, so adjacent duplicates cannot occur.
- *
- * Bodies without any configuration_update item are returned unchanged.
- */
+// https://developers.openai.com/api/docs/guides/reasoning#change-reasoning-mid-conversation
 export function reshapeConfigurationUpdates<T extends Record<string, unknown>>(body: T): T {
 	const input = (body as { input?: unknown }).input;
 	if (!Array.isArray(input)) {
@@ -306,7 +272,6 @@ export function reshapeConfigurationUpdates<T extends Record<string, unknown>>(b
 		if (!item || item.type === undefined || !ASSISTANT_ITEM_TYPES.has(item.type)) {
 			return false;
 		}
-		// Typed user/developer messages are prompts, not assistant output.
 		return item.type !== "message" || item.role === "assistant" || item.role === undefined;
 	};
 	const isTurnStart = (item: WireInputItemLike | undefined): boolean =>
@@ -315,10 +280,6 @@ export function reshapeConfigurationUpdates<T extends Record<string, unknown>>(b
 	const effortOf = (update: WireInputItemLike): string | undefined =>
 		typeof update.reasoning?.effort === "string" ? update.reasoning.effort : undefined;
 
-	// Gather the turns of a single origin pass: each turn starts at a user
-	// message or a block of tool outputs and ends at the next turn start.
-	// Tool-continuation turns remember the exact prompt boundary where their
-	// update was transmitted (last tool output, trailing metadata included).
 	interface TurnSegment {
 		startIndex: number;
 		update: WireInputItemLike | undefined;
@@ -373,24 +334,18 @@ export function reshapeConfigurationUpdates<T extends Record<string, unknown>>(b
 			}
 		}
 		if (nextPertinent && isAssistantItem(nextPertinent)) {
-			// Historical update governing the assistant output that follows.
 			if (currentTurn) {
 				currentTurn.update ??= item;
 			} else {
 				orphanUpdates.push({ update: item, anchorIndex: index });
 			}
 		} else {
-			// Forward or trailing update; the last one of a run wins.
 			pendingForwardUpdate = item;
 			trailingForwardUpdate = item;
 			trailingForwardIsTrailing = items.slice(index + 1).every((entry) => !isPertinent(entry));
 		}
 	}
 
-	// Orphan updates (history starting mid-conversation, before any turn)
-	// stay at the exact chronological boundary where they were recorded;
-	// seed the tracked effort from them in order so later changes compare
-	// against the actual wire state.
 	let trackedEffort = firstEffort ?? MID_CONVO_BASELINE_EFFORT;
 	const orphanByAnchorIndex = new Map<number, WireInputItemLike>();
 	for (const orphan of orphanUpdates) {
@@ -407,9 +362,6 @@ export function reshapeConfigurationUpdates<T extends Record<string, unknown>>(b
 		const effort = turn.update ? effortOf(turn.update) : undefined;
 		if (effort !== undefined && effort !== currentEffort) {
 			if (turn.toolContinuation) {
-				// Tool continuations announce right after their full prompt
-				// (tool outputs plus any trailing metadata), the same boundary
-				// the update occupied when first transmitted.
 				const boundaryIndex =
 					turn.promptBoundaryIndex !== -1
 						? turn.promptBoundaryIndex
@@ -426,13 +378,8 @@ export function reshapeConfigurationUpdates<T extends Record<string, unknown>>(b
 	const trailingTarget = [...turns].reverse().find((turn) => !turn.answered);
 	let trailingAtEnd = false;
 	if (trailingForwardUpdate && trailingForwardIsTrailing) {
-		// The last forward update governs the current (unanswered) turn. The
-		// converter already attached it to that turn; re-decide it here so its
-		// announcement is placed before the turn's user message.
 		if (trailingTarget && announcementByIndex.get(trailingTarget.startIndex) === trailingForwardUpdate) {
 			announcementByIndex.delete(trailingTarget.startIndex);
-			// Announcing it advanced the tracked effort; step back to the
-			// effort announced by the preceding turns before comparing.
 			let effortBefore = firstEffort ?? MID_CONVO_BASELINE_EFFORT;
 			for (const turn of turns) {
 				if (turn === trailingTarget) {
@@ -451,8 +398,6 @@ export function reshapeConfigurationUpdates<T extends Record<string, unknown>>(b
 			if (trailingTarget && items[trailingTarget.startIndex]?.role === "user") {
 				announcementByIndex.set(trailingTarget.startIndex, trailingForwardUpdate);
 			} else {
-				// Tool-loop continuation or no turn to attach to: keep the
-				// update in force from the end instead of rewriting history.
 				trailingAtEnd = true;
 			}
 		}
@@ -662,11 +607,6 @@ function cpaReshapeConfigurationUpdates(input) {
     return { input: reshaped, firstEffort };
 }`;
 
-/**
- * Whether the installed openai-responses-shared converter honors the
- * configurationUpdateEffort option (pi >=1.3.0). Older hosts ignore the
- * unknown option, so the mid-convo machinery must stay disabled there.
- */
 export function sharedSupportsConfigurationUpdate(sharedSource: string): boolean {
 	return (
 		sharedSource.includes('type: "configuration_update"') &&
@@ -674,11 +614,6 @@ export function sharedSupportsConfigurationUpdate(sharedSource: string): boolean
 	);
 }
 
-/**
- * Whether a Codex adapter source already wires configuration_update support
- * natively. Uses the upstream resolver's exact wiring so stray mentions in
- * comments or identifiers do not count.
- */
 export function hasNativeMidConvoEffort(source: string): boolean {
 	return (
 		source.includes("function getConfigurationUpdateEffort(") &&
@@ -686,23 +621,6 @@ export function hasNativeMidConvoEffort(source: string): boolean {
 	);
 }
 
-/**
- * Port pi 1.3.0 cache-preserving thinking level changes to the Codex adapter.
- *
- * Mirrors pi-ai openai-responses: when the model declares
- * compat.supportsMidConvoEffort, the real level travels as configuration_update
- * input items (replayed from providerThinkingLevel recorded on each reply),
- * so switching levels mid-session keeps the prompt prefix — and the prompt
- * cache — intact. On top of the converter layout, the built message list is
- * reshaped to the documented placement: the first turn's effort becomes the
- * fixed request-level reasoning.effort, and each later change sits right
- * before the user message it applies to.
- * The conversion itself is delegated to the shared openai-responses-shared
- * module via its configurationUpdateEffort option; callers only apply this
- * patch when that module supports it. The WebSocket response replay is left
- * untouched on purpose: the previous full request already ends with the
- * trailing configuration_update, so stored response items must not repeat it.
- */
 function patchMidConvoEffort(source: string): string {
 	const ANCHORS: Array<[string, string, string]> = [
 		[
@@ -739,9 +657,6 @@ function patchMidConvoEffort(source: string): string {
 	}
 
 	let src = `${source}\n${MID_CONVO_RESOLVER_SNIPPET}\n`;
-	// The output construction sits right after the stream's single async IIFE
-	// opener; anchor the providerThinkingLevel injection on that block instead
-	// of guessing the exact indentation of the role line.
 	const iifeIndex = src.indexOf("    (async () => {");
 	const roleIndex = iifeIndex === -1 ? -1 : src.indexOf('role: "assistant"', iifeIndex);
 	const roleLineEnd = roleIndex === -1 ? -1 : src.indexOf("\n", roleIndex);
@@ -788,12 +703,6 @@ const CODEX_DIST_SUBPATHS = [
 	join("dist", "openai-codex-responses.js"),
 ] as const;
 
-/**
- * Well-known filesystem locations for openai-codex-responses.js on bundled hosts.
- *
- * @param homeDirectory - User home used as the root for `.omp` and `.pi` plugin trees
- * @returns Candidate absolute paths in probe order
- */
 export function wellKnownCodexModuleCandidates(homeDirectory: string): string[] {
 	return [
 		join(homeDirectory, ".omp", "plugins", CODEX_MODULE_RELATIVE),
@@ -891,14 +800,6 @@ export function wellKnownCodexModuleCandidates(homeDirectory: string): string[] 
 	];
 }
 
-/**
- * Rewrite one module so relative and bare imports become absolute file URLs
- * resolved from `originalPath`'s package graph.
- *
- * @param source - Module source containing `from "..."` specifiers
- * @param originalPath - Physical file used as the resolve base
- * @returns Source with resolvable file URL imports
- */
 export function rewritePatchedModuleImports(source: string, originalPath: string): string {
 	const requireFromOriginal = createRequire(pathToFileURL(originalPath));
 	const originalDir = dirname(originalPath);
@@ -916,14 +817,6 @@ export function rewritePatchedModuleImports(source: string, originalPath: string
 	);
 }
 
-/**
- * Write a patched module so a cache file outside the original tree
- * can still resolve bare and relative dependencies.
- *
- * @param outputPath - Destination `.mjs` path, typically under tmpdir
- * @param source - Patched entry source
- * @param originalPath - Physical openai-codex-responses.js used for resolution
- */
 export function writePatchedModuleCache(outputPath: string, source: string, originalPath: string): void {
 	mkdirSync(dirname(outputPath), { recursive: true });
 	const rewritten = rewritePatchedModuleImports(source, originalPath);
@@ -999,7 +892,6 @@ function patchWebSocketTransport(source: string): string {
 }
 
 export interface PatchCodexSourceOptions {
-	/** Whether the shared converter honors configurationUpdateEffort (pi >=1.3.0). */
 	supportsConfigurationUpdate?: boolean;
 }
 
@@ -1033,19 +925,14 @@ export function patchCodexSource(source: string, providerIds: string[], options:
 		`const CODEX_TOOL_CALL_PROVIDERS = new Set([${existing}${extras ? `, ${extras}` : ""}]);`,
 	);
 
-	// Keep assistant message api metadata aligned with the registered custom api id.
 	src = src.replaceAll(`api: "openai-codex-responses"`, `api: ${JSON.stringify(PLUXY_CODEX_API)}`);
 
-	// Cache-preserving thinking level changes (pi 1.3.0 openai-responses parity).
-	// Requires a shared converter that honors configurationUpdateEffort; skipped
-	// when the source already implements the resolver with upstream wiring.
 	if (options.supportsConfigurationUpdate === true && !hasNativeMidConvoEffort(source)) {
 		src = patchMidConvoEffort(src);
 	}
 
 	src = patchWebSocketTransport(src);
 
-	// The generated module lives outside the original source map directory.
 	src = src.replace(/^\/\/# sourceMappingURL=.*$/gm, "");
 
 	return src;
@@ -1085,7 +972,6 @@ export function resolveCodexModuleFromNodeEntry(entryPath: string): string | und
 				}
 			}
 
-			// Managed Pi launcher (<agentDir>/bin/pi -> <agentDir>/install/releases/<version>)
 			const managedInstallDir = join(dirname(dirname(real)), "install");
 			const managedCurrentVersionPath = join(managedInstallDir, "current-version");
 			if (existsSync(managedCurrentVersionPath)) {
@@ -1095,10 +981,8 @@ export function resolveCodexModuleFromNodeEntry(entryPath: string): string | und
 				}
 			}
 
-			// If current is a small text script (wrapper / trampoline), inspect it for referenced entry paths or imports
 			if (statSync(real).size < 8192) {
 				const content = readFileSync(real, "utf8");
-				// Look for path-like string literals (e.g. "/foo/bar", "./cli.js", "../dist/cli.js")
 				const pathMatches = content.matchAll(/["'`]((\/|[A-Za-z]:[\\/]|\.{1,2}[\\/])[^"'`\r\n]+)["'`]/g);
 				for (const match of pathMatches) {
 					const ref = match[1]?.trim();
@@ -1135,7 +1019,6 @@ export function resolveCodexModuleFromNodeEntry(entryPath: string): string | und
 				}
 			}
 		} catch {
-			// Ignore invalid or unavailable runtime entrypoints.
 		}
 	}
 	return undefined;
@@ -1158,7 +1041,6 @@ function resolveManagedInstallCandidates(homeDirectory: string): string[] {
 				join(releaseDir, "node_modules", "@earendil-works", "pi-coding-agent", CODEX_MODULE_FLAT_RELATIVE),
 			);
 		} catch {
-			// Ignore unreadable managed install state.
 		}
 	}
 	return candidates;
@@ -1176,7 +1058,6 @@ function expandCodexCandidateVariants(candidate: string): string[] {
 export function computePatchedModuleCachePath(
 	originalPath: string,
 	patchedSource: string,
-	// pluxy: the adapter's own folder, not the shared temp folder another user could fill first.
 	cacheDir: string = join(dirname(fileURLToPath(import.meta.url)), "..", ".cache"),
 ): string {
 	const hash = createHash("sha1")
@@ -1190,40 +1071,21 @@ export function computePatchedModuleCachePath(
 }
 
 export interface ResolveOriginalCodexModulePathOptions {
-	/** Override `import.meta.resolve`. Throw to simulate a bundled host with no package graph. */
 	resolveSpecifier?: (specifier: string) => string;
-	/** Override `process.argv[1]`. Pass a non-Node host path to skip createRequire success. */
 	nodeEntry?: string | undefined;
-	/** Override `HOME` / `USERPROFILE` for well-known filesystem fallbacks. */
 	homeDirectory?: string | undefined;
 }
 
-/**
- * Locate the physical openai-codex-responses.js used as the patch source.
- *
- * Probe order: host nodeEntry, import.meta.resolve, then HOME/well-known paths.
- *
- * @param options - Optional resolve/argv/home overrides for tests and bundled hosts
- * @returns Existing module path and its directory
- * @throws If no candidate exists on disk
- */
 export function resolveOriginalCodexModulePath(options: ResolveOriginalCodexModulePathOptions = {}): {
 	path: string;
 	dir: string;
 } {
-	// Under pi's extension loader, `@earendil-works/pi-ai` may resolve to dist/compat.js
-	// and package subpath resolve for `/api/*` can fail. Prefer locating the physical
-	// dist file next to the resolved package entry.
 	const resolveSpecifier = options.resolveSpecifier ?? ((specifier: string) => import.meta.resolve(specifier));
 	const nodeEntry = "nodeEntry" in options ? options.nodeEntry : process.argv[1];
 	const homeDirectory =
 		"homeDirectory" in options ? options.homeDirectory : process.env.HOME || process.env.USERPROFILE;
 	const candidates: string[] = [];
 
-	// pi bundled Node CLI exposes pi-ai as a virtual module to
-	// extensions. Resolve its physical nested dependency from the CLI entry first so
-	// the extension shares the exact same module instances (e.g. session resources) with the host.
-	// Oh My Pi Mach-O hosts do not have a Node entry at argv[1]; skip quietly.
 	if (nodeEntry) {
 		const bundledHostModule = resolveCodexModuleFromNodeEntry(nodeEntry);
 		if (bundledHostModule && existsSync(bundledHostModule)) {
@@ -1231,8 +1093,6 @@ export function resolveOriginalCodexModulePath(options: ResolveOriginalCodexModu
 		}
 	}
 
-	// Also check the active pi-coding-agent package root and well-known CLI binaries
-	// if nodeEntry wasn't explicitly provided in options (e.g. inside subagent runners).
 	if (!("nodeEntry" in options) && !("resolveSpecifier" in options)) {
 		try {
 			if (typeof getPackageDir === "function") {
@@ -1245,7 +1105,6 @@ export function resolveOriginalCodexModulePath(options: ResolveOriginalCodexModu
 				}
 			}
 		} catch {
-			// Ignore when host does not expose a resolvable package directory.
 		}
 	}
 
@@ -1275,7 +1134,6 @@ export function resolveOriginalCodexModulePath(options: ResolveOriginalCodexModu
 		const subpath = resolveSpecifier("@earendil-works/pi-ai/api/openai-codex-responses");
 		candidates.push(fileURLToPath(subpath));
 	} catch {
-		// ignore and try filesystem candidates
 	}
 
 	try {
@@ -1286,8 +1144,6 @@ export function resolveOriginalCodexModulePath(options: ResolveOriginalCodexModu
 			join(distDir, "openai-codex-responses.js"),
 		];
 		candidates.push(...directCandidates);
-		// Pi >=1.5 maps @earendil-works/pi-ai to pi-coding-agent's extension view
-		// rather than pi-ai/dist. Resolve the physical pi-ai module from that host entry.
 		if (!directCandidates.some((candidate) => existsSync(candidate))) {
 			const hostModule = resolveCodexModuleFromNodeEntry(main);
 			if (hostModule) {
@@ -1295,7 +1151,6 @@ export function resolveOriginalCodexModulePath(options: ResolveOriginalCodexModu
 			}
 		}
 	} catch {
-		// ignore
 	}
 
 	if (!candidates.some((candidate) => candidate && existsSync(candidate))) {
@@ -1306,7 +1161,6 @@ export function resolveOriginalCodexModulePath(options: ResolveOriginalCodexModu
 				candidates.push(hostModule);
 			}
 		} catch {
-			// ignore
 		}
 	}
 
@@ -1333,10 +1187,6 @@ export async function loadPluxyCodexStreams(
 	const { path: originalPath } = resolveOriginalCodexModulePath();
 	const originalSource = readFileSync(originalPath, "utf8");
 
-	// The shared converter only honors configurationUpdateEffort on pi >=1.3.0.
-	// Gate the optional patch (and the compat flag below) on that capability so
-	// older hosts keep the classic request-level effort instead of pinning it
-	// to the baseline without carrying the real level.
 	const sharedSource = (() => {
 		for (const candidate of [
 			join(dirname(originalPath), "openai-responses-shared.js"),
@@ -1347,7 +1197,6 @@ export async function loadPluxyCodexStreams(
 					return readFileSync(candidate, "utf8");
 				}
 			} catch {
-				// try next
 			}
 		}
 		return "";
@@ -1372,8 +1221,6 @@ export async function loadPluxyCodexStreams(
 		throw new Error("patched openai-codex-responses module missing streamSimple/stream exports");
 	}
 
-	// Must come from the patched module: its WebSocket cache is a separate Map
-	// from the stock @earendil-works/pi-ai openai-codex-responses instance.
 	const closeOpenAICodexWebSocketSessions =
 		typeof mod.closeOpenAICodexWebSocketSessions === "function"
 			? mod.closeOpenAICodexWebSocketSessions
@@ -1394,9 +1241,6 @@ export async function loadPluxyCodexStreams(
 		return { ...model, compat: { ...compat, supportsMidConvoEffort: false } } as Model<Api>;
 	};
 
-	// When the host adapter implements mid-convo effort natively, its placement
-	// follows pi's converter layout; reshape payloads to the documented layout
-	// in the wrapper instead of inside the patched module.
 	const nativeMidConvoEffort = hasNativeMidConvoEffort(originalSource);
 	const adaptOptions = (streamOptions?: SimpleStreamOptions): SimpleStreamOptions | undefined => {
 		if (!nativeMidConvoEffort) {

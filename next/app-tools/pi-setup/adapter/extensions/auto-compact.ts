@@ -48,7 +48,6 @@ function readCompactionSettings(manager: CompatibleSettingsManager): ProactiveCo
 			const settings = manager.getCompactionSettings();
 			return normalizeCompactionSettings(settings?.enabled, settings?.reserveTokens);
 		} catch {
-			// Fall through to OMP's key-based settings API when available.
 		}
 	}
 	if (typeof manager.get === "function") {
@@ -66,7 +65,6 @@ async function reloadSettings(manager: CompatibleSettingsManager): Promise<void>
 		try {
 			await manager.reload();
 		} catch {
-			// Keep the last successfully read settings when disk reload fails.
 		}
 		return;
 	}
@@ -74,12 +72,10 @@ async function reloadSettings(manager: CompatibleSettingsManager): Promise<void>
 		try {
 			await manager.reloadFromDisk();
 		} catch {
-			// Keep the last successfully read settings when disk reload fails.
 		}
 	}
 }
 
-/** Session id used to key pi-ai's reused Codex WebSocket. */
 export function resolveCompactionSessionId(source?: {
 	sessionId?: unknown;
 	sessionManager?: { getSessionId?: () => unknown };
@@ -192,8 +188,6 @@ export class ProactiveCompactionController {
 		});
 
 		pi.on("session_before_compact", () => {
-			// Compaction summaries use the same provider stream. Clear the synthetic
-			// overflow before pi invokes the summarizer so it cannot abort compaction.
 			this.pending = undefined;
 		});
 
