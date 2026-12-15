@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
@@ -23,6 +24,7 @@ var (
 type lentProviders struct {
 	c        *Core
 	wake     chan struct{}
+	recheck  chan struct{}
 	homeSeen map[string]bool
 
 	mu         sync.Mutex
@@ -37,16 +39,18 @@ type lentFailure struct {
 }
 
 func newLentProviders(c *Core) *lentProviders {
-	return &lentProviders{c: c, wake: make(chan struct{}, 1), failed: map[string]lentFailure{}}
+	return &lentProviders{c: c, wake: make(chan struct{}, 1), recheck: make(chan struct{}, 1), failed: map[string]lentFailure{}}
 }
 
 func (l *lentProviders) poke() {
 	if l == nil {
 		return
 	}
-	select {
-	case l.wake <- struct{}{}:
-	default:
+	for _, ch := range []chan struct{}{l.wake, l.recheck} {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -107,7 +111,6 @@ func (l *lentProviders) pass(ctx context.Context) time.Duration {
 	l.forget(toInstall)
 	l.report(missing)
 	wait := time.Hour
-	changed := false
 	for i, ext := range toInstall {
 		if ctx.Err() != nil {
 			return time.Hour
@@ -117,14 +120,19 @@ func (l *lentProviders) pass(ctx context.Context) time.Duration {
 			continue
 		}
 		if l.install(ctx, ext, i < lent) {
-			changed = true
+			l.c.pokeAccountEvents()
 		}
-		wait = min(wait, max(l.backoff(ext), time.Second))
-	}
-	if changed {
-		l.c.pokeAccountEvents()
+		return time.Second
 	}
 	return wait
+}
+
+func (l *lentProviders) stillWanted(ext string) bool {
+	if slices.Contains(l.lentExtensions(), ext) {
+		return true
+	}
+	home, _ := l.homeSet()
+	return home[ext]
 }
 
 func (l *lentProviders) homeSet() (map[string]bool, bool) {
@@ -216,16 +224,54 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool) (ins
 	l.mu.Unlock()
 	ictx, cancel := context.WithTimeout(ctx, lentInstallTimeout)
 	defer cancel()
+	gone := l.cancelWhenUnwanted(ictx, cancel, ext)
+	defer gone()
 	_, err := l.c.installPackage(ictx, InstallRequest{ID: ext, Enable: true}, false)
 	if err == nil {
 		log.Printf("link: installed the %s extension %s", ext, done)
 		l.done(ext, nil)
 		return true
 	}
+	if gone() {
+		log.Printf("link: the home no longer lends accounts of the %s extension nor has it turned on, so this device stops installing it", ext)
+		l.done(ext, nil)
+		return false
+	}
 	failure := installFailure(ext, err)
 	log.Printf("error: link: %s the %s extension, which is not installed here: %s; pluxy ext install %s installs it by hand, and this device tries again in %s", why, ext, failure, ext, lentInstallRetry)
 	l.done(ext, &lentFailure{why: failure, at: time.Now()})
 	return false
+}
+
+func (l *lentProviders) cancelWhenUnwanted(ctx context.Context, cancel context.CancelFunc, ext string) (gone func() bool) {
+	var unwanted atomic.Bool
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ctx.Done():
+				return
+			case <-l.recheck:
+				if !l.stillWanted(ext) {
+					unwanted.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return func() bool {
+		select {
+		case <-stop:
+		default:
+			close(stop)
+		}
+		<-stopped
+		return unwanted.Load()
+	}
 }
 
 func (l *lentProviders) done(ext string, f *lentFailure) {
