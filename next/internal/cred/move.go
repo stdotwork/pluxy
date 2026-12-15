@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
+	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
 )
@@ -19,22 +21,26 @@ func (m *Manager) StartMove(id, home, move string) (Record, error) {
 		}
 		if cur.Moving != nil {
 			if cur.Moving.Home != home || cur.Moving.Move != move {
-				return cur, fmt.Errorf("%w: account %q is already moving to home %s", ErrConflict, id, cur.Moving.Home)
+				return cur, fmt.Errorf("%w: account %q already has a move pending to home %s; it finishes when that home confirms it", ErrConflict, id, cur.Moving.Home)
 			}
 			return cur, nil
 		}
 		if !cur.Usable() {
 			return cur, fmt.Errorf("%w: account %q is %s, so it cannot move", ErrConflict, id, describeState(cur))
 		}
+		renewing := fmt.Errorf("%w: account %q is renewing its sign-in; try again", ErrConflict, id)
+		if cur.Renewing != nil {
+			return cur, renewing
+		}
 		m.mu.Lock()
-		busy := m.flights[id] != nil
-		m.mu.Unlock()
-		if busy {
-			return cur, fmt.Errorf("%w: account %q is renewing its sign-in; try again", ErrConflict, id)
+		if m.flights[id] != nil {
+			m.mu.Unlock()
+			return cur, renewing
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.Moving = &Moving{Home: home, Move: move, Since: m.now().UTC()}
 		})
+		m.mu.Unlock()
 		if errors.Is(err, ErrStale) {
 			continue
 		}
@@ -130,4 +136,130 @@ func (m *Manager) acceptMove(device, move string, r Record) (string, error) {
 	}
 	log.Printf("credentials: account %s moved here by its device %s", route.LogName(next.ID, next.Name()), device)
 	return next.ID, nil
+}
+
+type takeKind int
+
+const (
+	takeNew takeKind = iota
+	takePaused
+	takeHeld
+)
+
+type takeStep struct {
+	kind takeKind
+	id   string
+	move string
+	rec  Record
+}
+
+type TakeOverPlan struct{ steps []takeStep }
+
+func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	own := m.store.List()
+	gone := func(r Record) bool { return lentGo && r.Home != "" }
+	var planned []string
+	p := &TakeOverPlan{}
+	for _, r := range recs {
+		if err := m.admit(r); err != nil {
+			return nil, fmt.Errorf("backup account %s: %w", r.ID, err)
+		}
+		if err := checkID(r.ID); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+		same := func(id string) bool { return strings.EqualFold(id, r.ID) }
+		if slices.ContainsFunc(planned, same) {
+			return nil, fmt.Errorf("%w: the backup holds account %q twice", ErrInvalid, r.ID)
+		}
+		step := takeStep{kind: takeNew, id: r.ID, rec: r}
+		if i := slices.IndexFunc(own, func(s Record) bool { return same(s.ID) && !gone(s) }); i >= 0 {
+			s := own[i]
+			switch {
+			case s.Home == "" && s.Moving != nil && r.MovedFrom != nil && r.MovedFrom.Move == s.Moving.Move && s.Extension == r.Extension:
+				step.kind, step.id, step.move = takePaused, s.ID, s.Moving.Move
+			case s.Home == "" && s.Moving == nil && s.Extension == r.Extension && sameCredential(s.Credential, m.store.Viewed(r).Credential):
+				step.kind, step.id = takeHeld, s.ID
+			default:
+				return nil, fmt.Errorf("%w: this pluxy already has an account %q", ErrConflict, s.ID)
+			}
+		} else {
+			for _, l := range m.logins {
+				if l.state == LoginPending && same(l.account) {
+					return nil, &LoginRunningError{Account: l.account, Login: l.id}
+				}
+			}
+			if m.idTakenBesides(r.ID, gone, planned...) {
+				return nil, idTakenError(r.ID)
+			}
+		}
+		planned = append(planned, r.ID)
+		p.steps = append(p.steps, step)
+	}
+	return p, nil
+}
+
+func (m *Manager) TakeOver(p *TakeOverPlan) ([]string, error) {
+	var made []string
+	undo := func() {
+		for _, id := range made {
+			if err := m.remove(id); err != nil {
+				log.Printf("error: credentials: account %s: removing it after the take-over failed: %v", id, err)
+			}
+		}
+	}
+	for _, s := range p.steps {
+		if s.kind != takeNew {
+			continue
+		}
+		next, err := m.Create(s.rec)
+		if err != nil {
+			undo()
+			return nil, fmt.Errorf("account %s: %w", s.id, err)
+		}
+		made = append(made, next.ID)
+	}
+	for _, s := range p.steps {
+		if s.kind != takePaused {
+			continue
+		}
+		if err := m.replacePaused(s.id, s.move, s.rec); err != nil {
+			undo()
+			return nil, fmt.Errorf("account %s: %w", s.id, err)
+		}
+	}
+	ids := make([]string, 0, len(p.steps))
+	for _, s := range p.steps {
+		ids = append(ids, s.id)
+	}
+	return ids, nil
+}
+
+func (m *Manager) replacePaused(id, move string, r Record) error {
+	for {
+		cur, ok := m.store.Get(id)
+		if !ok || cur.Home != "" || cur.Moving == nil || cur.Moving.Move != move {
+			return fmt.Errorf("%w: account %q changed during the take-over", ErrConflict, id)
+		}
+		_, err := m.store.Update(id, cur.Registration, cur.Version, func(x *Record) {
+			*x = r
+			x.Home, x.Moving, x.Renewing = "", nil, nil
+		})
+		if errors.Is(err, ErrStale) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		m.mu.Lock()
+		delete(m.renewals, id)
+		delete(m.refused, id)
+		delete(m.spent, id)
+		m.mu.Unlock()
+		log.Printf("credentials: account %s: its paused move ended with the backup's copy, which this pluxy refreshes now", route.LogName(id, r.Name()))
+		m.changed()
+		m.credentialChanged(id)
+		return nil
+	}
 }

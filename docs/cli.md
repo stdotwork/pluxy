@@ -907,7 +907,7 @@ Renew an account's credential now.
 
 ### `pluxy account move-to-home <id>`
 
-Move a sign-in this pluxy signed in to itself to its home: the home keeps it, refresh token included, and lends it back to this pluxy, which then deletes its own copy and never refreshes it again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused over a plain `http` address that is not on this computer or a tailnet. Prints the home's name and the ID it keeps the account under.
+Move a sign-in this pluxy signed in to itself to its home: the home keeps it, refresh token included, and lends it back to this pluxy, which then deletes its own copy and never refreshes it again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused over a plain `http` address that is not on this computer or a tailnet. Prints the home's name and the ID it keeps the account under. When the move was sent but the home did not confirm it, the command fails and says the move is pending: the account stays moving, not refreshed, until the home confirms it on the next connect, and `pluxy account list` and `pluxy account show` mark it as moving.
 
 ### `pluxy account set <id> <name=value>...`
 
@@ -1078,7 +1078,7 @@ can be reached.
 
 ### `pluxy home take-over <backup>`
 
-Make this pluxy the home after its old home is gone for good. `<backup>` is a folder holding copies of the old home's credential files (its `credentials` folder, one `.json` file per account): this unlinks from the old home if it is linked, then takes each account in the folder as this pluxy's own, under the same ID. It refuses when this pluxy is a home already or an account ID is used here, and then adds nothing. Other devices run `pluxy unlink`, then `pluxy link <address>` of this pluxy ([link.md](link.md#when-the-home-is-gone-for-good)).
+Make this pluxy the home after its old home is gone for good. `<backup>` is a folder holding copies of the old home's credential files (its `credentials` folder, one `.json` file per account): it reads only the folder's regular `.json` files (not symlinks or subfolders), and refuses before sending when they total more than 1 MiB, the most a management request carries. Core checks every record first, and a refused take-over changes nothing, the link included: it refuses when this pluxy is a home already, a record is not a valid sign-in, an ID appears twice, or an account ID is used here. Once all pass, it unlinks from the old home if it is linked, then takes each account in the folder as this pluxy's own, under the same ID. Run again after it stopped partway, it skips the accounts it already took. Other devices run `pluxy unlink`, then `pluxy link <address>` of this pluxy ([link.md](link.md#when-the-home-is-gone-for-good)).
 
 ## Routing and models
 

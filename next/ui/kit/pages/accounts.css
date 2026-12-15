@@ -493,7 +493,8 @@
     gap: calc(var(--b-s) * 0.5);
   }
 
-  .al-fix-note {
+  .al-fix-note,
+  .al-moving {
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
   }

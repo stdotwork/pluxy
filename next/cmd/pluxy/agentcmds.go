@@ -21,6 +21,9 @@ func runAccountShow(x *invocation) error {
 		if a.QuotaOnly {
 			health += " (" + leftOutWords[route.LeftQuotaOnly] + ")"
 		}
+		if a.Moving != nil {
+			health += " (" + movingWords + ")"
+		}
 		rows := [][]string{
 			{"ID", a.ID},
 			{"NAME", dash(a.Name)},
@@ -36,6 +39,9 @@ func runAccountShow(x *invocation) error {
 			{"QUOTA", quotaCell(a.Quota)},
 			{"PRIORITY", strconv.Itoa(a.Priority)},
 			{"ACTIVE REQUESTS", strconv.Itoa(a.ActiveRequests)},
+		}
+		if a.Moving != nil {
+			rows = append(rows, []string{"MOVING", "to home " + a.Moving.Home + " since " + a.Moving.Since.Local().Format(time.DateTime)})
 		}
 		switch {
 		case a.Health.Until != nil:

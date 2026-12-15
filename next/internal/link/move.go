@@ -18,6 +18,8 @@ const (
 	msgLeasesAgain = "leases.again"
 )
 
+var ErrMoveUnsafe = errors.New("a sign-in's refresh token goes only over https, or to this computer or a tailnet's address, as a plain http address on another network would send it in clear: give the home's https:// address")
+
 type Refusal struct {
 	Status  int
 	Code    string
@@ -112,7 +114,7 @@ func (n *Node) MoveAccount(ctx context.Context, move string, account json.RawMes
 		return "", ErrNotLinked
 	}
 	if !MoveSafe(l.Address) {
-		return "", &HomeError{Code: "invalid_request", Message: "a sign-in's refresh token goes only over https, or to this computer or a tailnet's address, as a plain http address on another network would send it in clear: give the home's https:// address"}
+		return "", ErrMoveUnsafe
 	}
 	var reply struct {
 		Account string `json:"account"`

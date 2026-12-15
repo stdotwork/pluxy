@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
@@ -419,9 +420,17 @@ func readBackupAccounts(dir string) ([]json.RawMessage, error) {
 		return nil, fmt.Errorf("the backup folder cannot be read: %w", err)
 	}
 	var out []json.RawMessage
+	total := int64(0)
 	for _, e := range entries {
-		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".json") {
+		if !e.Type().IsRegular() || !strings.EqualFold(filepath.Ext(e.Name()), ".json") {
 			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return nil, err
+		}
+		if total += info.Size(); total > respond.MaxBody {
+			return nil, fmt.Errorf("the account records in %s total more than %d bytes, the most pluxy takes in one request: check that this is a copy of the home's credentials folder", dir, respond.MaxBody)
 		}
 		b, err := private.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {

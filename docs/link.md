@@ -255,14 +255,24 @@ A sign-in a device made itself stays its own. To give it to the home, run `pluxy
    again, so the account comes back to the device as a lent one, with no refresh token. From then
    on only the home refreshes it.
 
-A move the home refuses (409 `conflict`: it already has that account ID, or that refresh token
+Only a move the home refuses (409 `conflict`: it already has that account ID, or that refresh token
 under another ID; 400 `invalid_request` for a record it cannot read) leaves the device's copy as it
 was, refreshing again. With the home offline the move is not started: `move-to-home` fails with 502
-`home_unreachable` and nothing changes. When the connection drops after the home may have taken
-the account, the account stays moving (no refresh) and the device finishes the move the next time
-it connects to that home, with the same `move` ID, so the home takes nothing twice. `pluxy unlink`
-does not cancel such a move: the account stays moving until the device links to the same home again.
-A moving account whose access token runs out meanwhile cannot refresh until that move finishes.
+`home_unreachable` and nothing changes. Any other failure after the move was sent (the connection
+drops, the home answers with another error, or its answer cannot be read) means the home may have
+taken the account, refresh token included, so the move is pending: `move-to-home` fails with 502
+`move_pending`, the account stays moving (no refresh, as two holders refreshing one single-use token
+would break it) and the device finishes the move the next time it connects to that home, with the
+same `move` ID, so the home takes nothing twice. When the home took the account but the device could
+not delete its own copy, the copy stays moving the same way and goes on that next connect too. The
+account list shows a pending move as `moving` (`pluxy account list` and the panel say its refresh is
+paused until the home confirms).
+
+`pluxy unlink` does not cancel a pending move: the account stays moving, unrefreshed. It ends in one
+of two ways: link to that home again, and the move finishes on the first connect; or, when that home
+is gone for good, make this pluxy the home from that home's backup ([below](#when-the-home-is-gone-for-good)),
+which takes the backup's copy of the account in place of the paused one. A moving account whose
+access token runs out meanwhile cannot refresh until that move ends.
 
 A move sends a refresh token, which keeps a sign-in alive for as long as the provider allows, so it
 goes only where it cannot be read on the way: over `https`, or over plain `http` to this computer
@@ -280,16 +290,24 @@ a person makes one device the new home from a backup, with one explicit action:
    default). A copy holds each sign-in's refresh token as it was when copied: a sign-in the old home
    refreshed after the copy cannot be used from that copy, and that account asks for a new sign-in
    when the new home refreshes it.
-2. On the device that will be the home, run `pluxy home take-over <backup folder>`. If the device is
-   linked, it unlinks from the old home first (the old home cannot be told; the command says so). It
-   then takes each account record in the folder as its own sign-in, under the same ID. It refuses
-   when this pluxy is a home already (devices linked, requests waiting or linking open) or when one of
-   the IDs is used here, and then adds nothing. Settings, client keys and usage are not in the copy:
-   the new home keeps its own.
+2. On the device that will be the home, run `pluxy home take-over <backup folder>`. It first checks
+   every record in the folder: each must be one of the home's own sign-ins, with a valid ID,
+   extension, labels and sign-in, no ID may appear twice, and no ID may be one this pluxy uses for
+   another account (its own, or one set in its config; the accounts the old home lends it do not
+   count, since they go with the link). A refused take-over changes nothing, the link included. Once
+   every record passes, it unlinks from the old home if linked (the old home cannot be told; the
+   command says so), then takes each record as its own sign-in, under the same ID. A record whose ID
+   is an account this pluxy is still moving to that home, under the same move, takes that paused
+   account's place, since the home may have refreshed it since. A record this pluxy already holds as
+   its own, with the same extension and credential, counts as taken, so running the same take-over
+   again after it stopped partway goes on where it stopped. If taking the records fails after the
+   unlink, those added are removed again and the error says the link has already ended. Settings,
+   client keys and usage are not in the copy: the new home keeps its own.
 3. On each other device, run `pluxy unlink`, then `pluxy link <new home>`, and approve it on the new
    home (`pluxy device approve`). Its lent accounts then come from the new home.
 
-The panel's Devices page does the same as step 2 with a confirmation that says what happens.
+The panel's Devices page does the same as step 2 with a confirmation that says what happens; it refuses a
+folder whose account records total more than 1 MiB before reading them.
 
 ## Keys a home shares
 

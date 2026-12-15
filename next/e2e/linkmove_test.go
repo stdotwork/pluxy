@@ -1,10 +1,15 @@
 package e2e
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -135,8 +140,8 @@ func TestAMoveTheHomeRefusesKeepsTheDevicesCopyAndItsRefresh(t *testing.T) {
 	if status := plainChat(t, dev); status != http.StatusOK {
 		t.Fatalf("after the refusal the device's own refresh did not run: status %d", status)
 	}
-	if n := srv.RefreshCalls() - refreshed; n < 1 {
-		t.Errorf("refresh calls after the revoke = %d; the device should renew its own sign-in again", n)
+	if n := srv.RefreshCalls() - refreshed; n != 1 {
+		t.Errorf("refresh calls after the revoke = %d, want exactly 1: the device renews its own sign-in again", n)
 	}
 }
 
@@ -161,6 +166,13 @@ func TestADeviceMadeTheHomeFromABackupAndAnotherDeviceLinksToIt(t *testing.T) {
 	if got := a.sources(t)["work"]; got != "login" {
 		t.Fatalf("after the take-over device a holds the account as %q, want its own login", got)
 	}
+	again := a.cli(t, "home", "take-over", backup)
+	if again.code != 0 || !strings.Contains(again.stdout, "with 1 sign-ins: work") {
+		t.Fatalf("the same take-over run again, as after a crash partway: %+v", again)
+	}
+	if n := len(a.sources(t)); n != 1 {
+		t.Fatalf("accounts after the take-over ran twice = %d, want 1", n)
+	}
 
 	linkDevice(t, a, b)
 	within(t, 10*time.Second, "device b lists the account from the new home", func() bool {
@@ -168,5 +180,266 @@ func TestADeviceMadeTheHomeFromABackupAndAnotherDeviceLinksToIt(t *testing.T) {
 	})
 	if status := plainChat(t, b); status != http.StatusOK {
 		t.Fatalf("a chat through device b after the take-over: status %d", status)
+	}
+}
+
+func TestARefusedTakeOverLeavesTheLinkAsItWas(t *testing.T) {
+	srv := oauthtest.New(t)
+	home, dev := startStoppableHome(t), oauthLinkCore(t)
+	deviceLogin(t, home.base, srv, "work")
+	deviceLogin(t, dev.base, srv, "mine")
+	linkDevice(t, home.linkCore, dev)
+	within(t, 10*time.Second, "the device lists the home's account", func() bool {
+		return dev.sources(t)["work"] == "home"
+	})
+
+	backup := t.TempDir()
+	copyCredentials(t, filepath.Join(filepath.Dir(home.path), "credentials"), backup)
+	own, err := os.ReadFile(filepath.Join(backup, "work.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(own, &rec); err != nil {
+		t.Fatal(err)
+	}
+	rec["id"] = "mine"
+	clash, _ := json.Marshal(rec)
+	if err := os.WriteFile(filepath.Join(backup, "mine.json"), clash, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r := dev.cli(t, "home", "take-over", backup)
+	if r.code == 0 || !strings.Contains(r.stderr, `"mine"`) {
+		t.Fatalf("a take-over whose backup holds this device's own account: %+v, want it refused naming mine", r)
+	}
+	if s := dev.linkStatus(t); s.State != mgmt.LinkLinked {
+		t.Fatalf("after the refused take-over the link is %q, want linked", s.State)
+	}
+	sources := dev.sources(t)
+	if sources["work"] != "home" || sources["mine"] != "login" || len(sources) != 2 {
+		t.Fatalf("after the refused take-over the device has %v, want work from home and its own mine", sources)
+	}
+}
+
+type failingFront struct {
+	URL    string
+	fail   atomic.Value
+	moves  atomic.Int64
+	onMove atomic.Value
+}
+
+func frontHome(t *testing.T, base string) *failingFront {
+	t.Helper()
+	target, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) { pr.SetURL(target) }}
+	f := &failingFront{}
+	f.fail.Store("")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mode, _ := f.fail.Load().(string)
+		if r.Method == http.MethodPost && r.URL.Path == "/v0/link/moves" {
+			if hook, ok := f.onMove.Load().(func()); ok {
+				hook()
+			}
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/v0/link/moves" || mode == "" {
+			proxy.ServeHTTP(w, r)
+			return
+		}
+		rec := httptest.NewRecorder()
+		proxy.ServeHTTP(rec, r)
+		if rec.Code == http.StatusOK {
+			f.moves.Add(1)
+		}
+		switch mode {
+		case "500":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(`{"error":{"code":"internal","message":"this home could not keep the account"}}`))
+		default:
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	f.URL = srv.URL
+	return f
+}
+
+type movingList struct {
+	Accounts []struct {
+		ID          string              `json:"id"`
+		Source      string              `json:"source"`
+		Refreshable bool                `json:"refreshable"`
+		Moving      *mgmt.AccountMoving `json:"moving"`
+	} `json:"accounts"`
+}
+
+func (c linkCore) moving(t *testing.T, id string) (*mgmt.AccountMoving, bool) {
+	t.Helper()
+	var list movingList
+	if code := manage(t, c.base, http.MethodGet, "/accounts", nil, &list); code != http.StatusOK {
+		t.Fatalf("GET /accounts: %d", code)
+	}
+	for _, a := range list.Accounts {
+		if a.ID == id {
+			return a.Moving, a.Refreshable
+		}
+	}
+	t.Fatalf("no account %s", id)
+	return nil, false
+}
+
+func movePendingBehindAFront(t *testing.T, srv *oauthtest.Server, mode string) (*stoppableHome, linkCore, *failingFront) {
+	t.Helper()
+	home, dev := startStoppableHome(t), oauthLinkCore(t)
+	deviceLogin(t, dev.base, srv, "mine")
+	front := frontHome(t, home.base)
+	linkDevice(t, linkCore{base: front.URL, state: home.state, env: home.env}, dev)
+	within(t, 10*time.Second, "the device is online with its home", func() bool {
+		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
+	})
+
+	front.fail.Store(mode)
+	code, _, errCode := moveToHome(t, dev, "mine")
+	if code != http.StatusBadGateway || errCode != "move_pending" {
+		t.Fatalf("a move whose reply the home's front failed: status %d, code %q; want 502 move_pending", code, errCode)
+	}
+	if front.moves.Load() != 1 {
+		t.Fatalf("the home took the move %d times, want once", front.moves.Load())
+	}
+	m, refreshable := dev.moving(t, "mine")
+	if m == nil || m.Home == "" || m.Since.IsZero() || refreshable {
+		t.Fatalf("after the failed reply the device's account: moving %+v, refreshable %v; want moving, not refreshable", m, refreshable)
+	}
+	if got := home.sources(t)["mine"]; got != "login" {
+		t.Fatalf("the home holds the account as %q, want its own login", got)
+	}
+	return home, dev, front
+}
+
+func TestAMoveWhoseReplyFailsStaysPausedUntilTheHomeConfirms(t *testing.T) {
+	for _, mode := range []string{"500", "502"} {
+		t.Run(mode, func(t *testing.T) {
+			srv := oauthtest.New(t)
+			home, dev, front := movePendingBehindAFront(t, srv, mode)
+
+			lent := ""
+			if status := plainChat(t, dev); status == http.StatusOK {
+				lent = lastChatToken(t, srv)
+			}
+			refreshed := srv.RefreshCalls()
+			if lent != "" {
+				srv.RevokeAccess(lent)
+			}
+			plainChat(t, dev)
+			if r := dev.cli(t, "account", "refresh", "mine"); r.code == 0 {
+				t.Errorf("pluxy account refresh on a paused move: %+v, want it refused", r)
+			}
+			if n := srv.RefreshCalls() - refreshed; n != 0 {
+				t.Fatalf("refresh calls while the move is pending = %d, want 0: the home may hold the same single-use token", n)
+			}
+
+			front.fail.Store("")
+			home.stop()
+			home.start(t)
+			within(t, 60*time.Second, "the device finishes the move once the home confirms it", func() bool {
+				return dev.sources(t)["mine"] == "home"
+			})
+			if n := len(home.sources(t)); n != 1 {
+				t.Fatalf("the home has %d accounts, want exactly one copy of mine", n)
+			}
+			if m, _ := dev.moving(t, "mine"); m != nil {
+				t.Fatalf("the lent copy still shows a move: %+v", m)
+			}
+			if front.moves.Load() != 1 {
+				t.Fatalf("the home took the move %d times through the failing front, want once", front.moves.Load())
+			}
+		})
+	}
+}
+
+func TestATakeOverEndsAPendingMoveWithTheHomesCopy(t *testing.T) {
+	srv := oauthtest.New(t)
+	home, dev, _ := movePendingBehindAFront(t, srv, "502")
+	backup := t.TempDir()
+	copyCredentials(t, filepath.Join(filepath.Dir(home.path), "credentials"), backup)
+	home.stop()
+
+	r := dev.cli(t, "home", "take-over", backup)
+	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: mine") {
+		t.Fatalf("a take-over from the home that took the pending move: %+v", r)
+	}
+	if s := dev.linkStatus(t); s.State == mgmt.LinkLinked {
+		t.Fatalf("after the take-over the device is still linked")
+	}
+	m, refreshable := dev.moving(t, "mine")
+	if m != nil || !refreshable || dev.sources(t)["mine"] != "login" {
+		t.Fatalf("after the take-over: moving %+v, refreshable %v, source %q; want its own login, refreshed here", m, refreshable, dev.sources(t)["mine"])
+	}
+	lent := ""
+	if status := plainChat(t, dev); status == http.StatusOK {
+		lent = lastChatToken(t, srv)
+	}
+	refreshed := srv.RefreshCalls()
+	srv.RevokeAccess(lent)
+	if status := plainChat(t, dev); status != http.StatusOK {
+		t.Fatalf("a chat after the take-over and a revoked token: status %d", status)
+	}
+	if n := srv.RefreshCalls() - refreshed; n != 1 {
+		t.Errorf("refresh calls after the revoke = %d, want exactly 1, now made by this device as the home", n)
+	}
+}
+
+func TestAMoveTheHomeTookButTheDeviceCouldNotFinishEndsOnTheNextConnect(t *testing.T) {
+	srv := oauthtest.New(t)
+	home := startStoppableHome(t)
+	creds := filepath.Join(t.TempDir(), "credentials")
+	base, path, _ := runCoreArgs(t, map[string]any{
+		"listen":          "127.0.0.1:0",
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKeyHash,
+		"credentials_dir": creds,
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
+			"accounts": []any{},
+		},
+	})
+	dev := linkCore{base: base, state: filepath.Join(filepath.Dir(path), "state"),
+		env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
+	deviceLogin(t, dev.base, srv, "mine")
+	front := frontHome(t, home.base)
+	linkDevice(t, linkCore{base: front.URL, state: home.state, env: home.env}, dev)
+	within(t, 10*time.Second, "the device is online with its home", func() bool {
+		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
+	})
+	t.Cleanup(func() { _ = os.Chmod(creds, 0o700) })
+	front.onMove.Store(func() {
+		if err := os.Chmod(creds, 0o500); err != nil {
+			t.Error(err)
+		}
+	})
+
+	r := dev.cli(t, "account", "move-to-home", "mine")
+	if r.code == 0 || !strings.Contains(r.stderr, "has the account") || !strings.Contains(r.stderr, "removed the next time this pluxy connects to the home") {
+		t.Fatalf("a move the home took whose copy the device could not delete: %+v", r)
+	}
+	if m, refreshable := dev.moving(t, "mine"); m == nil || refreshable {
+		t.Fatalf("the device's copy: moving %+v, refreshable %v; want it paused", m, refreshable)
+	}
+
+	front.onMove.Store(func() {})
+	if err := os.Chmod(creds, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	home.stop()
+	home.start(t)
+	within(t, 60*time.Second, "the next connect removes the device's copy and the home lends the account back", func() bool {
+		return dev.sources(t)["mine"] == "home"
+	})
+	if n := len(home.sources(t)); n != 1 {
+		t.Fatalf("the home has %d accounts, want exactly one copy of mine", n)
 	}
 }

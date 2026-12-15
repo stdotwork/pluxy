@@ -92,6 +92,8 @@ const t = strings("account", {
   moveText:
     "{home} takes this sign-in, refresh token included, and lends it back to this pluxy. This pluxy then deletes its own copy. Until your home answers, this sign-in does not refresh.",
   moveNow: "Move the sign-in",
+  movePending:
+    "This sign-in is moving to your home. This pluxy does not refresh it until your home confirms the move, which happens when they next connect.",
   managedOnHome:
     "Managed on your home {home}. Sign in again, change or remove it there; here you can turn it off and on.",
   managedOnYourHome:
@@ -725,6 +727,13 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void 
   const act = useRun(props.reload);
   const [asking, setAsking] = useState(false);
   const home = link.data?.home?.name || link.data?.home?.address;
+  if (props.account.moving) {
+    return (
+      <section class="account-move" data-part="account-move">
+        <p class="muted">{t("movePending")}</p>
+      </section>
+    );
+  }
   if (link.data?.state !== "linked" || !home) return null;
   const online = link.data.connection === "online";
   return (

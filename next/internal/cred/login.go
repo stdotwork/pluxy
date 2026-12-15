@@ -532,6 +532,10 @@ func (m *Manager) configTaken(id string) bool {
 }
 
 func (m *Manager) idTaken(id string, planned ...string) bool {
+	return m.idTakenBesides(id, nil, planned...)
+}
+
+func (m *Manager) idTakenBesides(id string, gone func(Record) bool, planned ...string) bool {
 	if m.configTaken(id) {
 		return true
 	}
@@ -540,7 +544,7 @@ func (m *Manager) idTaken(id string, planned ...string) bool {
 		pk := m.publicIDOf(k)
 		return strings.EqualFold(k, id) || strings.EqualFold(k, pub) || pk == id || pk == pub
 	}
-	if slices.ContainsFunc(m.store.List(), func(r Record) bool { return clash(r.ID) }) ||
+	if slices.ContainsFunc(m.store.List(), func(r Record) bool { return (gone == nil || !gone(r)) && clash(r.ID) }) ||
 		slices.ContainsFunc(m.store.Broken(), func(b Broken) bool { return clash(b.ID) }) ||
 		slices.ContainsFunc(planned, clash) {
 		return true

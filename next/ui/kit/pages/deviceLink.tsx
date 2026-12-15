@@ -22,6 +22,8 @@ const t = strings("deviceLink", {
   makeHomePicked: "{folder}: {count} sign-ins",
   makeHomeNone: "That folder holds no account records.",
   makeHomeBad: "A file in that folder is not an account record.",
+  makeHomeTooLarge:
+    "The account records in that folder total more than 1 MiB, the most pluxy takes at once. Pick a folder that holds a copy of the old home's account files.",
   makeHomeNow: "Take these sign-ins",
   madeHome: "This pluxy is the home now, with {count} sign-ins.",
   address: "Your home's address",
@@ -267,6 +269,35 @@ export function NotToldNotice(props: { home: string; dismiss: () => void; dismis
   );
 }
 
+export const MAX_BACKUP_BYTES = 1 << 20;
+
+export type BackupRead =
+  | { kind: "read"; folder: string; accounts: unknown[] }
+  | { kind: "none"; folder: string }
+  | { kind: "refused"; problem: string };
+
+type BackupFile = Pick<File, "name" | "size" | "webkitRelativePath" | "text">;
+
+export async function readBackup(files: readonly BackupFile[]): Promise<BackupRead | undefined> {
+  const first = files[0];
+  if (!first) return undefined;
+  const folder = first.webkitRelativePath.split("/")[0] ?? "";
+  const list = files.filter(
+    (f) => f.name.toLowerCase().endsWith(".json") && f.webkitRelativePath.split("/").length === 2,
+  );
+  if (list.reduce((total, f) => total + f.size, 0) > MAX_BACKUP_BYTES) {
+    return { kind: "refused", problem: t("makeHomeTooLarge") };
+  }
+  try {
+    const accounts: unknown[] = await Promise.all(
+      list.map(async (f): Promise<unknown> => JSON.parse(await f.text())),
+    );
+    return accounts.length === 0 ? { kind: "none", folder } : { kind: "read", folder, accounts };
+  } catch {
+    return { kind: "refused", problem: t("makeHomeBad") };
+  }
+}
+
 const isTakeOverReply = (body: unknown): body is TakeOverReply =>
   typeof body === "object" && body !== null && "accounts" in body && "unlinked" in body;
 
@@ -289,20 +320,26 @@ function MakeHome(props: { home?: string; reload: () => void; notTold: (home: st
     setReadError(undefined);
     setAccounts(undefined);
     setPicked(undefined);
-    const first = files?.[0];
-    if (!files || !first) return;
-    const list = Array.from(files).filter(
-      (f) => f.name.toLowerCase().endsWith(".json") && f.webkitRelativePath.split("/").length === 2,
-    );
-    try {
-      const parsed: unknown[] = await Promise.all(
-        list.map(async (f) => JSON.parse(await f.text()) as unknown),
-      );
-      setPicked(first.webkitRelativePath.split("/")[0]);
-      setAccounts(parsed);
-      if (parsed.length === 0) setReadError(t("makeHomeNone"));
-    } catch {
-      setReadError(t("makeHomeBad"));
+    const read = await readBackup(files ? Array.from(files) : []);
+    switch (read?.kind) {
+      case undefined:
+        return;
+      case "refused":
+        setReadError(read.problem);
+        return;
+      case "none":
+        setPicked(read.folder);
+        setAccounts([]);
+        setReadError(t("makeHomeNone"));
+        return;
+      case "read":
+        setPicked(read.folder);
+        setAccounts(read.accounts);
+        return;
+      default: {
+        const _exhaustive: never = read;
+        return _exhaustive;
+      }
     }
   };
   const confirm = async () => {

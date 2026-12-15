@@ -23,6 +23,7 @@ export interface Account {
   version?: number;
   expires_at?: number;
   serves_until?: string;
+  moving?: { home: string; since: string };
   refreshable: boolean;
   renewal_error?: { code: string; message: string };
   created_at?: string;
