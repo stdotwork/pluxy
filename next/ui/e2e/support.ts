@@ -27,6 +27,7 @@ export function useCore(
     commands?: boolean;
     pool?: boolean;
     listen?: string;
+    tools?: string;
   } = {},
 ): Core {
   let proc: ChildProcess | undefined;
@@ -56,6 +57,7 @@ export function useCore(
       ...(options.commands ? ["-commands"] : []),
       ...(options.pool ? ["-pool"] : []),
       ...(options.listen ? ["-listen", options.listen] : []),
+      ...(options.tools ? ["-tools", options.tools] : []),
     ];
     const p = spawn("go", ["run", "./e2e/panelcore", ...flags], {
       cwd: join(import.meta.dirname, "..", ".."),

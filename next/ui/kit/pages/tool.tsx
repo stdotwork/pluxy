@@ -10,6 +10,7 @@ import { shownPath } from "../save";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Button, Notice, PageHead, useKit, useLoad } from "../ui";
+import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
 import {
   ConnectButtons,
@@ -390,8 +391,10 @@ function ToolView(props: { id: string }) {
   const [pasteModel, setPasteModel] = useState<string>();
   const [configuredModel, setConfiguredModel] = useState<string>();
   const [note, setNote] = useState<RowNote>();
+  const [agentNote, setAgentNote] = useState<RowNote>();
   const [lastConnectReason, setLastConnectReason] = useState<string>();
   const test = useToolTest(props.id);
+  const agentChoice = useAgentToolsChoice();
   const stepsRef = useRef<HTMLElement>(null);
   const seen = useSeenAt(state.setup.data);
 
@@ -467,6 +470,7 @@ function ToolView(props: { id: string }) {
     <ConnectButtons
       client={client}
       model={chosenModel}
+      agentTools={canConnect ? choiceFor(client, agentChoice) : undefined}
       changed={modelChanged}
       primary={!byPluxy || status === "needs-update"}
       onDone={onConnectDone}
@@ -555,6 +559,14 @@ function ToolView(props: { id: string }) {
           }}
         />
       )}
+      <AgentToolsSection
+        client={client}
+        choice={canConnect ? agentChoice : undefined}
+        onDone={setAgentNote}
+        onChanged={onConnectChanged}
+      >
+        {agentNote && <NoteLine note={agentNote} />}
+      </AgentToolsSection>
       {hasSteps &&
         (canCoreConnect ? (
           <details class="tool-by-hand card" data-part="tool-by-hand">

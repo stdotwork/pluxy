@@ -332,6 +332,43 @@
     text-align: end;
   }
 
+  .tools-row-extra {
+    padding: 0 calc(var(--s) * 3.5) calc(var(--s) * 3) calc(var(--s) * 6.5 + 28px);
+  }
+
+  .tool-agent .tool-agent-control {
+    display: flex;
+    gap: calc(var(--s) * 2.5);
+    align-items: flex-start;
+    justify-self: start;
+    max-width: 44rem;
+  }
+
+  .tool-agent .check > input {
+    flex: none;
+    margin-block-start: calc((var(--px-font-size) * var(--px-font-line-height) - 16px) / 2);
+  }
+
+  .tool-agent-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .tool-agent-label {
+    color: var(--px-color-text);
+    font-size: var(--px-font-size);
+  }
+
+  .tool-agent-hint {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .tool-agent input:disabled + .track {
+    opacity: 0.6;
+  }
+
   @container (max-width: 34em) {
     .tools-row-line {
       grid-template-columns: minmax(0, 1fr);
@@ -343,6 +380,10 @@
       grid-column: 1;
       justify-self: start;
       padding: 0 calc(var(--s) * 3.5) calc(var(--s) * 2.5);
+    }
+
+    .tools-row-extra {
+      padding-inline-start: calc(var(--s) * 3.5);
     }
   }
 

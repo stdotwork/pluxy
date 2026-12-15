@@ -509,8 +509,12 @@ describe("api body and reply shaping", () => {
     await f.client.switchSetup("/cpa/config.yaml", undefined, false);
     await f.client.switchBack(true);
     await f.client.connectClient(ID);
-    await f.client.connectClient(ID, "", "claude-opus");
-    await f.client.connectClient(ID, "Work", "claude-opus");
+    await f.client.connectClient(ID, { label: "", model: "claude-opus" });
+    await f.client.connectClient(ID, { label: "Work", model: "claude-opus" });
+    await f.client.connectClient(ID, { label: "Work", agentTools: false });
+    await f.client.connectClient(ID, { agentTools: true });
+    await f.client.setAgentTools(ID, false);
+    await f.client.setAgentTools(ID, true);
     await f.client.testClient(ID);
     await f.client.testClient(ID, {});
     await f.client.testClient(ID, { key_id: "k1" });
@@ -546,6 +550,14 @@ describe("api body and reply shaping", () => {
         path: `/setup/clients/${ENCODED_ID}/connect`,
         body: { label: "Work", model: "claude-opus" },
       },
+      {
+        method: "POST",
+        path: `/setup/clients/${ENCODED_ID}/connect`,
+        body: { label: "Work", agent_tools: false },
+      },
+      { method: "POST", path: `/setup/clients/${ENCODED_ID}/connect`, body: { agent_tools: true } },
+      { method: "POST", path: `/setup/clients/${ENCODED_ID}/agent-tools`, body: { on: false } },
+      { method: "POST", path: `/setup/clients/${ENCODED_ID}/agent-tools`, body: { on: true } },
       { method: "POST", path: `/setup/clients/${ENCODED_ID}/test`, body: undefined },
       { method: "POST", path: `/setup/clients/${ENCODED_ID}/test`, body: undefined },
       { method: "POST", path: `/setup/clients/${ENCODED_ID}/test`, body: { key_id: "k1" } },
