@@ -1,9 +1,16 @@
 package core
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,14 +23,17 @@ import (
 
 const lentHome = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-func lendTo(t *testing.T, c *Core, extension string) {
+func lendTo(t *testing.T, c *Core, extensions ...string) {
 	t.Helper()
 	if err := c.creds.SetLeaseHome(lentHome); err != nil {
 		t.Fatal(err)
 	}
-	lease := cred.Record{ID: "lent-1", Extension: extension, State: cred.StateActive,
-		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "tok", ExpiresAt: time.Now().Add(time.Hour).Unix()}}
-	if errs := c.creds.SetLeased(lentHome, []cred.Record{lease}, nil); len(errs) > 0 {
+	leases := []cred.Record{}
+	for i, extension := range extensions {
+		leases = append(leases, cred.Record{ID: fmt.Sprintf("lent-%d", i+1), Extension: extension, State: cred.StateActive,
+			Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "tok", ExpiresAt: time.Now().Add(time.Hour).Unix()}})
+	}
+	if errs := c.creds.SetLeased(lentHome, leases, nil); len(errs) > 0 {
 		t.Fatal(errs)
 	}
 }
@@ -131,6 +141,135 @@ func TestADeviceTriesToInstallAProviderAgainAfterTheRetryWait(t *testing.T) {
 	waitUntil(t, "the device to try installing the package a second time", func() bool {
 		return strings.Count(logged.String(), "installing it from the packages pluxy vouches for") >= 2
 	})
+}
+
+type slowDownloads struct {
+	release map[string]func()
+	letGo   map[string]chan struct{}
+
+	mu        sync.Mutex
+	started   []string
+	cancelled []string
+}
+
+func (d *slowDownloads) record(list *[]string, id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	*list = append(*list, id)
+}
+
+func (d *slowDownloads) seen(list *[]string, id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Contains(*list, id)
+}
+
+func startSlowLentDevice(t *testing.T, ids ...string) (trustHarness, *slowDownloads, *syncBuffer) {
+	t.Helper()
+	logged := captureCoreLog(t)
+	d := &slowDownloads{release: map[string]func(){}, letGo: map[string]chan struct{}{}}
+	archives := map[string][]byte{}
+	for _, id := range ids {
+		archives[id] = archiveOf(t, []struct {
+			name, body string
+			mode       int64
+		}{{"pluxy-extension.json", strings.Replace(themeManifestAt("1.0.0"), lentPackage, id, 1), 0o644}, {"themes/dusk.json", `{"name": "Dusk"}`, 0o644}})
+		ch := make(chan struct{})
+		d.letGo[id], d.release[id] = ch, sync.OnceFunc(func() { close(ch) })
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		d.record(&d.started, id)
+		select {
+		case <-d.letGo[id]:
+			_, _ = w.Write(archives[id])
+		case <-r.Context().Done():
+			d.record(&d.cancelled, id)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() {
+		for _, release := range d.release {
+			release()
+		}
+	})
+	entries := map[string]any{}
+	for id, arc := range archives {
+		entries[id] = map[string]any{"title": id, "summary": "One theme.", "kinds": []string{"theme"},
+			"releases": []any{map[string]any{"version": "1.0.0", "artifacts": map[string]any{"any": map[string]any{
+				"url": srv.URL + "/package.tar.gz?id=" + id, "sha256": sha256Of(arc), "size": len(arc)}}}}}
+	}
+	build := newBundledBuild(t)
+	body, err := json.Marshal(map[string]any{"registry_version": 1, "packages": entries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(build.dir, "index.json"), string(body))
+	h := newBuildCores(t, build, map[string]any{}).start(sha256Of(body))
+	if !h.c.buildFollowed(context.Background()) {
+		t.Fatal("core did not finish reading the packages that come with it")
+	}
+	h.c.registryClient = srv.Client()
+	return h, d, logged
+}
+
+func TestADeviceStopsInstallingAProviderWhoseLeaseIsGone(t *testing.T) {
+	h, downloads, logged := startSlowLentDevice(t, lentPackage)
+	lendTo(t, h.c, lentPackage)
+	waitUntil(t, "the device to start downloading the package it was lent an account of", func() bool { return downloads.seen(&downloads.started, lentPackage) })
+	lendTo(t, h.c)
+	waitUntil(t, "the device to stop the download whose lease is gone", func() bool { return downloads.seen(&downloads.cancelled, lentPackage) })
+	waitUntil(t, "the device to say it stopped", func() bool {
+		return strings.Contains(logged.String(), "link: the home no longer lends accounts of the "+lentPackage+" extension nor has it turned on, so this device stops installing it")
+	})
+	if _, ok := h.c.cur.Load().pkgs[lentPackage]; ok {
+		t.Fatal("the device installed a package whose lease is gone")
+	}
+	if h.c.lentProviders.gaveUp(lentPackage) {
+		t.Error("the stopped install counts as a failure to retry later")
+	}
+	if strings.Contains(logged.String(), "installing it failed") {
+		t.Errorf("the stopped install is logged as a failure: %q", logged.String())
+	}
+	if left, _ := os.ReadDir(filepath.Join(h.c.pkgDir, ".staging")); len(left) > 0 {
+		t.Errorf("the stopped install left %d staged folders behind", len(left))
+	}
+	waitUntil(t, "the device to tell its home it lacks nothing", func() bool { return len(reportedMissing(h.c)) == 0 })
+	lendTo(t, h.c, lentPackage)
+	waitUntil(t, "the lent account to say its provider is being installed again", func() bool {
+		got := lentHealth(t, h)
+		return got.State == route.HealthNoProvider && strings.Contains(got.Why, "installing it now")
+	})
+	downloads.release[lentPackage]()
+	waitUntil(t, "the device to install the package once it is lent an account of it again", func() bool {
+		p, ok := h.c.cur.Load().pkgs[lentPackage]
+		return ok && p.Enabled
+	})
+}
+
+func TestADeviceChecksItsLeasesAgainBeforeEachMissingProviderItInstalls(t *testing.T) {
+	const busy, dropped = "acme/busy", "acme/zthemes"
+	h, downloads, logged := startSlowLentDevice(t, busy, lentPackage, dropped)
+	lendTo(t, h.c, busy)
+	waitUntil(t, "the device to start downloading the first package", func() bool { return downloads.seen(&downloads.started, busy) })
+	lendTo(t, h.c, busy, lentPackage, dropped)
+	downloads.release[busy]()
+	waitUntil(t, "the device to start downloading the next package", func() bool { return downloads.seen(&downloads.started, lentPackage) })
+	lendTo(t, h.c, busy, lentPackage)
+	downloads.release[lentPackage]()
+	waitUntil(t, "the device to install the package it is still lent", func() bool {
+		p, ok := h.c.cur.Load().pkgs[lentPackage]
+		return ok && p.Enabled
+	})
+	waitUntil(t, "the device to look at its leases again", func() bool {
+		return slices.Equal(reportedMissing(h.c), []string{busy, lentPackage}) || downloads.seen(&downloads.started, dropped)
+	})
+	if downloads.seen(&downloads.started, dropped) {
+		t.Errorf("the device went on to download %s after its lease was gone", dropped)
+	}
+	if n := strings.Count(logged.String(), "installing it from the packages pluxy vouches for"); n != 2 {
+		t.Errorf("the device started %d installs, want 2: %q", n, logged.String())
+	}
 }
 
 func TestAnAccountOfThisPluxyWhoseExtensionIsNotInstalledSaysSo(t *testing.T) {

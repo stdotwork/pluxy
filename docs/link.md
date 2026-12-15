@@ -200,7 +200,12 @@ lent account, and nothing else. Only packages that come with pluxy, or that come
 registry the device trusts, are installed. An unverified package is never installed by the device,
 so pluxy never installs one without a person's consent (`pluxy ext install <id>` asks for it). A
 provider the person turned off on the device stays off, and an extension that fails to start is not
-reinstalled. The device tries one install at a time. It logs `link: the home lends accounts of the
+reinstalled. The device tries one install at a time and reads its leases again before each one. When
+the home stops lending every account of an extension the device is installing, and does not have that
+extension turned on itself, the device stops the install and logs `link: the home no longer lends
+accounts of the <id> extension nor has it turned on, so this device stops installing it`; a stopped
+install leaves nothing behind and is not a failure, so the device installs the extension as soon as
+it is lent one again. It logs `link: the home lends accounts of the
 <id> extension, which this device does not have; installing it from the packages pluxy vouches for`
 when it starts, and `link: installed the <id> extension for the accounts the home lends` when it
 succeeds. After a failure (no registry has it, the registry cannot be reached, the install failed)

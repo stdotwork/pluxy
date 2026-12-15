@@ -213,6 +213,10 @@ func (c *Core) installPackage(ctx context.Context, req InstallRequest, checkHome
 	if err != nil {
 		return PackageView{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		staged.Discard()
+		return PackageView{}, err
+	}
 	return c.commit(staged, req, checkHome)
 }
 
