@@ -229,6 +229,37 @@ func TestStatusStopsWaitingForATailscaleThatHangs(t *testing.T) {
 	}
 }
 
+func TestAFindThatHangsIsCoveredByTheReadDeadline(t *testing.T) {
+	withReadLimit(t, 300*time.Millisecond)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	hangs := func(string) string {
+		<-release
+		return ""
+	}
+	m := NewMethod(hangs, func() (string, bool) { return "127.0.0.1:7589", false }, true)
+	var wg sync.WaitGroup
+	problems := make([]*management.NetworkProblem, 3)
+	for i := range problems {
+		wg.Go(func() { problems[i] = m.Status(context.Background()).Problem })
+	}
+	answered := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(answered)
+	}()
+	select {
+	case <-answered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("three reads still waited 2 s after a 300 ms read limit while finding tailscale hung")
+	}
+	for _, p := range problems {
+		if p == nil || p.Code != management.TailscaleProblemNoAnswer {
+			t.Fatalf("problem %+v; want no_answer", p)
+		}
+	}
+}
+
 func TestOneDeadlineCoversTheWholeRead(t *testing.T) {
 	withReadLimit(t, 400*time.Millisecond)
 	m, _ := fakeMethod(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), HangMillis: 250}, "127.0.0.1:7589")

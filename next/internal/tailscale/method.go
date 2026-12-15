@@ -42,12 +42,15 @@ func (m *Method) read(ctx context.Context) reading {
 	m.mu.Lock()
 	f := m.flight
 	if f == nil {
-		c, findErr := Find(m.getenv)
-		f = &flight{done: make(chan struct{}), deadline: time.Now().Add(m.limit), program: c.Program}
+		f = &flight{done: make(chan struct{}), deadline: time.Now().Add(m.limit)}
 		m.flight = f
 		rctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), f.deadline)
 		go func() {
 			defer cancel()
+			c, findErr := Find(m.getenv)
+			m.mu.Lock()
+			f.program = c.Program
+			m.mu.Unlock()
 			got := m.readWith(rctx, c, findErr)
 			m.mu.Lock()
 			f.got = got
@@ -65,7 +68,10 @@ func (m *Method) read(ctx context.Context) reading {
 	case <-late.C:
 	case <-ctx.Done():
 	}
-	return troubled(f.program, noAnswer(m.seconds()))
+	m.mu.Lock()
+	program := f.program
+	m.mu.Unlock()
+	return troubled(program, noAnswer(m.seconds()))
 }
 
 func (m *Method) readWith(ctx context.Context, c CLI, err error) reading {
