@@ -148,7 +148,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	defer resp.Body.Close()
 	send.headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return send.costOnError(sdk.RelayStream(ctx, resp.Body, send, streamDecoders[wire.format](), sdk.ReportLosses(call.Request.BodyReachesClient(wire.format, true)),
+		return send.costOnError(sdk.RelayStream(ctx, resp.Body, send, streamDecoders[wire.format](s.profile().reasoningTag()), sdk.ReportLosses(call.Request.BodyReachesClient(wire.format, true)),
 			sdk.StreamFailuresAs(func(status int, raw []byte) *llm.Error {
 				return statusError(status, resp.Header, raw, call.Request.Model, wire.format)
 			})))
@@ -157,7 +157,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	events, losses, err := decodeResponse(wire.format, raw, call.Request.Stream)
+	events, losses, err := decodeResponse(wire.format, raw, call.Request.Stream, s.profile().reasoningTag())
 	if err != nil {
 		return llm.MarkContextOverflow(err)
 	}
@@ -561,7 +561,8 @@ func buildBodyFor(req llm.Request, target string, s settings, cacheScope string)
 	switch target {
 	case llm.FormatOpenAIChat:
 		encode = func(r llm.Request) ([]byte, []llm.Loss, error) {
-			return openaichat.EncodeRequestWith(r, openaichat.EncodeOptions{ServiceTier: f.serviceTier, Verbosity: f.verbosity, WebSearch: f.webSearch, CandidateCount: f.candidateCount, CandidateCountAnyModel: f.candidateCountAnyModel, CandidateCountMax: f.candidateCountMax, AssistantAnnotations: f.assistantAnnotations, RemoteMedia: f.remoteMedia, TopK: f.topK, Modalities: f.modalities})
+			return openaichat.EncodeRequestWith(r, openaichat.EncodeOptions{ServiceTier: f.serviceTier, Verbosity: f.verbosity, WebSearch: f.webSearch, CandidateCount: f.candidateCount, CandidateCountAnyModel: f.candidateCountAnyModel, CandidateCountMax: f.candidateCountMax, AssistantAnnotations: f.assistantAnnotations, RemoteMedia: f.remoteMedia, TopK: f.topK, Modalities: f.modalities,
+				ReasoningTag: s.profile().reasoningTag()})
 		}
 	case llm.FormatOpenAIResponses:
 		encode = func(r llm.Request) ([]byte, []llm.Loss, error) {
@@ -712,21 +713,23 @@ func replyNames(req llm.Request, tr *llm.Translation) map[string]string {
 	return back
 }
 
-var streamDecoders = map[string]func() sdk.StreamDecoder{
-	llm.FormatOpenAIChat:        func() sdk.StreamDecoder { return openaichat.NewStreamDecoder() },
-	llm.FormatOpenAIResponses:   func() sdk.StreamDecoder { return openairesponses.NewStreamDecoder() },
-	llm.FormatAnthropicMessages: func() sdk.StreamDecoder { return anthropicmessages.NewStreamDecoder() },
-	llm.FormatGeminiGenerate:    func() sdk.StreamDecoder { return geminigenerate.NewStreamDecoder() },
+var streamDecoders = map[string]func(reasoningTag string) sdk.StreamDecoder{
+	llm.FormatOpenAIChat: func(tag string) sdk.StreamDecoder {
+		return openaichat.NewStreamDecoderWith(openaichat.DecodeOptions{ReasoningTag: tag})
+	},
+	llm.FormatOpenAIResponses:   func(string) sdk.StreamDecoder { return openairesponses.NewStreamDecoder() },
+	llm.FormatAnthropicMessages: func(string) sdk.StreamDecoder { return anthropicmessages.NewStreamDecoder() },
+	llm.FormatGeminiGenerate:    func(string) sdk.StreamDecoder { return geminigenerate.NewStreamDecoder() },
 }
 
 func logReplyLoss(l llm.Loss) {
 	fmt.Fprintf(os.Stderr, "reply loss: %s %s (%s)\n", l.Kind, l.Path, l.Detail)
 }
 
-func decodeResponse(format string, raw []byte, clientStreams bool) ([]llm.Event, []llm.Loss, error) {
+func decodeResponse(format string, raw []byte, clientStreams bool, reasoningTag string) ([]llm.Event, []llm.Loss, error) {
 	switch format {
 	case llm.FormatOpenAIChat:
-		return openaichat.DecodeResponseLosses(raw)
+		return openaichat.DecodeResponseLossesWith(raw, openaichat.DecodeOptions{ReasoningTag: reasoningTag})
 	case llm.FormatGeminiGenerate:
 		return geminigenerate.DecodeResponseLosses(raw)
 	case llm.FormatOpenAIResponses:

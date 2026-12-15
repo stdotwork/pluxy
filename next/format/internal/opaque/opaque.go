@@ -62,3 +62,43 @@ func routerTag(s string) bool {
 	}
 	return true
 }
+
+func Tag(tag, blob string) string {
+	if !reasoningTag(tag) || !taggableBlob(blob) {
+		return ""
+	}
+	return tag + "#" + blob
+}
+
+func Tagged(s string) (tag, blob string, ok bool) {
+	tag, blob, ok = strings.Cut(s, "#")
+	if !ok || !reasoningTag(tag) || !taggableBlob(blob) {
+		return "", "", false
+	}
+	return tag, blob, true
+}
+
+func reasoningTag(s string) bool {
+	if s == "" || len(s) > 32 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func taggableBlob(s string) bool {
+	if s == "" || len(s) > MaxOpenAIEncryptedReasoning {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("+/-_=.", c) >= 0) {
+			return false
+		}
+	}
+	return true
+}

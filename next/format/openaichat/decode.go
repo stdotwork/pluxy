@@ -319,6 +319,8 @@ type StreamDecoder struct {
 	mediaBytes       int
 	losses           []llm.Loss
 	otherCands       map[int]*otherCand
+	reasoningTag     string
+	details          reasoningDetails
 }
 
 type otherCand struct {
@@ -336,7 +338,12 @@ type otherCand struct {
 }
 
 func NewStreamDecoder() *StreamDecoder {
-	return &StreamDecoder{text: -1, reasoning: -1, tools: map[int]*toolCall{}, extra: map[int]json.RawMessage{}, choices: map[int]bool{}, used: map[string]bool{}}
+	return NewStreamDecoderWith(DecodeOptions{})
+}
+
+func NewStreamDecoderWith(opts DecodeOptions) *StreamDecoder {
+	return &StreamDecoder{text: -1, reasoning: -1, tools: map[int]*toolCall{}, extra: map[int]json.RawMessage{}, choices: map[int]bool{}, used: map[string]bool{},
+		reasoningTag: opts.ReasoningTag}
 }
 
 func (d *StreamDecoder) open(kind string, ev *[]llm.Event, item llm.ItemStart) int {
@@ -365,9 +372,34 @@ func (d *StreamDecoder) closeItem(idx *int, ev *[]llm.Event) {
 			}
 			d.textRunes, d.rawRunes = 0, 0
 		}
+		if idx == &d.reasoning && d.reasoningTag != "" {
+			end.Opaque = d.details.take(d.reasoningTag)
+		}
 		*ev = append(*ev, end)
 		*idx = -1
 	}
+}
+
+func (d *StreamDecoder) keepDetails(raw json.RawMessage, field string, ev *[]llm.Event) {
+	if d.reasoningTag == "" || len(raw) == 0 {
+		return
+	}
+	if !d.details.add(raw) {
+		d.losses = llm.AddLoss(d.losses, llm.Loss{Kind: llm.LossDropped, Path: "choices[0].delta.reasoning_details",
+			Detail: "reasoning details larger than a reply can carry back"})
+		return
+	}
+	if d.reasoning < 0 && d.next == 0 && len(d.details.list) > 0 {
+		d.reasoning = d.open(llm.ItemReasoning, ev, llm.ItemStart{ReasoningField: field})
+	}
+}
+
+func (d *StreamDecoder) closeLateDetails(ev *[]llm.Event) {
+	if d.reasoningTag == "" || len(d.details.list) == 0 {
+		return
+	}
+	d.reasoning = d.open(llm.ItemReasoning, ev, llm.ItemStart{})
+	d.closeItem(&d.reasoning, ev)
 }
 
 func (d *StreamDecoder) addNativeAnnotations(raw json.RawMessage) {
@@ -451,6 +483,7 @@ func (d *StreamDecoder) closeAll(ev *[]llm.Event) {
 	clear(d.tools)
 	clear(d.extra)
 	d.last = nil
+	d.closeLateDetails(ev)
 }
 
 func (d *StreamDecoder) content(s string, ev *[]llm.Event) {
@@ -627,6 +660,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 			d.decodeOtherChoice(ch, &out)
 			continue
 		}
+		d.keepDetails(ch.Delta.Details, ch.Delta.field(), &out)
 		if r := ch.Delta.text() + ch.Delta.Content.thinkingText(); r != "" {
 			d.closeItem(&d.text, &out)
 			if d.reasoning < 0 {
@@ -1227,6 +1261,10 @@ func DecodeResponse(body []byte) ([]llm.Event, error) {
 }
 
 func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
+	return DecodeResponseLossesWith(body, DecodeOptions{})
+}
+
+func DecodeResponseLossesWith(body []byte, opts DecodeOptions) ([]llm.Event, []llm.Loss, error) {
 	var c completion
 	if err := rawjson.Unmarshal(body, &c); err != nil {
 		return nil, nil, malformed("upstream sent a malformed response", body)
@@ -1292,8 +1330,19 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 		losses = m.Content.addLosses(losses, "choices[0].message.content")
 		reasoning := m.text() + m.Content.thinkingText()
 		tagged, text := parseThink(content)
-		if reasoning != "" {
+		var details *llm.Opaque
+		if opts.ReasoningTag != "" {
+			var l reasoningDetails
+			if l.addWhole(m.Details) {
+				details = l.take(opts.ReasoningTag)
+			} else {
+				losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossDropped, Path: "choices[0].message.reasoning_details",
+					Detail: "reasoning details larger than a reply can carry back"})
+			}
+		}
+		if reasoning != "" || details != nil {
 			item(llm.ItemStart{Kind: llm.ItemReasoning, ReasoningField: m.field()}, reasoning, llm.EventReasoningDelta, nil, nil)
+			out[len(out)-1].Opaque = details
 		}
 		if tagged != "" && tagged != reasoning {
 			item(llm.ItemStart{Kind: llm.ItemReasoning}, tagged, llm.EventReasoningDelta, nil, nil)

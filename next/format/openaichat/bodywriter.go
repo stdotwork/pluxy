@@ -192,7 +192,7 @@ func knownContent(c any) bool {
 }
 
 func appendMessage(dst []byte, m *outMessage) []byte {
-	if len(m.raw) > 0 || !knownContent(m.Content) {
+	if len(m.raw) > 0 || len(m.ReasoningDetails) > 0 || !knownContent(m.Content) {
 		return appendRaw(dst, marshal(m, m.raw))
 	}
 	dst = append(dst, `{"role":`...)
