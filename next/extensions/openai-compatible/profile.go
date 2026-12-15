@@ -10,12 +10,20 @@ type profile struct {
 	valid      bool
 	google     bool
 	reportsUSD bool
+	openRouter bool
 	projects   []string
 }
 
 func (s settings) profile() profile { return profileOf(s.BaseURL) }
 
 func (p profile) name() string { return strings.ToLower(p.host) }
+
+func (p profile) reasoningTag() string {
+	if p.openRouter {
+		return "openrouter"
+	}
+	return ""
+}
 
 func profileOf(baseURL string) profile {
 	raw := strings.TrimSpace(baseURL)
@@ -32,7 +40,8 @@ func profileOf(baseURL string) profile {
 		return p
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	p.reportsUSD = host == "openrouter.ai"
+	p.openRouter = host == "openrouter.ai"
+	p.reportsUSD = p.openRouter
 	if host != "googleapis.com" && !strings.HasSuffix(host, ".googleapis.com") {
 		return p
 	}

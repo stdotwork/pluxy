@@ -750,7 +750,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			b.loseUnstarted(ev)
 			return nil
 		}
-		if ev.Opaque != nil {
+		if ev.Opaque != nil && ev.Opaque.Format != llm.FormatOpenAIChat {
 			opaque := untagged(ev.Opaque.Data)
 			if e := s.held.Keep(len(opaque) - len(it.opaque)); e != nil {
 				return s.overflow(e)
@@ -1043,7 +1043,7 @@ func (a *Aggregator) add(ev llm.Event) {
 			return
 		}
 		it.done = b.deliverable(it)
-		if ev.Opaque != nil {
+		if ev.Opaque != nil && ev.Opaque.Format != llm.FormatOpenAIChat {
 			it.opaque = untagged(ev.Opaque.Data)
 			a.meter.Built(replysize.Text(ev.Opaque.Data))
 		}

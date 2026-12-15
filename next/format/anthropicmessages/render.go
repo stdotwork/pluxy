@@ -207,6 +207,10 @@ func signature(ev llm.Event) string {
 	switch {
 	case o.Format == llm.FormatOpenAIResponses && openairesponses.IsCarriedReasoning(o.Data):
 		return o.Data
+	case o.Format == llm.FormatOpenAIChat:
+		if _, _, tagged := openairesponses.TaggedReasoning(o.Data); tagged {
+			return o.Data
+		}
 	case o.Format == llm.FormatGeminiGenerate && o.Data != "":
 		return o.Data
 	case o.Format == llm.OpaqueDevin && o.Data != "":

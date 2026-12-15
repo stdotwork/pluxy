@@ -462,6 +462,7 @@ type outMessage struct {
 	Content          any               `json:"content,omitempty"`
 	ReasoningContent string            `json:"reasoning_content,omitempty"`
 	Reasoning        string            `json:"reasoning,omitempty"`
+	ReasoningDetails []reasoningDetail `json:"reasoning_details,omitempty"`
 	ToolCalls        []json.RawMessage `json:"tool_calls,omitempty"`
 	ToolCallID       string            `json:"tool_call_id,omitempty"`
 
@@ -587,6 +588,7 @@ type EncodeOptions struct {
 	Modalities             bool
 	CandidateCountAnyModel bool
 	CandidateCountMax      int
+	ReasoningTag           string
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
@@ -783,12 +785,14 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 
 	var msgs []*outMessage
 	reasoning, reasoningField := "", ""
+	var details []reasoningDetail
 	takeReasoning := func(m *outMessage) {
 		m.setReasoning(reasoning, reasoningField)
-		reasoning, reasoningField = "", ""
+		m.ReasoningDetails = joinDetails(m.ReasoningDetails, details)
+		reasoning, reasoningField, details = "", "", nil
 	}
 	flushReasoning := func() {
-		if reasoning != "" {
+		if reasoning != "" || details != nil {
 			empty := ""
 			m := &outMessage{Role: llm.RoleAssistant, Content: &empty}
 			takeReasoning(m)
@@ -815,10 +819,22 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		}
 		switch it.Type {
 		case llm.ItemTypeReasoning:
-			if it.Origin != nil && it.Origin.Format != format && it.Text != "" {
+			origin := it.Origin
+			if carried := carriedDetails(messagesSignature(origin), opts.ReasoningTag); carried != nil {
+				rest := *origin
+				rest.Raw = rawjson.Rest(rawjson.Object(origin.Raw), "signature")
+				origin = &rest
+				if n := len(msgs); it.Text == "" && reasoning == "" && details == nil && n > 0 && msgs[n-1].Role == llm.RoleAssistant {
+					msgs[n-1].ReasoningDetails = joinDetails(msgs[n-1].ReasoningDetails, carried)
+					e.kept(origin)
+					break
+				}
+				details = joinDetails(details, carried)
+			}
+			if origin != nil && origin.Format != format && it.Text != "" {
 				e.lose(llm.LossApproximated, p, "reasoning summary sent as the next assistant message's reasoning_content")
 			}
-			e.kept(it.Origin)
+			e.kept(origin)
 			if reasoning == "" {
 				reasoningField = reasoningFieldOf(it.Origin)
 			}
@@ -847,7 +863,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 					}
 				}
 			}
-			if n := len(msgs); it.Role == llm.RoleAssistant && n > 0 && reasoning == "" && len(raw) == 0 {
+			if n := len(msgs); it.Role == llm.RoleAssistant && n > 0 && reasoning == "" && details == nil && len(raw) == 0 {
 				if last := msgs[n-1]; last.Role == llm.RoleAssistant && len(last.ToolCalls) > 0 && last.ToolCallID == "" {
 					if content == nil {
 						if dropped {
@@ -867,13 +883,13 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			msgs = append(msgs, m)
 		case llm.ItemTypeToolCall:
 			var last *outMessage
-			if n := len(msgs); n > 0 && msgs[n-1].Role == llm.RoleAssistant && msgs[n-1].ToolCallID == "" && reasoning == "" {
+			if n := len(msgs); n > 0 && msgs[n-1].Role == llm.RoleAssistant && msgs[n-1].ToolCallID == "" && reasoning == "" && details == nil {
 				last = msgs[n-1]
 			} else {
 				last = &outMessage{Role: llm.RoleAssistant}
 				msgs = append(msgs, last)
 			}
-			if reasoning != "" {
+			if reasoning != "" || details != nil {
 				takeReasoning(last)
 			}
 			if it.Custom {
