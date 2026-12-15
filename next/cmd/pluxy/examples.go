@@ -243,6 +243,9 @@ var commandExamples = map[string][]example{
 	"account refresh": {
 		{"pluxy account refresh acc_3f2a9c1b", "renew an account's credential now"},
 	},
+	"account move-to-home": {
+		{"pluxy account move-to-home acc_3f2a9c1b", "move this pluxy's own sign-in to its home, which lends it back here"},
+	},
 	"account set": {
 		{"pluxy account set acc_3f2a9c1b label=work priority=10", "give an account a name and routing priority"},
 		{"pluxy account set acc_3f2a9c1b priority=null", "null puts a setting back to its default"},

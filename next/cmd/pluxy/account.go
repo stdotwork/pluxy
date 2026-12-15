@@ -1073,6 +1073,9 @@ func (x *invocation) loginEnded(l management.Login, body []byte, done string) er
 	case management.LoginDone:
 		if !x.json {
 			x.printf("account %s %s\n", x.cell(accountShown(l.Account, l.Name)), done)
+			if l.MoveCancelled {
+				x.printf("its pending move to your home was cancelled: this pluxy keeps the new sign-in and refreshes it\n")
+			}
 		}
 		return nil
 	case management.LoginCancelled:
@@ -1418,6 +1421,13 @@ func runAccountRefresh(x *invocation) error {
 			line += ": its credential expires " + time.Unix(r.Account.ExpiresAt, 0).Local().Format(time.DateTime)
 		}
 		x.printf("%s\n", line)
+	})
+}
+
+func runAccountMoveToHome(x *invocation) error {
+	var r management.MoveToHomeReply
+	return x.call(http.MethodPost, accountPath(x.args[0])+"/move-to-home", nil, nil, &r, func() {
+		x.printf("account %s moved to your home %s as %s; it is lent back to this pluxy\n", x.args[0], r.Home.Name, r.Account)
 	})
 }
 

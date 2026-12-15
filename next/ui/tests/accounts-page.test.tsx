@@ -756,3 +756,14 @@ test("an account lent by the home is marked From your home in its row; the other
   expect(marked).toHaveLength(1);
   expect(marked[0]?.textContent).toContain("lent");
 });
+
+const EARLIER_MOVE = "2026-12-01T10:00:00Z";
+
+test("an account with a move pending says it is not refreshed until the home confirms; the others do not", async () => {
+  const page = await mount([
+    reply(account("own"), account("moving", { moving: { home: "0".repeat(32), since: EARLIER_MOVE } })),
+  ]);
+  const marked = rows(page.root).filter((r) => r.textContent.includes("not refreshed until it confirms"));
+  expect(marked).toHaveLength(1);
+  expect(marked[0]?.textContent).toContain("moving");
+});

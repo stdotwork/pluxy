@@ -33,6 +33,9 @@ func runAccountList(x *invocation) error {
 			if a.QuotaOnly {
 				health += " (" + leftOutWords[route.LeftQuotaOnly] + ")"
 			}
+			if a.Moving != nil {
+				health += " (" + movingWords + ")"
+			}
 			until := "-"
 			switch {
 			case a.Health.Until != nil:
@@ -46,6 +49,8 @@ func runAccountList(x *invocation) error {
 		x.table(rows)
 	})
 }
+
+const movingWords = "moving to home, refresh paused until the home confirms"
 
 func accessOf(kind string) string {
 	switch kind {

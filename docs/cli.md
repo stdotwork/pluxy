@@ -863,7 +863,7 @@ on this computer and may be kept in the shell's history.
 
 ### `pluxy account login <id>`
 
-Sign in to an account again, following the sign-in as account add does.
+Sign in to an account again, following the sign-in as account add does. On an account with a move to the home pending, the new sign-in cancels the move and says so: the account stays this pluxy's own and refreshes here.
 
 | Flag | What it does |
 | --- | --- |
@@ -904,6 +904,10 @@ Remove an account and its credential.
 ### `pluxy account refresh <id>`
 
 Renew an account's credential now.
+
+### `pluxy account move-to-home <id>`
+
+Move a sign-in this pluxy signed in to itself to its home: the home keeps it, refresh token included, and lends it back to this pluxy, which then deletes its own copy and never refreshes it again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused over a plain `http` address that is not on this computer or a tailnet, and for an account whose `proxy_url` or a setting names this computer while the home is on another one. Prints the home's name and the ID it keeps the account under. When the home's pluxy answers without taking it (it has that account already, does not run its extension, no longer knows this device, or is too old to take moves), the command fails, says why, and the account stays here, refreshing again. When the move was sent but the home did not confirm it, the command fails and says the move is pending: the account stays moving, not refreshed, until the home confirms it on the next connect, and `pluxy account list` and `pluxy account show` mark it as moving. When a new sign-in cancels the move while it is on its way, the command fails and says the home took a copy, which it keeps beside this pluxy's.
 
 ### `pluxy account set <id> <name=value>...`
 
@@ -1071,6 +1075,10 @@ Whether this pluxy is linked to a home, and its connection to it.
 
 Unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it
 can be reached.
+
+### `pluxy home take-over <backup>`
+
+Make this pluxy the home after its old home is gone for good. `<backup>` is a folder holding copies of the old home's credential files (its `credentials` folder, one `.json` file per account): it reads only the folder's regular `.json` files (not symlinks or subfolders), opens each once, and refuses before sending when the request they make would be larger than 1 MiB, the most a management request carries. Core checks every record first, and a refused take-over changes nothing, the link included: it refuses when this pluxy is a home already, a record is not a valid sign-in, an ID appears twice, an account ID is used here, or this pluxy's own copy of a record's upstream account is turned off, waiting for a new sign-in or on hold. Once all pass, it unlinks from the old home if it is linked, then takes each account in the folder as this pluxy's own, under the same ID. An account this pluxy is still moving to its old home that the backup does not hold gets its move cancelled and stays this pluxy's own; the command lists them. Run again after it stopped partway, it skips the accounts it already took, even when they were refreshed since. Other devices run `pluxy unlink`, then `pluxy link <address>` of this pluxy ([link.md](link.md#when-the-home-is-gone-for-good)).
 
 ## Routing and models
 

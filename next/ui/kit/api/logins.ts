@@ -49,6 +49,7 @@ export interface Login {
   from_this_computer?: boolean;
   error?: LoginError;
   same_as?: string;
+  move_cancelled?: boolean;
 }
 
 export const loginsApi = (host: Host) => ({

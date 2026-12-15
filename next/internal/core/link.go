@@ -56,7 +56,11 @@ func (c *Core) startLink() {
 	c.node.OnHomeChange(c.setLeaseHome)
 	c.node.OnLeases(c.borrow)
 	c.creds.OnLeaseRefused(c.node.Ask)
-	c.node.OnOnline(c.creds.AskAgain)
+	c.node.OnOnline(func() {
+		c.creds.AskAgain()
+		go c.resumeMoves()
+	})
+	c.home.OnMove(c.homeAcceptsMove)
 	c.useHomeKeys(c.node.HomeKeys())
 	c.node.OnKeys(c.useHomeKeys)
 	c.node.OnSettings(c.homeSettingsChanged)
@@ -122,6 +126,7 @@ func (c *Core) homeAddresses() management.HomeAddresses {
 }
 
 func (c *Core) handleLink(m *server.Management) {
+	c.handleMoves(m)
 	m.Handle("GET /devices", func(w http.ResponseWriter, r *http.Request) {
 		l, err := c.home.List()
 		if writeLinkError(w, err, "device") {

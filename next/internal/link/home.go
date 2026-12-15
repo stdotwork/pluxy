@@ -59,6 +59,7 @@ type Home struct {
 	onAsk    func(device, account string)
 	onChange func()
 	onUsage  func(device, name string, records []json.RawMessage) (int, error)
+	onMove   func(device, move string, account json.RawMessage) (string, error)
 
 	ctx      context.Context
 	stop     context.CancelFunc

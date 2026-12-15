@@ -112,6 +112,13 @@ export interface UnlinkReply extends LinkStatus {
   home_told: boolean;
 }
 
+export interface TakeOverReply {
+  accounts: string[];
+  moves_cancelled?: string[];
+  unlinked: boolean;
+  home_told: boolean;
+}
+
 export const DEVICES_CHANGED = "devices.changed";
 export const LINK_CHANGED = "link.changed";
 
@@ -128,4 +135,5 @@ export const devicesApi = (host: Host) => ({
   linkToHome: (address: string, name?: string) =>
     host.call<LinkStatus>("POST", "/link", name ? { address, name } : { address }),
   unlink: () => host.call<UnlinkReply>("DELETE", "/link"),
+  takeOver: (accounts: unknown[]) => host.call<TakeOverReply>("POST", "/home/take-over", { accounts }),
 });

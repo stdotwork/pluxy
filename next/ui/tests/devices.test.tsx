@@ -14,7 +14,7 @@ import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import { homeLinkStatus } from "../kit/homeLink";
 import type { Feature, Host, Method, NearbyHome, Reply } from "../kit/host";
-import { endedText } from "../kit/pages/deviceLink";
+import { endedText, MAX_BACKUP_BYTES, readBackup } from "../kit/pages/deviceLink";
 import { DevicesPage } from "../kit/pages/devices";
 import {
   coreMap,
@@ -1006,4 +1006,46 @@ test("the home's wires leave from ports spread along its edge, centred, and neve
   expect(many[0]).toBe(72);
   expect(many[12]).toBe(128);
   expect(many[6]).toBe(100);
+});
+
+const backupFile = (name: string, body: string, size = body.length) => {
+  let read = false;
+  return {
+    file: {
+      name,
+      size,
+      webkitRelativePath: `backup/${name}`,
+      text: async () => {
+        read = true;
+        return body;
+      },
+    },
+    wasRead: () => read,
+  };
+};
+
+test("a backup folder over the take-over cap is refused before any file is read", async () => {
+  const a = backupFile("a.json", "{}", MAX_BACKUP_BYTES / 2 + 1);
+  const b = backupFile("b.json", "{}", MAX_BACKUP_BYTES / 2);
+  const read = await readBackup([a.file, b.file]);
+  expect(read?.kind).toBe("refused");
+  expect(read?.kind === "refused" && read.problem).toContain("more than 1 MiB");
+  expect(a.wasRead() || b.wasRead()).toBe(false);
+});
+
+test("a backup folder under the cap whose request would be over it is refused", async () => {
+  const body = `{"pad":"${"a".repeat(MAX_BACKUP_BYTES - 20)}"}`;
+  const only = backupFile("only.json", body, body.length);
+  const read = await readBackup([only.file]);
+  expect(body.length).toBeLessThanOrEqual(MAX_BACKUP_BYTES);
+  expect(read?.kind === "refused" && read.problem).toContain("more than 1 MiB");
+});
+
+test("a backup folder reads only its own .json files, and says when it has none", async () => {
+  const work = backupFile("work.json", '{"id":"work"}');
+  const notes = backupFile("notes.txt", "hello", MAX_BACKUP_BYTES * 2);
+  const read = await readBackup([work.file, notes.file]);
+  expect(read).toEqual({ kind: "read", folder: "backup", accounts: [{ id: "work" }] });
+  expect(notes.wasRead()).toBe(false);
+  expect(await readBackup([notes.file])).toEqual({ kind: "none", folder: "backup" });
 });

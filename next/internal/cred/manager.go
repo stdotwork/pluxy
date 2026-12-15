@@ -376,7 +376,7 @@ func (m *Manager) renewalFor(r Record) *renewal {
 }
 
 func (m *Manager) Refreshable(r Record) bool {
-	if r.Home != "" || r.Credential.Kind == protocol.CredentialAPIKey || tokenOnly(r.Credential) {
+	if r.Home != "" || r.Moving != nil || r.Credential.Kind == protocol.CredentialAPIKey || tokenOnly(r.Credential) {
 		return false
 	}
 	p := m.provs.Provider(r.Extension)
@@ -964,7 +964,7 @@ func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
 			return cur, fmt.Errorf("%w: account %q's credential is being renewed", ErrConflict, id)
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
-			r.Credential = c
+			r.Credential, r.Moving = c, nil
 			r.State, r.Reason = StateActive, ""
 		})
 		if errors.Is(err, ErrStale) {
@@ -976,6 +976,9 @@ func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
 		m.mu.Lock()
 		delete(m.renewals, id)
 		m.mu.Unlock()
+		if cur.Moving != nil {
+			log.Printf("credentials: account %s: the credential put on it cancelled its move to home %s; this pluxy keeps it and refreshes it", route.LogName(id, cur.Name()), cur.Moving.Home)
+		}
 		m.changed()
 		m.credentialChanged(id)
 		return next, nil
@@ -1241,6 +1244,11 @@ func (m *Manager) SetLeaseHome(home string) error {
 	defer m.leaseMu.Unlock()
 	m.leaseHome = home
 	var errs []error
+	if home != "" {
+		if _, err := m.AbortMoves(home, "this pluxy is linked to another home now"); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	for _, r := range m.store.List() {
 		if r.Home == "" || r.Home == home {
 			continue
@@ -1315,6 +1323,11 @@ func (m *Manager) remove(id string) error {
 	if err := m.store.Delete(id); err != nil {
 		return err
 	}
+	m.forget(id)
+	return nil
+}
+
+func (m *Manager) forget(id string) {
 	m.mu.Lock()
 	delete(m.renewals, id)
 	delete(m.refused, id)
@@ -1330,5 +1343,4 @@ func (m *Manager) remove(id string) error {
 		m.onRemove(id)
 	}
 	m.changed()
-	return nil
 }

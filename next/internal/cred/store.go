@@ -43,6 +43,8 @@ type Record struct {
 	Account       route.Account       `json:"account"`
 	Credential    protocol.Credential `json:"credential"`
 	Renewing      *Renewing           `json:"renewing,omitempty"`
+	Moving        *Moving             `json:"moving,omitempty"`
+	MovedFrom     *MovedFrom          `json:"moved_from,omitempty"`
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
 	IssuedAt      time.Time           `json:"issued_at,omitzero"`
@@ -50,6 +52,18 @@ type Record struct {
 
 type Renewing struct {
 	Since time.Time `json:"since"`
+}
+
+type Moving struct {
+	Home  string    `json:"home"`
+	Move  string    `json:"move"`
+	Since time.Time `json:"since"`
+}
+
+type MovedFrom struct {
+	Device string    `json:"device"`
+	Move   string    `json:"move"`
+	At     time.Time `json:"at"`
 }
 
 func (r Record) cleanReason() string {
@@ -378,6 +392,24 @@ func (s *Store) Delete(id string) error {
 	delete(s.recs, id)
 	delete(s.unsaved, id)
 	s.broken = slices.DeleteFunc(s.broken, func(b Broken) bool { return b.ID == id })
+	return nil
+}
+
+func (s *Store) DeleteAt(id, registration string, version uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.recs[id]
+	if !ok {
+		return noAccount(id)
+	}
+	if cur.Registration != registration || cur.Version != version {
+		return ErrStale
+	}
+	if err := s.b.Delete(id); err != nil {
+		return err
+	}
+	delete(s.recs, id)
+	delete(s.unsaved, id)
 	return nil
 }
 

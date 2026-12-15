@@ -38,6 +38,7 @@ func (h *Home) Handler(gate Gate) http.Handler {
 	mux.HandleFunc("DELETE "+requestsPath+"/{id}", func(w http.ResponseWriter, r *http.Request) { h.serveWithdraw(w, r, gate) })
 	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) { h.serveConnect(w, r, gate) })
 	mux.HandleFunc("DELETE "+devicePath, func(w http.ResponseWriter, r *http.Request) { h.serveLeave(w, r, gate) })
+	mux.HandleFunc("POST "+movesPath, func(w http.ResponseWriter, r *http.Request) { h.serveMove(w, r, gate) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.Active() {
 			respond.Error(w, http.StatusNotFound, "not_found", "404 page not found")
@@ -166,6 +167,7 @@ type homeConn struct {
 	once    sync.Once
 	cancel  context.CancelFunc
 	wake    chan struct{}
+	again   chan struct{}
 }
 
 func (c *homeConn) poke() {
@@ -182,6 +184,8 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
 		case <-ctx.Done():
 			return
 		case <-c.wake:
+		case <-c.again:
+			sentLeases = 0
 		}
 		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysOut)
 		if err == nil {
@@ -247,7 +251,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	now := h.stamp()
-	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1)}
+	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1)}
 	hctx, hcancel := context.WithTimeout(ctx, helloWithin)
 	var hello message
 	err = wsjson.Read(hctx, ws, &hello)
@@ -299,6 +303,13 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 			return nil
 		}),
 		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),
+		msgLeasesAgain: func(context.Context, json.RawMessage) error {
+			select {
+			case c.again <- struct{}{}:
+			default:
+			}
+			return nil
+		},
 		msgLeaseAsk: on(func(_ context.Context, m leaseAsk) error {
 			h.mu.Lock()
 			f := h.onAsk

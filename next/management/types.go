@@ -265,6 +265,7 @@ type Account struct {
 	Version         uint64             `json:"version,omitempty"`
 	ExpiresAt       int64              `json:"expires_at,omitempty"`
 	ServesUntil     *time.Time         `json:"serves_until,omitempty"`
+	Moving          *AccountMoving     `json:"moving,omitempty"`
 	Refreshable     bool               `json:"refreshable"`
 	RenewalError    *llm.Error         `json:"renewal_error,omitempty"`
 	CreatedAt       *time.Time         `json:"created_at,omitempty"`
@@ -302,6 +303,11 @@ type Account struct {
 	// NoQuota is why the account has no quota reading to give, when its provider said so on a
 	// recent read: an account with it set is not worth asking GET /accounts/{id}/quota for.
 	NoQuota string `json:"no_quota,omitempty"`
+}
+
+type AccountMoving struct {
+	Home  string    `json:"home"`
+	Since time.Time `json:"since"`
 }
 
 const (

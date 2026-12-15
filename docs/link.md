@@ -125,6 +125,7 @@ side sends JSON messages:
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 | `{"type": "usage", "seq", "records"}` | device | usage records the home has not acknowledged, oldest first: at most 200, in at most 48 KiB. They are numbered `seq`, `seq`+1, and so on, in the order the device made them ([below](#usage-a-device-sends-its-home)) |
+| `{"type": "leases.again"}` | device | the device has taken one of the home's accounts into its own copy or removed its own copy of one: the home sends its accounts again, whole, as it does when the device connects |
 | `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and always right after `hello`: the device sends no `usage` until that first one comes ([below](#usage-a-device-sends-its-home)) |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
@@ -236,6 +237,118 @@ other state stays. What routing knows of it (a session kept on it, a used-up lim
 while it waits. When the connection to the home comes back, the device asks again about each account
 still refused. A request already running on a lent account when the link ends goes
 on to its end.
+
+## Moving a sign-in to the home
+
+A sign-in a device made itself stays its own. To give it to the home, run `pluxy account move-to-home
+<account>` on the device (or Move to home on the account's page in the panel). The move:
+
+1. checks that the home is online, then marks the account as moving: a moving account is not
+   refreshed by the device, so only one copy of its refresh token is ever used;
+2. sends the sign-in, refresh token included, to the home: `POST /v0/link/moves` with the device's
+   link token and `{"move", "account"}`, where `move` is a random ID made for this move and `account`
+   is the account as the home lends one, plus its credential with the refresh token;
+3. the home keeps it as its own account, with the same ID, and answers `{"account"}`, the ID it
+   has there. A move the home already took from this device under the same `move` ID gets the same
+   answer and no second account;
+4. the device then deletes its own copy and tells the home (`leases.again`) to send its accounts
+   again, so the account comes back to the device as a lent one, with no refresh token. From then
+   on only the home refreshes it.
+
+A move the home's pluxy answers without keeping the account leaves the device's copy as it was,
+refreshing again, and `move-to-home` says the home did not take it: 409 `conflict` when the home
+already has that account ID, or that refresh token under another ID, or does not run the account's
+extension (install or turn it on there, then move again); 400 `invalid_request` for a record it
+cannot read; 502 `home_refused` for any other refusal: the home no longer knows this device (401),
+refuses the call (403), has no such route, as a home whose pluxy is older than moving sign-ins
+answers (404: update pluxy on the home), finds the request too large (413), or answers another 4xx
+with pluxy's error shape. The same holds when nothing was sent (the link ended just before). With the
+home offline the move is not started: `move-to-home` fails with 502 `home_unreachable` and nothing
+changes. Any other failure after the move was sent (no answer, the connection drops, a 5xx, an answer
+that cannot be read, or a reply that names no account or another one) means the home may have taken
+the account, refresh token included, so the move is pending: `move-to-home` fails with 502
+`move_pending`, the account stays moving (no refresh, as two holders refreshing one single-use token
+would break it) and the device finishes the move the next time it connects to that home, with the
+same `move` ID, so the home takes nothing twice. A move sent again ends only when the home's pluxy
+itself refuses it, with 409 `conflict` or 400 `invalid_request`, which it answers only after looking
+for that `move` among those it took; on any other answer (401, 403, 404, 413 included), when the link
+has ended, or when the home's address is no longer one a refresh token may go to, the move stays
+pending, as the first send may have been kept though its reply was lost. When the home took the account but the device could
+not delete its own copy, the copy stays moving the same way and goes on that next connect too. The
+account list shows a pending move as `moving` (`pluxy account list` and the panel say its refresh is
+paused until the home confirms).
+
+`pluxy unlink` does not cancel a pending move: the account stays moving, unrefreshed, and the move
+finishes on the first connect if this pluxy links to that home again. These end it instead, and the
+account is this pluxy's own again, refreshed here:
+
+- linking to another home: a move pending to the old one is cancelled when the new home approves the
+  link;
+- making this pluxy the home from a backup ([below](#when-the-home-is-gone-for-good)): a move whose
+  account the backup holds under that move ends with the backup's copy, and every other pending move
+  is cancelled;
+- a new sign-in to the account (`pluxy account login`, or putting a sign-in on it when a new one turns
+  out to be for it): the move is cancelled, and the sign-in's reply says so (`move_cancelled`).
+
+The device sends a move only while the account is still in it, so a move cancelled before it is
+sent sends nothing. One cancelled while it is on its way does not count as done: when the home took
+it, `move-to-home` fails with 409 `conflict` and says so, this pluxy keeps its own copy (the new
+sign-in) and refreshes it, and the home keeps the copy it was sent.
+
+Cancelling a move does not tell the home it was sent to (the old home, or for a new sign-in the
+current one): if that home took the account before its reply was lost, it keeps its copy too; remove
+the account there, or remove this pluxy's copy and use the home's.
+
+The device checks the account's settings before a move to a home on another computer: a `proxy_url`,
+or any setting holding an address (such as `base_url`, with a scheme or without one, as in
+`localhost:11434`), that names this computer is refused with 409 `conflict` naming the setting. A
+loopback address, `localhost`, `0.0.0.0` or `[::]` means their own computer to the home and its other
+devices; one of this computer's own IP addresses, its host name or `<host name>.local` reaches this
+computer, so they could use the account only while it is on. Change the setting to an address of a
+computer that stays reachable, or clear it, then move again. Every other setting moves as it is, headers,
+timeouts and model lists included: they mean the same on any computer. An address of another computer
+on the home network moves too; the home must be able to reach it.
+
+A move sends a refresh token, which keeps a sign-in alive for as long as the provider allows, so it
+goes only where it cannot be read on the way: over `https`, or over plain `http` to this computer
+(loopback) or to a tailnet's address (WireGuard encrypts it). Over plain `http` to a home network
+address the move is refused, with a message to give the home's `https://` address. The home gives its
+own public ID to the moved account, so usage shown from before the move keeps the device's public ID.
+
+## When the home is gone for good
+
+No device refreshes a lent account by itself, not even when its home is gone: a provider that
+rotates refresh tokens on each use would be broken by a second refresh. When a home is gone for good,
+a person makes one device the new home from a backup, with one explicit action:
+
+1. Keep a copy of the home's credentials folder (`credentials_dir`, `credentials` beside its config by
+   default). A copy holds each sign-in's refresh token as it was when copied: a sign-in the old home
+   refreshed after the copy cannot be used from that copy, and that account asks for a new sign-in
+   when the new home refreshes it.
+2. On the device that will be the home, run `pluxy home take-over <backup folder>`. It first checks
+   every record in the folder: each must be one of the home's own sign-ins, with a valid ID,
+   extension, labels and sign-in, no ID may appear twice, and no ID may be one this pluxy uses for
+   another account (its own, or one set in its config; the accounts the old home lends it do not
+   count, since they go with the link). A refused take-over changes nothing, the link included. Once
+   every record passes, it unlinks from the old home if linked (the old home cannot be told; the
+   command says so), then takes each record as its own sign-in, under the same ID. A record whose ID
+   is an account this pluxy is still moving to that home, under the same move, takes that paused
+   account's place, since the home may have refreshed it since; every other pending move is cancelled,
+   as the backup does not hold it, and the command lists them. A record this pluxy already holds as
+   its own, with the same extension and the same credential, or the same upstream account (the
+   identity the provider gave) while this pluxy's copy is usable, counts as taken, so running the
+   same take-over again after it stopped partway goes on where it stopped, even when it refreshed
+   those accounts since. When this pluxy's copy of that upstream account is turned off, waiting for a
+   new sign-in or on hold, the take-over is refused (409 `conflict`), as skipping the record would
+   drop the backup's sign-in: remove that copy or sign it in again, then take over again. If taking the records fails after the
+   unlink, those added are removed again and the error says the link has already ended. Settings,
+   client keys and usage are not in the copy: the new home keeps its own.
+3. On each other device, run `pluxy unlink`, then `pluxy link <new home>`, and approve it on the new
+   home (`pluxy device approve`). Its lent accounts then come from the new home.
+
+The panel's Devices page does the same as step 2 with a confirmation that says what happens; it refuses a
+folder whose account records total more than 1 MiB before reading them, and one whose request
+would be larger than that once read.
 
 ## Keys a home shares
 
@@ -438,6 +551,7 @@ under `/v0/link/` that is no call (404 `not_found`) and for a call made with ano
 | `DELETE /v0/link/requests/{id}` | the device that asked, with its secret | Withdraws the request. After an approval, before the device first connects, it also removes the device that approval linked. 204; 500 `internal` when the home cannot save its devices file |
 | `GET /v0/link/connect` | a device, with `Authorization: Bearer <link token>` | The WebSocket above |
 | `DELETE /v0/link/device` | a device, with its link token | The home forgets the device. 204 |
+| `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home already has the account ID or refresh token or does not run the account's extension, 400 `invalid_request` for a record it cannot read |
 
 A wrong secret or link token is 401 `unauthorized` and counts toward the same per-address lockout
 as a wrong management key from another machine ([management-api.md](management-api.md#where-a-call-comes-from)):

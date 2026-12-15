@@ -23,6 +23,7 @@ export interface Account {
   version?: number;
   expires_at?: number;
   serves_until?: string;
+  moving?: { home: string; since: string };
   refreshable: boolean;
   renewal_error?: { code: string; message: string };
   created_at?: string;
@@ -173,6 +174,11 @@ export const accountsApi = (host: Host) => ({
   setAccount: (id: string, change: AccountChange) =>
     host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, change),
   refresh: (id: string) => host.call<{ account: Account }>("POST", `/accounts/${one(id)}/refresh`),
+  moveToHome: (id: string) =>
+    host.call<{ account: string; home: { name?: string; address?: string } }>(
+      "POST",
+      `/accounts/${one(id)}/move-to-home`,
+    ),
   accountModels: (id: string) => host.call<{ models: AccountModel[] }>("GET", `/accounts/${one(id)}/models`),
   testAccount: (id: string, model?: string) =>
     host.call<{ result: AccountTestResult }>("POST", `/accounts/${one(id)}/test`, { model }),

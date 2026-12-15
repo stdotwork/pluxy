@@ -175,6 +175,14 @@
     font-size: var(--px-font-size-small);
   }
 
+  .devices-backup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    margin-block: calc(var(--s) * 2);
+  }
+
   .devices-actions {
     display: flex;
     flex-wrap: wrap;

@@ -2,16 +2,22 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -35,6 +41,7 @@ func init() {
 	}
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
+	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy the home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
 	for _, words := range []string{"device approve", "device decline", "device remove"} {
 		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
 	}
@@ -76,6 +83,9 @@ func deviceCommands() []command {
 				var s management.LinkStatus
 				return x.call(http.MethodGet, "/link", nil, nil, &s, func() { printLinkStatus(x, s) })
 			}},
+		{words: "home take-over", args: []string{"backup"}, routes: []string{"POST /home/take-over"},
+			summary: "make this pluxy the home after its old home is gone for good: unlink from the old home, and take the sign-ins in the backup folder (a copy of the old home's credentials folder) as this pluxy's own; then other devices run pluxy unlink and pluxy link to this pluxy",
+			run:     runHomeTakeOver},
 		{words: "unlink", routes: []string{"DELETE /link"}, summary: "unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it can be reached",
 			run: func(x *invocation) error {
 				var r management.UnlinkReply
@@ -384,4 +394,96 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		}
 	}
 	x.printf("this pluxy: %s, core id %s\n", x.cell(s.Name), s.CoreID)
+}
+
+func runHomeTakeOver(x *invocation) error {
+	accounts, err := readBackupAccounts(x.args[0])
+	if err != nil {
+		return err
+	}
+	var r management.TakeOverReply
+	return x.call(http.MethodPost, "/home/take-over", nil, management.TakeOverRequest{Accounts: accounts}, &r, func() {
+		if r.Unlinked {
+			if r.HomeTold {
+				x.printf("unlinked from the old home\n")
+			} else {
+				x.printf("unlinked from the old home, which could not be told\n")
+			}
+		}
+		x.printf("this pluxy is now a home, with %d sign-ins: %s\n", len(r.Accounts), strings.Join(r.Accounts, ", "))
+		if len(r.MovesCancelled) > 0 {
+			x.printf("moves to the old home cancelled, as the backup does not hold them: %s; this pluxy keeps and refreshes them\n", strings.Join(r.MovesCancelled, ", "))
+		}
+		x.printf("other devices: run pluxy unlink, then pluxy link to this pluxy's address\n")
+	})
+}
+
+func readBackupAccounts(dir string) ([]json.RawMessage, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("the backup folder cannot be read: %w", err)
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return nil, fmt.Errorf("the backup folder cannot be read: %w", err)
+	}
+	tooLarge := fmt.Errorf("the account records in %s total more than %d bytes, the most pluxy takes in one request: check that this is a copy of the home's credentials folder", dir, respond.MaxBody)
+	var out []json.RawMessage
+	left := int64(respond.MaxBody)
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !strings.EqualFold(filepath.Ext(e.Name()), ".json") {
+			continue
+		}
+		b, err := readBackupFile(root, e.Name(), left)
+		if errors.Is(err, bounded.ErrTooLarge) {
+			return nil, tooLarge
+		}
+		if err != nil {
+			return nil, err
+		}
+		if b == nil {
+			continue
+		}
+		left -= int64(len(b))
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(b, &obj); err != nil {
+			return nil, fmt.Errorf("%s is not an account record: %v", e.Name(), err)
+		}
+		out = append(out, json.RawMessage(b))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no account records (.json files) in %s", dir)
+	}
+	body, err := json.Marshal(management.TakeOverRequest{Accounts: out})
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > respond.MaxBody {
+		return nil, tooLarge
+	}
+	return out, nil
+}
+
+func readBackupFile(root *os.Root, name string, most int64) ([]byte, error) {
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, nil
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
+		return nil, fmt.Errorf("%s changed while it was read: run the command again", name)
+	}
+	return bounded.ReadAll(f, most)
 }

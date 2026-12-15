@@ -31,7 +31,7 @@ import {
   usePref,
 } from "../ui";
 import { CopyButton } from "./copyButton";
-import { DeviceView, EndedNotice, LinkToHome, NotToldNotice } from "./deviceLink";
+import { DeviceView, EndedNotice, LinkToHome, MakeHomeRow, NotToldNotice } from "./deviceLink";
 import {
   coreMap,
   DEVICES_LOOKS,
@@ -208,7 +208,7 @@ function DevicesBody(props: {
 }) {
   switch (props.mode.kind) {
     case "standalone":
-      return <Standalone link={props.link} reload={props.reload} />;
+      return <Standalone link={props.link} reload={props.reload} notTold={props.notTold} />;
     case "home":
       return (
         <HomeView
@@ -253,7 +253,7 @@ function LetLinkButton(props: { reload: () => void; variant?: "primary" | "quiet
   );
 }
 
-function Standalone(props: { link: LinkStatus; reload: () => void }) {
+function Standalone(props: { link: LinkStatus; reload: () => void; notTold: (home: string) => void }) {
   return (
     <>
       {props.link.ended && <EndedNotice ended={props.link.ended} />}
@@ -267,6 +267,7 @@ function Standalone(props: { link: LinkStatus; reload: () => void }) {
           link={props.link}
           reload={props.reload}
         />
+        <MakeHomeRow reload={props.reload} notTold={props.notTold} />
       </SettingGroup>
     </>
   );

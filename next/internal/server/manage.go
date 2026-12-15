@@ -270,6 +270,9 @@ func (m *Management) view(r cred.Record) AccountView {
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
 	created, updated := r.CreatedAt, r.UpdatedAt
 	v.CreatedAt, v.UpdatedAt = &created, &updated
+	if r.Moving != nil {
+		v.Moving = &management.AccountMoving{Home: r.Moving.Home, Since: r.Moving.Since}
+	}
 	a := r.Account
 	a.ID, a.Managed, a.Kind, a.Lent = r.ID, true, r.Credential.Kind, r.Home != ""
 	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(r.Extension)

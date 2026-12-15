@@ -72,6 +72,8 @@ type LoginView struct {
 	Error     *llm.Error       `json:"error,omitempty"`
 	SameAs    string           `json:"same_as,omitempty"`
 
+	MoveCancelled bool `json:"move_cancelled,omitempty"`
+
 	FromThisComputer bool `json:"from_this_computer"`
 }
 
@@ -93,10 +95,12 @@ type login struct {
 	ended  time.Time
 	sameAs string
 	held   *protocol.Grant
+
+	moveCancelled bool
 }
 
 func (l *login) view() LoginView {
-	return LoginView{ID: l.id, Account: l.account, Name: l.name, Extension: l.extension, Method: l.method, State: l.state, Prompt: l.prompt, Error: l.err, SameAs: l.sameAs}
+	return LoginView{ID: l.id, Account: l.account, Name: l.name, Extension: l.extension, Method: l.method, State: l.state, Prompt: l.prompt, Error: l.err, SameAs: l.sameAs, MoveCancelled: l.moveCancelled}
 }
 
 func (l *login) notifyFirst() {
@@ -306,7 +310,11 @@ func (m *Manager) runLogin(l *login) {
 
 func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	if l.reauth {
-		return m.signInAgain(l.account, l.registration, g)
+		cancelled, err := m.signInAgain(l.account, l.registration, g)
+		m.mu.Lock()
+		l.moveCancelled = cancelled
+		m.mu.Unlock()
+		return err
 	}
 	fields := l.fields
 	if len(g.Settings) > 0 {
@@ -342,18 +350,18 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	return nil
 }
 
-func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) error {
+func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) (bool, error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok || cur.Registration != registration {
-			return fmt.Errorf("account %q was removed during the login", id)
+			return false, fmt.Errorf("account %q was removed during the login", id)
 		}
 		if err := sameIdentity(cur, g); err != nil {
 			log.Printf("credentials: new login to account %s refused: %v", route.LogName(cur.ID, cur.Name()), err)
-			return err
+			return false, err
 		}
 		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
-			r.Credential = *g.Credential
+			r.Credential, r.Moving = *g.Credential, nil
 			r.Account.Settings = withMissingSettings(r.Account.Settings, g.Settings)
 			r.State, r.Reason = StateActive, ""
 			if g.Label != "" {
@@ -370,18 +378,21 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) error 
 			continue
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		m.mu.Lock()
 		delete(m.renewals, id)
 		m.mu.Unlock()
 		log.Printf("credentials: account %s signed in again", route.LogName(id, cur.Name()))
+		if cur.Moving != nil {
+			log.Printf("credentials: account %s: the new sign-in cancelled its move to home %s; this pluxy keeps it and refreshes it", route.LogName(id, cur.Name()), cur.Moving.Home)
+		}
 		if m.onReauth != nil {
 			m.onReauth(id)
 		}
 		m.changed()
 		m.credentialChanged(id)
-		return nil
+		return cur.Moving != nil, nil
 	}
 }
 
@@ -446,13 +457,14 @@ func (m *Manager) UpdateFromLogin(id string) (LoginView, error) {
 	m.mu.Unlock()
 	rec, ok := m.store.Get(target)
 	var err error
+	cancelled := false
 	switch {
 	case !ok:
 		err = noAccount(target)
 	case rec.Home != "":
 		err = leasedError(target)
 	default:
-		err = m.signInAgain(target, rec.Registration, g)
+		cancelled, err = m.signInAgain(target, rec.Registration, g)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -460,7 +472,7 @@ func (m *Manager) UpdateFromLogin(id string) (LoginView, error) {
 		l.held = g
 		return LoginView{}, err
 	}
-	l.state, l.err, l.account, l.sameAs, l.reauth = LoginDone, nil, target, "", true
+	l.state, l.err, l.account, l.sameAs, l.reauth, l.moveCancelled = LoginDone, nil, target, "", true, cancelled
 	if cur, ok := m.store.Get(target); ok {
 		l.name = cur.Name()
 	}
@@ -532,6 +544,10 @@ func (m *Manager) configTaken(id string) bool {
 }
 
 func (m *Manager) idTaken(id string, planned ...string) bool {
+	return m.idTakenBesides(id, nil, planned...)
+}
+
+func (m *Manager) idTakenBesides(id string, gone func(Record) bool, planned ...string) bool {
 	if m.configTaken(id) {
 		return true
 	}
@@ -540,7 +556,7 @@ func (m *Manager) idTaken(id string, planned ...string) bool {
 		pk := m.publicIDOf(k)
 		return strings.EqualFold(k, id) || strings.EqualFold(k, pub) || pk == id || pk == pub
 	}
-	if slices.ContainsFunc(m.store.List(), func(r Record) bool { return clash(r.ID) }) ||
+	if slices.ContainsFunc(m.store.List(), func(r Record) bool { return (gone == nil || !gone(r)) && clash(r.ID) }) ||
 		slices.ContainsFunc(m.store.Broken(), func(b Broken) bool { return clash(b.ID) }) ||
 		slices.ContainsFunc(planned, clash) {
 		return true
