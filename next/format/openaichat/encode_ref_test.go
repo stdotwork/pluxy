@@ -12,6 +12,11 @@ import (
 func TestEncodeRequestProducesExpectedJSON(t *testing.T) {
 	strict := true
 	notStrict := false
+	escaping := "a\"b\\c\nd\te\rf\bg\fh\u2028\u2029<script>&</script>\x01\xff"
+	escaped, err := json.Marshal(escaping)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	cases := []struct {
 		name       string
@@ -116,10 +121,10 @@ func TestEncodeRequestProducesExpectedJSON(t *testing.T) {
 			req: llm.Request{
 				Model: "m",
 				Items: []llm.Item{
-					{Type: llm.ItemTypeMessage, Role: llm.RoleUser, Content: []llm.Part{{Type: llm.PartText, Text: "a\"b\\c\nd\te\rf\bg\fh\u2028\u2029<script>&</script>\x01\xff"}}, TextContent: true},
+					{Type: llm.ItemTypeMessage, Role: llm.RoleUser, Content: []llm.Part{{Type: llm.PartText, Text: escaping}}, TextContent: true},
 				},
 			},
-			wantBody: `{"model":"m","messages":[{"role":"user","content":"a\"b\\c\nd\te\rf\bg\fh\u2028\u2029\u003cscript\u003e\u0026\u003c/script\u003e\u0001\ufffd"}],"stream":false}`,
+			wantBody: `{"model":"m","messages":[{"role":"user","content":` + string(escaped) + `}],"stream":false}`,
 		},
 		{
 			name: "file_and_audio_parts",
