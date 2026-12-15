@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +16,21 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-const agentProgram = "/opt/pluxy/bin/pluxy"
+var agentProgram = programAt("/opt/pluxy/bin/pluxy")
+
+func programAt(slashPath string) string {
+	if runtime.GOOS == "windows" {
+		return "C:" + slashPath
+	}
+	return slashPath
+}
+
+func tomlString(s string) string {
+	if strings.Contains(s, `\`) && !strings.Contains(s, "'") {
+		return "'" + s + "'"
+	}
+	return string(mustMarshal(s))
+}
 
 func startAgentToolsCore(t *testing.T, config string) (http.Handler, string) {
 	t.Helper()
@@ -244,7 +259,7 @@ func TestConnectAddsAgentToolsToCodexAndDisconnectPutsConfigTomlBack(t *testing.
 	}
 	abs, _ := filepath.Abs(cfgPath)
 	got := readFileOr(config)
-	want := "[mcp_servers.pluxy]\ncommand = \"" + agentProgram + "\"\nargs = [\"mcp\", \"--config\", \"" + abs + "\"]\ndefault_tools_approval_mode = \"prompt\"\n"
+	want := "[mcp_servers.pluxy]\ncommand = " + tomlString(agentProgram) + "\nargs = [\"mcp\", \"--config\", " + tomlString(abs) + "]\ndefault_tools_approval_mode = \"prompt\"\n"
 	if !strings.Contains(got, want) || !strings.Contains(got, "[mcp_servers.docs]") {
 		t.Errorf("config.toml after connect lacks\n%s\n%s", want, got)
 	}
@@ -419,7 +434,7 @@ func TestAgentToolsFollowTheProgramCoreRunsFromAndLeaveAMatchingEntryAlone(t *te
 	home := connectHome(t)
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeTestFile(t, path, codexServingCore)
-	old, moved := "/opt/pluxy/versions/1.0.0/pluxy", "/opt/pluxy/versions/1.1.0/pluxy"
+	old, moved := programAt("/opt/pluxy/versions/1.0.0/pluxy"), programAt("/opt/pluxy/versions/1.1.0/pluxy")
 	user := filepath.Join(home, ".claude", ".claude.json")
 	settings := filepath.Join(home, ".claude", "settings.json")
 	codex := filepath.Join(home, ".codex", "config.toml")
@@ -500,7 +515,7 @@ func TestAgentToolsFollowSaysWhyWhenTheAddonIsGone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeTestFile(t, path, servingCore)
 	user := filepath.Join(home, ".claude", ".claude.json")
-	first := startAgentToolsCoreAt(t, path, "/opt/pluxy/versions/1.0.0/pluxy")
+	first := startAgentToolsCoreAt(t, path, programAt("/opt/pluxy/versions/1.0.0/pluxy"))
 	installClientTools(t, first.Management())
 	if code, _, body := connectCall(t, first.Management(), "connect", "claude-code"); code != http.StatusOK {
 		t.Fatalf("connect = %d %s", code, body)
@@ -508,7 +523,7 @@ func TestAgentToolsFollowSaysWhyWhenTheAddonIsGone(t *testing.T) {
 	first.removeAddon("claude-code")
 	first.Stop()
 	logs := captureLog(t)
-	second := startAgentToolsCoreAt(t, path, "/opt/pluxy/versions/1.1.0/pluxy")
+	second := startAgentToolsCoreAt(t, path, programAt("/opt/pluxy/versions/1.1.0/pluxy"))
 	deadline := time.Now().Add(30 * time.Second)
 	for !strings.Contains(logs.String(), "agent tools in claude-code keep naming") && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
@@ -527,7 +542,7 @@ func TestAgentToolsOfAPortZeroCoreFollowOnceItsAddressIsKnown(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeTestFile(t, path, strings.Replace(servingCore, `"listen":"127.0.0.1:8317"`, `"listen":"127.0.0.1:0"`, 1))
 	user := filepath.Join(home, ".claude", ".claude.json")
-	first := startAgentToolsCoreAt(t, path, "/opt/pluxy/versions/1.0.0/pluxy")
+	first := startAgentToolsCoreAt(t, path, programAt("/opt/pluxy/versions/1.0.0/pluxy"))
 	first.SetListenAddr("127.0.0.1:41999")
 	installClientTools(t, first.Management())
 	if code, _, body := connectCall(t, first.Management(), "connect", "claude-code"); code != http.StatusOK {
@@ -538,7 +553,7 @@ func TestAgentToolsOfAPortZeroCoreFollowOnceItsAddressIsKnown(t *testing.T) {
 		t.Fatalf("connect did not name core's address:\n%s", got)
 	}
 
-	second := startAgentToolsCoreAt(t, path, "/opt/pluxy/versions/1.1.0/pluxy")
+	second := startAgentToolsCoreAt(t, path, programAt("/opt/pluxy/versions/1.1.0/pluxy"))
 	time.Sleep(500 * time.Millisecond)
 	if got := readFileOr(user); !strings.Contains(got, "versions/1.0.0") {
 		t.Errorf("the entry moved before core knew its address:\n%s", got)
