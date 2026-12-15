@@ -1,5 +1,4 @@
 use super::*;
-use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
@@ -1301,6 +1300,7 @@ fn a_confirmed_open_is_refused_once_a_folder_between_its_file_and_folder_turns_w
 #[cfg(target_os = "linux")]
 #[test]
 fn a_confirmed_open_is_refused_once_its_file_or_folder_changed() {
+    use std::io::Write;
     let (dir, mut c, a, opener, within, file) = open_fixture();
     let ok = opening(&a, &opener, &file, &within);
     let (id, t) = approve(&mut c, ok.clone(), false);
