@@ -14,12 +14,13 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/openaiapi"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	return imagesTo(ctx, call, streamOut{out})
+	return imagesTo(ctx, call, streamOut{Stream: out})
 }
 
 func imagesTo(ctx context.Context, call sdk.Call, out bodyOut) error {
@@ -74,7 +75,7 @@ func imagesTo(ctx context.Context, call sdk.Call, out bodyOut) error {
 		return err
 	}
 	bw := out.BodyWriter()
-	usage, err := relayWithUsage(bw, resp.Body, wirecase.IsEventStream(ct))
+	usage, err := openaiapi.RelayWithUsage(bw, resp.Body, wirecase.IsEventStream(ct))
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -99,7 +100,7 @@ func imageBody(call sdk.Call) ([]byte, string, error) {
 			return multipartBody.body, multipartBody.contentType, nil
 		}
 	}
-	out, changed, err := withModel(call.Request.Native.Body, body, call.Request.Model)
+	out, changed, err := openaiapi.WithModel(call.Request.Native.Body, body, call.Request.Model)
 	if err != nil {
 		return nil, "", err
 	}
@@ -245,7 +246,7 @@ func writeImageFormValue(writer *multipart.Writer, name string, raw json.RawMess
 }
 
 func writeImageFile(writer *multipart.Writer, field, filename, mediaType string, data []byte) error {
-	if err := checkPartMediaType(mediaType); err != nil {
+	if err := openaiapi.CheckPartMediaType(mediaType); err != nil {
 		return err
 	}
 	h := make(textproto.MIMEHeader)
@@ -260,13 +261,6 @@ func writeImageFile(writer *multipart.Writer, field, filename, mediaType string,
 	}
 	_, err = part.Write(data)
 	return err
-}
-
-func checkPartMediaType(mediaType string) error {
-	if strings.ContainsAny(mediaType, "\r\n") {
-		return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: "a file's media type has a line break"}
-	}
-	return nil
 }
 
 func parseDataURL(s string) (mediaType string, data []byte, ok bool) {
@@ -305,25 +299,4 @@ func extensionForMediaType(mediaType string) string {
 		return exts[0]
 	}
 	return ""
-}
-
-func withModel(original []byte, body map[string]json.RawMessage, model string) ([]byte, bool, error) {
-	if model == "" {
-		return original, false, nil
-	}
-	var current string
-	_ = json.Unmarshal(body["model"], &current)
-	if current == model {
-		return original, false, nil
-	}
-	raw, err := json.Marshal(model)
-	if err != nil {
-		return nil, false, err
-	}
-	body["model"] = raw
-	out, err := json.Marshal(body)
-	if err != nil {
-		return nil, false, err
-	}
-	return out, true, nil
 }

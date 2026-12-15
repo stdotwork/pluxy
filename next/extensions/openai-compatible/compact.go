@@ -12,6 +12,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/openaiapi"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -19,12 +20,13 @@ const codexSummarizationPrompt = "You are performing a CONTEXT CHECKPOINT COMPAC
 
 const codexSummaryPrefix = "Another language model started to solve this problem and produced a summary of its thinking process. You also have access to the state of the tools that were used by that language model. Use this to build on the work that has already been done and avoid duplicating work. Here is the summary produced by the other language model, use the information in this summary to assist with your own analysis:"
 
-type bodySender interface {
-	StartBody(format, contentType string) error
-	StartReply(format string, reply llm.EndpointReply) error
-	Body(chunk string) error
-	Finish(f llm.Finish, usage *llm.Usage) error
-}
+var noEndpoint = openaiapi.NoEndpoint
+
+type (
+	bodySender = openaiapi.Sender
+	bodyOut    = openaiapi.BodyOut
+	streamOut  = openaiapi.StreamOut
+)
 
 func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	return compactTo(ctx, call, out)
@@ -84,16 +86,6 @@ func compactResponses(ctx context.Context, call sdk.Call, s settings, wire wireI
 		return err
 	}
 	return out.Finish(llm.Finish{Reason: llm.FinishStop}, responseUsage(r.Usage))
-}
-
-func noEndpoint(err error, name, path string) error {
-	var e *llm.Error
-	if !errors.As(err, &e) || e.Code != llm.CodeNotFound || e.Retryable {
-		return err
-	}
-	e.Scope = llm.ScopeRequest
-	e.Message = fmt.Sprintf("this account's upstream has no %s endpoint (POST %s answered 404)", name, path)
-	return e
 }
 
 func noCountEndpoint(err error, name, path string) error {

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/openaiapi"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -178,9 +179,9 @@ func TestEndpointRepliesWithoutUsageFinishWithNone(t *testing.T) {
 }
 
 func TestLargeEndpointReplyIsRelayedWholeWithBoundedUsageParsing(t *testing.T) {
-	old := maxUsageBody
-	maxUsageBody = 64 << 10
-	t.Cleanup(func() { maxUsageBody = old })
+	old := openaiapi.MaxUsageBody
+	openaiapi.MaxUsageBody = 64 << 10
+	t.Cleanup(func() { openaiapi.MaxUsageBody = old })
 
 	pad := strings.Repeat("A", 1<<20)
 	reply := `{"created":1,"data":[{"b64_json":"` + pad + `"}],"usage":{"input_tokens":5,"output_tokens":6}}`
@@ -198,62 +199,6 @@ func TestLargeEndpointReplyIsRelayedWholeWithBoundedUsageParsing(t *testing.T) {
 	}
 	if !out.finished || out.usage != nil {
 		t.Errorf("finished = %v, usage = %+v; want a finish with no usage for a reply past the limit", out.finished, out.usage)
-	}
-
-	tap := newUsageTap(false)
-	for range 64 {
-		if _, err := tap.Write([]byte(pad[:1<<14])); err != nil {
-			t.Fatal(err)
-		}
-		if len(tap.buf) > maxUsageBody {
-			t.Fatalf("tap holds %d bytes, over its %d limit", len(tap.buf), maxUsageBody)
-		}
-	}
-
-	stream := newUsageTap(true)
-	line := "data: " + pad + "\n"
-	for range 3 {
-		if _, err := stream.Write([]byte(line)); err != nil {
-			t.Fatal(err)
-		}
-		if len(stream.buf) > maxUsageBody {
-			t.Fatalf("stream tap holds %d bytes, over its %d limit", len(stream.buf), maxUsageBody)
-		}
-	}
-	if _, err := stream.Write([]byte("data: {\"usage\":{\"input_tokens\":1,\"output_tokens\":2}}\n")); err != nil {
-		t.Fatal(err)
-	}
-	if u := stream.Usage(); u == nil || !equalCount(u.InputTokens, i64(1)) || !equalCount(u.OutputTokens, i64(2)) {
-		t.Errorf("usage after oversized lines = %+v, want the later event's 1 and 2", u)
-	}
-}
-
-func TestUsageTapSplitsSSELinesOnAnyLineEnd(t *testing.T) {
-	const event = `data: {"usage":{"input_tokens":3,"output_tokens":4}}`
-	cases := []struct {
-		name   string
-		chunks []string
-	}{
-		{"LF", []string{event + "\n\n"}},
-		{"CRLF", []string{event + "\r\n\r\n"}},
-		{"CRLF split between writes", []string{event + "\r", "\ndata: {\"type\":\"done\"}\r\n"}},
-		{"bare CR", []string{event + "\rdata: {\"type\":\"done\"}\r"}},
-		{"bare CR split between writes", []string{event + "\r", "data: {\"type\":\"done\"}\r"}},
-		{"event split mid-line", []string{event[:20], event[20:] + "\r\n"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			tap := newUsageTap(true)
-			for _, chunk := range c.chunks {
-				if _, err := tap.Write([]byte(chunk)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			u := tap.Usage()
-			if u == nil || !equalCount(u.InputTokens, i64(3)) || !equalCount(u.OutputTokens, i64(4)) {
-				t.Errorf("usage = %s, want input 3 output 4", mustJSON(u))
-			}
-		})
 	}
 }
 

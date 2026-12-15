@@ -1,4 +1,4 @@
-package main
+package openaiapi
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ func TestAudioMultipart(t *testing.T) {
 	data := base64.StdEncoding.EncodeToString([]byte("RIFF\x00\xffWAVE"))
 	form := `{"model":"whisper-1","response_format":"verbose_json","timestamp_granularities[]":["word","segment"],` +
 		`"file":{"filename":"sample.wav","content_type":"audio/wav","data":"` + data + `"}}`
-	body, contentType, err := audioMultipart(json.RawMessage(form))
+	body, contentType, err := AudioMultipart(json.RawMessage(form))
 	if err != nil {
 		t.Fatal(err)
 	}

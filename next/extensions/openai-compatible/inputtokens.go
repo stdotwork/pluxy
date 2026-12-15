@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/openaiapi"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -21,7 +22,7 @@ func inputTokens(ctx context.Context, call sdk.Call, out bodySender) error {
 	if err := json.Unmarshal(call.Request.Native.Body, &body); err != nil || body == nil {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "the input token count request body is not a JSON object", Scope: llm.ScopeRequest}
 	}
-	upstream, _, err := withModel(call.Request.Native.Body, body, call.Request.Model)
+	upstream, _, err := openaiapi.WithModel(call.Request.Native.Body, body, call.Request.Model)
 	if err != nil {
 		return err
 	}

@@ -509,7 +509,8 @@ func TestListModelsAPIKeyReadsTheKeysList(t *testing.T) {
 		"gpt-6.1-sol", "gpt-6.2-sol", "gpt-5-codex", "gpt-5-pro", "gpt-4.1-mini-2025-04-14", "gpt-4o",
 		"chatgpt-4o-latest", "gpt-3.5-turbo", "o3-deep-research", "o4-mini", "computer-use-preview",
 		"gpt-oss-120b", "gpt-daybreak-blue-latest", "ft:gpt-4o-mini-2024-07-18:acme::abc123",
-		"gpt-image-2",
+		"text-embedding-3-large", "text-embedding-ada-002", "tts-1-hd", "gpt-4o-mini-tts", "whisper-1",
+		"gpt-transcribe", "gpt-4o-transcribe-diarize", "gpt-image-2",
 		"gpt-image-1.5", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5",
 	}
 	if got := modelIDs(list); !slices.Equal(got, want) {
@@ -541,7 +542,7 @@ func TestListModelsAPIKeyCompatibleProvider(t *testing.T) {
 			{"id":"nomic-embed-text"}
 		]}`)
 	})
-	want := []string{"deepseek-chat", "meta-llama/Llama-3.3-70B-Instruct", "qwen3:8b-instruct"}
+	want := []string{"deepseek-chat", "meta-llama/Llama-3.3-70B-Instruct", "qwen3:8b-instruct", "nomic-embed-text"}
 	for _, im := range imageModels {
 		want = append(want, im.ID)
 	}
@@ -579,7 +580,7 @@ func TestListModelsAPIKeyFallsBackToTheBuiltinList(t *testing.T) {
 		{name: "http_500", status: 500, reason: "HTTP 500"},
 		{name: "bad_json", status: 200, body: `{"data": [broken`, reason: "not valid JSON"},
 		{name: "empty_list", status: 200, body: `{"object":"list","data":[]}`, reason: "holds no model"},
-		{name: "no_usable_model", status: 200, body: `{"data":[{"id":"whisper-1"},{"id":"text-embedding-3-small"}]}`, reason: "holds no model"},
+		{name: "no_usable_model", status: 200, body: `{"data":[{"id":"omni-moderation-latest"},{"id":"gpt-realtime-whisper"}]}`, reason: "holds no model"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			log := captureModelLog(t)
