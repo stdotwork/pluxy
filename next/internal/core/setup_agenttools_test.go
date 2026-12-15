@@ -110,8 +110,8 @@ func TestConnectAddsAgentToolsToClaudeCodeAndTheyTurnOffAndOnAlone(t *testing.T)
 	if c := setupClientNamed(t, h, "claude-code"); c.AgentTools != management.AgentToolsOff {
 		t.Errorf("GET /setup's claude-code before connect: agent_tools %q", c.AgentTools)
 	}
-	if c := setupClientNamed(t, h, "opencode"); c.AgentTools != management.AgentToolsUnsupported {
-		t.Errorf("GET /setup's opencode: agent_tools %q", c.AgentTools)
+	if c := setupClientNamed(t, h, "aider"); c.AgentTools != management.AgentToolsUnsupported {
+		t.Errorf("GET /setup's aider: agent_tools %q", c.AgentTools)
 	}
 	code, reply, body := connectCall(t, h, "connect", "claude-code")
 	if code != http.StatusOK || reply.Client.AgentTools != management.AgentToolsOn || reply.AgentToolsProblem != "" {
@@ -214,11 +214,11 @@ func TestConnectAddsAgentToolsToClaudeCodeAndTheyTurnOffAndOnAlone(t *testing.T)
 	if code, _, body := agentToolsCall(t, h, "claude-code", `{"on":true}`); code != http.StatusConflict || !strings.Contains(body, "connect it first") {
 		t.Errorf("agent tools on for a tool pluxy did not connect = %d %s", code, body)
 	}
-	if code, _, body := agentToolsCall(t, h, "opencode", `{"on":true}`); code != http.StatusUnprocessableEntity || !strings.Contains(body, `"unsupported"`) {
-		t.Errorf("agent tools on for opencode = %d %s", code, body)
+	if code, _, body := agentToolsCall(t, h, "aider", `{"on":true}`); code != http.StatusUnprocessableEntity || !strings.Contains(body, `"unsupported"`) {
+		t.Errorf("agent tools on for aider = %d %s", code, body)
 	}
-	if code, _, body := connectWith(t, h, "opencode", `{"agent_tools":true}`); code != http.StatusUnprocessableEntity || !strings.Contains(body, `"unsupported"`) {
-		t.Errorf("connect opencode with agent tools = %d %s", code, body)
+	if code, _, body := connectWith(t, h, "aider", `{"agent_tools":true}`); code != http.StatusUnprocessableEntity || !strings.Contains(body, `"unsupported"`) {
+		t.Errorf("connect aider with agent tools = %d %s", code, body)
 	}
 	if code, _, body := agentToolsCall(t, h, "claude-code", `{}`); code != http.StatusBadRequest {
 		t.Errorf("agent tools with no on = %d %s", code, body)
@@ -273,5 +273,122 @@ func TestAConnectFromAProgramGoRemovesLeavesAgentToolsOutAndSaysWhy(t *testing.T
 	}
 	if b := readFileOr(filepath.Join(home, ".claude", ".claude.json")); !strings.HasPrefix(b, "<") {
 		t.Errorf("connect wrote Claude Code's user file: %s", b)
+	}
+}
+
+func TestConnectAddsAgentToolsToOpenCodeKiloPiAndGeminiCLIAndDisconnectPutsTheFilesBack(t *testing.T) {
+	cases := []struct {
+		id, crate, file, original string
+		want                      []string
+		wantNot                   []string
+		rules                     string
+	}{
+		{
+			id: "opencode", crate: "opencode", file: ".config/opencode/opencode.json",
+			original: "{\n  // mine\n  \"theme\": \"dark\",\n  \"permission\": {\n    \"bash\": \"ask\"\n  }\n}\n",
+			want: []string{
+				`"mcp": {`, `"type": "local"`, `"` + agentProgram + `", "mcp", "--config"`, `"pluxy_*": "ask"`, `"pluxy_status": "allow"`, `"pluxy_recent_requests": "allow"`, `"bash": "ask"`,
+			},
+			wantNot: []string{`"pluxy_set_client_model"`},
+		},
+		{
+			id: "kilo", crate: "kilo-setup", file: ".config/kilo/kilo.json",
+			original: "{\n  \"theme\": \"dark\"\n}\n",
+			want: []string{
+				`"mcp": {`, `"type": "local"`, `"` + agentProgram + `", "mcp", "--config"`, `"pluxy_*": "ask"`, `"pluxy_status": "allow"`, `"pluxy_recent_requests": "allow"`,
+			},
+			wantNot: []string{`"pluxy_set_client_model"`},
+		},
+		{
+			id: "pi", crate: "pi-setup", file: ".pi/agent/mcp.json",
+			want:    []string{`"mcpServers"`, `"command": "` + agentProgram + `"`, `"exposure": "direct"`},
+			wantNot: []string{"set_client_model"},
+		},
+		{
+			id: "gemini-cli", crate: "gemini-setup", file: ".gemini/settings.json",
+			original: "{\n  \"theme\": \"dark\",\n  \"tools\": {\n    \"allowed\": [\"read_file\"]\n  }\n}\n",
+			want: []string{
+				`"mcpServers"`, `"command": "` + agentProgram + `"`, `"read_file"`,
+			},
+			wantNot: []string{"set_client_model", `"trust"`, "mcp_pluxy"},
+			rules:   ".gemini/policies/pluxy-agent-tools.toml",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			home := connectHome(t)
+			h, _ := startAgentToolsCore(t, servingCore)
+			installClientTools(t, h, tc.crate)
+			path := filepath.Join(home, filepath.FromSlash(tc.file))
+			if tc.original != "" {
+				writeTestFile(t, path, tc.original)
+			}
+			if c := setupClientNamed(t, h, tc.id); c.AgentTools != management.AgentToolsOff {
+				t.Errorf("GET /setup's %s before connect: agent_tools %q", tc.id, c.AgentTools)
+			}
+			code, reply, body := connectCall(t, h, "connect", tc.id)
+			if code != http.StatusOK || reply.Client.AgentTools != management.AgentToolsOn || reply.AgentToolsProblem != "" {
+				t.Fatalf("connect = %d %s", code, body)
+			}
+			got := readFileOr(path)
+			for _, s := range tc.want {
+				if !strings.Contains(got, s) {
+					t.Errorf("%s after connect lacks %s:\n%s", tc.file, s, got)
+				}
+			}
+			for _, s := range tc.wantNot {
+				if strings.Contains(got, s) {
+					t.Errorf("%s after connect has %s:\n%s", tc.file, s, got)
+				}
+			}
+			if tc.rules != "" {
+				policy := readFileOr(filepath.Join(home, filepath.FromSlash(tc.rules)))
+				for _, tool := range agenttools.Tools {
+					allowed := strings.Contains(policy, "mcpName = \"pluxy\"\ntoolName = \""+tool.Name+"\"\ndecision = \"allow\"")
+					if allowed != tool.ReadOnly {
+						t.Errorf("%s allows %s: %v\n%s", tc.rules, tool.Name, allowed, policy)
+					}
+				}
+			}
+			if tc.id == "opencode" && !strings.Contains(got, "// mine") {
+				t.Errorf("%s lost the person's comment:\n%s", tc.file, got)
+			}
+
+			code, off, body := agentToolsCall(t, h, tc.id, `{"on":false}`)
+			if code != http.StatusOK || off.Client.AgentTools != management.AgentToolsOff || !off.Client.ConnectedByPluxy {
+				t.Fatalf("agent tools off = %d %s", code, body)
+			}
+			if s := readFileOr(path); strings.Contains(s, "pluxy_status") || strings.Contains(s, "mcp_pluxy") || strings.Contains(s, agentProgram) {
+				t.Errorf("%s after agent tools off:\n%s", tc.file, s)
+			}
+			if tc.rules != "" {
+				if got := readFileOr(filepath.Join(home, filepath.FromSlash(tc.rules))); !strings.HasPrefix(got, "<") {
+					t.Errorf("%s after agent tools off:\n%s", tc.rules, got)
+				}
+			}
+			if code, _, body := agentToolsCall(t, h, tc.id, `{"on":true}`); code != http.StatusOK {
+				t.Fatalf("agent tools on = %d %s", code, body)
+			}
+			if again := readFileOr(path); !strings.Contains(again, agentProgram) {
+				t.Errorf("%s after agent tools on:\n%s", tc.file, again)
+			}
+
+			code, gone, body := connectCall(t, h, "disconnect", tc.id)
+			if code != http.StatusOK || gone.Client.AgentTools != management.AgentToolsOff {
+				t.Fatalf("disconnect = %d %s", code, body)
+			}
+			if tc.original != "" {
+				if got := readFileOr(path); got != tc.original {
+					t.Errorf("%s after disconnect = %q, want %q", tc.file, got, tc.original)
+				}
+			} else if got := readFileOr(path); !strings.HasPrefix(got, "<") {
+				t.Errorf("%s after disconnect is still there:\n%s", tc.file, got)
+			}
+			if tc.rules != "" {
+				if _, err := os.Stat(filepath.Dir(filepath.Join(home, filepath.FromSlash(tc.rules)))); !os.IsNotExist(err) {
+					t.Errorf("the policies folder is still there after disconnect: %v", err)
+				}
+			}
+		})
 	}
 }
