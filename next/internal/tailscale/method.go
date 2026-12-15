@@ -13,7 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-const encryptsReused = 5 * time.Second
+const encryptsReused = time.Second
 
 var (
 	readLimit              = 10 * time.Second
@@ -172,7 +172,7 @@ func (m *Method) addresses(r reading) []management.NetworkAddress {
 
 func (m *Method) Encrypts(ctx context.Context, addr netip.Addr) bool {
 	r := m.readRecent(ctx, encryptsReused)
-	if r.state != management.TailscaleRunning || !addr.IsValid() {
+	if r.state != management.TailscaleRunning || !r.tun || !addr.IsValid() {
 		return false
 	}
 	addr = addr.Unmap()

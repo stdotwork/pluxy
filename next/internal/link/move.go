@@ -83,9 +83,13 @@ func (n *Node) sealed(ctx context.Context, a netip.Addr) bool {
 
 func (n *Node) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
 	if a, err := netip.ParseAddr(host); err == nil {
-		return []netip.Addr{a}, nil
+		return []netip.Addr{a.Unmap()}, nil
 	}
-	return n.resolve(ctx, host)
+	addrs, err := n.resolve(ctx, host)
+	for i, a := range addrs {
+		addrs[i] = a.Unmap()
+	}
+	return addrs, err
 }
 
 func (n *Node) dialMove(ctx context.Context, network, address string) (net.Conn, error) {

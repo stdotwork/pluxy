@@ -965,8 +965,8 @@ func TestAMoveOverPlainHTTPGoesOnlyToAnAddressTailscaleEncrypts(t *testing.T) {
 		}
 		return code == http.StatusOK && reply.Account == "mine"
 	})
-	if reads > 1 {
-		t.Errorf("one move ran tailscale status %d times; want at most once", reads)
+	if reads > 3 {
+		t.Errorf("one move ran tailscale status %d times; want at most once for each of its three checks", reads)
 	}
 	within(t, 10*time.Second, "the device lists the account as lent by its home", func() bool {
 		return dev.sources(t)["mine"] == "home"

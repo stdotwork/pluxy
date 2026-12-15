@@ -15,6 +15,7 @@ const mullvadSuffix = ".mullvad.ts.net"
 type rawStatus struct {
 	Version        string              `json:"Version"`
 	BackendState   string              `json:"BackendState"`
+	TUN            bool                `json:"TUN"`
 	AuthURL        string              `json:"AuthURL"`
 	Self           *rawPeer            `json:"Self"`
 	CertDomains    []string            `json:"CertDomains"`
@@ -76,6 +77,7 @@ type reading struct {
 	serveProblem *Problem
 	detail       management.TailscaleDetail
 	peers        []management.TailscaleNode
+	tun          bool
 }
 
 func blank(program string) reading {
@@ -103,7 +105,7 @@ func parseStatus(b []byte, into *reading) bool {
 	if err := json.Unmarshal(b, &raw); err != nil || raw.BackendState == "" {
 		return false
 	}
-	into.state = backendState(raw.BackendState)
+	into.state, into.tun = backendState(raw.BackendState), raw.TUN
 	d := &into.detail
 	d.Version, d.HTTPS = raw.Version, len(raw.CertDomains) > 0
 	if t := raw.CurrentTailnet; t != nil {

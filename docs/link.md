@@ -346,7 +346,9 @@ A move sends the account's secret, its refresh token or API key, which keeps wor
 the provider allows, so it goes only where it cannot be read on the way: over `https` to any address,
 and over plain `http` only to this computer (loopback) or to an address a network method encrypts.
 For Tailscale that is a machine on the tailnet, this one included, while Tailscale runs here
-(WireGuard encrypts it); an address in 100.64.0.0/10 that is not on the tailnet counts as any other
+with its own network interface (WireGuard encrypts it; in userspace networking this computer's
+connections to tailnet addresses do not go through Tailscale, so none counts), as Tailscale said at
+most a second earlier; an address in 100.64.0.0/10 that is not on the tailnet counts as any other
 network's. The device checks each address it dials, after resolving a name such as the MagicDNS name
 of the home's Tailscale share, so a device linked through the share on a tailnet without HTTPS
 certificates moves its sign-ins, and a name that resolves elsewhere by the time the move is sent gets

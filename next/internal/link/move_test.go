@@ -95,6 +95,7 @@ func TestAMoveGoesOverPlainHTTPOnlyToThisComputerOrAnAddressANetworkEncrypts(t *
 		"a name that resolves to a tailnet peer's IPv6 address":           {host: "home.tail.test", peers: []string{"fd7a:115c:a1e0::5"}, answers: [][]string{{"fd7a:115c:a1e0::5"}}, dialed: "fd7a:115c:a1e0::5"},
 		"a name that resolves to this computer":                           {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dialed: "127.0.0.1"},
 		"a tailnet peer's address":                                        {host: "100.100.5.5", peers: []string{"100.100.5.5"}, dialed: "100.100.5.5"},
+		"a name that resolves to a tailnet peer's IPv4-mapped address":    {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: [][]string{{"::ffff:100.100.5.5"}}, dialed: "100.100.5.5"},
 		"a name with a home network address and a tailnet peer's":         {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: [][]string{{"192.168.1.20", "100.100.5.5"}}, dialed: "100.100.5.5"},
 		"a name that resolves to the home network":                        {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: [][]string{{"192.168.1.20"}}},
 		"a home network address":                                          {host: "192.168.1.20", peers: []string{"100.100.5.5"}},
@@ -118,6 +119,19 @@ func TestAMoveGoesOverPlainHTTPOnlyToThisComputerOrAnAddressANetworkEncrypts(t *
 				t.Fatalf("move: %q, %v; dialed %v, the home took %d; want it sent to %s only", id, err, dialed, moves.Load(), c.dialed)
 			}
 		})
+	}
+}
+
+func TestEachMoveChecksTheAddressAgainOnANewConnection(t *testing.T) {
+	f := &fakeNetwork{peers: []string{"100.100.5.5"}, answers: map[string][][]string{"home.tail.test": {{"100.100.5.5"}}}}
+	n, moves := linkedAt(t, "home.tail.test", f, true)
+	for _, move := range []string{"m1", "m2"} {
+		if _, err := n.MoveAccount(context.Background(), "acct", move, json.RawMessage(`{}`)); err != nil {
+			t.Fatalf("move %s: %v", move, err)
+		}
+	}
+	if d := f.dials(); len(d) != 2 || moves.Load() != 2 {
+		t.Fatalf("two moves dialed %v and the home took %d; want a new, checked connection for each", d, moves.Load())
 	}
 }
 

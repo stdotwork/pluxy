@@ -62,6 +62,7 @@ type Tailnet struct {
 type Status struct {
 	Version        string          `json:"Version"`
 	BackendState   string          `json:"BackendState"`
+	TUN            bool            `json:"TUN"`
 	AuthURL        string          `json:"AuthURL"`
 	Self           *Node           `json:"Self,omitempty"`
 	CertDomains    []string        `json:"CertDomains"`
@@ -85,6 +86,7 @@ func Running(host, tailnet string, https bool) *Status {
 	s := &Status{
 		Version:        "1.104.7-fake",
 		BackendState:   "Running",
+		TUN:            true,
 		Self:           &Node{HostName: host, DNSName: dns, OS: "linux", TailscaleIPs: []string{"100.64.0.1", "fd7a:115c:a1e0::1"}, Online: true},
 		CurrentTailnet: &Tailnet{Name: tailnet, MagicDNSSuffix: tailnet, MagicDNSEnabled: true},
 		Peer:           map[string]Node{},

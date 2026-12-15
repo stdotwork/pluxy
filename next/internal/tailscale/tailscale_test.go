@@ -410,6 +410,26 @@ func TestEncryptsOnlyToMachinesOnTheTailnet(t *testing.T) {
 	if off.Encrypts(context.Background(), netip.MustParseAddr("100.64.0.2")) {
 		t.Error("a stopped Tailscale encrypts traffic to its peers")
 	}
+	userspace := tailscaletest.Running("home", "tail.example", true).WithPeer("laptop", "macOS", true, "100.64.0.2")
+	userspace.TUN = false
+	plain, _ := fakeMethod(t, tailscaletest.State{Status: userspace}, "127.0.0.1:7589")
+	if plain.Encrypts(context.Background(), netip.MustParseAddr("100.64.0.2")) {
+		t.Error("a Tailscale in userspace networking, whose peers' addresses this machine's own connections reach without it, encrypts traffic to them")
+	}
+}
+
+func TestEncryptsReadsTailscaleAgainAfterASecond(t *testing.T) {
+	st := tailscaletest.Running("home", "tail.example", true).WithPeer("laptop", "macOS", true, "100.64.0.2")
+	m, f := fakeMethod(t, tailscaletest.State{Status: st}, "127.0.0.1:7589")
+	peer := netip.MustParseAddr("100.64.0.2")
+	if !m.Encrypts(context.Background(), peer) {
+		t.Fatal("a running Tailscale does not encrypt traffic to its peer")
+	}
+	f.Set(tailscaletest.State{Status: &tailscaletest.Status{BackendState: "Stopped"}})
+	time.Sleep(1100 * time.Millisecond)
+	if m.Encrypts(context.Background(), peer) {
+		t.Error("Tailscale stopped over a second ago still encrypts traffic to its peer")
+	}
 }
 
 func TestServeRoutesReadEveryKindOfRoute(t *testing.T) {
