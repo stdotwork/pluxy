@@ -621,7 +621,13 @@ Sets pluxy up on this computer, the same steps the panel and the desktop app tak
 - **With `--yes`**, it asks nothing, takes each step's usual answer and says what is left: see [Setting up without a person](#setting-up-without-a-person). This is the way for scripts and coding agents.
 - **Otherwise** (no terminal, or `--json` without `--yes`), it only shows what core found and the suggested picks, as below, and changes nothing.
 
-**Starting pluxy.** When no pluxy is running on this computer (no config yet, a config whose core has never started, or nothing answering at its address), the walk says so and asks `Start pluxy now? [Y/n]`, and `--yes` starts it without asking. It writes a first config when there is none, as [`pluxy init`](#pluxy-init) does, then starts core in the background one of two ways, chosen by `--start`:
+**Starting pluxy.** When no pluxy is running on this computer (no config yet, a config whose core has never started, or nothing answering at its address), the walk says so and asks `Where should pluxy run?`, with three answers (`Answer [1/2/3, Enter for 1]`):
+
+1. **On this computer**: starts pluxy here, as below, and walks the steps.
+2. **On another computer**: says how this command reaches a pluxy on another computer (`--url` and `--key`, or `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`, given to each command, as pluxy keeps no saved connection), sets nothing up here and exits 0.
+3. **On this computer, as a device of my home**: starts pluxy here, as below, then **Link to your home**: looks for homes as [`pluxy link`](#pluxy-link-home) without an address does, asks which one to link to (or for the home's address, when it finds none or none takes link requests; Enter looks again), shows the match phrase to approve on the home with `pluxy device approve`, and waits for the answer. A link that fails or is declined says why and asks again. Then it goes on to **Tools** and **Done** only (`1/2 Tools`, `2/2 Done`): the home lends its accounts and the providers they need ([link.md](link.md#accounts-a-home-lends)).
+
+`--yes` starts pluxy here without asking, as the first answer does. It writes a first config when there is none, as [`pluxy init`](#pluxy-init) does, then starts core in the background one of two ways, chosen by `--start`:
 
 - `service` (the default where a systemd user service manager runs, on macOS and on Windows): installs and starts pluxy's [background service](#background-service), which starts at boot (on macOS and Windows, when you sign in) and again if it stops.
 - `process` (the default anywhere else, such as a container): starts `pluxy serve` as a background process of its own, with its output in `logs/background.log` beside the config. It runs until the computer restarts or [`pluxy stop`](#pluxy-stop) stops it; `pluxy serve` starts it again.
@@ -1056,12 +1062,23 @@ and says to replace each key at its provider and then in pluxy with `pluxy accou
 `--json` the reply holds them as `keys`. A device removed while offline is listed the same way: the
 device keeps the keys on its disk until it connects.
 
-### `pluxy link <home>`
+### `pluxy link [home]`
 
 Link this pluxy to your home, the pluxy at the address given (`http://host:port`, `https://host`, or
 `host[:port]` for http on port 7589): prints a match phrase to approve on the home on standard error,
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
 request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
+
+Without an address it looks for homes on the other machines the [network methods](#pluxy-network)
+see, such as your tailnet ([`GET /link/homes`](management-api.md#devices-and-home-link); it can
+take up to about 25 seconds), and lists each with its name, the machine it runs on, its address,
+the method that found it, and whether it takes link requests now. On a terminal, with one home
+taking link requests it asks `Link to <name>? [Y/n]`; with several it numbers them and asks
+`Which home? [1-N]`; then it links as above. It exits 5 when it finds no home (saying why when
+there was nothing to look at, such as Tailscale not running here, with the fix), and 6 when no home
+found takes link requests (run `pluxy device add` on the home first). Without a terminal, or with
+`--json`, it only lists the homes (with `--json`, the reply of `GET /link/homes`), links nothing,
+and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `POST /link` would.
 
 | Flag | What it does |
 | --- | --- |

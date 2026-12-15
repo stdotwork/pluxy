@@ -294,7 +294,7 @@ func TestSetupWithoutYesStartsNothingWithoutATerminal(t *testing.T) {
 }
 
 func TestSetupWalkOffersToStartPluxy(t *testing.T) {
-	for answer, starts := range map[string]bool{"\n": true, "n\n": false} {
+	for answer, starts := range map[string]bool{"\n": true, "2\n": false} {
 		t.Run(strings.TrimSpace(answer), func(t *testing.T) {
 			f := freshWalk(t)
 			config, getenv := freshHome(t, freePort(t))
@@ -316,13 +316,18 @@ func TestSetupWalkOffersToStartPluxy(t *testing.T) {
 			var out, errOut strings.Builder
 			code := runCLIWithInput([]string{"setup", "--config", config}, strings.NewReader(answer+"\n\nn\n\n\n"), &out, &errOut, getenv, true)
 			wantAll(t, "stdout", out.String(), "pluxy is not running on this computer. Setup can start it in the background", "no background service manager pluxy can use")
-			wantAll(t, "stderr", errOut.String(), "Start pluxy now? [Y/n]: ")
+			wantAll(t, "stdout", out.String(), "Where should pluxy run?", "1. On this computer", "2. On another computer", "3. On this computer, as a device of my home")
+			wantAll(t, "stderr", errOut.String(), "Answer [1/2/3, Enter for 1]: ")
 			if started != starts {
 				t.Fatalf("started %v, want %v\nstdout:\n%s\nstderr:\n%s", started, starts, out.String(), errOut.String())
 			}
 			if !starts {
-				if code != exitNotFound {
+				if code != exitOK {
 					t.Errorf("exit %d", code)
+				}
+				wantAll(t, "stdout", out.String(), "pluxy setup --url http://<address>:7589 --key <management key>", "PLUXY_URL and PLUXY_MANAGEMENT_KEY", "Nothing was set up on this computer.")
+				if strings.Contains(out.String(), "1/5 Found") {
+					t.Errorf("the walk went on after another computer was picked:\n%s", out.String())
 				}
 				return
 			}

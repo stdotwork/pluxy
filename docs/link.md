@@ -16,7 +16,7 @@ keeps the rest of its own settings, such as its address, logs and updates.
 
 | | Standalone | Home | Device |
 | --- | --- | --- | --- |
-| Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it takes link requests for a while), then approving one | `pluxy link <home>`, once the home approves it |
+| Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it takes link requests for a while), then approving one | `pluxy link <home>` (or `pluxy link` to pick a home it finds), once the home approves it |
 | Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json`, `state/home-usage.json`, and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings, and `state/home-usage.jsonl` while usage records wait for the home |
 | Runs | nothing for linking | one WebSocket per device online | one WebSocket to its home |
 
@@ -78,6 +78,31 @@ choice in that browser or app: each device online, offline (with when it was las
 connected yet, the waiting requests, the providers a device lacks and the accounts the home lends.
 Choosing a device opens the same Remove and missing-provider details the list shows. A device does
 not tell its home its requests yet, so the map keeps a place for them and shows none.
+
+### Finding your home
+
+A device can find its home without being given an address. `pluxy link` with no address, `pluxy
+setup`'s third answer (On this computer, as a device of my home) and
+[`GET /link/homes`](management-api.md#devices-and-home-link) look at the other machines online
+that the [network methods](management-api.md#network) see (Tailscale's peers today; the local
+network method sees none), at most 100, and read each one's `GET /.well-known/pluxy`. Each pluxy
+that answers as a home (a core id of 32 hex digits and `link` `open` or `closed`) is listed once
+per core id, with its name, the machine it runs on, the method that found it and whether it takes
+link requests now; a pluxy that is not a home, and anything else that answers, is left out, as is
+this pluxy itself.
+
+At each machine it tries, at the machine's name (its MagicDNS name on a tailnet): `https` on ports
+443 and 8443 and plain `http` on ports 80 and 8080 (where `pluxy network share tailscale` shares a
+home), then plain `http` on port 7589 at its first address (IPv4 first). It sends each one straight
+to the address the method gave for that machine, never through a proxy, follows no redirect, reads
+at most 4 KiB, waits at most 2 seconds for each answer, asks at most 16 at a time, and starts no new
+one after 15 seconds (it then says how many machines it looked at). Plain `http` goes only to an
+address the method encrypts traffic to, or that a link may use over plain `http`
+([below](#addresses-and-transport)). Of a home's addresses it keeps the `https` name first, then
+the address on port 7589, then the `http` name. A home on another port, or one only reachable
+some other way, is not found: give its address. When there was nothing to look at, it says why:
+no method that sees other machines works here (such as Tailscale not installed or not running,
+with that method's fix), or no other machine is online.
 
 The match phrase is how you tell your device's request from anyone else's: anyone who can reach
 the home while it takes requests can ask, and the home links nothing without a person's approval.

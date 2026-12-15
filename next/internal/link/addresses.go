@@ -101,7 +101,7 @@ func HomeAddresses(listen string, tls bool, interfaces func() ([]net.Addr, error
 	}
 	refused := false
 	for _, c := range candidates {
-		if scheme == "http" && !plainAllowed(c) {
+		if scheme == "http" && !PlainAllowed(c) {
 			refused = true
 			continue
 		}

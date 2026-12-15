@@ -64,7 +64,7 @@ func (h *Home) serveAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.Name, b.OS, b.Version = clean(b.Name), clean(b.OS), clean(b.Version)
-	if !validCoreID(b.CoreID) || b.Name == "" {
+	if !ValidCoreID(b.CoreID) || b.Name == "" {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", "a link request needs the device's core_id (32 hex digits) and a name")
 		return
 	}
@@ -322,7 +322,7 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 	}
 }
 
-func validCoreID(s string) bool {
+func ValidCoreID(s string) bool {
 	if len(s) != 32 {
 		return false
 	}
@@ -335,6 +335,8 @@ func validCoreID(s string) bool {
 }
 
 func clean(s string) string { return cleanTo(s, maxName) }
+
+func CleanName(s string) string { return clean(s) }
 
 func cleanTo(s string, most int) string {
 	s = strings.Map(func(r rune) rune {

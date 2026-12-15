@@ -316,8 +316,11 @@ var walkStepTitles = map[string]string{
 }
 
 type setupWalk struct {
-	x  *invocation
-	in *walkInput
+	x         *invocation
+	in        *walkInput
+	device    bool
+	elsewhere bool
+	steps     []string
 }
 
 func walkSetup(x *invocation) error {
@@ -478,31 +481,86 @@ func (w *setupWalk) ensureRunning() error {
 	if err != nil {
 		return notRunningCause(err)
 	}
-	w.say("%s\n", p.explain())
-	a, err := w.choose("Start pluxy now? [Y/n]: ", "y", "yn")
+	w.say("%s\n\n%s", p.explain(), wherePluxyRuns)
+	a, err := w.choose("Answer [1/2/3, Enter for 1]: ", "1", "123")
 	if err != nil {
 		return err
 	}
-	if a == "n" {
-		return notRunningHint(cause)
+	if a == "2" {
+		w.say("%s", onAnotherComputer)
+		w.elsewhere = true
+		return nil
 	}
 	st, err := x.startCore(p)
 	if err != nil {
 		return err
 	}
 	x.sayStarted(st)
+	w.device = a == "3"
 	return nil
 }
 
+const wherePluxyRuns = `Where should pluxy run?
+  1. On this computer
+  2. On another computer: pluxy already runs on a server or another computer, and this one reaches it
+  3. On this computer, as a device of my home: another computer of yours runs pluxy as your home and keeps the sign-ins; pluxy runs here too and uses them
+`
+
+const onAnotherComputer = `This command reaches pluxy on another computer when you give it that pluxy's address and management key:
+  pluxy setup --url http://<address>:7589 --key <management key>
+or set PLUXY_URL and PLUXY_MANAGEMENT_KEY in your shell. pluxy keeps no saved connection, so each command needs them.
+Nothing was set up on this computer.
+`
+
+func (w *setupWalk) linkStep() error {
+	for {
+		address, err := chooseHome(w.x, w.ask)
+		var ae *management.APIError
+		switch {
+		case err == nil:
+		case w.stops(err) || errors.Is(err, errWalkEnded):
+			return err
+		case errors.As(err, new(notFoundError)):
+		case errors.As(err, &ae) && ae.Code == "link_closed":
+			w.x.eprintf("None of them takes link requests now: run pluxy device add on your home first.\n")
+		default:
+			printError(w.x.stderr, false, err)
+		}
+		if address == "" {
+			if address, err = w.ask("Type your home's address, such as http://192.168.1.20:7589, or press Enter to look again: "); err != nil {
+				return err
+			}
+		}
+		if address == "" {
+			continue
+		}
+		err = linkTo(w.x, address)
+		if err == nil || w.stops(err) {
+			return err
+		}
+		printError(w.x.stderr, false, err)
+	}
+}
+
 func (w *setupWalk) run() error {
-	if err := w.ensureRunning(); err != nil {
+	if err := w.ensureRunning(); err != nil || w.elsewhere {
 		return err
+	}
+	if w.device {
+		w.say("\nLink to your home\n")
+		if err := w.linkStep(); err != nil {
+			return err
+		}
 	}
 	f, err := w.loadSettled()
 	if err != nil {
 		return err
 	}
 	steps := walkSteps(f.setup)
+	if w.device {
+		steps = []string{"tools", "done"}
+	}
+	w.steps = steps
 	for i, step := range steps {
 		if f, err = w.load(); err != nil {
 			return err
@@ -953,7 +1011,11 @@ func (w *setupWalk) toolsStep(f walkFacts) error {
 		w.say("No coding tool here needs connecting.\n")
 		return nil
 	}
-	if len(connect) > 0 && !f.done("accounts") {
+	switch {
+	case len(connect) == 0 || f.done("accounts"):
+	case w.device:
+		w.say("%s\n", w.noAccountYet())
+	default:
 		w.say("pluxy has no working account yet, so a tool you connect gets errors until you add one.\n")
 	}
 	for _, c := range connect {
@@ -979,7 +1041,9 @@ func (w *setupWalk) toolsStep(f walkFacts) error {
 
 func (w *setupWalk) finish(f walkFacts) error {
 	s := f.setup
-	if len(s.Pools) == 0 {
+	if len(s.Pools) == 0 && w.device {
+		w.say("Accounts: none from your home yet.\n")
+	} else if len(s.Pools) == 0 {
 		w.say("Accounts: none yet.\n")
 	}
 	for _, p := range s.Pools {
@@ -999,7 +1063,7 @@ func (w *setupWalk) finish(f walkFacts) error {
 		w.say("Tools using pluxy: %s.\n", w.x.cell(joinNames(used)))
 	}
 	var open []string
-	for _, step := range walkSteps(s) {
+	for _, step := range w.steps {
 		switch {
 		case step == "found" || step == "done" || f.done(step):
 		case f.skipped(step):
@@ -1041,9 +1105,16 @@ func (w *setupWalk) finish(f walkFacts) error {
 	}))
 }
 
+func (w *setupWalk) noAccountYet() string {
+	if w.device {
+		return "pluxy uses the accounts your home lends, and it has lent none that works here yet: pluxy account add <provider> on your home adds one, and this computer gets it within seconds."
+	}
+	return "pluxy cannot take requests until it has a working account: pluxy account add <provider> adds one."
+}
+
 func (w *setupWalk) nextSteps(f walkFacts, used []string) {
 	if !f.done("accounts") {
-		w.say("pluxy cannot take requests until it has a working account: pluxy account add <provider> adds one.\n")
+		w.say("%s\n", w.noAccountYet())
 	}
 	switch len(used) {
 	case 0:
