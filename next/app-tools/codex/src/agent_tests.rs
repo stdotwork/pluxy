@@ -38,6 +38,12 @@ fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
+fn shown(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p.parent().unwrap())
+        .unwrap()
+        .join(p.file_name().unwrap())
+}
+
 #[test]
 fn the_server_table_has_the_command_and_approves_only_the_listed_tools() {
     let a = AgentTools::from_input(&input()).unwrap();
@@ -62,7 +68,7 @@ fn clear_puts_config_toml_back_byte_for_byte_or_keeps_the_edits_made_since() {
     let vault = Mem::default();
     let out = apply(&vault, data.clone(), &input(), base(&home)).unwrap();
     assert_eq!(out["outcome"], "applied", "{out}");
-    assert_eq!(out["targets"], json!([config]));
+    assert_eq!(out["targets"], json!([shown(&config)]));
     let out = clear(&vault, data.clone(), base(&home)).unwrap();
     assert_eq!(out["outcome"], "cleared", "{out}");
     assert_eq!(read(&config).as_deref(), Some(CONFIG));

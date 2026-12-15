@@ -48,6 +48,12 @@ fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
+fn shown(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p.parent().unwrap())
+        .unwrap()
+        .join(p.file_name().unwrap())
+}
+
 #[test]
 fn the_server_has_the_command_and_the_policy_allows_only_the_listed_tools() {
     let a = AgentTools::from_input(&input()).unwrap();
@@ -83,7 +89,7 @@ fn clear_puts_the_files_back_byte_for_byte_or_keeps_the_edits_made_since() {
     let vault = Mem::default();
     let out = apply(&vault, data.clone(), &input(), &var(&home)).unwrap();
     assert_eq!(out["outcome"], "applied", "{out}");
-    assert_eq!(out["targets"], json!([settings, rules]));
+    assert_eq!(out["targets"], json!([shown(&settings), shown(&rules)]));
     assert!(read(&rules).unwrap().contains("toolName = \"quota\""));
     let out = clear(&vault, data.clone(), &var(&home)).unwrap();
     assert_eq!(out["outcome"], "cleared", "{out}");

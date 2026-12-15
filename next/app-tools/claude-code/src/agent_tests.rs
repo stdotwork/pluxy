@@ -188,13 +188,26 @@ fn apply_waits_for_claude_codes_lock_and_takes_over_one_left_behind() {
     assert!(!lock.exists());
 
     std::fs::create_dir(&lock).unwrap();
-    std::fs::File::open(&lock)
-        .unwrap()
-        .set_modified(SystemTime::now() - Duration::from_secs(60))
-        .unwrap();
+    age(&lock);
     clear(&vault, data, base(&home)).unwrap();
     assert_eq!(json_of(&user), json!({"numStartups": 4}));
     assert!(!lock.exists());
+}
+
+fn age(dir: &Path) {
+    let mut open = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        open.write(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    #[cfg(not(windows))]
+    open.read(true);
+    open.open(dir)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
 }
 
 fn home_user(lock: &Path) -> PathBuf {

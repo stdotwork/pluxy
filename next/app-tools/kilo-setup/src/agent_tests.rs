@@ -54,6 +54,12 @@ fn added(before: &str) -> Value {
     Value::Object(crate::config::parse(Some(&out)).unwrap().value)
 }
 
+fn shown(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p.parent().unwrap())
+        .unwrap()
+        .join(p.file_name().unwrap())
+}
+
 #[test]
 fn the_server_goes_under_mcp_and_only_the_listed_tools_run_without_asking() {
     let out = added(CONFIG);
@@ -116,7 +122,7 @@ fn clear_puts_the_config_back_byte_for_byte_or_keeps_the_edits_made_since() {
     let vault = Mem::default();
     let out = apply(&vault, data.clone(), &input(), &var(&home)).unwrap();
     assert_eq!(out["outcome"], "applied", "{out}");
-    assert_eq!(out["targets"], json!([config]));
+    assert_eq!(out["targets"], json!([shown(&config)]));
     assert!(read(&config).unwrap().contains("pluxy_status"));
     let out = clear(&vault, data.clone(), &var(&home)).unwrap();
     assert_eq!(out["outcome"], "cleared", "{out}");
@@ -153,7 +159,10 @@ fn a_config_apply_made_goes_again_and_the_folder_must_exist() {
     let (home, data) = home("made");
     let vault = Mem::default();
     let out = apply(&vault, data.clone(), &input(), &var(&home)).unwrap();
-    assert_eq!(out["absent"], json!([home.join(".config/kilo/kilo.jsonc")]));
+    assert_eq!(
+        out["absent"],
+        json!([shown(&home.join(".config/kilo/kilo.jsonc"))])
+    );
     let config = home.join(".config/kilo/kilo.jsonc");
     assert!(read(&config).unwrap().contains("\"mcp\""));
     clear(&vault, data, &var(&home)).unwrap();
