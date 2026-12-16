@@ -129,7 +129,7 @@ func runDevices(x *invocation) error {
 				if d.LastSeen != nil {
 					seen = d.LastSeen.Local().Format(time.DateTime)
 				}
-				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(d.OS)), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
+				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
 			}
 			x.table(rows)
 		}
@@ -140,7 +140,7 @@ func runDevices(x *invocation) error {
 			x.printf("waiting for an answer (pluxy device approve <match>):\n")
 			rows := [][]string{{"MATCH", "NAME", "OS", "FROM", "ASKED", "REPLACES"}}
 			for _, q := range r.Requests {
-				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(q.OS)), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces))})
+				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(osName(q.OS))), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces))})
 			}
 			x.table(rows)
 		}
@@ -666,4 +666,18 @@ func readBackupFile(root *os.Root, name string, most int64) ([]byte, error) {
 		return nil, fmt.Errorf("%s changed while it was read: run the command again", name)
 	}
 	return bounded.ReadAll(f, most)
+}
+
+func osName(os string) string {
+	switch os {
+	case "linux":
+		return "Linux"
+	case "darwin":
+		return "macOS"
+	case "windows":
+		return "Windows"
+	case "freebsd":
+		return "FreeBSD"
+	}
+	return os
 }

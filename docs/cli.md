@@ -1023,7 +1023,9 @@ device online, `MISSING PROVIDERS` names the extensions of the accounts this plu
 does not run, such as a provider it has not installed ([link.md](link.md#accounts-a-home-lends)).
 `LAST HOUR` and `TODAY` count the requests the device served in the last hour and since midnight, from the
 usage records it sends this pluxy ([link.md](link.md#usage-a-device-sends-its-home)). A pluxy
-names itself by its computer's host name, without the `.local` a Mac's network name ends in.
+names itself by its computer's host name, without the `.local` a Mac's network name ends in. `OS`
+names the system as the panel does (`macOS`, `Linux`, `Windows`), and `--json` keeps the name the
+device sent (`darwin`, `linux`, `windows`).
 
 ### `pluxy device add`
 
