@@ -623,7 +623,9 @@ tool ([Agent tools](#agent-tools)), whoever connected it, `off`, or `unsupported
 
 `clients` lists twelve coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
 `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo`. Gemini CLI, Aider, Crush and Kilo CLI count
-as installed when `gemini`, `aider`, `crush` or `kilo` is on core's `PATH` or in `~/.local/bin`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
+as installed when `gemini`, `aider`, `crush` or `kilo` is on core's `PATH` or in `~/.local/bin`. On macOS core also looks for each tool's program in `/opt/homebrew/bin` and
+`/usr/local/bin`, whatever `PATH` it started with (an app opened from Finder or the Dock gives its core only
+`/usr/bin:/bin:/usr/sbin:/sbin`), and its version check runs with those folders on `PATH`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
 Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicClaude` folder under
 `%LOCALAPPDATA%`. A client's `state` is:
 

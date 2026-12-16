@@ -1195,6 +1195,13 @@ func scanMachine(ctx context.Context, scratch, listen string, tlsEnable bool, ti
 	}
 }
 
+var systemToolFolders = func() []string {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	return []string{"/opt/homebrew/bin", "/usr/local/bin"}
+}
+
 func findProgram(name string, knownPaths []string) string {
 	if p, err := exec.LookPath(name); err == nil {
 		return p
@@ -1204,7 +1211,33 @@ func findProgram(name string, knownPaths []string) string {
 			return p
 		}
 	}
+	for _, dir := range systemToolFolders() {
+		if p := filepath.Join(dir, exeName(name)); isExecutableFile(p) {
+			return p
+		}
+	}
 	return ""
+}
+
+func withSystemToolFolders(env []string) []string {
+	dirs := slices.DeleteFunc(systemToolFolders(), func(d string) bool { return !isDir(d) })
+	if len(dirs) == 0 {
+		return env
+	}
+	out := slices.Clone(env)
+	for i, kv := range out {
+		if k, v, _ := strings.Cut(kv, "="); k == "PATH" {
+			have := filepath.SplitList(v)
+			for _, d := range dirs {
+				if !slices.Contains(have, d) {
+					have = append(have, d)
+				}
+			}
+			out[i] = "PATH=" + strings.Join(have, string(os.PathListSeparator))
+			return out
+		}
+	}
+	return append(out, "PATH="+strings.Join(dirs, string(os.PathListSeparator)))
 }
 
 func isDir(path string) bool {
@@ -1244,7 +1277,7 @@ func probeVersion(ctx context.Context, program, scratch string, timeout time.Dur
 	defer cancel()
 	cmd := exec.CommandContext(pctx, program, "--version")
 	cmd.Dir = dir
-	cmd.Env = probeEnv(os.Environ(), dir)
+	cmd.Env = probeEnv(withSystemToolFolders(os.Environ()), dir)
 	cmd.WaitDelay = 200 * time.Millisecond
 	configureProbeCmd(cmd)
 
