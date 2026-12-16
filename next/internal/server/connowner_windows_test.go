@@ -5,6 +5,8 @@ package server
 import (
 	"net/netip"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,8 +28,9 @@ func TestConnOwnerNamesTheProcessThatOpenedTheConnection(t *testing.T) {
 				t.Fatal("no process list")
 			}
 			self, ok := procs[o.pid]
-			if !ok || self.parent != uint32(os.Getppid()) || self.created <= 0 || self.created >= o.created {
-				t.Errorf("this process %+v (%v), want parent %d, created before its connection at %d", self, ok, os.Getppid(), o.created)
+			exe, _ := os.Executable()
+			if !ok || self.parent != uint32(os.Getppid()) || self.created <= 0 || self.created >= o.created || !strings.EqualFold(self.image, filepath.Base(exe)) {
+				t.Errorf("this process %+v (%v), want parent %d, created before its connection at %d, image %s", self, ok, os.Getppid(), o.created, filepath.Base(exe))
 			}
 			if openedByRoot(peer, local) {
 				t.Error("a connection of this test's process counts as root's")
@@ -52,14 +55,14 @@ func TestLocalSystemServicePID(t *testing.T) {
 	if !ok {
 		t.Fatal("no process list")
 	}
-	if pid, ok := localSystemServicePID("Schedule"); !ok {
+	if s, ok := localSystemService("Schedule"); !ok {
 		t.Error("the Task Scheduler, a LocalSystem service: no process")
-	} else if _, listed := procs[pid]; !listed {
-		t.Errorf("the Task Scheduler's process %d is not in the process list", pid)
+	} else if p, listed := procs[s.pid]; !listed || !strings.EqualFold(p.image, "svchost.exe") || !strings.EqualFold(s.image, "svchost.exe") {
+		t.Errorf("the Task Scheduler: service %+v, process %+v (%v), want svchost.exe in both", s, p, listed)
 	}
 	for _, name := range []string{"Dnscache", "pluxy-no-such-service"} {
-		if pid, ok := localSystemServicePID(name); ok {
-			t.Errorf("%s: process %d, want none", name, pid)
+		if s, ok := localSystemService(name); ok {
+			t.Errorf("%s: process %+v, want none", name, s)
 		}
 	}
 }

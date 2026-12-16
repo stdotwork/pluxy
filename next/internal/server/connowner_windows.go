@@ -44,7 +44,10 @@ var (
 )
 
 func SeesBehindRootProxy() bool {
-	_, ok := localSystemServicePID(tailscaleService)
+	if strconv.IntSize != 64 {
+		return false
+	}
+	_, ok := localSystemService(tailscaleService)
 	return ok
 }
 
@@ -56,12 +59,16 @@ func openedByRoot(peer, local netip.AddrPort) bool {
 	if !ok {
 		return false
 	}
+	before, ok := localSystemService(tailscaleService)
+	if !ok {
+		return false
+	}
 	procs, ok := processList()
 	if !ok {
 		return false
 	}
-	pid, ok := localSystemServicePID(tailscaleService)
-	return ok && openedByService(o, procs, pid)
+	after, ok := localSystemService(tailscaleService)
+	return ok && openedByService(o, procs, before, after)
 }
 
 func tcpConnOwner(peer, local netip.AddrPort) (tcpOwner, bool) {
@@ -106,7 +113,7 @@ func processList() (map[uint32]process, bool) {
 	for range 4 {
 		r, _, _ := procNtQuerySystemInformation.Call(systemProcessInformation, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)*8), uintptr(unsafe.Pointer(&need)))
 		if r == 0 {
-			return parseProcessList(asBytes(buf)[:min(int(need), len(buf)*8)])
+			return parseProcessList(asBytes(buf)[:min(int(need), len(buf)*8)], uintptr(unsafe.Pointer(&buf[0])))
 		}
 		if uint32(r) != statusInfoLengthMismatch {
 			return nil, false
@@ -127,38 +134,42 @@ type queryServiceConfig struct {
 	Dependencies, StartName, DisplayName uintptr
 }
 
-func localSystemServicePID(name string) (uint32, bool) {
+func localSystemService(name string) (serviceProcess, bool) {
 	m, _, _ := procOpenSCManagerW.Call(0, 0, scManagerConnect)
 	if m == 0 {
-		return 0, false
+		return serviceProcess{}, false
 	}
 	defer procCloseServiceHandle.Call(m)
 	n, err := syscall.UTF16PtrFromString(name)
 	if err != nil {
-		return 0, false
+		return serviceProcess{}, false
 	}
 	s, _, _ := procOpenServiceW.Call(m, uintptr(unsafe.Pointer(n)), serviceQueryConfig|serviceQueryStatus)
 	if s == 0 {
-		return 0, false
+		return serviceProcess{}, false
 	}
 	defer procCloseServiceHandle.Call(s)
 	var st serviceStatusProcess
 	var need uint32
 	r, _, _ := procQueryServiceStatusEx.Call(s, scStatusProcessInfo, uintptr(unsafe.Pointer(&st)), unsafe.Sizeof(st), uintptr(unsafe.Pointer(&need)))
 	if r == 0 || st.CurrentState != serviceRunning || st.ProcessID == 0 {
-		return 0, false
+		return serviceProcess{}, false
 	}
 	buf := make([]uint64, serviceConfigMaxSize/8)
 	r, _, _ = procQueryServiceConfigW.Call(s, uintptr(unsafe.Pointer(&buf[0])), serviceConfigMaxSize, uintptr(unsafe.Pointer(&need)))
 	if r == 0 {
-		return 0, false
+		return serviceProcess{}, false
 	}
 	cfg := (*queryServiceConfig)(unsafe.Pointer(&buf[0]))
 	start, ok := stringIn(buf, cfg.StartName)
 	if !ok || !strings.EqualFold(start, "LocalSystem") {
-		return 0, false
+		return serviceProcess{}, false
 	}
-	return st.ProcessID, true
+	binaryPath, ok := stringIn(buf, cfg.BinaryPathName)
+	if !ok {
+		return serviceProcess{}, false
+	}
+	return serviceProcess{st.ProcessID, serviceImage(binaryPath)}, true
 }
 
 func stringIn(buf []uint64, at uintptr) (string, bool) {
