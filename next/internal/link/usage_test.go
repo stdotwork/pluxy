@@ -140,8 +140,10 @@ func TestUsageMadeWhileTheHomeIsAwayArrivesOnceAfterBothRestart(t *testing.T) {
 	p.node.SendUsage(record(5))
 	p.restartHome(t, &got)
 
-	eventually(t, "the home has every record", func() bool { return len(got.got()) == 5 })
-	time.Sleep(200 * time.Millisecond)
+	eventually(t, "the device's position says the home acknowledged up to 5", func() bool {
+		pos, _, err := jsonFile[usagePosition]{path: filepath.Join(p.nodeDir, HomeUsageFile)}.load()
+		return err == nil && pos.Acked == 5
+	})
 	if !slices.Equal(got.got(), records(1, 5)) {
 		t.Fatalf("the home got %q, want each record once, in order", got.got())
 	}
