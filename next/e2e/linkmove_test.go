@@ -764,8 +764,9 @@ func TestAMoveSentAgainStaysPendingUnlessTheHomeItselfRefusesIt(t *testing.T) {
 
 			front.fail.Store("")
 			home.restart(t)
-			within(t, 60*time.Second, "the device finishes the move once the home confirms it", func() bool {
-				return dev.sources(t)["mine"] == "home"
+			within(t, 60*time.Second, "the device finishes both moves once the home confirms them", func() bool {
+				got := dev.sources(t)
+				return got["mine"] == "home" && got["zz"] == "home"
 			})
 			if got := home.sources(t); len(got) != 2 || got["mine"] != "login" || got["zz"] != "login" {
 				t.Fatalf("the home has %v, want one copy each of mine and zz", got)
