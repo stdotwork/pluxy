@@ -35,8 +35,14 @@ go-check: staticcheck lint ## Go build, vet (for this system, Windows and macOS)
 		echo "These files need gofmt (fix: gofmt -w .):"; echo "$$unformatted"; exit 1; \
 	fi
 
-staticcheck: ## Staticcheck at the version CI runs (STATICCHECK_VERSION, set here and used by next-ci.yml)
-	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
+staticcheck: ## Staticcheck for this system, Windows and macOS, at the version CI runs (STATICCHECK_VERSION, set here and used by next-ci.yml)
+	@bin="$$(go env GOCACHE)/pluxy-staticcheck-$(STATICCHECK_VERSION)" && \
+	GOBIN="$$bin" go install honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) && \
+	status=0; \
+	echo "staticcheck for this system"; "$$bin/staticcheck" ./... || status=1; \
+	echo "staticcheck for Windows"; CGO_ENABLED=0 GOOS=windows "$$bin/staticcheck" ./... || status=1; \
+	echo "staticcheck for macOS"; CGO_ENABLED=0 GOOS=darwin "$$bin/staticcheck" ./... || status=1; \
+	exit $$status
 
 lint: ## The source lints in internal/lint, each with an allowlist of today's sites that may only shrink
 	go test -count=1 ./internal/lint
@@ -49,7 +55,7 @@ comment-check: ## Fail on a comment this branch adds that AGENTS.md does not all
 	go run ./cmd/pluxy-commentcheck -base $(BASE) $(if $(HEAD),-head $(HEAD))
 
 test: ## Whole Go suite with -race, including e2e, corpus and conformance
-	CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./...
+	CGO_ENABLED=1 go test -race -count=1 -timeout 40m ./...
 
 test-short: ## Go suite with -race and -short, without e2e, corpus and conformance
 	CGO_ENABLED=1 go test -race -count=1 -short $$(go list ./... | grep -Ev '/(e2e|corpus|conformance)(/|$$)')

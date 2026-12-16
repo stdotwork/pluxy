@@ -7,6 +7,11 @@ on:
         type: boolean
         default: false
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Run the macOS jobs on this run, whatever PLUXY_MACOS_CI says.
+        type: boolean
+        default: false
   schedule:
     - cron: '17 3 * * *'
 
@@ -31,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(vars.PLUXY_MACOS_CI == 'on' && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
+        os: ${{ fromJSON((vars.PLUXY_MACOS_CI == 'on' || inputs.macos) && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -228,6 +233,64 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
             cargo test --locked --features artifact-test-trust --lib win_acl::
           fi
+      - name: Local build
+        if: runner.os == 'macOS'
+        working-directory: next
+        run: make app-local LOCAL="$RUNNER_TEMP/local-build"
+      - name: Check the local build
+        if: runner.os == 'macOS'
+        run: |
+          out="$RUNNER_TEMP/local-build"
+          contents="$out/pluxy.app/Contents"
+          for f in MacOS/pluxy-app MacOS/pluxy Resources/core/bundled/index.json Resources/app-tools/index.json; do
+            [ -f "$contents/$f" ] || { echo "the bundle has no $f"; exit 1; }
+          done
+          codesign --verify --deep --strict --verbose=2 "$out/pluxy.app"
+          version=$(jq -r .bundled_core.version "$out/local-build.json")
+          ran=$("$contents/MacOS/pluxy" version --json | jq -r .version)
+          [ "$ran" = "$version" ] || { echo "the bundled core says $ran, the build $version"; exit 1; }
+          providers=$(jq '.packages | length' "$contents/Resources/core/bundled/index.json")
+          addons=$(jq '.packages | length' "$contents/Resources/app-tools/index.json")
+          if [ "$providers" -eq 0 ] || [ "$addons" -eq 0 ]; then
+            echo "the bundle lists $providers packages and $addons add-ons"
+            exit 1
+          fi
+          dmg=$(jq -r .dmg "$out/local-build.json")
+          hdiutil verify "$dmg"
+          mount="$RUNNER_TEMP/local-build-dmg"
+          mkdir "$mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+          shown=$("$mount/pluxy.app/Contents/MacOS/pluxy" version --json | jq -r .version)
+          hdiutil detach "$mount"
+          [ "$shown" = "$version" ] || { echo "the disk image's core says $shown, the build $version"; exit 1; }
+          stub="$RUNNER_TEMP/no-cargo"
+          mkdir "$stub"
+          printf '#!/bin/sh\nexit 3\n' > "$stub/cargo"
+          chmod +x "$stub/cargo"
+          cp /bin/sleep "$out/running-probe"
+          "$out/running-probe" 300 &
+          probe=$!
+          refused=0
+          PATH="$stub:$PATH" bun package.ts local "$out" 2> "$RUNNER_TEMP/rebuild.log" || refused=1
+          kill "$probe"
+          rm "$out/running-probe"
+          cat "$RUNNER_TEMP/rebuild.log"
+          if [ "$refused" != 1 ] || ! grep -q "pluxy is running from $out" "$RUNNER_TEMP/rebuild.log"; then
+            echo "a rebuild was not refused while a program ran from the build"
+            exit 1
+          fi
+          echo "Local build: pluxy $version, $providers bundled packages, $addons coding-tool add-ons, $(basename "$dmg")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the local build's disk image
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pluxy-local-build-macos-${{ runner.arch }}
+          path: ${{ runner.temp }}/local-build/*.dmg
+          retention-days: 7
+          if-no-files-found: error
+      - name: Leave the release build out of the Rust cache
+        if: always() && runner.os == 'macOS'
+        run: rm -rf src-tauri/target/release
 
   # A schedule or manual run has no inputs: null is not true, so it runs these.
   native:
@@ -242,7 +305,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(vars.PLUXY_MACOS_CI == 'on' && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
+        os: ${{ fromJSON((vars.PLUXY_MACOS_CI == 'on' || inputs.macos) && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
         shard:
           - platform
           - package
@@ -323,7 +386,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(vars.PLUXY_MACOS_CI == 'on' && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
+        os: ${{ fromJSON((vars.PLUXY_MACOS_CI == 'on' || inputs.macos) && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

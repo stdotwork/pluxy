@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"sync"
@@ -191,6 +193,7 @@ func TestOnlyAnAnswerFromTheHomesPluxyThatKeptNothingEndsAMove(t *testing.T) {
 		"bad gateway, plain":    {&HomeError{Code: "unexpected", Status: 502}, false},
 		"empty reply":           {&HomeError{Code: "unexpected", Status: 200}, false},
 		"no answer":             {homeUnreachable(errors.New("connection reset by peer")), false},
+		"not reached":           {markNotSent(homeUnreachable(errors.New("connection refused"))), true},
 		"an answer cut too big": {&HomeError{Code: "unexpected"}, false},
 	} {
 		if got := MoveRefused(c.err); got != c.want {
@@ -218,10 +221,89 @@ func TestOnlyTheHomesOwnRefusalEndsAMoveSentAgain(t *testing.T) {
 		"409 with another code":   {&HomeError{Code: "busy", Status: 409, Shaped: true}, false},
 		"internal":                {&HomeError{Code: "internal", Status: 500, Shaped: true}, false},
 		"no answer":               {homeUnreachable(errors.New("connection reset by peer")), false},
+		"not reached":             {markNotSent(homeUnreachable(errors.New("connection refused"))), false},
 		"an answer naming no one": {&HomeError{Code: "unexpected", Status: 200}, false},
 	} {
 		if got := HomeDeclinedMove(c.err); got != c.want {
 			t.Errorf("%s: HomeDeclinedMove = %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+func closedConnection(context.Context, string, string) (net.Conn, error) {
+	client, server := net.Pipe()
+	server.Close()
+	return client, nil
+}
+
+func TestAMoveThatSentNothingIsRefusedAndOneThatReachedTheHomeIsNot(t *testing.T) {
+	refused := errors.New("connect: connection refused")
+	for name, c := range map[string]struct {
+		host    string
+		answers [][]string
+		resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+		dial    func(ctx context.Context, network, address string) (net.Conn, error)
+		notSent bool
+	}{
+		"a name that does not resolve":                {host: "nowhere.test", notSent: true},
+		"a name that stops resolving after the check": {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, resolve: stopsResolving(), notSent: true},
+		"a dial that never connects":                  {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dial: func(context.Context, string, string) (net.Conn, error) { return nil, refused }, notSent: true},
+		"a connection that is lost before the reply":  {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dial: closedConnection},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeNetwork{answers: map[string][][]string{"home.tail.test": c.answers}}
+			n, moves := linkedAt(t, c.host, f, false)
+			if c.resolve != nil {
+				n.resolve = c.resolve
+			}
+			if c.dial != nil {
+				n.dialIP = c.dial
+			}
+			_, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))
+			if err == nil || moves.Load() != 0 {
+				t.Fatalf("move: %v, the home took %d; want a failure and nothing taken", err, moves.Load())
+			}
+			if got := MoveRefused(err); got != c.notSent {
+				t.Errorf("MoveRefused(%v) = %v, want %v", err, got, c.notSent)
+			}
+			if got := NotSent(err); got != c.notSent {
+				t.Errorf("NotSent(%v) = %v, want %v", err, got, c.notSent)
+			}
+			if !errors.Is(err, ErrUnreachable) {
+				t.Errorf("move error %v does not say the home cannot be reached", err)
+			}
+			if HomeDeclinedMove(err) {
+				t.Errorf("HomeDeclinedMove(%v) = true: a move sent again stays pending", err)
+			}
+		})
+	}
+}
+
+func stopsResolving() func(ctx context.Context, host string) ([]netip.Addr, error) {
+	var calls atomic.Int32
+	return func(_ context.Context, host string) ([]netip.Addr, error) {
+		if calls.Add(1) == 1 {
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		}
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+}
+
+func TestAMoveToAnHTTPSHomeThatNeverConnectsSentNothing(t *testing.T) {
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	closed := httptest.NewUnstartedServer(http.NotFoundHandler())
+	closed.Start()
+	address := closed.Listener.Addr().String()
+	closed.Close()
+	n := p.node
+	n.mu.Lock()
+	moved := *n.link
+	moved.Address = "https://" + address
+	n.link = &moved
+	n.mu.Unlock()
+	_, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))
+	if err == nil || !NotSent(err) || !MoveRefused(err) || HomeDeclinedMove(err) || !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("move to an https home nothing listens at: %v; want it refused as not sent", err)
 	}
 }

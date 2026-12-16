@@ -78,6 +78,8 @@ type reading struct {
 	detail       management.TailscaleDetail
 	peers        []management.TailscaleNode
 	tun          bool
+
+	devicesAtLoopback bool
 }
 
 func blank(program string) reading {
@@ -149,6 +151,7 @@ func (c CLI) read(ctx context.Context, limitSeconds int) reading {
 		got.problem = byState(got.state, got.detail.LoginURL)
 		return got
 	}
+	got.devicesAtLoopback = !seesDevicesBehindServe(ctx, c.Program)
 	if !got.detail.MagicDNS {
 		got.problem = magicDNSOff()
 	}

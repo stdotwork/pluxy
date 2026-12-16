@@ -631,6 +631,37 @@ const LOCAL = {
 const LOCAL_NAME = "pluxy (local build)";
 export const LOCAL_RECORD = "local-build.json";
 
+export type LocalTarget = { os: "linux" } | { os: "windows" } | { os: "macos"; arch: "arm64" | "x64" };
+
+export function localTarget(platform: string = process.platform, cpu: string = process.arch): LocalTarget {
+  if (platform === "linux" && cpu === "x64") return { os: "linux" };
+  if (platform === "win32" && cpu === "x64") return { os: "windows" };
+  if (platform === "darwin" && (cpu === "arm64" || cpu === "x64")) return { os: "macos", arch: cpu };
+  throw new Error(
+    `the local build is made on x86_64 Linux, x64 Windows or macOS (Apple silicon or Intel); this is ${platform} ${cpu}`,
+  );
+}
+
+const hostLayout: LocalTarget =
+  process.platform === "win32"
+    ? { os: "windows" }
+    : process.platform === "darwin"
+      ? { os: "macos", arch: process.arch === "x64" ? "x64" : "arm64" }
+      : { os: "linux" };
+
+const MAC_BUNDLE = `${APP_IDENTITY.productName}.app`;
+
+function macLayout(dir: string) {
+  const contents = join(dir, MAC_BUNDLE, "Contents");
+  return {
+    bundle: join(dir, MAC_BUNDLE),
+    program: join(contents, "MacOS", APP_IDENTITY.mainBinaryName),
+    core: join(contents, "MacOS", coreProgram),
+    bundled: join(contents, "Resources", "core", "bundled"),
+    appTools: join(contents, "Resources", "app-tools"),
+  };
+}
+
 export function copyAppTools(packed: string, dest: string): { packages: string[] } {
   const from = join(packed, "app-tools");
   const raw = readFileSync(join(from, "index.json"));
@@ -665,7 +696,7 @@ async function localTools(
   work: string,
   dest: string,
   run: Runner,
-  platform: "linux/amd64" | "windows/amd64" = process.platform === "win32" ? "windows/amd64" : "linux/amd64",
+  platform: "linux/amd64" | "windows/amd64" | "darwin/arm64" | "darwin/amd64",
 ): Promise<{ packages: string[]; programs: string }> {
   const tools = join(next, "app-tools");
   const files: string[] = [];
@@ -715,44 +746,61 @@ function present(path: string): boolean {
   return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
-function isLocalBuild(dir: string, named = dir): boolean {
+function localProgram(outDir: string, target: LocalTarget): string {
+  switch (target.os) {
+    case "windows":
+      return join(outDir, "app", `${APP_IDENTITY.mainBinaryName}.exe`);
+    case "macos":
+      return macLayout(outDir).program;
+    case "linux":
+      return join(outDir, "bin", LOCAL.mainBinaryName);
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
+}
+
+function isLocalBuild(dir: string, target: LocalTarget, named = dir): boolean {
   try {
     if (!lstatSync(dir).isDirectory()) return false;
     const path = join(dir, LOCAL_RECORD);
     if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return false;
     const r = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown> | null;
     const core = r?.bundled_core as Record<string, unknown> | null | undefined;
-    const windows = process.platform === "win32";
-    const expectedId = windows ? APP_IDENTITY.identifier : LOCAL.identifier;
-    const expectedProduct = windows ? APP_IDENTITY.productName : LOCAL.productName;
-    const expectedProgram = windows
-      ? join(named, "app", `${APP_IDENTITY.mainBinaryName}.exe`)
-      : join(named, "bin", LOCAL.mainBinaryName);
+    const identity = target.os === "linux" ? LOCAL : APP_IDENTITY;
     if (
-      r?.identifier !== expectedId ||
-      r.product_name !== expectedProduct ||
+      r?.identifier !== identity.identifier ||
+      r.product_name !== identity.productName ||
       typeof r.program !== "string" ||
-      !samePath(r.program, expectedProgram) ||
+      !samePath(r.program, localProgram(named, target)) ||
       typeof core?.version !== "string"
     ) {
       return false;
     }
-    if (windows && (typeof r.setup !== "string" || !inside(named, r.setup))) {
+    if (target.os === "windows" && (typeof r.setup !== "string" || !inside(named, r.setup))) {
+      return false;
+    }
+    if (target.os === "macos" && (typeof r.dmg !== "string" || !inside(named, r.dmg))) {
       return false;
     }
     const real = realpathSync(dir);
-    const parts = windows
-      ? [
-          ["app", `${APP_IDENTITY.mainBinaryName}.exe`],
-          ["app", coreProgram],
-          ["app", "bundled", "index.json"],
-          ["app", "app-tools", "index.json"],
-        ]
-      : [
-          ["bin", LOCAL.mainBinaryName],
-          ["bin", coreProgram],
-          ["lib", LOCAL.productName, "core", "bundled", "index.json"],
-        ];
+    const mac = macLayout("");
+    const parts =
+      target.os === "windows"
+        ? [
+            ["app", `${APP_IDENTITY.mainBinaryName}.exe`],
+            ["app", coreProgram],
+            ["app", "bundled", "index.json"],
+            ["app", "app-tools", "index.json"],
+          ]
+        : target.os === "macos"
+          ? [[mac.program], [mac.core], [mac.bundled, "index.json"], [mac.appTools, "index.json"]]
+          : [
+              ["bin", LOCAL.mainBinaryName],
+              ["bin", coreProgram],
+              ["lib", LOCAL.productName, "core", "bundled", "index.json"],
+            ];
     return parts.every(
       (p) =>
         lstatSync(join(dir, ...p), { throwIfNoEntry: false })?.isFile() === true &&
@@ -789,21 +837,41 @@ function windowsProcesses(): ProcessEntry[] {
   return out;
 }
 
-function runningFrom(outDir: string, proc: string | (() => ProcessEntry[])): string | undefined {
+export function psProcesses(listing: string): ProcessEntry[] {
+  const out: ProcessEntry[] = [];
+  for (const line of listing.split("\n")) {
+    const m = /^\s*(\d+)\s+(\S.*)$/.exec(line);
+    if (m) out.push({ pid: m[1] as string, exe: m[2] as string });
+  }
+  return out;
+}
+
+function macProcesses(): ProcessEntry[] {
+  const r = spawnSync("ps", ["-axww", "-o", "pid=,comm="], { encoding: "utf8" });
+  if (r.status !== 0) {
+    throw new Error(
+      `cannot tell whether ${APP_IDENTITY.productName} is running: listing processes exited with ${r.status}`,
+    );
+  }
+  return psProcesses(r.stdout ?? "");
+}
+
+function runningFrom(
+  outDir: string,
+  proc: string | (() => ProcessEntry[]),
+  target: LocalTarget,
+): string | undefined {
   const real = realpathSync(outDir);
-  if (process.platform === "win32") {
-    const list = typeof proc === "function" ? proc() : windowsProcesses();
-    for (const p of list) {
-      if (inside(real, p.exe) || inside(outDir, p.exe)) return p.pid;
-    }
-    return undefined;
+  if (typeof proc === "string" && target.os === "linux") return fromProc(real, outDir, proc);
+  const listed =
+    typeof proc === "function" ? proc() : target.os === "windows" ? windowsProcesses() : macProcesses();
+  for (const p of listed) {
+    if (inside(real, p.exe) || inside(outDir, p.exe)) return p.pid;
   }
-  if (typeof proc === "function") {
-    for (const p of proc()) {
-      if (inside(real, p.exe) || inside(outDir, p.exe)) return p.pid;
-    }
-    return undefined;
-  }
+  return undefined;
+}
+
+function fromProc(real: string, outDir: string, proc: string): string | undefined {
   const unsure = (what: string, e: unknown) =>
     new Error(
       `cannot tell whether ${LOCAL_NAME} is running: ${what} (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`,
@@ -837,8 +905,12 @@ function plain(entry: string): boolean {
   }
 }
 
-export function checkOutDir(outDir: string, proc: string | (() => ProcessEntry[]) = "/proc") {
-  const windows = process.platform === "win32";
+export function checkOutDir(
+  outDir: string,
+  proc: string | (() => ProcessEntry[]) = "/proc",
+  target: LocalTarget = hostLayout,
+) {
+  const windows = target.os === "windows";
   const elsewhere = windows ? "bun run package:local <folder>" : "make app-local LOCAL=<folder>";
   let above = dirname(outDir);
   while (!present(above) && dirname(above) !== above) above = dirname(above);
@@ -869,18 +941,24 @@ export function checkOutDir(outDir: string, proc: string | (() => ProcessEntry[]
     );
   }
   if (readdirSync(outDir).length === 0) return;
-  if (!isLocalBuild(outDir)) {
+  if (!isLocalBuild(outDir, target)) {
     throw new Error(
       `not building into ${outDir}: it holds files that are not a local build. Choose an empty or new folder: ${elsewhere}`,
     );
   }
-  if (runningFrom(outDir, proc) !== undefined) {
-    const label = windows ? APP_IDENTITY.productName : LOCAL_NAME;
-    throw new Error(`${label} is running from ${outDir}: quit it from its tray menu, then build again`);
+  if (runningFrom(outDir, proc, target) !== undefined) {
+    const label = target.os === "linux" ? LOCAL_NAME : APP_IDENTITY.productName;
+    const menu = target.os === "macos" ? "its menu bar icon" : "its tray menu";
+    throw new Error(`${label} is running from ${outDir}: quit it from ${menu}, then build again`);
   }
 }
 
-export function swapIn(stage: string, outDir: string, move: (from: string, to: string) => void = renameSync) {
+export function swapIn(
+  stage: string,
+  outDir: string,
+  move: (from: string, to: string) => void = renameSync,
+  target: LocalTarget = hostLayout,
+) {
   if (!present(outDir)) {
     move(stage, outDir);
     return;
@@ -891,7 +969,7 @@ export function swapIn(stage: string, outDir: string, move: (from: string, to: s
   } catch (e) {
     throw new Error(`could not put the new build in place (${(e as Error).message}); ${outDir} is as it was`);
   }
-  if (!emptyFolder(old) && !isLocalBuild(old, outDir)) {
+  if (!emptyFolder(old) && !isLocalBuild(old, target, outDir)) {
     const why = `not putting the new build in place: ${outDir} is no longer a local build (it changed while the build ran)`;
     try {
       move(old, outDir);
@@ -1008,27 +1086,19 @@ export async function localBuild(
   } = {},
 ) {
   const { build = buildStage, move = renameSync, proc = "/proc" } = stand;
-  const linux = process.platform === "linux" && process.arch === "x64";
-  const windows = process.platform === "win32" && process.arch === "x64";
-  if (!linux && !windows) {
-    throw new Error(
-      `the local build is made on x86_64 Linux or x64 Windows; this is ${process.platform} ${process.arch}`,
-    );
-  }
-  checkOutDir(outDir, proc);
+  const target = localTarget();
+  checkOutDir(outDir, proc, target);
   mkdirSync(dirname(outDir), { recursive: true });
   const stage = mkdtempSync(`${outDir}.stage-`);
   const stop = new Stoppable();
   try {
     const version = localVersion();
-    const program = windows
-      ? join(outDir, "app", `${APP_IDENTITY.mainBinaryName}.exe`)
-      : join(outDir, "bin", LOCAL.mainBinaryName);
-    let core: BundledCore & { addOns: string[]; setup?: string };
+    const program = localProgram(outDir, target);
+    let core: BuiltStage;
     try {
-      core = await build(stage, version, program, stop);
+      core = await build(stage, version, program, stop, { target });
       stop.check();
-      checkOutDir(outDir, proc);
+      checkOutDir(outDir, proc, target);
       await settle();
       stop.check();
     } catch (e) {
@@ -1037,7 +1107,7 @@ export async function localBuild(
       throw new Error(`the build failed; ${outDir} is as it was`);
     }
     try {
-      swapIn(stage, outDir, move);
+      swapIn(stage, outDir, move, target);
     } finally {
       await settle();
       interrupted = stop.stopped !== undefined;
@@ -1051,9 +1121,14 @@ export async function localBuild(
       `local build: pluxy ${version} with ${core.packages.length} providers: ${core.packages.join(", ")}`,
     );
     console.log(`local build: ${core.addOns.length} coding-tool add-ons: ${core.addOns.join(", ")}`);
-    if (windows) {
+    if (target.os === "windows") {
       console.log(`local build: unsigned per-user installer: ${core.setup}`);
       console.log(`local build: runnable folder: ${program}`);
+    } else if (target.os === "macos") {
+      console.log(`local build: app bundle ${macLayout(outDir).bundle}, disk image ${core.dmg}`);
+      console.log(
+        "local build: signed ad hoc, not with a Developer ID: built on this Mac it opens as it is; a downloaded copy opens once Open Anyway is chosen in System Settings > Privacy & Security",
+      );
     } else {
       console.log(
         `local build: start it with ${join(outDir, "start")}; its accounts and settings stay in ${join(outDir, "home")} when you build again`,
@@ -1068,18 +1143,108 @@ export async function localBuild(
   }
 }
 
+export type BuiltStage = BundledCore & { addOns: string[]; setup?: string; dmg?: string };
+
 export async function buildStage(
   stage: string,
   version: string,
   program: string,
   stop: { run: Runner },
-  hooks: { prepareNsis?: (work: string) => Promise<void>; triple?: () => string } = {},
-): Promise<BundledCore & { addOns: string[]; setup?: string }> {
-  const windows = process.platform === "win32";
+  hooks: {
+    prepareNsis?: (work: string) => Promise<void>;
+    triple?: () => string;
+    target?: LocalTarget;
+  } = {},
+): Promise<BuiltStage> {
+  const target = hooks.target ?? hostLayout;
   const work = join(stage, "work");
   mkdirSync(work);
   const appTarget = resolve(tauriDir, process.env.CARGO_TARGET_DIR || "target");
-  if (windows) {
+  if (target.os === "macos") {
+    const platform = target.arch === "arm64" ? "darwin/arm64" : "darwin/amd64";
+    const toolsDir = join(work, "app-tools");
+    const tools = await localTools(work, toolsDir, stop.run, platform);
+    const packs = join(work, "packs");
+    await stop.run(
+      "go",
+      ["run", "./cmd/pluxy-pack", "-out", packs, "-clients", tools.programs, "-platforms", platform],
+      next,
+    );
+    const cores = await signedCores(
+      work,
+      [version],
+      "local-build",
+      (bundled) => {
+        cpSync(join(packs, "bundled"), bundled, { recursive: true });
+      },
+      stop.run,
+    );
+    const core = cores[version] as BundledCore;
+    const triple = (hooks.triple ?? hostTriple)();
+    const overlay = join(work, "tauri.local.conf.json");
+    writeFileSync(
+      overlay,
+      JSON.stringify({
+        version,
+        bundle: {
+          active: true,
+          targets: ["app", "dmg"],
+          macOS: { signingIdentity: "-" },
+          ...bundledConfig(core, work, triple, toolsDir),
+        },
+      }),
+    );
+    const bundles = join(appTarget, "release", "bundle");
+    rmSync(join(bundles, "macos"), { recursive: true, force: true });
+    rmSync(join(bundles, "dmg"), { recursive: true, force: true });
+    await stop.run(
+      tauriCommand[0] as string,
+      [...tauriCommand.slice(1), "build", "--ci", "--config", overlay, "--", "--locked"],
+      app,
+      {
+        ...(process.env as Record<string, string>),
+        PLUXY_BUNDLED_CORE: core.manifest,
+        PLUXY_BUNDLED_APP_TOOLS: join(toolsDir, "index.json"),
+      },
+    );
+    rmSync(join(appTarget, "release", coreProgram), { force: true });
+    rmSync(join(appTarget, "release", "core", "bundled"), { recursive: true, force: true });
+    rmSync(join(appTarget, "release", "app-tools"), { recursive: true, force: true });
+    await stop.run(
+      "ditto",
+      ["--norsrc", "--noextattr", "--noqtn", join(bundles, "macos", MAC_BUNDLE), join(stage, MAC_BUNDLE)],
+      app,
+    );
+    const builtDmg = onlyBundle(join(bundles, "dmg"), ".dmg");
+    const dmgName = basename(builtDmg);
+    copyFileSync(builtDmg, join(stage, dmgName));
+    const kept = { version: core.version, packages: core.packages };
+    rmSync(work, { recursive: true, force: true });
+    const outDir = dirname(dirname(dirname(dirname(program))));
+    const dmg = join(outDir, dmgName);
+    writeFileSync(
+      join(stage, LOCAL_RECORD),
+      `${JSON.stringify(
+        {
+          program,
+          bundle: macLayout(outDir).bundle,
+          dmg,
+          identifier: APP_IDENTITY.identifier,
+          product_name: APP_IDENTITY.productName,
+          signed: "ad-hoc",
+          bundled_core: kept,
+          app_tools: {
+            index: join(macLayout(outDir).appTools, "index.json"),
+            packages: tools.packages,
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    return { ...core, addOns: tools.packages, dmg };
+  }
+  if (target.os === "windows") {
     const appDir = join(stage, "app");
     const toolsDir = join(appDir, "app-tools");
     const tools = await localTools(work, toolsDir, stop.run, "windows/amd64");

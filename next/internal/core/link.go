@@ -32,13 +32,21 @@ func coreIDFrom(publicKey []byte) string {
 	return hex.EncodeToString(m.Sum(nil)[:16])
 }
 
+func machineName(goos, hostname string) string {
+	name := hostname
+	if goos == "darwin" {
+		name = strings.TrimSuffix(name, ".local")
+	}
+	if strings.TrimSpace(name) == "" {
+		return "pluxy"
+	}
+	return name
+}
+
 func (c *Core) openLink() {
 	version, _, _ := buildinfo.Get()
-	name, err := os.Hostname()
-	if err != nil || strings.TrimSpace(name) == "" {
-		name = "pluxy"
-	}
-	self := link.Self{CoreID: c.coreID, Name: name, Version: version, OS: runtime.GOOS}
+	host, _ := os.Hostname()
+	self := link.Self{CoreID: c.coreID, Name: machineName(runtime.GOOS, host), Version: version, OS: runtime.GOOS}
 	dir := StateDir(c.opts.ConfigPath)
 	c.home = link.NewHome(filepath.Join(dir, devicesFile), self)
 	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), filepath.Join(dir, linkEndedFile), self, checkHomeOwned)

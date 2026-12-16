@@ -31,7 +31,10 @@ type process struct {
 }
 
 func scanProcesses(env Env) []process {
-	entries, err := os.ReadDir(env.Proc)
+	if t := env.processTable(); t != nil {
+		return tableProcesses(env, t)
+	}
+	entries, err := os.ReadDir(env.procRoot())
 	if err != nil {
 		return nil
 	}
@@ -41,11 +44,11 @@ func scanProcesses(env Env) []process {
 		if err != nil || pid <= 0 {
 			continue
 		}
-		dir := filepath.Join(env.Proc, entry.Name())
+		dir := filepath.Join(env.procRoot(), entry.Name())
 		if !ownedBy(dir, env.UID) {
 			continue
 		}
-		if p, ok := readProcess(env.Proc, pid, dir); ok {
+		if p, ok := readProcess(env.procRoot(), pid, dir); ok {
 			out = append(out, p)
 		}
 	}
@@ -67,22 +70,13 @@ func readProcess(procRoot string, pid int, dir string) (process, bool) {
 		return process{}, false
 	}
 	cwd, cwdErr := os.Readlink(filepath.Join(dir, "cwd"))
-	config, _ := configFlag(argv[1:])
-	switch {
-	case config == "":
-		if cwdErr != nil {
-			return process{}, false
-		}
-		config = filepath.Join(cwd, "config.yaml")
-	case !filepath.IsAbs(config):
-		if cwdErr != nil {
-			return process{}, false
-		}
-		config = filepath.Join(cwd, config)
+	config, ok := configPath(argv[1:], cwd, cwdErr == nil)
+	if !ok {
+		return process{}, false
 	}
 	p := process{
 		Runner: Runner{PID: pid, Exe: exe, Args: argv[1:], Cwd: cwd, Started: startTime(dir)},
-		config: filepath.Clean(config),
+		config: config,
 		found:  foundProcess,
 	}
 	if startedBySystemd(procRoot, dir) {
@@ -104,6 +98,23 @@ func readArgv(dir string) []string {
 		return nil
 	}
 	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+}
+
+func configPath(args []string, cwd string, haveCwd bool) (string, bool) {
+	config, _ := configFlag(args)
+	switch {
+	case config == "":
+		if !haveCwd {
+			return "", false
+		}
+		config = filepath.Join(cwd, "config.yaml")
+	case !filepath.IsAbs(config):
+		if !haveCwd {
+			return "", false
+		}
+		config = filepath.Join(cwd, config)
+	}
+	return filepath.Clean(config), true
 }
 
 func configFlag(args []string) (string, bool) {
@@ -176,7 +187,10 @@ func startTime(dir string) uint64 {
 }
 
 func Same(env Env, r *Runner) bool {
-	dir := filepath.Join(env.Proc, strconv.Itoa(r.PID))
+	if t := env.processTable(); t != nil {
+		return tableSame(env, t, r)
+	}
+	dir := filepath.Join(env.procRoot(), strconv.Itoa(r.PID))
 	exe, err := os.Readlink(filepath.Join(dir, "exe"))
 	if err != nil || strings.TrimSuffix(exe, " (deleted)") != r.Exe || !ownedBy(dir, env.UID) {
 		return false
@@ -185,7 +199,10 @@ func Same(env Env, r *Runner) bool {
 }
 
 func Environ(env Env, r *Runner) []string {
-	b, err := private.ReadFile(filepath.Join(env.Proc, strconv.Itoa(r.PID), "environ"))
+	if t := env.processTable(); t != nil {
+		return t.environ(r.PID)
+	}
+	b, err := private.ReadFile(filepath.Join(env.procRoot(), strconv.Itoa(r.PID), "environ"))
 	if err != nil || len(b) == 0 {
 		return nil
 	}

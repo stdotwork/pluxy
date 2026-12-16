@@ -638,6 +638,14 @@ func TestSetupWalkListsLooseSignIns(t *testing.T) {
 	wantAll(t, "stdout", out, "Sign-in found: Claude Code is signed in on this computer (Claude)")
 }
 
+func TestSetupWalkSaysWhereAMacKeepsClaudeCodesSignIn(t *testing.T) {
+	f := freshWalk(t)
+	f.clients = nil
+	f.signIns = []map[string]any{{"provider": "pluxy/claude", "from": "claude-code", "label": "Claude Code is signed in on this computer, in the macOS Keychain, which pluxy does not read"}}
+	out, _, _ := f.walk("s\n\n")
+	wantAll(t, "stdout", out, "Sign-in found: Claude Code is signed in on this computer, in the macOS Keychain, which pluxy does not read (Claude)")
+}
+
 func TestSetupWalkMarksATool(t *testing.T) {
 	f := freshWalk(t)
 	f.clients = []map[string]any{walkClient("claude-code", "Claude Code", "2.1.0", "configured", true)}

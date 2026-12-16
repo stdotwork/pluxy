@@ -694,7 +694,10 @@ Record that a first-run setup step is skipped, so `pluxy setup` and the panel do
 ### `pluxy setup use-sign-in <from>`
 
 Move a sign-in found on core's computer into pluxy and point its tool at pluxy, so only pluxy renews
-it: `codex` (Codex's `~/.codex/auth.json`, which stays, so the tool keeps its earlier conversations). It
+it: `codex` (Codex's `~/.codex/auth.json`, which stays, so the tool keeps its earlier conversations).
+`claude-code` is refused and exits 6: pluxy does not take Claude Code's sign-in, and on macOS, where
+Claude Code keeps it in the Keychain, the message says to sign in with
+[`pluxy account add pluxy/claude`](#pluxy-account-add-provider) instead. It
 prints the account that now holds the sign-in, the tool it connected, and any step that failed and what to do; see
 [`POST /setup/sign-ins/{from}/use`](management-api.md#use-a-sign-in-found-on-this-computer).
 
@@ -1022,7 +1025,8 @@ The devices linked to this pluxy, its home, and the link requests waiting for an
 device online, `MISSING PROVIDERS` names the extensions of the accounts this pluxy lends it that it
 does not run, such as a provider it has not installed ([link.md](link.md#accounts-a-home-lends)).
 `LAST HOUR` and `TODAY` count the requests the device served in the last hour and since midnight, from the
-usage records it sends this pluxy ([link.md](link.md#usage-a-device-sends-its-home)).
+usage records it sends this pluxy ([link.md](link.md#usage-a-device-sends-its-home)). A pluxy
+names itself by its computer's host name, without the `.local` a Mac's network name ends in.
 
 ### `pluxy device add`
 
@@ -1150,10 +1154,12 @@ reports it, until Funnel is off again.
 The share lasts until `pluxy network unshare tailscale`: Tailscale keeps serving it when core stops
 and after this computer restarts, so a home stays reachable across restarts. While core is not
 running, whatever program listens on core's port then gets the requests devices send to the share,
-with their keys; [`pluxy uninstall`](#pluxy-uninstall) removes the share. On Linux the home lists
-each device that comes through the share at its tailnet address; on macOS and Windows core cannot
-tell those devices apart yet and lists each at `127.0.0.1`, which the share's output says in a
-`note:`.
+with their keys; [`pluxy uninstall`](#pluxy-uninstall) removes the share. On Linux and macOS the home lists
+each device that comes through the share at its tailnet address (on macOS with Tailscale's Standalone
+app or the open-source `tailscaled`, which run as root; behind the Mac App Store app, which does not,
+at `127.0.0.1`); on Windows core cannot tell those devices apart yet and lists each at
+`127.0.0.1`. Where the home lists them at `127.0.0.1`, or on macOS cannot tell that Tailscale runs
+as root, the share's output says so in a `note:`.
 
 When it cannot share, it prints why and `to fix:` with the command or setting on standard error.
 It exits 6 and changes nothing when Tailscale is not installed, not running, not signed in or

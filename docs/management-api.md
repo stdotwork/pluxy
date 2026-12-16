@@ -52,9 +52,12 @@ Cloudflare do by default; nginx, HAProxy and a raw TCP forward (such as `tailsca
 machine. Have such a proxy send `X-Forwarded-For` (in nginx,
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
 
-A proxy on this machine that runs as root, as Tailscale Serve and Funnel do (tailscaled runs as root
-on Linux), gets one more trust without `trusted_proxies`, on Linux only: core finds who opened the
-connection in `/proc/net/tcp` and `/proc/net/tcp6` and, when that is root, counts wrong keys by the
+A proxy on this machine that runs as root, as Tailscale Serve and Funnel do where Tailscale runs as
+root (tailscaled on Linux; on macOS the Standalone app and the open-source tailscaled, not the Mac
+App Store app, which runs as the signed-in user), gets one more trust without `trusted_proxies`, on
+Linux and macOS: core finds who opened the connection (on Linux in `/proc/net/tcp` and
+`/proc/net/tcp6`, on macOS in the kernel's list of TCP connections, the `net.inet.tcp.pcblist_n`
+sysctl) and, when that is root, counts wrong keys by the
 last address in `X-Forwarded-For` (the tailnet device, or the Funnel caller), apart from the count of
 calls that address makes to core directly. A program of any other user that sends the same headers does
 not get that count. `X-Forwarded-Proto: https` from any caller makes the address in setup snippets
@@ -84,7 +87,7 @@ other way round. A blocked client's requests that carry a key are 429 in the cli
 `Retry-After` header, and core logs a line naming the client (`client API: 5 failed client keys in
 a row from ...`).
 Wrong client keys that arrive through a proxy on this machine that core cannot tell callers apart
-behind (one not in `trusted_proxies` and not a root proxy on Linux, above) are not counted, so one
+behind (one not in `trusted_proxies` and not a root proxy on Linux or macOS, above) are not counted, so one
 caller cannot block every caller of that proxy. Put such a proxy in `trusted_proxies` to have its
 callers counted one by one.
 
@@ -623,7 +626,9 @@ tool ([Agent tools](#agent-tools)), whoever connected it, `off`, or `unsupported
 
 `clients` lists twelve coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
 `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo`. Gemini CLI, Aider, Crush and Kilo CLI count
-as installed when `gemini`, `aider`, `crush` or `kilo` is on core's `PATH` or in `~/.local/bin`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
+as installed when `gemini`, `aider`, `crush` or `kilo` is on core's `PATH` or in `~/.local/bin`. On macOS core also looks for each tool's program in `/opt/homebrew/bin` and
+`/usr/local/bin`, whatever `PATH` it started with (an app opened from Finder or the Dock gives its core only
+`/usr/bin:/bin:/usr/sbin:/sbin`), and its version check runs with those folders on `PATH`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
 Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicClaude` folder under
 `%LOCALAPPDATA%`. A client's `state` is:
 
@@ -649,19 +654,25 @@ Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicCl
 
 `sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
 [use the sign-in](#use-a-sign-in-found-on-this-computer). `movable` is true for a sign-in core can
-take over that way (Codex's `~/.codex/auth.json`); Claude Code's is only pointed out. Once a scan has
-run, `GET /setup` looks for these files again on each call.
+take over that way (Codex's `~/.codex/auth.json`); Claude Code's is only pointed out. On macOS, Claude
+Code keeps its sign-in in the Keychain, which core does not read, and writes `~/.claude/.credentials.json`
+only when the Keychain refuses it. There core also counts Claude Code as signed in when its own config
+(`~/.claude.json`, or `~/.claude/.config.json` when that exists) names the account it signed in with
+(`oauthAccount`), and says so in the label: "Claude Code is signed in on this computer, in the macOS
+Keychain, which pluxy does not read". Once a scan has run, `GET /setup` looks for these files again on
+each call.
 
 `imports` lists the CLIProxyAPI setups of the user core runs as: those a running CLIProxyAPI program
-uses (its `-config`, or `config.yaml` in its working folder), those a user service in
-`~/.config/systemd/user` starts, EasyCLIProxyAPI's folder named by its start-at-login entry, and
+uses (its `-config`, or `config.yaml` in its working folder; on Linux and macOS), those a user service in
+`~/.config/systemd/user` or a launch agent in `~/Library/LaunchAgents` (an XML property list) starts,
+EasyCLIProxyAPI's folder named by its start-at-login entry, and
 `~/cliproxyapi`, `~/CLIProxyAPI` and `~/.cli-proxy-api`. Only a config inside the user's home folder
-counts. `accounts` is how many accounts an import would bring: one for each API key of the config's
+counts, so a CLIProxyAPI that Homebrew installed and runs on its own config in Homebrew's `etc` folder is not listed. `accounts` is how many accounts an import would bring: one for each API key of the config's
 provider sections and one for each sign-in in the auth folder (a Codex file that also holds a
 ChatGPT sign-in has two). `address` is where that setup answers by its config (`:8317` is every network address).
 `running` is there while a CLIProxyAPI program runs that setup, read again at each `GET /setup`:
-its `pid`, the systemd `unit` it runs in (`system` when that is a system service) or the desktop
-`app` that started it. `switched` is there while pluxy has taken that setup's place (`POST
+its `pid`, the systemd `unit` it runs in (`system` when that is a system service), on macOS the
+label of the launch agent that started it as `unit`, or the desktop `app` that started it. `switched` is there while pluxy has taken that setup's place (`POST
 /setup/switch`): `at`, `address` and `before`, the address pluxy answered on before.
 
 An import's `last_import` is there once core has brought that setup across (`POST /setup/import`
@@ -681,7 +692,7 @@ by the config file's path.
 
 `suggested` is true only for a pick that something found on the machine points to. A provider pick (an
 account kind such as Claude or Codex) is pointed to by its tool being installed or by a sign-in found
-there (`~/.claude/.credentials.json` or `~/.codex/auth.json`); `because` says which ("Claude Code is
+there (`~/.claude/.credentials.json`, Claude Code's config on macOS, or `~/.codex/auth.json`); `because` says which ("Claude Code is
 installed and signed in on this computer", "Claude Code is installed on this computer" or "Claude Code
 is signed in on this computer"). A pick that sets up a tool, the add-on of any of the twelve tools
 `connect` takes, is pointed to by the tool being installed (unless that tool's config is in state
@@ -1128,7 +1139,9 @@ single-use refresh token sign each other out. In order, core:
 It replies 200 with `{"account", "connected", "problem"}` once the account is in pluxy: `connected` is
 what `connect` replies, and `problem`, when a later step failed, says which and what to do (press
 again). 404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for
-`claude-code`, and 500 `internal` when core's home folder is not known.
+`claude-code` (on macOS its message says Claude Code keeps the sign-in in the Keychain, which pluxy does
+not read, and to sign in to the Claude account in pluxy with `pluxy account add pluxy/claude` or the
+panel's Accounts page), and 500 `internal` when core's home folder is not known.
 
 ### Test a coding tool
 
@@ -1285,7 +1298,9 @@ Refused with 409 `conflict`: CLIProxyAPI runs as a system service (the message g
 to stop it), several programs run the same config, another program answers on the address,
 CLIProxyAPI serves HTTPS and core plain HTTP or the other way round, or pluxy already took over a
 setup; with 400 for a path that is not absolute, not a file or not inside
-the home folder. Stopping and starting CLIProxyAPI works on Linux only.
+the home folder. Stopping and starting CLIProxyAPI works on Linux only: on macOS and Windows a switch
+that needs to stop it fails at that step, and says how to stop it yourself (on macOS, the `launchctl`
+command for a launch agent).
 
 `POST /setup/switch/back` with `{"dry_run": true}` undoes the switch, with the same reply: core
 first reads the auth files it will write, and stops there if one cannot be read; answers on its old
@@ -1857,7 +1872,7 @@ How a home and its devices link is in [link.md](link.md). On the home:
 
 | Call | What it does |
 | --- | --- |
-| `GET /devices` | `{"linking", "devices", "requests", "accounts", "addresses", "reachable"}` (and `why`). `addresses` are the addresses a device can run `pluxy link` with, best first (tailnet, then home network, then other), from the [network methods](#network): a share through a method first, while the method works, then the method's own addresses before the local network's of the same kind, each `{"url", "kind"}` with `kind` `tailnet`, `home` or `other`; `reachable` is true when there is at least one, and otherwise `why` says why: `loopback` (core listens only on this computer), `needs_https` (every address of this computer is outside a home network and a tailnet, and a device links to those only over `https`) or `no_address` (this computer has no network address, or the listen port is not known yet). [link.md](link.md#addresses-the-home-gives) says how they are worked out. `linking` is `{"open", "until"}` (`until` only while open). Each device has `id` (its core id), `name`, `os`, `version`, `match` (the phrase it linked with), `linked_at`, `online`, `since` (while online: since when), `last_seen`, `address` (where it last connected from; for a device that comes through Tailscale's `tailscale serve` on the home, its tailnet address on Linux, and `127.0.0.1` on macOS and Windows, where core cannot yet tell such a device from a program on the home) and `missing_providers` (the extensions of lent accounts that the device did not run when it last reported, kept while it is offline, left out when none) and `missing_reported_at` (when it reported them; [link.md](link.md#accounts-a-home-lends)), and `requests`: `{"last_hour", "today"}`, how many requests the device served in the last hour and since midnight on this pluxy's clock, from the usage records it sent ([link.md](link.md#usage-a-device-sends-its-home)). Each request waiting for an answer has `id`, `core_id`, `name`, `os`, `version`, `match`, `address` (as a device's), `replaces` (when its core id is a linked device's: that device's name, which approving it unlinks), `asked_at` and `expires_at`, oldest first. While a device is linked, `accounts` lists this pluxy's sign-ins that are turned on (not the config file's accounts), each `{"id", "lent"}`, with `why` when `lent` is false: why its devices do not get it now, such as a provider that cannot lend accounts, a sign-in that names no project or needs signing in again, or a lease the home could not make yet ([link.md](link.md#accounts-a-home-lends)); empty otherwise. 503 `unavailable` when `state/devices.json` cannot be read; so are the other calls below that change it ([link.md](link.md#the-connection)) |
+| `GET /devices` | `{"linking", "devices", "requests", "accounts", "addresses", "reachable"}` (and `why`). `addresses` are the addresses a device can run `pluxy link` with, best first (tailnet, then home network, then other), from the [network methods](#network): a share through a method first, while the method works, then the method's own addresses before the local network's of the same kind, each `{"url", "kind"}` with `kind` `tailnet`, `home` or `other`; `reachable` is true when there is at least one, and otherwise `why` says why: `loopback` (core listens only on this computer), `needs_https` (every address of this computer is outside a home network and a tailnet, and a device links to those only over `https`) or `no_address` (this computer has no network address, or the listen port is not known yet). [link.md](link.md#addresses-the-home-gives) says how they are worked out. `linking` is `{"open", "until"}` (`until` only while open). Each device has `id` (its core id), `name`, `os`, `version`, `match` (the phrase it linked with), `linked_at`, `online`, `since` (while online: since when), `last_seen`, `address` (where it last connected from; for a device that comes through Tailscale's `tailscale serve` on the home, its tailnet address on Linux and macOS, and `127.0.0.1` on Windows, where core cannot yet tell such a device from a program on the home, and on macOS with the Mac App Store app of Tailscale, which does not run as root) and `missing_providers` (the extensions of lent accounts that the device did not run when it last reported, kept while it is offline, left out when none) and `missing_reported_at` (when it reported them; [link.md](link.md#accounts-a-home-lends)), and `requests`: `{"last_hour", "today"}`, how many requests the device served in the last hour and since midnight on this pluxy's clock, from the usage records it sent ([link.md](link.md#usage-a-device-sends-its-home)). Each request waiting for an answer has `id`, `core_id`, `name`, `os`, `version`, `match`, `address` (as a device's), `replaces` (when its core id is a linked device's: that device's name, which approving it unlinks), `asked_at` and `expires_at`, oldest first. While a device is linked, `accounts` lists this pluxy's sign-ins that are turned on (not the config file's accounts), each `{"id", "lent"}`, with `why` when `lent` is false: why its devices do not get it now, such as a provider that cannot lend accounts, a sign-in that names no project or needs signing in again, or a lease the home could not make yet ([link.md](link.md#accounts-a-home-lends)); empty otherwise. 503 `unavailable` when `state/devices.json` cannot be read; so are the other calls below that change it ([link.md](link.md#the-connection)) |
 | `POST /devices/linking` | `{"seconds": n}` (optional; default 600, at most 3600): take link requests until then. Replies `linking` with the same `addresses`, `reachable` and `why`. 409 `conflict` while this pluxy is linked to a home or waiting for one; 400 `invalid_request` over an hour |
 | `DELETE /devices/linking` | Stop taking link requests now; the requests still waiting are declined. Replies `linking` |
 | `POST /devices/requests/{id}/approve` | Links the device that asked: it gets its link token with its next look at the answer. `{"device": {...}}`. 404 `not_found` for no such request (or one expired), 409 `conflict` when it was already answered, or when this pluxy is linked to a home or waiting for one |
@@ -1910,8 +1925,15 @@ and `unknown`), `magic_dns_off` while Tailscale runs with MagicDNS off, `no_answ
 did not answer in time, or `tailscale_failed`, with `fix` such as `sudo systemctl enable --now
 tailscaled` or Tailscale's sign-in page. `notes` hold `https_off` while the tailnet gives no HTTPS
 certificates, the `code` of a failed `tailscale serve status`, and `devices_at_loopback` while core
-is shared on macOS or Windows, where core cannot tell which device comes through the share and
-lists each such device at `127.0.0.1` in [`GET /devices`](#devices-and-home-link). While Tailscale
+is shared on Windows, or on macOS unless core can tell that Tailscale runs as root, since otherwise
+core cannot tell which device comes through the share and lists each such device at `127.0.0.1` in
+[`GET /devices`](#devices-and-home-link). On macOS core tells it from the `tailscale` program it
+runs: Tailscale's Standalone app (bundle id `io.tailscale.ipn.macsys`, read from the app's
+`Info.plist`, also through a link to the app) runs as root, and the Mac App Store app
+(`io.tailscale.ipn.macos`) or an app whose bundle id cannot be read does not. A separate `tailscale`
+program goes by the app in `/Applications/Tailscale.app` when its bundle id can be read, else counts
+as root's only while `/var/run/tailscaled.socket` is a socket that root owns, as the open-source `tailscaled`
+makes. While Tailscale
 runs, `addresses` are the share's address first while core is shared, then, when core listens on
 an address the tailnet reaches (every address, or this computer's tailnet address), this
 computer's MagicDNS name (while MagicDNS is on) and its tailnet addresses, with core's port and

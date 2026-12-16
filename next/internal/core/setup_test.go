@@ -520,6 +520,9 @@ func TestSetupSuggestionAndSignInWordsSayComputer(t *testing.T) {
 			t.Errorf("sign-in label for %s = %q", si.Provider, si.Label)
 		}
 	}
+	if !strings.HasPrefix(claudeCodeKeychain, "Claude Code is signed in on this computer, ") || strings.Contains(claudeCodeKeychain, "machine") {
+		t.Errorf("the macOS label = %q", claudeCodeKeychain)
+	}
 }
 
 func TestSetupCoreReachableFromNetwork(t *testing.T) {
@@ -624,6 +627,52 @@ func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
 	badPath := filepath.Join(badDir, testenv.Program(t, badDir, "bad", "CORETEST_TOOL_SAYS=1.2.3", "CORETEST_TOOL_EXIT=1"))
 	if ver := probeVersion(context.Background(), badPath, scratch, 2*time.Second); ver != "" {
 		t.Errorf("non-zero exit probeVersion = %q, want empty", ver)
+	}
+}
+
+func TestScanFindsToolsInSystemFoldersWhateverPathCoreGot(t *testing.T) {
+	home := setTestHome(t)
+	t.Setenv("PATH", t.TempDir())
+	brew := testenv.Dir(t)
+	testenv.Program(t, brew, "codex", "CORETEST_TOOL_SAYS=0.9.1")
+	for _, d := range homeEnv(home) {
+		os.MkdirAll(d, 0o700)
+	}
+	scan := func() management.SetupClient {
+		found := scanMachine(context.Background(), filepath.Join(t.TempDir(), "state"), "127.0.0.1:8317", false, setupProbeTimeout, inspectNoAddons)
+		i := slices.IndexFunc(found.Clients, func(c management.SetupClient) bool { return c.ID == "codex" })
+		return found.Clients[i]
+	}
+
+	if c := scan(); c.Installed {
+		t.Fatalf("codex found with nothing on PATH and no system folder: %+v", c)
+	}
+	old := systemToolFolders
+	systemToolFolders = func() []string { return []string{filepath.Join(brew, "missing"), brew} }
+	defer func() { systemToolFolders = old }()
+	if c := scan(); !c.Installed || c.Version != "0.9.1" {
+		t.Errorf("codex in a system folder: installed %v, version %q, want installed 0.9.1", c.Installed, c.Version)
+	}
+}
+
+func TestProbeEnvCarriesSystemFoldersOnPath(t *testing.T) {
+	brew := t.TempDir()
+	old := systemToolFolders
+	systemToolFolders = func() []string { return []string{filepath.Join(brew, "missing"), brew} }
+	defer func() { systemToolFolders = old }()
+	sep := string(os.PathListSeparator)
+
+	got := withSystemToolFolders([]string{"A=1", "PATH=/usr/bin" + sep + "/bin", "B=2"})
+	if want := []string{"A=1", "PATH=/usr/bin" + sep + "/bin" + sep + brew, "B=2"}; !slices.Equal(got, want) {
+		t.Errorf("PATH with a folder missing = %q, want %q", got, want)
+	}
+	got = withSystemToolFolders([]string{"PATH=" + brew})
+	if want := []string{"PATH=" + brew}; !slices.Equal(got, want) {
+		t.Errorf("PATH that has it = %q, want %q", got, want)
+	}
+	got = withSystemToolFolders([]string{"A=1"})
+	if want := []string{"A=1", "PATH=" + brew}; !slices.Equal(got, want) {
+		t.Errorf("no PATH = %q, want %q", got, want)
 	}
 }
 
