@@ -11,24 +11,27 @@ import (
 const (
 	tcpsCloseWait        = 5
 	recordedUID          = 501
+	ipv4ClientInppAt     = 3728
 	ipv4ClientSockPCBAt  = 3852
 	ipv4ClientUIDAt      = 3888
 	ipv4ClientStateAt    = 4164
 	ipv4ClientEnd        = 4332
 	recordedTimeWaitPeer = "127.0.0.1:61039"
 	recordedTimeWaitTo   = "127.0.0.1:61040"
+	ipv6ClientFaddrAt    = 2536
+	ipv6ClientLaddrAt    = 2552
 )
 
-func recordedPCBList(t *testing.T) []byte {
-	b, err := os.ReadFile("testdata/pcblist_n.bin")
+func trimmedRecordedPCBList(t *testing.T) []byte {
+	b, err := os.ReadFile("testdata/pcblist_n-trimmed.bin")
 	if err != nil {
 		t.Fatal(err)
 	}
 	return b
 }
 
-func TestFindPCBOwnerInARecordedMacOSList(t *testing.T) {
-	list := recordedPCBList(t)
+func TestFindPCBOwnerInATrimmedRecordedMacOSList(t *testing.T) {
+	list := trimmedRecordedPCBList(t)
 	for _, c := range []struct {
 		name, peer, local string
 		found             bool
@@ -55,7 +58,7 @@ func TestFindPCBOwnerInARecordedMacOSList(t *testing.T) {
 }
 
 func TestFindPCBOwnerNamesRoot(t *testing.T) {
-	list := recordedPCBList(t)
+	list := trimmedRecordedPCBList(t)
 	binary.LittleEndian.PutUint32(list[ipv4ClientUIDAt:], 0)
 	uid, found := findPCBOwner(list, netip.MustParseAddrPort("127.0.0.1:64217"), netip.MustParseAddrPort("127.0.0.1:64216"))
 	if !found || uid != 0 {
@@ -64,7 +67,7 @@ func TestFindPCBOwnerNamesRoot(t *testing.T) {
 }
 
 func TestFindPCBOwnerOnlyOfAnEstablishedConnection(t *testing.T) {
-	list := recordedPCBList(t)
+	list := trimmedRecordedPCBList(t)
 	binary.LittleEndian.PutUint32(list[ipv4ClientStateAt:], tcpsCloseWait)
 	if uid, found := findPCBOwner(list, netip.MustParseAddrPort("127.0.0.1:64217"), netip.MustParseAddrPort("127.0.0.1:64216")); found {
 		t.Errorf("a connection in CLOSE_WAIT: owner %d, want none", uid)
@@ -72,15 +75,35 @@ func TestFindPCBOwnerOnlyOfAnEstablishedConnection(t *testing.T) {
 }
 
 func TestFindPCBOwnerOnlyFromTheConnectionsOwnSocket(t *testing.T) {
-	list := recordedPCBList(t)
+	list := trimmedRecordedPCBList(t)
 	binary.LittleEndian.PutUint64(list[ipv4ClientSockPCBAt:], 0)
 	if uid, found := findPCBOwner(list, netip.MustParseAddrPort("127.0.0.1:64217"), netip.MustParseAddrPort("127.0.0.1:64216")); found {
 		t.Errorf("a socket record of another connection: owner %d, want none", uid)
 	}
 }
 
+func TestFindPCBOwnerSkipsAnEntryWithoutAKernelPCB(t *testing.T) {
+	list := trimmedRecordedPCBList(t)
+	binary.LittleEndian.PutUint64(list[ipv4ClientInppAt:], 0)
+	binary.LittleEndian.PutUint64(list[ipv4ClientSockPCBAt:], 0)
+	if uid, found := findPCBOwner(list, netip.MustParseAddrPort("127.0.0.1:64217"), netip.MustParseAddrPort("127.0.0.1:64216")); found {
+		t.Errorf("an entry whose xi_inpp and so_pcb are both 0, as Skywalk's userland entries are: owner %d, want none", uid)
+	}
+}
+
+func TestFindPCBOwnerOfAnIPv6SocketWithIPv4MappedAddresses(t *testing.T) {
+	list := trimmedRecordedPCBList(t)
+	mapped := netip.MustParseAddr("::ffff:127.0.0.1").As16()
+	copy(list[ipv6ClientFaddrAt:], mapped[:])
+	copy(list[ipv6ClientLaddrAt:], mapped[:])
+	uid, found := findPCBOwner(list, netip.MustParseAddrPort("127.0.0.1:64219"), netip.MustParseAddrPort("127.0.0.1:64218"))
+	if !found || uid != recordedUID {
+		t.Errorf("owner %d (%v), want %d", uid, found, recordedUID)
+	}
+}
+
 func TestFindPCBOwnerOfACutListFindsOnlyWholeRecords(t *testing.T) {
-	list := recordedPCBList(t)
+	list := trimmedRecordedPCBList(t)
 	peer, local := netip.MustParseAddrPort("127.0.0.1:64217"), netip.MustParseAddrPort("127.0.0.1:64216")
 	for n := range len(list) {
 		uid, found := findPCBOwner(slices.Clone(list[:n]), peer, local)
