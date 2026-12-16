@@ -599,7 +599,7 @@ waits at most 2 seconds for Tailscale's answer; past that it gives the other add
 an answer from Tailscale for 5 seconds.
 
 A device that comes through the share reaches core from `tailscale serve` on the home. The home sees
-that Tailscale, run as root (on Windows: as its `Tailscale` service), forwards it and lists the
+that Tailscale, run as root (on Windows: as its `Tailscale` service, as LocalSystem), forwards it and lists the
 device at its tailnet address. The Mac App Store
 app of Tailscale runs as the signed-in user, not root, so behind it the home lists each such device
 at `127.0.0.1` too; the Standalone app and the open-source `tailscaled` run as root. Where the home

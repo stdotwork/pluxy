@@ -63,7 +63,7 @@ last address in `X-Forwarded-For` (the tailnet device, or the Funnel caller), ap
 calls that address makes to core directly. A program of any other user that sends the same headers does
 not get that count. On Windows, where a program that is not an administrator's cannot see which
 user runs another process, root means the process of the `Tailscale` service, while that service
-runs as LocalSystem, or the process it starts; any other program, LocalSystem's too, does not get
+runs as LocalSystem, or a process it starts from the service's own program file; any other program, LocalSystem's too, does not get
 that count. `X-Forwarded-Proto: https` from any caller makes the address in setup snippets
 `https://`, since it only upgrades the scheme.
 Such calls still do not count as from this machine.

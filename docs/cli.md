@@ -1159,7 +1159,7 @@ running, whatever program listens on core's port then gets the requests devices 
 with their keys; [`pluxy uninstall`](#pluxy-uninstall) removes the share. The home lists
 each device that comes through the share at its tailnet address (on macOS with Tailscale's Standalone
 app or the open-source `tailscaled`, which run as root; behind the Mac App Store app, which does not,
-at `127.0.0.1`; on Windows while Tailscale runs as its `Tailscale` service, as its installer sets
+at `127.0.0.1`; on Windows while Tailscale runs as its `Tailscale` service as LocalSystem, as its installer sets
 it up). Where the home lists them at `127.0.0.1`, or on macOS cannot tell that Tailscale runs
 as root, or on Windows the `Tailscale` service is not running as LocalSystem, the share's output
 says so in a `note:`.
