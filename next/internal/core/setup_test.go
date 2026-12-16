@@ -47,7 +47,11 @@ func homeEnv(home string) map[string]string {
 
 func setTestHome(t *testing.T) string {
 	t.Helper()
-	home := t.TempDir()
+	return useTestHome(t, t.TempDir())
+}
+
+func useTestHome(t *testing.T, home string) string {
+	t.Helper()
 	isolateToolFolders(t)
 	for k, v := range homeEnv(home) {
 		t.Setenv(k, v)
@@ -607,7 +611,7 @@ func serveToolFake() {
 }
 
 func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
-	home := setTestHome(t)
+	home := useTestHome(t, testenv.Dir(t))
 	t.Setenv("PATH", t.TempDir())
 	scratch := t.TempDir()
 

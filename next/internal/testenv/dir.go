@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -26,6 +27,19 @@ func Dir(t testing.TB) string {
 	}
 	t.Cleanup(func() { removeTree(dir) })
 	return dir
+}
+
+func inDir(dir string) bool {
+	root, err := programRoot()
+	if err != nil {
+		return false
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, abs)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func Run(m *testing.M) int {
