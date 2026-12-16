@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/tailscale/tailscaletest"
@@ -105,6 +106,9 @@ func TestEachInstallGetsFixesThatWorkForIt(t *testing.T) {
 }
 
 func TestAHomebrewMacIsToldHowToStartItsDaemon(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Homebrew links its tailscale into Cellar; the fake copies the program on Windows, so that link cannot be made here")
+	}
 	onGOOS(t, "darwin")
 	self, err := os.Executable()
 	if err != nil {
