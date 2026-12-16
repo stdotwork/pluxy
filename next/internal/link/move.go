@@ -62,7 +62,7 @@ func (n *Node) MoveSafe(ctx context.Context, address string) error {
 	}
 	addrs, err := n.lookup(ctx, u.Hostname())
 	if err != nil {
-		return homeUnreachable(err)
+		return markNotSent(homeUnreachable(err))
 	}
 	if slices.ContainsFunc(addrs, func(a netip.Addr) bool { return n.sealed(ctx, a) }) {
 		return nil
@@ -99,7 +99,7 @@ func (n *Node) dialMove(ctx context.Context, network, address string) (net.Conn,
 	}
 	addrs, err := n.lookup(ctx, host)
 	if err != nil {
-		return nil, err
+		return nil, markNotSent(err)
 	}
 	var failed []error
 	for _, a := range addrs {
@@ -115,7 +115,35 @@ func (n *Node) dialMove(ctx context.Context, network, address string) (net.Conn,
 	if len(failed) == 0 {
 		return nil, ErrMoveUnsafe
 	}
-	return nil, errors.Join(failed...)
+	return nil, markNotSent(errors.Join(failed...))
+}
+
+type notSentError struct{ err error }
+
+func (e *notSentError) Error() string { return e.err.Error() }
+
+func (e *notSentError) Unwrap() error { return e.err }
+
+func markNotSent(err error) error {
+	if err == nil || NotSent(err) {
+		return err
+	}
+	return &notSentError{err}
+}
+
+func NotSent(err error) bool {
+	var ns *notSentError
+	return errors.As(err, &ns)
+}
+
+func notSentDial(dial func(ctx context.Context, network, address string) (net.Conn, error)) func(ctx context.Context, network, address string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		c, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, markNotSent(err)
+		}
+		return c, nil
+	}
 }
 
 func newMoveClient(dial func(ctx context.Context, network, address string) (net.Conn, error)) *http.Client {
@@ -199,7 +227,7 @@ func (n *Node) MoveAccount(ctx context.Context, id, move string, account json.Ra
 }
 
 func MoveRefused(err error) bool {
-	if errors.Is(err, ErrNotLinked) || errors.Is(err, ErrMoveUnsafe) {
+	if errors.Is(err, ErrNotLinked) || errors.Is(err, ErrMoveUnsafe) || NotSent(err) {
 		return true
 	}
 	var he *HomeError

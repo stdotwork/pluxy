@@ -125,6 +125,27 @@ func TestAMoveWhileTheHomeIsAwayChangesNothing(t *testing.T) {
 	}
 }
 
+func TestAMoveThatCannotConnectToTheHomeSendsNothingAndKeepsTheRefresh(t *testing.T) {
+	srv := oauthtest.New(t)
+	home, dev := startStoppableHome(t), oauthLinkCore(t)
+	deviceLogin(t, dev.base, srv, "mine")
+	front := frontHome(t, home.base)
+	linkDevice(t, linkCore{base: front.URL, state: home.state, env: home.env}, dev)
+	within(t, 10*time.Second, "the device is online with its home", func() bool {
+		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
+	})
+	front.listen.Close()
+
+	code, _, errCode := moveToHome(t, dev, "mine")
+	if code != http.StatusBadGateway || errCode != "home_unreachable" {
+		t.Fatalf("a move whose connection to the home was refused: status %d, code %q; want 502 home_unreachable", code, errCode)
+	}
+	if n := front.sends("mine"); n != 0 {
+		t.Fatalf("the home was sent the move %d times, want nothing sent", n)
+	}
+	refreshesItsOwn(t, dev, srv, "mine")
+}
+
 func TestAMoveTheHomeRefusesKeepsTheDevicesCopyAndItsRefresh(t *testing.T) {
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
@@ -247,6 +268,7 @@ type failingFront struct {
 	onMove atomic.Value
 	mu     sync.Mutex
 	sent   []string
+	listen net.Listener
 }
 
 func (f *failingFront) sends(account string) int {
@@ -334,6 +356,7 @@ func frontHome(t *testing.T, base string) *failingFront {
 	}))
 	t.Cleanup(srv.Close)
 	f.URL = srv.URL
+	f.listen = srv.Listener
 	return f
 }
 
