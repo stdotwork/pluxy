@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/network"
-	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -17,7 +16,7 @@ const encryptsReused = time.Second
 
 var (
 	readLimit              = 10 * time.Second
-	seesDevicesBehindServe = server.SeesBehindRootProxy
+	seesDevicesBehindServe = servedByRoot
 )
 
 type Method struct {
@@ -143,7 +142,7 @@ func (m *Method) statusOf(r reading) management.NetworkMethod {
 	s := management.NetworkMethod{State: r.state, Problem: r.problem, Notes: slices.Clone(r.notes), Addresses: m.addresses(r), Share: &share, Detail: detail}
 	if share.State == management.ShareOn && share.URL != "" && r.state == management.TailscaleRunning {
 		s.Addresses = append([]management.NetworkAddress{{URL: share.URL, Kind: management.AddressTailnet}}, s.Addresses...)
-		if !seesDevicesBehindServe() {
+		if r.devicesAtLoopback {
 			s.Notes = append(s.Notes, devicesAtLoopback())
 		}
 	}

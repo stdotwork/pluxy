@@ -625,11 +625,15 @@ func TestAShareSaysWhereDevicesShowWhenCoreCannotSeeThroughTailscaleServe(t *tes
 	}
 	was := seesDevicesBehindServe
 	t.Cleanup(func() { seesDevicesBehindServe = was })
-	seesDevicesBehindServe = func() bool { return false }
+	var asked []string
+	seesDevicesBehindServe = func(_ context.Context, program string) bool { asked = append(asked, program); return false }
 	if !hasNote() {
 		t.Fatal("no note that devices show at 127.0.0.1 where core cannot see through tailscale serve")
 	}
-	seesDevicesBehindServe = func() bool { return true }
+	if len(asked) == 0 || asked[len(asked)-1] != l.fake.Program {
+		t.Fatalf("asked about %q, want the tailscale core runs, %s", asked, l.fake.Program)
+	}
+	seesDevicesBehindServe = func(context.Context, string) bool { return true }
 	if hasNote() {
 		t.Fatal("the note shows where core sees each device's tailnet address")
 	}
