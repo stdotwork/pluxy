@@ -75,20 +75,36 @@ func TestTextNamesAWrongKindByItsJSONPath(t *testing.T) {
 		`{"tagged":{"y":[1,2]},"addr":1}`:               "addr must be text, not a number",
 		"{\n \"limit\" :\n \"s\" }":                     "limit must be a whole number, not text",
 		`{"limit":1,"limit":"s"}`:                       "limit must be a whole number, not text",
-		`{"hook":{"n":"s"}}`:                            "must be a whole number, not text",
+		"        {\"count\":1,\"limit\":\"s\"}":         "limit must be a whole number, not text",
+		`{"limit":1e1000}`:                              "limit must be a whole number, not 1e1000",
+		`{"groups":{"a.b":{"x":"s"}}}`:                  "groups.x must be a whole number, not text",
+		`{"groups":{"x.limit":{"x":"s"}}}`:              "groups.x must be a whole number, not text",
 	} {
 		var v outerPatch
 		err := json.Unmarshal([]byte(body), &v)
 		if err == nil {
 			t.Fatalf("%s decoded", body)
 		}
-		if got := Text(err, []byte(body), &v); got != want {
+		if got := Text(err, &v); got != want {
 			t.Errorf("Unmarshal %s: %q, want %q", body, got, want)
 		}
 		var w outerPatch
 		err = json.NewDecoder(strings.NewReader(body)).Decode(&w)
-		if got := Text(err, []byte(body), &w); got != want {
+		if got := Text(err, &w); got != want {
 			t.Errorf("Decoder %s: %q, want %q", body, got, want)
+		}
+	}
+}
+
+func TestTextNamesWhatGoReportsPastATypeThatDecodesItself(t *testing.T) {
+	want := "hook.n must be a whole number, not text"
+	if fieldNamesEveryStep {
+		want = "n must be a whole number, not text"
+	}
+	for _, body := range []string{`{"hook":{"n":"s"}}`, `{"count":1,"hook":{"n":"s"}}`} {
+		var v outerPatch
+		if got := Text(json.Unmarshal([]byte(body), &v), &v); got != want {
+			t.Errorf("%s: %q, want %q", body, got, want)
 		}
 	}
 }
@@ -96,7 +112,7 @@ func TestTextNamesAWrongKindByItsJSONPath(t *testing.T) {
 func TestTextFollowsATypeThatEmbedsItself(t *testing.T) {
 	var v Rec
 	err := json.Unmarshal([]byte(`{"x":"s"}`), &v)
-	if got := Text(err, []byte(`{"x":"s"}`), &v); got != "x must be a whole number, not text" {
+	if got := Text(err, &v); got != "x must be a whole number, not text" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -104,7 +120,7 @@ func TestTextFollowsATypeThatEmbedsItself(t *testing.T) {
 func TestTextKeepsOtherErrors(t *testing.T) {
 	var v outerPatch
 	err := json.Unmarshal([]byte(`{"limit":`), &v)
-	if got := Text(err, []byte(`{"limit":`), &v); got != err.Error() {
+	if got := Text(err, &v); got != err.Error() {
 		t.Errorf("got %q, want %q", got, err.Error())
 	}
 }
