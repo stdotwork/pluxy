@@ -141,7 +141,7 @@ func (c CLI) serveRoutes(ctx context.Context, limitSeconds int) ([]management.Ta
 	const what = "tailscale serve status"
 	r := c.run(ctx, "serve", "status", "--json")
 	if !r.ok() {
-		return nil, classify(r, what, limitSeconds)
+		return nil, classify(r, what, limitSeconds, c.Program)
 	}
 	routes, ok := parseServe(r.stdout)
 	if !ok {

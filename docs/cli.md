@@ -1166,8 +1166,9 @@ as root, the share's output says so in a `note:`.
 When it cannot share, it prints why and `to fix:` with the command or setting on standard error.
 It exits 6 and changes nothing when Tailscale is not installed, not running, not signed in or
 waiting for approval; core's user may not change what Tailscale serves (the fix is `sudo tailscale
-set --operator=<that user>` on Linux, and running pluxy as an administrator of this computer on
-macOS and Windows); MagicDNS is off; both ports are taken; Funnel is on for the port; or core
+set --operator=<that user>` on Linux and on a Mac whose Tailscale is the command-line one, such as
+Homebrew's, and running pluxy as an administrator of this computer on Windows and with the
+Tailscale app on a Mac); MagicDNS is off; both ports are taken; Funnel is on for the port; or core
 listens on an address Tailscale cannot forward to. It exits 1
 when Tailscale refused the change for another reason or failed after it (`tailscale_failed`), or did
 not answer within 20 seconds (`no_answer`). When Tailscale refused the change itself, nothing
