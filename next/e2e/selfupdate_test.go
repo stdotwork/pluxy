@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -42,29 +44,24 @@ type releaseSite struct {
 	files  map[string][]byte
 }
 
-var (
-	releaseSiteOnce sync.Once
-	sharedSite      *releaseSite
-	releaseSiteErr  error
-)
-
 const releasePlatform = runtime.GOOS + "/" + runtime.GOARCH
 
 func fakeReleases(t *testing.T) *releaseSite {
 	t.Helper()
-	releaseSiteOnce.Do(func() { sharedSite, releaseSiteErr = newReleaseSite() })
-	if releaseSiteErr != nil {
-		t.Fatal(releaseSiteErr)
+	s, err := newReleaseSite(testenv.Dir(t))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return sharedSite
+	t.Cleanup(s.Close)
+	return s
 }
 
-func newReleaseSite() (*releaseSite, error) {
+func newReleaseSite(dir string) (*releaseSite, error) {
 	key, err := packages.GenerateKey()
 	if err != nil {
 		return nil, err
 	}
-	s := &releaseSite{key: key, dir: filepath.Join(binDir, "releases"), builds: map[string]string{}, files: map[string][]byte{}}
+	s := &releaseSite{key: key, dir: dir, builds: map[string]string{}, files: map[string][]byte{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -80,18 +77,25 @@ func newReleaseSite() (*releaseSite, error) {
 		w.Write(body)
 	}))
 	_, public, _ := strings.Cut(strings.TrimSpace(key.Public), "\n")
-	for _, v := range []string{"1.0.0", "1.1.0"} {
+	versions := []string{"1.0.0", "1.1.0"}
+	errs := make([]error, len(versions))
+	var wg sync.WaitGroup
+	for i, v := range versions {
 		out := filepath.Join(s.dir, v, "pluxy")
-		ldflags := "-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=" + v +
-			" -X github.com/stdotwork/pluxy/next/internal/selfupdate.Site=" + s.URL + "/o/pluxy" +
-			" -X github.com/stdotwork/pluxy/next/internal/selfupdate.ReleaseKey=" + public
-		cmd := exec.Command("go", "build", "-buildvcs=false", "-ldflags", ldflags, "-o", out, "../cmd/pluxy")
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-		if err := cmd.Run(); err != nil {
-			s.Close()
-			return nil, fmt.Errorf("building pluxy %s: %w", v, err)
-		}
 		s.builds[v] = out
+		wg.Go(func() {
+			ldflags := "-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=" + v +
+				" -X github.com/stdotwork/pluxy/next/internal/selfupdate.Site=" + s.URL + "/o/pluxy" +
+				" -X github.com/stdotwork/pluxy/next/internal/selfupdate.ReleaseKey=" + public
+			if msg, err := exec.Command("go", "build", "-buildvcs=false", "-ldflags", ldflags, "-o", out, "../cmd/pluxy").CombinedOutput(); err != nil {
+				errs[i] = fmt.Errorf("building pluxy %s: %w\n%s", v, err, msg)
+			}
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		s.Close()
+		return nil, err
 	}
 	return s, nil
 }
@@ -367,24 +371,8 @@ func fileDigest(t *testing.T, path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func TestSelfUpdateAgainstOneReleaseSite(t *testing.T) {
+func TestSelfUpdateChecksUpdatesRestartsAndRollsBack(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{"ChecksUpdatesRestartsAndRollsBack", selfUpdateChecksUpdatesRestartsAndRollsBack},
-		{"StopWhileCoreWaitsToRestartStopsIt", selfUpdateStopWhileCoreWaitsToRestartStopsIt},
-		{"WithNoCoreRunningUpdatesTheProgramItself", selfUpdateWithNoCoreRunningUpdatesTheProgramItself},
-		{"ToAVersionThatExitsAfterItStartsGoesBackUnderTheService", selfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService},
-		{"ToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart", selfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart},
-		{"RollbackRunWithTheKeptVersionPutsItBack", rollbackRunWithTheKeptVersionPutsItBack},
-	} {
-		t.Run(c.name, c.run)
-	}
-}
-
-func selfUpdateChecksUpdatesRestartsAndRollsBack(t *testing.T) {
 	s := fakeReleases(t)
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 	in := installRelease(t, s, "1.0.0")
@@ -572,10 +560,10 @@ func selfUpdateChecksUpdatesRestartsAndRollsBack(t *testing.T) {
 	if after.Last == nil || after.Last.Action != "rollback" || after.Last.From != "1.1.0" || after.Last.To != "1.0.0" || after.Previous != "1.1.0" {
 		t.Errorf("GET /update after the rollback: %+v", after)
 	}
-	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 }
 
-func selfUpdateStopWhileCoreWaitsToRestartStopsIt(t *testing.T) {
+func TestSelfUpdateStopWhileCoreWaitsToRestartStopsIt(t *testing.T) {
+	t.Parallel()
 	s := fakeReleases(t)
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 	in := installRelease(t, s, "1.0.0")
@@ -647,7 +635,8 @@ func selfUpdateStopWhileCoreWaitsToRestartStopsIt(t *testing.T) {
 	}
 }
 
-func selfUpdateWithNoCoreRunningUpdatesTheProgramItself(t *testing.T) {
+func TestSelfUpdateWithNoCoreRunningUpdatesTheProgramItself(t *testing.T) {
+	t.Parallel()
 	s := fakeReleases(t)
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 	in := installRelease(t, s, "1.0.0")

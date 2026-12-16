@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -58,49 +57,35 @@ func init() {
 }
 `
 
-var exitsAfterStartBuild sync.Once
-
 func (s *releaseSite) buildExitsAfterStart(t *testing.T) {
 	t.Helper()
-	var err error
-	exitsAfterStartBuild.Do(func() {
-		dir := filepath.Join(s.dir, exitsAfterStart)
-		src := filepath.Join(dir, "exits.go")
-		if err = os.MkdirAll(dir, 0o755); err != nil {
-			return
-		}
-		if err = os.WriteFile(src, []byte(exitsAfterStartSource), 0o644); err != nil {
-			return
-		}
-		var pkg string
-		if pkg, err = filepath.Abs("../cmd/pluxy"); err != nil {
-			return
-		}
-		overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(pkg, "zz_exits_after_start.go"): src}})
-		if err = os.WriteFile(filepath.Join(dir, "overlay.json"), overlay, 0o644); err != nil {
-			return
-		}
-		_, public, _ := strings.Cut(strings.TrimSpace(s.key.Public), "\n")
-		out := filepath.Join(dir, "pluxy")
-		ldflags := "-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=" + exitsAfterStart +
-			" -X github.com/stdotwork/pluxy/next/internal/selfupdate.Site=" + s.URL + "/o/pluxy" +
-			" -X github.com/stdotwork/pluxy/next/internal/selfupdate.ReleaseKey=" + public
-		cmd := exec.Command("go", "build", "-buildvcs=false", "-overlay", filepath.Join(dir, "overlay.json"), "-ldflags", ldflags, "-o", out, "../cmd/pluxy")
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-		if err = cmd.Run(); err != nil {
-			err = fmt.Errorf("building pluxy %s: %w", exitsAfterStart, err)
-			return
-		}
-		s.mu.Lock()
-		s.builds[exitsAfterStart] = out
-		s.mu.Unlock()
-	})
+	dir := filepath.Join(s.dir, exitsAfterStart)
+	src := filepath.Join(dir, "exits.go")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, []byte(exitsAfterStartSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := filepath.Abs("../cmd/pluxy")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.builds[exitsAfterStart] == "" {
-		t.Fatal("pluxy " + exitsAfterStart + " was not built")
+	overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(pkg, "zz_exits_after_start.go"): src}})
+	if err := os.WriteFile(filepath.Join(dir, "overlay.json"), overlay, 0o644); err != nil {
+		t.Fatal(err)
 	}
+	_, public, _ := strings.Cut(strings.TrimSpace(s.key.Public), "\n")
+	out := filepath.Join(dir, "pluxy")
+	ldflags := "-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=" + exitsAfterStart +
+		" -X github.com/stdotwork/pluxy/next/internal/selfupdate.Site=" + s.URL + "/o/pluxy" +
+		" -X github.com/stdotwork/pluxy/next/internal/selfupdate.ReleaseKey=" + public
+	if b, err := exec.Command("go", "build", "-buildvcs=false", "-overlay", filepath.Join(dir, "overlay.json"), "-ldflags", ldflags, "-o", out, "../cmd/pluxy").CombinedOutput(); err != nil {
+		t.Fatalf("building pluxy %s: %v\n%s", exitsAfterStart, err, b)
+	}
+	s.mu.Lock()
+	s.builds[exitsAfterStart] = out
+	s.mu.Unlock()
 }
 
 func undoConfig(t *testing.T) (config, base string) {
@@ -164,12 +149,12 @@ func checkUndone(t *testing.T, in coreInstall, base string, cli []string, update
 	}
 }
 
-func selfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService(t *testing.T) {
+func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService(t *testing.T) {
+	t.Parallel()
 	s := fakeReleases(t)
 	s.buildExitsAfterStart(t)
 	in := installRelease(t, s, "1.0.0")
 	s.publish(t, exitsAfterStart, s.archive(t, exitsAfterStart), s.key)
-	t.Cleanup(func() { s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key) })
 	config, base := undoConfig(t)
 	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
 
@@ -211,12 +196,12 @@ func selfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService(t *testin
 	}
 }
 
-func selfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart(t *testing.T) {
+func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart(t *testing.T) {
+	t.Parallel()
 	s := fakeReleases(t)
 	s.buildExitsAfterStart(t)
 	in := installRelease(t, s, "1.0.0")
 	s.publish(t, exitsAfterStart, s.archive(t, exitsAfterStart), s.key)
-	t.Cleanup(func() { s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key) })
 	config, base := undoConfig(t)
 	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
 	core := startInstalledCore(t, env, in.link, config)
@@ -237,7 +222,8 @@ func selfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart(t *testing
 	again.logs.waitFor(t, "warning: pluxy went back from "+exitsAfterStart+" to 1.0.0 by itself on ")
 }
 
-func rollbackRunWithTheKeptVersionPutsItBack(t *testing.T) {
+func TestRollbackRunWithTheKeptVersionPutsItBack(t *testing.T) {
+	t.Parallel()
 	s := fakeReleases(t)
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 	in := installRelease(t, s, "1.0.0")

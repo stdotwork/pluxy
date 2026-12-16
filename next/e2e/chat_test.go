@@ -54,7 +54,9 @@ func TestMain(m *testing.M) {
 	} else if err := os.Setenv(protocol.EnvTestLoginHosts, "1"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	} else {
+		startClientAddOnBuild()
 		code = testenv.Run(m)
+		stopAddOnsBuild()
 	}
 	os.RemoveAll(dir)
 	os.Exit(code)
