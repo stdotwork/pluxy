@@ -1054,11 +1054,7 @@ func TestStoppingTheAppsCoreSaysTheAppRunsItAgain(t *testing.T) {
 		}
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop") {
 			w.Write([]byte(`{}`))
-			w.(http.Flusher).Flush()
-			go func() {
-				srv.Listener.Close()
-				srv.CloseClientConnections()
-			}()
+			go srv.Close()
 			return
 		}
 		w.Write([]byte(`{}`))
