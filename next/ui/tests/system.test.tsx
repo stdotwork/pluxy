@@ -226,7 +226,12 @@ test("About in the app shows the app's own version beside pluxy's, and the web p
       throw new Error("no app");
     },
   });
-  expect(Object.keys(factRows(unread.root))).toEqual(["Version", "Built", "Address", "Settings file"]);
+  expect(Object.keys(factRows(unread.root))).toEqual(["pluxy", "Built", "Address", "Settings file"]);
+});
+
+test("About in the app labels pluxy's version pluxy before the app's own version has loaded", async () => {
+  const loading = await world().about({ appVersion: () => new Promise<string | undefined>(() => {}) });
+  expect(Object.keys(factRows(loading.root))).toEqual(["pluxy", "Built", "Address", "Settings file"]);
 });
 
 test("About in the app names the management API of each side only when core's is outside what the app speaks", async () => {
