@@ -199,7 +199,7 @@ func (c CLI) change(ctx context.Context, args ...string) *Problem {
 	if r.ok() {
 		return nil
 	}
-	return classifyChange(r, int(changeLimit.Seconds()))
+	return classifyChange(r, int(changeLimit.Seconds()), c.Program)
 }
 
 func serveArgs(scheme string, port int, target string) []string {
