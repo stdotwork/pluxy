@@ -264,8 +264,9 @@ from that record (the app would refuse such a core as damaged).
 
 A copy built on the same Mac has no download mark (quarantine), so it opens as it is. A copy
 downloaded from elsewhere (such as the disk image a macOS CI run keeps) is stopped the first time it
-opens, because Apple could not verify it: choose Open Anyway in System Settings > Privacy & Security,
-or remove the download mark after copying it to Applications:
+opens, because Apple could not verify it: choose Open Anyway in System Settings > Privacy & Security
+(macOS 26.7 then asks to open "pluxy", and for an administrator's name and password, before the app
+opens), or remove the download mark after copying it to Applications:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/pluxy.app
