@@ -653,7 +653,8 @@ new core has answered `/healthz` for a minute (`cmd/pluxy/trial.go`); a start th
 (`selfupdate.Start`) puts the earlier version back, starts it, and records why in `state/self-update.json`.
 The desktop app's "Remove pluxy from this computer" (`removal.rs` in `next/app/src-tauri/src`, also run by the
 Windows uninstaller as `pluxy-app.exe --remove-pluxy`) runs `pluxy uninstall --yes --keep-data` on the pluxy the app
-runs itself, then removes the keys and sign-in entry the app kept and deletes its own folders.
+runs itself, then removes the keys and sign-in entry the app kept and deletes its own folders (on macOS
+including `~/Library/WebKit/<bundle identifier>`, where WebKit keeps the window's web data).
 
 The panel and the app are two builds of one UI kit, `next/ui/kit`, which calls the management API
 through `next/ui/kit/api`. The panel (`next/ui/panel`) runs in a browser with the management key;

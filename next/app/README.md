@@ -65,7 +65,9 @@ on anyway):
 2. It removes the keys the app kept in the system's store (the Credential Manager, the Secret
    Service or the Keychain) and its open-at-sign-in entry.
 3. It stops what the app itself started, then deletes the app's config, data and
-   cache folders and the folder of the instance socket (`$XDG_RUNTIME_DIR/pluxy-app` on Linux). A
+   cache folders and the folder of the instance socket (`$XDG_RUNTIME_DIR/pluxy-app` on Linux). On
+   macOS it also deletes the window's web data, which the system keeps outside those folders, in
+   `~/Library/WebKit/dev.pluxy.desktop`. A
    file that is still in use, such as the window's browser profile, is deleted when the app has
    closed.
 
