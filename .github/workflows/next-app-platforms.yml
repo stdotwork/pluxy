@@ -251,7 +251,10 @@ jobs:
           [ "$ran" = "$version" ] || { echo "the bundled core says $ran, the build $version"; exit 1; }
           providers=$(jq '.packages | length' "$contents/Resources/core/bundled/index.json")
           addons=$(jq '.packages | length' "$contents/Resources/app-tools/index.json")
-          [ "$providers" -gt 0 ] && [ "$addons" -gt 0 ] || { echo "the bundle lists $providers packages and $addons add-ons"; exit 1; }
+          if [ "$providers" -eq 0 ] || [ "$addons" -eq 0 ]; then
+            echo "the bundle lists $providers packages and $addons add-ons"
+            exit 1
+          fi
           dmg=$(jq -r .dmg "$out/local-build.json")
           hdiutil verify "$dmg"
           mount="$RUNNER_TEMP/local-build-dmg"
@@ -272,7 +275,10 @@ jobs:
           kill "$probe"
           rm "$out/running-probe"
           cat "$RUNNER_TEMP/rebuild.log"
-          [ "$refused" = 1 ] && grep -q "pluxy is running from $out" "$RUNNER_TEMP/rebuild.log" || { echo "a rebuild was not refused while a program ran from the build"; exit 1; }
+          if [ "$refused" != 1 ] || ! grep -q "pluxy is running from $out" "$RUNNER_TEMP/rebuild.log"; then
+            echo "a rebuild was not refused while a program ran from the build"
+            exit 1
+          fi
           echo "Local build: pluxy $version, $providers bundled packages, $addons coding-tool add-ons, $(basename "$dmg")" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep the local build's disk image
         if: runner.os == 'macOS'
