@@ -1919,8 +1919,8 @@ core cannot tell which device comes through the share and lists each such device
 runs: Tailscale's Standalone app (bundle id `io.tailscale.ipn.macsys`, read from the app's
 `Info.plist`, also through a link to the app) runs as root, and the Mac App Store app
 (`io.tailscale.ipn.macos`) or an app whose bundle id cannot be read does not. A separate `tailscale`
-program goes by the app in `/Applications/Tailscale.app` when there is one, else counts as root's
-only while `/var/run/tailscaled.socket` is a socket that root owns, as the open-source `tailscaled`
+program goes by the app in `/Applications/Tailscale.app` when its bundle id can be read, else counts
+as root's only while `/var/run/tailscaled.socket` is a socket that root owns, as the open-source `tailscaled`
 makes. While Tailscale
 runs, `addresses` are the share's address first while core is shared, then, when core listens on
 an address the tailnet reaches (every address, or this computer's tailnet address), this
