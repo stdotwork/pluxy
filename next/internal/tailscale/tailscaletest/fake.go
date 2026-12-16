@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const StateEnv = "FAKE_TAILSCALE_STATE"
@@ -194,7 +196,7 @@ func Save(path string, st State) error {
 
 func Load(path string) (State, error) {
 	var st State
-	b, err := os.ReadFile(path)
+	b, err := private.ReadFile(path)
 	if err != nil {
 		return st, err
 	}

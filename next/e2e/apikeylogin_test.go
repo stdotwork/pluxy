@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/extensions/kimi/kimitest"
 	"github.com/stdotwork/pluxy/next/extensions/xai/xaitest"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -192,7 +192,7 @@ func TestProviderAPIKeyLogin(t *testing.T) {
 				if entry.IsDir() {
 					return nil
 				}
-				raw, err := os.ReadFile(path)
+				raw, err := private.ReadFile(path)
 				if errors.Is(err, fs.ErrNotExist) {
 					return nil
 				}

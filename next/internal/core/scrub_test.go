@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
@@ -111,7 +112,7 @@ func TestLoadedRoutingStateLosesTheAccountsOwnKeyInViewAndFile(t *testing.T) {
 
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		b, err := os.ReadFile(routingPath)
+		b, err := private.ReadFile(routingPath)
 		if err != nil {
 			t.Fatal(err)
 		}
