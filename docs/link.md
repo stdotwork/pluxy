@@ -540,6 +540,12 @@ device the restored file does not know. Then the records the restored file says 
 as stored, and the records not yet sent are numbered after the home's number and sent again, so no
 record made after the restore is taken as stored.
 
+A home restored from an older copy of `state/devices.json` can acknowledge a number below the one the
+device already saw acknowledged. The device ignores that number, keeps what it has not yet had
+acknowledged and sends it as numbered, and the home stores it and notes the higher number. The
+records between the home's restored number and the device's acknowledged number are gone from the
+device, so the home's usage lacks them unless it already holds them.
+
 At most 20,000 records wait for the home. Past that, the oldest are dropped from what the device
 sends, and the device logs it once; they stay in the device's own usage, and the home logs how many
 it did not get. The file holds no more than about twice that many records (it is rewritten when it
