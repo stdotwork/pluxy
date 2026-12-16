@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
 import type { CoreSettings } from "../kit/api/settings";
@@ -780,6 +781,16 @@ test("remote management saves from Keys & access and the listen address saves fr
   ]);
 });
 
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+
 test("a new port applies at once: the page says where pluxy answers now, and connected tools are named", async ({
   page,
 }) => {
@@ -787,8 +798,7 @@ test("a new port applies at once: the page says where pluxy answers now, and con
   await openPanel(page, core, "/panel/#/settings/network");
   await signIn(page, core);
   const listen = page.getByRole("textbox", { name: "Address and port", exact: true });
-  const [, port] = active.split(":");
-  const next = `127.0.0.1:${Number(port) + 1}`;
+  const next = `127.0.0.1:${await freePort()}`;
   await listen.fill(next);
   await listen.press("Enter");
   const ask = page.getByRole("dialog", { name: "Change the address pluxy listens on?", exact: true });
