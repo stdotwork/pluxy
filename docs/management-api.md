@@ -651,8 +651,13 @@ Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicCl
 
 `sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
 [use the sign-in](#use-a-sign-in-found-on-this-computer). `movable` is true for a sign-in core can
-take over that way (Codex's `~/.codex/auth.json`); Claude Code's is only pointed out. Once a scan has
-run, `GET /setup` looks for these files again on each call.
+take over that way (Codex's `~/.codex/auth.json`); Claude Code's is only pointed out. On macOS, Claude
+Code keeps its sign-in in the Keychain, which core does not read, and writes `~/.claude/.credentials.json`
+only when the Keychain refuses it. There core also counts Claude Code as signed in when its own config
+(`~/.claude.json`, or `~/.claude/.config.json` when that exists) names the account it signed in with
+(`oauthAccount`), and says so in the label: "Claude Code is signed in on this computer, in the macOS
+Keychain, which pluxy does not read". Once a scan has run, `GET /setup` looks for these files again on
+each call.
 
 `imports` lists the CLIProxyAPI setups of the user core runs as: those a running CLIProxyAPI program
 uses (its `-config`, or `config.yaml` in its working folder), those a user service in
@@ -683,7 +688,7 @@ by the config file's path.
 
 `suggested` is true only for a pick that something found on the machine points to. A provider pick (an
 account kind such as Claude or Codex) is pointed to by its tool being installed or by a sign-in found
-there (`~/.claude/.credentials.json` or `~/.codex/auth.json`); `because` says which ("Claude Code is
+there (`~/.claude/.credentials.json`, Claude Code's config on macOS, or `~/.codex/auth.json`); `because` says which ("Claude Code is
 installed and signed in on this computer", "Claude Code is installed on this computer" or "Claude Code
 is signed in on this computer"). A pick that sets up a tool, the add-on of any of the twelve tools
 `connect` takes, is pointed to by the tool being installed (unless that tool's config is in state
@@ -1130,7 +1135,9 @@ single-use refresh token sign each other out. In order, core:
 It replies 200 with `{"account", "connected", "problem"}` once the account is in pluxy: `connected` is
 what `connect` replies, and `problem`, when a later step failed, says which and what to do (press
 again). 404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for
-`claude-code`, and 500 `internal` when core's home folder is not known.
+`claude-code` (on macOS its message says Claude Code keeps the sign-in in the Keychain, which pluxy does
+not read, and to sign in to the Claude account in pluxy with `pluxy account add pluxy/claude` or the
+panel's Accounts page), and 500 `internal` when core's home folder is not known.
 
 ### Test a coding tool
 

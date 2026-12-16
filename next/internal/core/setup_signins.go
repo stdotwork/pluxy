@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
@@ -18,7 +21,11 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-const signInFileMax = 1 << 20
+const (
+	signInFileMax       = 1 << 20
+	claudeCodeConfigMax = 64 << 20
+	claudeCodeKeychain  = "Claude Code is signed in on this computer, in the macOS Keychain, which pluxy does not read"
+)
 
 type foundSignIn struct {
 	path     []string
@@ -35,6 +42,10 @@ var foundSignIns = []foundSignIn{
 }
 
 func scanSignIns(home string) []management.SetupSignIn {
+	return scanSignInsOn(runtime.GOOS, home)
+}
+
+func scanSignInsOn(goos, home string) []management.SetupSignIn {
 	out := []management.SetupSignIn{}
 	if home == "" {
 		return out
@@ -49,7 +60,51 @@ func scanSignIns(home string) []management.SetupSignIn {
 			out = append(out, management.SetupSignIn{Provider: f.provider, From: f.from, Label: f.label, Movable: f.importer != ""})
 		}
 	}
+	if goos == "darwin" && !slices.ContainsFunc(out, func(s management.SetupSignIn) bool { return s.From == "claude-code" }) && claudeCodeAccountNamed(home) {
+		out = append(out, management.SetupSignIn{Provider: "pluxy/claude", From: "claude-code", Label: claudeCodeKeychain})
+	}
 	return out
+}
+
+func claudeCodeAccountNamed(home string) bool {
+	path := filepath.Join(home, ".claude", ".config.json")
+	if _, err := os.Lstat(path); err != nil {
+		path = filepath.Join(home, ".claude.json")
+	}
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	f, err := private.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	dec := json.NewDecoder(io.LimitReader(f, claudeCodeConfigMax))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return false
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return false
+		}
+		if key == "oauthAccount" {
+			var account map[string]json.RawMessage
+			return json.Unmarshal(value, &account) == nil && len(account) > 0
+		}
+	}
+	return false
+}
+
+func signInNotMovable(goos, from string) error {
+	if goos == "darwin" && from == "claude-code" {
+		return &editError{http.StatusConflict, "unsupported", "Claude Code keeps its sign-in in the macOS Keychain, which pluxy does not read: sign in to your Claude account in pluxy instead, with pluxy account add pluxy/claude or Add an account on the panel's Accounts page"}
+	}
+	return &editError{http.StatusConflict, "unsupported", fmt.Sprintf("pluxy cannot take %s's sign-in yet; sign in through pluxy instead", from)}
 }
 
 func signInParked(data []byte) bool {
@@ -104,7 +159,7 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string)
 	case found == nil:
 		return management.SignInMoved{}, &editError{http.StatusNotFound, "not_found", fmt.Sprintf("pluxy looks for no sign-in from %q", from)}
 	case found.importer == "":
-		return management.SignInMoved{}, &editError{http.StatusConflict, "unsupported", fmt.Sprintf("pluxy cannot take %s's sign-in yet; sign in through pluxy instead", from)}
+		return management.SignInMoved{}, signInNotMovable(runtime.GOOS, from)
 	}
 	home := userHomeDir()
 	if home == "" {
