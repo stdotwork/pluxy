@@ -246,19 +246,6 @@ jobs:
             [ -f "$contents/$f" ] || { echo "the bundle has no $f"; exit 1; }
           done
           codesign --verify --deep --strict --verbose=2 "$out/pluxy.app"
-          probe="$RUNNER_TEMP/gatekeeper-probe"
-          mkdir "$probe"
-          ditto "$out/pluxy.app" "$probe/pluxy.app"
-          echo "== spctl, as built"
-          spctl --assess --type execute -vv "$out/pluxy.app" || echo "spctl exit $?"
-          find "$probe/pluxy.app" -exec xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" {} \;
-          xattr -l "$probe/pluxy.app"
-          echo "== spctl, quarantined"
-          spctl --assess --type execute -vv "$probe/pluxy.app" || echo "spctl exit $?"
-          echo "== syspolicy_check distribution, quarantined"
-          syspolicy_check distribution "$probe/pluxy.app" || echo "syspolicy_check exit $?"
-          echo "== codesign -dv"
-          codesign -dv "$out/pluxy.app" 2>&1
           recorded() {
             sum=$(shasum -a 256 "$1/MacOS/pluxy" | cut -d' ' -f1)
             if ! grep -qaF "$sum" "$1/MacOS/pluxy-app"; then

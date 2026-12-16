@@ -92,6 +92,7 @@ async function signedCores(
   label: string,
   fill: (bundled: string, version: string) => void,
   exec: Runner = run,
+  built: (program: string) => void | Promise<void> = () => {},
 ): Promise<Record<string, BundledCore>> {
   const releases = join(work, "core-releases");
   mkdirSync(releases);
@@ -120,6 +121,7 @@ async function signedCores(
       next,
       { ...(process.env as Record<string, string>), CGO_ENABLED: "0" },
     );
+    await built(join(folder, coreProgram));
     entries.push(coreRelease(releases, v, folder, privateKey, keyId));
   }
   const index = join(releases, "index.json");
@@ -1220,6 +1222,7 @@ export async function buildStage(
         cpSync(join(packs, "bundled"), bundled, { recursive: true });
       },
       stop.run,
+      (program) => stop.run("codesign", ["--force", "--sign", "-", program], app),
     );
     const core = cores[version] as BundledCore;
     const triple = (hooks.triple ?? hostTriple)();

@@ -255,20 +255,21 @@ on a disk image, to drag to Applications) and `local-build.json`. Inside the bun
 `Contents/Resources/core/bundled` the provider extensions and client add-ons, and
 `Contents/Resources/app-tools` the coding-tool add-ons and their list.
 
-The bundle is not code signed and not notarised: Tauri builds it without a signing identity, so
-the core in it stays byte for byte the one the app records, and the build stops if the core in
-`pluxy.app` or on the disk image differs from that record (signing the bundle would rewrite the core,
-and the app would refuse it as damaged). On Apple silicon each program still carries the ad-hoc
-signature its linker gave it, which is all macOS needs to run it.
+The bundle is signed ad hoc, not with a Developer ID, and not notarised. The core is signed ad hoc
+as soon as it is built, before the app records its size and SHA-256. Tauri then builds the bundle
+unsigned, and the build seals it with `codesign --force --sign -` without `--deep`, which signs the
+app and seals its files but leaves the core byte for byte the one recorded. The disk image is made
+from the sealed bundle, and the build stops if the core in `pluxy.app` or on the disk image differs
+from that record (the app would refuse such a core as damaged).
 
 A copy built on the same Mac has no download mark (quarantine), so it opens as it is. A copy
-downloaded from elsewhere (such as the disk image a macOS CI run keeps) is stopped by Gatekeeper:
-macOS says "pluxy" Not Opened, or that the app "is damaged". Copy it to Applications, then remove the
-download mark, and it opens:
+downloaded from elsewhere (such as the disk image a macOS CI run keeps) is stopped the first time it
+opens, because Apple could not verify it: choose Open Anyway in System Settings > Privacy & Security,
+or remove the download mark after copying it to Applications:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/pluxy.app
 ```
 
-Each build's programs are new, so macOS may ask once whether the new build may read the keys an
-earlier one kept in the Keychain.
+Each build has a new ad-hoc signature, so macOS may ask once whether the new build may read the keys
+an earlier one kept in the Keychain.
