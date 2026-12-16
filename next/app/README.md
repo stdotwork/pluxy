@@ -255,10 +255,20 @@ on a disk image, to drag to Applications) and `local-build.json`. Inside the bun
 `Contents/Resources/core/bundled` the provider extensions and client add-ons, and
 `Contents/Resources/app-tools` the coding-tool add-ons and their list.
 
-The bundle is signed ad hoc, not with a Developer ID, and not notarised. Built on the same Mac it
-opens as it is. A copy downloaded from elsewhere (such as the disk image a macOS CI run keeps) is
-stopped the first time it opens: choose Open Anyway in System Settings > Privacy & Security (on
-macOS 14 and earlier, Control-click the app and choose Open). If macOS says the app "is damaged",
-remove the download mark: `xattr -dr com.apple.quarantine /Applications/pluxy.app`. Each build has
-a new ad-hoc signature, so macOS may ask once whether the new build may read the keys an earlier
-one kept in the Keychain.
+The bundle is not code signed and not notarised: Tauri builds it without a signing identity, so
+the core in it stays byte for byte the one the app records, and the build stops if the core in
+`pluxy.app` or on the disk image differs from that record (signing the bundle would rewrite the core,
+and the app would refuse it as damaged). On Apple silicon each program still carries the ad-hoc
+signature its linker gave it, which is all macOS needs to run it.
+
+A copy built on the same Mac has no download mark (quarantine), so it opens as it is. A copy
+downloaded from elsewhere (such as the disk image a macOS CI run keeps) is stopped by Gatekeeper:
+macOS says "pluxy" Not Opened, or that the app "is damaged". Copy it to Applications, then remove the
+download mark, and it opens:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/pluxy.app
+```
+
+Each build's programs are new, so macOS may ask once whether the new build may read the keys an
+earlier one kept in the Keychain.

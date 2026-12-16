@@ -245,7 +245,18 @@ jobs:
           for f in MacOS/pluxy-app MacOS/pluxy Resources/core/bundled/index.json Resources/app-tools/index.json; do
             [ -f "$contents/$f" ] || { echo "the bundle has no $f"; exit 1; }
           done
-          codesign --verify --deep --strict --verbose=2 "$out/pluxy.app"
+          if [ "$RUNNER_ARCH" = ARM64 ]; then
+            codesign --verify --strict --verbose=2 "$contents/MacOS/pluxy-app"
+            codesign --verify --strict --verbose=2 "$contents/MacOS/pluxy"
+          fi
+          recorded() {
+            sum=$(shasum -a 256 "$1/MacOS/pluxy" | cut -d' ' -f1)
+            if ! grep -qaF "$sum" "$1/MacOS/pluxy-app"; then
+              echo "$1/MacOS/pluxy (SHA-256 $sum) is not the core the app records"
+              exit 1
+            fi
+          }
+          recorded "$contents"
           version=$(jq -r .bundled_core.version "$out/local-build.json")
           ran=$("$contents/MacOS/pluxy" version --json | jq -r .version)
           [ "$ran" = "$version" ] || { echo "the bundled core says $ran, the build $version"; exit 1; }
@@ -261,6 +272,7 @@ jobs:
           mkdir "$mount"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
           shown=$("$mount/pluxy.app/Contents/MacOS/pluxy" version --json | jq -r .version)
+          recorded "$mount/pluxy.app/Contents"
           hdiutil detach "$mount"
           [ "$shown" = "$version" ] || { echo "the disk image's core says $shown, the build $version"; exit 1; }
           stub="$RUNNER_TEMP/no-cargo"
