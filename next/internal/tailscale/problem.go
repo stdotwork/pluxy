@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -131,10 +132,36 @@ func devicesAtLoopback() Problem {
 		Message: "On this computer pluxy cannot tell which device comes through the share, so the home lists every device that does at 127.0.0.1, not at its tailnet address."}
 }
 
-func noAnswer(limitSeconds int) *Problem {
+func noAnswer(limitSeconds int, program string) *Problem {
+	if goos == "darwin" && program != "" && setupOf(program) == withApp && extensionDisabled(systemExtensions()) {
+		return blockedOnVPNPrompt(limitSeconds)
+	}
 	return &Problem{Code: management.TailscaleProblemNoAnswer,
 		Message: fmt.Sprintf("Tailscale did not answer within %d seconds.", limitSeconds),
 		Fix:     "check that tailscale status answers on this computer, then try again"}
+}
+
+const turnOnExtension = "in System Settings, open General, Login Items & Extensions, scroll to Network Extensions, click the ⓘ icon and turn on Tailscale Network Extension, then choose Allow if macOS asks to add a VPN configuration (on macOS 14 and earlier the steps are under Privacy & Security: " + SystemExtensionPage + ")"
+
+func extensionNotStarted(said string) *Problem {
+	return &Problem{Code: management.TailscaleProblemNotRunning,
+		Message: "Tailscale is installed, but its network extension is not running: the Tailscale app said " + strconv.Quote(said),
+		Fix:     turnOnExtension}
+}
+
+func blockedOnVPNPrompt(limitSeconds int) *Problem {
+	return &Problem{Code: management.TailscaleProblemNoAnswer,
+		Message: fmt.Sprintf("Tailscale did not answer within %d seconds: its network extension is turned off, so the Tailscale app waits on a macOS prompt, \"Tailscale\" Would Like to Add VPN Configurations.", limitSeconds),
+		Fix:     turnOnExtension}
+}
+
+func appFailedToStart(r ran) string {
+	head := r.stdout[:min(len(r.stdout), saidLimit*4)]
+	line := firstLine(string(head))
+	if strings.HasPrefix(strings.ToLower(line), "the tailscale cli failed to start") {
+		return line
+	}
+	return ""
 }
 
 func failed(said string) *Problem {
@@ -212,7 +239,12 @@ func classify(r ran, what string, limitSeconds int, program string) *Problem {
 		}
 	}
 	if r.timedOut {
-		return noAnswer(limitSeconds)
+		return noAnswer(limitSeconds, program)
+	}
+	if goos == "darwin" {
+		if line := appFailedToStart(r); line != "" {
+			return extensionNotStarted(line)
+		}
 	}
 	said := strings.ToLower(r.stderr)
 	switch {
