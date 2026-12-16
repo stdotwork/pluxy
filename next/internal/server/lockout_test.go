@@ -260,12 +260,12 @@ func TestManagementLockoutCountsALoopbackCallAProxyForwarded(t *testing.T) {
 	}
 }
 
-func fakeSocketOwner(t *testing.T, uid uint32, known bool) *[]netip.AddrPort {
+func fakeSocketOwner(t *testing.T, root bool) *[]netip.AddrPort {
 	var asked []netip.AddrPort
 	prev := socketOwner
-	socketOwner = func(peer, local netip.AddrPort) (uint32, bool) {
+	socketOwner = func(peer, local netip.AddrPort) bool {
 		asked = append(asked, peer, local)
-		return uid, known
+		return root
 	}
 	t.Cleanup(func() { socketOwner = prev })
 	return &asked
@@ -283,7 +283,7 @@ func proxiedCall(m *Management, forwardedFor, key string) *httptest.ResponseReco
 }
 
 func TestManagementLockoutPerCallerBehindARootProxy(t *testing.T) {
-	fakeSocketOwner(t, 0, true)
+	fakeSocketOwner(t, true)
 	m := lockoutManagement()
 	for i := range lockoutFailures {
 		if w := proxiedCall(m, "100.64.0.2", "wrong"); w.Code != http.StatusUnauthorized {
@@ -299,7 +299,7 @@ func TestManagementLockoutPerCallerBehindARootProxy(t *testing.T) {
 }
 
 func TestManagementLockoutKeepsARootProxysCallersApartFromDirectCallers(t *testing.T) {
-	fakeSocketOwner(t, 0, true)
+	fakeSocketOwner(t, true)
 	m := lockoutManagement()
 	for i := range lockoutFailures {
 		if w := proxiedCall(m, "100.64.0.5", "wrong"); w.Code != http.StatusUnauthorized {
@@ -320,30 +320,24 @@ func TestManagementLockoutKeepsARootProxysCallersApartFromDirectCallers(t *testi
 }
 
 func TestManagementLockoutIgnoresAForwardedClientFromALocalProgram(t *testing.T) {
-	var m *Management
-	for _, owner := range []struct {
-		uid   uint32
-		known bool
-	}{{1000, true}, {0, false}} {
-		fakeSocketOwner(t, owner.uid, owner.known)
-		m = lockoutManagement()
-		for i := range lockoutFailures {
-			if w := proxiedCall(m, fmt.Sprintf("100.64.0.%d", i+2), "wrong"); w.Code != http.StatusUnauthorized {
-				t.Fatalf("socket owner %+v: failure %d answered %d", owner, i+1, w.Code)
-			}
-		}
-		if w := proxiedCall(m, "100.64.0.99", "right-key"); w.Code != http.StatusForbidden {
-			t.Errorf("socket owner %+v: a fresh X-Forwarded-For after %d wrong keys answered %d %s, want 403 blocked", owner, lockoutFailures, w.Code, w.Body)
+	fakeSocketOwner(t, false)
+	m := lockoutManagement()
+	for i := range lockoutFailures {
+		if w := proxiedCall(m, fmt.Sprintf("100.64.0.%d", i+2), "wrong"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d answered %d", i+1, w.Code)
 		}
 	}
-	fakeSocketOwner(t, 0, true)
+	if w := proxiedCall(m, "100.64.0.99", "right-key"); w.Code != http.StatusForbidden {
+		t.Errorf("a fresh X-Forwarded-For after %d wrong keys answered %d %s, want 403 blocked", lockoutFailures, w.Code, w.Body)
+	}
+	fakeSocketOwner(t, true)
 	if w := proxiedCall(m, "100.64.0.2", "right-key"); w.Code != http.StatusNoContent {
 		t.Errorf("the tailnet caller a local program named, through the real proxy: %d %s, want 204", w.Code, w.Body)
 	}
 }
 
 func TestManagementLockoutCapsEveryCallerOfARootProxy(t *testing.T) {
-	fakeSocketOwner(t, 0, true)
+	fakeSocketOwner(t, true)
 	m := lockoutManagement()
 	for i := range lockoutProxyFailures {
 		if w := proxiedCall(m, fmt.Sprintf("198.51.100.%d", i+1), "wrong"); w.Code != http.StatusUnauthorized {
@@ -360,7 +354,7 @@ func TestManagementLockoutCapsEveryCallerOfARootProxy(t *testing.T) {
 }
 
 func TestManagementLockoutProxyCountResetsOnARightKey(t *testing.T) {
-	fakeSocketOwner(t, 0, true)
+	fakeSocketOwner(t, true)
 	m := lockoutManagement()
 	for round := range 2 {
 		for i := range lockoutProxyFailures - 1 {

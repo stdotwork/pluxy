@@ -107,24 +107,22 @@ func TestRootProxied(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name, peer string
-		uid        uint32
-		known      bool
+		root       bool
 		xff        []string
 		want       string
 	}{
-		{"tailscaled names the tailnet device", "127.0.0.1:40000", 0, true, []string{"100.64.0.2"}, "100.64.0.2"},
-		{"over IPv6 loopback", "[::1]:40000", 0, true, []string{"fd7a:115c:a1e0::a01:203"}, "fd7a:115c:a1e0::a01:203"},
-		{"IPv4 in IPv6 loopback", "[::ffff:127.0.0.1]:40000", 0, true, []string{"100.64.0.2"}, "100.64.0.2"},
-		{"a proxy that appends: its own entry", "127.0.0.1:40000", 0, true, []string{"203.0.113.9, 100.64.0.2"}, "100.64.0.2"},
-		{"several lines: the last entry of the last", "127.0.0.1:40000", 0, true, []string{"203.0.113.9", "100.64.0.2"}, "100.64.0.2"},
-		{"a program of another user", "127.0.0.1:40000", 1000, true, []string{"100.64.0.2"}, ""},
-		{"an owner core cannot find", "127.0.0.1:40000", 0, false, []string{"100.64.0.2"}, ""},
-		{"another machine", "203.0.113.5:40000", 0, true, []string{"100.64.0.2"}, ""},
-		{"a trusted proxy from the config", "127.0.0.2:40000", 0, true, []string{"100.64.0.2"}, ""},
-		{"no X-Forwarded-For", "127.0.0.1:40000", 0, true, nil, ""},
-		{"an entry that is not an address", "127.0.0.1:40000", 0, true, []string{"100.64.0.2, unknown"}, ""},
+		{"tailscaled names the tailnet device", "127.0.0.1:40000", true, []string{"100.64.0.2"}, "100.64.0.2"},
+		{"over IPv6 loopback", "[::1]:40000", true, []string{"fd7a:115c:a1e0::a01:203"}, "fd7a:115c:a1e0::a01:203"},
+		{"IPv4 in IPv6 loopback", "[::ffff:127.0.0.1]:40000", true, []string{"100.64.0.2"}, "100.64.0.2"},
+		{"a proxy that appends: its own entry", "127.0.0.1:40000", true, []string{"203.0.113.9, 100.64.0.2"}, "100.64.0.2"},
+		{"several lines: the last entry of the last", "127.0.0.1:40000", true, []string{"203.0.113.9", "100.64.0.2"}, "100.64.0.2"},
+		{"a program of another user", "127.0.0.1:40000", false, []string{"100.64.0.2"}, ""},
+		{"another machine", "203.0.113.5:40000", true, []string{"100.64.0.2"}, ""},
+		{"a trusted proxy from the config", "127.0.0.2:40000", true, []string{"100.64.0.2"}, ""},
+		{"no X-Forwarded-For", "127.0.0.1:40000", true, nil, ""},
+		{"an entry that is not an address", "127.0.0.1:40000", true, []string{"100.64.0.2, unknown"}, ""},
 	} {
-		asked := fakeSocketOwner(t, c.uid, c.known)
+		asked := fakeSocketOwner(t, c.root)
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
 		r.RemoteAddr = c.peer
 		local := &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8318}
@@ -165,20 +163,20 @@ func TestReachedURLScheme(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name, peer string
-		uid        uint32
+		root       bool
 		proto      string
 		tls        bool
 		want       string
 	}{
-		{"Tailscale Serve", "127.0.0.1:40000", 0, "https", false, "https://box.tail1234.ts.net"},
-		{"Tailscale Serve over plain HTTP", "127.0.0.1:40000", 0, "", false, "http://box.tail1234.ts.net"},
-		{"a local program of another user", "127.0.0.1:40000", 1000, "https", false, "https://box.tail1234.ts.net"},
-		{"a trusted proxy from the config", "10.1.2.3:40000", 1000, "HTTPS, http", false, "https://box.tail1234.ts.net"},
-		{"another machine", "203.0.113.5:40000", 0, "https", false, "https://box.tail1234.ts.net"},
-		{"TLS to core itself", "203.0.113.5:40000", 0, "http", true, "https://box.tail1234.ts.net"},
-		{"a scheme core does not know", "127.0.0.1:40000", 0, "ftp", false, "http://box.tail1234.ts.net"},
+		{"Tailscale Serve", "127.0.0.1:40000", true, "https", false, "https://box.tail1234.ts.net"},
+		{"Tailscale Serve over plain HTTP", "127.0.0.1:40000", true, "", false, "http://box.tail1234.ts.net"},
+		{"a local program of another user", "127.0.0.1:40000", false, "https", false, "https://box.tail1234.ts.net"},
+		{"a trusted proxy from the config", "10.1.2.3:40000", false, "HTTPS, http", false, "https://box.tail1234.ts.net"},
+		{"another machine", "203.0.113.5:40000", true, "https", false, "https://box.tail1234.ts.net"},
+		{"TLS to core itself", "203.0.113.5:40000", true, "http", true, "https://box.tail1234.ts.net"},
+		{"a scheme core does not know", "127.0.0.1:40000", true, "ftp", false, "http://box.tail1234.ts.net"},
 	} {
-		fakeSocketOwner(t, c.uid, true)
+		fakeSocketOwner(t, c.root)
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
 		r.Host = "box.tail1234.ts.net"
 		r.RemoteAddr = c.peer

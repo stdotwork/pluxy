@@ -148,7 +148,7 @@ func proxiedClientCall(h http.Handler, forwardedFor, key string) *httptest.Respo
 }
 
 func TestClientKeyLockoutLeavesCallersOfAnUnknownLocalProxyApart(t *testing.T) {
-	fakeSocketOwner(t, 1000, true)
+	fakeSocketOwner(t, false)
 	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
 	for range lockoutFailures + 1 {
 		if w := proxiedClientCall(h, "203.0.113.66", "junk"); w.Code != http.StatusUnauthorized {
@@ -161,7 +161,7 @@ func TestClientKeyLockoutLeavesCallersOfAnUnknownLocalProxyApart(t *testing.T) {
 }
 
 func TestClientKeyLockoutPerCallerBehindARootProxy(t *testing.T) {
-	fakeSocketOwner(t, 0, true)
+	fakeSocketOwner(t, true)
 	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
 	for range lockoutFailures {
 		proxiedClientCall(h, "203.0.113.66", "junk")

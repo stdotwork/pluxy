@@ -982,16 +982,16 @@ func acceptAnyConfig(json.RawMessage) error { return nil }
 func TestAHomeBehindTailscaleServeListsEachDeviceAtItsTailnetAddress(t *testing.T) {
 	const device = "100.64.0.7"
 	for _, tc := range []struct {
-		name  string
-		owner uint32
-		want  string
+		name string
+		root bool
+		want string
 	}{
-		{"forwarded by root, as tailscaled is", 0, device},
-		{"forwarded by another user's program", 1000, "127.0.0.1"},
+		{"forwarded by root, as tailscaled is", true, device},
+		{"forwarded by another user's program", false, "127.0.0.1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newPairBehind(t, func(h http.Handler) http.Handler {
-				owned := server.WithSocketOwner(func(peer, local netip.AddrPort) (uint32, bool) { return tc.owner, true }, h)
+				owned := server.WithSocketOwner(func(peer, local netip.AddrPort) bool { return tc.root }, h)
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					r.Header.Set("X-Forwarded-For", device)
 					owned.ServeHTTP(w, r)
