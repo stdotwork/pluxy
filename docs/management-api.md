@@ -1921,12 +1921,12 @@ describes. `peers` is empty. `detail` is `{"listen", "scheme"}`: the address cor
 `http` or `https`.
 
 `tailscale`: `state` is `running`, `not_installed`, `not_running` (Tailscale's service is not
-running), `no_access` (core's user may not read Tailscale: its socket is closed to that user, or
+running; with Tailscale's app on a Mac, its network extension is turned off or failed to start), `no_access` (core's user may not read Tailscale: its socket is closed to that user, or
 Tailscale denied the read), `logged_out`, `needs_approval` (the tailnet's admin has not approved
 this computer yet), `stopped`, `starting`, `other_user` (on Windows, Tailscale is in use by another
 user of this computer) or `unknown`. `problem`'s `code` is the state's name (each but `running`
 and `unknown`), `magic_dns_off` while Tailscale runs with MagicDNS off, `no_answer` when Tailscale
-did not answer in time, or `tailscale_failed`, with `fix` such as `sudo systemctl enable --now
+did not answer in time (on a Mac whose Tailscale network extension is turned off, the app's own prompt to add a VPN configuration holds the answer back, and the problem says so), or `tailscale_failed`, with `fix` such as `sudo systemctl enable --now
 tailscaled` or Tailscale's sign-in page. `notes` hold `https_off` while the tailnet gives no HTTPS
 certificates, the `code` of a failed `tailscale serve status`, and `devices_at_loopback` while core
 is shared on Windows while the `Tailscale` service does not run as LocalSystem, or on macOS unless

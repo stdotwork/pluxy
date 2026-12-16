@@ -105,7 +105,7 @@ func (m *Method) read(ctx context.Context) reading {
 	m.mu.Lock()
 	program := f.program
 	m.mu.Unlock()
-	return troubled(program, noAnswer(m.seconds()))
+	return troubled(program, noAnswer(m.seconds(), program))
 }
 
 func (m *Method) readRecent(ctx context.Context, within time.Duration) reading {
