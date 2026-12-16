@@ -694,7 +694,10 @@ Record that a first-run setup step is skipped, so `pluxy setup` and the panel do
 ### `pluxy setup use-sign-in <from>`
 
 Move a sign-in found on core's computer into pluxy and point its tool at pluxy, so only pluxy renews
-it: `codex` (Codex's `~/.codex/auth.json`, which stays, so the tool keeps its earlier conversations). It
+it: `codex` (Codex's `~/.codex/auth.json`, which stays, so the tool keeps its earlier conversations).
+`claude-code` is refused and exits 6: pluxy does not take Claude Code's sign-in, and on macOS, where
+Claude Code keeps it in the Keychain, the message says to sign in with
+[`pluxy account add pluxy/claude`](#pluxy-account-add-provider) instead. It
 prints the account that now holds the sign-in, the tool it connected, and any step that failed and what to do; see
 [`POST /setup/sign-ins/{from}/use`](management-api.md#use-a-sign-in-found-on-this-computer).
 

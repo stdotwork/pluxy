@@ -520,6 +520,9 @@ func TestSetupSuggestionAndSignInWordsSayComputer(t *testing.T) {
 			t.Errorf("sign-in label for %s = %q", si.Provider, si.Label)
 		}
 	}
+	if !strings.HasPrefix(claudeCodeKeychain, "Claude Code is signed in on this computer, ") || strings.Contains(claudeCodeKeychain, "machine") {
+		t.Errorf("the macOS label = %q", claudeCodeKeychain)
+	}
 }
 
 func TestSetupCoreReachableFromNetwork(t *testing.T) {

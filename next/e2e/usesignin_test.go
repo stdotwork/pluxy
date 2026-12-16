@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -242,4 +243,57 @@ func TestUseCodexSignInLeavesTheFileWhenItCannot(t *testing.T) {
 func jsonText(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+func TestClaudeCodeSignInIsPointedOutAndNotTaken(t *testing.T) {
+	t.Parallel()
+	c := startSignInCore(t)
+	claudeJSON := filepath.Join(c.home, ".claude.json")
+	config := []byte(`{"numStartups":2,"oauthAccount":{"accountUuid":"fake-uuid","emailAddress":"person@example.invalid"},"projects":{}}`)
+	if err := os.WriteFile(claudeJSON, config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var setup struct {
+		Scanning  bool    `json:"scanning"`
+		ScannedAt *string `json:"scanned_at"`
+		Found     struct {
+			SignIns []struct {
+				Provider, From, Label string
+				Movable               bool
+			} `json:"sign_ins"`
+		} `json:"found"`
+	}
+	manage(t, c.base, "POST", "/setup/scan", nil, nil)
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		manage(t, c.base, "GET", "/setup", nil, &setup)
+		if setup.ScannedAt != nil && !setup.Scanning {
+			break
+		}
+	}
+	if setup.ScannedAt == nil || setup.Scanning {
+		t.Fatal("the scan did not finish")
+	}
+	signIns := setup.Found.SignIns
+	if runtime.GOOS == "darwin" {
+		if len(signIns) != 1 || signIns[0].Provider != "pluxy/claude" || signIns[0].From != "claude-code" || signIns[0].Movable ||
+			signIns[0].Label != "Claude Code is signed in on this computer, in the macOS Keychain, which pluxy does not read" {
+			t.Errorf("sign_ins on macOS = %+v, want Claude Code's, pointed out as kept in the Keychain", signIns)
+		}
+	} else if len(signIns) != 0 {
+		t.Errorf("sign_ins off macOS with no .credentials.json = %+v, want none", signIns)
+	}
+
+	code, out := c.use(t, "claude-code")
+	text := jsonText(out)
+	want := "pluxy cannot take claude-code's sign-in yet"
+	if runtime.GOOS == "darwin" {
+		want = "Claude Code keeps its sign-in in the macOS Keychain, which pluxy does not read: sign in to your Claude account in pluxy instead, with pluxy account add pluxy/claude"
+	}
+	if code != http.StatusConflict || !strings.Contains(text, "unsupported") || !strings.Contains(text, want) {
+		t.Errorf("use claude-code = %d %s, want 409 unsupported saying %q", code, text, want)
+	}
+	if b, err := os.ReadFile(claudeJSON); err != nil || string(b) != string(config) {
+		t.Errorf("~/.claude.json = %q, %v; want it untouched", b, err)
+	}
 }
