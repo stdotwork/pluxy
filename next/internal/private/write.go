@@ -1,8 +1,10 @@
 package private
 
 import (
+	"errors"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -30,7 +32,7 @@ func Write(root *os.Root, dir, prefix, name string, data []byte, o WriteOptions)
 			tmp.Close()
 		}
 		if err != nil {
-			_ = root.Remove(tmpName)
+			removeTemp(root, dir, tmpName, "")
 		}
 	}()
 	if n, err := tmp.Write(data); err != nil {
@@ -66,7 +68,7 @@ func Write(root *os.Root, dir, prefix, name string, data []byte, o WriteOptions)
 		if err = root.Link(tmpName, name); err != nil {
 			return err
 		}
-		_ = root.Remove(tmpName)
+		removeTemp(root, dir, tmpName, name)
 	} else if err = Rename(root, tmpName, name); err != nil {
 		return err
 	}
@@ -97,12 +99,28 @@ func Rename(root *os.Root, from, to string) error {
 	if err == nil || !heldOpen(err) || cannotBeReplaced(root, to) {
 		return err
 	}
+	return waitOutHeldOpen(err, func() error { return root.Rename(from, to) })
+}
+
+func waitOutHeldOpen(err error, retry func() error) error {
 	deadline := time.Now().Add(heldOpenWait)
 	for wait := time.Millisecond; err != nil && heldOpen(err) && time.Now().Before(deadline); wait = min(2*wait, 100*time.Millisecond) {
 		time.Sleep(wait)
-		err = root.Rename(from, to)
+		err = retry()
 	}
 	return err
+}
+
+func removeTemp(root *os.Root, dir, tmpName, placed string) {
+	remove := func() error { return root.Remove(tmpName) }
+	err := waitOutHeldOpen(remove(), remove)
+	switch {
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+	case placed != "":
+		log.Printf("%s is written, but its temporary name %s stays: %v", filepath.Join(dir, placed), filepath.Join(dir, tmpName), err)
+	default:
+		log.Printf("removing the temporary file %s: %v", filepath.Join(dir, tmpName), err)
+	}
 }
 
 func cannotBeReplaced(root *os.Root, name string) bool {
