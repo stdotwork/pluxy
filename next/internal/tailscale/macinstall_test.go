@@ -22,7 +22,10 @@ func appAt(t *testing.T, dir string) string {
 }
 
 func TestMacInstallServedByRootOnlyForStandaloneOrRootsDaemon(t *testing.T) {
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	standalone := appAt(t, filepath.Join(dir, "standalone"))
 	appStore := appAt(t, filepath.Join(dir, "appstore"))
 	ids := map[string]string{

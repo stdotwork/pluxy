@@ -31,6 +31,6 @@ func (i macInstall) servedByRoot(ctx context.Context, program string) bool {
 }
 
 func appBundleOf(program string) (string, bool) {
-	bundle, ok := strings.CutSuffix(filepath.Clean(program), ".app/Contents/MacOS/Tailscale")
-	return bundle + ".app", ok
+	bundle, ok := strings.CutSuffix(filepath.ToSlash(filepath.Clean(program)), ".app/Contents/MacOS/Tailscale")
+	return filepath.FromSlash(bundle + ".app"), ok
 }
