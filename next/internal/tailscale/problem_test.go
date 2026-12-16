@@ -210,13 +210,29 @@ func TestTheAppsRefusalOnStdoutMeansNothingOffAMac(t *testing.T) {
 	}
 }
 
+func settledAtEnd(t *testing.T, m *Method) *Method {
+	t.Helper()
+	t.Cleanup(func() {
+		for {
+			m.mu.Lock()
+			idle := m.flight == nil
+			m.mu.Unlock()
+			if idle {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	return m
+}
+
 func TestAMacWhoseTailscaleHangsOnAPromptIsToldWhichOne(t *testing.T) {
 	onGOOS(t, "darwin")
 	withReadLimit(t, 300*time.Millisecond)
 	f := fakeAppAt(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), HangMillis: 5000})
 	t.Run("with the extension turned off", func(t *testing.T) {
 		withSystemExtensions(t, "\t*\tW5364U7YZB\tio.tailscale.ipn.macsys.network-extension (1.106.6/101.106.6)\tTailscale Network Extension\t[activated disabled]\n")
-		s, _ := status(t, newMethod(t, envWith(f.Program), "127.0.0.1:7589"))
+		s, _ := status(t, settledAtEnd(t, newMethod(t, envWith(f.Program), "127.0.0.1:7589")))
 		if s.Problem == nil || s.Problem.Code != management.TailscaleProblemNoAnswer {
 			t.Fatalf("problem %+v; want no_answer", s.Problem)
 		}
@@ -226,7 +242,7 @@ func TestAMacWhoseTailscaleHangsOnAPromptIsToldWhichOne(t *testing.T) {
 	})
 	t.Run("with the extension on", func(t *testing.T) {
 		withSystemExtensions(t, "\t*\tW5364U7YZB\tio.tailscale.ipn.macsys.network-extension (1.106.6/101.106.6)\tTailscale Network Extension\t[activated enabled]\n")
-		s, _ := status(t, newMethod(t, envWith(f.Program), "127.0.0.1:7589"))
+		s, _ := status(t, settledAtEnd(t, newMethod(t, envWith(f.Program), "127.0.0.1:7589")))
 		if s.Problem == nil || s.Problem.Code != management.TailscaleProblemNoAnswer || strings.Contains(s.Problem.Message, "VPN") {
 			t.Fatalf("problem %+v; want the plain no_answer", s.Problem)
 		}
