@@ -58,7 +58,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `logfile` | `main.log` rotation and the logs folder size cap |
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
 | `legacy` | Reads a CLIProxyAPI `config.yaml` and auth files into pluxy's config |
-| `cpa` | Finds CLIProxyAPI setups on this machine and the program running each (processes, user services, EasyCLIProxyAPI's folder), for setup and the switch from CLIProxyAPI (`core/setupswitch.go`) |
+| `cpa` | Finds CLIProxyAPI setups on this machine and the program running each (processes, from `/proc` on Linux and the kernel's process table on macOS, user services, launch agents, EasyCLIProxyAPI's folder), for setup and the switch from CLIProxyAPI (`core/setupswitch.go`) |
 | `catalogue` | An embedded models.dev snapshot for context lengths; `go generate ./internal/catalogue` rewrites it from `https://models.dev/api.json`, or from the address or file `PLUXY_MODELS_DEV_URL` names |
 | `extconfig` | Extension settings: their schema and store |
 | `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |

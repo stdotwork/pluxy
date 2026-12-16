@@ -133,16 +133,23 @@ func unitConfig(home, text string) (string, bool) {
 		if !isProgram(filepath.Base(strings.TrimLeft(words[0], "-@:+!"))) {
 			continue
 		}
-		config, _ := configFlag(words[1:])
-		switch {
-		case config == "" && workDir != "":
-			return filepath.Join(workDir, "config.yaml"), true
-		case config == "":
-		case filepath.IsAbs(config):
-			return filepath.Clean(config), true
-		case workDir != "":
-			return filepath.Join(workDir, config), true
+		if config, ok := starterConfig(words[1:], workDir); ok {
+			return config, true
 		}
+	}
+	return "", false
+}
+
+func starterConfig(args []string, workDir string) (string, bool) {
+	config, _ := configFlag(args)
+	switch {
+	case config == "" && workDir != "":
+		return filepath.Join(workDir, "config.yaml"), true
+	case config == "":
+	case filepath.IsAbs(config):
+		return filepath.Clean(config), true
+	case workDir != "":
+		return filepath.Join(workDir, config), true
 	}
 	return "", false
 }

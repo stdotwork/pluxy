@@ -1,6 +1,7 @@
 package cpa
 
 import (
+	"cmp"
 	"fmt"
 	"net"
 	"os"
@@ -27,10 +28,23 @@ const (
 )
 
 type Env struct {
-	Home string
-	Proc string
-	UID  int
+	Home  string
+	Proc  string
+	UID   int
+	table processTable
 }
+
+func (e Env) processTable() processTable {
+	switch {
+	case e.table != nil:
+		return e.table
+	case e.Proc == "":
+		return systemTable()
+	}
+	return nil
+}
+
+func (e Env) procRoot() string { return cmp.Or(e.Proc, "/proc") }
 
 type Setup struct {
 	Config    string
@@ -92,7 +106,7 @@ func Find(env Env) []Setup {
 		runner := p.Runner
 		add(p.config, p.found, &runner)
 	}
-	for _, u := range userUnitConfigs(env.Home) {
+	for _, u := range serviceConfigs(env.Home) {
 		if s := add(u.config, foundService, nil); s != nil && s.Unit == "" {
 			s.Unit = u.name
 		}
@@ -148,7 +162,7 @@ func Load(env Env, config string) (Setup, error) {
 	}
 	s := Setup{Config: path, Found: foundFolder}
 	s.AuthDir, s.Address, s.TLS = describe(filepath.Clean(env.Home), path)
-	for _, u := range userUnitConfigs(env.Home) {
+	for _, u := range serviceConfigs(env.Home) {
 		if got, ok := resolveConfig(home, u.config); ok && sameFile(got, path) && s.Unit == "" {
 			s.Unit, s.Found = u.name, foundService
 		}

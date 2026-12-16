@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,6 +41,9 @@ func (systemCPA) userSystemctl(ctx context.Context, args ...string) (string, err
 }
 
 func (s systemCPA) stop(ctx context.Context, env cpa.Env, r *cpa.Runner) (cpaStart, error) {
+	if runtime.GOOS == "darwin" {
+		return cpaStart{}, stopItYourself(r)
+	}
 	if r.Unit != "" {
 		enabled, _ := s.userSystemctl(ctx, "is-enabled", r.Unit)
 		if _, err := s.userSystemctl(ctx, "stop", r.Unit); err != nil {
@@ -70,6 +74,13 @@ func (s systemCPA) stop(ctx context.Context, env cpa.Env, r *cpa.Runner) (cpaSta
 		return cpaStart{}, fmt.Errorf("stopping PID %d: %w", r.PID, err)
 	}
 	return st, waitForExit(ctx, p, r.PID)
+}
+
+func stopItYourself(r *cpa.Runner) error {
+	if r.Unit != "" {
+		return fmt.Errorf("pluxy stops and starts CLIProxyAPI on Linux only; CLIProxyAPI runs as the launch agent %s: run launchctl bootout gui/%d/%s, then switch again", r.Unit, os.Getuid(), r.Unit)
+	}
+	return fmt.Errorf("pluxy stops and starts CLIProxyAPI on Linux only; stop CLIProxyAPI (PID %d) yourself, then switch again", r.PID)
 }
 
 func waitForExit(ctx context.Context, p *os.Process, pid int) error {
