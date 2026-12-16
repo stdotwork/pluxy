@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 type signInCore struct {
@@ -19,7 +21,7 @@ type signInCore struct {
 func startSignInCore(t *testing.T) signInCore {
 	t.Helper()
 	home := t.TempDir()
-	fakeBin := t.TempDir()
+	fakeBin := testenv.Dir(t)
 	writeFakeTool(t, fakeBin, "codex", "echo 0.1.0")
 	credDir := filepath.Join(t.TempDir(), "credentials")
 	cfgPath := filepath.Join(t.TempDir(), "config.json")

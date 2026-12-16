@@ -25,6 +25,9 @@ func Exe(name string) string {
 
 func Program(t testing.TB, dir, name string, env ...string) string {
 	t.Helper()
+	if !inDir(dir) {
+		t.Fatalf("testenv.Program: %s is not in a folder from testenv.Dir: on Windows t.TempDir cannot remove a link to the running test binary", dir)
+	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

@@ -16,13 +16,14 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
 func TestClientConnect(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	fakeBin := t.TempDir()
+	fakeBin := testenv.Dir(t)
 	writeFakeTool(t, fakeBin, "codex", "sleep 1\necho 0.1.0")
 	env := isolatedSetupEnv(home, fakeBin)
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
