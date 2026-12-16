@@ -133,7 +133,7 @@ function macBuildAt(outDir: string, record: Record<string, unknown> = {}) {
       dmg,
       identifier: "dev.pluxy.desktop",
       product_name: "pluxy",
-      signed: false,
+      signed: "ad-hoc",
       bundled_core: { version: "0.1.0+local.0123456789ab", packages: ["pluxy/claude"] },
       ...record,
     }),
@@ -884,6 +884,7 @@ describe("buildStage", () => {
     const stage = join(root, "stage");
     mkdirSync(stage);
     const outDir = join(root, "local-build");
+    const images = new Map<string, string>();
     const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1] as string;
     const version = "0.1.0+local.0123456789ab";
     const macos = on?.os === "macos";
@@ -948,11 +949,6 @@ describe("buildStage", () => {
           }
           if (altered === "bundle") appendFileSync(join(contents, "MacOS", "pluxy"), " changed");
           writeFileSync(join(target, "release", "pluxy"), "sidecar copy");
-          mkdirSync(join(target, "release", "bundle", "dmg"), { recursive: true });
-          writeFileSync(
-            join(target, "release", "bundle", "dmg", `pluxy_${version}_aarch64.dmg`),
-            "disk image",
-          );
         } else if (windows) {
           writeFileSync(join(target, "release", "pluxy-app.exe"), "app program");
           mkdirSync(join(target, "release", "bundle", "nsis"), { recursive: true });
@@ -965,16 +961,31 @@ describe("buildStage", () => {
         }
       } else if (cmd === "ditto") {
         cpSync(args[3] as string, args[4] as string, { recursive: true });
+      } else if (cmd === "codesign") {
+        const contents = join(args.at(-1) as string, "Contents");
+        if (args.includes("--deep")) appendFileSync(join(contents, "MacOS", "pluxy"), " signed again");
+        appendFileSync(join(contents, "MacOS", "pluxy-app"), " sealed");
+        mkdirSync(join(contents, "_CodeSignature"), { recursive: true });
+        writeFileSync(join(contents, "_CodeSignature", "CodeResources"), "resources sealed");
+      } else if (cmd === "hdiutil" && args[0] === "create") {
+        const dmg = args.at(-1) as string;
+        const image = join(root, "images", basename(dmg));
+        cpSync(after(args, "-srcfolder"), image, { recursive: true, verbatimSymlinks: true });
+        images.set(dmg, image);
+        writeFileSync(dmg, "disk image");
       } else if (cmd === "hdiutil" && args[0] === "attach") {
         const mount = after(args, "-mountpoint");
-        cpSync(join(target, "release", "bundle", "macos", "pluxy.app"), join(mount, "pluxy.app"), {
+        cpSync(images.get(args.at(-1) as string) as string, mount, {
           recursive: true,
+          verbatimSymlinks: true,
         });
         if (altered === "disk image") {
           appendFileSync(join(mount, "pluxy.app", "Contents", "MacOS", "pluxy"), " changed");
         }
       } else if (cmd === "hdiutil" && args[0] === "detach") {
-        rmSync(join(args[1] as string, "pluxy.app"), { recursive: true, force: true });
+        for (const name of readdirSync(args[1] as string)) {
+          rmSync(join(args[1] as string, name), { recursive: true, force: true });
+        }
       } else throw new Error(`a command the plan does not have: ${cmd} ${args.join(" ")}`);
     };
     const before = process.env.CARGO_TARGET_DIR;
@@ -996,7 +1007,7 @@ describe("buildStage", () => {
           ...(on ? { target: on } : {}),
         },
       );
-      return { stage, outDir, built, calls };
+      return { stage, outDir, built, calls, images };
     } finally {
       if (before === undefined) delete process.env.CARGO_TARGET_DIR;
       else process.env.CARGO_TARGET_DIR = before;
@@ -1123,7 +1134,7 @@ describe("buildStage", () => {
       expect(built.addOns).not.toContain("pluxy/wsl");
     });
 
-    test("builds the normal app as a bundle and disk image Tauri does not sign, core and add-ons inside", async () => {
+    test("has Tauri build the app unsigned, then seals it ad hoc without touching the core", async () => {
       const { stage, built, calls } = await plannedOnMac();
       const tauri = calls.filter(
         (c) => basename(c.cmd) === "tauri" || c.args.some((a) => a.endsWith("tauri.js")),
@@ -1146,7 +1157,7 @@ describe("buildStage", () => {
       };
       expect(config.identifier).toBeUndefined();
       expect(config.productName).toBeUndefined();
-      expect(config.bundle.targets).toEqual(["app", "dmg"]);
+      expect(config.bundle.targets).toEqual(["app"]);
       expect(config.bundle.macOS).toBeUndefined();
       expect(config.bundle.externalBin.map((p) => basename(p))).toEqual(["pluxy"]);
       expect(Object.values(config.bundle.resources).sort()).toEqual(["app-tools", "core/bundled"]);
@@ -1155,14 +1166,43 @@ describe("buildStage", () => {
       )?.[0] as string;
       expect(tauri[0]?.env?.PLUXY_BUNDLED_APP_TOOLS).toBe(join(appTools, "index.json"));
       expect(tauri[0]?.env?.PLUXY_BUNDLED_CORE).toBe(built.manifest);
-      expect(readFileSync(macProgram(stage), "utf8")).toBe("app program");
+      const sealing = calls.filter((c) => c.cmd === "codesign");
+      expect(sealing.map((c) => c.args)).toEqual([["--force", "--sign", "-", join(stage, "pluxy.app")]]);
+      expect(calls.indexOf(sealing[0] as Call)).toBeGreaterThan(calls.indexOf(tauri[0] as Call));
+      expect(readFileSync(macProgram(stage), "utf8")).toBe("app program sealed");
       expect(readFileSync(join(stage, "pluxy.app", "Contents", "MacOS", "pluxy"), "utf8")).toBe(
         "core program",
       );
-      expect(readFileSync(join(stage, "pluxy_0.1.0+local.0123456789ab_aarch64.dmg"), "utf8")).toBe(
-        "disk image",
-      );
+      expect(existsSync(join(stage, "pluxy.app", "Contents", "_CodeSignature", "CodeResources"))).toBe(true);
       expect(existsSync(join(stage, "work"))).toBe(false);
+    });
+
+    test("makes the disk image from the sealed bundle, beside a link to Applications", async () => {
+      const { stage, calls, images } = await plannedOnMac();
+      const dmg = join(stage, "pluxy_0.1.0+local.0123456789ab_aarch64.dmg");
+      expect(readFileSync(dmg, "utf8")).toBe("disk image");
+      const create = calls.find((c) => c.cmd === "hdiutil" && c.args[0] === "create");
+      expect(create?.args.slice(1)).toEqual([
+        "-volname",
+        "pluxy",
+        "-srcfolder",
+        expect.any(String),
+        "-fs",
+        "HFS+",
+        "-format",
+        "UDZO",
+        dmg,
+      ]);
+      expect(calls.indexOf(create as Call)).toBeGreaterThan(calls.findIndex((c) => c.cmd === "codesign"));
+      const image = images.get(dmg) as string;
+      expect(readdirSync(image).sort()).toEqual(["Applications", "pluxy.app"]);
+      expect(readlinkSync(join(image, "Applications"))).toBe("/Applications");
+      expect(readFileSync(join(image, "pluxy.app", "Contents", "MacOS", "pluxy-app"), "utf8")).toBe(
+        "app program sealed",
+      );
+      expect(
+        readFileSync(join(image, "pluxy.app", "Contents", "_CodeSignature", "CodeResources"), "utf8"),
+      ).toBe("resources sealed");
     });
 
     test("checks the disk image's core on a read-only mount, then detaches it", async () => {
@@ -1184,7 +1224,7 @@ describe("buildStage", () => {
           `the ${altered === "bundle" ? "app bundle" : "disk image"} holds a core other than the one recorded in the app (pluxy is 20 bytes, not 12)`,
         );
         const hdiutil = calls.filter((c) => c.cmd === "hdiutil").map((c) => c.args[0]);
-        expect(hdiutil).toEqual(altered === "bundle" ? [] : ["attach", "detach"]);
+        expect(hdiutil).toEqual(altered === "bundle" ? [] : ["create", "attach", "detach"]);
       });
     }
 
@@ -1208,7 +1248,7 @@ describe("buildStage", () => {
         dmg: join(outDir, "pluxy_0.1.0+local.0123456789ab_aarch64.dmg"),
         identifier: "dev.pluxy.desktop",
         product_name: "pluxy",
-        signed: false,
+        signed: "ad-hoc",
         bundled_core: { version: "0.1.0+local.0123456789ab", packages: ["pluxy/openai"] },
         app_tools: {
           index: join(outDir, "pluxy.app", "Contents", "Resources", "app-tools", "index.json"),

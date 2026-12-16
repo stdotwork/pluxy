@@ -1169,7 +1169,7 @@ export async function localBuild(
     } else if (target.os === "macos") {
       console.log(`local build: app bundle ${macLayout(outDir).bundle}, disk image ${core.dmg}`);
       console.log(
-        "local build: not code signed: built on this Mac it opens as it is; a downloaded copy opens once its download mark is removed: xattr -dr com.apple.quarantine <the copied pluxy.app>",
+        "local build: signed ad hoc, not with a Developer ID: built on this Mac it opens as it is; a downloaded copy opens once Open Anyway is chosen in System Settings > Privacy & Security, or once its download mark is removed: xattr -dr com.apple.quarantine <the copied pluxy.app>",
       );
     } else {
       console.log(
@@ -1230,14 +1230,13 @@ export async function buildStage(
         version,
         bundle: {
           active: true,
-          targets: ["app", "dmg"],
+          targets: ["app"],
           ...bundledConfig(core, work, triple, toolsDir),
         },
       }),
     );
     const bundles = join(appTarget, "release", "bundle");
     rmSync(join(bundles, "macos"), { recursive: true, force: true });
-    rmSync(join(bundles, "dmg"), { recursive: true, force: true });
     await stop.run(
       tauriCommand[0] as string,
       [...tauriCommand.slice(1), "build", "--ci", "--no-sign", "--config", overlay, "--", "--locked"],
@@ -1256,10 +1255,33 @@ export async function buildStage(
       ["--norsrc", "--noextattr", "--noqtn", join(bundles, "macos", MAC_BUNDLE), join(stage, MAC_BUNDLE)],
       app,
     );
+    await stop.run("codesign", ["--force", "--sign", "-", join(stage, MAC_BUNDLE)], app);
     checkBundledCore(core.manifest, macLayout(stage), "the app bundle");
-    const builtDmg = onlyBundle(join(bundles, "dmg"), ".dmg");
-    const dmgName = basename(builtDmg);
-    copyFileSync(builtDmg, join(stage, dmgName));
+    const dmgName = `${APP_IDENTITY.productName}_${version}_${target.arch === "arm64" ? "aarch64" : "x64"}.dmg`;
+    const dmgSource = join(work, "disk-image-source");
+    mkdirSync(dmgSource);
+    await stop.run(
+      "ditto",
+      ["--norsrc", "--noextattr", "--noqtn", join(stage, MAC_BUNDLE), join(dmgSource, MAC_BUNDLE)],
+      app,
+    );
+    symlinkSync("/Applications", join(dmgSource, "Applications"));
+    await stop.run(
+      "hdiutil",
+      [
+        "create",
+        "-volname",
+        APP_IDENTITY.productName,
+        "-srcfolder",
+        dmgSource,
+        "-fs",
+        "HFS+",
+        "-format",
+        "UDZO",
+        join(stage, dmgName),
+      ],
+      app,
+    );
     const mount = join(work, "disk-image");
     mkdirSync(mount);
     await stop.run(
@@ -1285,7 +1307,7 @@ export async function buildStage(
           dmg,
           identifier: APP_IDENTITY.identifier,
           product_name: APP_IDENTITY.productName,
-          signed: false,
+          signed: "ad-hoc",
           bundled_core: kept,
           app_tools: {
             index: join(macLayout(outDir).appTools, "index.json"),
