@@ -59,13 +59,13 @@ func macSetup(program string) setup {
 	if err != nil || inAppBundle(resolved) || appWrapper(resolved) {
 		return withApp
 	}
-	if strings.Contains(resolved, "/Cellar/tailscale/") {
+	if strings.Contains(filepath.ToSlash(resolved), "/Cellar/tailscale/") {
 		return withHomebrew
 	}
 	return withMacDaemon
 }
 
-func inAppBundle(path string) bool { return strings.Contains(path, ".app/Contents/") }
+func inAppBundle(path string) bool { return strings.Contains(filepath.ToSlash(path), ".app/Contents/") }
 
 func appWrapper(path string) bool {
 	f, err := private.Open(path)
