@@ -736,7 +736,7 @@ func unmarshalSet(raw json.RawMessage, v any) error {
 		return nil
 	}
 	if err := json.Unmarshal(raw, v); err != nil {
-		return errors.New(jsonerr.Text(err, v))
+		return errors.New(jsonerr.Text(err, raw, v))
 	}
 	return nil
 }

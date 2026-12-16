@@ -45,7 +45,7 @@ func ReadJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func Decode(w http.ResponseWriter, b []byte, v any) bool {
 	if err := json.Unmarshal(b, v); err != nil {
-		Error(w, http.StatusBadRequest, "invalid_request", "request body: "+jsonerr.Text(err, v))
+		Error(w, http.StatusBadRequest, "invalid_request", "request body: "+jsonerr.Text(err, b, v))
 		return false
 	}
 	return true
@@ -68,7 +68,7 @@ func DecodeStrict(w http.ResponseWriter, b []byte, v any) bool {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		Error(w, http.StatusBadRequest, "invalid_request", "request body: "+jsonerr.Text(err, v))
+		Error(w, http.StatusBadRequest, "invalid_request", "request body: "+jsonerr.Text(err, b, v))
 		return false
 	}
 	if dec.Decode(new(any)) != io.EOF {

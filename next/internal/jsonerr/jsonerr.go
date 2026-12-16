@@ -11,21 +11,24 @@ import (
 	"strings"
 )
 
-var textUnmarshaler = reflect.TypeFor[encoding.TextUnmarshaler]()
+var (
+	textUnmarshaler = reflect.TypeFor[encoding.TextUnmarshaler]()
+	jsonUnmarshaler = reflect.TypeFor[json.Unmarshaler]()
+)
 
 func EndsEarly(b []byte) bool {
 	err := json.NewDecoder(io.MultiReader(bytes.NewReader(b), strings.NewReader(" "))).Decode(new(any))
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-func Text(err error, target any) string {
+func Text(err error, body []byte, target any) string {
 	var typed *json.UnmarshalTypeError
 	if !errors.As(err, &typed) {
 		return err.Error()
 	}
 	want := kind(typed.Type)
 	got := given(typed.Value)
-	field := path(reflect.TypeOf(target), typed.Field)
+	field := path(body, typed, reflect.TypeOf(target))
 	subject := field
 	if subject == "" {
 		subject = "the value"
@@ -94,28 +97,133 @@ func underPointers(t reflect.Type) reflect.Type {
 	return t
 }
 
-func path(t reflect.Type, field string) string {
-	if field == "" {
+type step struct {
+	key   string
+	index bool
+}
+
+func path(body []byte, typed *json.UnmarshalTypeError, t reflect.Type) string {
+	steps, ok := locate(body, typed.Offset, typed.Value)
+	if !ok {
 		return ""
 	}
 	var named []string
-	for seg := range strings.SplitSeq(field, ".") {
-		for t != nil && (t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map) {
+	for _, st := range steps {
+		t = underPointers(t)
+		if t == nil || t.Implements(jsonUnmarshaler) || reflect.PointerTo(t).Implements(jsonUnmarshaler) {
+			return ""
+		}
+		switch t.Kind() {
+		case reflect.Slice, reflect.Array:
+			if !st.index {
+				return ""
+			}
 			t = t.Elem()
+		case reflect.Map:
+			if st.index {
+				return ""
+			}
+			t = t.Elem()
+		case reflect.Struct:
+			if st.index {
+				return ""
+			}
+			f, ok := lookup(t, st.key)
+			if !ok {
+				return ""
+			}
+			named = append(named, f.name)
+			t = f.typ
+		default:
+			return ""
 		}
-		next, embedded := member(t, seg)
-		if !embedded {
-			named = append(named, seg)
-		}
-		t = next
 	}
 	return strings.Join(named, ".")
 }
 
-func member(t reflect.Type, seg string) (reflect.Type, bool) {
-	if t == nil || t.Kind() != reflect.Struct {
-		return nil, false
+type frame struct {
+	object    bool
+	key       string
+	expectKey bool
+}
+
+func locate(body []byte, offset int64, value string) ([]step, bool) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	var stack []frame
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		top := len(stack) - 1
+		if top >= 0 && stack[top].object && stack[top].expectKey {
+			if key, isKey := tok.(string); isKey {
+				stack[top].key = key
+				stack[top].expectKey = false
+				continue
+			}
+		}
+		delim, isDelim := tok.(json.Delim)
+		if isDelim && (delim == ']' || delim == '}') {
+			stack = stack[:top]
+			finish(stack)
+			continue
+		}
+		if dec.InputOffset() == offset {
+			if !sameKind(tok, value) {
+				return nil, false
+			}
+			steps := make([]step, len(stack))
+			for i, f := range stack {
+				steps[i] = step{key: f.key, index: !f.object}
+			}
+			return steps, true
+		}
+		if isDelim {
+			stack = append(stack, frame{object: delim == '{', expectKey: delim == '{'})
+			continue
+		}
+		finish(stack)
 	}
+}
+
+func finish(stack []frame) {
+	if len(stack) == 0 {
+		return
+	}
+	top := &stack[len(stack)-1]
+	if top.object {
+		top.expectKey = true
+	}
+}
+
+func sameKind(tok json.Token, value string) bool {
+	word, _, _ := strings.Cut(value, " ")
+	switch word {
+	case "number":
+		_, ok := tok.(float64)
+		return ok
+	case "string":
+		_, ok := tok.(string)
+		return ok
+	case "bool":
+		_, ok := tok.(bool)
+		return ok
+	case "array":
+		return tok == json.Delim('[')
+	case "object":
+		return tok == json.Delim('{')
+	}
+	return true
+}
+
+type field struct {
+	name string
+	typ  reflect.Type
+}
+
+func lookup(t reflect.Type, key string) (field, bool) {
+	var all []field
 	seen := map[reflect.Type]bool{}
 	level := []reflect.Type{t}
 	for len(level) > 0 {
@@ -133,21 +241,29 @@ func member(t reflect.Type, seg string) (reflect.Type, bool) {
 				}
 				inner := underPointers(f.Type)
 				if f.Anonymous && name == "" && inner.Kind() == reflect.Struct {
-					if f.Name == seg {
-						return inner, true
-					}
 					deeper = append(deeper, inner)
+					continue
+				}
+				if !f.IsExported() {
 					continue
 				}
 				if name == "" {
 					name = f.Name
 				}
-				if name == seg {
-					return f.Type, false
-				}
+				all = append(all, field{name: name, typ: f.Type})
 			}
 		}
 		level = deeper
 	}
-	return nil, false
+	for _, f := range all {
+		if f.name == key {
+			return f, true
+		}
+	}
+	for _, f := range all {
+		if strings.EqualFold(f.name, key) {
+			return f, true
+		}
+	}
+	return field{}, false
 }

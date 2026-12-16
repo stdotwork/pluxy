@@ -165,7 +165,7 @@ func (c *Core) handleUsage(m *server.Management) {
 		}
 		var body management.UsageImport
 		if err := json.Unmarshal(raw, &body); err != nil {
-			respond.Error(w, http.StatusBadRequest, "invalid_request", "request body must be {\"events\": [usage records]}: "+jsonerr.Text(err, &body))
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "request body must be {\"events\": [usage records]}: "+jsonerr.Text(err, raw, &body))
 			return
 		}
 		if len(body.Events) > maxUsagePage {
