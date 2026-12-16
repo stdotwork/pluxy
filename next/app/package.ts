@@ -92,6 +92,7 @@ async function signedCores(
   label: string,
   fill: (bundled: string, version: string) => void,
   exec: Runner = run,
+  built: (program: string) => void | Promise<void> = () => {},
 ): Promise<Record<string, BundledCore>> {
   const releases = join(work, "core-releases");
   mkdirSync(releases);
@@ -120,6 +121,7 @@ async function signedCores(
       next,
       { ...(process.env as Record<string, string>), CGO_ENABLED: "0" },
     );
+    await built(join(folder, coreProgram));
     entries.push(coreRelease(releases, v, folder, privateKey, keyId));
   }
   const index = join(releases, "index.json");
@@ -662,6 +664,48 @@ function macLayout(dir: string) {
   };
 }
 
+type RecordedFile = { path: string; size: number; sha256: string };
+
+function recordedFiles(manifest: string): RecordedFile[] {
+  const raw: unknown = JSON.parse(readFileSync(manifest, "utf8"));
+  const files = typeof raw === "object" && raw !== null && "files" in raw ? raw.files : undefined;
+  if (!Array.isArray(files) || files.length === 0) throw new Error(`${manifest} lists no files`);
+  return files.map((f: unknown) => {
+    if (
+      typeof f !== "object" ||
+      f === null ||
+      !("path" in f && typeof f.path === "string") ||
+      !("size" in f && typeof f.size === "number") ||
+      !("sha256" in f && typeof f.sha256 === "string") ||
+      !(f.path === coreProgram || f.path.startsWith("bundled/")) ||
+      f.path.split("/").some((p) => p === "" || p === "." || p === "..")
+    ) {
+      throw new Error(`${manifest} lists a file that is not a core file: ${JSON.stringify(f)}`);
+    }
+    return { path: f.path, size: f.size, sha256: f.sha256 };
+  });
+}
+
+export function checkBundledCore(manifest: string, place: { core: string; bundled: string }, what: string) {
+  for (const f of recordedFiles(manifest)) {
+    const path =
+      f.path === coreProgram
+        ? place.core
+        : join(place.bundled, ...f.path.slice("bundled/".length).split("/"));
+    const st = lstatSync(path, { throwIfNoEntry: false });
+    const wrong = !st
+      ? `${f.path} is missing`
+      : !st.isFile()
+        ? `${f.path} is not a regular file`
+        : st.size !== f.size
+          ? `${f.path} is ${st.size} bytes, not ${f.size}`
+          : createHash("sha256").update(readFileSync(path)).digest("hex") !== f.sha256
+            ? `${f.path} differs from what the app lists`
+            : undefined;
+    if (wrong) throw new Error(`${what} holds a core other than the one recorded in the app (${wrong})`);
+  }
+}
+
 export function copyAppTools(packed: string, dest: string): { packages: string[] } {
   const from = join(packed, "app-tools");
   const raw = readFileSync(join(from, "index.json"));
@@ -1127,7 +1171,7 @@ export async function localBuild(
     } else if (target.os === "macos") {
       console.log(`local build: app bundle ${macLayout(outDir).bundle}, disk image ${core.dmg}`);
       console.log(
-        "local build: signed ad hoc, not with a Developer ID: built on this Mac it opens as it is; a downloaded copy opens once Open Anyway is chosen in System Settings > Privacy & Security",
+        "local build: signed ad hoc, not with a Developer ID: built on this Mac it opens as it is; a downloaded copy opens once Open Anyway is chosen in System Settings > Privacy & Security, or once its download mark is removed: xattr -dr com.apple.quarantine <the copied pluxy.app>",
       );
     } else {
       console.log(
@@ -1178,6 +1222,7 @@ export async function buildStage(
         cpSync(join(packs, "bundled"), bundled, { recursive: true });
       },
       stop.run,
+      (program) => stop.run("codesign", ["--force", "--sign", "-", program], app),
     );
     const core = cores[version] as BundledCore;
     const triple = (hooks.triple ?? hostTriple)();
@@ -1188,18 +1233,16 @@ export async function buildStage(
         version,
         bundle: {
           active: true,
-          targets: ["app", "dmg"],
-          macOS: { signingIdentity: "-" },
+          targets: ["app"],
           ...bundledConfig(core, work, triple, toolsDir),
         },
       }),
     );
     const bundles = join(appTarget, "release", "bundle");
     rmSync(join(bundles, "macos"), { recursive: true, force: true });
-    rmSync(join(bundles, "dmg"), { recursive: true, force: true });
     await stop.run(
       tauriCommand[0] as string,
-      [...tauriCommand.slice(1), "build", "--ci", "--config", overlay, "--", "--locked"],
+      [...tauriCommand.slice(1), "build", "--ci", "--no-sign", "--config", overlay, "--", "--locked"],
       app,
       {
         ...(process.env as Record<string, string>),
@@ -1215,9 +1258,45 @@ export async function buildStage(
       ["--norsrc", "--noextattr", "--noqtn", join(bundles, "macos", MAC_BUNDLE), join(stage, MAC_BUNDLE)],
       app,
     );
-    const builtDmg = onlyBundle(join(bundles, "dmg"), ".dmg");
-    const dmgName = basename(builtDmg);
-    copyFileSync(builtDmg, join(stage, dmgName));
+    await stop.run("codesign", ["--force", "--sign", "-", join(stage, MAC_BUNDLE)], app);
+    checkBundledCore(core.manifest, macLayout(stage), "the app bundle");
+    const dmgName = `${APP_IDENTITY.productName}_${version}_${target.arch === "arm64" ? "aarch64" : "x64"}.dmg`;
+    const dmgSource = join(work, "disk-image-source");
+    mkdirSync(dmgSource);
+    await stop.run(
+      "ditto",
+      ["--norsrc", "--noextattr", "--noqtn", join(stage, MAC_BUNDLE), join(dmgSource, MAC_BUNDLE)],
+      app,
+    );
+    symlinkSync("/Applications", join(dmgSource, "Applications"));
+    await stop.run(
+      "hdiutil",
+      [
+        "create",
+        "-volname",
+        APP_IDENTITY.productName,
+        "-srcfolder",
+        dmgSource,
+        "-fs",
+        "HFS+",
+        "-format",
+        "UDZO",
+        join(stage, dmgName),
+      ],
+      app,
+    );
+    const mount = join(work, "disk-image");
+    mkdirSync(mount);
+    await stop.run(
+      "hdiutil",
+      ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, join(stage, dmgName)],
+      app,
+    );
+    try {
+      checkBundledCore(core.manifest, macLayout(mount), "the disk image");
+    } finally {
+      await stop.run("hdiutil", ["detach", mount], app);
+    }
     const kept = { version: core.version, packages: core.packages };
     rmSync(work, { recursive: true, force: true });
     const outDir = dirname(dirname(dirname(dirname(program))));
