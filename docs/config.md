@@ -518,8 +518,11 @@ Some hosts get these by default, chosen by the host of `base_url`, and a setting
 `api.deepseek.com` (`developer_role: system`, `string_content: true`, `reasoning_passback: true`),
 `api.mistral.ai` (`developer_role: system`, `reasoning_passback: false`), `api.moonshot.ai` and
 `api.moonshot.cn` (`reasoning_passback: true`), `api.openai.com` (`max_tokens_field: max_completion_tokens`),
-`openrouter.ai` (`reasoning_passback: true` for DeepSeek models, whose ids start with `deepseek/`), and
-`api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
+`openrouter.ai` (`reasoning_passback: true` for DeepSeek models, whose ids start with `deepseek/`; for its
+other models, while `reasoning_passback` is unset, an earlier assistant turn's `reasoning` or `reasoning_content`
+is sent only with the `reasoning_details` it came with, and one without them is left out and reported as a
+loss, since OpenRouter would turn it into a thinking block with no signature, which Anthropic models refuse),
+and `api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
 
 A client's video URL (Chat's `video_url`, Responses' `input_video`) goes to an account as the wire's
 own video part, whatever the client's format, only where the host is known to fetch it itself:

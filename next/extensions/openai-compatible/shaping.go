@@ -18,20 +18,22 @@ const (
 )
 
 type shaping struct {
-	developerRole  string
-	stringContent  bool
-	passback       *bool
-	reasoningField string
-	maxTokensField string
+	developerRole     string
+	stringContent     bool
+	passback          *bool
+	reasoningField    string
+	maxTokensField    string
+	dropBareReasoning bool
 }
 
 type preset struct {
-	developerRole  string
-	stringContent  *bool
-	passback       *bool
-	passbackModel  string
-	reasoningField string
-	maxTokensField string
+	developerRole         string
+	stringContent         *bool
+	passback              *bool
+	passbackModel         string
+	reasoningField        string
+	maxTokensField        string
+	reasoningNeedsDetails bool
 }
 
 func ptr(b bool) *bool { return &b }
@@ -59,7 +61,12 @@ func ptr(b bool) *bool { return &b }
 //   - OpenRouter: only for the DeepSeek models it hosts (model ids under deepseek/), which keep
 //     DeepSeek's rule; it takes reasoning_content as a name for reasoning
 //     (https://openrouter.ai/docs/use-cases/reasoning-tokens) and answers 400 to an empty one
-//     (https://github.com/open-webui/open-webui/issues/34177).
+//     (https://github.com/open-webui/open-webui/issues/34177). Its other models take reasoning back
+//     only with the reasoning_details it came with: OpenRouter's own AI SDK provider drops reasoning
+//     text that has none, because the API builds a thinking block with no valid signature from it,
+//     which Anthropic refuses ("Invalid signature in thinking block"; its source comment is at
+//     https://github.com/OpenRouterTeam/ai-sdk-provider/blob/7a235a4cad7624ed60db913b96f5f0f6bd8c8d33/src/chat/convert-to-openrouter-chat-messages.ts#L389-L405
+//     and the refusal is reported in https://github.com/OpenRouterTeam/ai-sdk-provider/issues/423).
 //   - Groq: an assistant message's reasoning is the field reasoning, which its SDK changelog adds
 //     for chat completion assistant messages
 //     (https://console.groq.com/docs/changelog, June 12, 2025), and reasoning_content on one is
@@ -74,7 +81,7 @@ var presets = map[string]preset{
 	"api.openai.com":   {maxTokensField: fieldMaxCompletionTokens},
 	"api.z.ai":         {developerRole: roleSystem},
 	"open.bigmodel.cn": {developerRole: roleSystem},
-	"openrouter.ai":    {passback: ptr(true), passbackModel: "deepseek/", reasoningField: llm.ReasoningFieldReasoningContent},
+	"openrouter.ai":    {passback: ptr(true), passbackModel: "deepseek/", reasoningField: llm.ReasoningFieldReasoningContent, reasoningNeedsDetails: true},
 }
 
 type tierFields struct {
@@ -170,6 +177,7 @@ func shapingOf(s settings, body []byte) shaping {
 	if s.MaxTokensField != "" {
 		sh.maxTokensField = s.MaxTokensField
 	}
+	sh.dropBareReasoning = p.reasoningNeedsDetails && sh.passback == nil
 	return sh
 }
 
@@ -210,7 +218,8 @@ func renameMaxTokens(top map[string]json.RawMessage, field string) bool {
 func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 	sh := shapingOf(s, body)
 	stripAnnotations := !tierFieldsOf(s, llm.FormatOpenAIChat).assistantAnnotations && bytes.Contains(body, []byte(`"annotations"`))
-	if sh.developerRole == roleDeveloper && !sh.stringContent && sh.passback == nil && sh.reasoningField == "" && sh.maxTokensField == "" && !stripAnnotations {
+	sh.dropBareReasoning = sh.dropBareReasoning && bytes.Contains(body, []byte(`"reasoning`))
+	if sh.developerRole == roleDeveloper && !sh.stringContent && sh.passback == nil && sh.reasoningField == "" && sh.maxTokensField == "" && !stripAnnotations && !sh.dropBareReasoning {
 		return body, nil, nil
 	}
 	var top map[string]json.RawMessage
@@ -258,6 +267,16 @@ func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 		}
 		if sh.reasoningField != "" && renameReasoning(m, sh.reasoningField) {
 			messagesChanged = true
+		}
+		if sh.dropBareReasoning && !hasEntries(m["reasoning_details"]) {
+			for _, field := range reasoningFields {
+				if hasText(m[field]) {
+					delete(m, field)
+					messagesChanged = true
+					losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("messages[%d].%s", i, field),
+						Detail: "reasoning with no reasoning_details, which the upstream would replay as an unsigned thinking block"})
+				}
+			}
 		}
 		if sh.passback == nil {
 			continue
@@ -331,6 +350,11 @@ func thinkingOff(top map[string]json.RawMessage) bool {
 		Type string `json:"type"`
 	}
 	return json.Unmarshal(top["thinking"], &t) == nil && t.Type == "disabled"
+}
+
+func hasEntries(raw json.RawMessage) bool {
+	var entries []json.RawMessage
+	return json.Unmarshal(raw, &entries) == nil && len(entries) > 0
 }
 
 func hasText(raw json.RawMessage) bool {

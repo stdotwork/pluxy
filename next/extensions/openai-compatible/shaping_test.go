@@ -199,8 +199,9 @@ func TestReasoningPassbackByVendor(t *testing.T) {
 			if filled := reasoningOf(msgs[3]) == " "; filled != c.want {
 				t.Errorf("answer turn reasoning_content = %#v, placeholder sent %v, want %v", reasoningOf(msgs[3]), filled, c.want)
 			}
-			if got := reasoningOf(msgs[1]); got != "I need the date." && !strings.Contains(c.name, "setting off") {
-				t.Errorf("tool-call turn reasoning_content = %#v, want it kept", got)
+			bare := strings.HasPrefix(c.name, "openrouter") && !c.want
+			if got := reasoningOf(msgs[1]); (got == "I need the date.") == (strings.Contains(c.name, "setting off") || bare) {
+				t.Errorf("tool-call turn reasoning_content = %#v, want it kept only where the host takes it without reasoning_details", got)
 			}
 		})
 	}
