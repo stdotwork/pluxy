@@ -1154,7 +1154,8 @@ with their keys; [`pluxy uninstall`](#pluxy-uninstall) removes the share. On Lin
 each device that comes through the share at its tailnet address (on macOS with Tailscale's Standalone
 app or the open-source `tailscaled`, which run as root; behind the Mac App Store app, which does not,
 at `127.0.0.1`); on Windows core cannot tell those devices apart yet and lists each at
-`127.0.0.1`, which the share's output says in a `note:`.
+`127.0.0.1`. Where the home lists them at `127.0.0.1`, or on macOS cannot tell that Tailscale runs
+as root, the share's output says so in a `note:`.
 
 When it cannot share, it prints why and `to fix:` with the command or setting on standard error.
 It exits 6 and changes nothing when Tailscale is not installed, not running, not signed in or

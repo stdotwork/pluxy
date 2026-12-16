@@ -1913,8 +1913,15 @@ and `unknown`), `magic_dns_off` while Tailscale runs with MagicDNS off, `no_answ
 did not answer in time, or `tailscale_failed`, with `fix` such as `sudo systemctl enable --now
 tailscaled` or Tailscale's sign-in page. `notes` hold `https_off` while the tailnet gives no HTTPS
 certificates, the `code` of a failed `tailscale serve status`, and `devices_at_loopback` while core
-is shared on Windows, where core cannot tell which device comes through the share and
-lists each such device at `127.0.0.1` in [`GET /devices`](#devices-and-home-link). While Tailscale
+is shared on Windows, or on macOS unless core can tell that Tailscale runs as root, since otherwise
+core cannot tell which device comes through the share and lists each such device at `127.0.0.1` in
+[`GET /devices`](#devices-and-home-link). On macOS core tells it from the `tailscale` program it
+runs: Tailscale's Standalone app (bundle id `io.tailscale.ipn.macsys`, read from the app's
+`Info.plist`, also through a link to the app) runs as root, and the Mac App Store app
+(`io.tailscale.ipn.macos`) or an app whose bundle id cannot be read does not. A separate `tailscale`
+program goes by the app in `/Applications/Tailscale.app` when there is one, else counts as root's
+only while `/var/run/tailscaled.socket` is a socket that root owns, as the open-source `tailscaled`
+makes. While Tailscale
 runs, `addresses` are the share's address first while core is shared, then, when core listens on
 an address the tailnet reaches (every address, or this computer's tailnet address), this
 computer's MagicDNS name (while MagicDNS is on) and its tailnet addresses, with core's port and

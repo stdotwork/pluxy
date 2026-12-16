@@ -593,7 +593,10 @@ A device that comes through the share reaches core from `tailscale serve` on the
 macOS the home sees that Tailscale, run as root, forwards it and lists the device at its tailnet
 address; on Windows it cannot tell yet, and lists each such device at `127.0.0.1`. The Mac App Store
 app of Tailscale runs as the signed-in user, not root, so behind it the home lists each such device
-at `127.0.0.1` too; the Standalone app and the open-source `tailscaled` run as root. The share stays while
+at `127.0.0.1` too; the Standalone app and the open-source `tailscaled` run as root. Where the home
+lists such devices at `127.0.0.1`, or on macOS cannot tell which Tailscale it is, the Tailscale
+method's status carries the `devices_at_loopback` note
+([management-api.md](management-api.md#network)). The share stays while
 core is stopped and after the home restarts, until `pluxy network unshare tailscale` or `pluxy
 uninstall` ([cli.md](cli.md#pluxy-network-share-method)).
 
