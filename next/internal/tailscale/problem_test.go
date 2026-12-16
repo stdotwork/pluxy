@@ -156,7 +156,7 @@ func copyFile(t *testing.T, from, to string) {
 
 const appRefusal = "The Tailscale CLI failed to start: Failed to save preferences."
 
-func appAt(t *testing.T, st tailscaletest.State) *tailscaletest.Fake {
+func fakeAppAt(t *testing.T, st tailscaletest.State) *tailscaletest.Fake {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake copies the program on Windows, so it cannot sit inside Tailscale.app here")
@@ -184,7 +184,7 @@ func withSystemExtensions(t *testing.T, list string) {
 
 func TestAMacWhoseTailscaleExtensionIsOffIsToldToTurnItOn(t *testing.T) {
 	onGOOS(t, "darwin")
-	f := appAt(t, tailscaletest.State{StatusFail: &tailscaletest.Fail{Stdout: appRefusal}})
+	f := fakeAppAt(t, tailscaletest.State{StatusFail: &tailscaletest.Fail{Stdout: appRefusal}})
 	s, _ := status(t, newMethod(t, envWith(f.Program), "127.0.0.1:7589"))
 	if s.State != management.TailscaleNotRunning || s.Problem == nil || s.Problem.Code != management.TailscaleProblemNotRunning {
 		t.Fatalf("state %q problem %+v; want not running", s.State, s.Problem)
@@ -203,7 +203,7 @@ func TestAMacWhoseTailscaleExtensionIsOffIsToldToTurnItOn(t *testing.T) {
 
 func TestTheAppsRefusalOnStdoutMeansNothingOffAMac(t *testing.T) {
 	onGOOS(t, "linux")
-	f := appAt(t, tailscaletest.State{StatusFail: &tailscaletest.Fail{Stdout: appRefusal}})
+	f := fakeAppAt(t, tailscaletest.State{StatusFail: &tailscaletest.Fail{Stdout: appRefusal}})
 	s, _ := status(t, newMethod(t, envWith(f.Program), "127.0.0.1:7589"))
 	if s.Problem == nil || s.Problem.Code != management.TailscaleProblemFailed {
 		t.Fatalf("problem %+v; want tailscale_failed", s.Problem)
@@ -213,7 +213,7 @@ func TestTheAppsRefusalOnStdoutMeansNothingOffAMac(t *testing.T) {
 func TestAMacWhoseTailscaleHangsOnAPromptIsToldWhichOne(t *testing.T) {
 	onGOOS(t, "darwin")
 	withReadLimit(t, 300*time.Millisecond)
-	f := appAt(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), HangMillis: 5000})
+	f := fakeAppAt(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), HangMillis: 5000})
 	t.Run("with the extension turned off", func(t *testing.T) {
 		withSystemExtensions(t, "\t*\tW5364U7YZB\tio.tailscale.ipn.macsys.network-extension (1.106.6/101.106.6)\tTailscale Network Extension\t[activated disabled]\n")
 		s, _ := status(t, newMethod(t, envWith(f.Program), "127.0.0.1:7589"))
