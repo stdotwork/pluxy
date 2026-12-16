@@ -1333,7 +1333,7 @@ func parseVersionOutput(out string) string {
 	return ""
 }
 
-var scanProcRoot = "/proc"
+var scanProcRoot string
 
 func scanImports(home string) []management.SetupImport {
 	out := []management.SetupImport{}

@@ -660,15 +660,16 @@ Keychain, which pluxy does not read". Once a scan has run, `GET /setup` looks fo
 each call.
 
 `imports` lists the CLIProxyAPI setups of the user core runs as: those a running CLIProxyAPI program
-uses (its `-config`, or `config.yaml` in its working folder), those a user service in
-`~/.config/systemd/user` starts, EasyCLIProxyAPI's folder named by its start-at-login entry, and
+uses (its `-config`, or `config.yaml` in its working folder; on Linux and macOS), those a user service in
+`~/.config/systemd/user` or a launch agent in `~/Library/LaunchAgents` (an XML property list) starts,
+EasyCLIProxyAPI's folder named by its start-at-login entry, and
 `~/cliproxyapi`, `~/CLIProxyAPI` and `~/.cli-proxy-api`. Only a config inside the user's home folder
-counts. `accounts` is how many accounts an import would bring: one for each API key of the config's
+counts, so a CLIProxyAPI that Homebrew installed and runs on its own config in Homebrew's `etc` folder is not listed. `accounts` is how many accounts an import would bring: one for each API key of the config's
 provider sections and one for each sign-in in the auth folder (a Codex file that also holds a
 ChatGPT sign-in has two). `address` is where that setup answers by its config (`:8317` is every network address).
 `running` is there while a CLIProxyAPI program runs that setup, read again at each `GET /setup`:
-its `pid`, the systemd `unit` it runs in (`system` when that is a system service) or the desktop
-`app` that started it. `switched` is there while pluxy has taken that setup's place (`POST
+its `pid`, the systemd `unit` it runs in (`system` when that is a system service), on macOS the
+label of the launch agent that started it as `unit`, or the desktop `app` that started it. `switched` is there while pluxy has taken that setup's place (`POST
 /setup/switch`): `at`, `address` and `before`, the address pluxy answered on before.
 
 An import's `last_import` is there once core has brought that setup across (`POST /setup/import`
@@ -1294,7 +1295,9 @@ Refused with 409 `conflict`: CLIProxyAPI runs as a system service (the message g
 to stop it), several programs run the same config, another program answers on the address,
 CLIProxyAPI serves HTTPS and core plain HTTP or the other way round, or pluxy already took over a
 setup; with 400 for a path that is not absolute, not a file or not inside
-the home folder. Stopping and starting CLIProxyAPI works on Linux only.
+the home folder. Stopping and starting CLIProxyAPI works on Linux only: on macOS and Windows a switch
+that needs to stop it fails at that step, and says how to stop it yourself (on macOS, the `launchctl`
+command for a launch agent).
 
 `POST /setup/switch/back` with `{"dry_run": true}` undoes the switch, with the same reply: core
 first reads the auth files it will write, and stops there if one cannot be read; answers on its old
