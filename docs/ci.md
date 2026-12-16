@@ -13,7 +13,7 @@ workflow file says exactly which jobs run and what each checks.
 | `next-app-platforms.yml` | Through `ci.yml` when what it builds changes (a pull request only with `full-ci`); daily on `main` (03:17 UTC); `workflow_dispatch` | The desktop app on `windows-latest`, and on `macos-latest` only while macOS CI is on (see "macOS CI"): the Rust crate's clippy and tests, and the native test sessions that run there. |
 | `next-app-tools-platforms.yml` | Through `ci.yml` touching `next/app-tools/` or the app files its real-WSL tests run (a pull request only with `full-ci`); daily on `main` (03:47 UTC); `workflow_dispatch` | The app tools on `windows-latest`, and on `macos-latest` only while macOS CI is on (clippy and tests), and the `WSL 2` and `WSL 1` jobs on GitHub-hosted `windows-latest`. |
 | `next-release.yml` | `next-v*` tags; PRs touching `next/Dockerfile`, `next/.dockerignore`, `next/compose.example.yaml`, `next/cmd/pluxy-pack/`, `next/cmd/pluxy/uninstall*.go`, `next/app/package.ts`, `next/app/native/appimage.ts`, `next/app/src-tauri/tauri.linux.conf.json`, `install.sh`, `.github/scripts/install-check.sh` or the workflow | PRs: builds the container image (amd64, and arm64 without running it), starts it, polls `/healthz`, checks the panel and the bundled packages (extensions and coding-tool add-ons), the version an image built without build arguments reports, and that a first start on an empty `/config` serves extension pages on the published port 8401, and packs every extension and coding-tool add-on. `core-archive` packs core with its bundled packages into `pluxy-<version>-linux-<amd64 or arm64>.tar.gz` and `pluxy-<version>-windows-amd64.tar.gz`. `install-check` runs `shellcheck`, `dash -n` and `.github/scripts/install-check.sh` (`install.sh` against a release signed with a throwaway key and served on this runner: it refuses a tampered archive, tampered checksums, an unsigned release, another key and the wrong version; installs, serves and updates; and `pluxy uninstall` leaves no file in the home). `app-linux` builds the desktop app's AppImage, `.deb` and `.rpm` on an amd64 and an arm64 runner (`bun package.ts linux`) and runs the release gate on the AppImage. Tags: also checksums the downloads (the Linux app packages and the core archives), signs `SHA256SUMS` with the repository secret `PLUXY_RELEASE_SIGNING_KEY` (the release stops when it is not set, or is not the key whose public half `install.sh` holds), uploads them, `install.sh`, the archives and `registry.json` to the GitHub release, and pushes the image to `ghcr.io` ([install.md](install.md)). Not run through `ci.yml`. |
-| `next-app-tools-pack.yml` | Through `ci.yml` touching the app tools' manifests or workspace, `next/cmd/pluxy-pack/` or the workflow (a pull request only with `full-ci`); `next-v*` tags | Builds the app tools on each platform's runner (macOS only while macOS CI is on, and then packed for the darwin platforms too) and packs them with `pluxy-pack -app-tools`, keeping them as workflow artifacts and publishing nothing. |
+| `next-app-tools-pack.yml` | Through `ci.yml` touching the app tools' manifests or workspace, `next/cmd/pluxy-pack/` or the workflow (a pull request only with `full-ci`); `next-v*` tags; `workflow_dispatch` | Builds the app tools on each platform's runner (macOS only while macOS CI is on, and then packed for the darwin platforms too) and packs them with `pluxy-pack -app-tools`, keeping them as workflow artifacts and publishing nothing. |
 | `comment-check.yml` | Every PR and every merge-queue group (through `ci.yml`), except a docs-only change, whose Markdown files it does not read | Runs `make comment-check` (`go run ./cmd/pluxy-commentcheck`) in `next/` on the files the change adds or edits, in Go, Rust, TypeScript and JavaScript, CSS, shell and `.github/` workflow YAML, and fails when a comment on a line the change adds or edits is not one `AGENTS.md` allows: a licence header, a line a tool reads (`//go:build`, `//go:embed`, a shebang, `// prettier-ignore`), a version comment after a SHA-pinned `uses:` line (`# v4.4.0`, which Dependabot and `zizmor` read), a lint suppression (`//nolint`, `//lint:ignore`, `biome-ignore`, `eslint-disable`, `@ts-expect-error`, `shellcheck disable=`), a comment with a link (`http://` or `https://`) to the issue, RFC or vendor doc behind it, or a doc comment on a Go exported identifier in a package other programs import (not under `internal/`, `extensions/`, `examples/`, `e2e/`, `corpus/` or `cmd/`, and not in tests or `package main`; nothing in Rust, TypeScript or JavaScript counts, as none of it is published). Comments already in a file are never checked, and files that declare themselves generated are skipped. The check prints each file and line with the rule; run it before pushing with `make comment-check` in `next/` (`BASE=origin/main`; it includes uncommitted and untracked files). `next/cmd/pluxy-commentcheck/rules.go` lists every allowed form |
 | `docs-check.yml` | Through `ci.yml` when every changed file is docs, and when `ci.yml` or `docs-check.yml` changes | `go test -v` of `TestDocs` (`next/cmd/pluxy/docs_test.go`: every `pluxy` command, flag, `PLUXY_` variable, relative link, repository path and quick-start command the docs name exists) and of `TestManagementErrorTable` (`next/internal/core`: the error table in `docs/management-api.md` matches the codes core answers), the only tests that read the docs; it fails when either test did not run, so a rename cannot make it pass empty |
 | `pr-checks.yml` | Every PR (through `ci.yml`); a merge-queue group skips it | Runs the unit tests of the scripts in `.github/scripts`, then the PR body check and the review check described in "PR body and review checks" |
@@ -120,7 +120,7 @@ PR checks.
 ## macOS CI
 
 macOS CI is off. No workflow starts a macOS job on any trigger (pull requests with `full-ci`,
-merge-queue groups, the daily runs, manual runs, tags), and `gate` neither waits for nor fails over
+merge-queue groups, the daily runs, manual runs without the `macos` input below, tags), and `gate` neither waits for nor fails over
 the missing jobs: the macOS legs are left out of each job's matrix, so Windows and Linux jobs run as
 before. `next-app-tools-pack.yml` and `next-release.yml`'s `pack` job pack for Linux and Windows only while it is off.
 
@@ -128,6 +128,19 @@ To turn it back on, set the repository variable `PLUXY_MACOS_CI` to `on` (Settin
 variables, Actions, Variables; or `gh variable set PLUXY_MACOS_CI --body on`). Every macOS job
 returns on the next run, and deleting the variable or setting it to anything else turns them off
 again. Nothing else changes; `PLUXY_MACOS_CLOUD_RUNNER` below still picks where the macOS jobs run.
+
+To run the macOS jobs once while it stays off, start a manual run with the `macos` input set to
+`true`. `next-ci.yml`, `next-app-platforms.yml`, `next-app-tools-platforms.yml` and
+`next-app-tools-pack.yml` each take it, and run their macOS legs on that run only, beside their
+other jobs:
+
+```bash
+for w in next-ci next-app-platforms next-app-tools-platforms next-app-tools-pack; do
+  gh workflow run "$w.yml" --ref main -f macos=true
+done
+```
+
+Pull requests and merge-queue groups never wait for a Mac this way.
 
 ## Where jobs run
 
