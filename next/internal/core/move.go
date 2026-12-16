@@ -49,6 +49,9 @@ func (e *moveRefusedError) Error() string {
 	if errors.As(e.cause, &he) && he.Status == http.StatusNotFound {
 		why += " (a home whose pluxy is older than moving sign-ins answers this way: update pluxy on the home)"
 	}
+	if link.NotSent(e.cause) {
+		return "the home was not reached and nothing was sent: " + why + "; the account stays on this pluxy, which refreshes it again"
+	}
 	return "the home did not take the account: " + why + "; it stays on this pluxy, which refreshes it again"
 }
 
@@ -396,6 +399,8 @@ func writeMoveError(w http.ResponseWriter, err error) bool {
 			respond.Error(w, http.StatusConflict, "conflict", err.Error())
 		case errors.Is(err, link.ErrMoveUnsafe), errors.As(err, &he) && he.Code == "invalid_request":
 			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+		case errors.Is(err, link.ErrUnreachable):
+			respond.Error(w, http.StatusBadGateway, "home_unreachable", err.Error())
 		default:
 			respond.Error(w, http.StatusBadGateway, "home_refused", err.Error())
 		}

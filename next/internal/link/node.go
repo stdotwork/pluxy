@@ -821,7 +821,7 @@ func newClient(plain bool) *http.Client {
 		}
 	}
 	return &http.Client{
-		Transport: &http.Transport{Proxy: nil, DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second,
+		Transport: &http.Transport{Proxy: nil, DialContext: notSentDial(d.DialContext), TLSHandshakeTimeout: 10 * time.Second,
 			ResponseHeaderTimeout: longPoll + 10*time.Second, IdleConnTimeout: 90 * time.Second},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -859,6 +859,9 @@ func callWith(ctx context.Context, client *http.Client, method, u, token string,
 		}
 		if errors.Is(err, errPlainPublic) {
 			return &HomeError{Code: "invalid_request", Message: errPlainPublic.Error()}
+		}
+		if NotSent(err) {
+			return markNotSent(homeUnreachable(err))
 		}
 		return homeUnreachable(err)
 	}

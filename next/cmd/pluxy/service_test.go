@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"net"
 	"net/http"
 	"os"
@@ -71,16 +70,6 @@ func runService(t *testing.T, args ...string) (int, string, string) {
 	}
 	code := runCLIWithInput(args, strings.NewReader(""), &out, &errb, getenv, false)
 	return code, out.String(), errb.String()
-}
-
-func statusJSON(t *testing.T, config string) (int, serviceStatus) {
-	t.Helper()
-	code, out, _ := runService(t, "service", "status", "--json", "--config", config)
-	var s serviceStatus
-	if err := json.Unmarshal([]byte(out), &s); err != nil {
-		t.Fatalf("status --json printed %q: %v", out, err)
-	}
-	return code, s
 }
 
 func TestServiceInstallRefusesATakenPort(t *testing.T) {

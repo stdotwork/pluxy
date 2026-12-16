@@ -297,7 +297,10 @@ refuses the call (403), has no such route, as a home whose pluxy is older than m
 answers (404: update pluxy on the home), finds the request too large (413), or answers another 4xx
 with pluxy's error shape. The same holds when nothing was sent (the link ended just before). With the
 home offline the move is not started: `move-to-home` fails with 502 `home_unreachable` and nothing
-changes. Any other failure after the move was sent (no answer, the connection drops, a 5xx, an answer
+changes. The same holds when the home goes out of reach after the move started but before anything
+was sent: the home's name stops resolving, or no connection to it can be made. The move ends, the
+account is this pluxy's own again and refreshes, and `move-to-home` fails with 502
+`home_unreachable`, saying nothing was sent. Any other failure after the move was sent (no answer, the connection drops, a 5xx, an answer
 that cannot be read, or a reply that names no account or another one) means the home may have taken
 the account, refresh token included, so the move is pending: `move-to-home` fails with 502
 `move_pending`, the account stays moving (no refresh, as two holders refreshing one single-use token
@@ -305,8 +308,8 @@ would break it) and the device finishes the move the next time it connects to th
 same `move` ID, so the home takes nothing twice. A move sent again ends only when the home's pluxy
 itself refuses it, with 409 `conflict` or 400 `invalid_request`, which it answers only after looking
 for that `move` among those it took; on any other answer (401, 403, 404, 413 included), when the link
-has ended, or when the home's address is no longer one a move may go to (below), the move stays
-pending, as the first send may have been kept though its reply was lost. When the home took the account but the device could
+has ended, when the home's name no longer resolves or no connection to it can be made, or when the
+home's address is no longer one a move may go to (below), the move stays pending, as the first send may have been kept though its reply was lost. When the home took the account but the device could
 not delete its own copy, the copy stays moving the same way and goes on that next connect too. The
 account list shows a pending move as `moving` (`pluxy account list` and the panel say its refresh is
 paused until the home confirms).
@@ -539,6 +542,12 @@ home's number above the highest number the restored file says it sent: the home 
 device the restored file does not know. Then the records the restored file says were sent are taken
 as stored, and the records not yet sent are numbered after the home's number and sent again, so no
 record made after the restore is taken as stored.
+
+A home restored from an older copy of `state/devices.json` can acknowledge a number below the one the
+device already saw acknowledged. The device ignores that number, keeps what it has not yet had
+acknowledged and sends it as numbered, and the home stores it and notes the higher number. The
+records between the home's restored number and the device's acknowledged number are gone from the
+device, so the home's usage lacks them unless it already holds them.
 
 At most 20,000 records wait for the home. Past that, the oldest are dropped from what the device
 sends, and the device logs it once; they stay in the device's own usage, and the home logs how many

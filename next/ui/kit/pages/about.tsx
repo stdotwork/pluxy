@@ -109,7 +109,7 @@ export function AboutPage(props: { options?: AboutOptions }) {
                 <Facts
                   rows={[
                     [
-                      app ? t("pluxy") : t("version"),
+                      props.options?.appVersion ? t("pluxy") : t("version"),
                       <>
                         <span class="mono">{d.version}</span>
                         {d.commit && d.commit !== "unknown" && (

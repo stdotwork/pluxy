@@ -376,6 +376,82 @@ func TestADeviceRestoredFromAnOlderCopySendsWhatItMadeAfterTheHomesNumber(t *tes
 	}
 }
 
+func TestAHomeRestoredFromAnOlderCopyStoresWhatTheDeviceSendsAfterItOnce(t *testing.T) {
+	p := newPair(t)
+	var got usageLog
+	p.home.OnUsage(got.take)
+	p.approve(t, p.link(t).Match)
+	for n := 1; n <= 2; n++ {
+		p.node.SendUsage(record(n))
+	}
+	eventually(t, "the home has records 1 and 2", func() bool { return len(got.got()) == 2 })
+	eventually(t, "the home noted 2", func() bool { return storedUsageSeq(t, p.homeDir) == 2 })
+	backup := filepath.Join(t.TempDir(), "devices.json")
+	copyUsageFile(t, filepath.Join(p.homeDir, "devices.json"), backup)
+
+	for n := 3; n <= 4; n++ {
+		p.node.SendUsage(record(n))
+	}
+	eventually(t, "the home has records 3 and 4", func() bool { return len(got.got()) == 4 })
+	eventually(t, "the device saw the home acknowledge 4", func() bool {
+		pos, _, err := jsonFile[usagePosition]{path: filepath.Join(p.nodeDir, HomeUsageFile)}.load()
+		return err == nil && pos.Acked == 4
+	})
+
+	p.home.Stop()
+	eventually(t, "the device sees its home go", func() bool { return p.node.Status().Connection != "online" })
+	copyUsageFile(t, backup, filepath.Join(p.homeDir, "devices.json"))
+	restored := &usageLog{records: records(1, 2), devices: []string{nodeID, nodeID}, names: []string{"work laptop", "work laptop"}}
+	p.node.SendUsage(record(5))
+	p.restartHome(t, restored)
+
+	eventually(t, "the restored home has record 5", func() bool { return len(restored.got()) == 3 })
+	p.node.SendUsage(record(6))
+	eventually(t, "the restored home has record 6", func() bool { return len(restored.got()) == 4 })
+	time.Sleep(200 * time.Millisecond)
+	if !slices.Equal(restored.got(), append(records(1, 2), records(5, 6)...)) {
+		t.Fatalf("the restored home has %q, want what its copy had, then records 5 and 6 once each", restored.got())
+	}
+	eventually(t, "the restored home noted 6", func() bool { return storedUsageSeq(t, p.homeDir) == 6 })
+	eventually(t, "the device keeps none once the home has them", func() bool {
+		_, err := os.Stat(filepath.Join(p.nodeDir, HomeUsageRecords))
+		pos, _, perr := jsonFile[usagePosition]{path: filepath.Join(p.nodeDir, HomeUsageFile)}.load()
+		return os.IsNotExist(err) && perr == nil && pos.Acked == 6 && pos.Sent == 6
+	})
+}
+
+func TestADeviceWhoseHomeHasLessKeepsSendingWhatItHas(t *testing.T) {
+	o := newOutbox(t.TempDir())
+	o.load(homeID)
+	o.online()
+	o.ack(0)
+	for n := 1; n <= 4; n++ {
+		o.add(record(n))
+	}
+	if m, ok := o.batch(); !ok || m.Seq != 1 {
+		t.Fatalf("first batch: %+v %v", m, ok)
+	}
+	o.ack(4)
+	o.add(record(5))
+	o.add(record(6))
+	if m, ok := o.batch(); !ok || m.Seq != 5 || len(m.Records) != 2 {
+		t.Fatalf("second batch: %+v %v, want records 5 and 6", m, ok)
+	}
+
+	o.online()
+	o.ack(2)
+	if o.acked != 4 || o.sent != 6 {
+		t.Fatalf("after a home that has up to 2: acknowledged %d, sent %d, want the device's own 4 and 6", o.acked, o.sent)
+	}
+	if m, ok := o.batch(); !ok || m.Seq != 5 || len(m.Records) != 2 {
+		t.Fatalf("after a home that has up to 2: %+v %v, want records 5 and 6 sent again as 5", m, ok)
+	}
+	o.ack(6)
+	if _, ok := o.batch(); ok {
+		t.Fatal("a batch went out with everything acknowledged")
+	}
+}
+
 func TestTheOutboxKeepsItsFileBounded(t *testing.T) {
 	dir := t.TempDir()
 	o := newOutbox(dir)
