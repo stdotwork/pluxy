@@ -353,12 +353,8 @@ func runCoreLogged(t *testing.T, cfg map[string]any) (string, *coreLog) {
 
 func runCoreArgs(t *testing.T, cfg map[string]any, args ...string) (string, string, *coreLog) {
 	t.Helper()
-	dir := t.TempDir()
-	b, _ := json.Marshal(cfg)
-	path := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeConfig(t, path, cfg)
 	base, logs := runCoreFile(t, path, args...)
 	return base, path, logs
 }
