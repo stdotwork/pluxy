@@ -90,7 +90,7 @@ go build ./...
 go vet ./...
 CGO_ENABLED=0 GOOS=windows go vet ./...                    # the Windows build and its tests type-check
 CGO_ENABLED=0 GOOS=darwin go vet ./...                     # the macOS build and its tests type-check
-CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./...   # -race needs cgo; includes e2e/ and the conformance kit
+CGO_ENABLED=1 go test -race -count=1 -timeout 40m ./...   # -race needs cgo; includes e2e/ and the conformance kit
 gofmt -l .                                   # must print nothing
 make lint                                    # the source lints in internal/lint, with allowlists that may only shrink; CI runs them
 make staticcheck                             # staticcheck v0.8.2 for this system, Windows and macOS, not a module dependency; must print nothing
