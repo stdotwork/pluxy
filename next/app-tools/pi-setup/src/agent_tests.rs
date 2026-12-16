@@ -48,7 +48,7 @@ fn read(p: &Path) -> Option<String> {
 }
 
 fn shown(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p.parent().unwrap())
+    pluxy_files::canonicalize(p.parent().unwrap())
         .unwrap()
         .join(p.file_name().unwrap())
 }

@@ -162,7 +162,7 @@ fn lines(items: &[String]) -> String {
     items.iter().map(|s| line(s)).collect::<Vec<_>>().join("\n")
 }
 
-fn path(p: &Path) -> String {
+pub(super) fn path(p: &Path) -> String {
     line(&p.display().to_string())
 }
 

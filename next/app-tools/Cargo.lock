@@ -107,6 +107,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "claude-code"
 version = "0.1.0"
 dependencies = [
+ "pluxy-files",
  "pluxy-program",
  "pluxy-secret",
  "pluxy-setup",
@@ -141,6 +142,7 @@ dependencies = [
 name = "codex-setup"
 version = "0.1.0"
 dependencies = [
+ "pluxy-files",
  "pluxy-program",
  "pluxy-secret",
  "pluxy-setup",
@@ -287,6 +289,7 @@ name = "gemini-setup"
 version = "0.1.0"
 dependencies = [
  "jsonc-parser",
+ "pluxy-files",
  "pluxy-program",
  "pluxy-secret",
  "pluxy-setup",
@@ -420,6 +423,7 @@ name = "kilo-setup"
 version = "0.1.0"
 dependencies = [
  "jsonc-parser",
+ "pluxy-files",
  "pluxy-program",
  "pluxy-secret",
  "pluxy-setup",

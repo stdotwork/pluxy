@@ -148,5 +148,5 @@ fn final_path(f: &File) -> Result<String, String> {
         buf.resize(n + 1, 0);
     }
     let full = String::from_utf16(&buf).map_err(|_| "the program's path is not valid Unicode")?;
-    crate::winpath::plain(&full)
+    pluxy_files::plain_windows_path(&full)
 }

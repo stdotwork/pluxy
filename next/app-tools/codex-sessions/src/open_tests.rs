@@ -19,7 +19,7 @@ impl Home {
         ));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
-        Home(std::fs::canonicalize(&p).unwrap())
+        Home(pluxy_files::canonicalize(&p).unwrap())
     }
 
     fn write(&self, path: &str, bytes: &str) -> PathBuf {

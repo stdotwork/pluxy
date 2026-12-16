@@ -2218,3 +2218,16 @@ fn a_remembered_launch_reads_in_words() {
     }
     remove(&dir);
 }
+
+#[cfg(windows)]
+#[test]
+fn a_review_shows_a_resolved_path_with_no_verbatim_prefix() {
+    let resolved = fs::canonicalize(std::env::temp_dir()).unwrap();
+    let verbatim = resolved.to_str().unwrap();
+    assert!(verbatim.starts_with(r"\\?\"), "{verbatim}");
+    let shown = view::path(&resolved);
+    assert!(
+        !shown.contains(r"\\?\") && shown.contains(verbatim.trim_start_matches(r"\\?\")),
+        "{shown}"
+    );
+}
