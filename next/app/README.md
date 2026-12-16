@@ -188,8 +188,8 @@ only when a file it read changes.
 
 ## The local build
 
-The local build is the desktop app built to open and use on this computer (Linux x86_64 or Windows
-x64), with a core, the provider extensions and the coding-tool add-ons inside. It is not a release.
+The local build is the desktop app built to open and use on this computer (Linux x86_64, Windows
+x64, or macOS on Apple silicon or Intel), with a core, the provider extensions and the coding-tool add-ons inside. It is not a release.
 It builds only into a new or empty folder or an earlier local build, stamps the SHA-256 of its
 add-on list into the app (so the add-ons it carries show as "Comes with pluxy" and turn on without
 a confirmation), and prints what it built in its last lines.
@@ -235,3 +235,30 @@ runnable folder (`app\`) under the normal product name `pluxy` (`dev.pluxy.deskt
 and client add-ons), `app\app-tools\` (the coding-tool add-ons and their list), and
 `local-build.json`. Code signing is left for release time, so the installer and executables are
 unsigned.
+
+### macOS
+
+Needs Go, Bun `1.4.3`, Rust and the Xcode Command Line Tools (`xcode-select --install`). From
+`next/`:
+
+```bash
+make app-local                        # builds into next/app/local-build
+make app-local LOCAL=/some/folder     # builds into another folder
+```
+
+It builds for the Mac it runs on (Apple silicon or Intel) an app bundle and disk image laid out as
+the macOS test package's (`package:test`), under the normal product name `pluxy`
+(`dev.pluxy.desktop`), so it shares its settings, data and Keychain entries with any other `pluxy`
+app on that Mac. The folder holds `pluxy.app`, `pluxy_<version>_<aarch64|x64>.dmg` (the same bundle
+on a disk image, to drag to Applications) and `local-build.json`. Inside the bundle,
+`Contents/MacOS/pluxy-app` is the app, `Contents/MacOS/pluxy` the core,
+`Contents/Resources/core/bundled` the provider extensions and client add-ons, and
+`Contents/Resources/app-tools` the coding-tool add-ons and their list.
+
+The bundle is signed ad hoc, not with a Developer ID, and not notarised. Built on the same Mac it
+opens as it is. A copy downloaded from elsewhere (such as the disk image a macOS CI run keeps) is
+stopped the first time it opens: choose Open Anyway in System Settings > Privacy & Security (on
+macOS 14 and earlier, Control-click the app and choose Open). If macOS says the app "is damaged",
+remove the download mark: `xattr -dr com.apple.quarantine /Applications/pluxy.app`. Each build has
+a new ad-hoc signature, so macOS may ask once whether the new build may read the keys an earlier
+one kept in the Keychain.
