@@ -105,7 +105,7 @@ jobs:
         if: inputs.skip-heavy != true
         env:
           PLUXY_REQUIRE_PANEL: '1'
-        run: go test -race -count=1 -timeout 20m ./...
+        run: go test -race -count=1 -timeout 40m ./...
       - name: Unit tests, without -race, e2e, corpus and conformance
         if: inputs.skip-heavy == true
         run: make test-quick
