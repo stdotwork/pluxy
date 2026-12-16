@@ -3,6 +3,7 @@
 package cpa
 
 import (
+	"bytes"
 	"errors"
 	"path/filepath"
 	"syscall"
@@ -130,4 +131,11 @@ func procInfo(pid, flavor int, buf []byte) error {
 		return errno
 	}
 	return nil
+}
+
+func cString(b []byte) string {
+	if end := bytes.IndexByte(b, 0); end >= 0 {
+		b = b[:end]
+	}
+	return string(b)
 }

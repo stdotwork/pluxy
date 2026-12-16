@@ -158,10 +158,3 @@ func parseProcargs(b []byte) (execPath string, argv, env []string, ok bool) {
 		env, rest = append(env, string(rest[:end])), rest[end+1:]
 	}
 }
-
-func cString(b []byte) string {
-	if end := bytes.IndexByte(b, 0); end >= 0 {
-		b = b[:end]
-	}
-	return string(b)
-}
