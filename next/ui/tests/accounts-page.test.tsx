@@ -767,3 +767,12 @@ test("an account with a move pending says it is not refreshed until the home con
   expect(marked).toHaveLength(1);
   expect(marked[0]?.textContent).toContain("moving");
 });
+
+test("an API key with a move pending says it waits for the home, not that it is not refreshed", async () => {
+  const page = await mount([
+    reply(account("key", { kind: "api_key", moving: { home: "0".repeat(32), since: EARLIER_MOVE } })),
+  ]);
+  const text = rows(page.root)[0]?.textContent ?? "";
+  expect(text).toContain("Moving to your home: waiting for it to confirm");
+  expect(text).not.toMatch(/refresh/i);
+});
