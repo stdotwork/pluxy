@@ -128,6 +128,7 @@ type Core struct {
 	swapped         func()
 	pagesPort       atomic.Int64
 	listenAddr      atomic.Value
+	listenWanted    atomic.Value
 	agentToolsPoke  chan struct{}
 	setup           *setupManager
 	stopAsked       chan struct{}

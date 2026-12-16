@@ -27,6 +27,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
+	"github.com/stdotwork/pluxy/next/internal/network"
 	"github.com/stdotwork/pluxy/next/internal/pages"
 	"github.com/stdotwork/pluxy/next/internal/panel"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -350,42 +351,13 @@ func firstStart(configPath string, inHome, inherited bool, want listenFlag) (str
 	return fc.ManagementKey, nil
 }
 
-func displayListenAddr(configured, bound string) (addr string, everyAddress bool) {
-	bHost, bPort, err := net.SplitHostPort(bound)
-	if err != nil {
-		return bound, false
-	}
-	bIP := net.ParseIP(bHost)
-	if bHost != "" && (bIP == nil || !bIP.IsUnspecified()) {
-		return bound, false
-	}
-	host := bHost
-	if configured != "" {
-		if cHost, _, err := net.SplitHostPort(configured); err == nil {
-			if cHost == "" {
-				host = "0.0.0.0"
-			} else if cIP := net.ParseIP(cHost); cIP != nil && cIP.IsUnspecified() {
-				if cIP.To4() != nil {
-					host = "0.0.0.0"
-				} else {
-					host = "::"
-				}
-			}
-		}
-	}
-	if host == "" {
-		host = "0.0.0.0"
-	}
-	return net.JoinHostPort(host, bPort), true
-}
-
 func listeningLine(scheme, configured, bound string) string {
-	addr, _ := displayListenAddr(configured, bound)
+	addr, _ := network.DisplayListen(configured, bound)
 	return fmt.Sprintf("listening on %s://%s", scheme, addr)
 }
 
 func everyAddressLine(scheme, bound string) string {
-	_, every := displayListenAddr("", bound)
+	_, every := network.DisplayListen("", bound)
 	if !every {
 		return ""
 	}
@@ -397,7 +369,7 @@ func everyAddressLine(scheme, bound string) string {
 }
 
 func extensionPagesLine(configured, bound string) string {
-	addr, _ := displayListenAddr(configured, bound)
+	addr, _ := network.DisplayListen(configured, bound)
 	return fmt.Sprintf("extension pages on http://%s", addr)
 }
 
@@ -701,6 +673,9 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		}
 	}
 	c.SetListenAddr(ln.Addr().String())
+	if listenFD < 0 {
+		c.SetListenWanted(listenAddress(cfg.Listen, o.listen))
+	}
 	pagesLn, err := net.Listen("tcp", cfg.ExtensionPages.Listen)
 	if err != nil {
 		ln.Close()
@@ -754,7 +729,7 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		}
 	}()
 
-	configuredListen := cfg.Listen
+	configuredListen := listenAddress(cfg.Listen, o.listen)
 	if listenFD >= 0 {
 		configuredListen = ""
 	}

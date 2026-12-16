@@ -36,10 +36,10 @@ func (c *Core) networkListen() (string, bool) {
 	return listen, c.Config().TLS.Enable
 }
 
-func networkMethods(configPath string, getenv func(string) string, listen func() (string, bool), logf func(string, ...any)) network.Methods {
+func networkMethods(configPath string, getenv func(string) string, listen func() (string, bool), shown func(string) string, logf func(string, ...any)) network.Methods {
 	dualStack := wildcardDualStack()
 	return network.Methods{
-		network.Local{Listen: listen, Interfaces: net.InterfaceAddrs, DualStack: dualStack},
+		network.Local{Listen: listen, Shown: shown, Interfaces: net.InterfaceAddrs, DualStack: dualStack},
 		tailscale.NewMethod(tailscale.Options{
 			Getenv:    getenv,
 			Listen:    listen,
@@ -51,7 +51,7 @@ func networkMethods(configPath string, getenv func(string) string, listen func()
 }
 
 func (c *Core) startNetwork() {
-	c.network = networkMethods(c.opts.ConfigPath, os.Getenv, c.networkListen, log.Printf)
+	c.network = networkMethods(c.opts.ConfigPath, os.Getenv, c.networkListen, c.shownListen, log.Printf)
 	for _, m := range c.network {
 		if r, ok := m.(interface{ Run(context.Context) }); ok {
 			c.bgWG.Add(1)
@@ -137,7 +137,7 @@ type Share struct {
 }
 
 func stoppedCoreNetwork(configPath string, getenv func(string) string) network.Methods {
-	return networkMethods(configPath, getenv, func() (string, bool) { return "", false }, nil)
+	return networkMethods(configPath, getenv, func() (string, bool) { return "", false }, nil, nil)
 }
 
 func Shares(configPath string, getenv func(string) string) []Share {

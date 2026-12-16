@@ -174,3 +174,16 @@ func TestForDevicesSaysWhyFromTheLocalNetwork(t *testing.T) {
 		t.Fatalf("%+v; want the share alone", shared)
 	}
 }
+
+func TestLocalShowsTheListenAddressItIsGiven(t *testing.T) {
+	l := local("[::]:7589", false)
+	l.Shown = func(string) string { return "0.0.0.0:7589" }
+	s := StatusOf(context.Background(), l)
+	var d management.LocalDetail
+	if err := json.Unmarshal(s.Detail, &d); err != nil || d.Listen != "0.0.0.0:7589" {
+		t.Fatalf("detail %s, want listen 0.0.0.0:7589", s.Detail)
+	}
+	if len(s.Addresses) == 0 || s.State != management.LocalReachable {
+		t.Fatalf("local %+v; the addresses must still follow the bound address", s)
+	}
+}
