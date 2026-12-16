@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	tcpsCloseWait        = 5
 	recordedUID          = 501
 	ipv4ClientSockPCBAt  = 3852
 	ipv4ClientUIDAt      = 3888
@@ -64,9 +65,9 @@ func TestFindPCBOwnerNamesRoot(t *testing.T) {
 
 func TestFindPCBOwnerOnlyOfAnEstablishedConnection(t *testing.T) {
 	list := recordedPCBList(t)
-	binary.LittleEndian.PutUint32(list[ipv4ClientStateAt:], 5)
+	binary.LittleEndian.PutUint32(list[ipv4ClientStateAt:], tcpsCloseWait)
 	if uid, found := findPCBOwner(list, netip.MustParseAddrPort("127.0.0.1:64217"), netip.MustParseAddrPort("127.0.0.1:64216")); found {
-		t.Errorf("a connection in FIN_WAIT_1: owner %d, want none", uid)
+		t.Errorf("a connection in CLOSE_WAIT: owner %d, want none", uid)
 	}
 }
 
