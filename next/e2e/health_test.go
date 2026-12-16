@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/private"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -378,13 +379,13 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 		}
 	}
 
-	before, _ := os.ReadFile(file)
+	before, _ := private.ReadFile(file)
 	if code, b := mcall(t, base, managementKey, http.MethodPost, "/accounts/alpha/cooldown/reset", nil); code != http.StatusOK {
 		t.Fatalf("cooldown reset: %d %s", code, b)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		b, _ := os.ReadFile(file)
+		b, _ := private.ReadFile(file)
 		if !bytes.Equal(b, before) {
 			if strings.Contains(string(b), `"alpha"`) {
 				t.Errorf("%s after alpha's cooldown was cleared: %s", file, b)
