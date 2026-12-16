@@ -93,7 +93,7 @@ CGO_ENABLED=0 GOOS=darwin go vet ./...                     # the macOS build and
 CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./...   # -race needs cgo; includes e2e/ and the conformance kit
 gofmt -l .                                   # must print nothing
 make lint                                    # the source lints in internal/lint, with allowlists that may only shrink; CI runs them
-go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...         # must print nothing; not a module dependency
+make staticcheck                             # staticcheck v0.8.2 for this system, Windows and macOS, not a module dependency; must print nothing
 go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...         # needs network (vuln.go.dev)
 ```
 
@@ -143,7 +143,7 @@ runs or tags, as its file says). `main` gets no run per merge: the merge queue a
 exact commit, so `next-ci.yml` and `next-app.yml` run on a push to `main` only when it changes a
 file their caches are keyed on (`docs/ci.md`, "Pushes to `main`").
 
-A pull request's run is the fast checks only: build, vet (also cross-compiled for Windows), `gofmt`, staticcheck, the lints, the
+A pull request's run is the fast checks only: build, vet (also cross-compiled for Windows), `gofmt`, staticcheck (also for the Windows and macOS builds), the lints, the
 comment and docs checks, the UI's and the app's type check, lint and unit tests, the app's Rust
 checks, and the Go tests without `-race`, e2e, corpus and conformance (`make test-quick`). The heavy
 jobs (the `-race` suite, browser tests, bench, the Windows core job, the Linux native shards, the
