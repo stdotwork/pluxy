@@ -146,7 +146,7 @@ struct ClaudeCodesLockFolder(PathBuf);
 
 impl ClaudeCodesLockFolder {
     fn take(file: &Path) -> Result<ClaudeCodesLockFolder, Error> {
-        let real = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+        let real = pluxy_files::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
         let mut name = real.clone().into_os_string();
         name.push(".lock");
         let path = PathBuf::from(name);

@@ -728,10 +728,10 @@ fn validated_rollout(codex_home: &Path, path: &Path) -> Option<PathBuf> {
     if !candidate.is_file() {
         return None;
     }
-    let home = fs::canonicalize(codex_home).ok()?;
-    let real = fs::canonicalize(&candidate).ok()?;
+    let home = pluxy_files::canonicalize(codex_home).ok()?;
+    let real = pluxy_files::canonicalize(&candidate).ok()?;
     SESSION_DIRS.iter().find_map(|d| {
-        let root = fs::canonicalize(codex_home.join(d)).ok()?;
+        let root = pluxy_files::canonicalize(codex_home.join(d)).ok()?;
         (root.starts_with(&home)
             && real.starts_with(&root)
             && real.extension().and_then(OsStr::to_str) == Some("jsonl"))
@@ -845,10 +845,10 @@ pub fn open_target(codex_home: &Path, raw_id: &str) -> Result<(PathBuf, PathBuf)
             "the session's file is not a rollout file (rollout-*.jsonl)".into(),
         ));
     }
-    let home = fs::canonicalize(codex_home).map_err(|_| none())?;
+    let home = pluxy_files::canonicalize(codex_home).map_err(|_| none())?;
     let within = SESSION_DIRS
         .iter()
-        .filter_map(|d| fs::canonicalize(codex_home.join(d)).ok())
+        .filter_map(|d| pluxy_files::canonicalize(codex_home.join(d)).ok())
         .find(|root| root.starts_with(&home) && file.starts_with(root))
         .ok_or_else(none)?;
     Ok((file, within))
@@ -1045,7 +1045,7 @@ pub fn detail(
         }
     }
     if let Some(path) = &rollout {
-        let archived_root = fs::canonicalize(codex_home.join("archived_sessions")).ok();
+        let archived_root = pluxy_files::canonicalize(codex_home.join("archived_sessions")).ok();
         archived = archived || archived_root.is_some_and(|r| path.starts_with(r));
     }
 

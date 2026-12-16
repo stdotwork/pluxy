@@ -46,7 +46,7 @@ pub(super) fn plain(p: &Path) -> Option<String> {
     Some(s.to_string())
 }
 
-fn shown(p: &Path) -> String {
+pub(super) fn shown(p: &Path) -> String {
     plain(p).unwrap_or_else(|| p.display().to_string())
 }
 

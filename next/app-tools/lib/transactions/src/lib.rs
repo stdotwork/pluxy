@@ -113,6 +113,26 @@ fn record(
     r
 }
 
+fn simplify_targets(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            for (k, x) in o.iter_mut() {
+                match x {
+                    Value::String(s) if k == "target" || k == "root" => {
+                        let plain = pluxy_files::simplified(PathBuf::from(s.as_str()));
+                        if let Some(p) = plain.to_str() {
+                            *s = p.to_string();
+                        }
+                    }
+                    _ => simplify_targets(x),
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(simplify_targets),
+        _ => {}
+    }
+}
+
 fn matches(rec: &Value, pins: &[Pin]) -> bool {
     let targets = rec["targets"]
         .as_array()
@@ -196,13 +216,14 @@ impl<'a> Transactions<'a> {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(empty()),
             Err(e) => return Err(Error::unavailable(format!("the state file: {e}"))),
         };
-        let v: Value = serde_json::from_slice(&bytes)
+        let mut v: Value = serde_json::from_slice(&bytes)
             .map_err(|e| Error::unavailable(format!("the state file is broken: {e}")))?;
         if v["version"] != 1 || !v["sets"].is_object() {
             return Err(Error::unavailable(
                 "the state file is not one this tool writes",
             ));
         }
+        simplify_targets(&mut v);
         Ok(v)
     }
 
@@ -793,7 +814,9 @@ impl<'a> Transactions<'a> {
         let mut reports = Vec::new();
         for j in journals {
             let id = j["id"].clone();
-            let intent = &j["intent"];
+            let mut intent = j["intent"].clone();
+            simplify_targets(&mut intent);
+            let intent = &intent;
             if intent["kind"] != KIND {
                 return Err(Error::internal(format!(
                     "journal {id} is not one this tool began"

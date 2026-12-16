@@ -162,12 +162,19 @@ fn lines(items: &[String]) -> String {
     items.iter().map(|s| line(s)).collect::<Vec<_>>().join("\n")
 }
 
+fn shown(p: &Path) -> String {
+    #[cfg(windows)]
+    return open_os::shown(p);
+    #[cfg(not(windows))]
+    p.display().to_string()
+}
+
 pub(super) fn path(p: &Path) -> String {
-    line(&p.display().to_string())
+    line(&shown(p))
 }
 
 pub(crate) fn fits_in_words(p: &Path) -> bool {
-    p.display().to_string().chars().count() <= PATH_IN_WORDS
+    shown(p).chars().count() <= PATH_IN_WORDS
 }
 
 pub(crate) fn add_on_says(words: &str) -> String {
