@@ -246,8 +246,11 @@ jobs:
             [ -f "$contents/$f" ] || { echo "the bundle has no $f"; exit 1; }
           done
           if [ "$RUNNER_ARCH" = ARM64 ]; then
-            codesign --verify --strict --verbose=2 "$contents/MacOS/pluxy-app"
-            codesign --verify --strict --verbose=2 "$contents/MacOS/pluxy"
+            programs="$RUNNER_TEMP/local-build-programs"
+            mkdir "$programs"
+            cp "$contents/MacOS/pluxy-app" "$contents/MacOS/pluxy" "$programs/"
+            codesign --verify --strict --verbose=2 "$programs/pluxy-app"
+            codesign --verify --strict --verbose=2 "$programs/pluxy"
           fi
           recorded() {
             sum=$(shasum -a 256 "$1/MacOS/pluxy" | cut -d' ' -f1)
