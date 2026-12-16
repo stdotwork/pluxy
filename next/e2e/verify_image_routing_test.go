@@ -17,8 +17,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 type verifyImageRequest struct {
@@ -69,7 +67,6 @@ func (u *verifyImageUpstream) requests() []verifyImageRequest {
 
 func startVerifyCodexImagesCore(t *testing.T, upstreamURL string) string {
 	t.Helper()
-	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	return runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"management_key": managementKeyHash,
@@ -127,6 +124,7 @@ func verifyAddImagePart(t *testing.T, w *multipart.Writer, field, filename strin
 }
 
 func TestVerifyImagesLongGenerationRoundTrip(t *testing.T) {
+	t.Parallel()
 	prompt := strings.Repeat("a detailed night city, rain, reflections, ", 50000)
 	image := bytes.Repeat([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, 512*1024)
 	reply, err := json.Marshal(map[string]any{
@@ -204,6 +202,7 @@ func TestVerifyImagesLongGenerationRoundTrip(t *testing.T) {
 }
 
 func TestVerifyImagesMultipartEditRoundTrip(t *testing.T) {
+	t.Parallel()
 	prompt := strings.TrimSpace(strings.Repeat("make the product label readable, keep the shadows, ", 25000))
 	image := bytes.Repeat([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, 256*1024)
 	mask := bytes.Repeat([]byte{0x00, 0xff, 0x00, 0xff}, 128*1024)

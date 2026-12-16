@@ -31,6 +31,7 @@ func addKeyAccount(t *testing.T, base string, srv *oauthtest.Server, id string) 
 }
 
 func TestRemovingADeviceListsTheAPIKeysItWasLent(t *testing.T) {
+	t.Parallel()
 	for _, offline := range []bool{false, true} {
 		name := "online"
 		if offline {
@@ -67,6 +68,7 @@ func TestRemovingADeviceListsTheAPIKeysItWasLent(t *testing.T) {
 }
 
 func TestDeviceRemovePrintsTheKeysToRotate(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home := oauthLinkCore(t)
 	dev := oauthLinkCore(t)
@@ -120,6 +122,7 @@ func removeDevice(t *testing.T, home linkCore) mgmt.DeviceRemoved {
 }
 
 func TestAKeyReplacedOnTheHomeIsListedOnceAsTheNewOne(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home := oauthLinkCore(t)
 	dev := oauthLinkCore(t)
@@ -142,6 +145,7 @@ func TestAKeyReplacedOnTheHomeIsListedOnceAsTheNewOne(t *testing.T) {
 }
 
 func TestAKeyReplacedWhileTheDeviceWasOfflineIsNotListed(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home := oauthLinkCore(t)
 	dev := startStoppableHome(t)
@@ -162,6 +166,7 @@ func TestAKeyReplacedWhileTheDeviceWasOfflineIsNotListed(t *testing.T) {
 }
 
 func TestTheKeyOfAnAccountRemovedFromTheHomeIsStillListed(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home := oauthLinkCore(t)
 	dev := oauthLinkCore(t)

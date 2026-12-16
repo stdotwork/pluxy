@@ -122,6 +122,7 @@ func verifyCodexWSInputTexts(input []map[string]any) []string {
 }
 
 func TestVerifyCodexWebSocketMergeKeepsItemIDsUnique(t *testing.T) {
+	t.Parallel()
 	u := newVerifyCodexWSUpstream(t)
 	base := verifyCodexWSStart(t, u)
 
@@ -185,6 +186,7 @@ func TestVerifyCodexWebSocketMergeKeepsItemIDsUnique(t *testing.T) {
 }
 
 func TestVerifyCodexWebSocketWarmupCostsNoUpstreamRequest(t *testing.T) {
+	t.Parallel()
 	u := newVerifyCodexWSUpstream(t)
 	base := verifyCodexWSStart(t, u)
 

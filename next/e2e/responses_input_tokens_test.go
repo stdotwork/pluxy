@@ -12,6 +12,7 @@ import (
 )
 
 func TestResponsesInputTokens(t *testing.T) {
+	t.Parallel()
 	const (
 		requestBody  = `{"model":"gpt-test","instructions":"Be brief.","input":[{"role":"user","content":[{"type":"input_text","text":"Say hello"}]}],"tools":[{"type":"function","name":"get_weather","description":"Weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}]}`
 		upstreamBody = `{"object":"response.input_tokens","input_tokens":321}`

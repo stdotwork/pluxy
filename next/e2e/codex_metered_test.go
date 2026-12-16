@@ -67,6 +67,7 @@ type meteredAccounts struct {
 }
 
 func TestCodexMeteredLimitFrameReachesTheAccountQuota(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	srv.ReplyFrames = []string{fmt.Sprintf(`{"type":"codex.rate_limits","plan_type":"plus","metered_limit_name":"codex_bengalfox",
 		"rate_limits":{"allowed":true,"limit_reached":false,"primary":{"used_percent":64,"window_minutes":300,"reset_at":%d},"secondary":null},
@@ -103,6 +104,7 @@ func TestCodexMeteredLimitFrameReachesTheAccountQuota(t *testing.T) {
 }
 
 func TestCodexPaymentRequiredShowsTheProviderCode(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	base := codexSubscriptionCore(t, srv)
 	srv.PaymentRequired = true

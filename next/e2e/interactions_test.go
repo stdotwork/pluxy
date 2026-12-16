@@ -147,6 +147,7 @@ func bodyFields(t *testing.T, raw []byte) map[string]json.RawMessage {
 }
 
 func TestInteractionsNonStreaming(t *testing.T) {
+	t.Parallel()
 	const reply = `{"id":"v1_abc","status":"completed","model":"gemini-2.5-flash","outputs":[{"type":"text","text":"Hello!"}],"usage":{"total_input_tokens":3,"total_output_tokens":2}}`
 
 	t.Run("default revision", func(t *testing.T) {
@@ -221,6 +222,7 @@ func TestInteractionsNonStreaming(t *testing.T) {
 }
 
 func TestInteractionsStreamArrivesIncrementally(t *testing.T) {
+	t.Parallel()
 	readFirst := make(chan struct{})
 	var timedOut atomic.Bool
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
@@ -305,6 +307,7 @@ func TestInteractionsStreamArrivesIncrementally(t *testing.T) {
 }
 
 func TestInteractionsAgent(t *testing.T) {
+	t.Parallel()
 	const reply = `{"id":"v1_agent","status":"in_progress"}`
 	up := newFakeGemini(t, jsonReply(reply))
 	base := startInteractionsCore(t, interactionsAccount{id: "g1", key: interactionsKey, baseURL: up.URL, enabled: true})
@@ -380,6 +383,7 @@ func TestInteractionsAccountWithTheSettingOffIsRefused(t *testing.T) {
 }
 
 func TestInteractionsStreamBreaksMidway(t *testing.T) {
+	t.Parallel()
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != interactionsPath {
 			http.NotFound(w, r)
@@ -498,6 +502,7 @@ func TestInteractionsValidation(t *testing.T) {
 }
 
 func TestInteractionsUsageRecorded(t *testing.T) {
+	t.Parallel()
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if strings.Contains(string(body), `"stream":true`) {

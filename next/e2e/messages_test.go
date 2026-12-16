@@ -10,6 +10,7 @@ import (
 )
 
 func TestMessagesDropPolicy(t *testing.T) {
+	t.Parallel()
 	const body = `{"model":"gpt-test","max_tokens":64,"messages":[
 		{"role":"user","content":"Hi"},
 		{"role":"assistant","content":[{"type":"redacted_thinking","data":"opaque"},{"type":"text","text":"Hello."}]},
@@ -54,6 +55,7 @@ func TestMessagesDropPolicy(t *testing.T) {
 }
 
 func TestMessagesUpstreamErrorDoesNotLeakCredential(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/messages" {

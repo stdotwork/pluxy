@@ -49,6 +49,7 @@ func (c *mcore) logsDir() string { return filepath.Join(filepath.Dir(c.path), "l
 var logLine = regexp.MustCompile(`^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}\] \[(info |warn |error)\] `)
 
 func TestLogFiles(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)

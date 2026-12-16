@@ -69,6 +69,7 @@ func TestServiceModelNamesReachEveryAccount(t *testing.T) {
 }
 
 func TestManagementModels(t *testing.T) {
+	t.Parallel()
 	const secret = "sk-models-secret-key"
 	account := func(id string, models ...any) map[string]any {
 		a := map[string]any{
@@ -179,6 +180,7 @@ func listModels(t *testing.T, base string) []string {
 }
 
 func TestModelListRefreshAndKeepLastGood(t *testing.T) {
+	t.Parallel()
 	var (
 		mu     sync.Mutex
 		models = []string{"m-one"}

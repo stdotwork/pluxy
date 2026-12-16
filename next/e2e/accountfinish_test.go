@@ -54,6 +54,7 @@ func accountShows(t *testing.T, env []string, id string) {
 }
 
 func TestCLIAccountAddNoWaitThenFinish(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/account", "0.1.0")
 	base := runCore(t, map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
@@ -77,6 +78,7 @@ func TestCLIAccountAddNoWaitThenFinish(t *testing.T) {
 }
 
 func TestCLIAccountFinishWithAProviderExtension(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	base := startClaudeCore(t)
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}

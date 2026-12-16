@@ -11,6 +11,7 @@ import (
 )
 
 func TestQuotaHistoryIsSuggestedOnAnAccountPageAndInstalls(t *testing.T) {
+	t.Parallel()
 	out := t.TempDir()
 	runPack(t, buildPackTool(t), out, "-extensions", "quota-history")
 	u := newMessagesUpstream(t)

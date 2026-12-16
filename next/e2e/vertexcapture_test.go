@@ -11,6 +11,7 @@ import (
 )
 
 func TestVertexTokenExchangeIsNotCaptured(t *testing.T) {
+	t.Parallel()
 	srv := geminitest.New(t)
 	key := srv.ServiceAccount("leak-project", true)
 	r := runLeak(t, filepath.Join(binDir, "gemini", "pluxy-extension.json"), "gemini-2.5-flash",

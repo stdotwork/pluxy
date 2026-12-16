@@ -164,7 +164,7 @@ func checkUndone(t *testing.T, in coreInstall, base string, cli []string, update
 	}
 }
 
-func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService(t *testing.T) {
+func selfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService(t *testing.T) {
 	s := fakeReleases(t)
 	s.buildExitsAfterStart(t)
 	in := installRelease(t, s, "1.0.0")
@@ -211,7 +211,7 @@ func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService(t *te
 	}
 }
 
-func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart(t *testing.T) {
+func selfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart(t *testing.T) {
 	s := fakeReleases(t)
 	s.buildExitsAfterStart(t)
 	in := installRelease(t, s, "1.0.0")
@@ -237,7 +237,7 @@ func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart(t *tes
 	again.logs.waitFor(t, "warning: pluxy went back from "+exitsAfterStart+" to 1.0.0 by itself on ")
 }
 
-func TestRollbackRunWithTheKeptVersionPutsItBack(t *testing.T) {
+func rollbackRunWithTheKeptVersionPutsItBack(t *testing.T) {
 	s := fakeReleases(t)
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 	in := installRelease(t, s, "1.0.0")

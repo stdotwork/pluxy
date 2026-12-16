@@ -6,6 +6,7 @@ import (
 )
 
 func TestTopLevelHelpFlagsListTheCommandsAndWhereToStart(t *testing.T) {
+	t.Parallel()
 	for _, flag := range []string{"--help", "-h", "-help"} {
 		r := runCLI(t, nil, flag)
 		if r.code != 0 || !strings.Contains(r.stdout, "start here:\n  pluxy setup ") || !strings.Contains(r.stdout, "pluxy setup --yes --json") ||

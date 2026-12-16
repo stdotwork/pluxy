@@ -40,6 +40,7 @@ func extensionPID(t *testing.T, base, id string) int {
 }
 
 func TestExtDevReloadsOnlyTheFolderItWatches(t *testing.T) {
+	t.Parallel()
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

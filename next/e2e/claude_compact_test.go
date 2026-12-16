@@ -12,6 +12,7 @@ import (
 )
 
 func TestClaudeResponsesCompact(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
 		w.Header().Set("Content-Type", "application/json")

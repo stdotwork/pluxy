@@ -367,7 +367,24 @@ func fileDigest(t *testing.T, path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func TestSelfUpdateChecksUpdatesRestartsAndRollsBack(t *testing.T) {
+func TestSelfUpdateAgainstOneReleaseSite(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"ChecksUpdatesRestartsAndRollsBack", selfUpdateChecksUpdatesRestartsAndRollsBack},
+		{"StopWhileCoreWaitsToRestartStopsIt", selfUpdateStopWhileCoreWaitsToRestartStopsIt},
+		{"WithNoCoreRunningUpdatesTheProgramItself", selfUpdateWithNoCoreRunningUpdatesTheProgramItself},
+		{"ToAVersionThatExitsAfterItStartsGoesBackUnderTheService", selfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService},
+		{"ToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart", selfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart},
+		{"RollbackRunWithTheKeptVersionPutsItBack", rollbackRunWithTheKeptVersionPutsItBack},
+	} {
+		t.Run(c.name, c.run)
+	}
+}
+
+func selfUpdateChecksUpdatesRestartsAndRollsBack(t *testing.T) {
 	s := fakeReleases(t)
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 	in := installRelease(t, s, "1.0.0")
@@ -558,7 +575,7 @@ func TestSelfUpdateChecksUpdatesRestartsAndRollsBack(t *testing.T) {
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 }
 
-func TestSelfUpdateStopWhileCoreWaitsToRestartStopsIt(t *testing.T) {
+func selfUpdateStopWhileCoreWaitsToRestartStopsIt(t *testing.T) {
 	s := fakeReleases(t)
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 	in := installRelease(t, s, "1.0.0")
@@ -630,7 +647,7 @@ func TestSelfUpdateStopWhileCoreWaitsToRestartStopsIt(t *testing.T) {
 	}
 }
 
-func TestSelfUpdateWithNoCoreRunningUpdatesTheProgramItself(t *testing.T) {
+func selfUpdateWithNoCoreRunningUpdatesTheProgramItself(t *testing.T) {
 	s := fakeReleases(t)
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 	in := installRelease(t, s, "1.0.0")

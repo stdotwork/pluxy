@@ -107,6 +107,7 @@ func answeredBy(addr string) string {
 }
 
 func TestSwitchFromCPAAndBack(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

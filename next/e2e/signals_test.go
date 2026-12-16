@@ -16,6 +16,7 @@ import (
 )
 
 func TestStopRightAfterListening(t *testing.T) {
+	t.Parallel()
 	for i := range 20 {
 		path := filepath.Join(t.TempDir(), "config.json")
 		writeConfig(t, path, map[string]any{
@@ -67,6 +68,7 @@ func TestStopRightAfterListening(t *testing.T) {
 }
 
 func TestStopFinishesAReplyStillStreaming(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = u.streamReply
 	path := filepath.Join(t.TempDir(), "config.json")

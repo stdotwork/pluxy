@@ -152,6 +152,7 @@ func messagesBlocks(t *testing.T, reply string, stream bool) []map[string]any {
 }
 
 func TestOpenRouterReasoningDetailsSurviveAToolTurnFromAMessagesClient(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name         string
 		stream, late bool
@@ -197,6 +198,7 @@ func TestOpenRouterReasoningDetailsSurviveAToolTurnFromAMessagesClient(t *testin
 }
 
 func TestOpenRouterReasoningDetailsStayOutOfAResponsesReply(t *testing.T) {
+	t.Parallel()
 	base := openRouterCore(t, openRouterUpstream(t, false))
 	code, reply := clientPost(t, base, "/v1/responses", fmt.Sprintf(`{"model":%q,"input":"What is it?","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]}`, openRouterModel), nil)
 	if code != http.StatusOK {

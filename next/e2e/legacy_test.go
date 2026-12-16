@@ -205,6 +205,7 @@ func listed(out string) map[string]bool {
 }
 
 func TestImportCPA(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	kimi := kimitest.New(t)
 	kimiAccess, kimiRefresh := kimi.Grant()
@@ -443,6 +444,7 @@ type row struct {
 }
 
 func TestImportCPABcryptKey(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	const hash = "$2a$10$abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234"
 	yamlPath := filepath.Join(work, "config.yaml")
@@ -480,6 +482,7 @@ func TestImportCPABcryptKey(t *testing.T) {
 }
 
 func TestImportCPARefusalShowsNoSecret(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	yamlPath := filepath.Join(work, "config.yaml")
 	cfg := "management: {secret-key: fake-secret-e2e}\nrouting: {cooldown: {quota-response-mode: fake-secret-e2e}}\n"
@@ -495,6 +498,7 @@ func TestImportCPARefusalShowsNoSecret(t *testing.T) {
 }
 
 func TestImportCPAMissingFile(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	core := filepath.Join(t.TempDir(), "config.json")
 	startJSONCore(t, core)
@@ -524,6 +528,7 @@ func TestImportCPAMissingFile(t *testing.T) {
 }
 
 func TestTodaysExampleConfigServes(t *testing.T) {
+	t.Parallel()
 	example, err := os.ReadFile("../internal/legacy/testdata/config.example.yaml")
 	if err != nil {
 		t.Fatal(err)

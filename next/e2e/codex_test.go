@@ -16,6 +16,7 @@ import (
 )
 
 func TestCodexSubscriptionLoginAndConcurrentRefresh(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	srv.AccessTTL = func(n int) time.Duration {
 		if n == 1 {
@@ -106,6 +107,7 @@ func TestCodexSubscriptionLoginAndConcurrentRefresh(t *testing.T) {
 }
 
 func TestCodexClientHeadersAndRemoteCompactionThroughCore(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",

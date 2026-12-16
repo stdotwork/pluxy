@@ -144,6 +144,7 @@ func linkDeviceAt(t *testing.T, home, dev linkCore, address string) {
 var matchShown = regexp.MustCompile(`match phrase: ([a-z]+-[a-z]+-[a-z]+)`)
 
 func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
+	t.Parallel()
 	home, dev := startLinkCore(t), startLinkCore(t)
 	waitForSetupScan(t, &mgmt.Client{URL: home.base, Key: managementKey})
 	before := home.files(t)

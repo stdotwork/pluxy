@@ -195,6 +195,7 @@ func statusReads(f *tailscaletest.Fake) int {
 }
 
 func TestFindHomesKeepsTheIPAddressWhileMagicDNSIsOff(t *testing.T) {
+	t.Parallel()
 	directIP, frontIP := spareLoopback(t), spareLoopback(t, 8080)
 	openHomeAt(t, directIP)
 	behind := openHomeAt(t, spareLoopback(t))
@@ -224,6 +225,7 @@ func TestFindHomesKeepsTheIPAddressWhileMagicDNSIsOff(t *testing.T) {
 }
 
 func TestFindHomesSaysWhyNothingWasLookedAt(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		st      tailscaletest.State

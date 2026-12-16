@@ -46,6 +46,7 @@ func (c linkCore) sources(t *testing.T) map[string]string {
 }
 
 func TestADeviceUsesItsHomesSignIn(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := oauthLinkCore(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")
@@ -148,6 +149,7 @@ func lastChatToken(t *testing.T, srv *oauthtest.Server) string {
 }
 
 func TestADeviceAsksItsHomeOnA401AndWaitsWhileItIsAway(t *testing.T) {
+	t.Parallel()
 	const shortLife = 150 * time.Second
 	srv := oauthtest.New(t)
 	var life atomic.Int64
@@ -271,6 +273,7 @@ func wantWaitingForHomeReply(t *testing.T, c linkCore) {
 }
 
 func TestADeviceWhoseLentTokenIsRefusedWhileItsHomeIsAwayAnswers503Not401(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")

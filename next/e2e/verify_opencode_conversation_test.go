@@ -101,6 +101,7 @@ func verifyText(events []verifySSEEvent) string {
 }
 
 func TestVerifyOpenCodeStreamedToolConversation(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -238,6 +239,7 @@ func TestVerifyOpenCodeStreamedToolConversation(t *testing.T) {
 }
 
 func TestVerifyOpenCodeTitleStream(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -285,6 +287,7 @@ func TestVerifyOpenCodeTitleStream(t *testing.T) {
 }
 
 func TestVerifyOpenCodeSubagentKeepsParentAffinity(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
 	base := startCoreAccounts(t, u, map[string]any{"session_affinity": map[string]any{}}, "sk-a", "sk-b")

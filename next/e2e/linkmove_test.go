@@ -64,6 +64,7 @@ func copyCredentials(t *testing.T, from, to string) {
 }
 
 func TestADeviceMovesItsOwnSignInToTheHomeAndItIsLentBack(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, dev.base, srv, "mine")
@@ -101,6 +102,7 @@ func TestADeviceMovesItsOwnSignInToTheHomeAndItIsLentBack(t *testing.T) {
 }
 
 func TestAMoveWhileTheHomeIsAwayChangesNothing(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, dev.base, srv, "mine")
@@ -126,6 +128,7 @@ func TestAMoveWhileTheHomeIsAwayChangesNothing(t *testing.T) {
 }
 
 func TestAMoveThatCannotConnectToTheHomeSendsNothingAndKeepsTheRefresh(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, dev.base, srv, "mine")
@@ -147,6 +150,7 @@ func TestAMoveThatCannotConnectToTheHomeSendsNothingAndKeepsTheRefresh(t *testin
 }
 
 func TestAMoveTheHomeRefusesKeepsTheDevicesCopyAndItsRefresh(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, dev.base, srv, "mine")
@@ -175,6 +179,7 @@ func TestAMoveTheHomeRefusesKeepsTheDevicesCopyAndItsRefresh(t *testing.T) {
 }
 
 func TestADeviceMadeTheHomeFromABackupAndAnotherDeviceLinksToIt(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home := startStoppableHome(t)
 	deviceLogin(t, home.base, srv, "work")
@@ -223,6 +228,7 @@ func otherUser(t *testing.T) *oauthtest.Server {
 }
 
 func TestARefusedTakeOverLeavesTheLinkAsItWas(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")
@@ -413,6 +419,7 @@ func movePendingBehindAFront(t *testing.T, srv *oauthtest.Server, mode string) (
 }
 
 func TestAMoveWhoseReplyFailsStaysPausedUntilTheHomeConfirms(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"500", "502", "empty"} {
 		t.Run(mode, func(t *testing.T) {
 			srv := oauthtest.New(t)
@@ -454,6 +461,7 @@ func TestAMoveWhoseReplyFailsStaysPausedUntilTheHomeConfirms(t *testing.T) {
 }
 
 func TestATakeOverEndsAPendingMoveWithTheHomesCopy(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev, _ := movePendingBehindAFront(t, srv, "502")
 	backup := t.TempDir()
@@ -486,6 +494,7 @@ func TestATakeOverEndsAPendingMoveWithTheHomesCopy(t *testing.T) {
 }
 
 func TestAMoveTheHomeTookButTheDeviceCouldNotFinishEndsOnTheNextConnect(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a folder this user cannot write")
 	}
@@ -571,6 +580,7 @@ func refreshesItsOwn(t *testing.T, dev linkCore, srv *oauthtest.Server, id strin
 }
 
 func TestAMoveTheHomesPluxyDidNotTakeLeavesTheSignInOnTheDevice(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"404", "401"} {
 		t.Run(mode, func(t *testing.T) {
 			srv := oauthtest.New(t)
@@ -593,6 +603,7 @@ func TestAMoveTheHomesPluxyDidNotTakeLeavesTheSignInOnTheDevice(t *testing.T) {
 }
 
 func TestATakeOverFromABackupWithoutAPendingMoveGivesTheAccountBack(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev, _ := movePendingBehindAFront(t, srv, "502")
 	deviceLogin(t, home.base, otherUser(t), "work")
@@ -614,6 +625,7 @@ func TestATakeOverFromABackupWithoutAPendingMoveGivesTheAccountBack(t *testing.T
 }
 
 func TestLinkingToAnotherHomeEndsAMoveToTheOldOne(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	old, dev, _ := movePendingBehindAFront(t, srv, "502")
 	old.stop()
@@ -718,6 +730,7 @@ func (h *stoppableHome) restart(t *testing.T) {
 }
 
 func TestSigningInAgainCancelsAPendingMove(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev, front := movePendingBehindAFront(t, srv, "502")
 	pendingMove(t, dev, front, otherUser(t), "zz")
@@ -740,6 +753,7 @@ func TestSigningInAgainCancelsAPendingMove(t *testing.T) {
 }
 
 func TestAMoveSentAgainStaysPendingUnlessTheHomeItselfRefusesIt(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"401", "403", "404"} {
 		t.Run(mode, func(t *testing.T) {
 			srv := oauthtest.New(t)
@@ -776,6 +790,7 @@ func TestAMoveSentAgainStaysPendingUnlessTheHomeItselfRefusesIt(t *testing.T) {
 }
 
 func TestAMoveCancelledWhileTheDeviceSendsItsMovesAgainIsNotSent(t *testing.T) {
+	t.Parallel()
 	srv, other := oauthtest.New(t), otherUser(t)
 	home, dev, front := movePendingBehindAFront(t, srv, "502")
 	pendingMove(t, dev, front, other, "zz")
@@ -816,6 +831,7 @@ func TestAMoveCancelledWhileTheDeviceSendsItsMovesAgainIsNotSent(t *testing.T) {
 }
 
 func TestASignInWhileTheMoveIsOnItsWayIsKeptAndTheMoveIsNotReportedDone(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev, front := behindAFront(t, srv)
 	type signedIn struct {
@@ -849,6 +865,7 @@ func TestASignInWhileTheMoveIsOnItsWayIsKeptAndTheMoveIsNotReportedDone(t *testi
 }
 
 func TestATakeOverSkipsTheSameUserOnlyWhileTheDevicesCopyIsUsable(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "mine")
@@ -895,6 +912,7 @@ func TestATakeOverSkipsTheSameUserOnlyWhileTheDevicesCopyIsUsable(t *testing.T) 
 }
 
 func TestAMoveToAHomeWithoutTheProviderIsRefusedAndKept(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := startLinkCore(t), oauthLinkCore(t)
 	deviceLogin(t, dev.base, srv, "mine")
@@ -945,6 +963,7 @@ func oauthDeviceWithTailscale(t *testing.T, st tailscaletest.State) (linkCore, *
 }
 
 func TestAMoveOverPlainHTTPGoesOnlyToAnAddressTailscaleEncrypts(t *testing.T) {
+	t.Parallel()
 	skipListenBeyondLoopbackOnADesktop(t)
 	ip := networkAddress(t)
 	if ip == "" {

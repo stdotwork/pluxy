@@ -82,6 +82,7 @@ func (p geminiPool) onlyMaker(t *testing.T, what string, calls []geminitest.Reso
 }
 
 func TestGeminiResourcesStayOnTheirAccount(t *testing.T) {
+	t.Parallel()
 	p := startGeminiPool(t)
 
 	code, _, raw := p.do(t, http.MethodPost, "/v1beta/cachedContents",
@@ -157,6 +158,7 @@ func (p geminiPool) generateKeys(n int) []string {
 }
 
 func TestGeminiGenerateGoesToItsCachesAccount(t *testing.T) {
+	t.Parallel()
 	p := startGeminiPoolServing(t, "gemini-2.5-flash")
 
 	code, _, raw := p.do(t, http.MethodPost, "/v1beta/cachedContents",
@@ -226,6 +228,7 @@ func (p geminiPool) makeCacheDirectly(t *testing.T) string {
 }
 
 func TestGeminiUploadedFileStaysOnItsAccount(t *testing.T) {
+	t.Parallel()
 	p := startGeminiPoolServing(t, "gemini-2.5-flash")
 	data := strings.Repeat("a line of notes\n", 4096)
 	half := len(data) / 2
@@ -283,6 +286,7 @@ func TestGeminiUploadedFileStaysOnItsAccount(t *testing.T) {
 }
 
 func TestGeminiFileDownloadKeepsItsBytes(t *testing.T) {
+	t.Parallel()
 	p := startGeminiPoolServing(t, "gemini-2.5-flash")
 	data := make([]byte, 3*256*1024+7)
 	for i := range data {

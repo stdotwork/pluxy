@@ -12,6 +12,7 @@ import (
 )
 
 func TestQuotaReadsWithAMaxAgeServeAFreshReadingAndNeverAskTheProviderForNoQuota(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/quotarefresh", "1.0.0")
 	dir := t.TempDir()
 	logOf := func(id string) string { return filepath.Join(dir, id+".log") }
@@ -89,6 +90,7 @@ func TestQuotaReadsWithAMaxAgeServeAFreshReadingAndNeverAskTheProviderForNoQuota
 }
 
 func TestQuotaOfATurnedOffAccountIsItsLastReadingOrHowToTurnItOn(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/quotarefresh", "1.0.0")
 	dir := t.TempDir()
 	log := filepath.Join(dir, "read.log")

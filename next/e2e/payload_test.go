@@ -147,6 +147,7 @@ var payloadChannels = map[string]struct{ channel, root string }{
 }
 
 func TestPayloadEveryExtension(t *testing.T) {
+	t.Parallel()
 	for _, ext := range proxyExtensions {
 		ch, ok := payloadChannels[ext.id]
 		if !ok {
@@ -349,6 +350,7 @@ requests:` + strings.ReplaceAll(examplePayload, "\n", "\n  "))
 }
 
 func TestPayloadDefaultAndClientHeaders(t *testing.T) {
+	t.Parallel()
 	up := newPayloadUpstream(t, false)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -391,6 +393,7 @@ func TestPayloadDefaultAndClientHeaders(t *testing.T) {
 }
 
 func TestPayloadRetryAppliedOnce(t *testing.T) {
+	t.Parallel()
 	up := newPayloadUpstream(t, true)
 	account := func(id string) map[string]any {
 		return map[string]any{"id": id, "models": []string{"gpt-5.4"}, "settings": map[string]any{"base_url": up.URL + "/" + id},
@@ -438,6 +441,7 @@ func TestPayloadRetryAppliedOnce(t *testing.T) {
 }
 
 func TestPayloadStreamingCountAndEndpoint(t *testing.T) {
+	t.Parallel()
 	rules := map[string]any{"override": []any{map[string]any{"models": []any{map[string]any{"name": "m-payload"}}, "params": map[string]any{"pluxy_e2e": "set"}}}}
 	core := func(up *payloadUpstream, manifest string) string {
 		return runCore(t, map[string]any{
@@ -499,6 +503,7 @@ func TestPayloadStreamingCountAndEndpoint(t *testing.T) {
 }
 
 func TestPayloadRefusedAndManaged(t *testing.T) {
+	t.Parallel()
 	badPath := map[string]any{"filter": []any{map[string]any{"models": []any{map[string]any{"name": "m-payload"}}, "params": []string{"tools.*.name"}}}}
 	badRaw := map[string]any{"default-raw": []any{map[string]any{"models": []any{map[string]any{"name": "m-payload"}}, "params": map[string]any{"a": "{not json"}}}}
 	const pathMsg, rawMsg = `payload.filter[0].params: path "tools.*.name"`, `payload.default-raw[0].params["a"]: the raw value is not valid JSON`
@@ -609,6 +614,7 @@ func TestPayloadRefusedAndManaged(t *testing.T) {
 }
 
 func TestPayloadSeesTheClientsSuffixWhenTheUpstreamHasItsOwn(t *testing.T) {
+	t.Parallel()
 	up := newPayloadUpstream(t, false)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",

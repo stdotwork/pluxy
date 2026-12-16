@@ -299,6 +299,7 @@ func (r *hookRig) chat(body string) (status int, header http.Header, text string
 }
 
 func TestHookGatePastItsBudgetFollowsOnError(t *testing.T) {
+	t.Parallel()
 	u := newHookUpstream(t)
 	r := startHookRig(t, oneChatAccount(u))
 
@@ -346,6 +347,7 @@ func TestHookGatePastItsBudgetFollowsOnError(t *testing.T) {
 }
 
 func TestHookBreakerOpensAfterFiveTimeouts(t *testing.T) {
+	t.Parallel()
 	t.Run("on_error refuse", func(t *testing.T) {
 		u := newHookUpstream(t)
 		r := startHookRig(t, oneChatAccount(u))
@@ -441,6 +443,7 @@ func hookStream(base string) (int, string, error) {
 }
 
 func TestHookHealthyGateServesEightyConcurrentStreams(t *testing.T) {
+	t.Parallel()
 	const streams = 80
 	u := newHookUpstream(t)
 	u.hold = make(chan struct{})
@@ -486,6 +489,7 @@ func TestHookHealthyGateServesEightyConcurrentStreams(t *testing.T) {
 }
 
 func TestHookRequestTransformReplacesTextInTheClientsRequest(t *testing.T) {
+	t.Parallel()
 	u := newMessagesUpstream(t)
 	r := startHookRig(t, messagesAccount(u))
 	r.configure(map[string]any{"replace_from": "BANANA", "replace_to": "mango"})
@@ -534,6 +538,7 @@ func TestHookRequestTransformReplacesTextInTheClientsRequest(t *testing.T) {
 }
 
 func TestHookAttemptHooksSetHeadersAndSkipAccounts(t *testing.T) {
+	t.Parallel()
 	u := newHookUpstream(t)
 	r := startHookRig(t, chatExtension(u, hookAccount{id: "acct-a", key: "key-a", priority: 2}, hookAccount{id: "acct-b", key: "key-b", priority: 1}))
 	r.configure(map[string]any{"header_name": "X-Test-Hook", "header_value": "on"})
@@ -616,6 +621,7 @@ func TestHookReplyTapGetsTheEventsAndNeverHoldsTheStream(t *testing.T) {
 }
 
 func TestHookPackageWhoseProgramCannotStartRefusesRequests(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		break_ func(t *testing.T, program string)

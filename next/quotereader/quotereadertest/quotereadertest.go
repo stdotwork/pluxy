@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const OllamaBalance = `{
@@ -64,7 +64,7 @@ type Server struct {
 }
 
 func New(t testing.TB) *Server {
-	t.Setenv(protocol.EnvTestLoginHosts, "1")
+	testenv.AllowTestLoginHosts(t)
 	s := &Server{keys: map[string]bool{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)

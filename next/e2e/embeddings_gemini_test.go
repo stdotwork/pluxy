@@ -14,6 +14,7 @@ import (
 )
 
 func TestGeminiEmbeddings(t *testing.T) {
+	t.Parallel()
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -120,6 +121,7 @@ func TestGeminiEmbeddings(t *testing.T) {
 }
 
 func TestGeminiClientEmbedRoutesE2E(t *testing.T) {
+	t.Parallel()
 	const geminiSingleReply = `{"embedding":{"values":[0.25,0.5]},"usageMetadata":{"promptTokenCount":3}}`
 	const geminiBatchReply = `{"embeddings":[{"values":[1.0,2.0]},{"values":[3.0,4.0]}],"usageMetadata":{"promptTokenCount":6}}`
 
@@ -275,6 +277,7 @@ func TestGeminiClientEmbedRoutesE2E(t *testing.T) {
 }
 
 func TestGeminiClientEmbedFallbackOnUnsupportedField(t *testing.T) {
+	t.Parallel()
 	postGoogle := func(base, path, body string) *http.Response {
 		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, base+path, strings.NewReader(body))
 		if err != nil {

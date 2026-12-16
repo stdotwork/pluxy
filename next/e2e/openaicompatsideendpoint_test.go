@@ -11,6 +11,7 @@ import (
 )
 
 func TestOpenAICompatibleSideEndpointMissing(t *testing.T) {
+	t.Parallel()
 	const (
 		chatReply = `{"id":"chatcmpl_1","object":"chat.completion","created":1700000000,"model":"gpt-test",` +
 			`"choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],` +

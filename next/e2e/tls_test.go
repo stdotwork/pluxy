@@ -272,6 +272,7 @@ func TestSettingsEnableTLSAfterRestart(t *testing.T) {
 }
 
 func TestTLSListenerNeedsLoadableFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := map[string]any{
 		"listen":         "127.0.0.1:0",

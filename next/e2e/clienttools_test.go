@@ -16,6 +16,7 @@ import (
 )
 
 func TestEveryCodingToolConnectsAnswersAndDisconnects(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	env := isolatedSetupEnv(home, t.TempDir())
 	srv := oauthtest.New(t)

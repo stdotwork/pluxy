@@ -61,6 +61,7 @@ func readerReports(t *testing.T, logs *coreLog, calls ...string) map[string]read
 }
 
 func TestAPackageRefreshesQuotaListsModelsAndSendsANativeRequest(t *testing.T) {
+	t.Parallel()
 	readerBuild.once.Do(func() { readerBuild.err = buildReaderPackage() })
 	if readerBuild.err != nil {
 		t.Fatal(readerBuild.err)

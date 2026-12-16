@@ -12,6 +12,7 @@ import (
 )
 
 func TestGeminiEmbeddingsTokenIDFallback(t *testing.T) {
+	t.Parallel()
 	const openAIReply = `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2,0.3]}],"model":"text-embedding-3-small","usage":{"prompt_tokens":3,"total_tokens":3}}`
 
 	geminiUp := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {

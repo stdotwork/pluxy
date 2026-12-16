@@ -154,6 +154,7 @@ func chatReply(t *testing.T, base, key string, stream bool, header ...string) (i
 func i64Is(p *int64, want int64) bool { return p != nil && *p == want }
 
 func TestUsageRecordsRequests(t *testing.T) {
+	t.Parallel()
 	c := startManaged(t, false)
 	start := time.Now().Add(-time.Second)
 
@@ -268,6 +269,7 @@ func TestUsageRecordsRequests(t *testing.T) {
 }
 
 func TestUsageRecordsLeftOut(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -359,6 +361,7 @@ func (c *mcore) usageOn(t *testing.T) bool {
 }
 
 func TestUsageUpstreamModelAndCancel(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = u.streamReply
 	base := runCore(t, map[string]any{
@@ -420,6 +423,7 @@ func TestUsageUpstreamModelAndCancel(t *testing.T) {
 }
 
 func TestUsageRecordsWebSocketTurns(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -453,6 +457,7 @@ func TestUsageRecordsWebSocketTurns(t *testing.T) {
 }
 
 func TestUsageRecordsCacheWriteTokens(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
 		var req struct {
@@ -511,6 +516,7 @@ func TestUsageRecordsCacheWriteTokens(t *testing.T) {
 }
 
 func TestUsageSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -651,6 +657,7 @@ func TestUsageSurvivesRestart(t *testing.T) {
 }
 
 func TestUsageMultiDayRangeAndCLI(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -724,6 +731,7 @@ func TestUsageMultiDayRangeAndCLI(t *testing.T) {
 }
 
 func TestUsageCostsAModelAPersonPriced(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -800,6 +808,7 @@ func TestUsageCostsAModelAPersonPriced(t *testing.T) {
 }
 
 func TestUsagePricesAOneHourCacheWriteAtItsOwnRate(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
 		w.Header().Set("Content-Type", "application/json")

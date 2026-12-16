@@ -15,7 +15,7 @@ import (
 )
 
 func TestSignInThroughALoginProxy(t *testing.T) {
-	t.Setenv("PLUXY_TEST_LOGIN_HOSTS", "1")
+	t.Parallel()
 	srv := codextest.New(t)
 	global := newHTTPProxy(t, false)
 	base, _, logs := runCoreArgs(t, map[string]any{

@@ -16,6 +16,7 @@ import (
 )
 
 func TestManageThemesAPI(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
 	cfgContent := func(port int) []byte {
@@ -230,6 +231,7 @@ func TestManageThemesAPI(t *testing.T) {
 }
 
 func TestCLIThemes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
 	cfgContent := func(port int) []byte {

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/testenv"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const (
@@ -49,6 +50,8 @@ func TestMain(m *testing.M) {
 	if err := build(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	} else if err := ownHome(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	} else if err := os.Setenv(protocol.EnvTestLoginHosts, "1"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	} else {
 		code = testenv.Run(m)
@@ -541,6 +544,7 @@ func readData(t *testing.T, r *bufio.Reader) string {
 }
 
 func TestStreamingChatThroughExtension(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = u.streamReply
 	base := startCore(t, u)
@@ -621,6 +625,7 @@ func TestStreamingChatThroughExtension(t *testing.T) {
 }
 
 func TestNonStreamingChat(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -672,6 +677,7 @@ func TestNonStreamingChat(t *testing.T) {
 }
 
 func TestNonStreamingChatPutsOtherChoicesTogether(t *testing.T) {
+	t.Parallel()
 	for _, last := range []string{
 		`{"index":1,"delta":{},"finish_reason":"tool_calls"}`,
 		`{"index":1,"finish_reason":"tool_calls"}`,
@@ -722,6 +728,7 @@ func TestNonStreamingChatPutsOtherChoicesTogether(t *testing.T) {
 }
 
 func TestUpstreamRateLimitBecomesClientError(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -752,6 +759,7 @@ func TestUpstreamRateLimitBecomesClientError(t *testing.T) {
 }
 
 func TestClientKeyRequired(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = u.streamReply
 	base := startCore(t, u)
@@ -768,6 +776,7 @@ func TestClientKeyRequired(t *testing.T) {
 }
 
 func TestClientDisconnectCancelsUpstream(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = u.streamReply
 	base := startCore(t, u)

@@ -96,6 +96,7 @@ func (f *fakeOpenAIVideos) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestOpenAIVideoStaysOnItsAccount(t *testing.T) {
+	t.Parallel()
 	fake := &fakeOpenAIVideos{owner: map[string]string{}, polls: map[string]int{}}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)

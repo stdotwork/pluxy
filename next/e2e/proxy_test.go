@@ -83,6 +83,7 @@ var proxyExtensions = []struct {
 }
 
 func TestOutboundProxyEveryExtension(t *testing.T) {
+	t.Parallel()
 	for i, ext := range proxyExtensions {
 		t.Run(strings.TrimPrefix(ext.id, "pluxy/"), func(t *testing.T) {
 			t.Parallel()
@@ -196,6 +197,7 @@ func hasAny(list []string, sub string) bool {
 }
 
 func TestOutboundProxyTunnelsHTTPS(t *testing.T) {
+	t.Parallel()
 	tlsUp := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	t.Cleanup(tlsUp.Close)
 	p := newHTTPProxy(t, true)
@@ -234,6 +236,7 @@ func TestOutboundProxyTunnelsHTTPS(t *testing.T) {
 }
 
 func TestOutboundProxyWebSocket(t *testing.T) {
+	t.Parallel()
 	for _, scheme := range []string{"http", "socks5h"} {
 		t.Run(scheme, func(t *testing.T) {
 			u := newWSUpstream(t)
@@ -273,7 +276,7 @@ func TestOutboundProxyWebSocket(t *testing.T) {
 }
 
 func TestOutboundProxyLoginAndRefresh(t *testing.T) {
-	t.Setenv("PLUXY_TEST_LOGIN_HOSTS", "1")
+	t.Parallel()
 	srv := codextest.New(t)
 	p := newSOCKS5Proxy(t, true)
 	via := "http://" + net.JoinHostPort(proxiedHost, port(t, srv.URL))
@@ -324,6 +327,7 @@ func TestOutboundProxyLoginAndRefresh(t *testing.T) {
 }
 
 func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
+	t.Parallel()
 	up := newProxyUpstream(t)
 	httpProxy := newHTTPProxy(t, true)
 	socks := newSOCKS5Proxy(t, true)
@@ -469,6 +473,7 @@ func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
 }
 
 func TestOutboundProxyRefusesOtherSchemes(t *testing.T) {
+	t.Parallel()
 	cfg := map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},

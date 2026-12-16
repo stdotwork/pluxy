@@ -229,6 +229,7 @@ func fileKeyHash(t *testing.T, file string) string {
 }
 
 func TestManageConfigRead(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)
@@ -268,6 +269,7 @@ func TestManageConfigRead(t *testing.T) {
 }
 
 func TestManageConfigNeedsManagementKey(t *testing.T) {
+	t.Parallel()
 	c := startManaged(t, false)
 	for _, call := range []struct{ method, path string }{
 		{http.MethodGet, "/config"}, {http.MethodPost, "/config/validate"}, {http.MethodPut, "/config"},
@@ -304,6 +306,7 @@ func (c *mcore) strategyLine(to string) (from, replacement string) {
 }
 
 func TestManageConfigValidate(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)
@@ -424,6 +427,7 @@ func portOf(t *testing.T, file string) string {
 }
 
 func TestManageConfigPut(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)
@@ -504,6 +508,7 @@ func TestManageConfigPut(t *testing.T) {
 }
 
 func TestManageConfigPutRefusedDocument(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)
@@ -558,6 +563,7 @@ func (c *mcore) keys(t *testing.T) []keyView {
 func mask(k string) string { return k[:2] + "******" + k[len(k)-2:] }
 
 func TestManageClientKeys(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml, clientKey, secondClientKey, "short")
@@ -634,6 +640,7 @@ func TestManageClientKeys(t *testing.T) {
 }
 
 func TestManageClientKeysKeepsLastKey(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml, clientKey)
@@ -655,6 +662,7 @@ func TestManageClientKeysKeepsLastKey(t *testing.T) {
 }
 
 func TestManageManagementKeyRotate(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)
@@ -887,6 +895,7 @@ func TestManageTransientErrorCooldownRoundTrip(t *testing.T) {
 }
 
 func TestManageSettingsRefusals(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)
@@ -944,6 +953,7 @@ func (c *mcore) labelOf(t *testing.T, masked string) string {
 }
 
 func TestManageClientKeyLabels(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml, clientKey, secondClientKey)
@@ -1076,6 +1086,7 @@ func TestManageClientKeyLabels(t *testing.T) {
 }
 
 func TestManageClientKeyLabelsRefusesKeys(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml, clientKey, secondClientKey)
@@ -1102,6 +1113,7 @@ func TestManageClientKeyLabelsRefusesKeys(t *testing.T) {
 }
 
 func TestManageClientKeyLabelsThroughAliasOrMerge(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		block   func(id string) string
@@ -1157,6 +1169,7 @@ func TestManageClientKeyLabelsThroughAliasOrMerge(t *testing.T) {
 }
 
 func TestManageBodiesAreOneObject(t *testing.T) {
+	t.Parallel()
 	c := startManaged(t, false)
 	first := c.keys(t)[0]
 	before := c.snap(t)
@@ -1178,6 +1191,7 @@ func TestManageBodiesAreOneObject(t *testing.T) {
 }
 
 func TestManageClientKeyLabelsRefusesBadFile(t *testing.T) {
+	t.Parallel()
 	c := startManaged(t, false)
 	first := c.keys(t)[0]
 	cur := c.config(t)

@@ -59,6 +59,7 @@ func antigravityLogin(t *testing.T, base string, srv *agtest.Server, id string) 
 }
 
 func TestAntigravityAccount(t *testing.T) {
+	t.Parallel()
 	srv := agtest.New(t)
 	srv.PaidTier = "g1-pro-tier"
 	srv.TotalTokens = 42
@@ -162,6 +163,7 @@ func TestAntigravityAccount(t *testing.T) {
 }
 
 func TestAntigravityRequestsAreCosted(t *testing.T) {
+	t.Parallel()
 	srv := agtest.New(t)
 	srv.Models = map[string]map[string]any{
 		"gemini-3.8-flash-high": {"displayName": "Gemini 3.8 Flash (High)", "maxTokens": 1048576, "maxOutputTokens": 65536},

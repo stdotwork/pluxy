@@ -11,6 +11,7 @@ import (
 )
 
 func TestEmbeddingsThroughOpenAICompatible(t *testing.T) {
+	t.Parallel()
 	const reply = `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.25,0.5,0.75]}],"model":"text-embedding-3-small","usage":{"prompt_tokens":3,"total_tokens":3}}`
 
 	type request struct {
