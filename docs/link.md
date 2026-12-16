@@ -589,9 +589,11 @@ computer's MagicDNS name with core's port comes next, before its tailnet IP addr
 waits at most 2 seconds for Tailscale's answer; past that it gives the other addresses. It reuses
 an answer from Tailscale for 5 seconds.
 
-A device that comes through the share reaches core from `tailscale serve` on the home. On Linux the
-home sees that root's `tailscaled` forwards it and lists the device at its tailnet address; on macOS
-and Windows it cannot tell yet, and lists each such device at `127.0.0.1`. The share stays while
+A device that comes through the share reaches core from `tailscale serve` on the home. On Linux and
+macOS the home sees that Tailscale, run as root, forwards it and lists the device at its tailnet
+address; on Windows it cannot tell yet, and lists each such device at `127.0.0.1`. The Mac App Store
+app of Tailscale runs as the signed-in user, not root, so behind it the home lists each such device
+at `127.0.0.1` too; the Standalone app and the open-source `tailscaled` run as root. The share stays while
 core is stopped and after the home restarts, until `pluxy network unshare tailscale` or `pluxy
 uninstall` ([cli.md](cli.md#pluxy-network-share-method)).
 
