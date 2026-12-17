@@ -132,13 +132,18 @@ func TestALinkRequestWaitingForApprovalOutlivesATimeTheHomesAddressIsNotEncrypte
 	var refused atomic.Int32
 	var mu sync.Mutex
 	var conns []net.Conn
+	var down bool
 	n := p.node
 	n.resolve = f.resolve
 	n.dialIP = func(ctx context.Context, network, address string) (net.Conn, error) {
 		c, err := f.dial(ctx, network, address)
 		if err == nil {
 			mu.Lock()
-			conns = append(conns, c)
+			if down {
+				c.Close()
+			} else {
+				conns = append(conns, c)
+			}
 			mu.Unlock()
 		}
 		return c, err
@@ -161,6 +166,7 @@ func TestALinkRequestWaitingForApprovalOutlivesATimeTheHomesAddressIsNotEncrypte
 
 	encrypting.Store(false)
 	mu.Lock()
+	down = true
 	for _, c := range conns {
 		c.Close()
 	}
@@ -171,6 +177,9 @@ func TestALinkRequestWaitingForApprovalOutlivesATimeTheHomesAddressIsNotEncrypte
 		t.Fatalf("after a refused dial the request is %+v; want it still waiting for the home", s)
 	}
 
+	mu.Lock()
+	down = false
+	mu.Unlock()
 	encrypting.Store(true)
 	p.approve(t, s.Match)
 }
