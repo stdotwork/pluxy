@@ -422,11 +422,17 @@ func (c *Core) keepMovedOff(m movedSetting) error {
 
 func (c *Core) readyMovedPackage(ctx context.Context, m movedSetting, hash string) (started bool, err error) {
 	p, installed := c.cur.Load().pkgs[m.pkg]
-	switch {
-	case installed && p.Enabled:
+	if installed && p.Enabled {
 		return false, nil
+	}
+	if home := c.homeOfPackage(m.pkg); home != "" {
+		c.logMoveOnce(m, hash, "config: %s is kept but not read: %s now comes in package %s, which is managed on your home %s while this pluxy is linked to it; once the home has it turned on, this device does too and core moves the setting into it",
+			m.key(), m.what, m.pkg, home)
+		return false, errMoveWaits
+	}
+	switch {
 	case installed:
-		if _, err := c.setEnabledFromCore(m.pkg, true); err != nil {
+		if _, err := c.SetEnabled(m.pkg, true); err != nil {
 			return false, fmt.Errorf("turning on package %s: %w; %s stays in the config", m.pkg, err, m.key())
 		}
 		log.Printf("config: turned on package %s to run %s", m.pkg, m.what)
@@ -436,7 +442,7 @@ func (c *Core) readyMovedPackage(ctx context.Context, m movedSetting, hash strin
 			m.key(), m.what, m.pkg, m.pkg)
 		return false, errMoveWaits
 	}
-	if _, err := c.installPackage(ctx, InstallRequest{ID: m.pkg, Registry: server.BundledRegistry, Enable: true}, false); err != nil {
+	if _, err := c.installPackage(ctx, InstallRequest{ID: m.pkg, Registry: server.BundledRegistry, Enable: true}, true); err != nil {
 		return false, fmt.Errorf("installing package %s from the bundled registry: %w; %s stays in the config until the package is installed (pluxy ext install %s)", m.pkg, err, m.key(), m.pkg)
 	}
 	log.Printf("config: installed package %s from the bundled registry to run %s", m.pkg, m.what)
