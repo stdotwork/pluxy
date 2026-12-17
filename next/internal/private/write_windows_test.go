@@ -151,10 +151,13 @@ func holdTempUntil(t *testing.T, dir, prefix string, release <-chan struct{}) fu
 		for _, e := range entries {
 			if strings.HasPrefix(e.Name(), prefix) {
 				reader := openSharing(t, filepath.Join(dir, e.Name()), syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE)
+				closed := make(chan struct{})
 				go func() {
 					<-release
 					reader.Close()
+					close(closed)
 				}()
+				t.Cleanup(func() { <-closed })
 				return nil
 			}
 		}
