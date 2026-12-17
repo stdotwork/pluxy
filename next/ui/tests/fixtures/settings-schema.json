@@ -136,7 +136,7 @@
       "min": 0,
       "max": 2592000000,
       "default": 60000,
-      "about": "Default wait for a provider to start answering; 0 is no limit. A request that is not streamed has none until it is set."
+      "about": "Default wait for a provider to start answering; 0 is no limit. A request that is not streamed has none on its last attempt until it is set."
     },
     {
       "name": "routing.timeouts.idle_ms",

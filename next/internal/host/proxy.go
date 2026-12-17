@@ -86,6 +86,10 @@ func outboundSecrets(c *protocol.Credential) map[string]string {
 
 const HeaderLeftOutMinor = 70
 
+func headerBound(op string, req llm.Request) bool {
+	return req.Stream || op == protocol.OpGenerate && req.MayMoveOn
+}
+
 func (e *Extension) resolveTimeouts(account *protocol.Account, stream bool) (watch *protocol.Timeouts) {
 	if e.info.ProtocolMinor < timeoutsMinor {
 		account.Timeouts = nil
