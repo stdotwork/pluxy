@@ -15,9 +15,9 @@ import (
 func fakeTailscaleHandOver(t *testing.T, handedOver bool) *[]netip.AddrPort {
 	var asked []netip.AddrPort
 	prev := tailscaleHandedOver
-	tailscaleHandedOver = func(peer, local netip.AddrPort) bool {
+	tailscaleHandedOver = func(peer, local netip.AddrPort) handOver {
 		asked = append(asked, peer, local)
-		return handedOver
+		return handOver{passedOn: handedOver}
 	}
 	t.Cleanup(func() { tailscaleHandedOver = prev })
 	return &asked

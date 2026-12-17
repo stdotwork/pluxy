@@ -237,9 +237,22 @@ refuses, because nobody has checked whether Grok's CLI proxy keeps them. See
 Core counts wrong keys per caller address. Behind a root proxy on the same machine, such as Tailscale
 Serve, each caller is counted by the address the proxy names, and all of them are also counted
 together, 50 to a block. With Tailscale in userspace networking, every tailnet device reaches core
-from `127.0.0.1`, so core cannot count them one by one; all their wrong keys go on that shared
-count. A right key does not clear a shared count, since that would give a guesser 49 more tries
+from `127.0.0.1`; the wrong keys of those core cannot name (below) go on that shared count. A right key does not clear a shared count, since that would give a guesser 49 more tries
 after every legitimate call. Instead the count forgets one wrong key every 36 seconds, the rate the
 30-minute block allows anyway. One device retrying a stale key faster than that can keep every
 device Tailscale passes on blocked; that is the price of not letting peers guess without limit.
 Pull request #1835. See [management-api.md](../management-api.md#where-a-call-comes-from).
+
+## Core asks tailscaled which device a call it passed on came from
+
+In userspace networking, `tailscaled` records which tailnet address each connection it passes on to
+`127.0.0.1` came from, and its LocalAPI's `whois` names the device to any local user. So core asks
+it, over its socket, at most once per connection that it gets an answer for, and counts a named call at the device's tailnet address,
+as it counts any other machine. Core trusts the answer only from a `tailscaled` run as root or as
+core's own user: any program can take that name, and one of another user could name any address,
+a new one per connection, and so guess without limit. Running `tailscale whois` per connection was rejected: a program per
+connection. Each `whois` that finds no device holds `tailscaled`'s main lock for about 180 ms, so
+core asks one question at a time, waits at most a second, and asks nothing for 5 seconds after one
+fails. A call core cannot name stays on the shared count, so a device that makes lookups fail gets
+only what that count already allowed, besides its own five. Pull request #1844. See
+[management-api.md](../management-api.md#where-a-call-comes-from).

@@ -706,7 +706,9 @@ under `/v0/link/` that is no call (404 `not_found`) and for a call made with ano
 A wrong secret or link token is 401 `unauthorized` and counts toward the same per-address lockout
 as a wrong management key from another machine ([management-api.md](management-api.md#where-a-call-comes-from)):
 five in a row block the address for 30 minutes, for link calls and for management calls from
-other machines alike. Calls that Tailscale passes on to `127.0.0.1` are the exception: their link
+other machines alike, and a call Tailscale passes on to `127.0.0.1` whose tailnet device core learns
+counts at that device's address ([management-api.md](management-api.md#where-a-call-comes-from)).
+Other calls that Tailscale passes on to `127.0.0.1` are the exception: their link
 tokens go on that count at `127.0.0.1`, while their management keys go on a count of 50 that all such
 calls share ([management-api.md](management-api.md#where-a-call-comes-from)), so neither blocks the other. Unlike a management call, a link call from this machine is counted too, on
 that same per-address count, and a right secret or link token does not clear it (anyone can get a
