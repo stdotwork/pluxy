@@ -566,12 +566,16 @@ func TestOnlyRootOrCoresOwnUserIsTrustedAndNeverTheOverflowUID(t *testing.T) {
 	}
 }
 
-func TestAQuestionThatPanicsStillLetsTheConnectionsNextCallAsk(t *testing.T) {
+func TestAQuestionThatPanicsFreesTheCallsWaitingOnItAndTheConnectionsNextCall(t *testing.T) {
 	var calls atomic.Int64
+	panicNow := make(chan struct{})
+	asking := make(chan struct{})
 	prev := tailscaleHandedOver
 	tailscaleHandedOver = func(peer, local netip.AddrPort) handOver {
 		return handOver{passedOn: true, namePeer: func() (netip.Addr, naming) {
 			if calls.Add(1) == 1 {
+				close(asking)
+				<-panicNow
 				panic("tailscaled lookup")
 			}
 			return netip.MustParseAddr("100.64.0.2"), named
@@ -584,14 +588,40 @@ func TestAQuestionThatPanicsStillLetsTheConnectionsNextCallAsk(t *testing.T) {
 		r.RemoteAddr = "127.0.0.1:40000"
 		return clientOf(nil, r).addr.String()
 	}
-	func() {
+	panicked := make(chan struct{})
+	go func() {
+		defer close(panicked)
 		defer func() { _ = recover() }()
 		call()
 	}()
-	shown := make(chan string, 1)
-	go func() { shown <- call() }()
+	<-asking
+	waiter := make(chan string, 1)
+	go func() { waiter <- call() }()
+	f := conn.Value(connFactsKey{}).(*connFacts)
+	for deadline := time.Now().Add(3 * time.Second); ; {
+		f.naming.Lock()
+		waiting := f.asking != nil
+		f.naming.Unlock()
+		if waiting || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(panicNow)
+	<-panicked
 	select {
-	case got := <-shown:
+	case got := <-waiter:
+		if got != "127.0.0.1" {
+			t.Errorf("a call waiting on a question that panicked: shown at %s, want 127.0.0.1 on the shared count", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a call waiting on a question that panicked still waits on it after 3s")
+	}
+	next := make(chan string, 1)
+	go func() { next <- call() }()
+	select {
+	case got := <-next:
 		if got != "100.64.0.2" {
 			t.Errorf("the connection's call after a question that panicked: shown at %s, want 100.64.0.2", got)
 		}
