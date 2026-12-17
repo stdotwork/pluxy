@@ -403,7 +403,7 @@ func (c *call) askRouter(vm VirtualModel) routerAnswer {
 	return routerAnswer{asked: true, targets: targets, state: state, err: err}
 }
 
-func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[string][]string) ([]Step, *llm.Error) {
+func (c *call) virtualSteps(vm VirtualModel, accounts, unpinned []*Account, served map[string][]string) ([]Step, *llm.Error) {
 	r, model := c.r, c.req.LLM.Model
 	c.vmName = vm.Name()
 	if !c.answer.asked {
@@ -419,8 +419,8 @@ func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[str
 	fb := vm.FallbackModel()
 	if c.pinAcct != nil {
 		steps := modelSteps(targets)
-		if err != nil && fb != "" {
-			steps = modelSteps([]string{fb})
+		if len(targets) == 0 {
+			steps = c.unpinnedChoice(fb, unpinned)
 		}
 		if !c.pinServes(steps, accounts, served) {
 			c.pinMissed = true
@@ -451,6 +451,19 @@ func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[str
 	return modelSteps(targets), nil
 }
 
+func (c *call) unpinnedChoice(fb string, unpinned []*Account) []Step {
+	if c.answer.err == nil {
+		served := c.r.servedAfter(c.ctx, useView, unpinned, c.creds, c.r.catalogFunc())
+		if kept, _ := c.r.servedTargets(c.answer.targets, unpinned, served); len(kept) > 0 {
+			return modelSteps(kept)
+		}
+	}
+	if fb == "" {
+		return nil
+	}
+	return modelSteps([]string{fb})
+}
+
 func modelSteps(models []string) []Step {
 	steps := make([]Step, len(models))
 	for i, m := range models {
@@ -459,7 +472,7 @@ func modelSteps(models []string) []Step {
 	return steps
 }
 
-func (r *Router) previewVirtual(ctx context.Context, vm VirtualModel, model string, ps planSession, accounts []*Account, served map[string][]string, now time.Time, sessionPinned bool) (steps []Step, fallback bool) {
+func (r *Router) previewVirtual(ctx context.Context, vm VirtualModel, model string, ps planSession, accounts, routed []*Account, served map[string][]string, now time.Time, sessionPinned bool) (steps []Step, fallback bool) {
 	if !vm.Previews() {
 		return nil, false
 	}
@@ -472,13 +485,14 @@ func (r *Router) previewVirtual(ctx context.Context, vm VirtualModel, model stri
 	}
 	targets, err := vm.PreviewTargets(ctx, req)
 	if err == nil {
-		targets, _ = r.servedTargets(targets, accounts, served)
-	}
-	if err == nil && len(targets) > 0 {
-		return modelSteps(targets), false
-	}
-	if err == nil && sessionPinned {
-		return nil, false
+		if kept, _ := r.servedTargets(targets, accounts, served); len(kept) > 0 {
+			return modelSteps(kept), false
+		}
+		if sessionPinned {
+			if kept, _ := r.servedTargets(targets, routed, served); len(kept) > 0 {
+				return nil, false
+			}
+		}
 	}
 	if fb := vm.FallbackModel(); fb != "" {
 		return modelSteps([]string{fb}), true

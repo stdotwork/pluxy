@@ -414,7 +414,7 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 	session := r.planSession(req.Session, name, thinking, vm, now)
 	if virtual {
 		p.Virtual = vm.Name()
-		vmSteps, fallback := r.previewVirtual(ctx, vm, name, session, eligible, served, now, sessionPinned)
+		vmSteps, fallback := r.previewVirtual(ctx, vm, name, session, eligible, routed, served, now, sessionPinned)
 		if vmSteps == nil {
 			if b, ok := r.planBinding(session, routedName(name, thinking, spelled), now); ok {
 				p.Bound = r.planBound(known, b)

@@ -92,6 +92,14 @@ func TestPlanIsTheOrderARequestTries(t *testing.T) {
 			answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
 				return []string{"small"}, nil, nil
 			}}}}},
+		{"a session pinned to an account a virtual model's fallback runs on, when the router names a model no account serves", Config{}, modelAccounts(), "auto", "", pinS1("small-2"), "s1", &Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{previews: true, fallback: "small",
+			answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+				return []string{"nobody-serves-this"}, nil, nil
+			}}}}},
+		{"a session pinned to an account a virtual model's fallback runs on, when the router's choice runs on another account", Config{}, modelAccounts(), "auto", "", pinS1("big-1"), "s1", &Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{previews: true, fallback: "big",
+			answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+				return []string{"small"}, nil, nil
+			}}}}},
 		{"a session pinned to an account a virtual model's fallback does not run on", Config{}, modelAccounts(), "auto", "", pinS1("big-1"), "s1", &Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{previews: true, fallback: "small",
 			answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
 				return nil, nil, errors.New("down")

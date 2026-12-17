@@ -248,3 +248,90 @@ func TestSessionPinCoversItsSubSessions(t *testing.T) {
 		t.Errorf("sub-session while b is out: %+v, want the error to name s1's pin", last)
 	}
 }
+
+func TestSessionPinCoversAVirtualModelsFallbackItsAccountServes(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst},
+		Account{ID: "other", Models: []ModelEntry{{Name: "fb"}}},
+		Account{ID: "pinned", Models: []ModelEntry{{Name: "fb"}}})
+	v := &fakeVirtual{fallback: "fb", previews: true, answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+		return []string{"nobody-serves-this"}, nil, nil
+	}}
+	h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": v}})
+	h.r.PinSession("s1", "pinned")
+	if whys, last := h.whys(sessionReq("auto", "s1")); last.Type != llm.EventFinish || len(whys) != 1 || whys[0] != "pinned:"+WhyPinned {
+		t.Errorf("attempts %v, last %+v; want the pinned account, which serves the fallback", whys, last)
+	}
+	if len(v.calls) != 1 || v.accepted != 0 || len(v.rejected) != 1 || len(v.fellBack) != 1 {
+		t.Errorf("router asked %d times, accepted %d, rejected %v, fell back %v; want asked once, rejected and fallen back once", len(v.calls), v.accepted, v.rejected, v.fellBack)
+	}
+	if p := h.r.Plan(context.Background(), PlanRequest{Model: "auto", Session: "s1"}); p.SessionPin == nil || !p.SessionPin.Applies || len(p.Order) != 1 || p.Order[0].ID != "pinned" {
+		t.Errorf("plan: pin %+v, order %+v; want the pin applying and only the pinned account", p.SessionPin, p.Order)
+	}
+}
+
+func TestSessionPinToAQuotaOnlyAccountReadsItsModelListFirst(t *testing.T) {
+	h := newHarness(t, Config{},
+		Account{ID: "a", Models: []ModelEntry{{Name: "m1"}, {Name: "m2"}}},
+		Account{ID: "q", QuotaOnly: true})
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "m1"}}}, nil
+	})
+	h.r.PinSession("s1", "q")
+	whys, last := h.whys(sessionReq("m1", "s1"))
+	if e := last.Error; len(whys) != 0 || e == nil || e.ProviderCode != "account_quota_only" || !strings.Contains(e.Message, `session "s1" is pinned`) {
+		t.Errorf("first request for a model q lists: attempts %v, last %+v; want no attempt and the quota-only error naming the pin", whys, last)
+	}
+	if whys, last := h.whys(sessionReq("m2", "s1")); last.Type != llm.EventFinish || len(whys) != 1 || whys[0] == "a:"+WhyPinned || !strings.HasPrefix(whys[0], "a:") {
+		t.Errorf("model q does not list: attempts %v, last %+v; want a, not pinned, served", whys, last)
+	}
+}
+
+func TestSessionPinRereadsItsAccountsListBeforeSettingThePinAside(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, extAccts("a", "x", "b", "y")...)
+	cat := newCountingCatalog()
+	cat.ids["a"], cat.ids["b"] = "new", "old"
+	h.r.UseCatalog(cat.read)
+	rs := &runningSet{on: map[string]bool{"x": true, "y": true}}
+	h.r.UseHold(rs.hold)
+	h.listIDs("a")
+	h.listIDs("b")
+	cat.ids["b"] = "new"
+	rs.on["y"] = false
+	h.now = h.now.Add(catalogRefresh + catalogRefreshJitter)
+	h.r.PinSession("s1", "b")
+	if whys, last := h.whys(sessionReq("new", "s1")); last.Type != llm.EventFinish || len(whys) != 1 || whys[0] != "b:"+WhyPinned {
+		t.Errorf("attempts %v, last %+v; want b pinned, after reading b's list again", whys, last)
+	}
+}
+
+func TestSessionPinIsSetAsideForARequestItsAccountsProviderCannotTake(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, extAccts("a", "x", "b", "y")...)
+	h.r.PinSession("s1", "b")
+	req := sessionReq("m", "s1")
+	req.Extensions = func(ext string) bool { return ext != "y" }
+	req.Only = "only provider x takes it"
+	if whys, last := h.whys(req); last.Type != llm.EventFinish || len(whys) != 1 || whys[0] == "a:"+WhyPinned || !strings.HasPrefix(whys[0], "a:") {
+		t.Errorf("attempts %v, last %+v; want a, not pinned, served", whys, last)
+	}
+}
+
+func TestSessionPinCheckEndsACancelledRequest(t *testing.T) {
+	h := newHarness(t, Config{},
+		Account{ID: "a", Models: []ModelEntry{{Name: "m1"}}},
+		Account{ID: "q", QuotaOnly: true})
+	cat := newCountingCatalog()
+	cat.hold.Store(true)
+	t.Cleanup(func() { close(cat.release) })
+	h.r.UseCatalog(cat.read)
+	h.r.PinSession("s1", "q")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var whys []string
+	req := sessionReq("m1", "s1")
+	req.Attempting = func(a Attempt) { whys = append(whys, a.Account) }
+	s := h.r.Generate(ctx, req)
+	defer s.Close()
+	if ev := s.Next(); len(whys) != 0 || ev.Error == nil || ev.Error.Code != llm.CodeCancelled {
+		t.Errorf("attempts %v, first event %+v; want no attempt and a cancelled error", whys, ev)
+	}
+}

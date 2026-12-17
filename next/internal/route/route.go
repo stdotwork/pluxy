@@ -616,17 +616,23 @@ func (c *call) pinNote() string {
 }
 
 func (c *call) missPin() llm.Event {
+	if c.ctx.Err() != nil {
+		return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
+	}
 	c.pinMissed = true
 	return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: "the session's pin does not cover this request", ProviderCode: "model_not_found"})
 }
 
 func (c *call) pinServes(steps []Step, eligible []*Account, served map[string][]string) bool {
 	a := c.pinAcct
-	list := served[a.ID]
-	if !slices.Contains(eligible, a) {
-		list = c.r.servedNow([]*Account{a}, c.creds, c.r.catalogFunc())[a.ID]
+	use := useView
+	if slices.Contains(eligible, a) {
+		if c.r.pinServes(a, steps, served[a.ID]) {
+			return true
+		}
+		use = useWake
 	}
-	return c.r.pinServes(a, steps, list)
+	return c.r.pinServes(a, steps, c.r.servedAfter(c.ctx, use, []*Account{a}, c.creds, c.r.catalogFunc())[a.ID])
 }
 
 func (r *Router) pinServes(a *Account, steps []Step, list []string) bool {
@@ -654,12 +660,15 @@ func (c *call) attempts() llm.Event {
 	if c.pinAcct != nil && c.req.Extensions != nil && !c.req.Extensions(c.pinAcct.Extension) {
 		return c.missPin()
 	}
-	var eligible []*Account
+	var eligible, unpinned []*Account
 	for _, a := range r.routed(accounts) {
-		if c.req.Pin != "" && !c.pinned(a) || c.req.Extensions != nil && !c.req.Extensions(a.Extension) {
+		if c.req.Extensions != nil && !c.req.Extensions(a.Extension) {
 			continue
 		}
-		eligible = append(eligible, a)
+		unpinned = append(unpinned, a)
+		if c.req.Pin == "" || c.pinned(a) {
+			eligible = append(eligible, a)
+		}
 	}
 	if c.anyModel() {
 		c.steps = []Step{{}}
@@ -682,7 +691,7 @@ func (c *call) attempts() llm.Event {
 		}
 		if !c.chain {
 			if vm := c.virtualModel(model, eligible, served); vm != nil {
-				steps, e := c.virtualSteps(vm, eligible, served)
+				steps, e := c.virtualSteps(vm, eligible, unpinned, served)
 				if c.pinMissed {
 					return c.missPin()
 				}

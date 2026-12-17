@@ -209,7 +209,8 @@ a session is pinned, each of its requests for a model the account serves goes to
 as a request naming it in `X-Pluxy-Account` would, so an agent can get what that header gives
 without setting headers on its own tool's requests. A request for a model the account does not
 serve (a subagent on another provider) routes as usual, so a pin never breaks a session; so does
-every request while routing cannot see the account at all (its provider turned off or removed).
+every request while routing cannot see the account at all (it was removed, its provider is turned off,
+not installed or not running, or it is lent from another home and still waits for its provider).
 While the account cannot serve a model it serves, the request fails rather than moving, as a header
 pin does, and the error names the pin and how to end it, because a pin that quietly moved would not
 be a pin. A sub-session that names a pinned parent follows the parent's pin unless it has its own.
