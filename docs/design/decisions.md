@@ -154,8 +154,9 @@ rollback. Pull request #1563.
 
 Coding agents reach pluxy through `pluxy mcp`, a small MCP server inside the `pluxy` program, as
 well as through the CLI. It runs only while a coding tool that was set up to use it is open, and
-core does not change: each of its tools runs a `pluxy` command and shapes the reply, so the CLI and
-the agent tools stay one surface and a fix to one reaches the other. It is not an extension, because
+core does not change: each of its tools calls the management route the matching `pluxy` command
+calls and shapes the reply, so the CLI and the agent tools stay one surface and a fix to one reaches
+the other. The server is its own package, so core can serve the same tools later. It is not an extension, because
 an extension cannot read from standard input or answer on core's address, and it is not a route in
 core, because a local server needs neither a port nor a new key: on core's computer it uses core's
 local key, as the CLI does, so a coding tool's config never holds a secret, and an agent gains

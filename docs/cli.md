@@ -237,8 +237,8 @@ the line so far, so it follows the program. Any other shell exits 2.
 Serves pluxy's tools to a coding agent over MCP (the Model Context Protocol), on standard input and
 output, so an agent can ask pluxy itself how much quota is left, why a request failed or which model
 to use. A coding tool starts it as an MCP server and stops it when the tool exits, by closing its
-input; nothing else runs it, and core does not change. Each tool runs a `pluxy` command against the
-core it finds as every client command does, so on core's computer it needs no key: it uses core's
+input; nothing else runs it, and core does not change. Each tool calls the management routes of the
+matching `pluxy` command against the core it finds as every client command does, so on core's computer it needs no key: it uses core's
 local key, and the tool's config holds only the command. `--url` points it at a core on another
 computer, with the management key in `$PLUXY_MANAGEMENT_KEY`; `--config` and `--key` are as for
 [every client command](#flags-every-client-command-takes).

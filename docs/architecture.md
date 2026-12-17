@@ -86,6 +86,8 @@ Core is one Go process. Its packages under `next/internal/`:
 | `breaker` | The breaker that rules, hooks and routers share: it opens after 5 failures within a minute, stays open 30 seconds, then lets one trial call through |
 | `resources` | Which account holds each file, upload, batch, stored response, video and Gemini file, each kind with its lifetime (`server/bindings.go`); `core/bindings.go` keeps it in `state/bindings.json` |
 | `nostart` | Marks work that may use an extension program only while it runs and must not start it (background work), and the `not_started` refusal such work gets |
+| `mcpserver` | The MCP server behind `pluxy mcp`: JSON-RPC handling for each protocol revision, the tool list and every tool, which call the management routes the matching CLI commands call (`server.go`, `tools.go`) |
+| `accountview` | How the CLI and the MCP tools word an account's access, health, fix and quota left, so both say the same |
 | `buildinfo` | The version, commit and build time a release stamps into the program, with Go's build information as the fallback, and the bundled registry index's digest |
 | `casefold`, `jsonscan`, `jsonerr` | Helpers: Unicode case folding, a JSON reader that accepts exactly what `encoding/json` accepts, and readable messages for JSON type errors |
 | `untar` | The one tar.gz unpacker, shared by package installs and self-update: it keeps every entry inside the target folder, takes only files and folders, never replaces an entry, and caps the decompressed stream, the entry count and the context |
@@ -626,10 +628,15 @@ routes write is in its table (the link routes' codes are in link.md). The CLI ([
 each command's code sits in the file of its area (such as `account.go`, `theme.go` or `usage.go`), and
 how a command finds core is in `target.go`; `TestEveryRouteHasACommand` fails when a route has no
 command. `pluxy mcp` (`mcp.go`) serves a few of those commands to coding agents as MCP tools over
-standard input and output: each tool runs its commands in the same process with `--json`, as
-`runCLIWithInput`, and shapes the reply; `mcp_test.go` drives it against a fake core and
-`e2e/mcp_test.go` against a real one. Its tool names, and which of them only read, are in
-`internal/agenttools`, which core reads too when a connect adds `pluxy mcp` to a coding tool
+standard input and output. The server is `internal/mcpserver`: it answers JSON-RPC messages for every
+protocol revision it speaks (`Server.Answer`, and `Serve` for the standard-input loop) and runs each
+tool by calling the management routes the matching command calls, through a `Management` caller
+shaped like `management.Client.Call`, then shapes the reply; `Server.Offer` picks which tools are
+offered. `mcp.go` finds core as every client command does (`target.go`), passes a caller backed by
+`management.Client` and words a tool's failure as the command's error. `internal/mcpserver/server_test.go`
+drives the server against a fake core, `cmd/pluxy/mcp_test.go` the program's flags and how it finds
+core, and `e2e/mcp_test.go` the program against a real one. Its tool names, and which of them only
+read, are in `internal/agenttools`, which core reads too when a connect adds `pluxy mcp` to a coding tool
 (`core/setup_agenttools.go`: the add-on's `agent-tools-apply` and `agent-tools-clear`). Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
 user service, on macOS from a launch agent, or on Windows from a sign-in task, through `next/internal/service`; the desktop app's "Keep pluxy running when the app is

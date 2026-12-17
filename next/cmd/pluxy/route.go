@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/accountview"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -243,7 +244,7 @@ func routeQuota(q *route.PlanQuota) string {
 	if q == nil {
 		return "-"
 	}
-	left := strconv.Itoa(wholeLeft(q.LeftPercent)) + "%"
+	left := strconv.Itoa(accountview.WholeLeft(q.LeftPercent)) + "%"
 	if q.Label == "" {
 		return left + " left"
 	}
