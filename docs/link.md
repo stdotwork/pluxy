@@ -361,11 +361,11 @@ and over plain `http` only to this computer (loopback) or to an address a networ
 For Tailscale that is a machine on the tailnet, this one included, while Tailscale runs here
 with its own network interface (WireGuard encrypts it; in userspace networking this computer's
 connections to tailnet addresses do not go through Tailscale, so none counts), as Tailscale said at
-most a second earlier; an address in 100.64.0.0/10 that is not on the tailnet counts as any other
-network's. The device checks each address it dials, after resolving a name such as the MagicDNS name
-of the home's Tailscale share, so a device linked through the share on a tailnet without HTTPS
-certificates moves its sign-ins, and a name that resolves elsewhere by the time the move is sent gets
-nothing. Any other plain `http` address is refused before the move starts, with 400
+most a second earlier; an address in 100.64.0.0/10 or fd7a:115c:a1e0::/48 that is not on the
+tailnet counts as any other network's. The device checks each address it dials, after resolving a
+name such as the MagicDNS name of the home's Tailscale share, so a device linked through the share on
+a tailnet without HTTPS certificates moves its sign-ins, and a name that resolves elsewhere by the
+time the move is sent gets nothing. Any other plain `http` address is refused before the move starts, with 400
 `invalid_request`, and nothing changes: on a tailnet without HTTPS certificates, link to the home at
 its Tailscale share or tailnet address, with Tailscale running on the device on its own network
 interface, not in userspace networking; elsewhere, link to the home's `https://` address. The home gives its
@@ -585,12 +585,13 @@ and records it had not sent stay only in its own usage.
 
 A device sends its token over `https` with the usual certificate checks, or over plain `http` only
 to an address on this computer (loopback), on a home network (`10.0.0.0/8`, `172.16.0.0/12`,
-`192.168.0.0/16`, `fc00::/7`, link-local addresses), or one a network method encrypts, as a move
-does ([above](#moving-a-sign-in-to-the-home)): for Tailscale, a machine on the tailnet while
-Tailscale runs on the device with its own network interface. An address in `100.64.0.0/10` counts
-only that way: the range is also the one some internet providers use for their own address
-translation, and with Tailscale stopped or in userspace networking, traffic to a tailnet address
-leaves the device unencrypted. The device checks each address it dials, after resolving a name, on
+`192.168.0.0/16`, `fc00::/7` except Tailscale's `fd7a:115c:a1e0::/48`, link-local addresses), or
+one a network method encrypts, as a move does ([above](#moving-a-sign-in-to-the-home)): for
+Tailscale, a machine on the tailnet while Tailscale runs on the device with its own network
+interface. An address in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` counts only that way: the first
+range is also the one some internet providers use for their own address translation, and with
+Tailscale stopped or in userspace networking, traffic to a tailnet address of either range leaves
+the device unencrypted. The device checks each address it dials, after resolving a name, on
 every call and every reconnect, on a new connection each time. A plain `http` address anywhere
 else is refused before connecting, with a message to link to the home's tailnet address, with
 Tailscale running on the device on its own network interface, not in userspace networking, or else
@@ -613,9 +614,9 @@ computer's network interfaces (IPv6 link-local addresses are left out). A loopba
 none. Each is labelled by kind: `tailnet` (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), `home` (the
 home network ranges above, and link-local), or `other`. With plain `http`, an address a device
 would refuse is left out, not listed: only home network addresses and those a network method here
-encrypts are given (an address in `100.64.0.0/10` only while Tailscale runs here with its own
-network interface and the address is this computer's on the tailnet), and when that leaves none,
-`why` is `needs_https`.
+encrypts are given (an address in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` only while Tailscale
+runs here with its own network interface and the address is this computer's on the tailnet), and
+when that leaves none, `why` is `needs_https`.
 
 These are the `local` network method's addresses ([`GET /network`](management-api.md#network)).
 The home gives its devices every method's addresses, best first: a share through a method, then

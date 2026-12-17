@@ -21,16 +21,21 @@ func TestLinkCallsGoOverPlainHTTPOnlyToTheHomeNetworkOrAnAddressANetworkEncrypts
 		noMethod bool
 		dialed   string
 	}{
-		"a tailnet peer's address":                            {host: "100.100.5.5", peers: []string{"100.100.5.5"}, dialed: "100.100.5.5"},
-		"a name that resolves to a tailnet peer":              {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: []string{"100.100.5.5"}, dialed: "100.100.5.5"},
-		"a name with a public address and a tailnet peer's":   {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: []string{"203.0.113.9", "100.100.5.5"}, dialed: "100.100.5.5"},
-		"a home network address with no network method":       {host: "192.168.1.20", noMethod: true, dialed: "192.168.1.20"},
-		"a name that resolves to the home network":            {host: "home.lan.test", answers: []string{"192.168.1.20"}, dialed: "192.168.1.20"},
-		"a carrier-grade NAT address that is no tailnet peer": {host: "100.64.9.9", peers: []string{"100.100.5.5"}},
-		"a tailnet peer's address with no network method":     {host: "100.100.5.5", peers: []string{"100.100.5.5"}, noMethod: true},
-		"a name that resolves to a carrier-grade NAT address": {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: []string{"100.64.9.9"}},
-		"a public address":                                    {host: "203.0.113.9", peers: []string{"100.100.5.5"}},
-		"no host, which means this computer":                  {host: "", noMethod: true, dialed: "127.0.0.1"},
+		"a tailnet peer's address":                                       {host: "100.100.5.5", peers: []string{"100.100.5.5"}, dialed: "100.100.5.5"},
+		"a name that resolves to a tailnet peer":                         {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: []string{"100.100.5.5"}, dialed: "100.100.5.5"},
+		"a name with a public address and a tailnet peer's":              {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: []string{"203.0.113.9", "100.100.5.5"}, dialed: "100.100.5.5"},
+		"a home network address with no network method":                  {host: "192.168.1.20", noMethod: true, dialed: "192.168.1.20"},
+		"a name that resolves to the home network":                       {host: "home.lan.test", answers: []string{"192.168.1.20"}, dialed: "192.168.1.20"},
+		"a carrier-grade NAT address that is no tailnet peer":            {host: "100.64.9.9", peers: []string{"100.100.5.5"}},
+		"a tailnet peer's address with no network method":                {host: "100.100.5.5", peers: []string{"100.100.5.5"}, noMethod: true},
+		"a name that resolves to a carrier-grade NAT address":            {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: []string{"100.64.9.9"}},
+		"a tailnet IPv6 peer's address":                                  {host: "fd7a:115c:a1e0::5", peers: []string{"fd7a:115c:a1e0::5"}, dialed: "fd7a:115c:a1e0::5"},
+		"a tailnet IPv6 address that is no peer":                         {host: "fd7a:115c:a1e0::9", peers: []string{"fd7a:115c:a1e0::5"}},
+		"a tailnet IPv6 peer's address with no network method":           {host: "fd7a:115c:a1e0::5", peers: []string{"fd7a:115c:a1e0::5"}, noMethod: true},
+		"a name that resolves to a tailnet IPv6 address that is no peer": {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: []string{"fd7a:115c:a1e0::9"}},
+		"a unique local address outside Tailscale's range":               {host: "fd00::5", noMethod: true, dialed: "fd00::5"},
+		"a public address":                   {host: "203.0.113.9", peers: []string{"100.100.5.5"}},
+		"no host, which means this computer": {host: "", noMethod: true, dialed: "127.0.0.1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newPair(t)

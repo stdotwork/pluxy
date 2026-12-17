@@ -66,10 +66,9 @@ func TestHomeAddresses(t *testing.T) {
 				addr("https://[fd00::5]:7589", "home"),
 				addr("https://203.0.113.9:7589", "other"),
 			}}},
-		{"every address on [::] over plain http leaves the public one out", "[::]:9000", false, management.HomeAddresses{Reachable: true,
+		{"every address on [::] over plain http leaves the public one and the tailnet IPv6 one no method encrypts out", "[::]:9000", false, management.HomeAddresses{Reachable: true,
 			Addresses: []management.HomeAddress{
 				addr("http://100.100.7.7:9000", "tailnet"),
-				addr("http://[fd7a:115c:a1e0::7]:9000", "tailnet"),
 				addr("http://169.254.3.3:9000", "home"),
 				addr("http://192.168.1.20:9000", "home"),
 				addr("http://[fd00::5]:9000", "home"),
@@ -123,5 +122,25 @@ func TestHomeAddressesGiveACarrierGradeNATAddressOverPlainHTTPOnlyWhileANetworkM
 	}
 	if got := HomeAddresses("100.100.7.7:7589", true, machine, true, none); !reflect.DeepEqual(got.Addresses, []management.HomeAddress{addr("https://100.100.7.7:7589", "tailnet")}) {
 		t.Errorf("over https: %+v; want the address, which a device reaches with certificate checks", got)
+	}
+}
+
+func TestHomeAddressesGiveATailnetIPv6AddressOverPlainHTTPOnlyWhileANetworkMethodEncryptsIt(t *testing.T) {
+	v6 := netip.MustParseAddr("fd7a:115c:a1e0::7")
+	none := func(netip.Addr) bool { return false }
+	if got := HomeAddresses("[fd7a:115c:a1e0::7]:7589", false, machine, true, none); got.Reachable || got.Why != management.WhyNeedsHTTPS {
+		t.Errorf("listening on a tailnet IPv6 address with no method that encrypts: %+v; want none, why needs_https", got)
+	}
+	if got := HomeAddresses("[fd7a:115c:a1e0::7]:7589", false, machine, true, nil); got.Reachable || got.Why != management.WhyNeedsHTTPS {
+		t.Errorf("listening on a tailnet IPv6 address with no network methods: %+v; want none, why needs_https", got)
+	}
+	encrypted := func(a netip.Addr) bool { return a == v6 }
+	if got := HomeAddresses("[fd7a:115c:a1e0::7]:7589", false, machine, true, encrypted); !reflect.DeepEqual(got.Addresses, []management.HomeAddress{addr("http://[fd7a:115c:a1e0::7]:7589", "tailnet")}) {
+		t.Errorf("with a method encrypting it: %+v; want the address", got)
+	}
+	got := HomeAddresses("[::]:9000", false, machine, true, none)
+	want := []management.HomeAddress{addr("http://169.254.3.3:9000", "home"), addr("http://192.168.1.20:9000", "home"), addr("http://[fd00::5]:9000", "home")}
+	if !reflect.DeepEqual(got.Addresses, want) {
+		t.Errorf("a wildcard with no method encrypting: %+v; want the home network addresses only", got.Addresses)
 	}
 }
