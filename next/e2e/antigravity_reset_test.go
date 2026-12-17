@@ -31,6 +31,7 @@ func antigravityResetCore(t *testing.T, srv *agtest.Server) string {
 }
 
 func TestAntigravityUseResetThroughCore(t *testing.T) {
+	t.Parallel()
 	srv := agtest.New(t)
 	srv.SetBankedResets(
 		agtest.BankedReset{ID: "weekly", Label: "Weekly refill", Claimable: true, RemainingCount: 2, BucketIDs: []string{"gemini-weekly"}},

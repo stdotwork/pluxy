@@ -44,6 +44,7 @@ func openTerminal(t *testing.T) (master, slave *os.File) {
 }
 
 func TestFirstStartOnATerminalShowsTheManagementKeyOnceAndItSignsIn(t *testing.T) {
+	t.Parallel()
 	master, slave := openTerminal(t)
 	config := filepath.Join(t.TempDir(), "config.json")
 	cmd := exec.Command(filepath.Join(binDir, "pluxy"), "serve", "-config", config, "-port", "0")

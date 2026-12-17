@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -19,19 +20,13 @@ var clientAddOnPackages = map[string]string{
 }
 
 var (
-	addOnsOnce  sync.Once
-	addOnsBuilt string
-	addOnsErr   error
+	addOnsOnce                 sync.Once
+	addOnsBuilt                string
+	addOnsErr                  error
+	addOnsCtx, stopAddOnsBuild = context.WithCancel(context.Background())
 )
 
-func clientAddOnPrograms(t *testing.T) string {
-	t.Helper()
-	if _, err := exec.LookPath("cargo"); err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatal("cargo is not on PATH, so the coding-tool add-ons cannot be built")
-		}
-		t.Skip("cargo is not on PATH, so the coding-tool add-ons cannot be built")
-	}
+func buildClientAddOns() {
 	addOnsOnce.Do(func() {
 		target := filepath.Join(os.TempDir(), "pluxy-apptools-target")
 		if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
@@ -41,7 +36,7 @@ func clientAddOnPrograms(t *testing.T) string {
 		for _, pkg := range clientAddOnPackages {
 			args = append(args, "-p", pkg)
 		}
-		cmd := exec.Command("cargo", args...)
+		cmd := exec.CommandContext(addOnsCtx, "cargo", args...)
 		cmd.Dir = filepath.Join("..", "app-tools")
 		cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+target)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -50,6 +45,23 @@ func clientAddOnPrograms(t *testing.T) string {
 		}
 		addOnsBuilt = filepath.Join(target, "release")
 	})
+}
+
+func startClientAddOnBuild() {
+	if _, err := exec.LookPath("cargo"); err == nil {
+		go buildClientAddOns()
+	}
+}
+
+func clientAddOnPrograms(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("cargo"); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("cargo is not on PATH, so the coding-tool add-ons cannot be built")
+		}
+		t.Skip("cargo is not on PATH, so the coding-tool add-ons cannot be built")
+	}
+	buildClientAddOns()
 	if addOnsErr != nil {
 		t.Fatalf("building the coding-tool add-ons: %v\n%s", addOnsErr, addOnsBuilt)
 	}

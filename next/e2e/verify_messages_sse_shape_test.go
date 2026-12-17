@@ -301,6 +301,7 @@ func verifyShapeReply(t *testing.T, base, body string) (int, string) {
 }
 
 func TestVerifyMessagesReplyShapeFromOddUpstreams(t *testing.T) {
+	t.Parallel()
 	const streamBody = `{"model":"gpt-test","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
 	const plainBody = `{"model":"gpt-test","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`
 

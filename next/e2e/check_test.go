@@ -119,6 +119,7 @@ func waitChecks(t *testing.T, base string, ok func(map[string]string) bool) acco
 }
 
 func TestStartupAccountCheck(t *testing.T) {
+	t.Parallel()
 	u := newCheckUpstream(t)
 	account := func(id, key string) map[string]any {
 		return map[string]any{
@@ -192,6 +193,7 @@ func TestStartupAccountCheck(t *testing.T) {
 }
 
 func TestSettingsSecretIsRedacted(t *testing.T) {
+	t.Parallel()
 	const closed = "127.0.0.1:1"
 	const secret = "sk-settings-token-e2e"
 	cfg := map[string]any{

@@ -11,6 +11,7 @@ import (
 )
 
 func TestOpenAICompatibleQuota(t *testing.T) {
+	t.Parallel()
 	const (
 		orKey   = "made-up-or-quota-key"
 		dsKey   = "made-up-ds-quota-key"

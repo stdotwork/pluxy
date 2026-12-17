@@ -46,6 +46,7 @@ func askEcho(t *testing.T, base, model string) (saw extensionSaw, header string)
 }
 
 func TestThinkingSuffixesInModelNames(t *testing.T) {
+	t.Parallel()
 	base := startTestextCore(t, nil, map[string]any{"id": "a", "models": []any{
 		map[string]any{"name": "request-echo(low)", "alias": "fast"},
 		map[string]any{"name": "request-echo", "alias": "pro(high)"},
@@ -190,6 +191,7 @@ func TestUpstreamSuffixOnResponsesWebSocket(t *testing.T) {
 }
 
 func TestServiceNamingRulesOnConfigAccounts(t *testing.T) {
+	t.Parallel()
 	account := func(id, prefix string, credential map[string]any) map[string]any {
 		a := map[string]any{"id": id, "prefix": prefix}
 		if credential != nil {

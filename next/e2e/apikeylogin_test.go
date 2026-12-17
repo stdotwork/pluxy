@@ -20,6 +20,7 @@ import (
 )
 
 func TestProviderAPIKeyLogin(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"openai-compatible", "xai", "kimi"} {
 		t.Run(provider, func(t *testing.T) {
 			var settings any
@@ -223,6 +224,7 @@ func TestProviderAPIKeyLogin(t *testing.T) {
 }
 
 func TestOpenAICompatibleChatOnlyHostSignsInAndAnswers(t *testing.T) {
+	t.Parallel()
 	var chats atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/chat/completions" {

@@ -14,6 +14,7 @@ import (
 )
 
 func TestGeminiDropPolicy(t *testing.T) {
+	t.Parallel()
 	const body = `{"contents":[
 		{"role":"user","parts":[{"text":"Hi"}]},
 		{"role":"model","parts":[{"text":"secret thought","thought":true},{"functionCall":{"id":"c1","name":"f","args":{}},"thoughtSignature":"sig"}]},
@@ -64,6 +65,7 @@ func TestGeminiDropPolicy(t *testing.T) {
 }
 
 func TestGeminiCountTokensDropPolicy(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { t.Errorf("the upstream got %s", r.URL) }
 	base := startCore(t, u, func(cfg map[string]any) {
@@ -86,6 +88,7 @@ func TestGeminiCountTokensDropPolicy(t *testing.T) {
 }
 
 func TestUpstreamRedirectToAnotherHostIsNotFollowed(t *testing.T) {
+	t.Parallel()
 	var leaked atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Goog-Api-Key") != "" || r.Header.Get("X-Api-Key") != "" || r.Header.Get("Authorization") != "" {
@@ -118,6 +121,7 @@ func TestUpstreamRedirectToAnotherHostIsNotFollowed(t *testing.T) {
 }
 
 func TestGeminiUpstreamErrorDoesNotLeakCredential(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := keyForms(r.Header.Get("X-Goog-Api-Key"))
@@ -285,6 +289,7 @@ func TestGeminiNonStreamingReplyCountsLossesWhileRendering(t *testing.T) {
 }
 
 func TestGeminiModelWithSlash(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")

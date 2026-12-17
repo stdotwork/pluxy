@@ -236,6 +236,7 @@ func compactionAccounts(t *testing.T) []compactionAccount {
 }
 
 func TestCodexCompactionV2OnAnyAccount(t *testing.T) {
+	t.Parallel()
 	for _, acct := range compactionAccounts(t) {
 		t.Run(acct.name, func(t *testing.T) {
 			base := runCore(t, map[string]any{
@@ -288,6 +289,7 @@ func TestCodexCompactionV2OnAnyAccount(t *testing.T) {
 }
 
 func TestCodexCompactionV2OverWebSocket(t *testing.T) {
+	t.Parallel()
 	acct := compactionAccounts(t)[0]
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",

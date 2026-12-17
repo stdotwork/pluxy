@@ -51,6 +51,7 @@ func postFrom(t *testing.T, base, forwardedFor string) int {
 }
 
 func TestTrustedProxies(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -106,6 +107,7 @@ func managementFrom(t *testing.T, base, forwardedFor, key string) *http.Response
 }
 
 func TestManagementLockout(t *testing.T) {
+	t.Parallel()
 	cfg := accessConfig(newUpstream(t))
 	cfg["trusted_proxies"] = []string{"127.0.0.1"}
 	cfg["management_allow_remote"] = true
@@ -131,6 +133,7 @@ func TestManagementLockout(t *testing.T) {
 }
 
 func TestManagementRemoteGate(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
 	cfg := accessConfig(u)
@@ -186,6 +189,7 @@ func TestManagementRemoteGate(t *testing.T) {
 }
 
 func TestCLIAtCoreNetworkAddress(t *testing.T) {
+	t.Parallel()
 	skipListenBeyondLoopbackOnADesktop(t)
 	host := networkAddress(t)
 	if host == "" {

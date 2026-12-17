@@ -12,6 +12,7 @@ import (
 )
 
 func TestAnAccountWhoseExtensionIsGoneIsNoProviderAndComesBackWithIt(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	index := bundledRegistry(t, map[string]string{oauthProvider: "oauth/oauth"})
 	raw, err := os.ReadFile(index)

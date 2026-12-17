@@ -55,6 +55,7 @@ func managementKeyIn(t *testing.T, path string) string {
 }
 
 func TestPluxysHomeFromAnyFolder(t *testing.T) {
+	t.Parallel()
 	h := newPluxyHome(t)
 	r := h.run(t, t.TempDir(), nil, "init", "-port", "0")
 	if r.code != 0 || !strings.Contains(r.stdout, "wrote "+h.homeCfg) {
@@ -136,6 +137,7 @@ func TestPluxysHomeFromAnyFolder(t *testing.T) {
 }
 
 func TestServeIgnoresAConfigJSONInTheFolder(t *testing.T) {
+	t.Parallel()
 	h := newPluxyHome(t)
 	folder, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -159,6 +161,7 @@ func TestServeIgnoresAConfigJSONInTheFolder(t *testing.T) {
 }
 
 func TestPluxysHomeNotFound(t *testing.T) {
+	t.Parallel()
 	h := newPluxyHome(t)
 	r := h.run(t, t.TempDir(), nil, "status")
 	if r.code != 5 || !strings.Contains(r.stderr, "there is no config in pluxy's home, "+h.homeCfg) || !strings.Contains(r.stderr, "pluxy serve") {

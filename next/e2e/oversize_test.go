@@ -14,6 +14,7 @@ import (
 )
 
 func TestOversizeEventIsAnErrorNotACrash(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	base, logs := runCoreLogged(t, lifecycleConfig(testPackage(t, "0.1.0"), g, nil))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -41,6 +42,7 @@ func TestOversizeEventIsAnErrorNotACrash(t *testing.T) {
 }
 
 func TestFrameSizedTextReachesTheClientWhole(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	base := runCore(t, lifecycleConfig(testPackage(t, "0.1.0"), g, nil))
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

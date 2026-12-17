@@ -151,6 +151,7 @@ func streamBody(t *testing.T, base, path, body string) []sseFrame {
 }
 
 func TestVerifyChatStreamChunksForStrictParser(t *testing.T) {
+	t.Parallel()
 	for _, up := range streamUpstreams {
 		t.Run(up.name, func(t *testing.T) {
 			base, model := up.start(t)
@@ -252,6 +253,7 @@ var responsesEventTypes = map[string]bool{
 }
 
 func TestVerifyResponsesStreamEventsForStrictParser(t *testing.T) {
+	t.Parallel()
 	for _, up := range streamUpstreams {
 		t.Run(up.name, func(t *testing.T) {
 			base, model := up.start(t)

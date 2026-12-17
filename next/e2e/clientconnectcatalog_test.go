@@ -15,6 +15,7 @@ import (
 )
 
 func TestClientConnectCodexKeepsItsProviderAndListsTheModelsFromAFile(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	fakeBin := testenv.Dir(t)
 	writeFakeTool(t, fakeBin, "codex", "codex-cli 0.170.0")

@@ -8,6 +8,7 @@ import (
 )
 
 func TestClaudeCodeProbeRoutes(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	base := startCore(t, u)
 

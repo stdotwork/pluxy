@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const programEnvFile = "testenv-program.env"
@@ -46,6 +47,13 @@ func Program(t testing.TB, dir, name string, env ...string) string {
 		}
 	}
 	return file
+}
+
+func AllowTestLoginHosts(t testing.TB) {
+	t.Helper()
+	if os.Getenv(protocol.EnvTestLoginHosts) != "1" {
+		t.Setenv(protocol.EnvTestLoginHosts, "1")
+	}
 }
 
 func ApplyProgramEnv() {

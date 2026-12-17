@@ -149,6 +149,7 @@ func (c *requestsCore) lastUsageEvent(t *testing.T, trace string) usageEvent {
 }
 
 func TestRunningRequests(t *testing.T) {
+	t.Parallel()
 	c := startRequestsCore(t)
 
 	t.Run("the calls need the management key", func(t *testing.T) {
@@ -297,6 +298,7 @@ func TestRunningRequests(t *testing.T) {
 }
 
 func TestRunningRequestsUnderLoad(t *testing.T) {
+	t.Parallel()
 	c := startRequestsCore(t)
 	const n = 48
 	stop := make(chan struct{})

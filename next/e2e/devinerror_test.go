@@ -78,6 +78,7 @@ func checkNoTokenPart(t *testing.T, got string, logs *coreLog, part string) {
 }
 
 func TestDevinCutErrorBodyKeepsNoCredential(t *testing.T) {
+	t.Parallel()
 	head := "upstream failed for Authorization: Basic "
 	filler := strings.Repeat("x", devinErrorBodyLimit-devinCutAt-len(head))
 	body := filler + head + devinCutSecret + " and more text after it"
@@ -95,6 +96,7 @@ func TestDevinCutErrorBodyKeepsNoCredential(t *testing.T) {
 }
 
 func TestDevinBrokenErrorBodyKeepsNoCredential(t *testing.T) {
+	t.Parallel()
 	const secret = "e2e-early-7f3a9c1d5e8b2a4f6c0d9e1b3a5c7f9e"
 	const read = 20
 	part := "rejected session token " + secret[:read]
@@ -129,6 +131,7 @@ func TestDevinBrokenErrorBodyKeepsNoCredential(t *testing.T) {
 const devinJWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLWUyZS0xMjMiLCJleHAiOjE5MDAwMDAwMDAsIm9yZyI6InBsdXh5LXRlc3QifQ.BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
 
 func TestDevinTextErrorIsCleaned(t *testing.T) {
+	t.Parallel()
 	const secret = "devin-e2e-zz-secret-7f3a9c1d5e8b2a4f6c0d9e1b3a5c7f9e"
 	const jwt, token = devinJWT, "devin-session-token$" + devinJWT
 	n := len(jwt)
@@ -165,6 +168,7 @@ func TestDevinTextErrorIsCleaned(t *testing.T) {
 }
 
 func TestDevinShortTextErrorReachesClient(t *testing.T) {
+	t.Parallel()
 	const text = "service overloaded, try again later"
 	status, got, _ := devinChatError(t, "devin-e2e-short-token-0123456789", textRefusal("  "+text+"\n"))
 	if status != http.StatusInternalServerError {

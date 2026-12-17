@@ -95,6 +95,7 @@ func eventsConfig(t *testing.T) map[string]any {
 }
 
 func TestEventsFollowAThemePackageInstalledDisabledAndRemoved(t *testing.T) {
+	t.Parallel()
 	base, _, _ := runCoreArgs(t, eventsConfig(t))
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 	folder := filepath.Join(writeThemePackage(t), "acme-themes")
@@ -191,6 +192,7 @@ func TestEventsFollowAThemePackageInstalledDisabledAndRemoved(t *testing.T) {
 }
 
 func TestEventsAreOnlyThoseAskedFor(t *testing.T) {
+	t.Parallel()
 	base, _, _ := runCoreArgs(t, eventsConfig(t))
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 	folder := filepath.Join(writeThemePackage(t), "acme-themes")
@@ -211,6 +213,7 @@ func TestEventsAreOnlyThoseAskedFor(t *testing.T) {
 }
 
 func TestEventsRefuseAWrongKey(t *testing.T) {
+	t.Parallel()
 	base, _, _ := runCoreArgs(t, eventsConfig(t))
 	err := (&mgmt.Client{URL: base, Key: "wrong"}).Events(context.Background(), nil, func(mgmt.Event) error { return nil })
 	var api *mgmt.APIError
@@ -220,6 +223,7 @@ func TestEventsRefuseAWrongKey(t *testing.T) {
 }
 
 func TestServeShutdownEndsAnOpenEventStream(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, path, eventsConfig(t))
 	base, _, stop, err := startCoreEnv(t, nil, filepath.Join(binDir, "pluxy"), "-config", path)

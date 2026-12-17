@@ -14,6 +14,7 @@ import (
 )
 
 func TestOpenAICompatibleAudioRoutes(t *testing.T) {
+	t.Parallel()
 	const (
 		speechReply = "ID3\x00\xff\x80audio\x00bytes"
 		transcript  = `{"text":"hello from speech"}`

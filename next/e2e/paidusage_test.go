@@ -52,6 +52,7 @@ func readAll(t *testing.T, resp *http.Response) string {
 }
 
 func TestCodexCreditsAreNotSpentWhenThePlanRunsOut(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	reset := time.Now().Add(2 * time.Hour).Unix()
 	srv.ReplyHeaders = http.Header{
@@ -98,7 +99,7 @@ func TestCodexCreditsAreNotSpentWhenThePlanRunsOut(t *testing.T) {
 }
 
 func TestXAIPaidBalanceIsNotSpentWhenThePlanRunsOut(t *testing.T) {
-	t.Setenv("PLUXY_TEST_LOGIN_HOSTS", "1")
+	t.Parallel()
 	srv := xaitest.New(t)
 	end := time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)
 	start := time.Now().Add(-96 * time.Hour).UTC().Format(time.RFC3339)
@@ -165,6 +166,7 @@ func TestXAIPaidBalanceIsNotSpentWhenThePlanRunsOut(t *testing.T) {
 }
 
 func TestClaudeExtraUsageIsNotSpentAfterAReplySaysThePlanRanOut(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	reset := strconv.FormatInt(time.Now().Add(2*time.Hour).Unix(), 10)
 	var hits atomic.Int32

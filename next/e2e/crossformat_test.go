@@ -277,6 +277,7 @@ func parseSSEStream(t *testing.T, raw []byte) []crossFormatSSE {
 }
 
 func TestCrossFormatMessagesToGeminiToolResultImage(t *testing.T) {
+	t.Parallel()
 	const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "gemini",
@@ -404,6 +405,7 @@ func normalizeVolatileFields(keys ...string) func(any) {
 }
 
 func TestCrossFormatMessagesToChatOutputConfigFormat(t *testing.T) {
+	t.Parallel()
 	runCrossFormatCase(t, crossFormatCase{
 		extension:      "openai-compatible",
 		model:          "gpt-test",
@@ -479,6 +481,7 @@ func TestCrossFormatMessagesToChatOutputConfigFormat(t *testing.T) {
 }
 
 func TestCrossFormatMessagesToChatToolResultImage(t *testing.T) {
+	t.Parallel()
 	const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 	runCrossFormatCase(t, crossFormatCase{
 		extension:      "openai-compatible",
@@ -574,6 +577,7 @@ func TestCrossFormatMessagesToChatToolResultImage(t *testing.T) {
 }
 
 func TestCrossFormatMessagesToResponsesToolResultImage(t *testing.T) {
+	t.Parallel()
 	const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 	runCrossFormatCase(t, crossFormatCase{
 		extension:      "openai-compatible",
@@ -660,6 +664,7 @@ func TestCrossFormatMessagesToResponsesToolResultImage(t *testing.T) {
 }
 
 func TestCrossFormatGeminiToChatAllowedTools(t *testing.T) {
+	t.Parallel()
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "openai-compatible",
 		model:      "gpt-test",
@@ -748,6 +753,7 @@ func TestCrossFormatGeminiToChatAllowedTools(t *testing.T) {
 }
 
 func TestCrossFormatChatToClaudeResponseFormatJSONSchema(t *testing.T) {
+	t.Parallel()
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "claude",
 		model:      "claude-test",
@@ -823,6 +829,7 @@ func TestCrossFormatChatToClaudeResponseFormatJSONSchema(t *testing.T) {
 }
 
 func TestCrossFormatChatToClaudeToolResultImage(t *testing.T) {
+	t.Parallel()
 	const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "claude",
@@ -913,6 +920,7 @@ func TestCrossFormatChatToClaudeToolResultImage(t *testing.T) {
 }
 
 func TestCrossFormatChatToGeminiAllowedTools(t *testing.T) {
+	t.Parallel()
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "gemini",
 		model:      "gemini-corpus",
@@ -1018,6 +1026,7 @@ func TestCrossFormatChatToGeminiAllowedTools(t *testing.T) {
 }
 
 func TestCrossFormatChatToGeminiWireInputAudio(t *testing.T) {
+	t.Parallel()
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "openai-compatible",
 		wireAPI:    "gemini",
@@ -1101,6 +1110,7 @@ func TestCrossFormatChatToGeminiWireInputAudio(t *testing.T) {
 }
 
 func TestCrossFormatResponsesToMessagesWireAllowedTools(t *testing.T) {
+	t.Parallel()
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "openai-compatible",
 		wireAPI:    "messages",
@@ -1183,6 +1193,7 @@ func TestCrossFormatResponsesToMessagesWireAllowedTools(t *testing.T) {
 }
 
 func TestCrossFormatResponsesToClaudeResponseFormatJSONSchema(t *testing.T) {
+	t.Parallel()
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "claude",
 		model:      "claude-test",
@@ -1284,6 +1295,7 @@ func TestCrossFormatResponsesToClaudeResponseFormatJSONSchema(t *testing.T) {
 }
 
 func TestCrossFormatResponsesToChatInputAudio(t *testing.T) {
+	t.Parallel()
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "openai-compatible",
 		model:      "gpt-test",

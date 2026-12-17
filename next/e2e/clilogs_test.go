@@ -10,6 +10,7 @@ import (
 )
 
 func TestCLILogsAndUsageExport(t *testing.T) {
+	t.Parallel()
 	c := startManaged(t, false)
 	env := []string{"PLUXY_URL=" + c.base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"to_file": true}}`)

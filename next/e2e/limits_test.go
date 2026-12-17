@@ -12,6 +12,7 @@ import (
 )
 
 func TestUpstreamErrorDoesNotLeakCredential(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
 		key := keyForms(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))

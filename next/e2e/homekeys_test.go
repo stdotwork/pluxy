@@ -83,6 +83,7 @@ func (d *restartableDevice) start(t *testing.T) {
 }
 
 func TestADeviceTakesItsHomesClientKeysUntilItIsUnlinked(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
 	home := startStoppableHome(t)

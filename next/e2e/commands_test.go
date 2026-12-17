@@ -190,6 +190,7 @@ func (r *commandRig) apiError(req mgmt.CommandRunRequest) *mgmt.APIError {
 }
 
 func TestCommandsAreListedWithTheirPackage(t *testing.T) {
+	t.Parallel()
 	r := startCommandRig(t, 0, "example-count", "testcommand")
 	got, err := r.client.Commands(context.Background())
 	if err != nil {
@@ -215,6 +216,7 @@ func TestCommandsAreListedWithTheirPackage(t *testing.T) {
 }
 
 func TestStreamedCommandRunIsNDJSONWithStartLinesAndExit(t *testing.T) {
+	t.Parallel()
 	r := startCommandRig(t, 0, "example-count")
 	body := `{"command":"example-count","args":["3"],"stream":true}`
 	req, _ := http.NewRequest(http.MethodPost, r.base+"/v0/management/extensions/commands/run", strings.NewReader(body))
@@ -237,6 +239,7 @@ func TestStreamedCommandRunIsNDJSONWithStartLinesAndExit(t *testing.T) {
 }
 
 func TestCommandArgumentsReachTheProgramAndFlagsAreItsOwn(t *testing.T) {
+	t.Parallel()
 	r := startCommandRig(t, 0, "example-count")
 	run := r.mustRun(mgmt.CommandRunRequest{Command: "example-count", Args: []string{"--json", "2"}})
 	if run.out != "{\"count\":1}\n{\"count\":2}\n" || run.exit == nil || run.exit.Code != 0 {
@@ -262,6 +265,7 @@ func TestCommandArgumentsReachTheProgramAndFlagsAreItsOwn(t *testing.T) {
 }
 
 func TestClosingTheRequestCancelsASlowRun(t *testing.T) {
+	t.Parallel()
 	r := startCommandRig(t, 0, "example-count")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -305,6 +309,7 @@ func TestClosingTheRequestCancelsASlowRun(t *testing.T) {
 }
 
 func TestCommandRefusalsBeforeTheRunAreJSONErrors(t *testing.T) {
+	t.Parallel()
 	r := startCommandRig(t, 0, "example-count", "count-two")
 	cases := []struct {
 		name   string
@@ -339,6 +344,7 @@ func TestCommandRefusalsBeforeTheRunAreJSONErrors(t *testing.T) {
 }
 
 func TestCommandRunThatIsNotStreamedReturnsTheBufferedResult(t *testing.T) {
+	t.Parallel()
 	r := startCommandRig(t, 0, "example-count", "testcommand")
 	var res mgmt.CommandResult
 	body := map[string]any{"command": "example-count", "args": []string{"2"}}
@@ -375,6 +381,7 @@ func TestACommandPastItsTimeoutEndsWithExtensionTimeout(t *testing.T) {
 }
 
 func TestACommandCannotPrintTheSecretsTheProgramHolds(t *testing.T) {
+	t.Parallel()
 	r := startCommandRig(t, 0, "testcommand")
 	const token = "sk-e2e-command-token-0123456789"
 	var reply map[string]any
@@ -391,6 +398,7 @@ func TestACommandCannotPrintTheSecretsTheProgramHolds(t *testing.T) {
 }
 
 func TestACommandStartsAnIdleProgramAndTheProgramIdlesAgain(t *testing.T) {
+	t.Parallel()
 	r := startCommandRig(t, 300, "example-count")
 	r.waitState(countPackage, "idle")
 	if _, pid := r.state(countPackage); pid != 0 {
@@ -413,6 +421,7 @@ func TestACommandStartsAnIdleProgramAndTheProgramIdlesAgain(t *testing.T) {
 }
 
 func TestAPackageRunsAtMostEightCommandsAtOnce(t *testing.T) {
+	t.Parallel()
 	r := startCommandRig(t, 0, "example-count")
 	ctx, cancel := context.WithCancel(context.Background())
 	var started, finished sync.WaitGroup
@@ -449,6 +458,7 @@ func TestAPackageRunsAtMostEightCommandsAtOnce(t *testing.T) {
 }
 
 func TestACommandOfAPackageThatCannotStartIsRefusedWith503(t *testing.T) {
+	t.Parallel()
 	r := startCommandRig(t, 300, "example-count")
 	r.waitState(countPackage, "idle")
 	var program string
@@ -478,6 +488,7 @@ func TestACommandOfAPackageThatCannotStartIsRefusedWith503(t *testing.T) {
 }
 
 func TestACommandInSafeModeIsRefusedWith503(t *testing.T) {
+	t.Parallel()
 	cfg := hookConfig(t.TempDir(), map[string]any{})
 	base, _, _ := runCoreArgs(t, cfg, append(noWatch, "-safe-mode")...)
 	r := &commandRig{t: t, base: base, client: &mgmt.Client{URL: base, Key: managementKey}}

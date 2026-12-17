@@ -16,6 +16,7 @@ import (
 )
 
 func TestContextOverflowReachesEachClient(t *testing.T) {
+	t.Parallel()
 	upstreams := []struct {
 		name, dir, model, reply string
 	}{
@@ -143,6 +144,7 @@ func wantOverflowGemini(status int, body []byte) string {
 }
 
 func TestContextOverflowInStreamBlocksNothing(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int64
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), overflowPrompt) {
@@ -225,6 +227,7 @@ func overflowPost(t *testing.T, base, path, body string) (int, []byte) {
 }
 
 func TestStatuslessErrorWithOtherCodeIsNotOverflow(t *testing.T) {
+	t.Parallel()
 	base := overflowCore(t, "", "gpt-a40", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -237,6 +240,7 @@ func TestStatuslessErrorWithOtherCodeIsNotOverflow(t *testing.T) {
 }
 
 func TestGeminiInternalContextTooLong(t *testing.T) {
+	t.Parallel()
 	const model = "gemini-a40"
 	chat := `{"model":"` + model + `","messages":[{"role":"user","content":"` + overflowPrompt + `"}]}`
 	gemini := `{"contents":[{"role":"user","parts":[{"text":"` + overflowPrompt + `"}]}]}`

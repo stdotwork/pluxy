@@ -14,6 +14,7 @@ const claudeGrants = `{"eligible": true, "at_limit": false, "grants": [
 ]}`
 
 func TestClaudeUseResetThroughCore(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	srv.SetCedarEmber(claudeGrants)
 	base := startClaudeCore(t)

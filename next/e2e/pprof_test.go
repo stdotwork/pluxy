@@ -112,6 +112,7 @@ func listening(addr string) bool {
 }
 
 func TestPprofOffByDefault(t *testing.T) {
+	t.Parallel()
 	base, _, logs := runCoreArgs(t, pprofCfg(t, nil), noWatch...)
 	all := logs.waitFor(t, "extension pages on")
 	if strings.Contains(all, "pprof") {
@@ -126,6 +127,7 @@ func TestPprofOffByDefault(t *testing.T) {
 }
 
 func TestPprofDefaultBuildSaysItHasNoProfiling(t *testing.T) {
+	t.Parallel()
 	addr := unclaimedAddr(t)
 	base, _, logs := runCoreArgs(t, pprofCfg(t, map[string]any{"enable": true, "addr": addr}), noWatch...)
 	all := logs.waitFor(t, "extension pages on")
@@ -141,6 +143,7 @@ func TestPprofDefaultBuildSaysItHasNoProfiling(t *testing.T) {
 }
 
 func TestPprofServesOnItsOwnLoopbackListener(t *testing.T) {
+	t.Parallel()
 	base, _, port, logs := runPprofFreePort(t, pprofBinary(t), pprofCfg(t, nil))
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	logs.waitFor(t, "pprof: listening on http://"+addr)
@@ -159,6 +162,7 @@ func TestPprofServesOnItsOwnLoopbackListener(t *testing.T) {
 }
 
 func TestPprofRefusesNonLoopbackAddressAtLoad(t *testing.T) {
+	t.Parallel()
 	for _, addr := range []string{"0.0.0.0:8316", "192.0.2.1:8316"} {
 		path := filepath.Join(t.TempDir(), "config.json")
 		writeConfig(t, path, pprofCfg(t, map[string]any{"enable": true, "addr": addr}))
@@ -173,6 +177,7 @@ func TestPprofRefusesNonLoopbackAddressAtLoad(t *testing.T) {
 }
 
 func TestPprofReloadRefusedKeepsListener(t *testing.T) {
+	t.Parallel()
 	cfg := pprofCfg(t, nil)
 	base, path, port, logs := runPprofFreePort(t, pprofBinary(t), cfg)
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
@@ -205,6 +210,7 @@ func TestPprofReloadRefusedKeepsListener(t *testing.T) {
 }
 
 func TestPprofReloadStartsMovesAndStops(t *testing.T) {
+	t.Parallel()
 	cfg := pprofCfg(t, nil)
 	base, path, _ := runPprof(t, pprofBinary(t), cfg)
 

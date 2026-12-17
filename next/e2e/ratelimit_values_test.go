@@ -10,6 +10,7 @@ import (
 )
 
 func TestRateLimitHeaderValues(t *testing.T) {
+	t.Parallel()
 	const (
 		accountKey = "sk-sweepSecretKey0123456789abcdefXYZ"
 		keyPiece   = "sk-sweepSecret"

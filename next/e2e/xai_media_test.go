@@ -57,6 +57,7 @@ func xaiFormFile(t *testing.T, w *multipart.Writer, field, filename, contentType
 }
 
 func TestXAIMediaEndpoints(t *testing.T) {
+	t.Parallel()
 	srv := xaitest.New(t)
 	key := srv.Key()
 	base := runCore(t, map[string]any{
@@ -244,6 +245,7 @@ func TestXAIMediaEndpoints(t *testing.T) {
 }
 
 func TestXAIEmbeddings(t *testing.T) {
+	t.Parallel()
 	srv := xaitest.New(t)
 	srv.ListModels = true
 	key := srv.Key()

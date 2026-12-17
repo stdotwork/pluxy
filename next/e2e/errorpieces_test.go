@@ -137,6 +137,7 @@ func runPiece(t *testing.T, tg pieceTarget, status int, body, wait string) leakR
 }
 
 func TestUpstreamErrorKeyPiece(t *testing.T) {
+	t.Parallel()
 	piece := pieceKey[:24]
 	for _, tg := range pieceTargets {
 		t.Run(tg.name+"/piece", func(t *testing.T) {
@@ -162,6 +163,7 @@ func TestUpstreamErrorKeyPiece(t *testing.T) {
 }
 
 func TestSuccessfulReplyKeepsKeyLikeWords(t *testing.T) {
+	t.Parallel()
 	const content = "Qx7Rv2Lm and Hf5Gc0Bq are fine"
 	reply, _ := json.Marshal(map[string]any{
 		"id": "chatcmpl-a40", "object": "chat.completion", "created": 1700000000, "model": "gpt-a40",

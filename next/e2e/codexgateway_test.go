@@ -14,6 +14,7 @@ import (
 )
 
 func TestCodexGatewayKeyGoesOnlyToItsAddress(t *testing.T) {
+	t.Parallel()
 	gateway := codextest.New(t)
 	key := gateway.IssueToken("text")
 	var elsewhere atomic.Int32

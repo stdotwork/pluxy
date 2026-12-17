@@ -85,6 +85,7 @@ func methodOf(t *testing.T, s mgmt.NetworkStatus, id string) mgmt.NetworkMethod 
 }
 
 func TestNetworkStatusShowsEachMethodThroughCLIAndAPI(t *testing.T) {
+	t.Parallel()
 	st := tailscaletest.Running("home", "tail.example", false).WithPeer("laptop", "macOS", true, "100.64.0.2")
 	c := startNetworkCore(t, tailscaletest.State{Status: st, Serve: tailscaletest.ServeConfig{
 		TCP: map[string]tailscaletest.TCP{"8080": {HTTP: true}},
@@ -152,6 +153,7 @@ func TestNetworkStatusShowsEachMethodThroughCLIAndAPI(t *testing.T) {
 }
 
 func TestNetworkStatusGivesTheFixForEachTailscaleProblem(t *testing.T) {
+	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "tailscale")
 	for _, tc := range []struct {
 		name, program, state, want string
@@ -187,6 +189,7 @@ func (c networkCore) served(t *testing.T, port string) string {
 }
 
 func TestNetworkShareGivesDevicesTheTailnetAddressAndComesBackAfterARestart(t *testing.T) {
+	t.Parallel()
 	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "")
 
 	r := c.cli(t, "device", "add")
@@ -246,6 +249,7 @@ func TestNetworkShareGivesDevicesTheTailnetAddressAndComesBackAfterARestart(t *t
 }
 
 func TestNetworkShareRefusalCarriesItsFix(t *testing.T) {
+	t.Parallel()
 	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true),
 		WriteFail: &tailscaletest.Fail{Stderr: "sending serve config: Access denied: serve config denied"}}, "")
 	r := c.cli(t, "network", "share", "tailscale")
@@ -265,6 +269,7 @@ func TestNetworkShareRefusalCarriesItsFix(t *testing.T) {
 }
 
 func TestNetworkShareNamesAMethodThatCannotShare(t *testing.T) {
+	t.Parallel()
 	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "")
 	for _, tc := range []struct{ method, want string }{
 		{"zerotier", "no network method zerotier"},
@@ -319,6 +324,7 @@ func TestDevicesWaitAtMostTwoSecondsForTailscaleAndReuseARecentReading(t *testin
 }
 
 func TestShareOptionsAreAJSONObjectTheMethodKnows(t *testing.T) {
+	t.Parallel()
 	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "")
 	for _, tc := range []struct {
 		body any
@@ -343,6 +349,7 @@ func TestShareOptionsAreAJSONObjectTheMethodKnows(t *testing.T) {
 }
 
 func TestShareForwardsToCoresLoopbackAddress(t *testing.T) {
+	t.Parallel()
 	for _, listen := range []string{"localhost:0", "0.0.0.0:0"} {
 		t.Run(listen, func(t *testing.T) {
 			c := startNetworkCoreOn(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "", listen)
@@ -357,6 +364,7 @@ func TestShareForwardsToCoresLoopbackAddress(t *testing.T) {
 }
 
 func TestUninstallTakesCoreOffTheTailnet(t *testing.T) {
+	t.Parallel()
 	down := &tailscaletest.Fail{Stderr: "failed to connect to local tailscaled; it doesn't appear to be running"}
 	byHand := "tailscale serve --https=443 --set-path=/ off"
 	for _, tc := range []struct {
@@ -422,6 +430,7 @@ func TestUninstallTakesCoreOffTheTailnet(t *testing.T) {
 }
 
 func TestUninstallKeepsARouteThatWasThereBeforeTheShare(t *testing.T) {
+	t.Parallel()
 	addr := "127.0.0.1:" + strconv.Itoa(freePort(t))
 	theirs := tailscaletest.ServeConfig{
 		TCP: map[string]tailscaletest.TCP{"443": {HTTPS: true}},
@@ -443,6 +452,7 @@ func TestUninstallKeepsARouteThatWasThereBeforeTheShare(t *testing.T) {
 }
 
 func TestNetworkShareThatFailedAfterTailscaleServedItIsStillPluxys(t *testing.T) {
+	t.Parallel()
 	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true),
 		ReadsFailAfterWrite: &tailscaletest.Fail{Stderr: "error: something odd"}}, "")
 	r := c.cli(t, "network", "share", "tailscale")

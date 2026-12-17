@@ -144,6 +144,7 @@ func TestRepliesMoveTheQuotaReadingAndItSurvivesARestart(t *testing.T) {
 }
 
 func TestAReplyHeldPastAQuotaRefusalKeepsTheBlock(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	exhausted := filepath.Join(dir, "exhausted")
 	arrived, release := make(chan struct{}, 1), make(chan struct{})

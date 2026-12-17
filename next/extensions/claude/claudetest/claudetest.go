@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/wirecase"
 	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
@@ -91,7 +91,7 @@ type Claim struct {
 type codeGrant struct{ challenge, redirect, state string }
 
 func New(t testing.TB) *Server {
-	t.Setenv(protocol.EnvTestLoginHosts, "1")
+	testenv.AllowTestLoginHosts(t)
 	s := &Server{codes: map[string]codeGrant{}, refresh: map[string]bool{}, access: map[string]bool{}, apiKeys: map[string]bool{}, seenIDs: map[string]bool{}}
 	s.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(s.serve)))
 	t.Cleanup(s.Close)

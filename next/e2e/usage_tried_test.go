@@ -26,6 +26,7 @@ func (c *mcore) waitUsageEvents(t *testing.T, n int) ([]usageEvent, string) {
 }
 
 func TestUsageSaysWhatAFallbackTried(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if keyOf(r) == "sk-a" {
@@ -81,6 +82,7 @@ func TestUsageSaysWhatAFallbackTried(t *testing.T) {
 }
 
 func TestUsageTriedEqualsTheErrorsTriedWhenEveryAccountFails(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { rateLimited(w) }
 	base := startExplainCore(t, u, map[string]any{"strategy": "fill-first"},
@@ -106,6 +108,7 @@ func TestUsageTriedEqualsTheErrorsTriedWhenEveryAccountFails(t *testing.T) {
 }
 
 func TestUsageOneFailedAttemptHasOneEntry(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { rateLimited(w) }
 	base := startExplainCore(t, u, nil, explainAccount{id: "only", key: "sk-a"})
@@ -122,6 +125,7 @@ func TestUsageOneFailedAttemptHasOneEntry(t *testing.T) {
 }
 
 func TestUsageStreamBrokenAfterItBeganEndsTriedWithTheErrorCode(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")

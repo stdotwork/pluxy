@@ -139,6 +139,7 @@ func descriptions(m map[string]any) []string {
 }
 
 func TestPayloadWebSocketTurns(t *testing.T) {
+	t.Parallel()
 	u := newPayloadWSUpstream(t)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -231,6 +232,7 @@ func TestPayloadWebSocketTurns(t *testing.T) {
 }
 
 func TestPayloadWebSocketRuleRemovesPreviousResponse(t *testing.T) {
+	t.Parallel()
 	u := newPayloadWSUpstream(t)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -288,6 +290,7 @@ func TestPayloadWebSocketRuleRemovesPreviousResponse(t *testing.T) {
 }
 
 func TestPayloadWebSocketTurnsOverHTTP(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -339,6 +342,7 @@ func TestPayloadWebSocketTurnsOverHTTP(t *testing.T) {
 }
 
 func TestPayloadAndUpstreamModelOfAliasedAccount(t *testing.T) {
+	t.Parallel()
 	rules := map[string]any{
 		"override": []any{map[string]any{
 			"models": []any{map[string]any{"name": "gpt-test", "protocol": "codex"}},

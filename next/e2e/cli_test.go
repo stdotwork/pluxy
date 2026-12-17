@@ -101,6 +101,7 @@ func (r cliResult) String() string {
 }
 
 func TestCLIExitCodes(t *testing.T) {
+	t.Parallel()
 	base := startCore(t, newUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKeyHash })
 	target := []string{"--url", base, "--key", managementKey}
 	waitChecks(t, base, func(states map[string]string) bool {
@@ -182,6 +183,7 @@ func TestCLIExitCodes(t *testing.T) {
 }
 
 func TestCLIServe(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	cfg := map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -217,6 +219,7 @@ func mustJSON(v any) string {
 }
 
 func TestCLIModelRefresh(t *testing.T) {
+	t.Parallel()
 	var (
 		mu     sync.Mutex
 		models = []string{"m-cli-1"}

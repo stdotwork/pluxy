@@ -68,6 +68,7 @@ func postOK(t *testing.T, base, body string) {
 const plainBody = `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`
 
 func TestRoundRobinRotatesAccounts(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
 	base := startCoreAccounts(t, u, nil, "sk-a", "sk-b", "sk-c")
@@ -81,6 +82,7 @@ func TestRoundRobinRotatesAccounts(t *testing.T) {
 }
 
 func TestRateLimitedAccountRotatesAndCoolsDown(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if keyOf(r) == "sk-a" {
@@ -103,6 +105,7 @@ func TestRateLimitedAccountRotatesAndCoolsDown(t *testing.T) {
 }
 
 func TestNoRetryAfterFirstByte(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if keyOf(r) != "sk-a" {
@@ -140,6 +143,7 @@ func TestNoRetryAfterFirstByte(t *testing.T) {
 }
 
 func TestStaleFailureLeavesNoCooldown(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	var streams atomic.Int32
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -194,6 +198,7 @@ func TestStaleFailureLeavesNoCooldown(t *testing.T) {
 }
 
 func TestAccountTranslatingTheFormatServesInPlace(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
 	var mu sync.Mutex
@@ -243,6 +248,7 @@ func TestAccountTranslatingTheFormatServesInPlace(t *testing.T) {
 }
 
 func TestModelNotFoundRotates(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if keyOf(r) == "sk-a" {
@@ -261,6 +267,7 @@ func TestModelNotFoundRotates(t *testing.T) {
 }
 
 func TestOtherNotFoundDoesNotRotate(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if keyOf(r) == "sk-a" {
@@ -283,6 +290,7 @@ func TestOtherNotFoundDoesNotRotate(t *testing.T) {
 }
 
 func TestOverloadedAccountMovesToTheNext(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{http.StatusServiceUnavailable, 529} {
 		u := newUpstream(t)
 		u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {

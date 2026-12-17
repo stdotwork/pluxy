@@ -256,6 +256,7 @@ func pooledAccounts() []routerAccount {
 }
 
 func TestRoutersVirtualModelAutoPicksTheModelPerPrompt(t *testing.T) {
+	t.Parallel()
 	r := startRouterRig(t, nil, autoAccounts()...)
 	r.install("example-auto", autoPackage)
 	r.configure(autoPackage, map[string]any{"strong": "strong-m", "fast": "fast-m", "long_prompt": 500})
@@ -344,6 +345,7 @@ func TestRoutersVirtualModelAutoPicksTheModelPerPrompt(t *testing.T) {
 }
 
 func TestRoutersVirtualModelStaysOnTheModelWithinASession(t *testing.T) {
+	t.Parallel()
 	for name, routing := range map[string]map[string]any{
 		"with session affinity":    nil,
 		"without session affinity": {"session_affinity": map[string]any{"enabled": false}},
@@ -381,6 +383,7 @@ func TestRoutersVirtualModelStaysOnTheModelWithinASession(t *testing.T) {
 }
 
 func TestRoutersVirtualModelFailsWhenItsProgramIsNotRunning(t *testing.T) {
+	t.Parallel()
 	r := startRouterRig(t, nil, autoAccounts()...)
 	r.install("example-auto", autoPackage)
 	r.configure(autoPackage, map[string]any{"strong": "strong-m", "fast": "fast-m"})
@@ -427,6 +430,7 @@ func TestRoutersVirtualModelFailsWhenItsProgramIsNotRunning(t *testing.T) {
 }
 
 func TestRoutersStrategyFromAPackageOrdersTheAccounts(t *testing.T) {
+	t.Parallel()
 	r := startRouterRig(t, nil, pooledAccounts()...)
 	r.install("example-weekly-pacing", weeklyPackage)
 
@@ -528,6 +532,7 @@ func TestRoutersSlowStrategyFallsBackToTheBuiltInOne(t *testing.T) {
 }
 
 func TestInstallingAVirtualModelAnotherPackageAddsSaysWhoGetsIt(t *testing.T) {
+	t.Parallel()
 	r := startRouterRig(t, nil, autoAccounts()...)
 	r.install("example-auto", autoPackage)
 
@@ -580,6 +585,7 @@ func (r *routerRig) plan(model string, query ...string) mgmt.RouteReply {
 }
 
 func TestRoutePlanShowsWhatThePackagesAndTheSessionChoose(t *testing.T) {
+	t.Parallel()
 	accounts := append(autoAccounts(),
 		routerAccount{id: "acct-a", key: "key-a", models: []string{"gpt-test"}},
 		routerAccount{id: "acct-b", key: "key-b", models: []string{"gpt-test"}},

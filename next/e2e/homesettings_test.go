@@ -94,6 +94,7 @@ func (c linkCore) setting(t *testing.T, name string) string {
 }
 
 func TestADeviceFollowsItsHomesRoutingModelNamesAndExtensions(t *testing.T) {
+	t.Parallel()
 	const (
 		alias = `extensions.example/oauth.model_alias`
 		extra = "acme/extra"
@@ -247,6 +248,7 @@ func devicePackage(t *testing.T, base, id string) (mgmt.Package, bool) {
 }
 
 func TestADeviceFollowsItsHomesPackagesEvenWhenItAlreadyRunsThem(t *testing.T) {
+	t.Parallel()
 	const extra = "acme/extra"
 	index := bundledRegistry(t, map[string]string{extra: "testext"})
 	raw, err := os.ReadFile(index)
@@ -312,6 +314,7 @@ func TestADeviceFollowsItsHomesPackagesEvenWhenItAlreadyRunsThem(t *testing.T) {
 }
 
 func TestADeviceRefusesAConfigEditOfWhatItsHomeOwns(t *testing.T) {
+	t.Parallel()
 	index := bundledRegistry(t, map[string]string{})
 	raw, err := os.ReadFile(index)
 	if err != nil {

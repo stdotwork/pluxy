@@ -32,6 +32,7 @@ func codexResetCore(t *testing.T, srv *codextest.Server) string {
 }
 
 func TestCodexUseResetThroughCore(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	srv.SetResetCredits(codextest.ResetCredit{ID: "c1", Status: "available", Title: "Weekend reset"}, codextest.ResetCredit{ID: "c2", Status: "available"})
 	base := codexResetCore(t, srv)
@@ -83,6 +84,7 @@ func TestCodexUseResetThroughCore(t *testing.T) {
 }
 
 func TestCodexUseResetRefusals(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	srv.SetResetCredits(codextest.ResetCredit{ID: "c1", Status: "available"})
 	base := codexResetCore(t, srv)
@@ -110,6 +112,7 @@ func TestCodexUseResetRefusals(t *testing.T) {
 }
 
 func TestCodexUseResetBusy(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	srv.SetResetCredits(codextest.ResetCredit{ID: "c1", Status: "available"})
 	base := codexResetCore(t, srv)
@@ -142,6 +145,7 @@ func TestCodexUseResetBusy(t *testing.T) {
 }
 
 func TestUseResetOnAnExtensionWithoutIt(t *testing.T) {
+	t.Parallel()
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},

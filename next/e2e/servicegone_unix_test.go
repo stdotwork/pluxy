@@ -68,6 +68,7 @@ func endWithTest(t *testing.T, pid int) {
 }
 
 func TestCoreStopsWhenTheServiceThatStartedItIsKilled(t *testing.T) {
+	t.Parallel()
 	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
 	env = append(env, "PLUXY_HOME="+t.TempDir())
 	config, base := loggingConfig(t, env)
@@ -108,6 +109,7 @@ func TestCoreStopsWhenTheServiceThatStartedItIsKilled(t *testing.T) {
 }
 
 func TestCoreServedByHandOutlivesItsParent(t *testing.T) {
+	t.Parallel()
 	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
 	env = append(env, "PLUXY_HOME="+t.TempDir())
 	config, base := loggingConfig(t, env)
