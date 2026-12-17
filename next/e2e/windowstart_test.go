@@ -435,7 +435,7 @@ func TestACPAConfigsLamplighterMovesIntoTheBundledCacheKeeperAndTheFileStays(t *
 		if base, logs, stop, err = startCoreDir(t, env, "", bin, "-config", cfgPath, "-bundled", index); err == nil {
 			break
 		}
-		if attempt == 5 || !logs.contains("address already in use") {
+		if attempt == 5 || !logs.addressInUse() {
 			t.Fatal(err)
 		}
 	}

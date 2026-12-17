@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -272,6 +273,12 @@ func (l *coreLog) contains(s string) bool {
 	return false
 }
 
+func (l *coreLog) addressInUse() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(l.lines, testenv.AddressInUse)
+}
+
 func (l *coreLog) waitFor(t *testing.T, s string) string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -484,7 +491,7 @@ func startOnFreePort(t *testing.T, bin, path string, content func(port int) []by
 		if err == nil {
 			return base, port, logs
 		}
-		if attempt == 5 || !logs.contains("address already in use") {
+		if attempt == 5 || !logs.addressInUse() {
 			t.Fatal(err)
 		}
 		t.Logf("port %d was taken before core bound it; starting core on another port", port)
