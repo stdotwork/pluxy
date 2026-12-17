@@ -75,6 +75,9 @@ func askTailscaled(d tailscaled, peer, local netip.AddrPort, inode string) (neti
 	}
 	c, err := dialLocalAPI(ctx, d)
 	if err != nil {
+		if errors.Is(err, syscall.EAGAIN) || errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			return netip.Addr{}, askAgainLater
+		}
 		return netip.Addr{}, notNamed
 	}
 	defer c.Close()
@@ -147,22 +150,22 @@ func dialLocalAPI(ctx context.Context, d tailscaled) (net.Conn, error) {
 	if len(paths) == 0 {
 		return nil, errors.New("tailscaled's socket is not known")
 	}
-	var last error
+	var errs []error
 	for _, path := range paths {
 		var dialer net.Dialer
 		c, err := dialer.DialContext(ctx, "unix", path)
 		if err != nil {
-			last = err
+			errs = append(errs, err)
 			continue
 		}
 		if err := listenedBy(c.(*net.UnixConn), d.pid); err != nil {
 			c.Close()
-			last = err
+			errs = append(errs, err)
 			continue
 		}
 		return c, nil
 	}
-	return nil, last
+	return nil, errors.Join(errs...)
 }
 
 func listenedBy(c *net.UnixConn, pid string) error {

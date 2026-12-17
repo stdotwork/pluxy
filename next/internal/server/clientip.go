@@ -181,6 +181,12 @@ type connFacts struct {
 	naming   sync.Mutex
 	settled  bool
 	device   netip.Addr
+	asking   *question
+}
+
+type question struct {
+	answered chan struct{}
+	device   netip.Addr
 }
 
 type connFactsKey struct{}
@@ -211,15 +217,28 @@ func tailnetDevice(r *http.Request, h handOver) (netip.Addr, bool) {
 		return a, n == named
 	}
 	f.naming.Lock()
-	defer f.naming.Unlock()
-	if !f.settled {
-		a, n := h.namePeer()
-		if n == named {
-			f.device = a
-		}
-		f.settled = n != askAgainLater
+	if f.settled {
+		f.naming.Unlock()
+		return f.device, f.device.IsValid()
 	}
-	return f.device, f.device.IsValid()
+	if q := f.asking; q != nil {
+		f.naming.Unlock()
+		<-q.answered
+		return q.device, q.device.IsValid()
+	}
+	q := &question{answered: make(chan struct{})}
+	f.asking = q
+	f.naming.Unlock()
+
+	a, n := h.namePeer()
+	if n == named {
+		q.device = a
+	}
+	f.naming.Lock()
+	f.device, f.settled, f.asking = q.device, n != askAgainLater, nil
+	f.naming.Unlock()
+	close(q.answered)
+	return q.device, q.device.IsValid()
 }
 
 func clientFor(r *http.Request) client {

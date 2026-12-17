@@ -99,8 +99,10 @@ connection is gone by the time it answers, the call stays passed on at `127.0.0.
 does every later call on that connection; when it names a device, later calls on the connection are
 that device's without asking again. After a question that fails, core asks nothing for 5 seconds:
 each time it finds no device, `tailscaled` holds its main lock for about 180 ms. A call made in those
-5 seconds, or whose question waited a second for its turn or got no answer within a second, stays at
-`127.0.0.1` too, and core asks again on that connection's next call.
+5 seconds, or whose question waited a second for its turn, could not reach the socket because
+`tailscaled`'s queue of new connections was full, or got no answer within a second, stays at
+`127.0.0.1` too, and core asks again on that connection's next call. Calls that arrive on one
+connection while its question is out wait for that question's answer.
 Core finds no socket to ask, and every call stays at `127.0.0.1`, for a `tailscaled` started without
 `--socket` on QNAP or Gokrazy, or on a system without `/var/run` (whose socket is then
 `tailscaled.sock` in its working folder), and for a relative `--socket` when core cannot read

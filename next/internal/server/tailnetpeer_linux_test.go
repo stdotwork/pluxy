@@ -4,14 +4,19 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -59,6 +64,8 @@ type tailnetRig struct {
 	shown  chan string
 	here   chan bool
 	daemon string
+	sock   string
+	apiLn  net.Listener
 }
 
 func newTailnetRig(t *testing.T, listenedByTailscaled bool) *tailnetRig {
@@ -97,7 +104,7 @@ func newTailnetRig(t *testing.T, listenedByTailscaled bool) *tailnetRig {
 	quietUntil(time.Time{})
 	t.Cleanup(func() { quietUntil(time.Time{}) })
 
-	rig := &tailnetRig{t: t, api: api, shown: make(chan string, 1), here: make(chan bool, 1), daemon: pid}
+	rig := &tailnetRig{t: t, api: api, shown: make(chan string, 1), here: make(chan bool, 1), daemon: pid, sock: sock, apiLn: ln}
 	cfg := &Config{ManagementKey: "right-key", ManagementAllowRemote: true}
 	m := NewManagement(func() *Config { return cfg }, nil, nil)
 	m.Handle("GET /ping", func(w http.ResponseWriter, r *http.Request) {
@@ -443,5 +450,95 @@ func TestACallTailscaledCouldNotBeAskedAboutYetIsAskedAboutOnTheConnectionsNextC
 	rig.api.name(c, "100.64.0.6")
 	if got := rig.send(c, "right-key"); got.shown != "127.0.0.1" || rig.api.asked.Load() != asked {
 		t.Errorf("the next call on a connection tailscaled named no device for: shown at %s, asked %d more times; want 127.0.0.1, not asked again", got.shown, rig.api.asked.Load()-asked)
+	}
+}
+
+func TestRequestsOnOneConnectionShareOneQuestion(t *testing.T) {
+	var asked atomic.Int64
+	answer := askAgainLater
+	prev := tailscaleHandedOver
+	tailscaleHandedOver = func(peer, local netip.AddrPort) handOver {
+		return handOver{passedOn: true, namePeer: func() (netip.Addr, naming) {
+			asked.Add(1)
+			time.Sleep(300 * time.Millisecond)
+			return netip.MustParseAddr("100.64.0.2"), answer
+		}}
+	}
+	t.Cleanup(func() { tailscaleHandedOver = prev })
+	for _, c := range []struct {
+		name   string
+		answer naming
+		shown  string
+	}{{"ask again later", askAgainLater, "127.0.0.1"}, {"a device named", named, "100.64.0.2"}} {
+		answer = c.answer
+		asked.Store(0)
+		conn := ConnContext(context.Background(), nil)
+		shown := make(chan string, 5)
+		start := time.Now()
+		var wg sync.WaitGroup
+		for range 5 {
+			wg.Go(func() {
+				r := httptest.NewRequestWithContext(conn, http.MethodGet, "/v1/models", nil)
+				r.RemoteAddr = "127.0.0.1:40000"
+				shown <- clientOf(nil, r).addr.String()
+			})
+		}
+		wg.Wait()
+		took := time.Since(start)
+		close(shown)
+		for got := range shown {
+			if got != c.shown {
+				t.Errorf("5 requests at once on one connection, the question answering %q: one shown at %s, want %s", c.name, got, c.shown)
+			}
+		}
+		if asked.Load() != 1 || took > 1200*time.Millisecond {
+			t.Errorf("5 requests at once on one connection, the question answering %q: asked %d times, slowest took %s; want once, well under 1.5s", c.name, asked.Load(), took.Round(time.Millisecond))
+		}
+	}
+}
+
+func TestADialThatFindsTailscaledsQueueFullIsAskedAboutAgainLater(t *testing.T) {
+	rig := newTailnetRig(t, true)
+	rig.apiLn.Close()
+	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Bind(fd, &syscall.SockaddrUnix{Name: rig.sock}); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Listen(fd, 0); err != nil {
+		t.Fatal(err)
+	}
+	full, err := net.Dial("unix", rig.sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := net.Dial("unix", rig.sock); !errors.Is(err, syscall.EAGAIN) {
+		t.Fatalf("a second dial to a socket whose queue is full: %v, want EAGAIN", err)
+	}
+
+	c, err := net.Dial("tcp4", rig.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	rig.api.name(c, "100.64.0.2")
+	if got := rig.send(c, "right-key"); got.shown != "127.0.0.1" {
+		t.Errorf("a call while tailscaled's queue is full: shown at %s, want 127.0.0.1", got.shown)
+	}
+
+	full.Close()
+	syscall.Close(fd)
+	os.Remove(rig.sock)
+	ln, err := net.Listen("unix", rig.sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: rig.api, ReadHeaderTimeout: 10 * time.Second}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	if got := rig.send(c, "right-key"); got.shown != "100.64.0.2" {
+		t.Errorf("the next call on that connection, once tailscaled accepts again: shown at %s, want 100.64.0.2", got.shown)
 	}
 }
