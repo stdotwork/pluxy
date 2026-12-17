@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type UsageGroup } from "../kit/api";
 import type { SetupClient } from "../kit/api/setup";
@@ -20,7 +20,15 @@ import {
   usageQuery,
   verdictOf,
 } from "../kit/pages/home.helpers";
-import { applyInFlight, inFlightChange } from "../kit/pages/homeInFlight";
+import {
+  applyInFlight,
+  FINISHED_MEMORY_MAX,
+  FINISHED_MEMORY_MS,
+  inFlightChange,
+  READ_MS,
+  rememberFinished,
+  withoutFinished,
+} from "../kit/pages/homeInFlight";
 import type { Windows } from "../kit/parts/hooks";
 import { forgetWindows } from "../kit/parts/hooks";
 import { formatTime } from "../kit/time";
@@ -454,7 +462,7 @@ async function mount(
     quota?: Reply<unknown>;
     packages?: unknown[];
     settings?: () => Reply<unknown>;
-    inflight?: Reply<unknown>;
+    inflight?: Reply<unknown> | (() => Promise<Reply<unknown>>);
   } = {},
 ) {
   let round = -1;
@@ -468,7 +476,8 @@ async function mount(
       const now = rounds[Math.min(round, rounds.length - 1)];
       if (method === "GET" && path === "/accounts") return now?.accounts ?? hiccup;
       if (method === "GET" && path === "/status") return now?.status ?? hiccup;
-      if (method === "GET" && path === "/requests") return once.inflight ?? hiccup;
+      if (method === "GET" && path === "/requests")
+        return typeof once.inflight === "function" ? once.inflight() : (once.inflight ?? hiccup);
       if (method === "GET" && path.startsWith("/usage/events")) return now?.events ?? hiccup;
       if (method === "GET" && path.startsWith("/usage")) return now?.usage ?? hiccup;
       if (/\/quota(\?|$)/.test(path)) return once.quota ?? { status: 422 };
@@ -656,6 +665,72 @@ describe("the page", () => {
     await new Promise((resolve) => setTimeout(resolve, 600));
     await settle();
     expect(reads()).toBe(before + 1);
+  });
+
+  test("In flight now does not count a finished request that a later read still lists", async () => {
+    const page = await mount([good], { inflight: ok({ requests: [flight("t1")] }) });
+    const box = () => parts(page.root, "home-inflight")[0]?.textContent ?? "";
+    expect(box()).toContain("1 request being served");
+    await page.emit({ type: "request.finished", data: { id: "t1", model: "m", failed: false } });
+    expect(box()).toContain("Nothing in flight");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await settle();
+    expect(page.calls.filter((c) => c === "GET /requests")).toHaveLength(2);
+    expect(box()).toContain("Nothing in flight");
+  });
+
+  test("In flight now applies the events that arrive while the requests are being read", async () => {
+    let answer: (reply: Reply<unknown>) => void = () => {};
+    const held = new Promise<Reply<unknown>>((resolve) => {
+      answer = resolve;
+    });
+    const page = await mount([good], {
+      keys: [{ id: "k2", label: "Zed", masked: "sk-****1234" }],
+      inflight: () => held,
+    });
+    const box = () => parts(page.root, "home-inflight")[0]?.textContent ?? "";
+    expect(parts(page.root, "home-inflight")).toHaveLength(0);
+    await page.emit({
+      type: "request.started",
+      data: { id: "t2", started_at: "2026-12-01T03:00:01Z", model: "m", key_id: "k2" },
+    });
+    await page.emit({ type: "request.finished", data: { id: "t1", model: "m", failed: false } });
+    await act(async () => {
+      answer(ok({ requests: [flight("t1")] }));
+    });
+    await settle();
+    expect(box()).toContain("1 request being served");
+    expect(box()).toContain("Tools: Zed (1)");
+    expect(box()).not.toContain("Not from a tool");
+  });
+
+  test("In flight now reads again after a read that never answered", async () => {
+    jest.useFakeTimers();
+    try {
+      let reads = 0;
+      const page = await mount([good], {
+        inflight: () => {
+          reads++;
+          return reads === 1
+            ? new Promise<Reply<unknown>>(() => {})
+            : Promise.resolve(ok({ requests: [flight("t9")] }));
+        },
+      });
+      expect(parts(page.root, "home-inflight")).toHaveLength(0);
+      await act(async () => {
+        jest.advanceTimersByTime(READ_MS);
+      });
+      await settle();
+      await page.emit({ type: "request.finished", data: { id: "t0", model: "m", failed: false } });
+      await act(async () => {
+        jest.advanceTimersByTime(600);
+      });
+      await settle();
+      expect(reads).toBe(2);
+      expect(parts(page.root, "home-inflight")[0]?.textContent).toContain("1 request being served");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("In flight now says nothing when the requests cannot be read, instead of claiming none", async () => {
@@ -1182,5 +1257,34 @@ describe("in-flight changes", () => {
       inFlightChange(event("request.started", { id: "t1", started_at: "x", stream: "yes" })),
     ).toBeUndefined();
     expect(inFlightChange(event("account.changed", { id: "t1" }))).toBeUndefined();
+  });
+});
+
+describe("finished requests that a read may still list", () => {
+  const listed = (...ids: string[]) => ids.map((id) => ({ id, started_at: "" }));
+
+  test("a remembered id is dropped from a reply, others stay", () => {
+    const recent = new Map<string, number>();
+    rememberFinished(recent, "t1", 1_000);
+    const reply = listed("t1", "t2");
+    expect(withoutFinished(reply, recent, 1_001).map((r) => r.id)).toEqual(["t2"]);
+    const clean = listed("t2");
+    expect(withoutFinished(clean, recent, 1_001)).toBe(clean);
+  });
+
+  test("an id is forgotten after a few seconds", () => {
+    const recent = new Map<string, number>();
+    rememberFinished(recent, "t1", 1_000);
+    expect(withoutFinished(listed("t1"), recent, 1_000 + FINISHED_MEMORY_MS - 1)).toHaveLength(0);
+    expect(withoutFinished(listed("t1"), recent, 1_000 + FINISHED_MEMORY_MS)).toHaveLength(1);
+    expect(recent.size).toBe(0);
+  });
+
+  test("the memory holds a bounded number of ids, keeping the newest", () => {
+    const recent = new Map<string, number>();
+    for (let i = 0; i < FINISHED_MEMORY_MAX + 50; i++) rememberFinished(recent, `t${i}`, 1_000);
+    expect(recent.size).toBe(FINISHED_MEMORY_MAX);
+    expect(recent.has("t0")).toBe(false);
+    expect(recent.has(`t${FINISHED_MEMORY_MAX + 49}`)).toBe(true);
   });
 });
