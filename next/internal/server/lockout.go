@@ -41,6 +41,7 @@ type attempts struct {
 	key      netip.Prefix
 	failures int
 	last     time.Time
+	leaked   time.Time
 	until    time.Time
 	in       *list.List
 	at       *list.Element
@@ -97,7 +98,12 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 	} else if now.Sub(at.last) > lockoutIdle {
 		at.failures = 0
 	} else if l.leak > 0 {
-		at.failures = max(at.failures-int(now.Sub(at.last)/l.leak), 0)
+		n := int(now.Sub(at.leaked) / l.leak)
+		at.failures -= n
+		at.leaked = at.leaked.Add(time.Duration(n) * l.leak)
+	}
+	if at.failures <= 0 {
+		at.failures, at.leaked = 0, now
 	}
 	at.failures++
 	at.last = now
@@ -204,11 +210,15 @@ func (g gate) record(right bool, what string) time.Duration {
 		var proxyBlockedNow bool
 		left, proxyBlockedNow = g.proxyCounts.attempt(g.proxy, right)
 		if proxyBlockedNow {
-			log.Printf("%s: %d failed %s in a row through the proxy at %s; refusing every call through it for %s", g.name, lockoutProxyFailures, what, g.proxy, lockoutFor)
+			log.Printf("%s: %d failed %s through the proxy at %s; refusing every call through it for %s", g.name, lockoutProxyFailures, what, g.proxy, lockoutFor)
 		}
 	}
 	if left == 0 && !right && blockedNow {
-		log.Printf("%s: %d failed %s in a row from %s; refusing it for %s", g.name, g.counts.failures, what, g.client, g.counts.hold)
+		inARow := " in a row"
+		if g.counts.keep {
+			inARow = ""
+		}
+		log.Printf("%s: %d failed %s%s from %s; refusing it for %s", g.name, g.counts.failures, what, inARow, g.client, g.counts.hold)
 	}
 	return left
 }

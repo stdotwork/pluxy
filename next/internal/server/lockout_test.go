@@ -385,6 +385,19 @@ func TestAProxyCountForgetsAFailureEveryThirtySixSeconds(t *testing.T) {
 	}
 }
 
+func TestAProxyCountKeepsWhatItForgotBetweenWrongKeysCloserThanThirtySixSeconds(t *testing.T) {
+	clock := &fakeClock{time.Unix(1_800_000_000, 0)}
+	l := newThrottle("test").proxy
+	l.now = clock.now
+	proxy := netip.MustParseAddr("127.0.0.1")
+	for i := range 240 {
+		if l.fail(proxy) {
+			t.Fatalf("one wrong key every 30 s blocked the proxy at the %dth, want it held below %d by forgetting one every 36 s", i+1, lockoutProxyFailures)
+		}
+		clock.t = clock.t.Add(30 * time.Second)
+	}
+}
+
 func TestManagementLockoutOfThisMachineIsOneBucket(t *testing.T) {
 	m := lockoutManagement()
 	for i := range lockoutFailures {

@@ -73,6 +73,10 @@ a capability core lacks, such as `CAP_NET_ADMIN` given by its systemd unit), cor
 instead, and only for a `tailscaled` that may use userspace networking (its `--tun` lists
 `userspace-networking`, or it has no `--tun` and runs on Synology or in ChromeOS's Linux container): a connection opened by that user
 counts as passed on, so while it runs, root's own calls to core do not count as from this machine.
+When that `tailscaled` runs as core's own user, core's user's calls are the ones that stop counting as
+from this machine: the `pluxy` command, and the desktop app, are then refused where only this machine
+may call (403 `remote_disabled` with remote management off). Run such a `tailscaled` as another user,
+or without the capability.
 So behind a root `tailscaled` with a TUN device, when core runs as another user, a call through
 `tailscale serve --tcp` counts as from this machine.
 
