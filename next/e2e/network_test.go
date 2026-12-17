@@ -489,7 +489,7 @@ func TestNetworkSaysCoreOnLoopbackIsStillReachedOnTheTailnetWhereTailscaleRunsIn
 			t.Errorf("stdout lacks %q:\n%s", want, r.stdout)
 		}
 	}
-	for _, want := range []string{"note: Tailscale: Tailscale here runs in userspace networking", "links to a home on the tailnet only over https", "Other machines on the tailnet still reach core at this computer's tailnet addresses", "to fix: for plain http to a home on the tailnet, run Tailscale with its own network interface"} {
+	for _, want := range []string{"note: Tailscale: Tailscale here runs in userspace networking", "never reach the tailnet from here", "Other machines on the tailnet still reach core at this computer's tailnet addresses", "to fix: to link to a home on the tailnet from this computer, run Tailscale with its own network interface"} {
 		if !strings.Contains(r.stderr, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, r.stderr)
 		}

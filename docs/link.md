@@ -109,7 +109,9 @@ answer, to look again in a moment. Plain `http` goes only to an address a link m
 ([below](#addresses-and-transport)), so each address it finds is one the link takes: while
 Tailscale here runs in userspace networking, or does not encrypt yet, it tries only `https` at tailnet machines,
 and when it then finds no home it says so (`https_only` in `note`, with the reason and the fix: Tailscale with its own
-network interface, or the home's `https://` address). Of a home's addresses it keeps the `https` name first, then
+network interface, or an address of the home this computer reaches without Tailscale, such as an `https://` one). In
+userspace networking this computer's own connections to tailnet addresses never reach the tailnet, `https` ones included,
+so a home on the tailnet is found only from a computer whose Tailscale has its own network interface. Of a home's addresses it keeps the `https` name first, then
 the address on port 7589, then the `http` name. A home on another port, or one only reachable
 some other way, is not found: give its address. When there was nothing to look at, it says why:
 no method that sees other machines works here (such as Tailscale not installed or not running,

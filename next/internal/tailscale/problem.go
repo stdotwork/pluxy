@@ -147,8 +147,8 @@ func handedOverListen(listen string) string {
 }
 
 func userspaceNetworking(listen string, handedOver bool) Problem {
-	const own = "this computer's own connections to tailnet addresses do not go through Tailscale, so pluxy links to a home on the tailnet only over https"
-	const fix = "for plain http to a home on the tailnet, run Tailscale with its own network interface; or link to the home's https:// address"
+	const own = "this computer's own connections to tailnet addresses do not go through Tailscale, so they never reach the tailnet from here, and pluxy sends no plain http to them"
+	const fix = "to link to a home on the tailnet from this computer, run Tailscale with its own network interface; or give an address of the home this computer reaches without Tailscale, such as an https:// one"
 	if handedOver {
 		return Problem{Code: management.TailscaleProblemUserspace,
 			Message: "Tailscale here runs in userspace networking: " + own + ". Other machines on the tailnet still reach core at this computer's tailnet addresses, because tailscaled passes their connections on to core at 127.0.0.1.",
@@ -160,7 +160,7 @@ func userspaceNetworking(listen string, handedOver bool) Problem {
 	}
 	return Problem{Code: management.TailscaleProblemUserspace,
 		Message: "Tailscale here runs in userspace networking: it passes the tailnet's connections on only to 127.0.0.1, and core listens on " + listen + ", so no tailnet address reaches core. Also, " + own + ".",
-		Fix:     "make core listen on 127.0.0.1 or on every address (pluxy settings set listen=0.0.0.0:" + port + "); for plain http to a home on the tailnet, run Tailscale with its own network interface"}
+		Fix:     "make core listen on 127.0.0.1 or on every address (pluxy settings set listen=0.0.0.0:" + port + "); to link to a home on the tailnet from this computer, run Tailscale with its own network interface"}
 }
 
 func noAnswer(limitSeconds int, program string) *Problem {

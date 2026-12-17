@@ -158,8 +158,8 @@ func httpsOnlyNote(skipped []peerAt) *management.NetworkProblem {
 	for _, n := range m.Notes {
 		if n.Code == management.TailscaleProblemUserspace {
 			return &management.NetworkProblem{Code: management.HomesHTTPSOnly,
-				Message: lead + "because " + m.Label + " here runs in userspace networking, and this computer's own connections to tailnet addresses do not go through " + m.Label + end,
-				Fix:     "run " + m.Label + " with its own network interface, or give the home's https:// address"}
+				Message: lead + "because " + m.Label + " here runs in userspace networking: this computer's own connections to tailnet addresses do not go through it, so they never reach the tailnet from here and a home on it is not found",
+				Fix:     "run " + m.Label + " with its own network interface, or give an address of the home this computer reaches without " + m.Label + ", such as an https:// one"}
 		}
 	}
 	return &management.NetworkProblem{Code: management.HomesHTTPSOnly,

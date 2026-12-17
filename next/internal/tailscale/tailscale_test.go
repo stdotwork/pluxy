@@ -152,10 +152,10 @@ func TestUserspaceNetworkingSaysWhatItMeansForReachingCoreAndForLinking(t *testi
 		fix          string
 	}{
 		{"core on loopback is reached through tailscaled", "127.0.0.1:7589", false, both,
-			[]string{"runs in userspace networking", "own connections to tailnet addresses do not go through Tailscale", "links to a home on the tailnet only over https", "still reach core at this computer's tailnet addresses", "passes their connections on to core at 127.0.0.1"},
+			[]string{"runs in userspace networking", "own connections to tailnet addresses do not go through Tailscale", "never reach the tailnet from here", "pluxy sends no plain http to them", "still reach core at this computer's tailnet addresses", "passes their connections on to core at 127.0.0.1"},
 			"run Tailscale with its own network interface"},
 		{"core on every address is reached through tailscaled", "0.0.0.0:7589", false, both,
-			[]string{"still reach core at this computer's tailnet addresses"}, "link to the home's https:// address"},
+			[]string{"still reach core at this computer's tailnet addresses"}, "such as an https:// one"},
 		{"core on another interface's address is not", "192.168.1.5:7589", false, nil,
 			[]string{"passes the tailnet's connections on only to 127.0.0.1", "core listens on 192.168.1.5:7589", "no tailnet address reaches core"},
 			"pluxy settings set listen=0.0.0.0:7589"},

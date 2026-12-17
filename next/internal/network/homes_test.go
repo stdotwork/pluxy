@@ -269,7 +269,7 @@ func TestAFindWithNoHomeSaysWhyPlainHTTPWasLeftOut(t *testing.T) {
 		says     []string
 	}{
 		{"Tailscale in userspace networking", tailnet(management.TailscaleRunning, nil, userspace), encryptsOnly(),
-			[]string{"tried only https at 2 machines", "not plain http", "userspace networking", "do not go through Tailscale", "a home that serves plain http is not found"}},
+			[]string{"tried only https at 2 machines", "not plain http", "userspace networking", "do not go through it", "never reach the tailnet from here", "a home on it is not found"}},
 		{"Tailscale still starting", tailnet(management.TailscaleStarting, &management.NetworkProblem{Code: management.TailscaleProblemStarting, Message: "Tailscale is starting."}), encryptsOnly(),
 			[]string{"tried only https at 2 machines", "Tailscale does not encrypt yet (Tailscale is starting)"}},
 		{"Tailscale running with its own interface that did not say it encrypts them", tailnet(management.TailscaleRunning, nil), encryptsOnly(),
@@ -277,8 +277,8 @@ func TestAFindWithNoHomeSaysWhyPlainHTTPWasLeftOut(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{tc.method}}, tc.encrypts, "", p)
-			if got.Note == nil || got.Note.Code != management.HomesHTTPSOnly || !strings.Contains(got.Note.Fix, "https:// address") {
-				t.Fatalf("note %+v; want an https_only note with a fix that names the home's https:// address", got.Note)
+			if got.Note == nil || got.Note.Code != management.HomesHTTPSOnly || !strings.Contains(got.Note.Fix, "https://") {
+				t.Fatalf("note %+v; want an https_only note with a fix that names an https:// address", got.Note)
 			}
 			for _, s := range tc.says {
 				if !strings.Contains(got.Note.Message, s) {

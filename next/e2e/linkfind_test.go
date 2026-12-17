@@ -293,7 +293,7 @@ func TestFindHomesSaysItTriedOnlyHTTPSWhereTailscaleRunsInUserspaceNetworking(t 
 		t.Fatalf("%+v; want no homes and an %s note", h, mgmt.HomesHTTPSOnly)
 	}
 	r := dev.cli(t, "link")
-	for _, s := range []string{"pluxy tried only https at 1 machine, not plain http, because Tailscale here runs in userspace networking", "a home that serves plain http is not found", "to fix: run Tailscale with its own network interface, or give the home's https:// address"} {
+	for _, s := range []string{"pluxy tried only https at 1 machine, not plain http, because Tailscale here runs in userspace networking", "never reach the tailnet from here and a home on it is not found", "to fix: run Tailscale with its own network interface, or give an address of the home this computer reaches without Tailscale, such as an https:// one"} {
 		if !strings.Contains(r.stderr, s) {
 			t.Errorf("pluxy link without a terminal: %+v; want stderr to say %q", r, s)
 		}
