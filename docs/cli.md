@@ -48,10 +48,14 @@ that core and says so on standard error, one line, `pluxy: using the desktop app
 standard output holds the reply alone. `--verbose` names that config as the desktop app's core instead.
 A key given with `--key` or `PLUXY_MANAGEMENT_KEY` and no address goes to that core too. Every client
 command takes this step, `pluxy stop` and `pluxy restart` included, which then stop or restart the
-app's core. When the app's core is not running, the command says to start the desktop app.
-`pluxy serve`, `pluxy init`, `pluxy setup`, `pluxy update`, `pluxy service`, `pluxy uninstall`,
-`pluxy key management` and extension commands do not take this step: they act on pluxy's home, or on
-the config `--config` names. A `config.json` that merely sits in the current folder is
+app's core. So does `pluxy <name>`, an extension command run by its name (`pluxy ext run` and
+`pluxy ext commands` are client commands like the rest). `pluxy help` and `pluxy help <name>` ask the app's
+core for the `From extensions` block the same way, but print no notice. When the app's core is not
+running, a command says to start the desktop app, and `pluxy help` lists no extension commands and says
+that no core is listening at the app core's address.
+`pluxy serve`, `pluxy init`, `pluxy setup`, `pluxy update`, `pluxy service`, `pluxy uninstall` and
+`pluxy key management` do not take this step: they act on pluxy's home, or on the config `--config`
+names. A `config.json` that merely sits in the current folder is
 never used: a folder you work in, such as a repository someone else controls, cannot stand in for
 your own config. Only to word a hint, pluxy looks at it when it is a regular file (not a link) of
 at most 1 MiB; when it is a JSON object with at least one key of a pluxy config (`listen`,
@@ -284,7 +288,7 @@ Starts with where to begin (`pluxy setup` on a terminal, `pluxy setup --yes --js
 agents), then lists the commands and the folder that is pluxy's home, then a `From extensions` block with the
 commands installed packages add (see [Extension commands](#extension-commands)): each one's name and
 usage, then its summary and the title of its package. The block comes from core: pluxy asks the core
-it finds as any command with no flags does, waits at most 3 seconds, and never prompts. When core
+it finds as any command with no flags does (the desktop app's core included, with no notice), waits at most 3 seconds, and never prompts. When core
 cannot be asked (no config, nothing listening, a wrong key, no answer in time) the block is one line
 that says extension commands could not be listed and why, and the exit code is still 0. When core's
 address is not on this computer (not `localhost`, a loopback IP or an IP address of one of this computer's network interfaces) the heading adds `(they run on the core at <address>)`. An
@@ -1503,7 +1507,9 @@ Run the extension command `<name>`, when `<name>` is not one of pluxy's own comm
 (these always win: `pluxy help` marks an extension command they hide). Every word after `<name>`
 goes to the command unchanged, including `--json`, `--help`, `--` and flags that look like
 pluxy's own such as `--url`; the command's flags are its own. Because no word is pluxy's, the core is
-found as a command with no flags finds it: `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`, else the config file.
+found as a command with no flags finds it: `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`, else the config in
+pluxy's home, else the desktop app's core, on the same terms and with the same notice as under
+[Flags every client command takes](#flags-every-client-command-takes).
 To pass `--url`, `--key` or `--config` after the name, use `pluxy ext run`; before the name they are pluxy's, as for any command (`pluxy --url <address> --key <key> <name> [args]...`), and `--json` before the name is passed to the command as its first word.
 
 If two packages have a command of this name, pluxy exits 2 and the message names the packages; run
