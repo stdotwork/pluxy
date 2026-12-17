@@ -42,6 +42,9 @@ func init() {
 }
 
 func callAsTailscaled(addr string, halfClose bool) int {
+	if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+		return 2
+	}
 	c, err := net.Dial("tcp", addr)
 	if err != nil {
 		return 2
@@ -152,29 +155,25 @@ func TestACallFromTailscaledIsNotFromThisMachine(t *testing.T) {
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
 
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
+	t.Cleanup(func() { procRoot = "/proc" })
 	call := func(name string, args []string, halfClose bool) string {
 		t.Helper()
-		prog := filepath.Join(dir, name)
-		os.Remove(prog)
-		if err := os.Symlink(exe, prog); err != nil {
+		env := []string{dialAsTailscaled + "=" + ln.Addr().String()}
+		if halfClose {
+			env = append(env, halfCloseAfter+"=1")
+		}
+		cmd, stdin := startNamed(t, name, args, env)
+		var out strings.Builder
+		cmd.Stdout = &out
+		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		forgetDaemons()
-		cmd := exec.CommandContext(context.Background(), prog, args...)
-		cmd.Env = append(os.Environ(), dialAsTailscaled+"="+ln.Addr().String())
-		if halfClose {
-			cmd.Env = append(cmd.Env, halfCloseAfter+"=1")
+		fakeProc(t, cmd.Process.Pid, name, args)
+		fmt.Fprintln(stdin)
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("%s %v: %v %s", name, args, err, out.String())
 		}
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("%s %v: %v %s", name, args, err, out)
-		}
-		code, _, _ := strings.Cut(string(out), " ")
+		code, _, _ := strings.Cut(out.String(), " ")
 		return code
 	}
 	for _, c := range []struct {
@@ -183,7 +182,7 @@ func TestACallFromTailscaledIsNotFromThisMachine(t *testing.T) {
 		want string
 	}{
 		{"tailscaled", []string{"--state=mem:", "--tun=userspace-networking"}, "403"},
-		{"tailscaled", []string{"--tun", "userspace-networking", "--socket=" + filepath.Join(dir, "sock")}, "403"},
+		{"tailscaled", []string{"--tun", "userspace-networking", "--socket=" + filepath.Join(t.TempDir(), "sock")}, "403"},
 		{"tailscaled", []string{"--tun=tailscale0,userspace-networking"}, "403"},
 		{"tailscaled", []string{"--tun=userspace-networking", "--tun=tailscale0"}, "403"},
 		{"tailscaled", nil, "403"},
@@ -202,23 +201,12 @@ func TestACallFromTailscaledIsNotFromThisMachine(t *testing.T) {
 		t.Errorf("20 calls from tailscaled that shut down writing after the request: %v, want 403 every time", got)
 	}
 
-	daemon := filepath.Join(dir, "idle", "tailscaled")
-	if err := os.MkdirAll(filepath.Dir(daemon), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(exe, daemon); err != nil {
-		t.Fatal(err)
-	}
-	idle := exec.CommandContext(context.Background(), daemon, "--tun=userspace-networking")
-	idle.Env = append(os.Environ(), idleAsTailscaled+"=1")
-	stdin, err := idle.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	idle, stdin := startNamed(t, "tailscaled", []string{"--tun=userspace-networking"}, []string{idleAsTailscaled + "=1"})
 	if err := idle.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { stdin.Close(); idle.Wait() })
+	fakeProc(t, idle.Process.Pid, "tailscaled", []string{"--tun=userspace-networking"})
 	got = map[string]int{}
 	for range 20 {
 		forgetDaemons()
@@ -348,6 +336,41 @@ func TestHeldByTailscale(t *testing.T) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
+}
+
+func startNamed(t *testing.T, name string, args, env []string) (*exec.Cmd, io.WriteCloser) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(context.Background(), exe, args...)
+	cmd.Env = append(os.Environ(), env...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cmd, stdin
+}
+
+func fakeProc(t *testing.T, pid int, name string, args []string) {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, fmt.Sprint(pid))
+	cmdline := strings.Join(append([]string{name}, args...), "\x00") + "\x00"
+	for _, err := range []error{
+		os.Symlink("/proc/net", filepath.Join(root, "net")),
+		os.Mkdir(dir, 0o755),
+		os.WriteFile(filepath.Join(dir, "comm"), []byte(name+"\n"), 0o644),
+		os.WriteFile(filepath.Join(dir, "cmdline"), []byte(cmdline), 0o644),
+		os.Symlink(fmt.Sprintf("/proc/%d/fd", pid), filepath.Join(dir, "fd")),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	procRoot = root
+	forgetDaemons()
 }
 
 func forgetDaemons() {
