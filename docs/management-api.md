@@ -49,8 +49,11 @@ the header says. So a proxy on this machine that forwards calls from elsewhere d
 to them, as long as it adds one of those headers. Apache, Caddy, Traefik, ngrok, Tailscale Serve and
 Cloudflare do by default; nginx, HAProxy and a raw TCP forward (such as `tailscale serve --tcp` or
 `--tls-terminated-tcp`, or an SSH tunnel) add none, and every call they pass on counts as from this
-machine, except where core sees that Tailscale passed it on (below). Have such a proxy send
-`X-Forwarded-For` (in nginx, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+machine, except where core sees that Tailscale passed it on (below). That includes an SSH tunnel
+(`ssh -L`) to a machine that runs Tailscale SSH: Tailscale SSH opens the tunnel's connection to core
+from inside `tailscaled`, so on Linux a call through it counts as passed on, not from this machine,
+wherever core sees that `tailscaled` hold it. Have such a proxy send `X-Forwarded-For` (in nginx,
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
 
 Tailscale passes some calls from the tailnet on to `127.0.0.1` without a header. In userspace
 networking (`tailscaled --tun=userspace-networking`, which Tailscale's container image uses by
@@ -61,11 +64,13 @@ mode, `tailscale serve --tcp` and `--tls-terminated-tcp` pass their connections 
 Linux, core looks up who holds the other end of a loopback call's connection (in `/proc`). When that
 is a program named `tailscaled`, whatever its flags, the call counts as passed on by a proxy on this
 machine that core cannot tell callers apart behind (below): not from this machine, at `127.0.0.1`.
-So does a call whose connection core cannot find at all (its program has closed it already) while a
-`tailscaled` runs that core can check this way. Where core cannot see a `tailscaled`'s open
-connections (it runs as root and core as another user), core goes by the user instead, and only for
-a `tailscaled` that may use userspace networking (its `--tun` lists `userspace-networking`, or it has
-no `--tun` and runs on Synology or in ChromeOS's Linux container): a connection opened by that user
+While a `tailscaled` runs whose open connections core can see, or one it cannot see that may use
+userspace networking (below), two more kinds of loopback call count as passed on too: one whose
+connection core cannot find at all (its program has closed it already), and any call while core
+fails to list a `tailscaled`'s open files for a reason other than permission. Where core cannot see
+a `tailscaled`'s open connections (it runs as root and core as another user), core goes by the user
+instead, and only for a `tailscaled` that may use userspace networking (its `--tun` lists
+`userspace-networking`, or it has no `--tun` and runs on Synology or in ChromeOS's Linux container): a connection opened by that user
 counts as passed on, so while it runs, root's own calls to core do not count as from this machine.
 So behind a root `tailscaled` with a TUN device, when core runs as another user, a call through
 `tailscale serve --tcp` counts as from this machine.
@@ -122,14 +127,20 @@ a row from ...`).
 Wrong client keys that arrive through a proxy on this machine that core cannot tell callers apart
 behind (one not in `trusted_proxies` and not a root proxy, above) are not counted, so one
 caller cannot block every caller of that proxy. Put such a proxy in `trusted_proxies` to have its
-callers counted one by one.
+callers counted one by one. Calls that core sees Tailscale pass on (above) are the exception, with or
+without a forwarding header: they are all counted together, on the count that the callers of a root
+proxy at the same loopback address share (below), so 50 wrong client keys in a row from any of them
+block every call Tailscale passes on for 30 minutes, and a right key from any of them clears that
+count.
 
 Behind a root proxy on this machine (above), each client is counted on its own, and all of them
 together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block
 every call through it for 30 minutes, and a right key from any of them clears that count. Through a
 raw TCP forward run as root, such as `tailscale serve --tcp`, what a caller sends arrives as it sent
-it: a caller that sends `X-Forwarded-For` names its own address and is held to those 50 tries, and a
-caller that sends no forwarding header counts as from this machine (above).
+it: a caller that sends `X-Forwarded-For` names its own address and is held to those 50 tries. A
+caller that sends no forwarding header counts as from this machine, except through
+`tailscale serve --tcp` wherever core sees `tailscaled` hold the connection (above): there it counts
+as passed on, and its wrong keys go on the same count of 50.
 
 ### Where the key is kept
 

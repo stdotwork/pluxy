@@ -313,7 +313,10 @@ func (t *throttle) refusedUnless(cfg *Config, r *http.Request, googleKeys bool, 
 	}
 	g := t.gateFor(r)
 	if !g.proxy.IsValid() && throughUnknownLocalProxy(r) {
-		return checkClientKey(cfg, r, googleKeys, nil, right)
+		if !passedOnByTailscale(r) {
+			return checkClientKey(cfg, r, googleKeys, nil, right)
+		}
+		g = t.tailscaleGate(r)
 	}
 	return checkClientKey(cfg, r, googleKeys, &g, right)
 }

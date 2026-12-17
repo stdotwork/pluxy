@@ -174,6 +174,10 @@ func (t *throttle) gateFor(r *http.Request) gate {
 	return g
 }
 
+func (t *throttle) tailscaleGate(r *http.Request) gate {
+	return gate{name: t.name, client: ClientIP(r), counts: t.proxy}
+}
+
 var thisMachine = netip.MustParseAddr("127.0.0.1")
 
 func (t *throttle) localGate() gate {

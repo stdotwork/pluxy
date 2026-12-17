@@ -24,7 +24,6 @@ var (
 
 const (
 	daemonsReused     = time.Second
-	noDaemonsReused   = 100 * time.Millisecond
 	userspaceTunName  = "userspace-networking"
 	tailscaledProgram = "tailscaled"
 )
@@ -48,11 +47,7 @@ var daemons struct {
 func knownDaemons(rescan bool) []tailscaled {
 	daemons.Lock()
 	defer daemons.Unlock()
-	reused := daemonsReused
-	if len(daemons.list) == 0 {
-		reused = noDaemonsReused
-	}
-	if rescan || daemons.root != procRoot || time.Since(daemons.at) >= reused {
+	if rescan || daemons.root != procRoot || time.Since(daemons.at) >= daemonsReused {
 		daemons.root, daemons.list, daemons.at = procRoot, runningTailscaleds(), time.Now()
 	}
 	return daemons.list
@@ -64,34 +59,64 @@ func knownDaemons(rescan bool) []tailscaled {
 // https://github.com/tailscale/tailscale/blob/v1.104.2/wgengine/netstack/netstack.go#L1773-L1774
 func heldByTailscale(peer, local netip.AddrPort) bool {
 	list := knownDaemons(false)
+	if !slices.ContainsFunc(list, tailscaled.canTell) && slices.ContainsFunc(list, tailscaled.gone) {
+		list = knownDaemons(true)
+	}
 	if !slices.ContainsFunc(list, tailscaled.canTell) {
 		return false
 	}
-	s, ok := connSocket(peer, local)
+	held, ok := heldSockets(list)
 	if !ok {
-		return true
-	}
-	held, gone := daemonHolds(list, s)
-	if gone {
-		held, _ = daemonHolds(knownDaemons(true), s)
-	}
-	return held
-}
-
-func daemonHolds(list []tailscaled, s procSocket) (held, gone bool) {
-	for _, d := range list {
-		switch d.holds(s.inode) {
-		case socketHeld:
-			return true, false
-		case socketHidden:
-			if d.userspace && d.uid == s.uid {
-				return true, false
-			}
-		case daemonGone:
-			gone = true
+		if list = knownDaemons(true); !slices.ContainsFunc(list, tailscaled.canTell) {
+			return false
+		}
+		if held, ok = heldSockets(list); !ok {
+			return true
 		}
 	}
-	return false, gone
+	s, found := connSocket(peer, local)
+	if !found {
+		return true
+	}
+	return held.holds(s)
+}
+
+func (d tailscaled) gone() bool {
+	_, err := os.Stat(filepath.Join(procRoot, d.pid))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+type tailscaleSockets struct {
+	inodes        map[string]bool
+	hiddenOfUsers []uint32
+}
+
+func (t tailscaleSockets) holds(s procSocket) bool {
+	return t.inodes[s.inode] || slices.Contains(t.hiddenOfUsers, s.uid)
+}
+
+func heldSockets(list []tailscaled) (tailscaleSockets, bool) {
+	t := tailscaleSockets{inodes: map[string]bool{}}
+	for _, d := range list {
+		dir := filepath.Join(procRoot, d.pid, "fd")
+		fds, err := os.ReadDir(dir)
+		switch {
+		case errors.Is(err, fs.ErrPermission):
+			if d.userspace {
+				t.hiddenOfUsers = append(t.hiddenOfUsers, d.uid)
+			}
+			continue
+		case err != nil:
+			return t, false
+		}
+		for _, fd := range fds {
+			target, err := os.Readlink(filepath.Join(dir, fd.Name()))
+			if inode, ok := strings.CutPrefix(target, "socket:["); err == nil && ok {
+				t.inodes[strings.TrimSuffix(inode, "]")] = true
+			}
+		}
+	}
+	return t, true
 }
 
 func runningTailscaleds() []tailscaled {
@@ -172,35 +197,6 @@ func defaultTunNames() string {
 		return userspaceTunName
 	}
 	return "tailscale0"
-}
-
-type holding int
-
-const (
-	socketNotHeld holding = iota
-	socketHeld
-	socketHidden
-	daemonGone
-)
-
-func (d tailscaled) holds(inode string) holding {
-	dir := filepath.Join(procRoot, d.pid, "fd")
-	fds, err := os.ReadDir(dir)
-	switch {
-	case errors.Is(err, fs.ErrPermission):
-		return socketHidden
-	case errors.Is(err, fs.ErrNotExist):
-		return daemonGone
-	case err != nil:
-		return socketNotHeld
-	}
-	want := "socket:[" + inode + "]"
-	for _, fd := range fds {
-		if target, err := os.Readlink(filepath.Join(dir, fd.Name())); err == nil && target == want {
-			return socketHeld
-		}
-	}
-	return socketNotHeld
 }
 
 func connSocket(peer, local netip.AddrPort) (procSocket, bool) {

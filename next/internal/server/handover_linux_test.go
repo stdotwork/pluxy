@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -14,19 +15,25 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 const (
-	dialAsTailscaled = "SERVERTEST_DIAL_AS_TAILSCALED"
-	halfCloseAfter   = "SERVERTEST_HALF_CLOSE"
-	idleAsTailscaled = "SERVERTEST_IDLE_AS_TAILSCALED"
+	dialAsTailscaled  = "SERVERTEST_DIAL_AS_TAILSCALED"
+	halfCloseAfter    = "SERVERTEST_HALF_CLOSE"
+	idleAsTailscaled  = "SERVERTEST_IDLE_AS_TAILSCALED"
+	resetAsTailscaled = "SERVERTEST_RESET_AS_TAILSCALED"
+	resetAttempts     = 500
 )
 
 func init() {
 	if addr := os.Getenv(dialAsTailscaled); addr != "" {
 		os.Exit(callAsTailscaled(addr, os.Getenv(halfCloseAfter) != ""))
+	}
+	if addr := os.Getenv(resetAsTailscaled); addr != "" {
+		os.Exit(postAndResetAsTailscaled(addr))
 	}
 	if os.Getenv(idleAsTailscaled) != "" {
 		io.Copy(io.Discard, os.Stdin)
@@ -53,6 +60,84 @@ func callAsTailscaled(addr string, halfClose bool) int {
 	body, _ := io.ReadAll(res.Body)
 	fmt.Printf("%d %s", res.StatusCode, body)
 	return 0
+}
+
+func postAndResetAsTailscaled(addr string) int {
+	if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+		return 2
+	}
+	for range resetAttempts {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			return 2
+		}
+		fmt.Fprintf(c, "POST %s/ping HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer right-key\r\nContent-Length: 0\r\n\r\n", ManagementPrefix, addr)
+		time.Sleep(rand.N(3 * time.Millisecond))
+		c.(*net.TCPConn).SetLinger(0)
+		c.Close()
+	}
+	return 0
+}
+
+func TestACallTailscaledResetsMidCheckIsNotFromThisMachine(t *testing.T) {
+	cfg := &Config{ManagementKey: "right-key"}
+	m := NewManagement(func() *Config { return cfg }, nil, nil)
+	var arrived, ran atomic.Int64
+	m.Handle("POST /ping", func(w http.ResponseWriter, r *http.Request) { ran.Add(1) })
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := WithClientIP(func() *Config { return cfg }, m)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived.Add(1)
+		h.ServeHTTP(w, r)
+	}), ConnContext: ConnContext, ReadHeaderTimeout: 10 * time.Second}
+	go srv.Serve(ln)
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(context.Background(), exe)
+	cmd.Env = append(os.Environ(), resetAsTailscaled+"="+ln.Addr().String())
+	start, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	pid := filepath.Join(root, fmt.Sprint(cmd.Process.Pid))
+	for _, err := range []error{
+		os.Symlink("/proc/net", filepath.Join(root, "net")),
+		os.Mkdir(pid, 0o755),
+		os.WriteFile(filepath.Join(pid, "comm"), []byte("tailscaled\n"), 0o644),
+		os.WriteFile(filepath.Join(pid, "cmdline"), []byte("tailscaled\x00--tun=userspace-networking\x00"), 0o644),
+		os.Symlink(fmt.Sprintf("/proc/%d/fd", cmd.Process.Pid), filepath.Join(pid, "fd")),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	procRoot = root
+	t.Cleanup(func() { procRoot = "/proc" })
+	fmt.Fprintln(start)
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("the fake tailscaled: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if arrived.Load() == 0 {
+		t.Fatalf("none of %d calls reached core before tailscaled reset it", resetAttempts)
+	}
+	if n := ran.Load(); n != 0 {
+		t.Errorf("of %d calls from tailscaled that reset the connection 0-3 ms after sending, %d reached core and %d ran as from this machine, want none", resetAttempts, arrived.Load(), n)
+	}
 }
 
 func TestACallFromTailscaledIsNotFromThisMachine(t *testing.T) {
@@ -261,9 +346,73 @@ func forgetDaemons() {
 }
 
 func TestARestartedTailscaledIsFoundAtOnce(t *testing.T) {
+	t.Cleanup(func() { procRoot = "/proc" })
+	for _, first := range []struct {
+		name   string
+		tun    string
+		hidden bool
+	}{
+		{"a userspace tailscaled whose open files core reads", "userspace-networking", false},
+		{"a TUN tailscaled whose open files core cannot read", "tailscale0", true},
+	} {
+		if first.hidden && os.Geteuid() == 0 {
+			t.Logf("%s: skipped, root reads every process's open files", first.name)
+			continue
+		}
+		root := t.TempDir()
+		write := func(path, content string) {
+			t.Helper()
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("net/tcp", "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"+
+			fmt.Sprintf("   1: 0100007F:9C40 0100007F:207E 01 00000000:00000000 00:00000000 00000000 %5d        0 777 1 0000000000000000 20 4 30 10 -1\n", os.Getuid()))
+		daemon := func(pid, tun string, sockets ...string) {
+			write(pid+"/comm", "tailscaled\n")
+			write(pid+"/cmdline", "tailscaled\x00--tun="+tun+"\x00")
+			if err := os.MkdirAll(filepath.Join(root, pid, "fd"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for i, inode := range sockets {
+				if err := os.Symlink("socket:["+inode+"]", filepath.Join(root, pid, "fd", fmt.Sprint(i+3))); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		procRoot = root
+		peer, local := netip.MustParseAddrPort("127.0.0.1:40000"), netip.MustParseAddrPort("127.0.0.1:8318")
+
+		daemon("100", first.tun, "12")
+		if first.hidden {
+			os.Chmod(filepath.Join(root, "100", "fd"), 0)
+		}
+		if heldByTailscale(peer, local) {
+			t.Errorf("%s: a connection it does not hold counts as passed on", first.name)
+		}
+		os.Chmod(filepath.Join(root, "100", "fd"), 0o755)
+		if err := os.RemoveAll(filepath.Join(root, "100")); err != nil {
+			t.Fatal(err)
+		}
+		daemon("200", "userspace-networking", "777")
+		if !heldByTailscale(peer, local) {
+			t.Errorf("%s, then gone, and a userspace tailscaled started after the last look: its connection not counted as passed on", first.name)
+		}
+	}
+}
+
+func TestATailscaledWhoseOpenFilesCannotBeListedHoldsEveryConnection(t *testing.T) {
 	root := t.TempDir()
-	write := func(path, content string) {
-		t.Helper()
+	for path, content := range map[string]string{
+		"net/tcp": "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n" +
+			fmt.Sprintf("   1: 0100007F:9C40 0100007F:207E 01 00000000:00000000 00:00000000 00000000 %5d        0 777 1 0000000000000000 20 4 30 10 -1\n", os.Getuid()),
+		"100/comm":    "tailscaled\n",
+		"100/cmdline": "tailscaled\x00--tun=userspace-networking\x00",
+		"100/fd":      "not a folder",
+	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -271,34 +420,10 @@ func TestARestartedTailscaledIsFoundAtOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("net/tcp", "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"+
-		fmt.Sprintf("   1: 0100007F:9C40 0100007F:207E 01 00000000:00000000 00:00000000 00000000 %5d        0 777 1 0000000000000000 20 4 30 10 -1\n", os.Getuid()))
-	daemon := func(pid string, sockets ...string) {
-		write(pid+"/comm", "tailscaled\n")
-		write(pid+"/cmdline", "tailscaled\x00--tun=userspace-networking\x00")
-		if err := os.MkdirAll(filepath.Join(root, pid, "fd"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		for i, inode := range sockets {
-			if err := os.Symlink("socket:["+inode+"]", filepath.Join(root, pid, "fd", fmt.Sprint(i+3))); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
 	procRoot = root
 	t.Cleanup(func() { procRoot = "/proc" })
-	peer, local := netip.MustParseAddrPort("127.0.0.1:40000"), netip.MustParseAddrPort("127.0.0.1:8318")
-
-	daemon("100", "12")
-	if heldByTailscale(peer, local) {
-		t.Fatal("a connection tailscaled does not hold counts as its")
-	}
-	if err := os.RemoveAll(filepath.Join(root, "100")); err != nil {
-		t.Fatal(err)
-	}
-	daemon("200", "777")
-	if !heldByTailscale(peer, local) {
-		t.Error("the connection of a tailscaled started after the last look, while the one seen then is gone: not counted as its")
+	if !heldByTailscale(netip.MustParseAddrPort("127.0.0.1:40000"), netip.MustParseAddrPort("127.0.0.1:8318")) {
+		t.Error("a call while a tailscaled runs whose open files core could not list (not for lack of permission): counted as from this machine")
 	}
 }
 
@@ -326,42 +451,5 @@ func TestRunsUserspaceNetworking(t *testing.T) {
 		if got := runsUserspaceNetworking(c.args); got != c.want {
 			t.Errorf("%q: %v, want %v", c.args, got, c.want)
 		}
-	}
-}
-
-func TestATailscaledStartedAfterALookWithNoneIsFoundSoon(t *testing.T) {
-	root := t.TempDir()
-	write := func(path, content string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("net/tcp", "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"+
-		fmt.Sprintf("   1: 0100007F:9C40 0100007F:207E 01 00000000:00000000 00:00000000 00000000 %5d        0 777 1 0000000000000000 20 4 30 10 -1\n", os.Getuid()))
-	procRoot = root
-	t.Cleanup(func() { procRoot = "/proc" })
-	peer, local := netip.MustParseAddrPort("127.0.0.1:40000"), netip.MustParseAddrPort("127.0.0.1:8318")
-
-	forgetDaemons()
-	if heldByTailscale(peer, local) {
-		t.Fatal("held by a tailscaled while none runs")
-	}
-	write("100/comm", "tailscaled\n")
-	write("100/cmdline", "tailscaled\x00--tun=userspace-networking\x00")
-	if err := os.MkdirAll(filepath.Join(root, "100", "fd"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("socket:[777]", filepath.Join(root, "100", "fd", "3")); err != nil {
-		t.Fatal(err)
-	}
-	daemons.Lock()
-	daemons.at = daemons.at.Add(-noDaemonsReused)
-	daemons.Unlock()
-	if !heldByTailscale(peer, local) {
-		t.Errorf("a tailscaled started %v after a look that found none: not seen", noDaemonsReused)
 	}
 }

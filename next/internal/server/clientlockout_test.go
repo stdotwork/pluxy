@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -171,6 +172,38 @@ func TestClientKeyLockoutPerCallerBehindARootProxy(t *testing.T) {
 	}
 	if w := proxiedClientCall(h, "198.51.100.20", "right-key"); w.Code != http.StatusOK {
 		t.Errorf("another caller through the same proxy: %d %s, want 200", w.Code, w.Body)
+	}
+}
+
+func TestClientKeyLockoutCountsEveryCallTailscaleHandsOverTogether(t *testing.T) {
+	fakeSocketOwner(t, false)
+	fakeTailscaleHandOver(t, true)
+	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
+	for range lockoutFailures {
+		clientCall(h, "127.0.0.1", "wrong")
+	}
+	if w := clientCall(h, "127.0.0.1", "right-key"); w.Code != http.StatusOK {
+		t.Fatalf("the right key after %d wrong ones Tailscale handed over: %d %s, want 200", lockoutFailures, w.Code, w.Body)
+	}
+	for i := range lockoutProxyFailures {
+		call := func() *httptest.ResponseRecorder { return clientCall(h, "127.0.0.1", "wrong") }
+		if i%2 == 1 {
+			call = func() *httptest.ResponseRecorder {
+				return proxiedClientCall(h, fmt.Sprintf("198.51.100.%d", i), "wrong")
+			}
+		}
+		w := call()
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong key %d Tailscale handed over answered %d %s, want 401", i+1, w.Code, w.Body)
+		}
+	}
+	w := clientCall(h, "127.0.0.1", "right-key")
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "1800" {
+		t.Errorf("the right key after %d wrong ones Tailscale handed over, with and without X-Forwarded-For: %d %s, Retry-After %q; want 429 and 1800", lockoutProxyFailures, w.Code, w.Body, w.Header().Get("Retry-After"))
+	}
+	fakeTailscaleHandOver(t, false)
+	if w := clientCall(h, "127.0.0.1", "right-key"); w.Code != http.StatusOK {
+		t.Errorf("a call from this machine that Tailscale did not hand over: %d %s, want 200", w.Code, w.Body)
 	}
 }
 
