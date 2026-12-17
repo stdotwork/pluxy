@@ -1006,12 +1006,12 @@ async fn core_call(
 #[tauri::command]
 async fn panel_open(webview: Webview, state: tauri::State<'_, App>) -> Result<(), String> {
     trusted(&webview)?;
-    let (mode, caller) = {
+    let (mode, local_key, caller) = {
         let conn = state.conn.grab();
-        (conn.mode(), conn.caller())
+        (conn.mode(), conn.holds_local_key(), conn.caller())
     };
-    if mode != Some(Mode::Managed) {
-        return Err("the app opens the panel signed in only for the pluxy it runs itself".into());
+    if mode != Some(Mode::Managed) || !local_key {
+        return Err("the app opens the panel signed in only for the pluxy it runs itself, when it holds that pluxy's local key".into());
     }
     let base = caller.base().ok_or("pluxy is not running")?.to_string();
     let app = webview.app_handle().clone();

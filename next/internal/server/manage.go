@@ -243,6 +243,14 @@ const (
 	panelCodesHeld  = 16
 )
 
+type connUser int
+
+const (
+	connUserUnknown connUser = iota
+	connUserThis
+	connUserOther
+)
+
 var sameUser = openedByThisUser
 
 type panelCodes struct {
@@ -303,9 +311,8 @@ func (m *Management) panelCode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
-	if !fromOwnPanelHere(r) {
-		respond.Error(w, http.StatusForbidden, "local_only",
-			"a panel sign-in code is taken only by pluxy's panel, opened at a loopback address in a browser on the computer pluxy runs on")
+	if why := panelSignInRefusal(r); why != "" {
+		respond.Error(w, http.StatusForbidden, "local_only", why)
 		return
 	}
 	g := m.throttle.codeGate()
@@ -338,6 +345,25 @@ func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, management.PanelSignInReply{Key: m.LocalKey})
 }
 
+const panelHere = "a panel sign-in code is taken only by pluxy's panel, opened at a loopback address in a browser on the computer pluxy runs on"
+
+func panelSignInRefusal(r *http.Request) string {
+	if !fromOwnPanelHere(r) {
+		return panelHere
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return panelHere
+	}
+	switch sameUser(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), localAddrPort(r)) {
+	case connUserOther:
+		return "a panel sign-in code is taken only by a program of the user pluxy runs as"
+	case connUserUnknown:
+		return "pluxy could not tell which user opened this connection, so it did not take the sign-in code: try again, or sign in with the management key"
+	}
+	return ""
+}
+
 func fromOwnPanelHere(r *http.Request) bool {
 	if !FromThisMachine(r) || !thismachine.IsLoopback(remoteAddr(r).String()) {
 		return false
@@ -356,8 +382,7 @@ func fromOwnPanelHere(r *http.Request) bool {
 	if !strings.EqualFold(r.Header.Get("Origin"), scheme+"://"+r.Host) {
 		return false
 	}
-	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	return err == nil && sameUser(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), localAddrPort(r))
+	return true
 }
 
 func (m *Management) isLocalKey(token string) bool {

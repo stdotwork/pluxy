@@ -161,6 +161,8 @@ pub struct View {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
     pub signed_in: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub local_key: bool,
     pub remembered: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub keyring_pending: bool,
@@ -196,6 +198,7 @@ impl PartialEq for View {
             mode,
             target,
             signed_in,
+            local_key,
             remembered,
             keyring_pending,
             key_file,
@@ -216,6 +219,7 @@ impl PartialEq for View {
             target,
             (
                 signed_in,
+                local_key,
                 remembered,
                 keyring_pending,
                 key_file,
@@ -234,6 +238,7 @@ impl PartialEq for View {
             &other.target,
             (
                 &other.signed_in,
+                &other.local_key,
                 &other.remembered,
                 &other.keyring_pending,
                 &other.key_file,
@@ -2694,6 +2699,10 @@ impl Connection {
         self.key.is_some()
     }
 
+    pub fn holds_local_key(&self) -> bool {
+        self.key.as_ref().is_some_and(ManagementKey::is_local)
+    }
+
     #[cfg(native_stack)]
     pub fn target(&self) -> Option<crate::vault::CoreTarget> {
         Some(crate::vault::CoreTarget {
@@ -2825,6 +2834,7 @@ impl Connection {
             mode: self.settings.mode,
             target: self.client.as_ref().map(|c| c.base().to_string()),
             signed_in: self.key.is_some(),
+            local_key: self.holds_local_key(),
             remembered: self.settings.keeps_key(),
             keyring_pending: self.keyring_pending,
             key_file: self

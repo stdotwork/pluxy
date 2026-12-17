@@ -91,7 +91,8 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
   const [problem, setProblem] = useState<string>();
   const [asked, setAsked] = useState(false);
   useEffect(() => setAsked(false), [c]);
-  const opensPanel = c.mode === "managed" && !pane && c.signed_in && c.core?.state === "running";
+  const opensPanel =
+    c.mode === "managed" && !pane && c.signed_in && Boolean(c.local_key) && c.core?.state === "running";
   const address = c.target ?? (c.mode === "managed" ? undefined : c.url);
   const version = c.mode === "managed" ? c.core?.version : undefined;
   const who = whoRuns(c);

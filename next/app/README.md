@@ -52,7 +52,9 @@ answers, the window and the tray say the app is waiting for this computer's keyr
 For the core it runs itself, Settings › Where pluxy runs has Open in browser: it opens the web
 panel in the default browser, already signed in, without putting a key in the address
 ([Opening the panel signed in](../../docs/management-api.md#opening-the-panel-signed-in)). A core the
-app only connects to keeps the panel's own sign-in page.
+app only connects to keeps the panel's own sign-in page, and so does a core that keeps a plain
+management key in its config file (a key over 72 bytes, or a config file core cannot write), because
+the app then has no local key to ask for a code with.
 
 ## Removing pluxy
 

@@ -101,6 +101,6 @@ func TestAPanelCodeIsRefusedToAClientThatHalfClosesItsConnection(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden || reply.Error.Code != "local_only" {
 		t.Errorf("a client that half-closed after sending: %d %s, want 403 local_only", resp.StatusCode, reply.Error.Code)
 	}
-	sameUser = func(peer, local netip.AddrPort) bool { return true }
+	sameUser = func(peer, local netip.AddrPort) connUser { return connUserThis }
 	signedInKey(t, servePanel(m, panelSignInRequest(code)))
 }

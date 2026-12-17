@@ -11,6 +11,7 @@ export interface Connection {
   mode?: Mode;
   target?: string;
   signed_in: boolean;
+  local_key?: boolean;
   remembered: boolean;
   keyring_pending?: boolean;
   key_file?: string;

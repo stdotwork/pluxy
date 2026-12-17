@@ -27,7 +27,7 @@ func panelManagement(t *testing.T) (*Management, *fakeClock) {
 	m.throttle.local.now = clock.now
 	m.throttle.codes.now = clock.now
 	prev := sameUser
-	sameUser = func(peer, local netip.AddrPort) bool { return true }
+	sameUser = func(peer, local netip.AddrPort) connUser { return connUserThis }
 	t.Cleanup(func() { sameUser = prev })
 	return m, clock
 }
@@ -122,7 +122,7 @@ func TestAPanelCodeIsTakenOnlyByThePanelOnThisComputer(t *testing.T) {
 			r.Header.Set("Origin", "http://rebound.example:7589")
 		},
 		"another user's program": func(r *http.Request) {
-			sameUser = func(peer, local netip.AddrPort) bool { return false }
+			sameUser = func(peer, local netip.AddrPort) connUser { return connUserOther }
 		},
 	}
 	for name, change := range cases {
@@ -131,13 +131,44 @@ func TestAPanelCodeIsTakenOnlyByThePanelOnThisComputer(t *testing.T) {
 		if w := servePanel(m, r); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"local_only"`) {
 			t.Errorf("%s: %d %s, want 403 local_only", name, w.Code, w.Body)
 		}
-		sameUser = func(peer, local netip.AddrPort) bool { return true }
+		sameUser = func(peer, local netip.AddrPort) connUser { return connUserThis }
 	}
 	r := panelSignInRequest(code)
 	r.Host = "localhost:7589"
 	r.Header.Set("Origin", "http://localhost:7589")
 	if got := signedInKey(t, servePanel(m, r)); got != "fake-local-key" {
 		t.Errorf("after the refusals, the code at localhost gave %q", got)
+	}
+}
+
+func TestAPanelCodeRefusalNamesItsReason(t *testing.T) {
+	m, _ := panelManagement(t)
+	code := issuePanelCode(t, m)
+	cases := []struct {
+		name   string
+		user   connUser
+		origin string
+		says   string
+	}{
+		{"a browser at another origin", connUserThis, "http://evil.example", "opened at a loopback address in a browser"},
+		{"a program of another user", connUserOther, "http://" + panelHost, "a program of the user pluxy runs as"},
+		{"a connection whose owner is not found", connUserUnknown, "http://" + panelHost, "could not tell which user opened this connection"},
+	}
+	for _, c := range cases {
+		sameUser = func(peer, local netip.AddrPort) connUser { return c.user }
+		r := panelSignInRequest(code)
+		r.Header.Set("Origin", c.origin)
+		w := servePanel(m, r)
+		var reply struct {
+			Error struct{ Code, Message string }
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &reply)
+		if w.Code != http.StatusForbidden || reply.Error.Code != "local_only" || !strings.Contains(reply.Error.Message, c.says) {
+			t.Errorf("%s: %d %s, want 403 local_only saying %q", c.name, w.Code, w.Body, c.says)
+		}
+		if c.user == connUserUnknown && strings.Contains(reply.Error.Message, "loopback") {
+			t.Errorf("%s: the message blames the browser: %s", c.name, reply.Error.Message)
+		}
 	}
 }
 

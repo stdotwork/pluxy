@@ -8,4 +8,4 @@ func openedByRoot(peer, local netip.AddrPort) bool { return false }
 
 func SeesBehindRootProxy() bool { return false }
 
-func openedByThisUser(peer, local netip.AddrPort) bool { return true }
+func openedByThisUser(peer, local netip.AddrPort) connUser { return connUserThis }
