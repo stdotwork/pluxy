@@ -55,35 +55,38 @@ func quietWhois() {
 // https://github.com/tailscale/tailscale/blob/v1.104.2/wgengine/netstack/netstack.go#L1828-L1836
 // https://github.com/tailscale/tailscale/blob/v1.104.2/ipn/ipnserver/server.go#L336-L355
 // https://github.com/tailscale/tailscale/blob/v1.104.2/safesocket/unixsocket.go#L83-L90
-func askTailscaled(d tailscaled, peer, local netip.AddrPort, inode string) (netip.Addr, bool) {
+func askTailscaled(d tailscaled, peer, local netip.AddrPort, inode string) (netip.Addr, naming) {
 	if whoisQuietNow() {
-		return netip.Addr{}, false
+		return netip.Addr{}, askAgainLater
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), whoisWait)
 	defer cancel()
 	select {
 	case whois.turn <- struct{}{}:
 	case <-ctx.Done():
-		return netip.Addr{}, false
+		return netip.Addr{}, askAgainLater
 	}
 	defer func() { <-whois.turn }()
 	if whoisQuietNow() {
-		return netip.Addr{}, false
+		return netip.Addr{}, askAgainLater
 	}
 	c, err := dialLocalAPI(ctx, d)
 	if err != nil {
-		return netip.Addr{}, false
+		return netip.Addr{}, notNamed
 	}
 	defer c.Close()
 	a, err := whoisDevice(ctx, c, peer)
 	if err != nil {
 		quietWhois()
-		return netip.Addr{}, false
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return netip.Addr{}, askAgainLater
+		}
+		return netip.Addr{}, notNamed
 	}
 	if s, found := connSocket(peer, local); !found || s.inode != inode {
-		return netip.Addr{}, false
+		return netip.Addr{}, notNamed
 	}
-	return a, true
+	return a, named
 }
 
 func whoisDevice(ctx context.Context, c net.Conn, peer netip.AddrPort) (netip.Addr, error) {

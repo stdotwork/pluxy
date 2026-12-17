@@ -162,15 +162,24 @@ func clientOf(trusted []netip.Prefix, r *http.Request) client {
 
 type handOver struct {
 	passedOn bool
-	namePeer func() (netip.Addr, bool)
+	namePeer func() (netip.Addr, naming)
 }
+
+type naming int
+
+const (
+	named naming = iota
+	notNamed
+	askAgainLater
+)
 
 var tailscaleHandedOver = handOverOf
 
 type connFacts struct {
 	once     sync.Once
 	handOver handOver
-	named    sync.Once
+	naming   sync.Mutex
+	settled  bool
 	device   netip.Addr
 }
 
@@ -198,13 +207,18 @@ func tailnetDevice(r *http.Request, h handOver) (netip.Addr, bool) {
 	}
 	f, ok := r.Context().Value(connFactsKey{}).(*connFacts)
 	if !ok {
-		return h.namePeer()
+		a, n := h.namePeer()
+		return a, n == named
 	}
-	f.named.Do(func() {
-		if a, ok := h.namePeer(); ok {
+	f.naming.Lock()
+	defer f.naming.Unlock()
+	if !f.settled {
+		a, n := h.namePeer()
+		if n == named {
 			f.device = a
 		}
-	})
+		f.settled = n != askAgainLater
+	}
 	return f.device, f.device.IsValid()
 }
 

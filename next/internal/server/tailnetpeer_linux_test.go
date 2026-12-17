@@ -357,3 +357,63 @@ func TestCoreAsksTailscaledOneLookupAtATime(t *testing.T) {
 		t.Errorf("8 connections at once: tailscaled asked %d times, at most %d at a time; want 8, one at a time", rig.api.asked.Load(), most.Load())
 	}
 }
+
+func TestACallTailscaledCouldNotBeAskedAboutYetIsAskedAboutOnTheConnectionsNextCall(t *testing.T) {
+	rig := newTailnetRig(t, true)
+	pause := func(until time.Time) { whois.Lock(); whois.quietUntil = until; whois.Unlock() }
+	dial := func(device string) net.Conn {
+		t.Helper()
+		c, err := net.Dial("tcp4", rig.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		if device != "" {
+			rig.api.name(c, device)
+		}
+		return c
+	}
+
+	pause(time.Now().Add(time.Hour))
+	c := dial("100.64.0.2")
+	if got := rig.send(c, "right-key"); got.shown != "127.0.0.1" || rig.api.asked.Load() != 0 {
+		t.Fatalf("a call during the pause: shown at %s, tailscaled asked %d times; want 127.0.0.1, not asked", got.shown, rig.api.asked.Load())
+	}
+	pause(time.Time{})
+	for i := range 2 {
+		if got := rig.send(c, "right-key"); got.shown != "100.64.0.2" {
+			t.Errorf("call %d on that connection after the pause: shown at %s, want 100.64.0.2", i+2, got.shown)
+		}
+	}
+	if n := rig.api.asked.Load(); n != 1 {
+		t.Errorf("two calls on that connection after the pause asked tailscaled %d times, want once", n)
+	}
+
+	var slow atomic.Bool
+	slow.Store(true)
+	rig.api.reply = func(w http.ResponseWriter, addr string) bool {
+		if slow.Load() {
+			time.Sleep(whoisWait + 200*time.Millisecond)
+		}
+		return false
+	}
+	c = dial("100.64.0.4")
+	if got := rig.send(c, "right-key"); got.shown != "127.0.0.1" {
+		t.Errorf("a call whose question got no answer in time: shown at %s, want 127.0.0.1", got.shown)
+	}
+	slow.Store(false)
+	pause(time.Time{})
+	if got := rig.send(c, "right-key"); got.shown != "100.64.0.4" {
+		t.Errorf("the next call on that connection, once tailscaled answers: shown at %s, want 100.64.0.4", got.shown)
+	}
+
+	pause(time.Time{})
+	c = dial("")
+	rig.send(c, "right-key")
+	asked := rig.api.asked.Load()
+	pause(time.Time{})
+	rig.api.name(c, "100.64.0.6")
+	if got := rig.send(c, "right-key"); got.shown != "127.0.0.1" || rig.api.asked.Load() != asked {
+		t.Errorf("the next call on a connection tailscaled named no device for: shown at %s, asked %d more times; want 127.0.0.1, not asked again", got.shown, rig.api.asked.Load()-asked)
+	}
+}

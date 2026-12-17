@@ -91,12 +91,14 @@ passed on at `127.0.0.1`, as above. `tailscaled` knows
 only the connections it passes on in userspace networking, not those of `tailscale serve --tcp` or
 Tailscale SSH. When it names a device, the call is that device's, as if the device had called core
 at a network address: core shows the device's tailnet address (its IPv4 one, when it has one), counts
-its wrong keys on that address's own count (below), and answers it as another machine. Core asks once
-per connection, one question at a time, and waits at most a second. When `tailscaled` names no
-device, does not answer in time, or the connection is gone by the time it answers, the call stays
-passed on at `127.0.0.1`, as above. After a question that fails, core asks nothing for 5 seconds,
-and every call that `tailscaled` passes on meanwhile stays at `127.0.0.1` too: each time it finds no
-device, `tailscaled` holds its main lock for about 180 ms.
+its wrong keys on that address's own count (below), and answers it as another machine. Core asks
+one question at a time and waits at most a second. When `tailscaled` names no device, or the
+connection is gone by the time it answers, the call stays passed on at `127.0.0.1`, as above, and so
+does every later call on that connection; when it names a device, later calls on the connection are
+that device's without asking again. After a question that fails, core asks nothing for 5 seconds:
+each time it finds no device, `tailscaled` holds its main lock for about 180 ms. A call made in those
+5 seconds, or whose question waited a second for its turn or got no answer within a second, stays at
+`127.0.0.1` too, and core asks again on that connection's next call.
 
 Core does not see a `tailscaled` outside its own process namespace, or one hidden by `/proc`'s
 `hidepid` option. The usual container setup is such a case: Tailscale in a sidecar container that

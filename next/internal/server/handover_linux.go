@@ -85,7 +85,7 @@ func handOverOf(peer, local netip.AddrPort) handOver {
 	}
 	h := handOver{passedOn: true}
 	if d.userspace {
-		h.namePeer = func() (netip.Addr, bool) { return askTailscaled(d, peer, local, s.inode) }
+		h.namePeer = func() (netip.Addr, naming) { return askTailscaled(d, peer, local, s.inode) }
 	}
 	return h
 }
