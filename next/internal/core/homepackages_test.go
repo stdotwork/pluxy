@@ -309,6 +309,87 @@ func TestTakingAToolsAgentToolsOutWhoseAddOnTheHomeHasAndTheDeviceLacksSaysWhatT
 	}
 }
 
+func TestARevokedAddOnSaysWhatAPersonCanDoWhereItsHomeManagesIt(t *testing.T) {
+	addon := clientPackages["claude-code"]
+	const whyRevoked = "pluxy/claude-code 0.1.0 was revoked by test: it was withdrawn"
+	cases := []struct {
+		name       string
+		linked     bool
+		homeRuns   string
+		pinned     bool
+		want, deny []string
+	}{
+		{name: "on its own", want: []string{"update it to "}, deny: []string{"managed on your home"}},
+		{name: "the home runs the same version", linked: true, homeRuns: "0.1.0",
+			want: []string{"managed on your home " + atticName, "this device cannot update it itself", "pluxy ext update " + addon + " there", "installs the version the home runs"},
+			deny: []string{"update it to ", "ext remove", "unpin"}},
+		{name: "the home runs another version", linked: true, homeRuns: "0.2.0",
+			want: []string{"managed on your home " + atticName, "the home runs 0.2.0", "once a registry this device uses offers it"},
+			deny: []string{"update it to ", "ext remove", "unpin", "pluxy ext update"}},
+		{name: "the home does not say which version", linked: true, homeRuns: "",
+			want: []string{"managed on your home " + atticName, "has not told this device which version it runs", "pluxy ext remove " + addon + " there"},
+			deny: []string{"update it to ", "unpin"}},
+		{name: "pinned here", linked: true, homeRuns: "0.1.0", pinned: true,
+			want: []string{"managed on your home " + atticName, "it is pinned here", "pluxy ext unpin " + addon, "pluxy ext update " + addon + " there"},
+			deny: []string{"update it to ", "ext remove"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _, _ := connectedWithItsAddOn(t, func(h http.Handler) {})
+			c.pkgOps.Lock()
+			c.reloading.Lock()
+			err := c.transact(true, "revoking", func(st packages.State) {
+				p := st[addon]
+				p.Enabled, p.Revoked, p.Pinned = false, whyRevoked, tc.pinned
+				st[addon] = p
+			}, nil, nil)
+			c.reloading.Unlock()
+			c.pkgOps.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.linked {
+				entry := homePackage(addon, true)
+				entry.Version = tc.homeRuns
+				c = restartLinked(t, c, entry)
+			}
+			ask := map[string]func() (int, string){
+				"connect": func() (int, string) {
+					code, _, body := connectCall(t, c.Management(), "connect", "claude-code")
+					return code, body
+				},
+				"disconnect": func() (int, string) {
+					code, _, body := connectCall(t, c.Management(), "disconnect", "claude-code")
+					return code, body
+				},
+				"agent tools": func() (int, string) {
+					code, _, body := agentToolsCall(t, c.Management(), "claude-code", `{"on":false}`)
+					return code, body
+				},
+			}
+			for what, do := range ask {
+				code, body := do()
+				if code != http.StatusConflict || !strings.Contains(body, "was revoked") {
+					t.Fatalf("%s with the add-on revoked = %d %s, want 409 saying it was revoked", what, code, body)
+				}
+				for _, want := range tc.want {
+					if !strings.Contains(body, want) {
+						t.Errorf("%s with the add-on revoked (%s) = %s, want it to contain %q", what, tc.name, body, want)
+					}
+				}
+				for _, deny := range tc.deny {
+					if strings.Contains(body, deny) {
+						t.Errorf("%s with the add-on revoked (%s) = %s, want it not to contain %q", what, tc.name, body, deny)
+					}
+				}
+				if byHand := strings.Contains(body, "by hand"); byHand != (tc.linked && what != "connect") {
+					t.Errorf("%s with the add-on revoked (%s) = %s, want the by-hand way to undo exactly for disconnect and agent tools on a device", what, tc.name, body)
+				}
+			}
+		})
+	}
+}
+
 func TestTheSwitchFromCLIProxyAPIOnALinkedDeviceLeavesTheHomesExtensionsToTheHome(t *testing.T) {
 	index, _ := bundledThemesAs(t, "pluxy/claude")
 	e := newSwitchEnvWith(t, "", "", func(cfgPath string) {

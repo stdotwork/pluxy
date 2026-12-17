@@ -22,6 +22,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -304,7 +305,7 @@ func (c *Core) addonProgram(ctx context.Context, tool, name, home string, instal
 	}
 	switch {
 	case in.Revoked != "":
-		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s %s was revoked (%s): update it to %s", pkg, in.Version, in.Revoked, use.to(name))}
+		return nil, c.revokedAddon(tool, name, pkg, in, use)
 	case !in.Enabled && !use.undoes():
 		if c.homeOfPackage(pkg) != "" {
 			return nil, c.homeAddonConflict(name, pkg)
@@ -853,6 +854,30 @@ func (c *Core) homeAddonMissing(tool, name, pkg string, use addonUse) error {
 	}
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
 		"pluxy %s with its add-on %s, which this device does not have and which is managed on your home %s while this pluxy is linked to it: %s", use.does(name), pkg, home, next)}
+}
+
+func (c *Core) revokedAddon(tool, name, pkg string, in packages.Installed, use addonUse) error {
+	home, onHome := c.homeEntry(pkg)
+	if home == "" {
+		return &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s %s was revoked (%s): update it to %s", pkg, in.Version, in.Revoked, use.to(name))}
+	}
+	var next string
+	switch {
+	case onHome.Version == "":
+		next = fmt.Sprintf("the home has not told this device which version it runs (a home on an older pluxy does not, nor does one that runs it as a trial), so this device cannot follow it: remove the add-on on the home (pluxy ext remove %s there), after which this device keeps its copy as its own and can update it (pluxy ext update --check looks for an update)", pkg)
+	case onHome.Version == in.Version:
+		next = fmt.Sprintf("update it on the home (pluxy ext update %s there): this device then installs the version the home runs", pkg)
+	default:
+		next = fmt.Sprintf("the home runs %s, which this device installs once a registry this device uses offers it (core's log says why it has not)", onHome.Version)
+	}
+	if in.Pinned && onHome.Version != "" {
+		next = fmt.Sprintf("this device keeps it because it is pinned here: pluxy ext unpin %s lets this device follow its home, and %s", pkg, next)
+	}
+	if use.undoes() {
+		next += ", or " + c.byHand(use, tool, name)
+	}
+	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+		"%s %s was revoked (%s), and it is managed on your home %s while this pluxy is linked to it, so this device cannot update it itself: %s", pkg, in.Version, in.Revoked, home, next)}
 }
 
 func (c *Core) removeAddon(tool string) {
