@@ -43,6 +43,7 @@ type opts struct {
 	device                                         string
 	after, before, failed                          string
 	limit                                          int
+	last                                           optionalInt
 	yes, keepData, all                             bool
 	picks                                          stringSliceFlag
 	keyID                                          string
@@ -346,11 +347,12 @@ var commands = []command{
 			fs.IntVar(&o.buckets, "buckets", 0, "number of time-series buckets, from 1 to 1440 (0 uses core's default)")
 		},
 		run: runUsage},
-	{words: "usage events", routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first or newest first with --before",
+	{words: "usage events", routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first, or newest first with --before or --last",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.after, "after", "", "oldest first: only events with `seq` above this")
 			fs.StringVar(&o.before, "before", "", "newest first: only events with `seq` below this (0 or no value for the latest page)")
 			fs.IntVar(&o.limit, "limit", 0, "at most this many events (default: core's, 100)")
+			fs.Var(&o.last, "last", "the newest `n` events, newest first (not with --after, --before or --limit)")
 			usageFilterFlags(fs, o)
 		},
 		run: runUsageEvents},

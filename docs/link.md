@@ -552,6 +552,7 @@ fields, as [management-api.md](management-api.md#usage) describes them:
 | `chain_step`, `why`, `attempts` | how routing chose the account, and how many accounts the request went to |
 | `key_id`, `label` | the client key's ID and label as `pluxy key list` shows them, never the key or its hash |
 | `failed`, `status`, `error_code` | how the request ended |
+| `error`, `retry_at` | a failed request's message and when its reply told the client to try again, as the device recorded them; the home cleans `error` again before it stores it |
 | `tokens`, `cost_usd`, `cost_missing`, `cost_source` | the token counts and the cost as the device worked it out |
 
 The home stores each record in its own usage, tagged with the device: `device` (its core id) and
