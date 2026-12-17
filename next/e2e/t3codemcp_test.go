@@ -101,7 +101,7 @@ func TestAgentToolsForT3Code(t *testing.T) {
 	}
 	got, ok := entry()
 	wantArgs := []string{"mcp", "--config", cfgPath, "--url", base}
-	if !ok || got.Transport.Type != "stdio" || got.Transport.Command != program || !got.Enabled || strings.Join(got.Transport.Args, "\x00") != strings.Join(wantArgs, "\x00") {
+	if !ok || got.Transport.Type != "stdio" || strings.TrimSuffix(got.Transport.Command, ".exe") != program || !got.Enabled || strings.Join(got.Transport.Args, "\x00") != strings.Join(wantArgs, "\x00") {
 		t.Fatalf("pluxy's entry = %+v (%v), want %s %v", got, ok, program, wantArgs)
 	}
 	if strings.Contains(mustRead(t, filepath.Join(filepath.Dir(cfgPath), "state", "agent-tools", "t3code.json")), managementKey) {

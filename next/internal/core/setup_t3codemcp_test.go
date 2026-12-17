@@ -415,7 +415,7 @@ func TestT3CodeDisconnectSaysAnMCPServerPluxyDidNotAddStayed(t *testing.T) {
 }
 
 func TestT3CodeConnectKeepsQuotaWhenAgentToolsCannotBeAdded(t *testing.T) {
-	e := startT3CodeCore(t, "/tmp/go-build123/b001/exe/pluxy", `{}`)
+	e := startT3CodeCore(t, filepath.Join(t.TempDir(), "go-build123", "b001", "exe", "pluxy"), `{}`)
 	code, r, body := e.quota(t, "connect", "")
 	if code != http.StatusOK || !r.Tool.Connected || r.Tool.AgentTools != management.AgentToolsOff || !strings.Contains(r.AgentToolsProblem, "Go's build cache") {
 		t.Fatalf("connect = %d %s", code, body)
