@@ -141,6 +141,12 @@ func runUsageEvents(x *invocation) error {
 	if x.opts.limit < 0 {
 		return usageError{"--limit must be 0 or greater (0 uses core's default of 100)"}
 	}
+	if x.opts.last < 0 {
+		return usageError{"--last must be 1 or greater"}
+	}
+	if x.opts.last > 0 && (x.opts.after != "" || x.opts.before != "" || x.opts.limit > 0) {
+		return usageError{"--last is the newest events, newest first: use it without --after, --before and --limit"}
+	}
 	if err := refuseAmbiguousDevice(x); err != nil {
 		return err
 	}
@@ -157,6 +163,10 @@ func runUsageEvents(x *invocation) error {
 	if x.opts.limit > 0 {
 		q.Set("limit", strconv.Itoa(x.opts.limit))
 	}
+	if x.opts.last > 0 {
+		q.Set("before", "0")
+		q.Set("limit", strconv.Itoa(x.opts.last))
+	}
 	var r management.UsageEventsReply
 	return x.call(http.MethodGet, "/usage/events", q, nil, &r, func() {
 		if !r.Enabled {
@@ -167,10 +177,19 @@ func runUsageEvents(x *invocation) error {
 			return
 		}
 		devices := slices.ContainsFunc(r.Events, func(e usage.Event) bool { return e.Device != "" })
-		rows := [][]string{{"SEQ", "TIME", "MODEL", "ACCOUNT", "KEY", "STATUS", "TRIES", "WHY", "LATENCY", "FIRST TOKEN", "TOKENS", "COST"}}
+		retry := slices.ContainsFunc(r.Events, func(ev usage.Event) bool { return ev.RetryAt != nil })
+		failure := slices.ContainsFunc(r.Events, func(ev usage.Event) bool { return ev.Error != "" })
+		head := []string{"SEQ", "TRACE", "TIME", "MODEL", "ACCOUNT", "KEY", "STATUS", "TRIES", "WHY", "LATENCY", "FIRST TOKEN", "TOKENS", "COST"}
 		if devices {
-			rows[0] = slices.Insert(rows[0], 2, "DEVICE")
+			head = slices.Insert(head, 3, "DEVICE")
 		}
+		if retry {
+			head = append(head, "RETRY AT")
+		}
+		if failure {
+			head = append(head, "ERROR")
+		}
+		rows := [][]string{head}
 		for _, ev := range r.Events {
 			status := strconv.Itoa(ev.Status)
 			if ev.Status == 0 {
@@ -193,6 +212,7 @@ func runUsageEvents(x *invocation) error {
 			}
 			row := []string{
 				strconv.FormatUint(ev.Seq, 10),
+				dash(ev.ID),
 				ev.Timestamp.Local().Format(time.DateTime),
 				dash(ev.Model),
 				dash(accountShown(ev.Account, ev.AccountName)),
@@ -206,7 +226,17 @@ func runUsageEvents(x *invocation) error {
 				costShown(ev),
 			}
 			if devices {
-				row = slices.Insert(row, 2, cmp.Or(ev.DeviceName, ev.Device, thisPluxy))
+				row = slices.Insert(row, 3, cmp.Or(ev.DeviceName, ev.Device, thisPluxy))
+			}
+			if retry {
+				at := "-"
+				if ev.RetryAt != nil {
+					at = ev.RetryAt.Local().Format(time.DateTime)
+				}
+				row = append(row, at)
+			}
+			if failure {
+				row = append(row, dash(ev.Error))
 			}
 			rows = append(rows, row)
 		}

@@ -27,6 +27,7 @@ type meter struct {
 	sent      int
 	settings  json.RawMessage
 	untimed   bool
+	socket    bool
 
 	attempts int
 	open     bool
@@ -160,7 +161,33 @@ func (m *meter) fail(e *llm.Error, status int) {
 	if ev.Provider == "" {
 		ev.Provider = e.Paused
 	}
+	ev.Error = usage.ErrorText(e.Message)
+	ev.RetryAt = m.retryAt(e, status, time.Now())
 	m.record(ev)
+}
+
+func (m *meter) retryAt(e *llm.Error, status int, now time.Time) *time.Time {
+	return RetryAt(e, status, m.socket, now)
+}
+
+func RetryAt(e *llm.Error, status int, socket bool, now time.Time) *time.Time {
+	var at time.Time
+	switch {
+	case e.UsageLimit != nil:
+		at = e.UsageLimit.ResetsAt.UTC().Truncate(time.Second)
+	case route.WaitCannotHelp(e):
+		return nil
+	case socket && e.QuotaResetsAt.IsZero():
+		return nil
+	case !socket && status != http.StatusTooManyRequests && status != http.StatusServiceUnavailable && status != 529:
+		return nil
+	case e.RetryAfterMS > 0:
+		at = now.Add(llm.WholeSeconds(time.Duration(e.RetryAfterMS)*time.Millisecond) + time.Second - 1).UTC().Truncate(time.Second)
+	}
+	if at.IsZero() {
+		return nil
+	}
+	return &at
 }
 
 func (m *meter) record(e usage.Event) {

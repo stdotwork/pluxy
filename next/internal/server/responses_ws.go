@@ -608,6 +608,9 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	turnReq := sessReq
 	turnReq.Stream = true
 	m := g.newMeter(r, arrived, turnReq, clientToken(r, false))
+	if m != nil {
+		m.socket = true
+	}
 	if !httpTurn.Warmup {
 		m.announce()
 	}

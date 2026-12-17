@@ -316,10 +316,11 @@ func TestHostUsageQueryPagesTheUsageRecord(t *testing.T) {
 
 func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
 	n, cost := int64(3), 0.5
+	retry := time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
 	e := usage.Event{Seq: 1, ID: "t", Timestamp: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), Endpoint: "/v1/messages", Stream: true, Model: "m",
 		UpstreamModel: "u", ServedModel: "s", Provider: "p/x", Account: "a", AccountName: "Jane", ChainStep: 2, Why: "first", Attempts: 2,
 		Tried: []llm.Tried{{Account: "a", Result: "ok"}}, LeftOut: []llm.LeftOut{{Account: "b"}}, KeyID: "k", Label: "l", Package: "acme/x", Device: "d", DeviceName: "laptop",
-		ClientIP: "127.0.0.1", Failed: true, Status: 429, ErrorCode: "rate_limit", LatencyMS: 9, TTFTMS: &n, AccountKind: "oauth",
+		ClientIP: "127.0.0.1", Failed: true, Status: 429, ErrorCode: "rate_limit", Error: "slow down", RetryAt: &retry, LatencyMS: 9, TTFTMS: &n, AccountKind: "oauth",
 		CostUSD: &cost, CostMissing: usage.MissingPrice, CostSource: usage.SourceUpstream, Reported: &cost, Price: &usage.AppliedPrice{Model: "m", Source: usage.SourceModelsDev,
 			Rates: usage.Rates{Input: 1, Output: 2, CacheRead: &cost, CacheWrite: &cost, Reasoning: &cost}, Above: 200000},
 		Tokens: usage.Tokens{Input: &n, Output: &n, Reasoning: &n, Cached: &n, CacheWrite: &n, Total: &n}}
@@ -938,5 +939,22 @@ func TestHostGenerateRecordsAPausedProviderAsItsOwnCode(t *testing.T) {
 	paused := &llm.Error{Code: llm.CodeUnavailable, Status: 503, ProviderCode: route.ProviderPaused}
 	if got := g.record(time.Now(), protocol.Generated{}, paused).ErrorCode; got != route.ProviderPaused {
 		t.Errorf("error_code = %q, want %q", got, route.ProviderPaused)
+	}
+}
+
+func TestHostGenerateRecordsAFailureWithItsErrorAndWhenToRetry(t *testing.T) {
+	g := &generation{}
+	before := time.Now().UTC()
+	limited := &llm.Error{Code: llm.CodeRateLimit, Status: 429, Message: "slow down\nBearer sk-abcdefghijklmnopqrstuvwxyz0123456789", RetryAfterMS: 30000}
+	got := g.record(time.Now(), protocol.Generated{}, limited)
+	if got.Error == "" || strings.ContainsAny(got.Error, "\n") || strings.Contains(got.Error, "sk-abcdefghijklmnopqrstuvwxyz0123456789") || !strings.HasPrefix(got.Error, "slow down") {
+		t.Errorf("error = %q, want one line without the secret", got.Error)
+	}
+	if got.RetryAt == nil || got.RetryAt.Before(before.Add(30*time.Second)) || got.RetryAt.After(before.Add(40*time.Second)) {
+		t.Errorf("retry_at = %v, want about 30 seconds on", got.RetryAt)
+	}
+	bad := g.record(time.Now(), protocol.Generated{}, &llm.Error{Code: llm.CodeUpstream, Status: 500, Message: "boom"})
+	if bad.Error != "boom" || bad.RetryAt != nil {
+		t.Errorf("a 500: error %q, retry_at %v, want boom and none", bad.Error, bad.RetryAt)
 	}
 }
