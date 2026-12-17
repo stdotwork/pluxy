@@ -109,14 +109,37 @@ func heldSockets(list []tailscaled) (tailscaleSockets, bool) {
 		case err != nil:
 			return t, false
 		}
-		for _, fd := range fds {
-			target, err := os.Readlink(filepath.Join(dir, fd.Name()))
-			if inode, ok := strings.CutPrefix(target, "socket:["); err == nil && ok {
-				t.inodes[strings.TrimSuffix(inode, "]")] = true
-			}
+		if !t.addSockets(dir, fds) && d.userspace {
+			t.hiddenOfUsers = append(t.hiddenOfUsers, d.uid)
 		}
 	}
 	return t, true
+}
+
+func (t tailscaleSockets) addSockets(dir string, fds []fs.DirEntry) bool {
+	for _, fd := range fds {
+		target, err := os.Readlink(filepath.Join(dir, fd.Name()))
+		if errors.Is(err, fs.ErrPermission) {
+			return false
+		}
+		if inode, ok := strings.CutPrefix(target, "socket:["); err == nil && ok {
+			t.inodes[strings.TrimSuffix(inode, "]")] = true
+		}
+	}
+	return true
+}
+
+func openFilesHidden(dir string) bool {
+	fds, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrPermission) {
+		return true
+	}
+	for _, fd := range fds {
+		if _, err := os.Readlink(filepath.Join(dir, fd.Name())); !errors.Is(err, fs.ErrNotExist) {
+			return errors.Is(err, fs.ErrPermission)
+		}
+	}
+	return false
 }
 
 func runningTailscaleds() []tailscaled {
@@ -147,9 +170,7 @@ func runningTailscaleds() []tailscaled {
 		if cmdline, err := private.ReadFile(filepath.Join(dir, "cmdline")); err == nil {
 			d.userspace = runsUserspaceNetworking(strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00")[1:])
 		}
-		if _, err := os.ReadDir(filepath.Join(dir, "fd")); errors.Is(err, fs.ErrPermission) {
-			d.hidden = true
-		}
+		d.hidden = openFilesHidden(filepath.Join(dir, "fd"))
 		out = append(out, d)
 	}
 	return out

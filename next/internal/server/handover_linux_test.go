@@ -243,6 +243,14 @@ func TestACallFromTailscaledIsNotFromThisMachine(t *testing.T) {
 	}
 }
 
+type openFiles int
+
+const (
+	listed openFiles = iota
+	hidden
+	unreadable
+)
+
 func TestHeldByTailscale(t *testing.T) {
 	peer := netip.MustParseAddrPort("127.0.0.1:40000")
 	local := netip.MustParseAddrPort("127.0.0.1:8318")
@@ -254,7 +262,7 @@ func TestHeldByTailscale(t *testing.T) {
 		pid, comm string
 		args      []string
 		sockets   []string
-		hidden    bool
+		files     openFiles
 	}
 	userspace := []string{"/usr/sbin/tailscaled", "--tun=userspace-networking"}
 	tun := []string{"/usr/sbin/tailscaled", "--tun=tailscale0"}
@@ -269,25 +277,28 @@ func TestHeldByTailscale(t *testing.T) {
 		distro []string
 		want   bool
 	}{
-		{"tailscaled in userspace networking holds the other end", row(me, "777"), []proc{{"100", "tailscaled", userspace, []string{"12", "777"}, false}}, nil, true},
-		{"a tailscaled with a TUN device holds it", row(me, "777"), []proc{{"100", "tailscaled", tun, []string{"777"}, false}}, nil, true},
-		{"a tailscaled with no flags holds it", row(me, "777"), []proc{{"100", "tailscaled", plain, []string{"777"}, false}}, nil, true},
-		{"another program holds it", row(me, "777"), []proc{{"100", "tailscaled", userspace, []string{"12"}, false}, {"101", "curl", []string{"curl"}, []string{"777"}, false}}, nil, false},
-		{"no such connection while a userspace tailscaled runs", "", []proc{{"100", "tailscaled", userspace, []string{"777"}, false}}, nil, true},
-		{"no such connection while a TUN tailscaled whose open files core reads runs", "", []proc{{"100", "tailscaled", tun, []string{"777"}, false}}, nil, true},
-		{"no such connection, no tailscaled", "", []proc{{"101", "curl", []string{"curl"}, nil, false}}, nil, false},
-		{"no tailscaled", row(me, "777"), []proc{{"101", "curl", []string{"curl", "--tun=userspace-networking"}, []string{"777"}, false}}, nil, false},
-		{"tailscaled's open files hidden, the connection its user's", row(me, "777"), []proc{{"100", "tailscaled", userspace, []string{"777"}, true}}, nil, true},
-		{"tailscaled's open files hidden, the connection another user's", row(other, "777"), []proc{{"100", "tailscaled", userspace, []string{"777"}, true}}, nil, false},
-		{"TUN tailscaled's open files hidden, the connection its user's", row(me, "777"), []proc{{"100", "tailscaled", tun, []string{"777"}, true}}, nil, false},
-		{"TUN tailscaled's open files hidden, no such connection", "", []proc{{"100", "tailscaled", tun, []string{"777"}, true}}, nil, false},
-		{"hidden TUN tailscaled of the connection's user, beside a userspace one that does not hold it", row(me, "777"), []proc{{"100", "tailscaled", tun, []string{"777"}, true}, {"101", "tailscaled", userspace, []string{"12"}, false}}, nil, false},
-		{"hidden, a TUN device tried before userspace networking", row(me, "777"), []proc{{"100", "tailscaled", []string{"tailscaled", "--tun=tailscale0,userspace-networking"}, []string{"777"}, true}}, nil, true},
-		{"hidden, no flags, on Synology", row(me, "777"), []proc{{"100", "tailscaled", plain, []string{"777"}, true}}, synology, true},
-		{"hidden, no flags, in ChromeOS's Linux container", row(me, "777"), []proc{{"100", "tailscaled", plain, []string{"777"}, true}}, crostini, true},
-		{"hidden, no flags, elsewhere", row(me, "777"), []proc{{"100", "tailscaled", plain, []string{"777"}, true}}, nil, false},
+		{"tailscaled in userspace networking holds the other end", row(me, "777"), []proc{{"100", "tailscaled", userspace, []string{"12", "777"}, listed}}, nil, true},
+		{"a tailscaled with a TUN device holds it", row(me, "777"), []proc{{"100", "tailscaled", tun, []string{"777"}, listed}}, nil, true},
+		{"a tailscaled with no flags holds it", row(me, "777"), []proc{{"100", "tailscaled", plain, []string{"777"}, listed}}, nil, true},
+		{"another program holds it", row(me, "777"), []proc{{"100", "tailscaled", userspace, []string{"12"}, listed}, {"101", "curl", []string{"curl"}, []string{"777"}, listed}}, nil, false},
+		{"no such connection while a userspace tailscaled runs", "", []proc{{"100", "tailscaled", userspace, []string{"777"}, listed}}, nil, true},
+		{"no such connection while a TUN tailscaled whose open files core reads runs", "", []proc{{"100", "tailscaled", tun, []string{"777"}, listed}}, nil, true},
+		{"no such connection, no tailscaled", "", []proc{{"101", "curl", []string{"curl"}, nil, listed}}, nil, false},
+		{"no tailscaled", row(me, "777"), []proc{{"101", "curl", []string{"curl", "--tun=userspace-networking"}, []string{"777"}, listed}}, nil, false},
+		{"tailscaled's open files hidden, the connection its user's", row(me, "777"), []proc{{"100", "tailscaled", userspace, []string{"777"}, hidden}}, nil, true},
+		{"tailscaled's open files hidden, the connection another user's", row(other, "777"), []proc{{"100", "tailscaled", userspace, []string{"777"}, hidden}}, nil, false},
+		{"TUN tailscaled's open files hidden, the connection its user's", row(me, "777"), []proc{{"100", "tailscaled", tun, []string{"777"}, hidden}}, nil, false},
+		{"TUN tailscaled's open files hidden, no such connection", "", []proc{{"100", "tailscaled", tun, []string{"777"}, hidden}}, nil, false},
+		{"hidden TUN tailscaled of the connection's user, beside a userspace one that does not hold it", row(me, "777"), []proc{{"100", "tailscaled", tun, []string{"777"}, hidden}, {"101", "tailscaled", userspace, []string{"12"}, listed}}, nil, false},
+		{"hidden, a TUN device tried before userspace networking", row(me, "777"), []proc{{"100", "tailscaled", []string{"tailscaled", "--tun=tailscale0,userspace-networking"}, []string{"777"}, hidden}}, nil, true},
+		{"hidden, no flags, on Synology", row(me, "777"), []proc{{"100", "tailscaled", plain, []string{"777"}, hidden}}, synology, true},
+		{"hidden, no flags, in ChromeOS's Linux container", row(me, "777"), []proc{{"100", "tailscaled", plain, []string{"777"}, hidden}}, crostini, true},
+		{"hidden, no flags, elsewhere", row(me, "777"), []proc{{"100", "tailscaled", plain, []string{"777"}, hidden}}, nil, false},
+		{"tailscaled's open files listed but not readable, the connection its user's", row(me, "777"), []proc{{"100", "tailscaled", userspace, []string{"777"}, unreadable}}, nil, true},
+		{"tailscaled's open files listed but not readable, the connection another user's", row(other, "777"), []proc{{"100", "tailscaled", userspace, []string{"777"}, unreadable}}, nil, false},
+		{"TUN tailscaled's open files listed but not readable, no such connection", "", []proc{{"100", "tailscaled", tun, []string{"777"}, unreadable}}, nil, false},
 	} {
-		if c.procs[0].hidden && os.Geteuid() == 0 {
+		if c.procs[0].files != listed && os.Geteuid() == 0 {
 			t.Logf("%s: skipped, root reads every process's open files", c.name)
 			continue
 		}
@@ -310,8 +321,8 @@ func TestHeldByTailscale(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if p.hidden {
-				os.Chmod(fds, 0)
+			if p.files != listed {
+				os.Chmod(fds, map[openFiles]os.FileMode{hidden: 0, unreadable: 0o444}[p.files])
 				t.Cleanup(func() { os.Chmod(fds, 0o755) })
 			}
 		}

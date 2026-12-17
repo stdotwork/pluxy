@@ -185,7 +185,7 @@ func TestClientKeyLockoutCountsEveryCallTailscaleHandsOverTogether(t *testing.T)
 	if w := clientCall(h, "127.0.0.1", "right-key"); w.Code != http.StatusOK {
 		t.Fatalf("the right key after %d wrong ones Tailscale handed over: %d %s, want 200", lockoutFailures, w.Code, w.Body)
 	}
-	for i := range lockoutProxyFailures {
+	for i := range lockoutProxyFailures - lockoutFailures {
 		call := func() *httptest.ResponseRecorder { return clientCall(h, "127.0.0.1", "wrong") }
 		if i%2 == 1 {
 			call = func() *httptest.ResponseRecorder {
@@ -199,7 +199,7 @@ func TestClientKeyLockoutCountsEveryCallTailscaleHandsOverTogether(t *testing.T)
 	}
 	w := clientCall(h, "127.0.0.1", "right-key")
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "1800" {
-		t.Errorf("the right key after %d wrong ones Tailscale handed over, with and without X-Forwarded-For: %d %s, Retry-After %q; want 429 and 1800", lockoutProxyFailures, w.Code, w.Body, w.Header().Get("Retry-After"))
+		t.Errorf("the right key after %d wrong ones Tailscale handed over, with and without X-Forwarded-For, and a right one after the first %d: %d %s, Retry-After %q; want 429 and 1800", lockoutProxyFailures, lockoutFailures, w.Code, w.Body, w.Header().Get("Retry-After"))
 	}
 	fakeTailscaleHandOver(t, false)
 	if w := clientCall(h, "127.0.0.1", "right-key"); w.Code != http.StatusOK {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -62,6 +63,7 @@ func TestACallTailscaleHandsOverIsPassedOn(t *testing.T) {
 		t.Errorf("with remote management on: %d, from this machine %v, behind a local proxy %v, shown at %s; want 204, false, true, 127.0.0.1", w.Code, here, behindProxy, shown)
 	}
 
+	cfg = &Config{ManagementKey: "right-key"}
 	*asked = (*asked)[:0]
 	call(context.Background(), "192.0.2.10:40000", nil)
 	call(context.Background(), "127.0.0.1:40000", map[string]string{"X-Forwarded-For": "100.64.0.2"})
@@ -78,9 +80,32 @@ func TestACallTailscaleHandsOverIsPassedOn(t *testing.T) {
 		t.Errorf("three calls on one connection asked %d times, want once", len(*asked)/2)
 	}
 
-	cfg = &Config{ManagementKey: "right-key"}
 	fakeTailscaleHandOver(t, false)
 	if w := call(context.Background(), "127.0.0.1:40000", nil); w.Code != http.StatusNoContent || !here || behindProxy {
 		t.Errorf("a call Tailscale did not hand over: %d, from this machine %v, behind a local proxy %v; want 204, true, false", w.Code, here, behindProxy)
+	}
+}
+
+func TestManagementKeysTailscaleHandsOverGoOnOneCountOfFiftyThatARightKeyKeeps(t *testing.T) {
+	fakeSocketOwner(t, false)
+	fakeTailscaleHandOver(t, true)
+	m := lockoutManagement()
+	for i := range lockoutProxyFailures - 1 {
+		var w *httptest.ResponseRecorder
+		if i%2 == 0 {
+			w = lockoutCall(m, "127.0.0.1", "wrong")
+		} else {
+			w = proxiedCall(m, fmt.Sprintf("198.51.100.%d", i), "wrong")
+		}
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong management key %d Tailscale handed over answered %d %s, want 401", i+1, w.Code, w.Body)
+		}
+	}
+	if w := lockoutCall(m, "127.0.0.1", "right-key"); w.Code != http.StatusNoContent {
+		t.Fatalf("the right key after %d wrong ones Tailscale handed over: %d %s, want 204", lockoutProxyFailures-1, w.Code, w.Body)
+	}
+	lockoutCall(m, "127.0.0.1", "wrong")
+	if w := lockoutCall(m, "127.0.0.1", "right-key"); w.Code != http.StatusForbidden || w.Header().Get("Retry-After") != "1800" {
+		t.Errorf("the right key after %d wrong ones Tailscale handed over, a right one between: %d %s, Retry-After %q; want 403 and 1800", lockoutProxyFailures, w.Code, w.Body, w.Header().Get("Retry-After"))
 	}
 }

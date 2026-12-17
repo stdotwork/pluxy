@@ -68,7 +68,8 @@ While a `tailscaled` runs whose open connections core can see, or one it cannot 
 userspace networking (below), two more kinds of loopback call count as passed on too: one whose
 connection core cannot find at all (its program has closed it already), and any call while core
 fails to list a `tailscaled`'s open files for a reason other than permission. Where core cannot see
-a `tailscaled`'s open connections (it runs as root and core as another user), core goes by the user
+a `tailscaled`'s open connections (it runs as root and core as another user, or as core's user with
+a capability core lacks, such as `CAP_NET_ADMIN` given by its systemd unit), core goes by the user
 instead, and only for a `tailscaled` that may use userspace networking (its `--tun` lists
 `userspace-networking`, or it has no `--tun` and runs on Synology or in ChromeOS's Linux container): a connection opened by that user
 counts as passed on, so while it runs, root's own calls to core do not count as from this machine.
@@ -129,13 +130,16 @@ behind (one not in `trusted_proxies` and not a root proxy, above) are not counte
 caller cannot block every caller of that proxy. Put such a proxy in `trusted_proxies` to have its
 callers counted one by one. Calls that core sees Tailscale pass on (above) are the exception, with or
 without a forwarding header: they are all counted together, on the count that the callers of a root
-proxy at the same loopback address share (below), so 50 wrong client keys in a row from any of them
-block every call Tailscale passes on for 30 minutes, and a right key from any of them clears that
-count.
+proxy at the same loopback address share (below), and so are their wrong management keys, on that
+count for management keys. Core cannot tell the tailnet devices behind them apart, so it does not
+count them one by one: 50 wrong keys of a kind from any of them block that kind of call from every
+device Tailscale passes on, and through a root proxy at that address, for 30 minutes.
 
 Behind a root proxy on this machine (above), each client is counted on its own, and all of them
-together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block
-every call through it for 30 minutes, and a right key from any of them clears that count. Through a
+together are counted too, on a count that a right key does not clear: the count forgets one wrong
+key every 36 seconds instead, so callers cannot take turns guessing between right keys. 50 wrong
+keys through that proxy that the count has not yet forgotten, from any mix of clients, block every
+call through it for 30 minutes. Through a
 raw TCP forward run as root, such as `tailscale serve --tcp`, what a caller sends arrives as it sent
 it: a caller that sends `X-Forwarded-For` names its own address and is held to those 50 tries. A
 caller that sends no forwarding header counts as from this machine, except through

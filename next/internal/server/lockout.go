@@ -31,6 +31,8 @@ type lockout struct {
 	failures int
 	hold     time.Duration
 	max      int
+	keep     bool
+	leak     time.Duration
 	swept    time.Time
 	now      func() time.Time
 }
@@ -81,7 +83,7 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 		}
 	}
 	if right {
-		if at != nil {
+		if at != nil && !l.keep {
 			l.forget(at)
 		}
 		return 0, false
@@ -94,6 +96,8 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 		l.clients[key] = at
 	} else if now.Sub(at.last) > lockoutIdle {
 		at.failures = 0
+	} else if l.leak > 0 {
+		at.failures = max(at.failures-int(now.Sub(at.last)/l.leak), 0)
 	}
 	at.failures++
 	at.last = now
@@ -157,7 +161,9 @@ type throttle struct {
 func newThrottle(name string) *throttle {
 	local := newLockout(lockoutFailures)
 	local.hold = lockoutLocalFor
-	return &throttle{name: name, direct: newLockout(lockoutFailures), proxied: newLockout(lockoutFailures), proxy: newLockout(lockoutProxyFailures), local: local}
+	proxy := newLockout(lockoutProxyFailures)
+	proxy.keep, proxy.leak = true, lockoutFor/lockoutProxyFailures
+	return &throttle{name: name, direct: newLockout(lockoutFailures), proxied: newLockout(lockoutFailures), proxy: proxy, local: local}
 }
 
 type gate struct {
