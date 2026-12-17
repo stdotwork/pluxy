@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
 )
@@ -25,7 +26,8 @@ type lentProviders struct {
 	c        *Core
 	wake     chan struct{}
 	recheck  chan struct{}
-	homeSeen map[string]bool
+	homeSeen map[string]link.HomePackage
+	heldSeen map[string]string
 
 	mu         sync.Mutex
 	failed     map[string]lentFailure
@@ -34,8 +36,9 @@ type lentProviders struct {
 }
 
 type lentFailure struct {
-	why string
-	at  time.Time
+	why     string
+	version string
+	at      time.Time
 }
 
 func newLentProviders(c *Core) *lentProviders {
@@ -104,14 +107,16 @@ func (l *lentProviders) pass(ctx context.Context) time.Duration {
 	home, linked := l.homeSet()
 	l.followHome(s, home, linked)
 	for _, ext := range slices.Sorted(maps.Keys(home)) {
-		if _, installed := s.pkgs[ext]; !installed && home[ext] && !slices.Contains(toInstall, ext) {
+		if _, installed := s.pkgs[ext]; !installed && home[ext].Enabled && !slices.Contains(toInstall, ext) {
 			toInstall = append(toInstall, ext)
 		}
 	}
-	l.forget(toInstall)
+	moves := l.versionMoves(s, home)
+	work := append(toInstall, moves...)
+	l.forget(work, home)
 	l.report(missing)
 	wait := time.Hour
-	for i, ext := range toInstall {
+	for i, ext := range work {
 		if ctx.Err() != nil {
 			return time.Hour
 		}
@@ -119,7 +124,10 @@ func (l *lentProviders) pass(ctx context.Context) time.Duration {
 			wait = min(wait, left)
 			continue
 		}
-		if l.install(ctx, ext, i < lent) {
+		switch {
+		case i >= len(toInstall):
+			l.move(ctx, ext, s.pkgs[ext].Version, home[ext].Version)
+		case l.install(ctx, ext, i < lent, home[ext].Version):
 			l.c.pokeAccountEvents()
 		}
 		return time.Second
@@ -127,28 +135,62 @@ func (l *lentProviders) pass(ctx context.Context) time.Duration {
 	return wait
 }
 
+func (l *lentProviders) versionMoves(s *snapshot, home map[string]link.HomePackage) []string {
+	var out []string
+	held := map[string]string{}
+	for _, id := range slices.Sorted(maps.Keys(home)) {
+		p, installed := s.pkgs[id]
+		want := home[id].Version
+		if !installed || want == "" || p.Version == want {
+			continue
+		}
+		why := ""
+		switch {
+		case p.Pinned:
+			why = fmt.Sprintf("because it is pinned here; pluxy ext unpin %s lets it follow the home", id)
+		case p.RolledBack != nil && p.RolledBack.From == want:
+			why = fmt.Sprintf("because this device rolled %s back: %s; it follows the home again once the home runs another version", want, cleanText(p.RolledBack.Reason))
+		default:
+			out = append(out, id)
+			continue
+		}
+		held[id] = want
+		if l.heldSeen[id] != want {
+			log.Printf("link: the home runs the %s extension %s, and this device keeps %s %s", id, want, p.Version, why)
+		}
+	}
+	l.heldSeen = held
+	return out
+}
+
 func (l *lentProviders) stillWanted(ext string) bool {
 	if slices.Contains(l.lentExtensions(), ext) {
 		return true
 	}
 	home, _ := l.homeSet()
-	return home[ext]
+	return home[ext].Enabled
 }
 
-func (l *lentProviders) homeSet() (map[string]bool, bool) {
+func (l *lentProviders) homeRuns(ext, version string) bool {
+	home, _ := l.homeSet()
+	p, ok := home[ext]
+	return ok && p.Version == version
+}
+
+func (l *lentProviders) homeSet() (map[string]link.HomePackage, bool) {
 	if _, linked := l.c.linkedHome(); !linked {
 		return nil, false
 	}
-	out := map[string]bool{}
+	out := map[string]link.HomePackage{}
 	for _, p := range l.c.node.HomeSettings().Packages {
 		if host.ValidID(p.ID) {
-			out[p.ID] = p.Enabled
+			out[p.ID] = p
 		}
 	}
 	return out, true
 }
 
-func (l *lentProviders) followHome(s *snapshot, home map[string]bool, linked bool) {
+func (l *lentProviders) followHome(s *snapshot, home map[string]link.HomePackage, linked bool) {
 	if !linked {
 		l.homeSeen = nil
 		return
@@ -167,14 +209,15 @@ func (l *lentProviders) followHome(s *snapshot, home map[string]bool, linked boo
 	}
 	for _, id := range slices.Sorted(maps.Keys(home)) {
 		p, installed := s.pkgs[id]
-		if !installed || p.Enabled == home[id] {
+		on := home[id].Enabled
+		if !installed || p.Enabled == on {
 			continue
 		}
 		state := "turned off"
-		if home[id] {
+		if on {
 			state = "turned on"
 		}
-		if _, err := l.c.setEnabledFromCore(id, home[id]); err != nil {
+		if _, err := l.c.setEnabledFromCore(id, on); err != nil {
 			log.Printf("error: link: the home has the %s extension %s, and this device could not do the same: %v", id, state, err)
 			continue
 		}
@@ -193,11 +236,11 @@ func (l *lentProviders) backoff(ext string) time.Duration {
 	return max(time.Until(f.at.Add(lentInstallRetry)), 0)
 }
 
-func (l *lentProviders) forget(missing []string) {
+func (l *lentProviders) forget(work []string, home map[string]link.HomePackage) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for ext := range l.failed {
-		if !slices.Contains(missing, ext) {
+	for ext, f := range l.failed {
+		if !slices.Contains(work, ext) || f.version != home[ext].Version {
 			delete(l.failed, ext)
 		}
 	}
@@ -213,7 +256,7 @@ func (l *lentProviders) report(missing []string) {
 	}
 }
 
-func (l *lentProviders) install(ctx context.Context, ext string, lent bool) (installed bool) {
+func (l *lentProviders) install(ctx context.Context, ext string, lent bool, version string) (installed bool) {
 	why, done := "the home lends accounts of", "for the accounts the home lends"
 	if !lent {
 		why, done = "the home has installed", "the home has installed"
@@ -224,9 +267,23 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool) (ins
 	l.mu.Unlock()
 	ictx, cancel := context.WithTimeout(ctx, lentInstallTimeout)
 	defer cancel()
-	gone := l.cancelWhenUnwanted(ictx, cancel, ext)
+	gone := l.cancelWhenUnwanted(ictx, cancel, func() bool { return l.stillWanted(ext) })
 	defer gone()
-	_, err := l.c.installPackage(ictx, InstallRequest{ID: ext, Enable: true}, false)
+	var missed error
+	if version != "" {
+		_, missed = l.c.installHomeVersion(ictx, ext, version)
+	}
+	err := missed
+	if (version == "" || missed != nil) && ictx.Err() == nil {
+		var v PackageView
+		v, err = l.c.installPackage(ictx, InstallRequest{ID: ext, Enable: true}, false)
+		if err == nil && missed != nil {
+			why := homeVersionMissed(ext, version, missed)
+			log.Printf("link: installed the %s extension %s, not %s as the home runs, because %s; it tries %s again in %s", ext, v.Version, version, why, version, lentInstallRetry)
+			l.done(ext, &lentFailure{why: why, version: version, at: time.Now()})
+			return true
+		}
+	}
 	if err == nil {
 		log.Printf("link: installed the %s extension %s", ext, done)
 		l.done(ext, nil)
@@ -239,11 +296,46 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool) (ins
 	}
 	failure := installFailure(ext, err)
 	log.Printf("error: link: %s the %s extension, which is not installed here: %s; pluxy ext install %s installs it by hand, and this device tries again in %s", why, ext, failure, ext, lentInstallRetry)
-	l.done(ext, &lentFailure{why: failure, at: time.Now()})
+	l.done(ext, &lentFailure{why: failure, version: version, at: time.Now()})
 	return false
 }
 
-func (l *lentProviders) cancelWhenUnwanted(ctx context.Context, cancel context.CancelFunc, ext string) (gone func() bool) {
+func homeVersionMissed(ext, version string, err error) string {
+	if errors.Is(err, packages.ErrNotFound) {
+		return fmt.Sprintf("no registry this device uses offers the %s extension %s", ext, version)
+	}
+	return cleanText(err.Error())
+}
+
+func (l *lentProviders) move(ctx context.Context, ext, from, version string) {
+	l.mu.Lock()
+	before, retry := l.failed[ext]
+	l.mu.Unlock()
+	if !retry {
+		log.Printf("link: the home runs the %s extension %s and this device runs %s; installing %s from the packages pluxy vouches for", ext, version, from, version)
+	}
+	ictx, cancel := context.WithTimeout(ctx, lentInstallTimeout)
+	defer cancel()
+	gone := l.cancelWhenUnwanted(ictx, cancel, func() bool { return l.homeRuns(ext, version) })
+	defer gone()
+	_, err := l.c.installHomeVersion(ictx, ext, version)
+	switch {
+	case err == nil:
+		log.Printf("link: this device now runs the %s extension %s, as the home does (it ran %s)", ext, version, from)
+		l.done(ext, nil)
+	case gone():
+		log.Printf("link: the home no longer runs the %s extension %s, so this device stops installing it", ext, version)
+		l.done(ext, nil)
+	default:
+		why := homeVersionMissed(ext, version, err)
+		if !retry || before.why != why {
+			log.Printf("error: link: the home runs the %s extension %s, and this device keeps %s: %s; it tries again every %s and says so again only if the reason changes", ext, version, from, why, lentInstallRetry)
+		}
+		l.done(ext, &lentFailure{why: why, version: version, at: time.Now()})
+	}
+}
+
+func (l *lentProviders) cancelWhenUnwanted(ctx context.Context, cancel context.CancelFunc, wanted func() bool) (gone func() bool) {
 	var unwanted atomic.Bool
 	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -255,7 +347,7 @@ func (l *lentProviders) cancelWhenUnwanted(ctx context.Context, cancel context.C
 			case <-ctx.Done():
 				return
 			case <-l.recheck:
-				if !l.stillWanted(ext) {
+				if !wanted() {
 					unwanted.Store(true)
 					cancel()
 					return

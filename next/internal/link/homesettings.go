@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/internal/host"
 )
 
 const (
@@ -20,6 +22,7 @@ const (
 type HomePackage struct {
 	ID      string `json:"id"`
 	Enabled bool   `json:"enabled"`
+	Version string `json:"version,omitempty"`
 }
 
 type HomeSettings struct {
@@ -66,6 +69,9 @@ func (s HomeSettings) checked() HomeSettings {
 		publisher, name, ok := strings.Cut(p.ID, "/")
 		if !ok || !wordy(publisher, maxName) || !wordy(name, maxName) || slices.ContainsFunc(out.Packages, func(o HomePackage) bool { return o.ID == p.ID }) {
 			continue
+		}
+		if !host.ValidVersion(p.Version) {
+			p.Version = ""
 		}
 		out.Packages = append(out.Packages, p)
 	}

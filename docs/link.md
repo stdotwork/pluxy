@@ -160,7 +160,7 @@ side sends JSON messages:
 | `{"type": "unlinked", "reason"}` | home | the device was removed, or its core id is not the one it linked with: it deletes `state/home-link.json` and is standalone again |
 | `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
 | `{"type": "keys", "client", "quota"}` | home | the home's client keys and quota keys, whole: sent when the device connects and again each time one is added, removed or renamed. Each is `{"id", "sha256", "masked", "label"}`: its ID and label as `pluxy key list` shows them on the home, its masked form, and the SHA-256 of the key in hex, never the key itself. The device keeps exactly these, as below |
-| `{"type": "settings", "format", "config", "packages"}` | home | the settings the home owns, whole: sent when the device connects and again each time one changes. `format` is `1`; a device ignores a `format` it does not know and keeps what it had. `config` is a JSON object, at most 1 MiB, in the config file's own keys: the home's `routing` section and, for each extension with model names, its `model_alias` and `excluded_models` under `extensions`. `packages` lists the packages installed on the home (at most 256), each `{"id", "enabled"}`. The device keeps exactly these, as below |
+| `{"type": "settings", "format", "config", "packages"}` | home | the settings the home owns, whole: sent when the device connects and again each time one changes. `format` is `1`; a device ignores a `format` it does not know and keeps what it had. `config` is a JSON object, at most 1 MiB, in the config file's own keys: the home's `routing` section and, for each extension with model names, its `model_alias` and `excluded_models` under `extensions`. `packages` lists the packages installed on the home (at most 256), each `{"id", "enabled", "version"}`: `version` is the version the home runs, left out for a package the home runs as a trial. The device keeps exactly these, as below, and leaves out a `version` that is not a valid version; a home that sends no `version` (an older one) is followed as before, without versions |
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 | `{"type": "usage", "seq", "records"}` | device | usage records the home has not acknowledged, oldest first: at most 200, in at most 48 KiB. They are numbered `seq`, `seq`+1, and so on, in the order the device made them ([below](#usage-a-device-sends-its-home)) |
@@ -235,7 +235,7 @@ minutes before it expires, and refuses to sign in to, edit or remove it (409 `co
 one off and on. A lent account whose ID is already one of the device's own is not used. It serves a
 lent account only with the same extension installed. A device gets the providers it is lent: when a
 lent account's extension is not installed, the device installs that package, as `pluxy ext install`
-would. The home's lease decides which provider IDs a device installs: the extension named by each
+would, at the version its home runs when the home has it ([Settings a home manages](#settings-a-home-manages)). The home's lease decides which provider IDs a device installs: the extension named by each
 lent account, and nothing else. Only packages that come with pluxy, or that come from a verified
 registry the device trusts, are installed. An unverified package is never installed by the device,
 so pluxy never installs one without a person's consent (`pluxy ext install <id>` asks for it). A
@@ -451,7 +451,7 @@ only stays with the device as well.
 | `client_keys`, `client_key_labels`, `quota_keys` | both | the home's keys work beside the device's own ([Keys a home shares](#keys-a-home-shares)) |
 | `routing`, with `routing.chains` | home | strategy, session affinity, tries, waits, cooldowns, time limits, quota replies and fallback chains: the home's whole section replaces the device's |
 | `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | home | the home's model names, for every extension: the device's own are set aside while it is linked |
-| installed extensions, and whether each is turned on | home | the device installs and follows the home's, as below; the ones only the device has stay its own |
+| installed extensions, their versions, and whether each is turned on | home | the device installs and follows the home's, as below; the ones only the device has stay its own |
 | an account's `spend_paid_usage` and the rest of its routing fields | the account's owner | the accounts the home lends carry the home's ([Accounts a home lends](#accounts-a-home-lends)); the device's own accounts keep theirs |
 | `extensions.<id>.accounts`, `idle_stop_ms`, `drain_timeout_ms`, `restart`, `extension` | device | how this machine runs its extensions, and its own accounts |
 | `listen`, `tls`, `cors`, `trusted_proxies`, `management_key`, `management_allow_remote`, `proxy_url` | device | its network |
@@ -492,7 +492,8 @@ says the device installs what the home has turned on; an old config setting that
 package, such as `routing.ignition`, stays in the config until the home has the package turned on
 (core logs why once); and `packages.auto_update` leaves it as it is. The device still gives an
 extension that comes with pluxy the files its own pluxy comes with after pluxy is updated, and rolls
-one back that crashes right after an update. Change them on the home, and the device follows.
+one back that crashes right after an update; it then follows the home's version again as below.
+Change them on the home, and the device follows.
 `pluxy settings list` and the settings schema mark them as managed on the home (`home` in
 `GET /settings/schema`), `pluxy chain list` says so (`home` in `GET /chains`), and the panel and
 the app show those rows turned off, saying "Managed on your home" with its name. Editing the config
@@ -504,7 +505,22 @@ installs it if it is turned on at the home and the device lacks it (only a packa
 one that comes with pluxy, or one from a verified registry the device trusts, never an unverified one
 without a person's consent, logged as `link: installed the <id> extension the home has installed`,
 and tried again 10 minutes after a failure). It then turns the extension on or off to match the
-home, also when the device already runs it, each time the home's list changes. An extension the home
+home, also when the device already runs it, each time the home's list changes.
+
+The device runs the version of each extension that its home runs. It installs that version when it
+installs one of the home's extensions, and when the version it runs differs from the home's, it
+installs the home's, newer or older, logged as `link: this device now runs the <id> extension
+<version>, as the home does`. It takes that version from the source it installed the extension
+from, or else from the first of its registries that offers it, by the same rules: only a package
+pluxy vouches for, one install at a time. When none of them offers that version (for example a
+package that comes with pluxy, while the home runs another pluxy version and no registry the device
+uses has the home's), or the install fails, the device keeps the version it runs, logs why once, and
+tries again every 10 minutes, and at once when the home's version changes. A device that lacks the
+extension then installs the version its registries offer and moves to the home's once one offers
+it. A pin stays the device's own: a pinned extension keeps its version, logged once, and follows
+the home again once it is unpinned (`pluxy ext unpin <id>`). A version the device rolled back
+because it crashed right after it was installed is not installed again until the home runs another
+version. A home that sends no versions (an older one) leaves each device on the versions it runs. An extension the home
 has turned off is not installed on a device that lacks it, and the accounts the home lends of it are
 taken off the device as well. When the home removes an extension, the device turns it off and keeps
 it installed as its own: a removed extension stops running on the device, and the device can then
