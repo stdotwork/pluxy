@@ -350,7 +350,11 @@ lines and exits 3.
 
 It refuses with exit 1, changing nothing, a config whose `listen` port is `0` (a service needs a
 port that stays the same), a port another program holds (such as `pluxy serve` in a terminal), and
-a program run from Go's build cache. On Windows it also refuses a program or config path holding a
+a program run from Go's build cache. For a held port it asks the pluxy at the config's address which
+program holds it, and says so: the desktop app's own pluxy (the app starts it and keeps its
+port while it is open; the message points to the app's "Keep pluxy running when the app is closed"
+setting, or to quitting the app first), `pluxy serve`, or, when nothing answers as that config's pluxy, that it
+cannot tell. On Windows it also refuses a program or config path holding a
 `"` or a `%`, which a sign-in task cannot carry. Run again for the same config, it rewrites the unit,
 task or launch agent when the program (or, on Linux and macOS, `PATH`) changed and restarts the service; for another config
 it exits 6, since one service runs one pluxy: `pluxy service remove` it first.
