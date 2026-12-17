@@ -349,3 +349,21 @@ func TestRollingBackTheHomesExtensionOnALinkedDeviceIsRefused(t *testing.T) {
 		t.Errorf("the device rolled the home's extension back to %s", p.Version)
 	}
 }
+
+func TestPinningAnotherVersionOfTheHomesExtensionOnALinkedDeviceIsRefusedBeforeAnythingIsFetched(t *testing.T) {
+	device := startBundledDevice(t, "acme/themes")
+	installBundled(t, device, "acme/themes", true)
+	c := restartLinked(t, device, homePackage("acme/themes", true))
+	_, err := c.Pin(context.Background(), "acme/themes", management.PinRequest{Version: "9.9.9"})
+	var held *homePackageError
+	if !errors.As(err, &held) || held.home != atticName {
+		t.Fatalf("pinning another version of the home's extension = %v, want it refused as managed on the home %s", err, atticName)
+	}
+	if p := c.cur.Load().pkgs["acme/themes"]; p.Version != "1.0.0" || p.Pinned {
+		t.Errorf("the refused pin changed the extension: version %s, pinned %v", p.Version, p.Pinned)
+	}
+	v, err := c.Pin(context.Background(), "acme/themes", management.PinRequest{})
+	if err != nil || !v.Pinned {
+		t.Errorf("pinning the version the device runs = %+v, %v, want it pinned: a pin stays the device's own", v, err)
+	}
+}
