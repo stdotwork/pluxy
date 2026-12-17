@@ -518,7 +518,7 @@ func TestCheckFollowsARenamedMachine(t *testing.T) {
 }
 
 func (l *shareLab) withProgram(program string) {
-	l.m = NewMethod(Options{Getenv: envWith(program), Listen: l.m.listen, ShareFile: l.record, Logf: l.m.logf})
+	l.m = NewMethod(Options{Getenv: envWith(program), Listen: l.m.listen, ShareFile: l.record, ShareEnded: l.m.ended, Logf: l.m.logf})
 }
 
 func TestUnshareForgetsTheShareOnceTailscaleIsUninstalled(t *testing.T) {
@@ -537,6 +537,9 @@ func TestUnshareForgetsTheShareOnceTailscaleIsUninstalled(t *testing.T) {
 	}
 	if _, err := os.Stat(l.record); !os.IsNotExist(err) {
 		t.Fatal("the record is still there")
+	}
+	if l.endedShares() != 0 {
+		t.Fatalf("forgetting a share whose route Tailscale took with it ended its connections %d times", l.endedShares())
 	}
 }
 

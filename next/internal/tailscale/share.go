@@ -418,6 +418,7 @@ func (m *Method) removeOwn(ctx context.Context, r record) *Problem {
 				if p := c.change(ctx, offArgs(r.Scheme, r.Port)...); p != nil {
 					return p
 				}
+				m.ended()
 			}
 		}
 	}
@@ -425,9 +426,6 @@ func (m *Method) removeOwn(ctx context.Context, r record) *Problem {
 		return failed("pluxy could not remove its record of the share: " + err.Error())
 	}
 	m.setShare(management.NetworkShare{State: management.ShareOff})
-	if !r.Adopted {
-		m.ended()
-	}
 	return nil
 }
 

@@ -1203,9 +1203,11 @@ share at once, so the home's `pluxy device list` shows those devices offline the
 answering the share's address but leaves a connection that is in use open. Core cannot tell
 `tailscale serve` from another proxy on this computer, so it ends every device connection that
 reaches it from this computer with forwarding headers, such as `X-Forwarded-For`; a device that comes
-through another such proxy connects again within about a second. A route that stays, one that served
-core before the share, keeps its connections. A device linked at the share's address stays offline
-while core is not shared.
+through another such proxy, or another `tailscale serve` route to core, connects again within about a
+second. When the share is the route pluxy took over at its share port, one that served core exactly
+so before the share, that route stays and so do its connections; connections through any other route
+or proxy to core are ended only when pluxy removes a route of its own, and when no route was removed,
+such as when Tailscale is gone, nothing is ended. A device linked at the share's address stays offline while core is not shared.
 
 ## Routing and models
 
