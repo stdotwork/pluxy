@@ -542,3 +542,60 @@ func TestADialThatFindsTailscaledsQueueFullIsAskedAboutAgainLater(t *testing.T) 
 		t.Errorf("the next call on that connection, once tailscaled accepts again: shown at %s, want 100.64.0.2", got.shown)
 	}
 }
+
+func TestOnlyRootOrCoresOwnUserIsTrustedAndNeverTheOverflowUID(t *testing.T) {
+	prevCore, prevOverflow := coreUID, overflowUID
+	t.Cleanup(func() { coreUID, overflowUID = prevCore, prevOverflow })
+	coreUID = func() int { return 1000 }
+	for _, c := range []struct {
+		name     string
+		overflow int
+		trusted  map[uint32]bool
+	}{
+		{"overflow uid 65534", 65534, map[uint32]bool{0: true, 1000: true, 2000: false, 65534: false}},
+		{"overflow uid 0, as a host may set it", 0, map[uint32]bool{0: false, 1000: true, 2000: false}},
+		{"overflow uid 1000, core's own", 1000, map[uint32]bool{0: true, 1000: false, 2000: false}},
+		{"overflow uid not known", -1, map[uint32]bool{0: true, 1000: false, 2000: false, 65534: false}},
+	} {
+		overflowUID = func() int { return c.overflow }
+		for uid, want := range c.trusted {
+			if got := trustedListener(uid); got != want {
+				t.Errorf("%s, core as uid 1000: a listener of uid %d trusted %v, want %v", c.name, uid, got, want)
+			}
+		}
+	}
+}
+
+func TestAQuestionThatPanicsStillLetsTheConnectionsNextCallAsk(t *testing.T) {
+	var calls atomic.Int64
+	prev := tailscaleHandedOver
+	tailscaleHandedOver = func(peer, local netip.AddrPort) handOver {
+		return handOver{passedOn: true, namePeer: func() (netip.Addr, naming) {
+			if calls.Add(1) == 1 {
+				panic("tailscaled lookup")
+			}
+			return netip.MustParseAddr("100.64.0.2"), named
+		}}
+	}
+	t.Cleanup(func() { tailscaleHandedOver = prev })
+	conn := ConnContext(context.Background(), nil)
+	call := func() string {
+		r := httptest.NewRequestWithContext(conn, http.MethodGet, "/v1/models", nil)
+		r.RemoteAddr = "127.0.0.1:40000"
+		return clientOf(nil, r).addr.String()
+	}
+	func() {
+		defer func() { _ = recover() }()
+		call()
+	}()
+	shown := make(chan string, 1)
+	go func() { shown <- call() }()
+	select {
+	case got := <-shown:
+		if got != "100.64.0.2" {
+			t.Errorf("the connection's call after a question that panicked: shown at %s, want 100.64.0.2", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the connection's call after a question that panicked still waits on it after 3s")
+	}
+}

@@ -230,14 +230,18 @@ func tailnetDevice(r *http.Request, h handOver) (netip.Addr, bool) {
 	f.asking = q
 	f.naming.Unlock()
 
-	a, n := h.namePeer()
+	n := askAgainLater
+	defer func() {
+		f.naming.Lock()
+		f.device, f.settled, f.asking = q.device, n != askAgainLater, nil
+		f.naming.Unlock()
+		close(q.answered)
+	}()
+	var a netip.Addr
+	a, n = h.namePeer()
 	if n == named {
 		q.device = a
 	}
-	f.naming.Lock()
-	f.device, f.settled, f.asking = q.device, n != askAgainLater, nil
-	f.naming.Unlock()
-	close(q.answered)
 	return q.device, q.device.IsValid()
 }
 

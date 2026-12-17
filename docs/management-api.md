@@ -89,7 +89,9 @@ root or as core's own user. Any program can be named `tailscaled`, so the answer
 another user, such as a `tailscaled` another user runs without root, is not trusted: its calls stay
 passed on at `127.0.0.1`, as above. When core itself runs, inside a user namespace, as the user that
 namespace shows every unmapped user as (the overflow uid in `/proc/sys/kernel/overflowuid`, 65534 by
-default), another user's `tailscaled` looks like core's own, so core then trusts only root's. `tailscaled` knows
+default), another user's `tailscaled` looks like core's own, so core then trusts only root's. A listener
+that reads as the overflow uid is never trusted, root included when the host sets the overflow uid to 0,
+and while core cannot read the overflow uid it trusts only root's. `tailscaled` knows
 only the connections it passes on in userspace networking, not those of `tailscale serve --tcp` or
 Tailscale SSH. When it names a device, the call is that device's, as if the device had called core
 at a network address: core shows the device's tailnet address (its IPv4 one, when it has one), counts

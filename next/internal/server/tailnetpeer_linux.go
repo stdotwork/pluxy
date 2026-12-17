@@ -192,11 +192,15 @@ func listenedBy(c *net.UnixConn, pid string) error {
 	return nil
 }
 
-// A user namespace shows every user it does not map as the overflow uid, so a core that runs as
-// that uid cannot tell its own user from any other.
+// A user namespace shows every user it does not map as the overflow uid, which the host may set to
+// any value, 0 included, so a listener that reads as that uid may be anyone.
 // https://man7.org/linux/man-pages/man7/user_namespaces.7.html (Unmapped user and group IDs)
 func trustedListener(uid uint32) bool {
-	return uid == 0 || int(uid) == coreUID() && int(uid) != overflowUID()
+	overflow := overflowUID()
+	if overflow < 0 {
+		return uid == 0
+	}
+	return int(uid) != overflow && (uid == 0 || int(uid) == coreUID())
 }
 
 var (
@@ -207,11 +211,11 @@ var (
 func readOverflowUID() int {
 	b, err := private.ReadFile("/proc/sys/kernel/overflowuid")
 	if err != nil {
-		return 65534
+		return -1
 	}
 	uid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		return 65534
+	if err != nil || uid < 0 {
+		return -1
 	}
 	return uid
 }
