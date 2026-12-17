@@ -72,7 +72,7 @@ func (c *Core) addAgentToolsOnly(ctx context.Context, id, name, home, coreURL st
 func (c *Core) dropAgentToolsOnly(ctx context.Context, id, name, home string, rec *toolRecord) ([]management.ClientConnectionFile, error) {
 	var files []management.ClientConnectionFile
 	if rec.AgentTools != nil {
-		prog, err := c.undoingTool(ctx, id, name, home, false)
+		prog, err := c.addonProgram(ctx, id, name, home, false, takingAgentToolsOut)
 		if errors.Is(err, errAddonNotInstalled) {
 			return nil, &editError{http.StatusConflict, "conflict",
 				fmt.Sprintf("%s, the add-on that added pluxy's agent tools to %s, is not installed: install it again (pluxy ext install %s)", clientPackages[id], name, clientPackages[id])}
