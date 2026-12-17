@@ -465,11 +465,21 @@ message that names the home: `pluxy settings set` of a `routing.` or `extensions
 which the panel's config editor uses), and a restore of a config history revision that does the same
 (`POST /config/history/{id}/restore`). The same holds for the extensions the home has: `pluxy ext
 enable`, `disable`, `remove`, `install`, `update`, `try`, `keep` and `rollback` refuse one (`pin` and
-`unpin` stay the device's own). Change them on the home, and the device follows. `pluxy settings list` and the
-settings schema mark them as managed on the home (`home` in `GET /settings/schema`), `pluxy chain
-list` says so (`home` in `GET /chains`), and the panel and the app show those rows turned off,
-saying "Managed on your home" with its name. Editing the config file by hand is still allowed: it is
-the device's own, and the home's values stay on top of it until the link ends.
+`unpin` stay the device's own), and nothing else on the device installs, turns on, updates or removes
+one: `pluxy setup apply` and the first-run setup give such a pick an error that names the home,
+unless the device already has it turned on; connecting a coding tool whose add-on the home has, while
+the device lacks it or has it turned off, fails with 409 `conflict` naming the home, and
+disconnecting one leaves the add-on installed; the switch from CLIProxyAPI skips installing it and
+says the device installs what the home has turned on; an old config setting that moved into such a
+package, such as `routing.ignition`, stays in the config until the home has the package turned on
+(core logs why once); and `packages.auto_update` leaves it as it is. The device still gives an
+extension that comes with pluxy the files its own pluxy comes with after pluxy is updated, and rolls
+one back that crashes right after an update. Change them on the home, and the device follows.
+`pluxy settings list` and the settings schema mark them as managed on the home (`home` in
+`GET /settings/schema`), `pluxy chain list` says so (`home` in `GET /chains`), and the panel and
+the app show those rows turned off, saying "Managed on your home" with its name. Editing the config
+file by hand is still allowed: it is the device's own, and the home's values stay on top of it until
+the link ends.
 
 While linked, the device owns the home's extension set. For each extension the home has, the device
 installs it if it is turned on at the home and the device lacks it (only a package pluxy vouches for:

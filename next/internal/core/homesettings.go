@@ -181,21 +181,34 @@ func refuseHomeSettingsEdit(home string, before, after *server.Config) error {
 }
 
 func (c *Core) homeOfPackage(id string) string {
-	home, linked := c.linkedHome()
+	home, _ := c.homePackageState(id)
+	return home
+}
+
+func (c *Core) homePackageState(id string) (home string, enabled bool) {
+	name, linked := c.linkedHome()
 	if !linked {
-		return ""
+		return "", false
 	}
 	for _, p := range c.node.HomeSettings().Packages {
 		if p.ID == id {
-			return home
+			return name, p.Enabled
 		}
 	}
-	return ""
+	return "", false
 }
+
+type homePackageError struct{ id, home string }
+
+func (e *homePackageError) Error() string {
+	return fmt.Sprintf("%v: %s is managed on your home %s while this pluxy is linked to it: change it there", packages.ErrConflict, e.id, e.home)
+}
+
+func (e *homePackageError) Unwrap() error { return packages.ErrConflict }
 
 func (c *Core) refuseHomePackage(id string) error {
 	if home := c.homeOfPackage(id); home != "" {
-		return fmt.Errorf("%w: %s is managed on your home %s while this pluxy is linked to it: change it there", packages.ErrConflict, id, home)
+		return &homePackageError{id: id, home: home}
 	}
 	return nil
 }
