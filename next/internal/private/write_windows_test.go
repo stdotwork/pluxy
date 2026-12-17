@@ -1,10 +1,15 @@
 package private
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -134,5 +139,90 @@ func TestRenameWaitsOutAFileOpenInTheFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "pkg-aside", "manifest.json")); err != nil {
 		t.Error(err)
+	}
+}
+
+func holdTempUntil(t *testing.T, dir, prefix string, release <-chan struct{}) func() error {
+	return func() error {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), prefix) {
+				reader := openSharing(t, filepath.Join(dir, e.Name()), syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE)
+				closed := make(chan struct{})
+				go func() {
+					<-release
+					reader.Close()
+					close(closed)
+				}()
+				t.Cleanup(func() { <-closed })
+				return nil
+			}
+		}
+		return errors.New("no temp file to hold")
+	}
+}
+
+func writeNoReplace(t *testing.T, dir, name string, hold func() error) error {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	return Write(root, dir, ".writing-", name, []byte("new"), WriteOptions{NoReplace: true, NoSync: true, BeforePlace: hold})
+}
+
+func TestWriteNoReplaceRemovesItsTempNameOnceAReaderLetsGo(t *testing.T) {
+	dir := t.TempDir()
+	release := make(chan struct{})
+	time.AfterFunc(100*time.Millisecond, func() { close(release) })
+	if err := writeNoReplace(t, dir, "a.log", holdTempUntil(t, dir, ".writing-", release)); err != nil {
+		t.Fatal(err)
+	}
+	if got := leftovers(t, dir); !slices.Equal(got, []string{"a.log"}) {
+		t.Errorf("folder holds %q, want only a.log", got)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "a.log")); err != nil || string(b) != "new" {
+		t.Errorf("read %q, %v; want new", b, err)
+	}
+}
+
+func TestWriteNoReplaceOverAnExistingNameRemovesItsTempNameOnceAReaderLetsGo(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.log"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	time.AfterFunc(100*time.Millisecond, func() { close(release) })
+	if err := writeNoReplace(t, dir, "a.log", holdTempUntil(t, dir, ".writing-", release)); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("placing over an existing name: %v, want it exists", err)
+	}
+	if got := leftovers(t, dir); !slices.Equal(got, []string{"a.log"}) {
+		t.Errorf("folder holds %q, want only a.log", got)
+	}
+}
+
+func TestWriteNoReplaceReportsATempNameAReaderNeverLetsGo(t *testing.T) {
+	was := heldOpenWait
+	heldOpenWait = 200 * time.Millisecond
+	t.Cleanup(func() { heldOpenWait = was })
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	dir := t.TempDir()
+	release := make(chan struct{})
+	defer close(release)
+	if err := writeNoReplace(t, dir, "a.log", holdTempUntil(t, dir, ".writing-", release)); err != nil {
+		t.Fatalf("the data is in place, so the write succeeds: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "a.log")); err != nil || string(b) != "new" {
+		t.Errorf("read %q, %v; want new", b, err)
+	}
+	got := leftovers(t, dir)
+	if len(got) != 2 || got[1] != "a.log" || !strings.Contains(logged.String(), filepath.Join(dir, got[0])) {
+		t.Errorf("folder holds %q and the log says %q; want a.log and a temp name the log names", got, logged.String())
 	}
 }
