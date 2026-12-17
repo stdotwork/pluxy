@@ -153,7 +153,7 @@ holds a `runs-on` value; when it is unset, the job runs on the GitHub runner it 
 | `PLUXY_WINDOWS_RUNNER` | The Windows leg of the `tools` job in `next-app-tools-platforms.yml` only. |
 | `PLUXY_GATE_RUNNER` | `ci.yml`'s `changes` and `gate` jobs in merge-queue groups. Pull requests keep `ubuntu-latest`. |
 | `PLUXY_LINUX_CLOUD_RUNNER` | `next-app.yml`'s `checks` (before `PLUXY_LINUX_RUNNER`) and `native-build`. |
-| `PLUXY_MACOS_CLOUD_RUNNER` | Only while macOS CI is on. A bare runner profile label (no `;key=value` settings). Outside pull requests: `next-ci.yml`'s `core (macos)` and `macOS install, service and uninstall` jobs, the macOS leg of `app` and of the `native` job's `package` and `platform` shards in `next-app-platforms.yml`, the macOS `build` job in `next-app-tools-pack.yml`, the macOS `build-clients` job in `next-release.yml`, and the macOS `tools` job in `next-app-tools-platforms.yml` on daily and manual runs only. |
+| `PLUXY_MACOS_CLOUD_RUNNER` | Only while macOS CI is on. A bare runner profile label (no `;key=value` settings). Outside pull requests: `next-ci.yml`'s `core (macos)` and `macOS install, service and uninstall` jobs, the macOS leg of `app`, of `dialogs` and of the `native` job's `package` and `platform` shards in `next-app-platforms.yml`, the macOS `build` job in `next-app-tools-pack.yml`, the macOS `build-clients` job in `next-release.yml`, and the macOS `tools` job in `next-app-tools-platforms.yml` on daily and manual runs only. |
 
 Rules that hold whatever the variables say:
 
@@ -166,8 +166,8 @@ Rules that hold whatever the variables say:
   that reports itself GitHub-hosted, the Windows `native` and `dialogs` jobs need a signed-in
   desktop session, and the WSL jobs need GitHub's Windows runners.
 - The macOS `open` shard needs a GitHub-hosted runner, and `update` needs passwordless `sudo`. The
-  `native` job checks its runner (`next/app/native/runner.ts`) through `PLUXY_EPHEMERAL_CI_RUNNER`,
-  which accepts only a Namespace runner.
+  `native` and `dialogs` jobs check their runner (`next/app/native/runner.ts`) through
+  `PLUXY_EPHEMERAL_CI_RUNNER`, which accepts only a Namespace runner.
 - The app tools' macOS Terminal launch tests run one at a time
   (`next/app-tools/execution/tests/launch_macos.rs`), as Terminal can miss a launch's Apple event
   (error -1712) on a busy runner.
