@@ -379,10 +379,7 @@ func fromOwnPanelHere(r *http.Request) bool {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	if !strings.EqualFold(r.Header.Get("Origin"), scheme+"://"+r.Host) {
-		return false
-	}
-	return true
+	return strings.EqualFold(r.Header.Get("Origin"), scheme+"://"+r.Host)
 }
 
 func (m *Management) isLocalKey(token string) bool {
