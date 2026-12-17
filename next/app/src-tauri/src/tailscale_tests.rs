@@ -1194,6 +1194,41 @@ fn a_sign_in_tailscale_refuses_says_why() {
 
 #[cfg(unix)]
 #[test]
+fn the_peer_addresses_are_the_other_machines_of_a_running_tailnet() {
+    let f = Fake::new("peer-addresses");
+    let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+    let mut got = peer_addresses(Some(&f.cli));
+    got.sort();
+    let mut want = [
+        "fd7a:115c:a1e0::3",
+        "100.90.1.3",
+        "100.90.1.4",
+        "100.90.1.5",
+    ]
+    .map(ip);
+    want.sort();
+    assert_eq!(got, want);
+    assert!(!got.contains(&ip("100.101.1.2")), "this computer");
+    assert!(!got.contains(&ip("100.64.9.9")));
+
+    let mut stopped: Value = serde_json::from_str(LOGGED_IN).unwrap();
+    stopped["BackendState"] = Value::String("Stopped".into());
+    f.put("status.json", &stopped.to_string());
+    assert!(
+        peer_addresses(Some(&f.cli)).is_empty(),
+        "a stopped Tailscale"
+    );
+    f.put("status.json", LOGGED_IN);
+    f.put("status.err", NOT_RUNNING);
+    assert!(
+        peer_addresses(Some(&f.cli)).is_empty(),
+        "Tailscale not answering"
+    );
+    assert!(peer_addresses(None).is_empty(), "Tailscale not installed");
+}
+
+#[cfg(unix)]
+#[test]
 fn turning_tailscale_back_on_runs_a_bare_up_after_consent() {
     let f = Fake::new("reconnect");
     let mut stopped: Value = serde_json::from_str(LOGGED_IN).unwrap();
