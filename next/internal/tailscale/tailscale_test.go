@@ -142,6 +142,65 @@ func TestAddressesAreOnlyThoseTheTailnetReachesCoreAt(t *testing.T) {
 	}
 }
 
+func TestUserspaceNetworkingSaysWhatItMeansForReachingCoreAndForLinking(t *testing.T) {
+	both := []string{"http://home.tail.example:7589", "http://100.64.0.1:7589"}
+	for _, tc := range []struct {
+		name, listen string
+		tun          bool
+		want         []string
+		says         []string
+		fix          string
+	}{
+		{"core on loopback is reached through tailscaled", "127.0.0.1:7589", false, both,
+			[]string{"runs in userspace networking", "own connections to tailnet addresses do not go through Tailscale", "never reach the tailnet from here", "pluxy sends no plain http to them", "still reach core at this computer's tailnet addresses", "passes their connections on to core at 127.0.0.1"},
+			"run Tailscale with its own network interface"},
+		{"core on every address is reached through tailscaled", "0.0.0.0:7589", false, both,
+			[]string{"still reach core at this computer's tailnet addresses"}, "such as an https:// one"},
+		{"core on another interface's address is not", "192.168.1.5:7589", false, nil,
+			[]string{"passes the tailnet's connections on only to 127.0.0.1", "core listens on 192.168.1.5:7589", "no tailnet address reaches core"},
+			"pluxy settings set listen=0.0.0.0:7589"},
+		{"core on localhost is not, as tailscaled dials 127.0.0.1", "localhost:7589", false, nil, []string{"core listens on localhost:7589"}, "pluxy settings set listen=0.0.0.0:7589"},
+		{"Tailscale with its own interface says nothing and gives nothing on loopback", "127.0.0.1:7589", true, nil, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := tailscaletest.Running("home", "tail.example", true)
+			st.TUN = tc.tun
+			m, _ := fakeMethod(t, tailscaletest.State{Status: st}, tc.listen)
+			s, _ := status(t, m)
+			var got []string
+			for _, a := range s.Addresses {
+				got = append(got, a.URL)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("addresses %v; want %v", got, tc.want)
+			}
+			var note *management.NetworkProblem
+			for _, n := range s.Notes {
+				if n.Code == management.TailscaleProblemUserspace {
+					note = &n
+				}
+			}
+			if tc.tun {
+				if note != nil {
+					t.Errorf("note %+v while Tailscale has its own network interface", note)
+				}
+				return
+			}
+			if note == nil {
+				t.Fatalf("notes %+v; want the userspace_networking note", s.Notes)
+			}
+			for _, w := range tc.says {
+				if !strings.Contains(note.Message, w) {
+					t.Errorf("note %q lacks %q", note.Message, w)
+				}
+			}
+			if !strings.Contains(note.Fix, tc.fix) {
+				t.Errorf("fix %q lacks %q", note.Fix, tc.fix)
+			}
+		})
+	}
+}
+
 func TestStatusSaysWhatToFixWhenTailscaleCannotShare(t *testing.T) {
 	defer func(f func() string) { currentUser = f }(currentUser)
 	currentUser = func() string { return "pluxy-svc" }

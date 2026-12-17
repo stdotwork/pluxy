@@ -194,3 +194,18 @@ func TestForDevicesSaysWhyFromTheLocalNetwork(t *testing.T) {
 		t.Fatalf("%+v; want the share alone", shared)
 	}
 }
+
+func TestForDevicesCarriesTheUserspaceNoteOnlyWhenNoAddressNeedsHTTPS(t *testing.T) {
+	userspace := management.NetworkProblem{Code: management.TailscaleProblemUserspace, Message: "Tailscale here runs in userspace networking"}
+	tailscale := stub{id: management.NetworkTailscale, s: management.NetworkMethod{Notes: []management.NetworkProblem{userspace}}}
+	got := Methods{local("203.0.113.9:7589", false), tailscale}.ForDevices(context.Background(), 0)
+	if got.Reachable || got.Why != management.WhyNeedsHTTPS || got.Note == nil || got.Note.Code != management.TailscaleProblemUserspace {
+		t.Errorf("%+v; want why needs_https with Tailscale's userspace note", got)
+	}
+	if got := (Methods{local("203.0.113.9:7589", false), stub{id: management.NetworkTailscale}}).ForDevices(context.Background(), 0); got.Why != management.WhyNeedsHTTPS || got.Note != nil {
+		t.Errorf("%+v; want why needs_https and no note while Tailscale is not in userspace networking", got)
+	}
+	if got := (Methods{local("127.0.0.1:7589", false), tailscale}).ForDevices(context.Background(), 0); got.Why != management.WhyLoopback || got.Note != nil {
+		t.Errorf("%+v; want why loopback and no note", got)
+	}
+}

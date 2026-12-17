@@ -280,3 +280,25 @@ func TestFindHomesSaysWhyNothingWasLookedAt(t *testing.T) {
 		})
 	}
 }
+
+func TestFindHomesSaysItTriedOnlyHTTPSWhereTailscaleRunsInUserspaceNetworking(t *testing.T) {
+	t.Parallel()
+	st := tailscaletest.Running("device", "tail.example", false).WithPeer("server", "linux", true, "100.64.0.9")
+	st.CurrentTailnet.MagicDNSEnabled = false
+	st.TUN = false
+	dev := startNetworkCore(t, tailscaletest.State{Status: st}, "")
+
+	h, _ := homesOf(t, dev.linkCore)
+	if len(h.Homes) != 0 || h.Note == nil || h.Note.Code != mgmt.HomesHTTPSOnly {
+		t.Fatalf("%+v; want no homes and an %s note", h, mgmt.HomesHTTPSOnly)
+	}
+	r := dev.cli(t, "link")
+	for _, s := range []string{"pluxy tried only https at 1 machine, not plain http, because Tailscale here runs in userspace networking", "never reach the tailnet from here and a home on it is not found", "to fix: run Tailscale with its own network interface, or give an address of the home this computer reaches without Tailscale, such as an https:// one"} {
+		if !strings.Contains(r.stderr, s) {
+			t.Errorf("pluxy link without a terminal: %+v; want stderr to say %q", r, s)
+		}
+	}
+	if r.code != 0 || dev.linkStatus(t).State != mgmt.LinkNone {
+		t.Errorf("pluxy link without a terminal: %+v; want exit 0 and nothing linked", r)
+	}
+}

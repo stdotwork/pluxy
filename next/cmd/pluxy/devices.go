@@ -175,7 +175,10 @@ func runDevicesAdd(x *invocation) error {
 				x.printf("or, at another address of this computer: pluxy link %s (%s)\n", a.URL, addressKindName(a.Kind))
 			}
 		case l.Why != "":
-			x.eprintf("warning: %s\n", noAddressWarning(l.Why))
+			x.eprintf("warning: %s\n", noAddressWarning(l.Why, l.Note))
+			if l.Note != nil && l.Note.Fix != "" {
+				x.eprintf("to fix: %s\n", x.errCell(l.Note.Fix))
+			}
 			x.eprintf("to open this pluxy to other computers, run: pluxy settings set listen=0.0.0.0:%s (it says when pluxy restart is needed); or share it on your tailnet: pluxy network share tailscale (pluxy network shows each way in)\n", listenPort(x.target.url))
 		default:
 			x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
@@ -194,11 +197,14 @@ func addressKindName(kind string) string {
 	return "other network"
 }
 
-func noAddressWarning(why string) string {
+func noAddressWarning(why string, note *management.NetworkProblem) string {
 	switch why {
 	case management.WhyLoopback:
 		return "this pluxy listens only on this computer, so no other computer can reach it, and no device can link"
 	case management.WhyNeedsHTTPS:
+		if note != nil {
+			return "this pluxy's addresses are on no home network, so a device links to them over plain http only through a network that encrypts them. " + note.Message
+		}
 		return "this pluxy's addresses are on no home network or tailnet, and a device links to those over plain http only when they are: serve https (Settings, Network, Use HTTPS in the panel) so the addresses are https ones"
 	}
 	return "this computer has no network address a device could reach this pluxy at, so no device can link"
@@ -369,11 +375,8 @@ func linkRequestsWord(l string) string {
 }
 
 func sayHomesFound(x *invocation, h management.HomesNearby) {
-	if h.Note != nil {
-		x.eprintf("%s\n", x.errCell(h.Note.Message))
-		if h.Note.Fix != "" {
-			x.eprintf("to fix: %s\n", x.errCell(h.Note.Fix))
-		}
+	if h.Note != nil && h.Note.Code != management.HomesHTTPSOnly {
+		sayHomesNote(x, *h.Note)
 		return
 	}
 	stopped := h.Checked < h.Online
@@ -387,6 +390,16 @@ func sayHomesFound(x *invocation, h management.HomesNearby) {
 	}
 	if h.Unanswered > 0 {
 		x.eprintf("%s, so pluxy cannot tell whether a home runs there: try again in a moment, or give your home's address\n", unansweredMachines(h))
+	}
+	if h.Note != nil {
+		sayHomesNote(x, *h.Note)
+	}
+}
+
+func sayHomesNote(x *invocation, n management.NetworkProblem) {
+	x.eprintf("%s\n", x.errCell(n.Message))
+	if n.Fix != "" {
+		x.eprintf("to fix: %s\n", x.errCell(n.Fix))
 	}
 }
 
