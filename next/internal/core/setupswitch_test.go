@@ -563,7 +563,18 @@ func TestBoundOnPort(t *testing.T) {
 }
 
 func TestSwitchEnvNeverGivesCoreTheCLIProxyAPIPort(t *testing.T) {
-	taken, other := freeLoopbackAddr(t), freeLoopbackAddr(t)
+	var held []net.Listener
+	for range 2 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, ln)
+	}
+	taken, other := held[0].Addr().String(), held[1].Addr().String()
+	for _, ln := range held {
+		ln.Close()
+	}
 	picks := []string{taken, taken, other}
 	previous := pickLoopbackAddr
 	pickLoopbackAddr = func(*testing.T) string {
