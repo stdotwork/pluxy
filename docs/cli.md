@@ -1198,6 +1198,17 @@ Tailscale cannot be reached, it exits 6 with the fix (exit 1 for `tailscale_fail
 `tailscale_failed` can also come after the route was removed, when pluxy could not delete its
 record of the share; core deletes it later.
 
+Once pluxy's route is gone, core ends the link connection of each device that came through the
+share at once, so the home's `pluxy device list` shows those devices offline then: Tailscale stops
+answering the share's address but leaves a connection that is in use open. Core cannot tell
+`tailscale serve` from another proxy on this computer, so it ends every device connection that
+reaches it from this computer with forwarding headers, such as `X-Forwarded-For`; a device that comes
+through another such proxy, or another `tailscale serve` route to core, connects again within about a
+second. When the share is the route pluxy took over at its share port, one that served core exactly
+so before the share, that route stays and so do its connections; connections through any other route
+or proxy to core are ended only when pluxy removes a route of its own, and when no route was removed,
+such as when Tailscale is gone, nothing is ended. A device linked at the share's address stays offline while core is not shared.
+
 ## Routing and models
 
 ### `pluxy route <model>`

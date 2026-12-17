@@ -169,6 +169,11 @@ func FromThisMachine(r *http.Request) bool {
 	return c.thisMachine() && !c.forwarded
 }
 
+func ThroughLocalProxy(r *http.Request) bool {
+	c := clientOf(nil, r)
+	return c.thisMachine() && c.forwarded
+}
+
 func throughUnknownLocalProxy(r *http.Request) bool {
 	c := clientFor(r)
 	return c.thisMachine() && c.forwarded

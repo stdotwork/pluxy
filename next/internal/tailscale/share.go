@@ -418,6 +418,7 @@ func (m *Method) removeOwn(ctx context.Context, r record) *Problem {
 				if p := c.change(ctx, offArgs(r.Scheme, r.Port)...); p != nil {
 					return p
 				}
+				m.ended()
 			}
 		}
 	}
