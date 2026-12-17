@@ -157,7 +157,11 @@ func printSession(x *invocation, r management.RouteReply) {
 	case p.Applies:
 		x.printf("session %s is pinned to %s until %s, so no other account is tried\n", x.cell(r.Session), x.cell(cmp.Or(p.Name, p.ID)), p.Expires.Local().Format(time.DateTime))
 	default:
-		x.printf("session %s is pinned to %s, which does not serve %s, so the pin does not apply to it\n", x.cell(r.Session), x.cell(cmp.Or(p.Name, p.ID)), x.cell(r.Model))
+		why := "which does not serve " + x.cell(r.Model)
+		if i := slices.IndexFunc(r.ProvidersOff, func(o route.ProviderOff) bool { return slices.Contains(o.Accounts, p.ID) }); i >= 0 {
+			why = "whose provider is " + x.cell(cmp.Or(providerOffWords[r.ProvidersOff[i].State], r.ProvidersOff[i].State))
+		}
+		x.printf("session %s is pinned to %s, %s, so the pin does not apply to it\n", x.cell(r.Session), x.cell(cmp.Or(p.Name, p.ID)), why)
 	}
 	switch b := r.Bound; {
 	case r.Session == "":

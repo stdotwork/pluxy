@@ -488,12 +488,14 @@ modalities, or an account that names its `models` itself, gets its images.
   never change them.
 - A session pin (`next/internal/route/pins.go`, kept in `State` beside affinity, at most 10 000)
   names the account for every request whose sent session key (before a derived key) is pinned,
-  across client keys and models. `Router.Generate` looks the pin up and moves its expiry to
-  `ttl_ms` after this request; `call.attempts` then routes as for an `X-Pluxy-Account` header with
-  the account's public ID. When that account does not serve the model (the header pin's "does not
-  exist or does not serve model" case), `call.route` runs the request again without the pin; any
-  other failure ends the request with the pin named (`call.pinNote`). `Router.Plan` does the same
-  for `GET /route` with a session, and the reply's `session_pin` says whether it applies. Core
+  else whose parent session is, across client keys and models. `Router.Generate` looks the pin up
+  (`call.sessionPin`) and moves its expiry to `ttl_ms` after this request. `call.attempts` drops a
+  pin whose account the router does not have, and routes as for an `X-Pluxy-Account` header with
+  the account's public ID only when `Router.pinServes` finds the request's model, or a virtual
+  model's choice, among the account's `models` or last model list; otherwise `call.route` runs the
+  request again without the pin, reusing the router's answer. Any failure of a pinned request ends
+  it with the pin named (`call.pinNote`). `Router.Plan` decides with the same `pinServes` for
+  `GET /route` with a session, and the reply's `session_pin` says whether it applies. Core
   drops pins of accounts that are gone after each reload and each change of signed-in accounts
   (`State.RetainPins`, called from `Core.publish` and `Core.accountsChanged`); the routes are in
   `next/internal/core/manageroute.go`.

@@ -75,6 +75,27 @@ func TestPlanIsTheOrderARequestTries(t *testing.T) {
 			answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
 				return nil, nil, errors.New("down")
 			}}}}},
+		{"a session pinned to an account", Config{}, accts("a", "b", "c"), "m", "", pinS1("b"), "s1", nil},
+		{"a session pinned to an account the router no longer has", Config{}, accts("a", "b", "c"), "m", "", func(h *harness) {
+			h.r.PinSession("s1", "b")
+			if err := h.r.SetAccounts(accts("a", "c"), nil); err != nil {
+				h.t.Fatal(err)
+			}
+		}, "s1", nil},
+		{"a session pinned to a quota-only account, for a model it does not list", Config{}, append(accts("a", "b"), quotaOnlyAccount("q", "other")), "m", "", pinS1("q"), "s1", nil},
+		{"a session pinned to a quota-only account, for a model it lists", Config{}, append(accts("a", "b"), quotaOnlyAccount("q", "m")), "m", "", pinS1("q"), "s1", nil},
+		{"a session pinned to an account a virtual model's choice runs on", Config{}, modelAccounts(), "auto", "", pinS1("big-1"), "s1", &Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{previews: true,
+			answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+				return []string{"small", "big"}, nil, nil
+			}}}}},
+		{"a session pinned to an account a virtual model's choice does not run on", Config{}, modelAccounts(), "auto", "", pinS1("big-1"), "s1", &Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{previews: true,
+			answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+				return []string{"small"}, nil, nil
+			}}}}},
+		{"a session pinned to an account a virtual model's fallback does not run on", Config{}, modelAccounts(), "auto", "", pinS1("big-1"), "s1", &Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{previews: true, fallback: "small",
+			answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+				return nil, nil, errors.New("down")
+			}}}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -101,6 +122,10 @@ func TestPlanIsTheOrderARequestTries(t *testing.T) {
 			}
 		})
 	}
+}
+
+func pinS1(account string) func(h *harness) {
+	return func(h *harness) { h.r.PinSession("s1", account) }
 }
 
 func reversed(req protocol.RouteStrategyRequest) ([]string, time.Duration, error) {

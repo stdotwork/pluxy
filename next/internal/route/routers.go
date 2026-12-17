@@ -382,14 +382,17 @@ func (r *Router) servedTargets(targets []string, accounts []*Account, served map
 	return kept, ""
 }
 
-func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[string][]string) ([]Step, *llm.Error) {
-	r, model := c.r, c.req.LLM.Model
-	c.vmName = vm.Name()
-	now := r.now()
-	req := protocol.RouteModelRequest{Model: model, Reason: protocol.RouteUser}
-	key, keyed := c.sessionKey()
-	if keyed {
-		if s, ok := r.state.routerSessions().get(key, now); ok {
+type routerAnswer struct {
+	asked   bool
+	targets []string
+	state   json.RawMessage
+	err     error
+}
+
+func (c *call) askRouter(vm VirtualModel) routerAnswer {
+	req := protocol.RouteModelRequest{Model: c.req.LLM.Model, Reason: protocol.RouteUser}
+	if key, ok := c.sessionKey(); ok {
+		if s, ok := c.r.state.routerSessions().get(key, c.r.now()); ok {
 			s.asked(&req)
 		}
 	}
@@ -397,16 +400,41 @@ func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[str
 		req.Prompt = lastUserText(c.req.LLM)
 	}
 	targets, state, err := vm.Targets(c.ctx, req)
+	return routerAnswer{asked: true, targets: targets, state: state, err: err}
+}
+
+func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[string][]string) ([]Step, *llm.Error) {
+	r, model := c.r, c.req.LLM.Model
+	c.vmName = vm.Name()
+	if !c.answer.asked {
+		c.answer = c.askRouter(vm)
+	}
+	targets, state, err := c.answer.targets, c.answer.state, c.answer.err
 	var why string
 	if err != nil {
 		why = err.Error()
-	} else if targets, why = r.servedTargets(targets, accounts, served); why == "" {
-		vm.Accepted()
 	} else {
+		targets, why = r.servedTargets(targets, accounts, served)
+	}
+	fb := vm.FallbackModel()
+	if c.pinAcct != nil {
+		steps := modelSteps(targets)
+		if err != nil && fb != "" {
+			steps = modelSteps([]string{fb})
+		}
+		if !c.pinServes(steps, accounts, served) {
+			c.pinMissed = true
+			return nil, nil
+		}
+	}
+	switch {
+	case err != nil:
+	case why == "":
+		vm.Accepted()
+	default:
 		vm.Rejected(why)
 	}
 	if len(targets) == 0 {
-		fb := vm.FallbackModel()
 		if fb == "" {
 			c.noteSession(func(s *session) {
 				s.failed = &protocol.RouteFailure{Model: model, Code: routerFailed, Message: why}
@@ -417,7 +445,7 @@ func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[str
 		vm.Fallback(why)
 		targets = []string{fb}
 	}
-	if keyed && err == nil {
+	if err == nil {
 		c.noteSession(func(s *session) { s.state = state })
 	}
 	return modelSteps(targets), nil
@@ -431,7 +459,7 @@ func modelSteps(models []string) []Step {
 	return steps
 }
 
-func (r *Router) previewVirtual(ctx context.Context, vm VirtualModel, model string, ps planSession, accounts []*Account, served map[string][]string, now time.Time) (steps []Step, fallback bool) {
+func (r *Router) previewVirtual(ctx context.Context, vm VirtualModel, model string, ps planSession, accounts []*Account, served map[string][]string, now time.Time, sessionPinned bool) (steps []Step, fallback bool) {
 	if !vm.Previews() {
 		return nil, false
 	}
@@ -448,6 +476,9 @@ func (r *Router) previewVirtual(ctx context.Context, vm VirtualModel, model stri
 	}
 	if err == nil && len(targets) > 0 {
 		return modelSteps(targets), false
+	}
+	if err == nil && sessionPinned {
+		return nil, false
 	}
 	if fb := vm.FallbackModel(); fb != "" {
 		return modelSteps([]string{fb}), true

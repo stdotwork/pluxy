@@ -208,9 +208,11 @@ choose it: "keep this session on my work account", or on the account with the mo
 a session is pinned, each of its requests for a model the account serves goes to that account alone,
 as a request naming it in `X-Pluxy-Account` would, so an agent can get what that header gives
 without setting headers on its own tool's requests. A request for a model the account does not
-serve (a subagent on another provider) routes as usual, so a pin never breaks a session. While the
-account cannot serve, the request fails rather than moving, as a header pin does, and the error
-names the pin and how to end it, because a pin that quietly moved would not be a pin.
+serve (a subagent on another provider) routes as usual, so a pin never breaks a session; so does
+every request while routing cannot see the account at all (its provider turned off or removed).
+While the account cannot serve a model it serves, the request fails rather than moving, as a header
+pin does, and the error names the pin and how to end it, because a pin that quietly moved would not
+be a pin. A sub-session that names a pinned parent follows the parent's pin unless it has its own.
 
 A pin is routing state, not config: it is kept in memory beside the affinity bindings, at most
 10 000, and it ends with an unpin, when its account is removed, when core restarts, or once the

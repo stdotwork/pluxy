@@ -167,7 +167,7 @@ func (c *session) caller(a arguments) callerSession {
 	if c.server.clientName() == claudeCodeClient {
 		if s := c.server.env(claudeCodeSessionEnv); s != "" {
 			return callerSession{id: s, from: "claude-code",
-				note: "Claude Code gives pluxy's tools the session they started in; after /clear its requests are a new session: pin that one with session set to the value of $" + claudeCodeSessionEnv + " in Claude Code's shell"}
+				note: "Claude Code gives pluxy's tools the session they started in, and keeps it after /clear, whose requests are a new session; to pin the new conversation after /clear, call pin_session again with session set to the value of $" + claudeCodeSessionEnv + " in Claude Code's shell"}
 		}
 	}
 	return callerSession{}

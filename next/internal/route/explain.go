@@ -354,23 +354,26 @@ const (
 )
 
 func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
-	if req.Pin != "" || req.Session == "" {
-		return r.plan(ctx, req)
+	var pin SessionPin
+	ok := req.Pin == "" && req.Session != ""
+	if ok {
+		pin, ok = r.state.pins.peek(req.Session, r.now())
 	}
-	pin, ok := r.state.pins.peek(req.Session, r.now())
 	if !ok {
-		return r.plan(ctx, req)
+		p, _ := r.plan(ctx, req, false)
+		return p
 	}
 	known, _ := r.knownSnapshot()
 	sp := &PlanPin{ID: pin.Account, Name: pin.Account, Account: r.state.PublicID(pin.Account), Expires: pin.Expires.UTC()}
+	var p Plan
 	if i := slices.IndexFunc(known, func(a *Account) bool { return a.ID == pin.Account }); i >= 0 {
 		sp.Name = cmp.Or(known[i].Name, pin.Account)
+		pinnedReq := req
+		pinnedReq.Pin = sp.Account
+		p, sp.Applies = r.plan(ctx, pinnedReq, true)
 	}
-	pinnedReq := req
-	pinnedReq.Pin = sp.Account
-	p := r.plan(ctx, pinnedReq)
-	if sp.Applies = pinApplies(p, pin.Account); !sp.Applies {
-		p = r.plan(ctx, req)
+	if !sp.Applies {
+		p, _ = r.plan(ctx, req, false)
 	}
 	for i := range p.LeftOut {
 		if p.LeftOut[i].Reason == LeftNotPinned {
@@ -381,17 +384,7 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 	return p
 }
 
-func pinApplies(p Plan, id string) bool {
-	if slices.ContainsFunc(p.Order, func(s PlanStep) bool { return s.ID == id }) {
-		return true
-	}
-	return slices.ContainsFunc(p.LeftOut, func(l PlanLeftOut) bool {
-		_, missed := dropRank[l.Reason]
-		return l.ID == id && !missed
-	})
-}
-
-func (r *Router) plan(ctx context.Context, req PlanRequest) Plan {
+func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) (Plan, bool) {
 	model := req.Model
 	known, creds := r.knownSnapshot()
 	routed := r.routed(known)
@@ -421,15 +414,16 @@ func (r *Router) plan(ctx context.Context, req PlanRequest) Plan {
 	session := r.planSession(req.Session, name, thinking, vm, now)
 	if virtual {
 		p.Virtual = vm.Name()
-		vmSteps, fallback := r.previewVirtual(ctx, vm, name, session, eligible, served, now)
+		vmSteps, fallback := r.previewVirtual(ctx, vm, name, session, eligible, served, now, sessionPinned)
 		if vmSteps == nil {
 			if b, ok := r.planBinding(session, routedName(name, thinking, spelled), now); ok {
 				p.Bound = r.planBound(known, b)
 			}
-			return p
+			return p, false
 		}
 		steps, chain, p.Fallback = vmSteps, true, fallback
 	}
+	applies := sessionPinned && r.planPinServes(ctx, req.Pin, known, steps, served, creds)
 	s := r.strategy()
 	if s != nil {
 		p.DecidedBy = s.Name()
@@ -546,7 +540,20 @@ func (r *Router) plan(ctx context.Context, req PlanRequest) Plan {
 		listed[t.a.ID] = true
 	}
 	p.LeftOut = append(p.LeftOut, r.droppedLeftOut(drops, listed, number)...)
-	return p
+	return p, applies
+}
+
+func (r *Router) planPinServes(ctx context.Context, pin string, known []*Account, steps []Step, served map[string][]string, creds Credentials) bool {
+	i := slices.IndexFunc(known, func(a *Account) bool { return pinnedTo(r.state, a, pin) })
+	if i < 0 {
+		return false
+	}
+	a := known[i]
+	list := served[a.ID]
+	if a.QuotaOnly {
+		list = r.served(ctx, []*Account{a}, creds, r.catalogFunc())[a.ID]
+	}
+	return r.pinServes(a, steps, list)
 }
 
 func (r *Router) planBound(known []*Account, b binding) *PlanBound {

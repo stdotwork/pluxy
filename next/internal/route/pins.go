@@ -58,6 +58,12 @@ func (p *sessionPins) peek(session string, now time.Time) (SessionPin, bool) {
 	return SessionPin{Session: session, Account: e.account, Expires: e.expires}, true
 }
 
+func (p *sessionPins) empty() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.pins) == 0
+}
+
 func (p *sessionPins) touch(session string, now time.Time, ttl time.Duration) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

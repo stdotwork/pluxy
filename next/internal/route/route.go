@@ -454,19 +454,31 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 func (r *Router) Generate(ctx context.Context, req Request) Stream {
-	var pinnedTo string
-	if req.Session != "" {
-		if id, ok := r.state.pins.touch(req.Session, r.now(), r.cfg.AffinityTTL()); ok && req.Pin == "" {
-			pinnedTo = id
+	c := &call{r: r, ctx: ctx, req: req, conv: conversationOf(req.LLM)}
+	c.pinnedTo, c.pinSession = c.sessionPin()
+	if req.Session == "" && c.conv.key != "" {
+		c.req.Session, c.derived = c.conv.key, true
+	}
+	return c
+}
+
+func (c *call) sessionPin() (account, session string) {
+	pins := c.r.state.pins
+	if c.req.Session == "" || pins.empty() {
+		return "", ""
+	}
+	now, ttl := c.r.now(), c.r.cfg.AffinityTTL()
+	session = c.req.Session
+	account, ok := pins.touch(session, now, ttl)
+	if !ok && c.req.Pin == "" {
+		if session = c.parentSession(); session != "" {
+			account, ok = pins.touch(session, now, ttl)
 		}
 	}
-	conv := conversationOf(req.LLM)
-	derived := false
-	if req.Session == "" && conv.key != "" {
-		req.Session = conv.key
-		derived = true
+	if !ok || c.req.Pin != "" {
+		return "", ""
 	}
-	return &call{r: r, ctx: ctx, req: req, conv: conv, derived: derived, pinnedTo: pinnedTo}
+	return account, session
 }
 
 type call struct {
@@ -513,8 +525,11 @@ type call struct {
 
 	failedUpstream map[string]bool
 
-	pinnedTo  string
-	pinMissed bool
+	pinnedTo   string
+	pinSession string
+	pinAcct    *Account
+	pinMissed  bool
+	answer     routerAnswer
 }
 
 func (c *call) Next() llm.Event {
@@ -570,7 +585,7 @@ func (c *call) route() llm.Event {
 	unpinned := c.req
 	ev := c.attempts()
 	if c.pinMissed {
-		*c = call{r: c.r, ctx: c.ctx, req: unpinned, conv: c.conv, derived: c.derived, started: true}
+		*c = call{r: c.r, ctx: c.ctx, req: unpinned, conv: c.conv, derived: c.derived, started: true, answer: c.answer}
 		ev = c.attempts()
 	}
 	if c.cur == nil {
@@ -597,7 +612,25 @@ func (c *call) route() llm.Event {
 
 func (c *call) pinNote() string {
 	return fmt.Sprintf("; session %q is pinned to account %q: unpin it with the agent tool unpin_session or with pluxy session unpin %q",
-		c.req.Session, c.r.state.PublicID(c.pinnedTo), c.req.Session)
+		c.pinSession, c.r.state.PublicID(c.pinnedTo), c.pinSession)
+}
+
+func (c *call) missPin() llm.Event {
+	c.pinMissed = true
+	return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: "the session's pin does not cover this request", ProviderCode: "model_not_found"})
+}
+
+func (c *call) pinServes(steps []Step, eligible []*Account, served map[string][]string) bool {
+	a := c.pinAcct
+	list := served[a.ID]
+	if !slices.Contains(eligible, a) {
+		list = c.r.servedNow([]*Account{a}, c.creds, c.r.catalogFunc())[a.ID]
+	}
+	return c.r.pinServes(a, steps, list)
+}
+
+func (r *Router) pinServes(a *Account, steps []Step, list []string) bool {
+	return len(r.targets(steps, []*Account{a}, map[string][]string{a.ID: list})) > 0
 }
 
 func (c *call) setTargets(accounts []*Account, served map[string][]string) {
@@ -611,7 +644,15 @@ func (c *call) attempts() llm.Event {
 	accounts, creds := r.knownSnapshot()
 	c.creds = creds
 	if c.pinnedTo != "" {
-		c.req.Pin = r.state.PublicID(c.pinnedTo)
+		i := slices.IndexFunc(accounts, func(a *Account) bool { return a.ID == c.pinnedTo })
+		if i < 0 {
+			c.pinnedTo = ""
+		} else {
+			c.pinAcct, c.req.Pin = accounts[i], r.state.PublicID(c.pinnedTo)
+		}
+	}
+	if c.pinAcct != nil && c.req.Extensions != nil && !c.req.Extensions(c.pinAcct.Extension) {
+		return c.missPin()
 	}
 	var eligible []*Account
 	for _, a := range r.routed(accounts) {
@@ -642,11 +683,17 @@ func (c *call) attempts() llm.Event {
 		if !c.chain {
 			if vm := c.virtualModel(model, eligible, served); vm != nil {
 				steps, e := c.virtualSteps(vm, eligible, served)
+				if c.pinMissed {
+					return c.missPin()
+				}
 				if e != nil {
 					return errorEvent(e)
 				}
 				c.steps, c.chain, c.vm = steps, true, vm
 			}
+		}
+		if c.pinAcct != nil && !c.pinServes(c.steps, eligible, served) {
+			return c.missPin()
 		}
 		c.setTargets(eligible, served)
 		if len(c.capable) == 0 && len(c.held) == 0 {
@@ -685,10 +732,6 @@ func (c *call) attempts() llm.Event {
 						Message: fmt.Sprintf("account %q cannot serve model %q: %s", c.req.Pin, model, waitingWhy(w))})
 				}
 				return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: ProviderAccountNotFound})
-			}
-			if c.pinnedTo != "" {
-				c.pinMissed = true
-				return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: "model_not_found"})
 			}
 			if c.req.Only != "" && c.req.Extensions != nil && slices.ContainsFunc(accounts, func(a *Account) bool { return c.pinned(a) && !c.req.Extensions(a.Extension) }) {
 				msg = fmt.Sprintf("account %q cannot take this request: %s", c.req.Pin, c.req.Only)

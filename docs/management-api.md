@@ -1804,16 +1804,28 @@ Chains are kept in the JSON config.
 
 A pin sends every request of a session (the key [session affinity](config.md#routing) reads from
 its headers or body) for a model the pinned account serves to that account alone, as `X-Pluxy-Account`
-would, across client keys. A request for a model the account does not serve routes as usual. While
-the account cannot serve (out of quota, cooling down, needs a sign-in, turned off, its provider not
-running), the request fails with the error a header pin gets, and the message ends with
-`; session "<session>" is pinned to account "<public ID>": unpin it with the agent tool unpin_session
-or with pluxy session unpin "<session>"`. Each request of the session moves the pin's end to
-`routing.session_affinity.ttl_ms` after it. A pin ends when it is removed, when its account is no
-longer in the config or signed in, when core restarts (pins are kept in memory), and once the
-session has been quiet for that long; at most 10 000 are kept, the one that would end first dropped.
-Pins work whether session affinity is on or off, and a pinned session's requests bind affinity to
-the pinned account as any served request does.
+would. A request whose own session is not pinned takes its parent session's pin: the parent named in
+`X-Parent-Session-Id`, or Claude Code's `parent_session_id`. The account serves a model when the model
+is among its `models`, or among the models its provider listed last when it has none; a request for
+any other model, or one the account's provider cannot take, routes as usual, and so does a request
+of a virtual model whose router chose models the account does not serve. While the account serves
+the model but cannot take the request (out of quota, cooling down, needs a sign-in, turned off, only
+shows its quota, its provider program crashed), the request fails with the error a header pin gets,
+and the message ends with `; session "<session>" is pinned to account "<public ID>": unpin it with
+the agent tool unpin_session or with pluxy session unpin "<session>"`. While its provider is turned
+off, not installed or not running (`providers_off` in `GET /route`), routing does not see the
+account at all, so the session's requests route as usual until the provider is back. A Responses
+WebSocket conversation already running on another account, whose next turn cannot be sent anywhere
+else, stays on that account until it starts afresh.
+
+Pins are keyed by the session value alone, across client keys and models, so clients that send one
+fixed value for every conversation (a fixed `prompt_cache_key` or `X-Session-Affinity`) share a pin.
+Each request of the session moves the pin's end to `routing.session_affinity.ttl_ms` after it. A pin
+ends when it is removed, when its account is no longer in the config or signed in, when core
+restarts (pins are kept in memory), and once the session has been quiet for that long; at most
+10 000 are kept, and pinning one more drops one of the soonest to end. Pins work whether session
+affinity is on or off, and a pinned session's requests bind affinity to the pinned account as any
+served request does.
 
 ## Usage
 

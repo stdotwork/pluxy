@@ -2,11 +2,13 @@ package route
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func sessionReq(model, session string) Request {
@@ -166,5 +168,83 @@ func TestPlanShowsASessionPin(t *testing.T) {
 	}
 	if p := h.r.Plan(context.Background(), PlanRequest{Model: "m1", Session: "s2"}); p.SessionPin != nil {
 		t.Errorf("unpinned session's plan has pin %+v", p.SessionPin)
+	}
+}
+
+func TestSessionPinLetsAVirtualModelChooseAModelOnlyAnotherAccountServes(t *testing.T) {
+	h := newHarness(t, Config{}, modelAccounts()...)
+	v := &fakeVirtual{answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+		return []string{"small"}, json.RawMessage(`{"n":1}`), nil
+	}}
+	h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": v}})
+	h.r.PinSession("s1", "big-1")
+	whys, last := h.whys(sessionReq("auto", "s1"))
+	if last.Type != llm.EventFinish || len(whys) != 1 || !strings.HasPrefix(whys[0], "small-") || strings.HasSuffix(whys[0], ":"+WhyPinned) {
+		t.Fatalf("attempts %v, last %+v; want a small account, not pinned, served", whys, last)
+	}
+	if len(v.calls) != 1 || v.accepted != 1 || len(v.rejected) != 0 || len(v.fellBack) != 0 {
+		t.Errorf("router asked %d times, accepted %d, rejected %v, fell back %v; want asked once and accepted", len(v.calls), v.accepted, v.rejected, v.fellBack)
+	}
+	h.whys(sessionReq("auto", "s1"))
+	if next := v.calls[len(v.calls)-1]; next.Reason != protocol.RouteContinuation || next.Failed != nil || next.Previous != "small" || string(next.State) != `{"n":1}` {
+		t.Errorf("the session's next ask = %+v, want a continuation after small with no failure", next)
+	}
+}
+
+func TestSessionPinToAQuotaOnlyAccountCoversOnlyItsModels(t *testing.T) {
+	h := newHarness(t, Config{},
+		Account{ID: "a", Models: []ModelEntry{{Name: "m1"}, {Name: "m2"}}},
+		Account{ID: "q", QuotaOnly: true, Models: []ModelEntry{{Name: "m1"}}})
+	h.r.PinSession("s1", "q")
+	whys, last := h.whys(sessionReq("m2", "s1"))
+	if last.Type != llm.EventFinish || len(whys) != 1 || !strings.HasPrefix(whys[0], "a:") || whys[0] == "a:"+WhyPinned {
+		t.Errorf("model q does not list: attempts %v, last %+v; want a, not pinned, served", whys, last)
+	}
+	whys, last = h.whys(sessionReq("m1", "s1"))
+	if e := last.Error; len(whys) != 0 || e == nil || e.ProviderCode != "account_quota_only" || !strings.Contains(e.Message, `session "s1" is pinned`) {
+		t.Errorf("model q lists: attempts %v, last %+v; want no attempt and the quota-only error naming the pin", whys, last)
+	}
+	if p := h.r.Plan(context.Background(), PlanRequest{Model: "m2", Session: "s1"}); p.SessionPin == nil || p.SessionPin.Applies || len(p.Order) != 1 || p.Order[0].ID != "a" {
+		t.Errorf("plan for m2: pin %+v, order %+v; want the pin not applying and a in order", p.SessionPin, p.Order)
+	}
+	if p := h.r.Plan(context.Background(), PlanRequest{Model: "m1", Session: "s1"}); p.SessionPin == nil || !p.SessionPin.Applies || len(p.Order) != 0 {
+		t.Errorf("plan for m1: pin %+v, order %+v; want the pin applying and no order", p.SessionPin, p.Order)
+	}
+}
+
+func TestSessionPinToAnAccountTheRouterNoLongerHasIsIgnored(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	h.r.PinSession("s1", "b")
+	if err := h.r.SetAccounts(accts("a"), nil); err != nil {
+		t.Fatal(err)
+	}
+	whys, last := h.whys(sessionReq("m", "s1"))
+	if last.Type != llm.EventFinish || len(whys) != 1 || whys[0] == "a:"+WhyPinned || !strings.HasPrefix(whys[0], "a:") {
+		t.Errorf("attempts %v, last %+v; want a, not pinned, served", whys, last)
+	}
+	if p := h.r.Plan(context.Background(), PlanRequest{Model: "m", Session: "s1"}); p.SessionPin == nil || p.SessionPin.Applies || len(p.Order) != 1 || p.Order[0].ID != "a" {
+		t.Errorf("plan: pin %+v, order %+v; want the pin shown, not applying, a in order", p.SessionPin, p.Order)
+	}
+}
+
+func TestSessionPinCoversItsSubSessions(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	h.r.PinSession("s1", "b")
+	sub := func() Request {
+		r := sessionReq("m", "s1-sub")
+		r.Parent = func() string { return "s1" }
+		return r
+	}
+	if whys, _ := h.whys(sub()); len(whys) != 1 || whys[0] != "b:"+WhyPinned {
+		t.Errorf("sub-session of a pinned session: attempts %v, want b pinned", whys)
+	}
+	h.r.PinSession("s1-sub", "a")
+	if whys, _ := h.whys(sub()); len(whys) != 1 || whys[0] != "a:"+WhyPinned {
+		t.Errorf("sub-session pinned itself: attempts %v, want a pinned", whys)
+	}
+	h.r.UnpinSession("s1-sub")
+	h.on("b", quotaOut(time.Hour))
+	if _, last := h.whys(sub()); last.Error == nil || !strings.Contains(last.Error.Message, `session "s1" is pinned to account "`+h.public("b")+`"`) {
+		t.Errorf("sub-session while b is out: %+v, want the error to name s1's pin", last)
 	}
 }

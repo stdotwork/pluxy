@@ -2,8 +2,10 @@ package e2e
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,5 +153,71 @@ func TestUnpinnedSessionRoutesAsUsual(t *testing.T) {
 	}
 	if pins := sessionPins(t, base); len(pins) != 0 {
 		t.Errorf("pins after unpin: %+v", pins)
+	}
+}
+
+func sessionAsk(t *testing.T, base, session, model string) (code int, account, body string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, base+"/v1/chat/completions", strings.NewReader(`{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+clientKey)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Session-Id", session)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header.Get("X-Pluxy-Account"), string(b)
+}
+
+func TestASessionPinnedToAnAccountWhoseProviderIsOffRoutesAsUsual(t *testing.T) {
+	t.Parallel()
+	local := testPackageID(t, "test/local", "0.1.0")
+	alpha := testPackageID(t, "test/alpha", "0.1.0")
+	dir := t.TempDir()
+	key := func(k string) map[string]any { return map[string]any{"kind": "api_key", "api_key": k} }
+	base := runCore(t, map[string]any{
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
+		"credentials_dir": filepath.Join(dir, "credentials"),
+		"packages":        map[string]any{"dir": filepath.Join(dir, "packages")},
+		"extension": map[string]any{"manifest": filepath.Join(local, "pluxy-extension.json"), "accounts": []any{
+			map[string]any{"id": "local-1", "models": []string{"fake-model"}, "credential": key("fake-local")},
+		}},
+		"extensions": map[string]any{"test/alpha": map[string]any{"accounts": []any{
+			map[string]any{"id": "alpha-1", "models": []string{"alpha-model"}, "credential": key("fake-alpha-1")},
+			map[string]any{"id": "alpha-2", "models": []string{"alpha-model"}, "credential": key("fake-alpha-2")},
+		}}},
+	})
+	if code := manage(t, base, http.MethodPost, "/packages", map[string]any{"source": map[string]any{"kind": "folder", "path": alpha},
+		"enable": true, "allow_unverified": true}, nil); code != http.StatusOK {
+		t.Fatalf("installing test/alpha: %d", code)
+	}
+	ids, _ := publicIDs(t, base)
+	if code := manage(t, base, http.MethodPut, "/session-pins/s1", map[string]any{"account": "alpha-2"}, nil); code != http.StatusOK {
+		t.Fatalf("pin s1 to alpha-2: %d", code)
+	}
+	within(t, 30*time.Second, "the pinned session's alpha-model request goes to alpha-2", func() bool {
+		code, got, _ := sessionAsk(t, base, "s1", "alpha-model")
+		return code == http.StatusOK && got == ids["alpha-2"]
+	})
+	if code := manage(t, base, http.MethodPost, "/packages/test/alpha/disable", nil, nil); code != http.StatusOK {
+		t.Fatalf("turning test/alpha off: %d", code)
+	}
+
+	if code, got, body := sessionAsk(t, base, "s1", "fake-model"); code != http.StatusOK || got != ids["local-1"] {
+		t.Errorf("fake-model in s1 with alpha-2's provider off: %d from %q, want 200 from local-1 (%s): %s", code, got, ids["local-1"], body)
+	}
+	var plan mgmt.RouteReply
+	if code := manage(t, base, http.MethodGet, "/route?model=fake-model&session=s1", nil, &plan); code != http.StatusOK ||
+		plan.SessionPin == nil || plan.SessionPin.Applies || plan.SessionPin.ID != "alpha-2" || len(plan.Order) != 1 || plan.Order[0].ID != "local-1" || plan.Order[0].Pick == "pinned" {
+		raw, _ := json.Marshal(plan)
+		t.Errorf("GET /route for fake-model in s1: %d %s; want the pin shown, not applying, and local-1 in order", code, raw)
+	}
+	if pins := sessionPins(t, base); len(pins) != 1 || pins[0].Session != "s1" || pins[0].ID != "alpha-2" {
+		t.Errorf("pins while alpha-2's provider is off: %+v, want s1's kept", pins)
 	}
 }
