@@ -679,6 +679,20 @@ describe("the page", () => {
     expect(box()).toContain("Nothing in flight");
   });
 
+  test("In flight now counts the next turn of a WebSocket, which shares the finished turn's id", async () => {
+    const page = await mount([good], { inflight: ok({ requests: [flight("ws1")] }) });
+    const box = () => parts(page.root, "home-inflight")[0]?.textContent ?? "";
+    await page.emit({ type: "request.finished", data: { id: "ws1", model: "m", failed: false } });
+    await page.emit({
+      type: "request.started",
+      data: { id: "ws1", started_at: "2026-12-01T03:00:02Z", model: "m", key_id: "k1" },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await settle();
+    expect(page.calls.filter((c) => c === "GET /requests")).toHaveLength(2);
+    expect(box()).toContain("1 request being served");
+  });
+
   test("In flight now applies the events that arrive while the requests are being read", async () => {
     let answer: (reply: Reply<unknown>) => void = () => {};
     const held = new Promise<Reply<unknown>>((resolve) => {

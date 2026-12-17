@@ -177,6 +177,7 @@ export function InFlightNow(props: {
     const change = inFlightChange(signal);
     if (change) {
       if (change.kind === "finished") rememberFinished(finished.current, change.id, Date.now());
+      else finished.current.delete(change.request.id);
       if (busy.current) during.current.push(change);
       setRequests((now) => now && applyInFlight(now, change));
     }
