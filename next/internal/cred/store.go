@@ -397,6 +397,14 @@ func (s *Store) Flush(id string) error {
 }
 
 func (s *Store) Delete(id string) error {
+	return s.delete(id, true)
+}
+
+func (s *Store) DeleteUnrecorded(id string) error {
+	return s.delete(id, false)
+}
+
+func (s *Store) delete(id string, record bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur, known := s.recs[id]
@@ -404,8 +412,10 @@ func (s *Store) Delete(id string) error {
 	if !known && !broken {
 		return noAccount(id)
 	}
-	if err := s.keepMoveLocked(cur); err != nil {
-		return err
+	if record {
+		if err := s.keepMoveLocked(cur); err != nil {
+			return err
+		}
 	}
 	if err := s.b.Delete(id); err != nil {
 		return err
@@ -425,9 +435,6 @@ func (s *Store) DeleteAt(id, registration string, version uint64) error {
 	}
 	if cur.Registration != registration || cur.Version != version {
 		return ErrStale
-	}
-	if err := s.keepMoveLocked(cur); err != nil {
-		return err
 	}
 	if err := s.b.Delete(id); err != nil {
 		return err

@@ -1316,11 +1316,15 @@ func (m *Manager) Remove(id string) error {
 	if rec, ok := m.store.Get(id); ok && rec.Home != "" {
 		return leasedError(id)
 	}
-	return m.remove(id)
+	if err := m.store.Delete(id); err != nil {
+		return err
+	}
+	m.forget(id)
+	return nil
 }
 
 func (m *Manager) remove(id string) error {
-	if err := m.store.Delete(id); err != nil {
+	if err := m.store.DeleteUnrecorded(id); err != nil {
 		return err
 	}
 	m.forget(id)

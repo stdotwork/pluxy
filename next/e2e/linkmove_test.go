@@ -457,15 +457,15 @@ func TestAMoveTheHomeTookIsNotTakenAgainAfterItsAccountIsRemovedThere(t *testing
 	srv := oauthtest.New(t)
 	home, dev, front := movePendingBehindAFront(t, srv, "502")
 	home.restart(t)
-	within(t, 60*time.Second, "the device sends the move again to the restarted home", func() bool {
-		return front.sends("mine") >= 2
+	within(t, 60*time.Second, "the restarted home answers the move sent again", func() bool {
+		return front.moves.Load() >= 2
 	})
 	if r := home.cli(t, "account", "remove", "mine"); r.code != 0 {
 		t.Fatalf("removing mine on the home: %+v", r)
 	}
 	home.restart(t)
-	within(t, 60*time.Second, "the device sends the move again after the account was removed on the home", func() bool {
-		return front.sends("mine") >= 3
+	within(t, 60*time.Second, "the home answers the move sent again after the account was removed there", func() bool {
+		return front.moves.Load() >= 3
 	})
 	if got := home.sources(t); len(got) != 0 {
 		t.Fatalf("the home has %v after a move of an account it removed was sent again, want nothing", got)

@@ -199,3 +199,95 @@ func TestTheRecordOfMovesKeepsTheNewest(t *testing.T) {
 		t.Fatalf("the newest record: %q, %v, %v", id, ok, err)
 	}
 }
+
+type cannotSaveB struct{ FileBackend }
+
+func (b cannotSaveB) Save(r Record) error {
+	if r.ID == "b" {
+		return errors.New("disk full")
+	}
+	return b.FileBackend.Save(r)
+}
+
+func failedTakeOver(t *testing.T, m *Manager) {
+	t.Helper()
+	p, err := m.PlanTakeOver([]Record{backupOf(ownSignIn("a", "refresh-a"), "move-a"), ownSignIn("b", "refresh-b")}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.TakeOver(p); err == nil {
+		t.Fatal("the take-over succeeded although the second account could not be saved")
+	}
+	if n := len(m.Records()); n != 0 {
+		t.Fatalf("records after the failed take-over = %d, want 0: it did not undo", n)
+	}
+}
+
+func TestAFailedTakeOverUndoesWithoutRecordingTheMovesOfItsAccounts(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "credentials")
+	m := managerIn(t, cannotSaveB{FileBackend{Dir: dir}})
+	failedTakeOver(t, m)
+	if moves, err := (FileBackend{Dir: dir}).LoadMoves(); err != nil || len(moves) != 0 {
+		t.Fatalf("moves kept after the undo: %+v, %v; want none, as nobody removed those accounts", moves, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, movesName)); !os.IsNotExist(err) {
+		t.Fatalf("%s after the undo: %v; want none", movesName, err)
+	}
+}
+
+func TestAFailedTakeOverUndoesWhileTheRecordOfMovesCannotBeRead(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "credentials")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, movesName), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := managerIn(t, cannotSaveB{FileBackend{Dir: dir}})
+	failedTakeOver(t, m)
+	if _, err := os.Stat(filepath.Join(dir, "a.json")); !os.IsNotExist(err) {
+		t.Fatalf("a's file after the undo: %v; want none", err)
+	}
+}
+
+func TestFinishingAMoveDeletesTheDevicesCopyWithoutTheRecordOfMoves(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "credentials")
+	m := managerIn(t, FileBackend{Dir: dir})
+	if _, err := m.Create(backupOf(ownSignIn("mine", "refresh-1"), "move-old")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.StartMove("mine", "home-1", "move-a"); err != nil {
+		t.Fatal(err)
+	}
+	m.Close()
+	if err := os.WriteFile(filepath.Join(dir, movesName), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m = managerIn(t, FileBackend{Dir: dir})
+	if err := m.FinishMove("mine", "move-a"); err != nil {
+		t.Fatalf("FinishMove while the record of moves cannot be read: %v; want the device's copy deleted", err)
+	}
+	if _, ok := m.Record("mine"); ok {
+		t.Fatal("the device's copy is still there")
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, movesName)); err != nil || string(raw) != "{not json" {
+		t.Fatalf("%s after FinishMove: %q, %v; want it untouched", movesName, raw, err)
+	}
+}
+
+func TestFinishingAMoveRecordsNothing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "credentials")
+	m := managerIn(t, FileBackend{Dir: dir})
+	if _, err := m.Create(backupOf(ownSignIn("mine", "refresh-1"), "move-old")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.StartMove("mine", "home-1", "move-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.FinishMove("mine", "move-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, movesName)); !os.IsNotExist(err) {
+		t.Fatalf("%s after FinishMove: %v; want none", movesName, err)
+	}
+}

@@ -290,7 +290,9 @@ A sign-in a device made itself stays its own. To give it to the home, run `pluxy
    removed on the home since: the home then adds nothing, so an account removed there does not come
    back, and the device finishes the move as below. While `.moves-taken` cannot be read, the home
    takes no move (it answers 500, so the device's move stays pending) and refuses to remove an
-   account a device moved to it; fix the file or remove it;
+   account a device moved to it; fix the file or remove it. Only removing the account on the home records
+   a move: undoing a failed take-over, and a device deleting its own copy once its home took it, neither
+   write the file nor need it;
 4. the device then deletes its own copy and tells the home (`leases.again`) to send its accounts
    again, so the account comes back to the device as a lent one, with no refresh token. From then
    on only the home refreshes it.
