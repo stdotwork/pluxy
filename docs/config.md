@@ -238,7 +238,9 @@ Notices identify entries by position and never include the key itself.
 reads all `X-Forwarded-For` lines as one list and takes the last address that is not a trusted
 proxy, reading from the right (the first address when all are trusted). Without a usable
 `X-Forwarded-For`, it takes the first `X-Real-IP`. A header with an entry that is not an IP address
-is not used. Otherwise it takes the connection's address.
+is not used. Otherwise it takes the connection's address. A connection that core sees `tailscaled`
+pass on counts as no trusted proxy's, whatever this list says: its headers are the tailnet device's
+own ([management-api.md](management-api.md#where-a-call-comes-from)).
 
 `X-Forwarded-Proto: https` (its first entry), from any caller, makes `https://` the scheme of the
 address core names in setup snippets, of the upload URL it gives a Gemini client that starts a
