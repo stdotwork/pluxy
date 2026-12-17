@@ -73,6 +73,9 @@ func TestAClientThatHalfClosesItsConnectionIsStillKnownByItsOwner(t *testing.T) 
 	defer close(gate)
 	peer := netip.MustParseAddrPort(conn.LocalAddr().String())
 	local := netip.MustParseAddrPort(addr)
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := conn.Write([]byte(panelPost(addr, code))); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +86,11 @@ func TestAClientThatHalfClosesItsConnectionIsStillKnownByItsOwner(t *testing.T) 
 	if uid, ok := connOwner(peer, local); !ok || uid != uint32(os.Getuid()) {
 		t.Fatalf("the half-closed connection %s to %s: owner %d, found %v; want uid %d, found", peer, local, uid, ok, os.Getuid())
 	}
-	gate <- struct{}{}
+	select {
+	case gate <- struct{}{}:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request never reached core's handler")
+	}
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
 		t.Fatal(err)
