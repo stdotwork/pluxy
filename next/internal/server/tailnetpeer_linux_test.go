@@ -406,6 +406,17 @@ func TestACallTailscaledCouldNotBeAskedAboutYetIsAskedAboutOnTheConnectionsNextC
 		t.Errorf("two calls on that connection after the pause asked tailscaled %d times, want once", n)
 	}
 
+	whois.turn <- struct{}{}
+	c = dial("100.64.0.3")
+	asked := rig.api.asked.Load()
+	if got := rig.send(c, "right-key"); got.shown != "127.0.0.1" || rig.api.asked.Load() != asked {
+		t.Errorf("a call whose question waited %s for its turn: shown at %s, tailscaled asked %d times; want 127.0.0.1, not asked", whoisWait, got.shown, rig.api.asked.Load()-asked)
+	}
+	<-whois.turn
+	if got := rig.send(c, "right-key"); got.shown != "100.64.0.3" {
+		t.Errorf("the next call on that connection, once the turn is free: shown at %s, want 100.64.0.3", got.shown)
+	}
+
 	var slow atomic.Bool
 	slow.Store(true)
 	rig.api.reply = func(w http.ResponseWriter, addr string) bool {
@@ -427,7 +438,7 @@ func TestACallTailscaledCouldNotBeAskedAboutYetIsAskedAboutOnTheConnectionsNextC
 	pause(time.Time{})
 	c = dial("")
 	rig.send(c, "right-key")
-	asked := rig.api.asked.Load()
+	asked = rig.api.asked.Load()
 	pause(time.Time{})
 	rig.api.name(c, "100.64.0.6")
 	if got := rig.send(c, "right-key"); got.shown != "127.0.0.1" || rig.api.asked.Load() != asked {
