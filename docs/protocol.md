@@ -1484,12 +1484,12 @@ is `0`), and core sends a session turn its limits as for a streamed request; in 
 the whole upstream request from start to finish, and `header_ms` bounds the wait for headers too.
 Core resolves each limit from the account's override and `routing.timeouts`, and sends `timeouts`
 only to extensions whose `protocol_minor` is 22 or more. For a request that is not streamed whose
-`header_ms` neither the account nor `routing.timeouts` sets, core leaves `header_ms` out (since
-0.70; to an extension below 0.70 it sends the resolved `total_ms` as `header_ms`) on the last
-attempt routing has, and sends the default on an attempt it could still move to another account:
-an upstream request that is not streamed sends its headers only after the whole answer, so the
-default 60 seconds would end a slow but healthy request with nowhere left to go, while an upstream request the extension streams
-anyway (as Codex's always is) keeps the default. The Go SDK tells the two apart by the upstream
+`header_ms` neither the account nor `routing.timeouts` sets, core sends the default `header_ms` on
+an attempt routing could still move to another account, and on the last attempt routing has it
+leaves `header_ms` out (since 0.70; to an extension below 0.70 it sends the resolved `total_ms` as
+`header_ms`): an upstream request that is not streamed sends its headers only after the whole
+answer, so the default 60 seconds would end a slow but healthy request with nowhere left to go,
+while an upstream request the extension streams anyway (as Codex's always is) keeps the default. The Go SDK tells the two apart by the upstream
 request itself (`Accept: text/event-stream`, a `streamGenerateContent` path, or a Connect stream).
 
 A timeout that fires before any upstream response byte arrives (no response headers, for
@@ -3260,7 +3260,7 @@ for either.
 | 0.67 | A login method's `access` ([Login and refresh](#login-and-refresh)). |
 | 0.68 | `token_prefixes` in `credential` ([`describe`](#describe)). |
 | 0.69 | `options.top_k` and `options.response_modalities` ([Top-k and response modalities](#the-request)). |
-| 0.70 | A call that is not streamed carries no `header_ms` unless the account or `routing.timeouts` sets it ([Timeouts](#timeouts)). |
+| 0.70 | A call that is not streamed carries no `header_ms` on the last attempt routing has, unless the account or `routing.timeouts` sets it ([Timeouts](#timeouts)). |
 | 0.71 | `about` and `more` on a login method ([Login and refresh](#login-and-refresh)). |
 | 0.72 | The `login.end` frame, after `login.done` ([Login and refresh](#login-and-refresh)). |
 
