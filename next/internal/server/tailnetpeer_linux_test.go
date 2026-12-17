@@ -693,3 +693,18 @@ func TestTailscaleServeThroughALoopbackTrustedProxyIsCountedPerCallerAsARootProx
 		t.Errorf("100.64.0.3 while 100.64.0.2 is blocked, through a root tailscaled: %d, want 204", got.code)
 	}
 }
+
+func TestALoopbackTrustedProxyThatTailscaledDoesNotHoldStillNamesTheClient(t *testing.T) {
+	rig := loopbackTrustedRig(t, true)
+	fd := filepath.Join(procRoot, rig.daemon, "fd")
+	if err := os.Remove(fd); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(fd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	forgetDaemons()
+	if got := rig.call("", "right-key", "X-Forwarded-For: 203.0.113.9"); got.code != http.StatusNoContent || got.shown != "203.0.113.9" {
+		t.Errorf("a call from a listed proxy on this machine that a running userspace tailscaled does not hold, for 203.0.113.9: %d, shown at %s; want 204 at 203.0.113.9", got.code, got.shown)
+	}
+}
