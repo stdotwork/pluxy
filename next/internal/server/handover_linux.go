@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -16,42 +17,59 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
-var procRoot = "/proc"
+var (
+	procRoot   = "/proc"
+	distroRoot = "/"
+)
 
-const daemonsReused = time.Second
+const (
+	daemonsReused     = time.Second
+	noDaemonsReused   = 100 * time.Millisecond
+	userspaceTunName  = "userspace-networking"
+	tailscaledProgram = "tailscaled"
+)
 
-type userspaceDaemon struct {
-	pid string
-	uid uint32
+type tailscaled struct {
+	pid       string
+	uid       uint32
+	userspace bool
+	hidden    bool
 }
+
+func (d tailscaled) canTell() bool { return d.userspace || !d.hidden }
 
 var daemons struct {
 	sync.Mutex
 	root string
-	list []userspaceDaemon
+	list []tailscaled
 	at   time.Time
 }
 
-func knownDaemons(rescan bool) []userspaceDaemon {
+func knownDaemons(rescan bool) []tailscaled {
 	daemons.Lock()
 	defer daemons.Unlock()
-	if rescan || daemons.root != procRoot || time.Since(daemons.at) >= daemonsReused {
-		daemons.root, daemons.list, daemons.at = procRoot, userspaceTailscaleds(), time.Now()
+	reused := daemonsReused
+	if len(daemons.list) == 0 {
+		reused = noDaemonsReused
+	}
+	if rescan || daemons.root != procRoot || time.Since(daemons.at) >= reused {
+		daemons.root, daemons.list, daemons.at = procRoot, runningTailscaleds(), time.Now()
 	}
 	return daemons.list
 }
 
-// In userspace networking, tailscaled passes each tailnet connection to one of this machine's
-// Tailscale addresses on to 127.0.0.1 at the same port, from a socket of its own.
+// tailscaled passes a tailnet connection on to 127.0.0.1 at the same port, from a socket of its
+// own: in userspace networking every connection to one of this machine's Tailscale addresses, and
+// in any mode one that `tailscale serve --tcp` forwards there.
 // https://github.com/tailscale/tailscale/blob/v1.104.2/wgengine/netstack/netstack.go#L1773-L1774
-func heldByUserspaceTailscale(peer, local netip.AddrPort) bool {
+func heldByTailscale(peer, local netip.AddrPort) bool {
 	list := knownDaemons(false)
-	if len(list) == 0 {
+	if !slices.ContainsFunc(list, tailscaled.canTell) {
 		return false
 	}
 	s, ok := connSocket(peer, local)
 	if !ok {
-		return false
+		return true
 	}
 	held, gone := daemonHolds(list, s)
 	if gone {
@@ -60,13 +78,13 @@ func heldByUserspaceTailscale(peer, local netip.AddrPort) bool {
 	return held
 }
 
-func daemonHolds(list []userspaceDaemon, s procSocket) (held, gone bool) {
+func daemonHolds(list []tailscaled, s procSocket) (held, gone bool) {
 	for _, d := range list {
 		switch d.holds(s.inode) {
 		case socketHeld:
 			return true, false
 		case socketHidden:
-			if d.uid == s.uid {
+			if d.userspace && d.uid == s.uid {
 				return true, false
 			}
 		case daemonGone:
@@ -76,12 +94,12 @@ func daemonHolds(list []userspaceDaemon, s procSocket) (held, gone bool) {
 	return false, gone
 }
 
-func userspaceTailscaleds() []userspaceDaemon {
+func runningTailscaleds() []tailscaled {
 	entries, err := os.ReadDir(procRoot)
 	if err != nil {
 		return nil
 	}
-	var out []userspaceDaemon
+	var out []tailscaled
 	for _, e := range entries {
 		pid := e.Name()
 		if strings.Trim(pid, "0123456789") != "" {
@@ -89,11 +107,7 @@ func userspaceTailscaleds() []userspaceDaemon {
 		}
 		dir := filepath.Join(procRoot, pid)
 		comm, err := private.ReadFile(filepath.Join(dir, "comm"))
-		if err != nil || strings.TrimSuffix(string(comm), "\n") != "tailscaled" {
-			continue
-		}
-		cmdline, err := private.ReadFile(filepath.Join(dir, "cmdline"))
-		if err != nil || !asksUserspaceNetworking(strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00")[1:]) {
+		if err != nil || strings.TrimSuffix(string(comm), "\n") != tailscaledProgram {
 			continue
 		}
 		info, err := os.Stat(dir)
@@ -104,13 +118,27 @@ func userspaceTailscaleds() []userspaceDaemon {
 		if !ok {
 			continue
 		}
-		out = append(out, userspaceDaemon{pid: pid, uid: st.Uid})
+		d := tailscaled{pid: pid, uid: st.Uid}
+		if cmdline, err := private.ReadFile(filepath.Join(dir, "cmdline")); err == nil {
+			d.userspace = runsUserspaceNetworking(strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00")[1:])
+		}
+		if _, err := os.ReadDir(filepath.Join(dir, "fd")); errors.Is(err, fs.ErrPermission) {
+			d.hidden = true
+		}
+		out = append(out, d)
 	}
 	return out
 }
 
-func asksUserspaceNetworking(args []string) bool {
-	tun := ""
+func runsUserspaceNetworking(args []string) bool {
+	tun, set := tunFlag(args)
+	if !set {
+		tun = defaultTunNames()
+	}
+	return slices.Contains(strings.Split(tun, ","), userspaceTunName)
+}
+
+func tunFlag(args []string) (tun string, set bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -127,9 +155,23 @@ func asksUserspaceNetworking(args []string) bool {
 			i++
 			value = args[i]
 		}
-		tun = value
+		tun, set = value, true
 	}
-	return tun == "userspace-networking"
+	return tun, set
+}
+
+// tailscaled's --tun defaults to a list ending in userspace networking on Synology, and to
+// userspace networking in ChromeOS's Linux container, which tailscale tells apart by these files.
+// https://github.com/tailscale/tailscale/blob/v1.104.2/cmd/tailscaled/tailscaled.go#L87-L102
+// https://github.com/tailscale/tailscale/blob/v1.104.2/version/distro/distro.go#L75-L92
+func defaultTunNames() string {
+	if info, err := os.Stat(filepath.Join(distroRoot, "usr", "syno")); err == nil && info.IsDir() {
+		return "tailscale0," + userspaceTunName
+	}
+	if _, err := os.Stat(filepath.Join(distroRoot, "opt", "google", "cros-containers", "bin", "garcon")); err == nil {
+		return userspaceTunName
+	}
+	return "tailscale0"
 }
 
 type holding int
@@ -141,7 +183,7 @@ const (
 	daemonGone
 )
 
-func (d userspaceDaemon) holds(inode string) holding {
+func (d tailscaled) holds(inode string) holding {
 	dir := filepath.Join(procRoot, d.pid, "fd")
 	fds, err := os.ReadDir(dir)
 	switch {

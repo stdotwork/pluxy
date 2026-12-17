@@ -49,22 +49,37 @@ the header says. So a proxy on this machine that forwards calls from elsewhere d
 to them, as long as it adds one of those headers. Apache, Caddy, Traefik, ngrok, Tailscale Serve and
 Cloudflare do by default; nginx, HAProxy and a raw TCP forward (such as `tailscale serve --tcp` or
 `--tls-terminated-tcp`, or an SSH tunnel) add none, and every call they pass on counts as from this
-machine. Have such a proxy send `X-Forwarded-For` (in nginx,
-`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+machine, except where core sees that Tailscale passed it on (below). Have such a proxy send
+`X-Forwarded-For` (in nginx, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
 
-Tailscale in userspace networking (`tailscaled` started with `--tun=userspace-networking`, as
-Tailscale's container image does by default) passes every connection from the tailnet to this
-machine's Tailscale addresses on to `127.0.0.1` at the same port, without a header. So a core that
-listens only on `127.0.0.1` is reachable from the tailnet there. On Linux, core finds who holds the
-other end of a call's connection (in `/proc`), and when it is such a `tailscaled`, the call counts
-as passed on by a proxy on this machine that core cannot tell callers apart behind (below): not
-from this machine, at `127.0.0.1`. Where core cannot see that `tailscaled`'s open connections
-(it runs as root and core as another user), a connection opened by `tailscaled`'s user counts that
-way too, so while it runs, root's own calls to core do not count as from this machine. Core does not
-see a `tailscaled` in another container (another process namespace) or hidden by `/proc`'s
-`hidepid` option, and does not look on macOS or Windows, whose Tailscale apps give the machine a
-network interface and do not pass connections on this way; there such calls count as from this
-machine.
+Tailscale passes some calls from the tailnet on to `127.0.0.1` without a header. In userspace
+networking (`tailscaled --tun=userspace-networking`, which Tailscale's container image uses by
+default, Synology falls back to when it cannot make a TUN device, and ChromeOS's Linux container uses
+by default), it passes every connection to this machine's Tailscale addresses on to `127.0.0.1` at
+the same port, so a core that listens only on `127.0.0.1` is reachable from the tailnet there. In any
+mode, `tailscale serve --tcp` and `--tls-terminated-tcp` pass their connections on the same way. On
+Linux, core looks up who holds the other end of a loopback call's connection (in `/proc`). When that
+is a program named `tailscaled`, whatever its flags, the call counts as passed on by a proxy on this
+machine that core cannot tell callers apart behind (below): not from this machine, at `127.0.0.1`.
+So does a call whose connection core cannot find at all (its program has closed it already) while a
+`tailscaled` runs that core can check this way. Where core cannot see a `tailscaled`'s open
+connections (it runs as root and core as another user), core goes by the user instead, and only for
+a `tailscaled` that may use userspace networking (its `--tun` lists `userspace-networking`, or it has
+no `--tun` and runs on Synology or in ChromeOS's Linux container): a connection opened by that user
+counts as passed on, so while it runs, root's own calls to core do not count as from this machine.
+So behind a root `tailscaled` with a TUN device, when core runs as another user, a call through
+`tailscale serve --tcp` counts as from this machine.
+
+Core does not see a `tailscaled` outside its own process namespace, or one hidden by `/proc`'s
+`hidepid` option. The usual container setup is such a case: Tailscale in a sidecar container that
+shares core's network namespace (Docker Compose's `network_mode: service:<tailscale container>`, or a
+Kubernetes pod) passes tailnet calls on to core's `127.0.0.1`, and they count as from this machine.
+There `management_allow_remote` does not stop tailnet devices, and five wrong management keys only
+block for 10 seconds, so the management key alone guards the API: keep a long random one (as
+`pluxy init` makes), keep `management_allow_remote` off so that callers reaching core any other way
+are still refused, and limit which tailnet devices may reach core's port with Tailscale's access
+rules. Core does not look on macOS or Windows, whose Tailscale apps give the machine a network
+interface; there calls Tailscale passes on to `127.0.0.1` count as from this machine.
 
 A proxy on this machine that runs as root, as Tailscale Serve and Funnel do where Tailscale runs as
 root (tailscaled on Linux; on macOS the Standalone app and the open-source tailscaled, not the Mac

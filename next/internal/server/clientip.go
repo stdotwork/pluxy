@@ -149,7 +149,7 @@ func clientOf(trusted []netip.Prefix, r *http.Request) client {
 	return c
 }
 
-var tailscaleHandedOver = heldByUserspaceTailscale
+var tailscaleHandedOver = heldByTailscale
 
 type connFacts struct {
 	once       sync.Once

@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-const tcpEstablished = "01"
-
 func SeesBehindRootProxy() bool { return true }
 
 func connOwner(peer, local netip.AddrPort) (uint32, bool) {
@@ -26,12 +24,13 @@ type procSocket struct {
 }
 
 // Linux lists a socket its program has closed (TIME_WAIT, or FIN_WAIT2 once closed) with uid 0 and
-// inode 0, whoever opened it, so only an established socket with an inode names its owner.
+// inode 0, whoever opened it, so only a socket with an inode names its owner. One its program has
+// only shut down for writing (FIN_WAIT1, FIN_WAIT2) keeps its inode and owner.
 // https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_ipv4.c#L2948
 func findConnSocket(table []byte, peer, local netip.AddrPort) (procSocket, bool) {
 	for line := range bytes.Lines(table) {
 		f := strings.Fields(string(line))
-		if len(f) < 10 || f[3] != tcpEstablished || f[9] == "0" {
+		if len(f) < 10 || f[9] == "0" {
 			continue
 		}
 		from, ok := procAddrPort(f[1])
