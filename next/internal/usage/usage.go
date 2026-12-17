@@ -144,6 +144,7 @@ type Store struct {
 	closeTimeout    time.Duration
 	flushTimeout    time.Duration
 	writeLine       func(day string, line []byte) error
+	saveSeq         func(data []byte) error
 	onReadRaw       func(day string)
 	openSeq         uint64
 	queuedSeq       atomic.Uint64
