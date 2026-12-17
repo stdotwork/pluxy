@@ -77,10 +77,14 @@ var tools = []tool{
 	},
 	{
 		name: "route", title: "Who would serve a model",
-		description: "The accounts a request for this model would try now, in order, and why each other account that offers it is left out (out of quota, cooling down, needs sign-in, turned off), with until when.",
-		properties:  map[string]any{"model": stringProperty("the model name as a client sends it")},
-		required:    []string{"model"},
-		run:         routeOf,
+		description: "The accounts a request for this model would try now, in order, and why each other account that offers it is left out (out of quota, cooling down, needs sign-in, turned off), with until when. " +
+			"For this coding tool's own session when it tells pluxy's tools which one it is, or the session given: the account it is pinned or bound to.",
+		properties: map[string]any{
+			"model":   stringProperty("the model name as a client sends it"),
+			"session": stringProperty(sessionHelp),
+		},
+		required: []string{"model"},
+		run:      routeOf,
 	},
 	{
 		name: "recent_requests", title: "Recent requests",
@@ -117,11 +121,70 @@ var tools = []tool{
 		required: []string{"tool", "model"},
 		run:      setClientModel,
 	},
+	{
+		name: "pin_session", title: "Keep this session on one account",
+		description: "Send every request of this coding tool's session to one account, for each model that account serves (a model it does not serve, such as another provider's, routes as usual). " +
+			"While the account is out of quota, cooling down or needs sign-in, the session's requests fail instead of moving to another account. " +
+			"The pin ends with unpin_session, when the account is removed, when core restarts, or once the session sends no request for routing.session_affinity.ttl_ms (an hour by default). Pinning again moves it.",
+		properties: map[string]any{
+			"account": stringProperty("the account's id from quota or status"),
+			"session": stringProperty(sessionHelp),
+		},
+		required: []string{"account"},
+		run:      pinSession,
+	},
+	{
+		name: "unpin_session", title: "Stop keeping this session on one account",
+		description: "Route this coding tool's session as usual again, after pin_session.",
+		properties:  map[string]any{"session": stringProperty(sessionHelp)},
+		run:         unpinSession,
+	},
+}
+
+const sessionHelp = "a session ID as the coding tool sends it to pluxy (default: this coding tool's own session, when it tells pluxy's tools which one it is)"
+
+const (
+	claudeCodeClient     = "claude-code"
+	claudeCodeSessionEnv = "CLAUDE_CODE_SESSION_ID"
+	codexSessionMeta     = "sessionId"
+	openCodeSessionMeta  = "ai.opencode/sessionID"
+)
+
+type callerSession struct {
+	id, from, note string
+}
+
+func (c *session) caller(a arguments) callerSession {
+	if s := a.text("session"); s != "" {
+		return callerSession{id: s, from: "argument"}
+	}
+	for _, m := range []struct{ key, from string }{{codexSessionMeta, "codex"}, {openCodeSessionMeta, "opencode"}} {
+		var s string
+		if json.Unmarshal(c.meta[m.key], &s) == nil && strings.TrimSpace(s) != "" {
+			return callerSession{id: strings.TrimSpace(s), from: m.from}
+		}
+	}
+	if c.server.clientName() == claudeCodeClient {
+		if s := c.server.env(claudeCodeSessionEnv); s != "" {
+			return callerSession{id: s, from: "claude-code",
+				note: "Claude Code gives pluxy's tools the session they started in; after /clear its requests are a new session: pin that one with session set to the value of $" + claudeCodeSessionEnv + " in Claude Code's shell"}
+		}
+	}
+	return callerSession{}
+}
+
+func (c *session) needSession(a arguments) (callerSession, error) {
+	if s := c.caller(a); s.id != "" {
+		return s, nil
+	}
+	return callerSession{}, errors.New("session is required: this coding tool does not tell pluxy's tools which session is calling. " +
+		"Pass the session ID it sends pluxy, such as the value of $" + claudeCodeSessionEnv + " in Claude Code's shell")
 }
 
 type session struct {
 	ctx    context.Context
 	server *Server
+	meta   map[string]json.RawMessage
 }
 
 func (c *session) try(command Command, method, path string, query url.Values, in, out any) ([]byte, error) {
@@ -365,7 +428,12 @@ func routeOf(c *session, a arguments) (any, error) {
 		return nil, err
 	}
 	command := Command{Words: "route", Args: []string{model}}
-	body, err := c.get(command, "/route", url.Values{"model": {model}}, nil)
+	query := url.Values{"model": {model}}
+	if s := c.caller(a); s.id != "" {
+		command.Flags = []string{"--session", s.id}
+		query.Set("session", s.id)
+	}
+	body, err := c.get(command, "/route", query, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -548,4 +616,45 @@ func setClientModel(c *session, a arguments) (any, error) {
 		return nil, err
 	}
 	return r, nil
+}
+
+func pinSession(c *session, a arguments) (any, error) {
+	account, err := a.need("account")
+	if err != nil {
+		return nil, err
+	}
+	s, err := c.needSession(a)
+	if err != nil {
+		return nil, err
+	}
+	var p management.SessionPin
+	command := Command{Words: "session pin", Args: []string{s.id, account}}
+	if _, err := c.call(command, http.MethodPut, management.SessionPinPath(s.id), nil, management.SessionPinRequest{Account: account}, &p); err != nil {
+		return nil, err
+	}
+	until, _ := c.whenTime(p.Expires)
+	out := map[string]any{
+		"session": p.Session, "session_from": s.from, "account": p.ID, "public_id": p.Account, "name": p.Name,
+		"until_quiet": until, "unpin": fmt.Sprintf("unpin_session, or pluxy session unpin %q", p.Session),
+	}
+	if s.note != "" {
+		out["note"] = s.note
+	}
+	return out, nil
+}
+
+func unpinSession(c *session, a arguments) (any, error) {
+	s, err := c.needSession(a)
+	if err != nil {
+		return nil, err
+	}
+	command := Command{Words: "session unpin", Args: []string{s.id}}
+	if _, err := c.try(command, http.MethodDelete, management.SessionPinPath(s.id), nil, nil, nil); err != nil {
+		var ae *management.APIError
+		if !errors.As(err, &ae) || ae.Status != http.StatusNotFound {
+			return nil, c.server.stepFailed(command, err)
+		}
+		return map[string]any{"session": s.id, "session_from": s.from, "was_pinned": false}, nil
+	}
+	return map[string]any{"session": s.id, "session_from": s.from, "was_pinned": true}, nil
 }

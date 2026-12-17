@@ -283,6 +283,15 @@ type Plan struct {
 	Order        []PlanStep    `json:"order"`
 	LeftOut      []PlanLeftOut `json:"left_out"`
 	ProvidersOff []ProviderOff `json:"providers_off,omitempty"`
+	SessionPin   *PlanPin      `json:"session_pin,omitempty"`
+}
+
+type PlanPin struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name,omitempty"`
+	Account string    `json:"account"`
+	Expires time.Time `json:"expires"`
+	Applies bool      `json:"applies"`
 }
 
 type PlanBound struct {
@@ -345,6 +354,44 @@ const (
 )
 
 func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
+	if req.Pin != "" || req.Session == "" {
+		return r.plan(ctx, req)
+	}
+	pin, ok := r.state.pins.peek(req.Session, r.now())
+	if !ok {
+		return r.plan(ctx, req)
+	}
+	known, _ := r.knownSnapshot()
+	sp := &PlanPin{ID: pin.Account, Name: pin.Account, Account: r.state.PublicID(pin.Account), Expires: pin.Expires.UTC()}
+	if i := slices.IndexFunc(known, func(a *Account) bool { return a.ID == pin.Account }); i >= 0 {
+		sp.Name = cmp.Or(known[i].Name, pin.Account)
+	}
+	pinnedReq := req
+	pinnedReq.Pin = sp.Account
+	p := r.plan(ctx, pinnedReq)
+	if sp.Applies = pinApplies(p, pin.Account); !sp.Applies {
+		p = r.plan(ctx, req)
+	}
+	for i := range p.LeftOut {
+		if p.LeftOut[i].Reason == LeftNotPinned {
+			p.LeftOut[i].Why = fmt.Sprintf("the session is pinned to account %s", sp.Account)
+		}
+	}
+	p.Pin, p.SessionPin = "", sp
+	return p
+}
+
+func pinApplies(p Plan, id string) bool {
+	if slices.ContainsFunc(p.Order, func(s PlanStep) bool { return s.ID == id }) {
+		return true
+	}
+	return slices.ContainsFunc(p.LeftOut, func(l PlanLeftOut) bool {
+		_, missed := dropRank[l.Reason]
+		return l.ID == id && !missed
+	})
+}
+
+func (r *Router) plan(ctx context.Context, req PlanRequest) Plan {
 	model := req.Model
 	known, creds := r.knownSnapshot()
 	routed := r.routed(known)

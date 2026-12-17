@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/hex"
 	"fmt"
 	"log"
@@ -62,6 +63,91 @@ func (c *Core) handleRoute(m *server.Management) {
 		c.explainProviders(s, &p)
 		respond.JSON(w, http.StatusOK, management.RouteReply(p))
 	})
+
+	m.Handle("GET /session-pins", func(w http.ResponseWriter, r *http.Request) {
+		s, release := c.acquire()
+		defer release()
+		out := management.SessionPinsReply{Pins: []management.SessionPin{}}
+		for _, p := range s.Router.SessionPins() {
+			out.Pins = append(out.Pins, c.sessionPin(s, p))
+		}
+		respond.JSON(w, http.StatusOK, out)
+	})
+
+	m.Handle("PUT /session-pins/{session}", func(w http.ResponseWriter, r *http.Request) {
+		session, ok := pinnedSession(w, r)
+		if !ok {
+			return
+		}
+		var req management.SessionPinRequest
+		if !respond.ReadStrict(w, r, &req) {
+			return
+		}
+		name := strings.TrimSpace(req.Account)
+		if name == "" {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "account is required")
+			return
+		}
+		s, release := c.acquire()
+		defer release()
+		a, ok := c.namedAccount(s, name)
+		if !ok {
+			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", name))
+			return
+		}
+		if a.QuotaOnly || c.quotaReader(s, a.Extension) {
+			respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", name))
+			return
+		}
+		respond.JSON(w, http.StatusOK, c.sessionPin(s, s.Router.PinSession(session, a.ID)))
+	})
+
+	m.Handle("DELETE /session-pins/{session}", func(w http.ResponseWriter, r *http.Request) {
+		session, ok := pinnedSession(w, r)
+		if !ok {
+			return
+		}
+		s, release := c.acquire()
+		defer release()
+		if !s.Router.UnpinSession(session) {
+			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("session %q is not pinned", session))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func pinnedSession(w http.ResponseWriter, r *http.Request) (string, bool) {
+	session := route.NormalizeSession(r.PathValue("session"))
+	if session == "" {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "session must not be empty or hold control characters")
+	}
+	return session, session != ""
+}
+
+func (c *Core) namedAccount(s *snapshot, name string) (route.Account, bool) {
+	if a, ok := c.account(s, name); ok {
+		return a, true
+	}
+	for _, a := range s.Config.Accounts() {
+		if c.state.PublicID(a.ID) == name {
+			return c.account(s, a.ID)
+		}
+	}
+	for _, r := range c.creds.Records() {
+		if c.state.PublicID(r.ID) == name {
+			return c.account(s, r.ID)
+		}
+	}
+	return route.Account{}, false
+}
+
+func (c *Core) sessionPin(s *snapshot, p route.SessionPin) management.SessionPin {
+	out := management.SessionPin{Session: p.Session, ID: p.Account, Name: p.Account, Account: c.state.PublicID(p.Account), Expires: p.Expires.UTC()}
+	if a, ok := c.account(s, p.Account); ok {
+		out.Name = cmp.Or(a.Name, p.Account)
+	}
+	return out
 }
 
 func (c *Core) knowsAccount(s *snapshot, pin string) bool {

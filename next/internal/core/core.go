@@ -1055,6 +1055,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	}
 	known := func(id string) bool { _, ok := c.account(next, id); return ok }
 	c.state.RetainQuotas(known)
+	c.state.RetainPins(known)
 	c.quotas.Retain(known)
 	for id, g := range next.exts {
 		g.SetPolicy(policy(c.extensionConfig(next, id)))
@@ -1278,6 +1279,7 @@ func (c *Core) accountsChanged() {
 	if err := s.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
 	}
+	c.state.RetainPins(func(id string) bool { _, ok := c.account(s, id); return ok })
 	c.wakeForLeases(now)
 	c.checkAccounts(s, inService(accounts))
 }

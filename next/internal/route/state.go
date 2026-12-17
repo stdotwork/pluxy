@@ -92,6 +92,7 @@ type State struct {
 	modelOrder   *list.List
 	active       map[string]int
 	affinity     *affinity
+	pins         *sessionPins
 	rotation     *rotation
 	lastSweep    time.Time
 	gens         uint64
@@ -307,7 +308,7 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 }
 
 func NewState() *State {
-	return &State{scopes: map[scopeKey]*scopeState{}, modelOrder: list.New(), active: map[string]int{}, affinity: newAffinity(), rotation: newRotation(),
+	return &State{scopes: map[scopeKey]*scopeState{}, modelOrder: list.New(), active: map[string]int{}, affinity: newAffinity(), pins: newSessionPins(), rotation: newRotation(),
 		since: map[scopeKey]uint64{}, revs: map[string]uint64{}, last: map[string]lastFailure{}, running: map[uint64]struct{}{}, rand: rand.Float64,
 		bans: map[string]banState{}, banLevels: map[string]banLevel{}, unbannedSeq: map[string]uint64{}, readings: map[string]accountReading{},
 		streaks: map[string]*streak{}, pauses: map[string]*pause{}, upstreams: map[string]string{}, turns: map[string]uint64{}, takeOutAfter: defaultTakeOutAfter, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}

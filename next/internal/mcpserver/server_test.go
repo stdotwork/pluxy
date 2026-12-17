@@ -222,7 +222,7 @@ func TestServesBothProtocolEras(t *testing.T) {
 			writes = append(writes, tool.Name)
 		}
 	}
-	if len(list.Tools) != len(tools) || strings.Join(writes, ",") != "set_client_model" {
+	if len(list.Tools) != len(tools) || strings.Join(writes, ",") != "set_client_model,pin_session,unpin_session" {
 		t.Errorf("%d tools, writes %v", len(list.Tools), writes)
 	}
 	if e := got[5].Error; e == nil || e.Code != -32601 {

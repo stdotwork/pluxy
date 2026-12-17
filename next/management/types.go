@@ -428,6 +428,22 @@ type VertexImportReply struct {
 
 type RouteReply = route.Plan
 
+type SessionPin struct {
+	Session string    `json:"session"`
+	ID      string    `json:"id"`
+	Name    string    `json:"name,omitempty"`
+	Account string    `json:"account"`
+	Expires time.Time `json:"expires"`
+}
+
+type SessionPinsReply struct {
+	Pins []SessionPin `json:"pins"`
+}
+
+type SessionPinRequest struct {
+	Account string `json:"account"`
+}
+
 type ChainStep = route.Step
 
 type Chain struct {
