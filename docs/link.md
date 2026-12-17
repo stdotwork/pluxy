@@ -17,7 +17,7 @@ keeps the rest of its own settings, such as its address, logs and updates.
 | | Standalone | Home | Device |
 | --- | --- | --- | --- |
 | Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it takes link requests for a while), then approving one | `pluxy link <home>` (or `pluxy link` to pick a home it finds), once the home approves it |
-| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json`, `state/home-usage.json`, and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings, and `state/home-usage.jsonl` while usage records wait for the home |
+| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json`, and `.moves-taken` in its credentials folder once it has removed an account a device moved to it ([below](#moving-a-sign-in-to-the-home)) | `state/home-link.json`, `state/home-usage.json`, and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings, and `state/home-usage.jsonl` while usage records wait for the home |
 | Runs | nothing for linking | one WebSocket per device online | one WebSocket to its home |
 
 A standalone pluxy runs no link code, writes no link file (beyond `state/link-ended.json`, which says why its last link or link request ended) and answers 404 to everything under
@@ -282,8 +282,17 @@ A sign-in a device made itself stays its own. To give it to the home, run `pluxy
    link token and `{"move", "account"}`, where `move` is a random ID made for this move and `account`
    is the account as the home lends one, plus its credential with the refresh token;
 3. the home keeps it as its own account, with the same ID, and answers `{"account"}`, the ID it
-   has there. A move the home already took from this device under the same `move` ID gets the same
-   answer and no second account;
+   has there. The account's record on the home says which device moved it under which `move` ID,
+   written with the account itself, and when the account is removed there the home first adds that
+   to `.moves-taken` in its credentials folder (readable by its owner only, mode 0600, the newest
+   1024 kept). A move the home already took from this device under the same `move` ID gets the same
+   answer and no second account, also after the home restarts and also when the account has been
+   removed on the home since: the home then adds nothing, so an account removed there does not come
+   back, and the device finishes the move as below. While `.moves-taken` cannot be read, the home
+   takes no move (it answers 500, so the device's move stays pending) and refuses to remove an
+   account a device moved to it; fix the file or remove it. Only removing the account on the home records
+   a move: undoing a failed take-over, and a device deleting its own copy once its home took it, neither
+   write the file nor need it;
 4. the device then deletes its own copy and tells the home (`leases.again`) to send its accounts
    again, so the account comes back to the device as a lent one, with no refresh token. From then
    on only the home refreshes it.

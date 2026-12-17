@@ -460,6 +460,36 @@ func TestAMoveWhoseReplyFailsStaysPausedUntilTheHomeConfirms(t *testing.T) {
 	}
 }
 
+func TestAMoveTheHomeTookIsNotTakenAgainAfterItsAccountIsRemovedThere(t *testing.T) {
+	srv := oauthtest.New(t)
+	home, dev, front := movePendingBehindAFront(t, srv, "502")
+	home.restart(t)
+	within(t, 60*time.Second, "the restarted home answers the move sent again", func() bool {
+		return front.moves.Load() >= 2
+	})
+	if r := home.cli(t, "account", "remove", "mine"); r.code != 0 {
+		t.Fatalf("removing mine on the home: %+v", r)
+	}
+	home.restart(t)
+	within(t, 60*time.Second, "the home answers the move sent again after the account was removed there", func() bool {
+		return front.moves.Load() >= 3
+	})
+	if got := home.sources(t); len(got) != 0 {
+		t.Fatalf("the home has %v after a move of an account it removed was sent again, want nothing", got)
+	}
+
+	sent := front.sends("mine")
+	front.fail.Store("")
+	home.restart(t)
+	within(t, 60*time.Second, "the device finishes the move", func() bool {
+		_, ok := dev.sources(t)["mine"]
+		return front.sends("mine") > sent && !ok
+	})
+	if got := home.sources(t); len(got) != 0 {
+		t.Fatalf("the home has %v, want the removed account to stay removed", got)
+	}
+}
+
 func TestATakeOverEndsAPendingMoveWithTheHomesCopy(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)
