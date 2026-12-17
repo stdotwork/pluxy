@@ -818,7 +818,7 @@ Add [`pluxy mcp`](#pluxy-mcp) to a Claude Code, Codex, OpenCode, Pi, Gemini CLI 
 
 ### `pluxy tool disconnect <tool>`
 
-Put back a coding tool's settings as they were before pluxy tool connect, remove the client key it made and the add-on it installed. Pluxy's agent tools go with them: the MCP server and the permissions connect added are taken out, and a file connect made for them is removed. For a tool pluxy added only its agent tools to (`pluxy tool agent-tools <tool> on` on a tool connected another way, such as from the desktop app), it takes those out, says the tool's settings still point at pluxy, and leaves them for whatever made them to undo.
+Put back a coding tool's settings as they were before pluxy tool connect, remove the client key it made and the add-on it installed. It runs the add-on even when the add-on is turned off. Pluxy's agent tools go with them: the MCP server and the permissions connect added are taken out, and a file connect made for them is removed. For a tool pluxy added only its agent tools to (`pluxy tool agent-tools <tool> on` on a tool connected another way, such as from the desktop app), it takes those out, says the tool's settings still point at pluxy, and leaves them for whatever made them to undo.
 
 ### `pluxy tool test <tool>`
 

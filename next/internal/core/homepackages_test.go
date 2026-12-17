@@ -169,6 +169,85 @@ func TestDisconnectingAToolOnALinkedDeviceKeepsTheHomesAddOn(t *testing.T) {
 	}
 }
 
+func connectedWithItsAddOn(t *testing.T, then func(h http.Handler)) (*Core, string, string) {
+	t.Helper()
+	home := connectHome(t)
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, servingCore)
+	c, err := Start(Options{ConfigPath: path, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	installClientTools(t, c.Management())
+	settings := filepath.Join(home, ".claude", "settings.json")
+	original := "{\n  \"theme\": \"dark\"\n}\n"
+	writeTestFile(t, settings, original)
+	if code, _, body := connectCall(t, c.Management(), "connect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	then(c.Management())
+	return c, settings, original
+}
+
+func TestDisconnectingAToolWhoseAddOnIsTurnedOffStillPutsItsFilesBack(t *testing.T) {
+	addon := clientPackages["claude-code"]
+	for name, linked := range map[string]bool{"on its own": false, "linked, off on the home": true} {
+		t.Run(name, func(t *testing.T) {
+			c, settings, original := connectedWithItsAddOn(t, func(h http.Handler) {
+				if rec := manageCall(t, h, http.MethodPost, "/packages/pluxy/claude-code/disable", ""); rec.Code != http.StatusOK {
+					t.Fatalf("turning the add-on off = %d %s", rec.Code, rec.Body)
+				}
+			})
+			if linked {
+				c = restartLinked(t, c, homePackage(addon, false))
+			}
+			code, reply, body := connectCall(t, c.Management(), "disconnect", "claude-code")
+			if code != http.StatusOK || reply.Client.ConnectedByPluxy {
+				t.Fatalf("disconnect with the add-on turned off = %d %s", code, body)
+			}
+			if b, _ := os.ReadFile(settings); string(b) != original {
+				t.Errorf("settings after disconnect = %q, want %q", b, original)
+			}
+			if p, ok := c.cur.Load().pkgs[addon]; linked && (!ok || p.Enabled) {
+				t.Errorf("disconnecting changed the home's add-on: installed %v, enabled %v", ok, p.Enabled)
+			}
+		})
+	}
+}
+
+func TestDisconnectingAToolWhoseAddOnTheHomeHasAndTheDeviceLacksSaysWhatToDo(t *testing.T) {
+	addon := clientPackages["claude-code"]
+	for name, tc := range map[string]struct {
+		home link.HomePackage
+		next string
+	}{
+		"off on the home": {homePackage(addon, false), "turn it on there and this device installs it"},
+		"on on the home":  {homePackage(addon, true), "this device installs it by itself"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, settings, _ := connectedWithItsAddOn(t, func(h http.Handler) {
+				manageCall(t, h, http.MethodDelete, "/packages/pluxy/claude-code", "")
+			})
+			if _, ok := c.cur.Load().pkgs[addon]; ok {
+				t.Fatal("the add-on is still installed")
+			}
+			before, _ := os.ReadFile(settings)
+			c = restartLinked(t, c, tc.home)
+			code, _, body := connectCall(t, c.Management(), "disconnect", "claude-code")
+			if code != http.StatusConflict || !strings.Contains(body, "managed on your home "+atticName) || !strings.Contains(body, tc.next) || strings.Contains(body, "pluxy connects") {
+				t.Fatalf("disconnect without the add-on = %d %s, want 409 naming the home %s, saying %q and not talking of connecting", code, body, atticName, tc.next)
+			}
+			if after, _ := os.ReadFile(settings); string(after) != string(before) {
+				t.Errorf("a refused disconnect changed the settings:\n%s", after)
+			}
+			if _, ok := c.cur.Load().pkgs[addon]; ok {
+				t.Error("disconnecting installed the add-on the home manages")
+			}
+		})
+	}
+}
+
 func TestTheSwitchFromCLIProxyAPIOnALinkedDeviceLeavesTheHomesExtensionsToTheHome(t *testing.T) {
 	index, _ := bundledThemesAs(t, "pluxy/claude")
 	e := newSwitchEnvWith(t, "", "", func(cfgPath string) {
