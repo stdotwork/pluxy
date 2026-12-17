@@ -510,12 +510,21 @@ func (u *uninstaller) removeLeftovers() {
 	if u.stuck {
 		return
 	}
-	switch removed := removeExtensionLeftovers(); len(removed) {
-	case 0:
-	case 1:
-		u.did("Removed %s, the folder of an extension that no longer runs", removed[0])
-	default:
-		u.did("Removed the folders of %d extensions that no longer run, in %s", len(removed), filepath.Dir(removed[0]))
+	var bases []string
+	byBase := map[string][]string{}
+	for _, dir := range removeExtensionLeftovers() {
+		base := filepath.Dir(dir)
+		if _, seen := byBase[base]; !seen {
+			bases = append(bases, base)
+		}
+		byBase[base] = append(byBase[base], dir)
+	}
+	for _, base := range bases {
+		if dirs := byBase[base]; len(dirs) == 1 {
+			u.did("Removed %s, the folder of an extension that no longer runs", dirs[0])
+		} else {
+			u.did("Removed the folders of %d extensions that no longer run, in %s", len(dirs), base)
+		}
 	}
 }
 
