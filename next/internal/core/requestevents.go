@@ -8,6 +8,12 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
+func (c *Core) requestStarted(ev management.RequestStarted) {
+	if err := c.events.Publish(management.EventRequestStarted, ev); err != nil {
+		log.Printf("events: %v", err)
+	}
+}
+
 func (c *Core) requestFinished(ev usage.Event) {
 	if err := c.events.Publish(management.EventRequestFinished, ev); err != nil {
 		log.Printf("events: %v", err)

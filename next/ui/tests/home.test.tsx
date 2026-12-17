@@ -4,6 +4,7 @@ import { type Account, api, type UsageGroup } from "../kit/api";
 import type { SetupClient } from "../kit/api/setup";
 import type { UsageEvent } from "../kit/api/usageEvents";
 import { poolMaths } from "../kit/base";
+import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
 import { FAILED_READ, HomePage } from "../kit/pages/home";
 import {
@@ -19,6 +20,7 @@ import {
   usageQuery,
   verdictOf,
 } from "../kit/pages/home.helpers";
+import { applyInFlight, inFlightChange } from "../kit/pages/homeInFlight";
 import type { Windows } from "../kit/parts/hooks";
 import { forgetWindows } from "../kit/parts/hooks";
 import { formatTime } from "../kit/time";
@@ -457,6 +459,7 @@ async function mount(
 ) {
   let round = -1;
   const calls: string[] = [];
+  const stream: { on?: (event: CoreEvent) => void } = {};
   const prefs = once.prefs ?? new Map<string, string>();
   const host = {
     call: async (method: Method, path: string): Promise<Reply<unknown>> => {
@@ -519,6 +522,12 @@ async function mount(
     },
     features: new Set(),
     address: "http://127.0.0.1:8318",
+    events: (_types: string[], on: (event: CoreEvent) => void) => {
+      stream.on = on;
+      return () => {
+        stream.on = undefined;
+      };
+    },
   } as unknown as Host;
   const kit = {
     host,
@@ -526,6 +535,7 @@ async function mount(
     themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
     unauthorized: () => {},
     extensionsChanged: () => {},
+    events: createEventHub(host),
   } as unknown as Kit;
   const page = await mountIn(
     <KitContext.Provider value={kit}>
@@ -537,6 +547,12 @@ async function mount(
     ...page,
     calls,
     prefs,
+    emit: async (event: Omit<CoreEvent, "id" | "at">) => {
+      await act(async () => {
+        stream.on?.({ id: 1, at: "2026-12-01T03:00:01Z", ...event });
+      });
+      await settle();
+    },
     click: async (node: FakeNode, type = "click") => {
       await act(async () => {
         node.dispatchEvent(new Event(type));
@@ -606,6 +622,40 @@ describe("the page", () => {
     const box = parts(none.root, "home-inflight")[0];
     expect(box?.textContent).toContain("Nothing in flight");
     expect(box?.textContent).not.toContain("being served");
+  });
+
+  test("In flight now counts a request the moment it starts and drops it the moment it ends", async () => {
+    const page = await mount([good], { inflight: ok({ requests: [flight("t1")] }) });
+    const box = () => parts(page.root, "home-inflight")[0]?.textContent ?? "";
+    expect(box()).toContain("1 request being served");
+    const reads = () => page.calls.filter((c) => c === "GET /requests").length;
+    const before = reads();
+    await page.emit({
+      type: "request.started",
+      data: {
+        id: "t2",
+        started_at: "2026-12-01T03:00:01Z",
+        endpoint: "/v1/messages",
+        stream: true,
+        model: "m",
+      },
+    });
+    expect(box()).toContain("2 requests being served");
+    await page.emit({ type: "request.finished", data: { id: "t2", model: "m", failed: false } });
+    expect(box()).toContain("1 request being served");
+    await page.emit({ type: "request.finished", data: { id: "t1", model: "claude-sonnet", failed: false } });
+    expect(box()).toContain("Nothing in flight");
+    expect(reads()).toBe(before);
+  });
+
+  test("In flight now reads the requests again when the event stream starts over", async () => {
+    const page = await mount([good], { inflight: ok({ requests: [] }) });
+    const reads = () => page.calls.filter((c) => c === "GET /requests").length;
+    const before = reads();
+    await page.emit({ type: "ready" });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await settle();
+    expect(reads()).toBe(before + 1);
   });
 
   test("In flight now says nothing when the requests cannot be read, instead of claiming none", async () => {
@@ -1076,5 +1126,61 @@ describe("the page", () => {
     await page.unmount();
     const again = await mount([good], { prefs: page.prefs });
     expect(parts(again.root, "slot")).toHaveLength(0);
+  });
+});
+
+describe("in-flight changes", () => {
+  const event = (type: string, data: unknown) => ({
+    kind: "event" as const,
+    event: { id: 1, type, at: "", data },
+  });
+
+  test("request.started becomes a listed request, once", () => {
+    const change = inFlightChange(
+      event("request.started", {
+        id: "t1",
+        started_at: "2026-12-01T03:00:00Z",
+        model: "m",
+        key_id: "k1",
+        label: "Zed",
+      }),
+    );
+    expect(change).toEqual({
+      kind: "started",
+      request: {
+        id: "t1",
+        started_at: "2026-12-01T03:00:00Z",
+        model: "m",
+        key_id: "k1",
+        endpoint: undefined,
+        stream: undefined,
+      },
+    });
+    if (!change) return;
+    const once = applyInFlight([], change);
+    expect(once.map((r) => r.id)).toEqual(["t1"]);
+    expect(applyInFlight(once, change)).toBe(once);
+  });
+
+  test("request.finished drops the request with its id, and leaves others alone", () => {
+    const listed = [
+      { id: "t1", started_at: "" },
+      { id: "t2", started_at: "" },
+    ];
+    const change = inFlightChange(event("request.finished", { id: "t1", failed: true }));
+    expect(change).toEqual({ kind: "finished", id: "t1" });
+    if (!change) return;
+    expect(applyInFlight(listed, change).map((r) => r.id)).toEqual(["t2"]);
+    expect(applyInFlight(listed, { kind: "finished", id: "nope" })).toBe(listed);
+  });
+
+  test("events without an id, of other types, or with wrong fields change nothing", () => {
+    expect(inFlightChange({ kind: "resync" })).toBeUndefined();
+    expect(inFlightChange(event("request.finished", { model: "m" }))).toBeUndefined();
+    expect(inFlightChange(event("request.started", { id: "t1" }))).toBeUndefined();
+    expect(
+      inFlightChange(event("request.started", { id: "t1", started_at: "x", stream: "yes" })),
+    ).toBeUndefined();
+    expect(inFlightChange(event("account.changed", { id: "t1" }))).toBeUndefined();
   });
 });

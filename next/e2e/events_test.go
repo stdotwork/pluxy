@@ -82,6 +82,25 @@ func (l *eventLog) packageChanges(t *testing.T, want int) []mgmt.PackageChanged 
 	}
 }
 
+func (l *eventLog) await(t *testing.T, typ string) mgmt.Event {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		l.mu.Lock()
+		for _, ev := range l.events {
+			if ev.Type == typ {
+				l.mu.Unlock()
+				return ev
+			}
+		}
+		l.mu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatalf("no %s event", typ)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func eventsConfig(t *testing.T) map[string]any {
 	t.Helper()
 	pkgDir := filepath.Join(t.TempDir(), "packages")

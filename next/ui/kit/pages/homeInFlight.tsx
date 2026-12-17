@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ActiveRequest, type ClientKey, type Package, problem } from "../api";
+import type { EventSignal } from "../events";
 import { requestSource, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -16,7 +17,36 @@ const t = strings("home.inFlight", {
   share: "{name} ({n})",
 });
 
-const AFTER_FINISH_MS = 500;
+const SETTLE_MS = 500;
+
+export type InFlightChange = { kind: "started"; request: ActiveRequest } | { kind: "finished"; id: string };
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const isOptionalString = (v: unknown): v is string | undefined => v === undefined || typeof v === "string";
+const isOptionalBoolean = (v: unknown): v is boolean | undefined => v === undefined || typeof v === "boolean";
+
+export function inFlightChange(signal: EventSignal): InFlightChange | undefined {
+  if (signal.kind !== "event") return undefined;
+  const { type, data } = signal.event;
+  if (!isRecord(data) || typeof data.id !== "string" || data.id === "") return undefined;
+  if (type === "request.finished") return { kind: "finished", id: data.id };
+  if (type !== "request.started" || typeof data.started_at !== "string") return undefined;
+  const { id, started_at, endpoint, stream, model, key_id } = data;
+  if (
+    !isOptionalString(endpoint) ||
+    !isOptionalBoolean(stream) ||
+    !isOptionalString(model) ||
+    !isOptionalString(key_id)
+  )
+    return undefined;
+  return { kind: "started", request: { id, started_at, endpoint, stream, model, key_id } };
+}
+
+export function applyInFlight(requests: ActiveRequest[], change: InFlightChange): ActiveRequest[] {
+  if (change.kind === "finished")
+    return requests.some((r) => r.id === change.id) ? requests.filter((r) => r.id !== change.id) : requests;
+  return requests.some((r) => r.id === change.request.id) ? requests : [...requests, change.request];
+}
 
 export interface InFlightShare {
   name: string;
@@ -79,6 +109,7 @@ export function InFlightNow(props: {
   const naming = useNaming(props.accounts);
   const [requests, setRequests] = useState<ActiveRequest[]>();
   const busy = useRef<Promise<void>>(undefined);
+  const during = useRef<InFlightChange[]>([]);
   const live = useRef(true);
   const soon = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
@@ -90,13 +121,15 @@ export function InFlightNow(props: {
   }, []);
   const load = useCallback((): Promise<void> => {
     if (busy.current) return busy.current;
+    during.current = [];
     const read = api
       .requestsNow()
       .then((r) => {
         if (!live.current) return;
         if (r.status === 401) return unauthorized();
         const list = r.body?.requests;
-        if (problem(r) === undefined && Array.isArray(list)) setRequests(list);
+        if (problem(r) === undefined && Array.isArray(list))
+          setRequests(during.current.reduce(applyInFlight, list));
       })
       .catch(() => {})
       .finally(() => {
@@ -109,12 +142,17 @@ export function InFlightNow(props: {
     void load();
   }, [load, props.refreshed]);
   usePoll(load, props.pollMs);
-  useCoreEvents(["request.finished"], () => {
+  useCoreEvents(["request.started", "request.finished"], (signal) => {
+    const change = inFlightChange(signal);
+    if (change) {
+      if (busy.current) during.current.push(change);
+      setRequests((now) => now && applyInFlight(now, change));
+    }
     if (soon.current !== undefined) return;
     soon.current = setTimeout(() => {
       soon.current = undefined;
       void load();
-    }, AFTER_FINISH_MS);
+    }, SETTLE_MS);
   });
   if (!requests) return null;
   const now = inFlightOf({

@@ -136,7 +136,7 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held 
 		}
 	}
 	r, t := requestTrace(r)
-	m := g.newMeter(r, arrived, req, clientToken(r, true))
+	m := g.startMeter(r, arrived, req, clientToken(r, true))
 	if m != nil {
 		m.untimed = true
 	}

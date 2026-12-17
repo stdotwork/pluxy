@@ -242,6 +242,32 @@ func TestRunningRequests(t *testing.T) {
 		c.expect(t, http.StatusNotFound, http.MethodPost, "/requests/"+s.trace+"/cancel", nil)
 	})
 
+	t.Run("a held stream is announced by request.started and ended by request.finished of the same trace", func(t *testing.T) {
+		events := followEvents(t, c.base, "request.started", "request.finished")
+		s := c.hold(t)
+		c.waitListed(t, 1)
+		started := events.await(t, "request.started")
+		var on struct {
+			ID, Endpoint, Model string
+			StartedAt           time.Time `json:"started_at"`
+			Stream              bool
+		}
+		if err := json.Unmarshal(started.Data, &on); err != nil || on.ID != s.trace || on.Model != "gated" || on.Endpoint != "/v1/chat/completions" || !on.Stream || on.StartedAt.IsZero() {
+			t.Errorf("request.started = %s, want the held request %s", started.Data, s.trace)
+		}
+		if strings.Contains(string(started.Data), clientKey) {
+			t.Errorf("request.started holds the client key: %s", started.Data)
+		}
+		c.expect(t, http.StatusOK, http.MethodPost, "/requests/"+s.trace+"/cancel", nil)
+		rest(s.body)
+		finished := events.await(t, "request.finished")
+		var off struct{ ID string }
+		if err := json.Unmarshal(finished.Data, &off); err != nil || off.ID != s.trace || finished.ID <= started.ID {
+			t.Errorf("request.finished %d = %s after request.started %d, want the same trace %s", finished.ID, finished.Data, started.ID, s.trace)
+		}
+		c.waitListed(t, 0)
+	})
+
 	t.Run("pluxy requests shows a held stream and pluxy request cancel ends it", func(t *testing.T) {
 		s := c.hold(t)
 		c.waitListed(t, 1)
