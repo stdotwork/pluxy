@@ -915,7 +915,7 @@ back.
   a model picked inside Crush later is kept in Crush's own data folder and can take the place of the one connect wrote.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off
-  (connect only: `disconnect` runs a turned-off add-on) or revoked, when its files changed since it was
+  (connect only: `disconnect` and taking the agent tools out run a turned-off add-on) or revoked, when its files changed since it was
   installed, or when it cannot run with this core. An
   add-on that connect installed is removed again by `disconnect` (and by a connect that wrote
   nothing); one installed by hand stays. What the add-on keeps in `state/tool-data/` stays too.
@@ -1056,7 +1056,7 @@ settings point at this core, as the desktop app's tool pages connect Claude Code
 with the app's own copy of the add-on: core installs the tool's add-on from the packages that come with
 pluxy when it is not installed, adds the agent tools, and keeps a record of them alone
 (`agent_tools_only` in the record; `connected_by_pluxy` stays false). `{"on": false}` then takes them
-out, removes the record, and removes the add-on when this installed it. 400 `invalid_request` without `on`; 404 `not_found` for a tool
+out, removes the record, and removes the add-on when this installed it. `{"on": false}` runs the add-on even while it is turned off, as `disconnect` does; on a linked device that lacks an add-on its home manages, it is 409 `conflict` naming the home, as for `disconnect`. 400 `invalid_request` without `on`; 404 `not_found` for a tool
 core has no add-on for; 409 `conflict` when core did not connect the tool and its settings do not point
 at this core (connect it first), or its add-on is no longer installed; 422 `unsupported` for a tool other than `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` and `kilo`, or an
 add-on too old to add them; 422 `refused` for a file the add-on refuses, as for connect. When a connect

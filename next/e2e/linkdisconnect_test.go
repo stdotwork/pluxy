@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,9 +12,15 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
-func TestADeviceDisconnectsAToolWhileItsHomeHasTheAddOnTurnedOff(t *testing.T) {
-	t.Parallel()
-	const addon = "pluxy/claude-code"
+const claudeCodeAddOn = "pluxy/claude-code"
+
+type linkedToolDevice struct {
+	dev              linkCore
+	settings, theirs string
+}
+
+func deviceWhoseHomeHasTheClaudeCodeAddOnOff(t *testing.T) linkedToolDevice {
+	t.Helper()
 	home := startLinkCore(t)
 	installClientAddOns(t, home.base, "claude-code")
 
@@ -59,13 +66,20 @@ func TestADeviceDisconnectsAToolWhileItsHomeHasTheAddOnTurnedOff(t *testing.T) {
 
 	linkDevice(t, home, dev)
 	enabled := func() bool {
-		p, ok := devicePackage(t, dev.base, addon)
+		p, ok := devicePackage(t, dev.base, claudeCodeAddOn)
 		return ok && p.Enabled
 	}
-	if r := home.cli(t, "ext", "disable", addon); r.code != 0 {
-		t.Fatalf("pluxy ext disable %s on the home: %s", addon, r)
+	if r := home.cli(t, "ext", "disable", claudeCodeAddOn); r.code != 0 {
+		t.Fatalf("pluxy ext disable %s on the home: %s", claudeCodeAddOn, r)
 	}
 	within(t, 30*time.Second, "the device turns off the add-on its home turned off", func() bool { return !enabled() })
+	return linkedToolDevice{dev: dev, settings: settings, theirs: original}
+}
+
+func TestADeviceDisconnectsAToolWhileItsHomeHasTheAddOnTurnedOff(t *testing.T) {
+	t.Parallel()
+	d := deviceWhoseHomeHasTheClaudeCodeAddOnOff(t)
+	dev, settings, original := d.dev, d.settings, d.theirs
 
 	r := dev.cli(t, "tool", "disconnect", "claude-code")
 	if r.code != 0 {
@@ -74,7 +88,27 @@ func TestADeviceDisconnectsAToolWhileItsHomeHasTheAddOnTurnedOff(t *testing.T) {
 	if b, _ := os.ReadFile(settings); string(b) != original {
 		t.Errorf("settings after disconnect = %q, want them as they were", b)
 	}
-	if p, ok := devicePackage(t, dev.base, addon); !ok || p.Enabled {
+	if p, ok := devicePackage(t, dev.base, claudeCodeAddOn); !ok || p.Enabled {
 		t.Errorf("disconnecting changed the home's add-on on the device: installed %v, enabled %v", ok, p.Enabled)
+	}
+}
+
+func TestADeviceTakesAToolsAgentToolsOutWhileItsHomeHasTheAddOnTurnedOff(t *testing.T) {
+	t.Parallel()
+	d := deviceWhoseHomeHasTheClaudeCodeAddOnOff(t)
+	dev, settings := d.dev, d.settings
+	if b, _ := os.ReadFile(settings); !strings.Contains(string(b), "mcp__pluxy") {
+		t.Fatalf("the control failed: connect did not add the agent tools to %s:\n%s", settings, b)
+	}
+
+	r := dev.cli(t, "tool", "agent-tools", "claude-code", "off")
+	if r.code != 0 || !strings.Contains(r.stdout, "out of Claude Code") {
+		t.Fatalf("pluxy tool agent-tools claude-code off with the add-on turned off by the home: %s", r)
+	}
+	if b, _ := os.ReadFile(settings); strings.Contains(string(b), "mcp__pluxy") || !strings.Contains(string(b), "ANTHROPIC_BASE_URL") {
+		t.Errorf("settings after agent tools off:\n%s", b)
+	}
+	if p, ok := devicePackage(t, dev.base, claudeCodeAddOn); !ok || p.Enabled {
+		t.Errorf("taking the agent tools out changed the home's add-on on the device: installed %v, enabled %v", ok, p.Enabled)
 	}
 }

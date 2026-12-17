@@ -818,7 +818,7 @@ Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI also gives i
 
 ### `pluxy tool agent-tools <tool> on|off`
 
-Add [`pluxy mcp`](#pluxy-mcp) to a Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI that pluxy connected, as `pluxy tool connect` does (`on`), or take out the MCP server and the permissions it added (`off`), leaving the rest of the connection and every other setting as they are; it prints the files it changed. `on` also works for a tool that pluxy did not connect itself but whose settings point at this pluxy, such as one the desktop app's tool page connected: pluxy then keeps a record of the agent tools alone, and `off` takes them out again. A tool that does not point at this pluxy (connect it first) and any other tool exit 6 and change nothing; a word other than `on` or `off` exits 2. Start the tool again so it reads the change.
+Add [`pluxy mcp`](#pluxy-mcp) to a Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI that pluxy connected, as `pluxy tool connect` does (`on`), or take out the MCP server and the permissions it added (`off`), leaving the rest of the connection and every other setting as they are; it prints the files it changed. `off` runs the add-on even when the add-on is turned off, as `pluxy tool disconnect` does. `on` also works for a tool that pluxy did not connect itself but whose settings point at this pluxy, such as one the desktop app's tool page connected: pluxy then keeps a record of the agent tools alone, and `off` takes them out again. A tool that does not point at this pluxy (connect it first) and any other tool exit 6 and change nothing; a word other than `on` or `off` exits 2. Start the tool again so it reads the change.
 
 ### `pluxy tool disconnect <tool>`
 
