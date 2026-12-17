@@ -90,6 +90,7 @@ type CallbackListener struct {
 	c       Callback
 	port    int
 	srv     *http.Server
+	ln      net.Listener
 	failed  *CallbackPortError
 	results chan CallbackResult
 	once    sync.Once
@@ -131,7 +132,7 @@ func ListenCallback(c Callback) (*CallbackListener, error) {
 		l.port = ln.Addr().(*net.TCPAddr).Port
 		mux := http.NewServeMux()
 		mux.HandleFunc("GET "+c.Path, l.serveCallback)
-		l.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+		l.srv, l.ln = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}, ln
 		go func() { _ = l.srv.Serve(ln) }()
 		return l, nil
 	}
@@ -185,6 +186,7 @@ func (l *CallbackListener) Close() {
 		if l.srv.Shutdown(ctx) != nil {
 			_ = l.srv.Close()
 		}
+		_ = l.ln.Close()
 	})
 }
 
