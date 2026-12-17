@@ -1741,15 +1741,22 @@ test("a route core cannot work out says so with its message and Try again", asyn
   expect(preview(page.root).textContent).toContain("core hiccup");
 });
 
-test("the page's Refresh reads the route again", async () => {
-  const page = await mount({ "GET /route?model=claude-x": ok(plan({ order: [step("a1")] })) });
-  await ask(page, "claude-x");
-  const before = routeCalls(page.calls).length;
-  await act(async () => {
-    button(page.root, "Refresh").dispatchEvent(new Event("click"));
-  });
-  await settle();
-  expect(routeCalls(page.calls).length).toBeGreaterThan(before);
+test("the page's Refresh reads the route again, even within the same millisecond", async () => {
+  const realNow = Date.now;
+  const clock = Date.UTC(2026, 11, 17, 0, 0, 0);
+  Date.now = () => clock;
+  try {
+    const page = await mount({ "GET /route?model=claude-x": ok(plan({ order: [step("a1")] })) });
+    await ask(page, "claude-x");
+    const before = routeCalls(page.calls).length;
+    await act(async () => {
+      button(page.root, "Refresh").dispatchEvent(new Event("click"));
+    });
+    await settle();
+    expect(routeCalls(page.calls).length).toBeGreaterThan(before);
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 async function askSession(page: { root: FakeNode }, session: string) {
