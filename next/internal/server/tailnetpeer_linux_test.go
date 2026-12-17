@@ -218,6 +218,32 @@ func TestATailnetDeviceIsNamedOnlyByTheTailscaledThatPassedItOn(t *testing.T) {
 	}
 }
 
+func TestATailscaledOfAnotherUserIsNotTrustedToNameADevice(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("the fake tailscaled listens as this test's user, and root's is trusted")
+	}
+	rig := newTailnetRig(t, true)
+	anotherUser := func() int { return os.Geteuid() + 1 }
+	coreUID = anotherUser
+	t.Cleanup(func() { coreUID = os.Geteuid })
+	if got := rig.call("100.64.0.2", "right-key"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
+		t.Errorf("a tailscaled of uid %d while core runs as uid %d names 100.64.0.2: %d, shown at %s; want 204 at 127.0.0.1", os.Geteuid(), coreUID(), got.code, got.shown)
+	}
+	coreUID = os.Geteuid
+	if got := rig.call("100.64.0.2", "right-key"); got.shown != "100.64.0.2" {
+		t.Errorf("core's own user's tailscaled right after one of another user was refused: shown at %s, want 100.64.0.2 with no pause", got.shown)
+	}
+	coreUID = anotherUser
+	for i := range lockoutProxyFailures {
+		if got := rig.call(fmt.Sprintf("100.64.1.%d", 10+i), "wrong"); got.code != http.StatusUnauthorized {
+			t.Fatalf("wrong key %d through a tailscaled of another user, a new device named each time: %d, want 401", i+1, got.code)
+		}
+	}
+	if got := rig.call("100.64.1.200", "wrong"); got.code != http.StatusForbidden || got.retryAfter != "1800" {
+		t.Errorf("wrong key %d through a tailscaled of another user, a new device named each time: %d, Retry-After %q; want 403 and 1800, the shared count of %d", lockoutProxyFailures+1, got.code, got.retryAfter, lockoutProxyFailures)
+	}
+}
+
 func TestALookupThatTimesOutOrOutlivesTheConnectionStaysOnTheSharedCount(t *testing.T) {
 	rig := newTailnetRig(t, true)
 	var conn net.Conn

@@ -243,7 +243,9 @@ Pull request #1835. See [management-api.md](../management-api.md#where-a-call-co
 In userspace networking, `tailscaled` records which tailnet address each connection it passes on to
 `127.0.0.1` came from, and its LocalAPI's `whois` names the device to any local user. So core asks
 it, over its socket, once per connection, and counts a named call at the device's tailnet address,
-as it counts any other machine. Running `tailscale whois` per connection was rejected: a program per
+as it counts any other machine. Core trusts the answer only from a `tailscaled` run as root or as
+core's own user: any program can take that name, and one of another user could name any address,
+a new one per connection, and so guess without limit. Running `tailscale whois` per connection was rejected: a program per
 connection. Each `whois` that finds no device holds `tailscaled`'s main lock for about 180 ms, so
 core asks one question at a time, waits at most a second, and asks nothing for 5 seconds after one
 fails. A call core cannot name stays on the shared count, so a device that makes lookups fail gets

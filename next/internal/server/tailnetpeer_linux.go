@@ -70,7 +70,12 @@ func askTailscaled(d tailscaled, peer, local netip.AddrPort, inode string) (neti
 	if whoisQuietNow() {
 		return netip.Addr{}, false
 	}
-	a, err := whoisDevice(ctx, d, peer)
+	c, err := dialLocalAPI(ctx, d)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	defer c.Close()
+	a, err := whoisDevice(ctx, c, peer)
 	if err != nil {
 		quietWhois()
 		return netip.Addr{}, false
@@ -81,12 +86,7 @@ func askTailscaled(d tailscaled, peer, local netip.AddrPort, inode string) (neti
 	return a, true
 }
 
-func whoisDevice(ctx context.Context, d tailscaled, peer netip.AddrPort) (netip.Addr, error) {
-	c, err := dialLocalAPI(ctx, d)
-	if err != nil {
-		return netip.Addr{}, err
-	}
-	defer c.Close()
+func whoisDevice(ctx context.Context, c net.Conn, peer netip.AddrPort) (netip.Addr, error) {
 	if deadline, ok := ctx.Deadline(); ok {
 		c.SetDeadline(deadline)
 	}
@@ -177,8 +177,13 @@ func listenedBy(c *net.UnixConn, pid string) error {
 	if strconv.Itoa(int(cred.Pid)) != pid {
 		return fmt.Errorf("the socket is process %d's, not tailscaled %s's", cred.Pid, pid)
 	}
+	if cred.Uid != 0 && int(cred.Uid) != coreUID() {
+		return fmt.Errorf("tailscaled %s runs as uid %d, neither root nor core's user", pid, cred.Uid)
+	}
 	return nil
 }
+
+var coreUID = os.Geteuid
 
 // tailscaled's LocalAPI socket is its --socket, else a default that depends on the system.
 // https://github.com/tailscale/tailscale/blob/v1.104.2/paths/paths.go#L55-L89
