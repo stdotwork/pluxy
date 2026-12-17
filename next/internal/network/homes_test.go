@@ -123,7 +123,7 @@ func TestADescriptorPastFourKiBIsNotAHome(t *testing.T) {
 			}))
 			defer srv.Close()
 			c := candidate{url: srv.URL, pin: netip.MustParseAddrPort(strings.TrimPrefix(srv.URL, "http://")), reach: reachDirect}
-			if got := probe(context.Background(), c, 5*time.Second); (got != nil) != tc.home {
+			if got, _ := probe(context.Background(), c, 5*time.Second); (got != nil) != tc.home {
 				t.Errorf("found %+v; want a home: %v", got, tc.home)
 			}
 		})
@@ -164,7 +164,7 @@ func TestHomeSearchStopsAtItsOverallLimitAndSaysWhichMachinesItDidNotFinish(t *t
 	p := StandardProbing()
 	p.Overall = 300 * time.Millisecond
 	began := time.Now()
-	answers, skipped := probeAll(context.Background(), []candidate{at(0, home), at(1, slow)}, p)
+	answers, skipped, _ := probeAll(context.Background(), []candidate{at(0, home), at(1, slow)}, p)
 	if took := time.Since(began); took > time.Second {
 		t.Errorf("the search took %s although its overall limit is %s and each probe's %s", took, p.Overall, p.Limit)
 	}
@@ -209,5 +209,45 @@ func TestHomesWithOneNameAreListedByTheirMachine(t *testing.T) {
 	}
 	if !slices.Equal(machines, []string{"alpha", "beta"}) {
 		t.Errorf("homes named alike listed on %v; want them by machine, alpha then beta", machines)
+	}
+}
+
+func TestAMachineThatAnswersNoProbeInTimeIsCountedAsNotAnswering(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusing := closed.Addr().(*net.TCPAddr).Port
+	closed.Close()
+	notAHome := httptest.NewServer(http.NotFoundHandler())
+	defer notAHome.Close()
+	portOf := func(addr net.Addr) int { return addr.(*net.TCPAddr).Port }
+	for _, tc := range []struct {
+		name       string
+		ports      []int
+		unanswered int
+	}{
+		{"accepts the connection and never answers", []int{portOf(silent.Addr())}, 1},
+		{"refuses the connection", []int{refusing}, 0},
+		{"answers as no home", []int{portOf(notAHome.Listener.Addr())}, 0},
+		{"refuses on one port and never answers on another", []int{refusing, portOf(silent.Addr())}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := management.NetworkMethod{ID: management.NetworkTailscale, Label: "Tailscale", Peers: []management.NetworkPeer{
+				{Name: "server", Addresses: []string{"server.tail.example", "127.0.0.1"}, Online: true},
+			}}
+			p := StandardProbing()
+			p.HTTPSPorts, p.HTTPPorts, p.DirectPort = nil, tc.ports[1:], tc.ports[0]
+			p.Limit = 200 * time.Millisecond
+			got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, nil, "", p)
+			if len(got.Homes) != 0 || got.Checked != 1 || got.Unanswered != tc.unanswered || got.Complete != (tc.unanswered == 0) {
+				t.Errorf("%+v; want the one machine online looked at, unanswered %d, and the search complete only when it answered", got, tc.unanswered)
+			}
+		})
 	}
 }

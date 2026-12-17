@@ -82,11 +82,7 @@ func FindHomes(ctx context.Context, st management.NetworkStatus, encrypts func(c
 	for i, pa := range peers {
 		list = append(list, candidates(ctx, i, pa, encrypts, p)...)
 	}
-	answers, skipped := probeAll(ctx, list, p)
-	checked := map[int]bool{}
-	for i := range peers {
-		checked[i] = !skipped[i]
-	}
+	answers, cut, silent := probeAll(ctx, list, p)
 	type found struct {
 		coreID string
 		peer   int
@@ -130,12 +126,15 @@ func FindHomes(ctx context.Context, st management.NetworkStatus, encrypts func(c
 			strings.Compare(a.Machine, b.Machine),
 			strings.Compare(a.CoreID, b.CoreID))
 	})
-	for _, c := range checked {
-		if c {
+	for i := range peers {
+		if !cut[i] {
 			out.Checked++
 		}
+		if silent[i] {
+			out.Unanswered++
+		}
 	}
-	out.Complete = out.Checked == len(peers) && len(peers) == out.Online
+	out.Complete = out.Checked == len(peers) && len(peers) == out.Online && out.Unanswered == 0
 	return out
 }
 
@@ -279,11 +278,12 @@ func candidates(ctx context.Context, i int, pa peerAt, encrypts func(context.Con
 	return out
 }
 
-func probeAll(ctx context.Context, list []candidate, p Probing) ([]answer, map[int]bool) {
+func probeAll(ctx context.Context, list []candidate, p Probing) (answers []answer, cut, silent map[int]bool) {
 	ctx, cancel := context.WithTimeout(ctx, p.Overall)
 	defer cancel()
 	results := make([]*management.Descriptor, len(list))
 	finished := make([]bool, len(list))
+	replied := make([]bool, len(list))
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for range min(max(p.AtOnce, 1), len(list)) {
@@ -293,49 +293,60 @@ func probeAll(ctx context.Context, list []candidate, p Probing) ([]answer, map[i
 				if i >= len(list) || ctx.Err() != nil {
 					return
 				}
-				results[i] = probe(ctx, list[i], p.Limit)
+				results[i], replied[i] = probe(ctx, list[i], p.Limit)
 				finished[i] = results[i] != nil || ctx.Err() == nil
 			}
 		})
 	}
 	wg.Wait()
-	var answers []answer
-	skipped := map[int]bool{}
+	cut, silent = map[int]bool{}, map[int]bool{}
+	heard := map[int]bool{}
 	for i, c := range list {
 		switch {
 		case !finished[i]:
-			skipped[c.peer] = true
-		case results[i] != nil:
-			answers = append(answers, answer{candidate: c, d: *results[i]})
+			cut[c.peer] = true
+		case replied[i]:
+			heard[c.peer] = true
+			if results[i] != nil {
+				answers = append(answers, answer{candidate: c, d: *results[i]})
+			}
 		}
 	}
-	return answers, skipped
+	for _, c := range list {
+		silent[c.peer] = !cut[c.peer] && !heard[c.peer]
+	}
+	return answers, cut, silent
 }
 
-func probe(ctx context.Context, c candidate, limit time.Duration) *management.Descriptor {
+func probe(ctx context.Context, c candidate, limit time.Duration) (d *management.Descriptor, replied bool) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	d, err := fetchDescriptor(ctx, c)
+	return d, err == nil || ctx.Err() == nil
+}
+
+func fetchDescriptor(ctx context.Context, c candidate) (*management.Descriptor, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url+link.WellKnown, nil)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	resp, err := pinnedClient(c.pin).Do(req)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil
+		return nil, nil
 	}
 	b, err := bounded.ReadAll(resp.Body, descriptorAtMost)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var d management.Descriptor
 	if json.Unmarshal(b, &d) != nil || !link.ValidCoreID(d.CoreID) || (d.Link != management.LinkOpen && d.Link != management.LinkClosed) {
-		return nil
+		return nil, nil
 	}
-	return &d
+	return &d, nil
 }
 
 func pinnedClient(pin netip.AddrPort) *http.Client {
