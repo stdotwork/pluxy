@@ -265,4 +265,4 @@ trusted proxy's, and its call is handled as any call Tailscale passes on with a 
 The cost: behind Serve, core shows `127.0.0.1` rather than the device, though a root `tailscaled`
 still has its callers counted one by one by the root proxy rule. Trusting the header only when
 `tailscaled`'s `whois` names no device was rejected: a device that makes the lookup fail would be
-trusted again. See [management-api.md](../management-api.md#where-a-call-comes-from).
+trusted again. Pull request #1856. See [management-api.md](../management-api.md#where-a-call-comes-from).
