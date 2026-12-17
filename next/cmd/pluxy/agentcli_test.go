@@ -414,6 +414,13 @@ func TestQuotaSourceDisconnectSaysTheSettingsFileChangedNotRemoved(t *testing.T)
 	if !strings.Contains(out, "T3 Code no longer reads pluxy's quota.") || !strings.Contains(out, "The quota key pluxy made for it is removed.") {
 		t.Errorf("outside-tool disconnect said %q", out)
 	}
+	if strings.Contains(out, "agent tools") {
+		t.Errorf("outside-tool disconnect said %q, but core took no agent tools out", out)
+	}
+	out, _, code, _ = runRecording(t, `{"tool":{"id":"t3code","name":"T3 Code"},"change":"removed","agent_tools_removed":true}`, "outside-tool", "disconnect", "t3code")
+	if code != exitOK || !strings.Contains(out, "pluxy's agent tools are out of its MCP servers.") {
+		t.Errorf("outside-tool disconnect with agent tools removed: exit %d, %q", code, out)
+	}
 }
 
 func TestQuotaSourceConnectSendsWhetherToAddAgentToolsAndSaysWhatCameOfIt(t *testing.T) {
@@ -444,12 +451,16 @@ func TestQuotaSourceAgentToolsOnAndOff(t *testing.T) {
 	if !strings.Contains(out, "~/.t3/userdata/settings.json: changed\n") || !strings.Contains(out, "T3 Code's agents can ask pluxy") {
 		t.Errorf("on said %q", out)
 	}
-	out, _, code, got = runRecording(t, `{"tool":{"id":"t3code","name":"T3 Code","settings":"~/.t3/userdata/settings.json","agent_tools":"off"},"change":"removed"}`, "quota-source", "agent-tools", "t3code", "off")
+	out, _, code, got = runRecording(t, `{"tool":{"id":"t3code","name":"T3 Code","connected":true,"settings":"~/.t3/userdata/settings.json","agent_tools":"off"},"change":"removed"}`, "quota-source", "agent-tools", "t3code", "off")
 	if code != exitOK || len(got) != 1 || got[0].body != `{"on":false}` {
 		t.Fatalf("off: exit %d, calls %+v", code, got)
 	}
-	if !strings.Contains(out, "settings.json: changed\n") || !strings.Contains(out, "pluxy's agent tools are out of T3 Code's MCP servers") {
+	if !strings.Contains(out, "settings.json: changed\n") || !strings.Contains(out, "pluxy's agent tools are out of T3 Code's MCP servers; its quota source stays.") {
 		t.Errorf("off said %q", out)
+	}
+	out, _, _, _ = runRecording(t, `{"tool":{"id":"t3code","name":"T3 Code","agent_tools":"off"},"change":"unchanged"}`, "quota-source", "agent-tools", "t3code", "off")
+	if !strings.Contains(out, "pluxy's agent tools are out of T3 Code's MCP servers.") || strings.Contains(out, "quota source") {
+		t.Errorf("off with no quota source said %q", out)
 	}
 	_, errOut, code, got = runRecording(t, `{}`, "quota-source", "agent-tools", "t3code", "maybe")
 	if code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "on or off") {

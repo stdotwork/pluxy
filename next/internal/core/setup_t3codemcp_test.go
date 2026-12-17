@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -369,7 +370,7 @@ func TestT3CodeConnectAddsAgentToolsOnTheFirstConnectAndDisconnectTakesThemOut(t
 	}
 
 	code, r, body = e.quota(t, "disconnect", "")
-	if code != http.StatusOK || r.Tool.AgentTools != management.AgentToolsOff || r.Tool.Connected {
+	if code != http.StatusOK || r.Tool.AgentTools != management.AgentToolsOff || r.Tool.Connected || !r.AgentToolsRemoved {
 		t.Fatalf("disconnect = %d %s", code, body)
 	}
 	if got := readFileOr(e.settings); strings.Contains(got, "pluxy") || !strings.Contains(got, `"theme": "dark"`) {
@@ -389,11 +390,27 @@ func TestT3CodeDisconnectWithOnlyAgentToolsTakesThemOut(t *testing.T) {
 		t.Fatalf("on = %d %s", code, body)
 	}
 	code, r, body := e.quota(t, "disconnect", "")
-	if code != http.StatusOK || r.Change != management.ClientFileRemoved || r.KeyRemoved {
+	if code != http.StatusOK || r.Change != management.ClientFileRemoved || r.KeyRemoved || !r.AgentToolsRemoved {
 		t.Fatalf("disconnect = %d %s", code, body)
 	}
 	if _, ok := e.mcpServers(t)["pluxy"]; ok {
 		t.Error("the entry stayed")
+	}
+}
+
+func TestT3CodeDisconnectSaysAnMCPServerPluxyDidNotAddStayed(t *testing.T) {
+	const entry = `{"command":"/usr/bin/mine","args":["mcp"]}`
+	e := startT3CodeCore(t, agentProgram, `{"mcpServers":{"pluxy":`+entry+`}}`)
+	if code, r, body := e.quota(t, "connect", ""); code != http.StatusOK || !r.Tool.Connected {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	code, r, body := e.quota(t, "disconnect", "")
+	if code != http.StatusOK || r.AgentToolsRemoved || !r.KeyRemoved {
+		t.Fatalf("disconnect = %d %s, want the quota source out and the user's server left", code, body)
+	}
+	var got bytes.Buffer
+	if err := json.Compact(&got, e.mcpServers(t)["pluxy"]); err != nil || got.String() != entry {
+		t.Errorf("the user's entry became %s (%v)", got.String(), err)
 	}
 }
 

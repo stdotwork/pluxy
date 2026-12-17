@@ -349,7 +349,9 @@ func runQuotaSourceConnect(x *invocation, verb string) error {
 			return
 		}
 		x.printf("%s no longer reads pluxy's quota.\n", name)
-		x.printf("pluxy's agent tools are out of its MCP servers.\n")
+		if r.AgentToolsRemoved {
+			x.printf("pluxy's agent tools are out of its MCP servers.\n")
+		}
 		if r.KeyRemoved {
 			x.printf("The quota key pluxy made for it is removed.\n")
 		}
@@ -385,6 +387,10 @@ func runQuotaSourceAgentTools(x *invocation) error {
 			printQuotaSourceAgentTools(x, r)
 			return
 		}
-		x.printf("pluxy's agent tools are out of %s's MCP servers; its quota source stays.\n", x.cell(r.Tool.Name))
+		if r.Tool.Connected {
+			x.printf("pluxy's agent tools are out of %s's MCP servers; its quota source stays.\n", x.cell(r.Tool.Name))
+			return
+		}
+		x.printf("pluxy's agent tools are out of %s's MCP servers.\n", x.cell(r.Tool.Name))
 	})
 }

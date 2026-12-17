@@ -838,6 +838,7 @@ type QuotaSourceConnection struct {
 	Change            string          `json:"change"`
 	KeyMade           bool            `json:"key_made,omitempty"`
 	KeyRemoved        bool            `json:"key_removed,omitempty"`
+	AgentToolsRemoved bool            `json:"agent_tools_removed,omitempty"`
 	AgentToolsProblem string          `json:"agent_tools_problem,omitempty"`
 }
 

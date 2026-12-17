@@ -1145,8 +1145,9 @@ keeps which key it made in `state/quota-sources/t3code.json`.
 settings when it is pluxy's (core has a record of the connect, or it points at core's own
 address), and removes the quota key the connect made, or the quota key the source holds. It takes
 pluxy's agent tools out of T3 Code too ([Agent tools in T3 Code](#agent-tools-in-t3-code)). It replies
-`{"tool", "change", "key_removed"}`, `change` being `removed` or `unchanged`, `key_removed` true
-only when a key was removed. When the key cannot be removed, the call fails and core keeps its
+`{"tool", "change", "key_removed", "agent_tools_removed"}`, `change` being `removed` or `unchanged`,
+`key_removed` true only when a key was removed, and `agent_tools_removed` true only when pluxy's own
+MCP server entry was taken out. When the key cannot be removed, the call fails and core keeps its
 record, so a disconnect again removes it. 409 `conflict` when there is nothing of pluxy's to take
 out, including a source named `pluxy` that pluxy did not set up, which stays. Any other tool is 404
 `not_found` on all three calls.

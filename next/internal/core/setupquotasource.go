@@ -335,7 +335,7 @@ func (c *Core) DisconnectT3Code() (management.QuotaSourceConnection, error) {
 	}
 	u, _ := c.quotaSourceURL(nil)
 	change, foreign, keyInFile := management.ClientFileUnchanged, false, ""
-	toolsChange, _, err := c.removeT3AgentTools()
+	toolsChange, toolsForeign, err := c.removeT3AgentTools()
 	if err != nil {
 		return management.QuotaSourceConnection{}, err
 	}
@@ -383,10 +383,11 @@ func (c *Core) DisconnectT3Code() (management.QuotaSourceConnection, error) {
 			return management.QuotaSourceConnection{}, err
 		}
 	}
+	toolsRemoved := !toolsForeign && toolsChange != management.ClientFileUnchanged
 	if change == management.ClientFileUnchanged {
 		change = toolsChange
 	}
-	return management.QuotaSourceConnection{Tool: c.t3CodeState(), Change: change, KeyRemoved: removed}, nil
+	return management.QuotaSourceConnection{Tool: c.t3CodeState(), Change: change, KeyRemoved: removed, AgentToolsRemoved: toolsRemoved}, nil
 }
 
 func (c *Core) addQuotaKeyNamed(label string) (string, error) {

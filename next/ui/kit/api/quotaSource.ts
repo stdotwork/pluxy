@@ -23,6 +23,7 @@ export interface QuotaSourceConnection {
   change: string;
   key_made?: boolean;
   key_removed?: boolean;
+  agent_tools_removed?: boolean;
   agent_tools_problem?: string;
 }
 
