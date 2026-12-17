@@ -9,8 +9,6 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
-
-	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const tcpEstablished = "01"
@@ -18,22 +16,19 @@ const tcpEstablished = "01"
 func SeesBehindRootProxy() bool { return true }
 
 func connOwner(peer, local netip.AddrPort) (uint32, bool) {
-	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		b, err := private.ReadFile(table)
-		if err != nil {
-			continue
-		}
-		if uid, ok := findConnOwner(b, peer, local); ok {
-			return uid, true
-		}
-	}
-	return 0, false
+	s, ok := connSocket(peer, local)
+	return s.uid, ok
+}
+
+type procSocket struct {
+	uid   uint32
+	inode string
 }
 
 // Linux lists a socket its program has closed (TIME_WAIT, or FIN_WAIT2 once closed) with uid 0 and
 // inode 0, whoever opened it, so only an established socket with an inode names its owner.
 // https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_ipv4.c#L2948
-func findConnOwner(table []byte, peer, local netip.AddrPort) (uint32, bool) {
+func findConnSocket(table []byte, peer, local netip.AddrPort) (procSocket, bool) {
 	for line := range bytes.Lines(table) {
 		f := strings.Fields(string(line))
 		if len(f) < 10 || f[3] != tcpEstablished || f[9] == "0" {
@@ -47,9 +42,9 @@ func findConnOwner(table []byte, peer, local netip.AddrPort) (uint32, bool) {
 			continue
 		}
 		uid, err := strconv.ParseUint(f[7], 10, 32)
-		return uint32(uid), err == nil
+		return procSocket{uint32(uid), f[9]}, err == nil
 	}
-	return 0, false
+	return procSocket{}, false
 }
 
 // /proc/net/tcp prints an address as 32-bit words in the kernel's byte order, each as hex.

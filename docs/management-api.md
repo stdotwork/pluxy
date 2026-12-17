@@ -52,6 +52,20 @@ Cloudflare do by default; nginx, HAProxy and a raw TCP forward (such as `tailsca
 machine. Have such a proxy send `X-Forwarded-For` (in nginx,
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
 
+Tailscale in userspace networking (`tailscaled` started with `--tun=userspace-networking`, as
+Tailscale's container image does by default) passes every connection from the tailnet to this
+machine's Tailscale addresses on to `127.0.0.1` at the same port, without a header. So a core that
+listens only on `127.0.0.1` is reachable from the tailnet there. On Linux, core finds who holds the
+other end of a call's connection (in `/proc`), and when it is such a `tailscaled`, the call counts
+as passed on by a proxy on this machine that core cannot tell callers apart behind (below): not
+from this machine, at `127.0.0.1`. Where core cannot see that `tailscaled`'s open connections
+(it runs as root and core as another user), a connection opened by `tailscaled`'s user counts that
+way too, so while it runs, root's own calls to core do not count as from this machine. Core does not
+see a `tailscaled` in another container (another process namespace) or hidden by `/proc`'s
+`hidepid` option, and does not look on macOS or Windows, whose Tailscale apps give the machine a
+network interface and do not pass connections on this way; there such calls count as from this
+machine.
+
 A proxy on this machine that runs as root, as Tailscale Serve and Funnel do where Tailscale runs as
 root (tailscaled on Linux; on macOS the Standalone app and the open-source tailscaled, not the Mac
 App Store app, which runs as the signed-in user; on Windows the `Tailscale` service, which runs as
