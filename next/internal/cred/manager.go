@@ -481,9 +481,10 @@ func (m *Manager) Rejected(ctx context.Context, id string, version uint64) bool 
 	if rejectedGrant(e) && r.Registration == rec.Registration && r.State == StateReauth {
 		m.mu.Lock()
 		m.spent[id] = spentToken{reg: r.Registration, cred: r.Credential}
+		m.wakeExpiryLocked(id)
 		m.mu.Unlock()
 		log.Printf("error: credentials: account %s: the provider refused its access token and then its renewal, so it waits for a new login", route.LogName(r.ID, r.Name()))
-		m.watchExpiry(id)
+		m.changed()
 		return false
 	}
 	return e == nil && r.Version != version && r.Usable()
