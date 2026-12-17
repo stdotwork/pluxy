@@ -6,14 +6,16 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/link"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
 func TestTheHomeKeepsAnAccountItCouldNotLeaseYetOnItsDevices(t *testing.T) {
-	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"})}
+	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), state: route.NewState()}
 	t.Cleanup(c.home.Stop)
 	l := newLender(c)
 	l.loans["a"] = loan{raw: json.RawMessage(`{"id":"a"}`)}
@@ -23,10 +25,30 @@ func TestTheHomeKeepsAnAccountItCouldNotLeaseYetOnItsDevices(t *testing.T) {
 	if !slices.Equal(l.kept, []string{"b"}) {
 		t.Errorf("kept = %q, want [b]", l.kept)
 	}
+	if got, want := l.lentPublicIDs()[c.state.PublicID("b")], "b"; got != want {
+		t.Errorf("the account the public ID of b maps to = %q, want %q: usage a device sends for an account the home keeps on it is stored under it", got, want)
+	}
+	if _, has := l.lentPublicIDs()[c.state.PublicID("c")]; has {
+		t.Error("the public ID of c, an account the home does not lend, maps to an account")
+	}
 	want := []management.LentAccount{{ID: "a", Lent: true}, {ID: "b", Why: "the home could not make a lease of it yet: the extension is starting"},
 		{ID: "c", Why: "it needs a new sign-in here"}}
 	if got := l.accounts(); !slices.Equal(got, want) {
 		t.Errorf("accounts = %+v, want %+v", got, want)
+	}
+}
+
+func TestTheLenderIsReadyOnceItHasPublishedItsFirstPass(t *testing.T) {
+	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), state: route.NewState()}
+	t.Cleanup(c.home.Stop)
+	l := newLender(c)
+	if l.awaitFirstPass(10 * time.Millisecond) {
+		t.Fatal("the lender is ready before its first pass")
+	}
+	l.publish()
+	l.publish()
+	if !l.awaitFirstPass(time.Second) {
+		t.Fatal("the lender is not ready after publishing its first pass")
 	}
 }
 

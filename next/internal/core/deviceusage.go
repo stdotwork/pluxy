@@ -15,11 +15,14 @@ import (
 const (
 	sharedTextMost   = 256
 	usageNoticeEvery = 2 * time.Second
+	usageLenderWait  = 10 * time.Second
 	usageAheadMost   = 5 * time.Minute
 	usageLatencyMost = float64(24 * time.Hour / time.Millisecond)
 	usageCostMost    = 10000.0
 	usageTokensMost  = 1_000_000_000
 )
+
+var errLenderNotReady = errors.New("this home is still working out which accounts it lends")
 
 type sharedUsage struct {
 	ID            string       `json:"id,omitempty"`
@@ -78,6 +81,9 @@ func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) (
 	cfg := c.Config()
 	if !cfg.Usage.On() {
 		return len(records), nil
+	}
+	if !c.lender.awaitFirstPass(usageLenderWait) {
+		return 0, errLenderNotReady
 	}
 	lent := c.lender.lentPublicIDs()
 	now := time.Now()
