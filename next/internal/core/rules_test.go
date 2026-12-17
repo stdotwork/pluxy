@@ -37,6 +37,9 @@ const (
 
 func serveEchoFake() {
 	ext := sdk.Extension{ID: echoFakeID, Version: "0.0.0",
+		Lease: func(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+			return sdk.LeaseKey(call.Account.Credential)
+		},
 		Check: func(_ context.Context, call sdk.CheckCall) (*protocol.CheckResult, error) {
 			if err := appendLine(checksLog, []byte(call.Account.ID)); err != nil {
 				return nil, err

@@ -103,18 +103,15 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 	}
 }
 
-func publishLentIDs(t *testing.T, c *Core, public map[string]string) {
+func waitUntilLent(t *testing.T, c *Core, public, id string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for c.lender.lentPublicIDs() == nil {
+	deadline := time.Now().Add(10 * time.Second)
+	for c.lender.lentPublicIDs()[public] != id {
 		if time.Now().After(deadline) {
-			t.Fatal("the lender never made its first pass")
+			t.Fatalf("the home never lent account %s to its devices: %+v", id, c.lender.accounts())
 		}
 		time.Sleep(time.Millisecond)
 	}
-	c.lender.mu.Lock()
-	defer c.lender.mu.Unlock()
-	c.lender.lent = public
 }
 
 func sharedRecord(t *testing.T, s sharedUsage) json.RawMessage {
@@ -128,10 +125,22 @@ func sharedRecord(t *testing.T, s sharedUsage) json.RawMessage {
 
 func TestAHomeStoresADevicesUsageUnderOnlyTheAccountsItLends(t *testing.T) {
 	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
-	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices},
-		cred.Record{ID: "work", Extension: "test/ext", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"}},
-		cred.Record{ID: "home-only", Extension: "test/ext", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k2"}})
-	publishLentIDs(t, c, map[string]string{c.state.PublicID("work"): "work"})
+	c := startEchoCoreAfter(t, nil, func(configPath string) {
+		stateDir := StateDir(configPath)
+		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(stateDir, devicesFile), []byte(devices), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		seedLeaseStore(t, filepath.Dir(configPath),
+			cred.Record{ID: "work", Extension: echoFakeID, State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"}},
+			cred.Record{ID: "home-only", Extension: "test/ext", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k2"}})
+	}).core
+	waitUntilLent(t, c, c.state.PublicID("work"), "work")
+	if lent := c.lender.lentPublicIDs(); len(lent) != 1 {
+		t.Fatalf("the home lends %v, want only work", lent)
+	}
 	h := c.Management()
 	now := time.Now().UTC()
 	homeOnly := c.state.PublicID("home-only")
