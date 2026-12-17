@@ -123,8 +123,37 @@ func TestADeviceKeepsItsVersionWhileNoRegistryOffersTheHomesAndSaysSoOnce(t *tes
 	if n := strings.Count(logged.String(), "error: link: the home runs the "+themesID+" extension 2.0.0, and this device keeps 1.1.0: no registry this device uses offers"); n != 1 {
 		t.Errorf("the device logged %d times why it keeps its version, want once:\n%s", n, logged.String())
 	}
+	if strings.Contains(logged.String(), "comes with pluxy") {
+		t.Errorf("the log tells a package from a registry to match the pluxy versions:\n%s", logged.String())
+	}
 	c = restartLinked(t, c, homeAt("1.0.0"))
 	waitUntil(t, "the device to follow a version a registry offers", func() bool { return themesVersion(c) == "1.0.0" })
+}
+
+func TestADeviceWithAPackageThatComesWithPluxySaysToMatchThePluxyVersions(t *testing.T) {
+	restore := lentInstallRetry
+	t.Cleanup(func() { lentInstallRetry = restore })
+	lentInstallRetry = 100 * time.Millisecond
+	device := startBundledDevice(t, themesID)
+	installBundled(t, device, themesID, true)
+	before := themesVersion(device)
+	logged := captureCoreLog(t)
+	c := restartLinked(t, device, homeAt("9.9.9"))
+	waitUntil(t, "the device to give up for now", func() bool { return c.lentProviders.gaveUp(themesID) })
+	first := c.lentProviders.failedAt(themesID)
+	waitUntil(t, "the device to try again after the wait", func() bool { return c.lentProviders.failedAt(themesID).After(first) })
+	if v := themesVersion(c); v != before {
+		t.Fatalf("the device runs %s, want it to keep %s", v, before)
+	}
+	const line = "error: link: the home runs the " + themesID + " extension 9.9.9, and this device keeps "
+	for _, want := range []string{"no registry this device uses offers the " + themesID + " extension 9.9.9", "it comes with pluxy", "update pluxy on this device or on the home so both run the same version", "pluxy link status"} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("the log lacks %q:\n%s", want, logged.String())
+		}
+	}
+	if n := strings.Count(logged.String(), line); n != 1 {
+		t.Errorf("the device logged %d times why it keeps its version, want once:\n%s", n, logged.String())
+	}
 }
 
 func TestADeviceDoesNotMoveToAVersionPluxyDoesNotVouchFor(t *testing.T) {

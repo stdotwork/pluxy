@@ -516,7 +516,10 @@ from, or else from the first of its registries that offers it, by the same rules
 pluxy vouches for, one install at a time. When none of them offers that version (for example a
 package that comes with pluxy, while the home runs another pluxy version and no registry the device
 uses has the home's), or the install fails, the device keeps the version it runs, logs why once, and
-tries again every 10 minutes, and at once when the home's version changes. A device that lacks the
+tries again every 10 minutes, and at once when the home's version changes. For a package that comes
+with pluxy the log line says what to do: update pluxy on the device or on the home until both run the
+same version (`pluxy link status` shows the home's version, `pluxy status` this pluxy's), and the
+device then moves to the home's version by itself. A device that lacks the
 extension then installs the version its registries offer and moves to the home's once one offers
 it. A pin stays the device's own: a pinned extension keeps its version, logged once, and follows
 the home again once it is unpinned (`pluxy ext unpin <id>`). A version the device rolled back

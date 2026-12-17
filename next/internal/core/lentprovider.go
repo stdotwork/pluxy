@@ -278,7 +278,7 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool, vers
 		var v PackageView
 		v, err = l.c.installPackage(ictx, InstallRequest{ID: ext, Enable: true}, false)
 		if err == nil && missed != nil {
-			why := homeVersionMissed(ext, version, missed)
+			why := l.homeVersionMissed(ext, version, missed)
 			log.Printf("link: installed the %s extension %s, not %s as the home runs, because %s; it tries %s again in %s", ext, v.Version, version, why, version, lentInstallRetry)
 			l.done(ext, &lentFailure{why: why, version: version, at: time.Now()})
 			return true
@@ -300,11 +300,15 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool, vers
 	return false
 }
 
-func homeVersionMissed(ext, version string, err error) string {
-	if errors.Is(err, packages.ErrNotFound) {
-		return fmt.Sprintf("no registry this device uses offers the %s extension %s", ext, version)
+func (l *lentProviders) homeVersionMissed(ext, version string, err error) string {
+	if !errors.Is(err, packages.ErrNotFound) {
+		return cleanText(err.Error())
 	}
-	return cleanText(err.Error())
+	why := fmt.Sprintf("no registry this device uses offers the %s extension %s", ext, version)
+	if p, installed := l.c.cur.Load().pkgs[ext]; installed && fromBundled(p) {
+		why += ", and it comes with pluxy, so the home most likely runs another pluxy version than this device: update pluxy on this device or on the home so both run the same version (pluxy link status shows the home's version)"
+	}
+	return why
 }
 
 func (l *lentProviders) move(ctx context.Context, ext, from, version string) {
@@ -327,7 +331,7 @@ func (l *lentProviders) move(ctx context.Context, ext, from, version string) {
 		log.Printf("link: the home no longer runs the %s extension %s, so this device stops installing it", ext, version)
 		l.done(ext, nil)
 	default:
-		why := homeVersionMissed(ext, version, err)
+		why := l.homeVersionMissed(ext, version, err)
 		if !retry || before.why != why {
 			log.Printf("error: link: the home runs the %s extension %s, and this device keeps %s: %s; it tries again every %s and says so again only if the reason changes", ext, version, from, why, lentInstallRetry)
 		}
