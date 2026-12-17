@@ -622,7 +622,9 @@ the `Tailscale` service is not running as LocalSystem, the Tailscale
 method's status carries the `devices_at_loopback` note
 ([management-api.md](management-api.md#network)). The share stays while
 core is stopped and after the home restarts, until `pluxy network unshare tailscale` or `pluxy
-uninstall` ([cli.md](cli.md#pluxy-network-share-method)).
+uninstall` ([cli.md](cli.md#pluxy-network-share-method)). Unsharing ends the link connections of
+the devices that came through the share at once, so the home lists them offline then
+([cli.md](cli.md#pluxy-network-unshare-method)).
 
 ## Link routes
 

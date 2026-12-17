@@ -584,9 +584,28 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 	return true
 }
 
+func (h *Home) EndLocallyProxied() {
+	h.mu.Lock()
+	var ending []*homeConn
+	for id, c := range h.conns {
+		if c.proxied {
+			ending = append(ending, c)
+			h.dropLocked(id, c)
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range ending {
+		go c.end(shareEnded)
+	}
+}
+
 func (h *Home) disconnected(id string, c *homeConn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.dropLocked(id, c)
+}
+
+func (h *Home) dropLocked(id string, c *homeConn) {
 	if h.conns[id] != c {
 		return
 	}
