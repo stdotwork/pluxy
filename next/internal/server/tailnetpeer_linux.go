@@ -4,17 +4,20 @@ package server
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -193,19 +196,24 @@ func listenedBy(c *net.UnixConn, pid string) error {
 }
 
 // A user namespace shows every user it does not map as the overflow uid, which the host may set to
-// any value, 0 included, so a listener that reads as that uid may be anyone.
+// any value, 0 included, so in a namespace that leaves users unmapped a listener that reads as that
+// uid may be anyone. A namespace that maps every uid leaves nobody to read as the overflow uid.
 // https://man7.org/linux/man-pages/man7/user_namespaces.7.html (Unmapped user and group IDs)
 func trustedListener(uid uint32) bool {
+	if uid != 0 && int(uid) != coreUID() {
+		return false
+	}
 	overflow := overflowUID()
 	if overflow < 0 {
 		return uid == 0
 	}
-	return int(uid) != overflow && (uid == 0 || int(uid) == coreUID())
+	return int(uid) != overflow || userNamespaceMapsEveryUID()
 }
 
 var (
-	coreUID     = os.Geteuid
-	overflowUID = sync.OnceValue(readOverflowUID)
+	coreUID                   = os.Geteuid
+	overflowUID               = sync.OnceValue(readOverflowUID)
+	userNamespaceMapsEveryUID = sync.OnceValue(readUserNamespaceMapsEveryUID)
 )
 
 func readOverflowUID() int {
@@ -218,6 +226,48 @@ func readOverflowUID() int {
 		return -1
 	}
 	return uid
+}
+
+// uid 4294967295 is never mapped, so a namespace maps every uid when its ranges cover 0 to 4294967294.
+// https://man7.org/linux/man-pages/man7/user_namespaces.7.html (Interpreting /proc/pid/uid_map)
+func readUserNamespaceMapsEveryUID() bool {
+	b, err := private.ReadFile("/proc/self/uid_map")
+	if err != nil {
+		return false
+	}
+	return uidMapCoversEveryUID(string(b))
+}
+
+func uidMapCoversEveryUID(uidMap string) bool {
+	type idRange struct{ start, size uint64 }
+	var ranges []idRange
+	for _, line := range strings.Split(uidMap, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 {
+			continue
+		}
+		if len(f) != 3 {
+			return false
+		}
+		start, err := strconv.ParseUint(f[0], 10, 32)
+		if err != nil {
+			return false
+		}
+		size, err := strconv.ParseUint(f[2], 10, 32)
+		if err != nil {
+			return false
+		}
+		ranges = append(ranges, idRange{start, size})
+	}
+	slices.SortFunc(ranges, func(a, b idRange) int { return cmp.Compare(a.start, b.start) })
+	var covered uint64
+	for _, r := range ranges {
+		if r.start > covered {
+			return false
+		}
+		covered = max(covered, r.start+r.size)
+	}
+	return covered >= math.MaxUint32
 }
 
 // tailscaled's LocalAPI socket is its --socket, else a default that depends on the system.
