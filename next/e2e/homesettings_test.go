@@ -311,6 +311,43 @@ func TestADeviceFollowsItsHomesPackagesEvenWhenItAlreadyRunsThem(t *testing.T) {
 	}
 }
 
+func TestADeviceRunsTheVersionOfEachPackageItsHomeRuns(t *testing.T) {
+	const extra = "acme/extra"
+	index := bundledReleases(t, map[string]string{extra: "testext"}, "0.2.0", "0.1.0")
+	raw, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	bin := buildPluxyWithBundledDigest(t, hex.EncodeToString(sum[:]))
+
+	home := startBundledCore(t, bin, index, nil)
+	dev := startBundledCore(t, bin, index, nil)
+	if r := home.cli(t, "ext", "install", extra+"@0.1.0"); r.code != 0 {
+		t.Fatalf("pluxy ext install %s@0.1.0 on the home: %+v", extra, r)
+	}
+	if r := dev.cli(t, "ext", "install", extra); r.code != 0 {
+		t.Fatalf("pluxy ext install %s on the device: %+v", extra, r)
+	}
+	version := func(c linkCore) string {
+		p, _ := devicePackage(t, c.base, extra)
+		return p.Version
+	}
+	if v := version(dev.linkCore); v != "0.2.0" {
+		t.Fatalf("the device installed %s, want the newest, 0.2.0", v)
+	}
+	linkDevice(t, home.linkCore, dev.linkCore)
+	within(t, 30*time.Second, "the device moves down to the version its home runs", func() bool { return version(dev.linkCore) == "0.1.0" })
+
+	if r := home.cli(t, "ext", "install", extra+"@0.2.0"); r.code != 0 {
+		t.Fatalf("pluxy ext install %s@0.2.0 on the home: %+v", extra, r)
+	}
+	within(t, 30*time.Second, "the device moves up to the version its home runs", func() bool { return version(dev.linkCore) == "0.2.0" })
+	if p, _ := devicePackage(t, dev.base, extra); !p.Enabled || p.Home == "" {
+		t.Errorf("after the moves the device has %+v, want it on and managed on the home", p)
+	}
+}
+
 func TestADeviceRefusesAConfigEditOfWhatItsHomeOwns(t *testing.T) {
 	index := bundledRegistry(t, map[string]string{})
 	raw, err := os.ReadFile(index)
