@@ -247,5 +247,5 @@ as it counts any other machine. Running `tailscale whois` per connection was rej
 connection. Each `whois` that finds no device holds `tailscaled`'s main lock for about 180 ms, so
 core asks one question at a time, waits at most a second, and asks nothing for 5 seconds after one
 fails. A call core cannot name stays on the shared count, so a device that makes lookups fail gets
-only what that count already allowed, besides its own five. Pull request #1835's follow-up. See
+only what that count already allowed, besides its own five. Pull request #1844. See
 [management-api.md](../management-api.md#where-a-call-comes-from).
