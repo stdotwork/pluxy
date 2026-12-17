@@ -140,6 +140,21 @@ var commandExamples = map[string][]example{
 	"outside-tool disconnect": {
 		{"pluxy outside-tool disconnect t3code", "take pluxy out of T3 Code's quota sources and remove its key"},
 	},
+	"key agent list": {
+		{"pluxy key agent list", "the keys that reach pluxy's agent tools over HTTP, masked, with their IDs"},
+	},
+	"key agent add": {
+		{"pluxy key agent add --label \"Claude Code on my laptop\"", "make a key a coding agent on another computer reaches pluxy's tools with, and print it"},
+	},
+	"key agent set": {
+		{"pluxy key agent set <id> label=laptop", "name an agent key; <id> is from pluxy key agent list"},
+	},
+	"key agent show": {
+		{"pluxy key agent show <id>", "print an agent key in full; <id> is from pluxy key agent list"},
+	},
+	"key agent remove": {
+		{"pluxy key agent remove <id>", "delete an agent key so the agent that uses it stops; <id> is from pluxy key agent list"},
+	},
 	"key management": {
 		{"pluxy key management", "say where the management key these commands use comes from"},
 		{"pluxy key management --show-key", "print that key, when this computer holds it"},

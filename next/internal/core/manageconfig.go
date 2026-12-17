@@ -126,6 +126,7 @@ func (c *Core) scrub(msg string, docs ...[]byte) string {
 	if cur := c.cur.Load(); cur != nil {
 		secrets = append(secrets, cur.Config.ClientKeys...)
 		secrets = append(secrets, cur.Config.QuotaKeys...)
+		secrets = append(secrets, cur.Config.AgentKeys...)
 		if !server.IsKeyHash(cur.Config.ManagementKey) {
 			secrets = append(secrets, cur.Config.ManagementKey)
 		}
@@ -717,6 +718,7 @@ func (c *Core) handleConfig(m *server.Management) {
 	})
 
 	c.handleQuotaKeys(m)
+	c.handleAgentKeys(m)
 
 	m.Handle("POST /management-key/rotate", func(w http.ResponseWriter, r *http.Request) {
 		key := newKey()

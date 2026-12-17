@@ -28,7 +28,7 @@ Core's own index of its API calls is `GET /v0/management/` ([management-api.md](
 
 A command that changes the config file takes one more flag, `--if-match <hash>`: `pluxy config apply`,
 `config restore`, `key add`, `key set`, `key remove`, `key quota add`, `key quota set`,
-`key quota remove`, `chain set`, `chain remove`, `ext keys add`, `ext keys remove` and
+`key quota remove`, `key agent add`, `key agent set`, `key agent remove`, `chain set`, `chain remove`, `ext keys add`, `ext keys remove` and
 `settings set`. Core saves the change only while the config file still has that version, the `hash`
 that `pluxy config show --json` or `pluxy settings list --json` prints (`sha256:<hex>`; `*` matches any); when
 the file changed since, core refuses it, nothing is written, and the command exits 6, so an agent
@@ -275,6 +275,41 @@ codex mcp add pluxy -- pluxy mcp
 
 Other tools take the same command, `pluxy mcp`, as a stdio server in their MCP settings. An argument
 other than its flags exits 2; `pluxy mcp -h` prints its flags.
+
+#### An agent on another computer
+
+An agent on another computer, or in a sandbox that cannot run `pluxy`, reaches the same tools over
+HTTP at core's `/mcp`, with an agent key that [`pluxy key agent add`](#pluxy-key-agent-add) makes and
+prints. That key reaches the tools that only read and nothing else: not `set_client_model`, not the
+request bodies (`request_detail` takes no `include_bodies` there), and no other route of core; it
+works whatever `management_allow_remote` says ([management-api.md](management-api.md#agent-tools-over-http)).
+The address is core's as the agent's computer reaches it, such as `http://192.168.1.20:7589/mcp`;
+a new core listens on `127.0.0.1` only, and [`pluxy network`](#pluxy-network) says what to change so
+other computers reach it. Give the agent the address and the key:
+
+```bash
+claude mcp add --transport http pluxy http://192.168.1.20:7589/mcp --header "Authorization: Bearer <agent key>"
+codex mcp add pluxy --url http://192.168.1.20:7589/mcp --bearer-token-env-var MCP_AGENT_KEY
+```
+
+Codex keeps that as `[mcp_servers.pluxy]` with `url` and `bearer_token_env_var = "MCP_AGENT_KEY"` in
+its `config.toml`, and reads the key from that variable in the environment it starts in. T3 Code
+takes the server in its `settings.json` (`~/.t3/userdata/settings.json`), with the key in an
+environment variable too:
+
+```json
+{
+  "mcpServers": {
+    "pluxy": {
+      "url": "http://192.168.1.20:7589/mcp",
+      "headers": { "Authorization": "Bearer ${MCP_AGENT_KEY}" }
+    }
+  }
+}
+```
+
+Other tools take the address as a streamable HTTP server with the header `Authorization: Bearer
+<agent key>`.
 
 | Flag | What it does |
 | --- | --- |
@@ -1732,6 +1767,34 @@ Name a quota key, or take its name off with `label=null`. Takes `--if-match`.
 ### `pluxy key quota remove <id>`
 
 Remove a quota key: the tool that reads with it stops reading. Takes `--if-match`.
+
+### `pluxy key agent list`
+
+The agent keys, masked: keys a coding agent reaches pluxy's agent tools with over HTTP, at `/mcp`
+([An agent on another computer](#an-agent-on-another-computer)). They belong to this pluxy: a home
+does not share them with its devices.
+
+### `pluxy key agent add`
+
+Add a key that reaches pluxy's read-only agent tools over HTTP at `/mcp` and nothing else, and print
+it. Its standard error names the address to give with it.
+
+| Flag | What it does |
+| --- | --- |
+| `--if-match <hash>` | change the config only while its version is this hash (see [the flags above](#flags-every-client-command-takes)) |
+| `--label <value>` | a name for the key, such as the agent or computer that uses it |
+
+### `pluxy key agent show <id>`
+
+Print an agent key, to give it to a coding agent.
+
+### `pluxy key agent set <id> label=<name>`
+
+Name an agent key, or take its name off with `label=null`. Takes `--if-match`.
+
+### `pluxy key agent remove <id>`
+
+Remove an agent key: the agent that uses it gets 401 from then on. Takes `--if-match`.
 
 ### `pluxy key management`
 

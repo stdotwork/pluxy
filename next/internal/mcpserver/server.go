@@ -23,14 +23,20 @@ var (
 )
 
 const (
-	metaPrefix   = "io.modelcontextprotocol/"
-	maxText      = 40 << 10
-	instructions = "pluxy is the local AI proxy that this coding tool's model requests go through. " +
+	metaPrefix = "io.modelcontextprotocol/"
+	maxText    = 40 << 10
+)
+
+func (s *Server) instructions() string {
+	text := "pluxy is the local AI proxy that this coding tool's model requests go through. " +
 		"Its tools answer: how much quota is left and when it resets (status, quota), which models can be asked for (models), " +
 		"which accounts would serve a model and why others are left out (route), which requests failed and why (recent_requests, request_detail), " +
-		"which coding tools are connected (clients), and they can change the model a coding tool starts with (set_client_model). " +
-		"Times are RFC 3339 in UTC; resets_in is the time left from when the tool answered."
-)
+		"and which coding tools are connected (clients). "
+	if s.offers("set_client_model") {
+		text += "They can change the model a coding tool starts with (set_client_model). "
+	}
+	return text + "Times are RFC 3339 in UTC; resets_in is the time left from when the tool answered."
+}
 
 type Management interface {
 	Call(ctx context.Context, method, path string, query url.Values, in, out any) ([]byte, error)
@@ -54,10 +60,11 @@ func CommandOf(ctx context.Context) Command {
 }
 
 type Server struct {
-	Management Management
-	Offer      func(tool string) bool
-	Failure    func(command Command, err error) string
-	Now        func() time.Time
+	Management    Management
+	Offer         func(tool string) bool
+	WithoutBodies bool
+	Failure       func(command Command, err error) string
+	Now           func() time.Time
 }
 
 type request struct {
@@ -87,10 +94,20 @@ func (s *Server) now() time.Time {
 }
 
 func (s *Server) offered() []tool {
-	if s.Offer == nil {
-		return tools
+	out := slices.Clone(tools)
+	if s.Offer != nil {
+		out = slices.DeleteFunc(out, func(t tool) bool { return !s.Offer(t.name) })
 	}
-	return slices.DeleteFunc(slices.Clone(tools), func(t tool) bool { return !s.Offer(t.name) })
+	if s.WithoutBodies {
+		for i := range out {
+			out[i] = withoutBodies(out[i])
+		}
+	}
+	return out
+}
+
+func (s *Server) offers(name string) bool {
+	return slices.ContainsFunc(s.offered(), func(t tool) bool { return t.name == name })
 }
 
 func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) {
@@ -159,7 +176,7 @@ func (s *Server) answer(ctx context.Context, req request) reply {
 			"supportedVersions": supported(),
 			"capabilities":      map[string]any{"tools": map[string]any{}},
 			"_meta":             map[string]any{metaPrefix + "serverInfo": map[string]any{"name": "pluxy", "version": version}},
-			"instructions":      instructions,
+			"instructions":      s.instructions(),
 			"ttlMs":             0,
 			"cacheScope":        "private",
 		}
@@ -172,7 +189,7 @@ func (s *Server) answer(ctx context.Context, req request) reply {
 			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "pluxy", "title": "pluxy", "version": version},
-			"instructions":    instructions,
+			"instructions":    s.instructions(),
 		}
 	case "ping":
 		result = map[string]any{}

@@ -38,6 +38,14 @@ func (a arguments) need(name string) (string, error) {
 	return "", fmt.Errorf("%s is required", name)
 }
 
+func (a arguments) id(name string) (string, error) {
+	s, err := a.need(name)
+	if err == nil && (s == "." || s == "..") {
+		return "", fmt.Errorf("%s %q is not an id", name, s)
+	}
+	return s, err
+}
+
 type tool struct {
 	name, title, description string
 	properties               map[string]any
@@ -315,7 +323,7 @@ func quota(c *session, a arguments) (any, error) {
 func accountPath(id string) string { return "/accounts/" + url.PathEscape(id) }
 
 func refreshQuota(c *session, a arguments) (any, error) {
-	id, err := a.need("account")
+	id, err := a.id("account")
 	if err != nil {
 		return nil, err
 	}
@@ -444,8 +452,22 @@ func recentRequests(c *session, a arguments) (any, error) {
 	return out, nil
 }
 
+func withoutBodies(t tool) tool {
+	if t.name != "request_detail" {
+		return t
+	}
+	t.description = "One request by its id: what the client sent pluxy, each attempt upstream with its status, and the reply or error, without the request bodies."
+	t.properties = map[string]any{"id": t.properties["id"]}
+	return t
+}
+
+var errBodiesHere = errors.New("include_bodies is offered only by pluxy mcp on core's computer: the request bodies hold the prompts")
+
 func requestDetail(c *session, a arguments) (any, error) {
-	id, err := a.need("id")
+	if _, sent := a["include_bodies"]; sent && c.server.WithoutBodies {
+		return nil, errBodiesHere
+	}
+	id, err := a.id("id")
 	if err != nil {
 		return nil, err
 	}
@@ -456,17 +478,21 @@ func requestDetail(c *session, a arguments) (any, error) {
 		return nil, err
 	}
 	bodies, _ := a["include_bodies"].(bool)
-	return map[string]any{"id": id, "log": trimLog(r.Content, bodies)}, nil
+	hint := "; include_bodies=true returns them"
+	if c.server.WithoutBodies {
+		hint = ""
+	}
+	return map[string]any{"id": id, "log": trimLog(r.Content, bodies, hint)}, nil
 }
 
-func trimLog(log string, bodies bool) string {
+func trimLog(log string, bodies bool, hint string) string {
 	var b strings.Builder
 	section := ""
 	inBody := false
 	bodyBytes := 0
 	flush := func() {
 		if bodyBytes > 0 {
-			fmt.Fprintf(&b, "[%d bytes left out; include_bodies=true returns them]\n", bodyBytes)
+			fmt.Fprintf(&b, "[%d bytes left out%s]\n", bodyBytes, hint)
 		}
 		bodyBytes = 0
 	}
@@ -534,7 +560,7 @@ func clients(c *session, _ arguments) (any, error) {
 }
 
 func setClientModel(c *session, a arguments) (any, error) {
-	name, err := a.need("tool")
+	name, err := a.id("tool")
 	if err != nil {
 		return nil, err
 	}

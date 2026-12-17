@@ -24,6 +24,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/mcpserver"
 	"github.com/stdotwork/pluxy/next/internal/quotasource"
 	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -161,6 +162,7 @@ type Generation struct {
 
 	Contributions *contrib.Registry
 	Quota         func() quotasource.Reply
+	AgentTools    func(caller *http.Request) mcpserver.Management
 }
 
 func (g *Generation) info(extension string) protocol.Info {
@@ -274,6 +276,7 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 	}
 	serveModels(mux, src, keys)
 	serveQuota(mux, src, newThrottle("quota API"))
+	serveMCP(mux, src, newThrottle("agent tools"))
 	mux.HandleFunc("GET /api/hello", serveClaudeCodeProbe)
 	mux.HandleFunc("POST /api/event_logging/batch", serveClaudeCodeProbe)
 	mux.HandleFunc("GET /healthz", serveHealthz)
@@ -310,14 +313,18 @@ func (t *throttle) refused(cfg *Config, r *http.Request, googleKeys bool) *llm.E
 }
 
 func (t *throttle) refusedUnless(cfg *Config, r *http.Request, googleKeys bool, right func(token string) bool) *llm.Error {
+	return checkClientKey(cfg, r, googleKeys, t.counted(r), right)
+}
+
+func (t *throttle) counted(r *http.Request) *gate {
 	if FromThisMachine(r) {
-		return checkClientKey(cfg, r, googleKeys, nil, right)
+		return nil
 	}
 	g := t.gateFor(r)
 	if !g.proxy.IsValid() && throughUnknownLocalProxy(r) {
-		return checkClientKey(cfg, r, googleKeys, nil, right)
+		return nil
 	}
-	return checkClientKey(cfg, r, googleKeys, &g, right)
+	return &g
 }
 
 func checkClientKey(cfg *Config, r *http.Request, googleKeys bool, counted *gate, isKey func(token string) bool) *llm.Error {
@@ -360,6 +367,10 @@ func (c *Config) isClientKey(token string) bool {
 func (c *Config) isQuotaKey(token string) bool {
 	_, shared := matchShared(c.shared.Quota(), token)
 	return c.matches(token, c.quotaKeyDigests()) || shared
+}
+
+func (c *Config) isAgentKey(token string) bool {
+	return c.matches(token, c.agentKeyDigests())
 }
 
 func (c *Config) matches(token string, digests [][sha256.Size]byte) bool {

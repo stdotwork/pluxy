@@ -61,6 +61,7 @@ func (c *Core) Management() *server.Management {
 	c.handleNetwork(m)
 	c.handleStop(m)
 	c.handleSelfUpdate(m)
+	c.served.Store(m)
 	return m
 }
 

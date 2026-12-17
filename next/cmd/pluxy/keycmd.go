@@ -301,6 +301,42 @@ func runQuotaKeyRemove(x *invocation) error {
 	})
 }
 
+func runAgentKeySet(x *invocation) error {
+	return setKeyLabel(x, "agent key", "/agent-keys/"+url.PathEscape(x.args[0]))
+}
+
+func runAgentKeyList(x *invocation) error {
+	var r management.ClientKeysReply
+	return x.call(http.MethodGet, "/agent-keys", nil, nil, &r, func() {
+		x.table(keyRows(r.Keys))
+	})
+}
+
+func runAgentKeyAdd(x *invocation) error {
+	var body any
+	if x.opts.label != "" {
+		body = map[string]string{"label": x.opts.label}
+	}
+	var r management.NewClientKeyReply
+	return x.call(http.MethodPost, "/agent-keys", nil, body, &r, func() {
+		x.printf("%s\n", r.Value)
+		x.eprintf("It reaches pluxy's read-only agent tools over HTTP and nothing else: give an agent the address %s/mcp (or the one its computer reaches pluxy at) and the header Authorization: Bearer <key>. pluxy key agent show %s prints it again.\n", x.target.url, r.Key.ID)
+	})
+}
+
+func runAgentKeyShow(x *invocation) error {
+	var r management.NewClientKeyReply
+	return x.call(http.MethodPost, "/agent-keys/"+url.PathEscape(x.args[0])+"/reveal", nil, nil, &r, func() {
+		x.printf("%s\n", r.Value)
+	})
+}
+
+func runAgentKeyRemove(x *invocation) error {
+	return x.call(http.MethodDelete, "/agent-keys/"+url.PathEscape(x.args[0]), nil, nil, nil, func() {
+		x.printf("agent key %s removed\n", x.args[0])
+	})
+}
+
 func runQuotaSource(x *invocation) error {
 	var r management.QuotaSource
 	return x.call(http.MethodGet, "/setup/quota-source", nil, nil, &r, func() {
