@@ -52,10 +52,23 @@ export function watchPref(name: string, fn: (value: string | null) => void) {
   });
 }
 
+const SIGN_IN = "/panel/sign-in";
+const LINK_REFUSED =
+  "This sign-in link was already used or is more than a minute old. Open the panel from the pluxy app again, or sign in with the management key.";
+
+export interface BrowserHost extends Host {
+  signInWithCode(code: string): Promise<string | undefined>;
+}
+
+function givenKey(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null || !("key" in body)) return undefined;
+  return typeof body.key === "string" && body.key !== "" ? body.key : undefined;
+}
+
 export function browserHost(options?: {
   heard?: (answered: boolean) => void;
   rotationWaitMs?: number;
-}): Host {
+}): BrowserHost {
   const local = store("localStorage");
   const session = store("sessionStorage");
   let key = read(session, KEY) ?? read(local, KEY);
@@ -397,7 +410,7 @@ export function browserHost(options?: {
     return reply;
   }
 
-  const host: Host = {
+  const host: BrowserHost = {
     events(types, on, ended) {
       const control = new AbortController();
       follow(types, on, ended, control.signal);
@@ -434,6 +447,20 @@ export function browserHost(options?: {
       remember = keepOnDevice;
       rotatedKey = undefined;
       keep(candidate);
+      return undefined;
+    },
+    async signInWithCode(code) {
+      const r = await send<unknown>("POST", SIGN_IN, { code }, undefined);
+      const given = r.status === 200 ? givenKey(r.body) : undefined;
+      if (given === undefined) {
+        if (r.status === 0) return "Could not reach pluxy.";
+        return r.status === 401 ? LINK_REFUSED : refusal(r.status, r.error);
+      }
+      remember = false;
+      rotatedKey = undefined;
+      useKey(given);
+      rejectedKey = undefined;
+      write(session, KEY, given);
       return undefined;
     },
     signOut() {

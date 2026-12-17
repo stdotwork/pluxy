@@ -334,6 +334,19 @@ type IndexReply struct {
 	Routes        []RouteEntry `json:"routes"`
 }
 
+type PanelCodeReply struct {
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type PanelSignInRequest struct {
+	Code string `json:"code"`
+}
+
+type PanelSignInReply struct {
+	Key string `json:"key"`
+}
+
 type AccountsReply struct {
 	Accounts []Account `json:"accounts"`
 }

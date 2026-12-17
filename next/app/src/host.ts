@@ -97,6 +97,7 @@ export const coreVersions = () => invoke<Versions>("core_versions");
 export const coreInstall = (version: string) => invoke<void>("core_install", { version });
 export const coreRollback = (version: string) => invoke<void>("core_rollback", { version });
 export const coreAdopt = () => invoke<void>("core_adopt");
+export const panelOpen = () => invoke<void>("panel_open");
 export const coreStart = () => invoke<Connection>("core_start");
 export const coreAction = (c: Connection) => (c.core?.state === "running" ? coreRestart : coreStart);
 

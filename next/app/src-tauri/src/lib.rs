@@ -52,6 +52,7 @@ mod owned;
 mod page_frames;
 pub mod pages;
 mod panel;
+mod panel_link;
 mod place;
 mod privacy;
 #[cfg(target_os = "macos")]
@@ -1000,6 +1001,41 @@ async fn core_call(
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn panel_open(webview: Webview, state: tauri::State<'_, App>) -> Result<(), String> {
+    trusted(&webview)?;
+    let (mode, caller) = {
+        let conn = state.conn.grab();
+        (conn.mode(), conn.caller())
+    };
+    if mode != Some(Mode::Managed) {
+        return Err("the app opens the panel signed in only for the pluxy it runs itself".into());
+    }
+    let base = caller.base().ok_or("pluxy is not running")?.to_string();
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let reply = caller.call("POST", panel_link::CODES_PATH, None);
+        if reply.status != 200 {
+            return Err(reply
+                .error
+                .map(|e| e.message)
+                .unwrap_or_else(|| format!("pluxy answered {}", reply.status)));
+        }
+        let code = reply
+            .body
+            .as_ref()
+            .and_then(|b| b.get("code"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let url = panel_link::sign_in_url(&base, &code)?;
+        updates::open_with_secret(&app, url, code);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -3177,6 +3213,7 @@ pub fn run() {
             core_restart,
             core_call,
             core_upload,
+            panel_open,
             core_events_open,
             core_events_close,
             core_versions,

@@ -131,7 +131,9 @@ caller that sends no forwarding header counts as from this machine (above).
   clean stop. Core takes it as a management key only in a call from this machine, as above; from
   another machine it is a wrong key, counted like any other. It is never written into the config or
   logged, and a new management key does not change it. The `pluxy` command uses it when it is given
-  no key and the config holds only a hash.
+  no key and the config holds only a hash, and the desktop app uses it for the pluxy it runs itself.
+  The panel holds it only when the app opened the panel signed in
+  ([Opening the panel signed in](#opening-the-panel-signed-in)).
 - **What this protects.** Apart from the two cases above where core keeps a key in clear (a key over
   72 bytes, a file core cannot write), no lasting key sits in clear in core's config or its `state`
   folder: a config that is copied, shared, synced, backed up or read by an AI agent does not let
@@ -173,7 +175,7 @@ caller that sends no forwarding header counts as from this machine (above).
   | 400 | `file_required` | `POST /vertex/import` did not get a usable service account key: no file, or (with a code the provider names, such as the Gemini provider's invalid_json, invalid_service_account or project_id_missing) a file it refuses |
   | 401 | `unauthorized` | No key, or the wrong key |
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
-  | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine, or `POST /stop` did |
+  | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine, or `POST /stop` did; or a panel sign-in call did not come from this computer as [Opening the panel signed in](#opening-the-panel-signed-in) says |
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
   | 404 | `not_found` | No such route, account, package, chain, key, log, theme, login, request, command, device, link request or network method; for `POST /vertex/import`, no installed provider that takes the file |
   | 405 | `method_not_allowed` | The path is a management route, but not for this method; `Allow` names the methods it takes |
@@ -211,8 +213,9 @@ caller that sends no forwarding header counts as from this machine (above).
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
 - **Secrets.** No reply holds a credential, a client key, the management key or core's local key,
-  except the reply that creates a client key, `POST /client-keys/{id}/reveal`, and the replies that
-  create a management key. Account IDs and labels are
+  except the reply that creates a client key, `POST /client-keys/{id}/reveal`, the replies that
+  create a management key, and `POST /panel/sign-in`, which gives the panel core's local key
+  ([Opening the panel signed in](#opening-the-panel-signed-in)). Account IDs and labels are
   shown.
 - **Changes are whole.** A call that changes the config is applied completely or not at all, through
   the same steps as a config reload; requests already running finish on what they started with. See
@@ -570,6 +573,22 @@ labels in `client_key_labels`, by the key's `id`.
 | `POST /management-key/rotate/stage` | Makes a new management key and keeps it in memory only: one at a time (another stage replaces it), for 10 minutes, and not across a restart. The old key keeps working and the config file is not touched. The reply is the only place the new key is shown. Replies `{"value": "<new key>", "config": "<absolute path of the config file core runs on>"}` |
 | `POST /management-key/rotate/commit` | `{"value": "<staged key>"}`: writes a bcrypt hash of the staged key to the config file and puts the key into use; the old key stops working. 204. The key already in use also answers 204 and changes nothing, so a commit sent again after a lost reply is safe. Any other value (wrong, replaced, older than 10 minutes, or staged before a restart) is 409 `conflict` and changes nothing |
 | `POST /management-key/rotate` | A new management key in one step, its bcrypt hash written to the config file at once: the old key stops working as the reply is sent. Replies `{"value": "<new key>"}`. A reply lost on its way leaves the caller with neither key, so a caller that can should use the two calls above |
+
+### Opening the panel signed in
+
+The desktop app opens the web panel of the pluxy it runs itself already signed in, so the person is
+not asked for the management key. No key goes into the address the browser opens: the app asks core
+for a sign-in code, opens `http://127.0.0.1:<port>/panel/#sign-in=<code>`, and the panel takes the
+code out of the address before it draws anything and trades it for core's local key. The code is
+after `#`, so the browser never sends it to core, and it stops working once it is traded or after a
+minute, whichever comes first. The panel keeps the key the way a sign-in without "Remember on this
+device" keeps the management key, for that browser tab only, and the key stops working when core
+stops. A key the browser remembered from an earlier sign-in is left as it is.
+
+| Call | What it does |
+| --- | --- |
+| `POST /panel/codes` | Makes a sign-in code for the panel: `{"code": "<code>", "expires_at": "<time>"}`, the time a minute away. It takes any management key, but only in a call from this machine (403 `local_only` otherwise). Core keeps a SHA-256 digest of each code, never the code, in memory only, and at most 16 at a time: a seventeenth pushes out the oldest |
+| `POST /panel/sign-in` | `{"code": "<code>"}` and no key: replies `{"key": "<core's local key>"}` with `Cache-Control: no-store`, and the code stops working. Core takes a code only from the panel of this core, opened in a browser on this computer: the call must come from a loopback address and from this machine as [above](#where-a-call-comes-from), name a loopback address or `localhost` as its `Host`, and carry an `Origin` that is this core's own address (`http://`, or `https://` with TLS on, then the `Host`); otherwise 403 `local_only`, which leaves the code as it was. On Linux and macOS, a call from a program of another user of this computer is refused the same way. A code that is wrong, already traded or more than a minute old is 401 `unauthorized` and counts as a wrong management key on this machine's count ([Wrong keys](#where-a-call-comes-from)): five in a row block this machine's management calls for 10 seconds, and a right code clears the count. No code at all is 401 and does not count |
 
 ## Setup
 

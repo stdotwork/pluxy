@@ -8,6 +8,7 @@ import defaultTheme from "../themes/default.json";
 import paper from "../themes/paper.json";
 import terminal from "../themes/terminal.json";
 import { browserHost, watchPref } from "./browserHost";
+import { DAMAGED_LINK, readSignInLink } from "./signInLink";
 import { panelStatus, type Reach, ReachWatch } from "./status";
 
 const reached = new ReachWatch();
@@ -22,8 +23,16 @@ if (url.searchParams.has("safe")) {
   url.searchParams.delete("safe");
   history.replaceState(null, "", url);
 }
+const link = readSignInLink(location.hash);
+if (link.kind !== "none") history.replaceState(null, "", location.pathname + location.search);
 
-function Panel() {
+async function signInReason(): Promise<string | undefined> {
+  if (link.kind === "none") return undefined;
+  if (link.kind === "damaged") return DAMAGED_LINK;
+  return host.signInWithCode(link.code);
+}
+
+function Panel(props: { signInReason?: string }) {
   const [reach, setReach] = useState<Reach>("unknown");
   useEffect(() => reached.watch(host, setReach), []);
   return (
@@ -35,8 +44,9 @@ function Panel() {
       status={panelStatus(reach, location)}
       extensionPages
       safeAddress
+      signInReason={props.signInReason}
     />
   );
 }
 
-render(<Panel />, document.body);
+signInReason().then((reason) => render(<Panel signInReason={reason} />, document.body));

@@ -374,6 +374,8 @@ export const WHERE = {
   runsTailscaleOff: "Only over Tailscale: nothing is sent unless Tailscale is on and reaches it.",
   runsPlainHttp: "Over plain http, on a network you said you trust.",
   signOut: "Sign out",
+  openPanel: "Open in browser",
+  openingPanel: "Opening…",
   switchHere: "Switch to this computer",
   switching: "Switching…",
   leaves: "Switching stops using {host}. Tools set up for it stop getting answers until you switch back.",

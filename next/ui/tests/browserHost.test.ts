@@ -252,6 +252,56 @@ test("sign-in says why core refused it, and keeps the words for the cases it alr
   expect(await asked(200, {})).toBeUndefined();
 });
 
+test("a sign-in code from the app signs this tab in with the key core gives, and leaves a remembered key alone", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", "remembered-key");
+  const { window, host } = tab(local);
+  const sent: { url: string; method?: string; authorization: string | null; body?: unknown }[] = [];
+  globalThis.fetch = (async (url, init) => {
+    const headers = new Headers(init?.headers);
+    sent.push({
+      url: String(url),
+      method: init?.method,
+      authorization: headers.get("Authorization"),
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+    });
+    return String(url).endsWith("/panel/sign-in") ? response(200, { key: "given-key" }) : response(200, {});
+  }) as typeof fetch;
+  expect(await host.signInWithCode("ABCDEFGHIJKLMNOPQRSTUVWXYZ")).toBeUndefined();
+  expect(host.signedIn()).toBe(true);
+  expect(window.sessionStorage.getItem("pluxy.key")).toBe("given-key");
+  expect(local.getItem("pluxy.key")).toBe("remembered-key");
+  await host.call("GET", "/status");
+  expect(sent).toEqual([
+    {
+      url: "/v0/management/panel/sign-in",
+      method: "POST",
+      authorization: null,
+      body: { code: "ABCDEFGHIJKLMNOPQRSTUVWXYZ" },
+    },
+    { url: "/v0/management/status", method: "GET", authorization: "Bearer given-key", body: undefined },
+  ]);
+});
+
+test("a sign-in code core refuses leaves the tab signed out and says what to do", async () => {
+  const asked = async (status: number, body?: unknown) => {
+    const { window, host } = tab();
+    globalThis.fetch = (async () => response(status, body)) as unknown as typeof fetch;
+    const why = await host.signInWithCode("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    expect(host.signedIn()).toBe(false);
+    expect(window.sessionStorage.values.size).toBe(0);
+    return why;
+  };
+  expect(await asked(401, { error: { code: "unauthorized", message: "used" } })).toBe(
+    "This sign-in link was already used or is more than a minute old. Open the panel from the pluxy app again, or sign in with the management key.",
+  );
+  expect(await asked(403, { error: { code: "local_only", message: "taken only by pluxy's panel" } })).toBe(
+    "The reply from pluxy was 403: taken only by pluxy's panel",
+  );
+  expect(await asked(200, {})).toBe("The reply from pluxy was 200.");
+  expect(await asked(200, { key: "" })).toBe("The reply from pluxy was 200.");
+});
+
 test("the refusal probe asks status with no key and reports the text only for remote_disabled", async () => {
   const asked = async (status: number, body?: unknown) => {
     const { host, window } = tab();

@@ -49,6 +49,11 @@ At start the app opens its window and tray first and reads a kept key from the k
 so a keyring that waits for its unlock prompt never holds the window back: until the keyring
 answers, the window and the tray say the app is waiting for this computer's keyring.
 
+For the core it runs itself, Settings › Where pluxy runs has Open in browser: it opens the web
+panel in the default browser, already signed in, without putting a key in the address
+([Opening the panel signed in](../../docs/management-api.md#opening-the-panel-signed-in)). A core the
+app only connects to keeps the panel's own sign-in page.
+
 ## Removing pluxy
 
 Settings > General has "Remove pluxy from this computer". It first checks and stops what reaches

@@ -22,6 +22,7 @@ import {
   coreStart,
   coreVersions,
   keyEntry,
+  panelOpen,
   type Versions,
 } from "./host";
 import { CoreStartRows } from "./startup";
@@ -86,10 +87,11 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
   const c = props.connection;
   const { host } = useKit();
   const pane = paneOf(c);
-  const [busy, setBusy] = useState<Act | "sign-out">();
+  const [busy, setBusy] = useState<Act | "sign-out" | "panel">();
   const [problem, setProblem] = useState<string>();
   const [asked, setAsked] = useState(false);
   useEffect(() => setAsked(false), [c]);
+  const opensPanel = c.mode === "managed" && !pane && c.signed_in && c.core?.state === "running";
   const address = c.target ?? (c.mode === "managed" ? undefined : c.url);
   const version = c.mode === "managed" ? c.core?.version : undefined;
   const who = whoRuns(c);
@@ -99,11 +101,12 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
   else if (c.mode === "managed") act = "restart";
   else if (host.features.has("signOut")) act = "sign-out";
 
-  async function run(what: Act | "sign-out") {
+  async function run(what: Act | "sign-out" | "panel") {
     setBusy(what);
     setProblem(undefined);
     try {
       if (what === "sign-out") host.signOut();
+      else if (what === "panel") await panelOpen();
       else if (what === "adopt") {
         await coreAdopt();
         setAsked(true);
@@ -175,6 +178,11 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
           >
             {label(act)}
           </Button>
+          {opensPanel && (
+            <Button variant="quiet" disabled={busy !== undefined} onClick={() => run("panel")}>
+              {busy === "panel" ? WHERE.openingPanel : WHERE.openPanel}
+            </Button>
+          )}
           {message && <span class="where-message">{message}</span>}
         </div>
       )}
