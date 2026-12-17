@@ -80,7 +80,8 @@ that count. Every caller on this machine shares that one count, whatever loopbac
 uses. A wrong token on a home's link routes counts toward the per-address count of other-machine
 callers above (30 minutes), from this machine too, and a right one does not clear it
 ([link.md](link.md#link-routes)); it does not count toward the 10-second count of this machine's
-management calls.
+management calls. Wrong panel sign-in codes have a 10-second count of their own
+([Opening the panel signed in](#opening-the-panel-signed-in)).
 Behind a proxy on another machine that is not in `trusted_proxies`, every client has the proxy's
 address, so one client's wrong keys block all of them. A Tailscale address (`fd7a:115c:a1e0::/48`)
 is counted on its own, not by its /64, since each device of a tailnet has one there.
@@ -176,7 +177,8 @@ caller that sends no forwarding header counts as from this machine (above).
   | 401 | `unauthorized` | No key, or the wrong key |
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
   | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine, or `POST /stop` did; or a panel sign-in call did not come from this computer as [Opening the panel signed in](#opening-the-panel-signed-in) says |
-  | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
+  | 403 | `local_key_only` | `POST /panel/codes` came with a management key, not core's local key |
+  | 403 | `blocked` | Too many wrong keys (for `POST /panel/sign-in`, wrong sign-in codes) came from the caller's address; `Retry-After` says for how long |
   | 404 | `not_found` | No such route, account, package, chain, key, log, theme, login, request, command, device, link request or network method; for `POST /vertex/import`, no installed provider that takes the file |
   | 405 | `method_not_allowed` | The path is a management route, but not for this method; `Allow` names the methods it takes |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages, or an account lent by its home takes a reset use, or `POST /config/history/{id}/restore` of an account's version cannot be put back: the account was removed since (or removed and added again with the same ID), it is set in the config file now, or the version has another address (`base_url` or `proxy_url`) and the account holds a key, sign-in or other secret, which a restore never takes to another address |
@@ -587,8 +589,8 @@ stops. A key the browser remembered from an earlier sign-in is left as it is.
 
 | Call | What it does |
 | --- | --- |
-| `POST /panel/codes` | Makes a sign-in code for the panel: `{"code": "<code>", "expires_at": "<time>"}`, the time a minute away. It takes any management key, but only in a call from this machine (403 `local_only` otherwise). Core keeps a SHA-256 digest of each code, never the code, in memory only, and at most 16 at a time: a seventeenth pushes out the oldest |
-| `POST /panel/sign-in` | `{"code": "<code>"}` and no key: replies `{"key": "<core's local key>"}` with `Cache-Control: no-store`, and the code stops working. Core takes a code only from the panel of this core, opened in a browser on this computer: the call must come from a loopback address and from this machine as [above](#where-a-call-comes-from), name a loopback address or `localhost` as its `Host`, and carry an `Origin` that is this core's own address (`http://`, or `https://` with TLS on, then the `Host`); otherwise 403 `local_only`, which leaves the code as it was. On Linux and macOS, a call from a program of another user of this computer is refused the same way. A code that is wrong, already traded or more than a minute old is 401 `unauthorized` and counts as a wrong management key on this machine's count ([Wrong keys](#where-a-call-comes-from)): five in a row block this machine's management calls for 10 seconds, and a right code clears the count. No code at all is 401 and does not count |
+| `POST /panel/codes` | Makes a sign-in code for the panel: `{"code": "<code>", "expires_at": "<time>"}`, the time a minute away. It takes only core's local key, the key the desktop app uses for the core it runs, and only in a call from this machine (403 `local_only` otherwise): a call with a management key is 403 `local_key_only`, because the local key the panel gets for a code outlives a rotation of the management key. Core keeps a SHA-256 digest of each code, never the code, in memory only, and at most 16 at a time: a seventeenth pushes out the oldest |
+| `POST /panel/sign-in` | `{"code": "<code>"}` and no key: replies `{"key": "<core's local key>"}` with `Cache-Control: no-store`, and the code stops working. Core takes a code only from the panel of this core, opened in a browser on this computer: the call must come from a loopback address and from this machine as [above](#where-a-call-comes-from), name a loopback address or `localhost` as its `Host`, and carry an `Origin` that is this core's own address (`http://`, or `https://` with TLS on, then the `Host`); otherwise 403 `local_only`, which leaves the code as it was. On Linux and macOS, core also looks up which user owns the connection's socket and takes the code only when that is the user core runs as: a call from a program of another user, or one whose socket core cannot find (such as a client that closed its sending side after the request), is refused the same way. A code that is wrong, already traded or more than a minute old is 401 `unauthorized` and counts on a count of its own for sign-in codes, not on the count of wrong management keys ([Wrong keys](#where-a-call-comes-from)): five in a row block further sign-in codes from this machine for 10 seconds (403 `blocked`, with `Retry-After: 10`) and a right code clears the count. Calls with a key, core's local key included, are never blocked by wrong codes, and wrong keys do not block sign-in codes. No code at all is 401 and does not count |
 
 ## Setup
 

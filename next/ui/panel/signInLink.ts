@@ -11,3 +11,19 @@ export function readSignInLink(hash: string): SignInLink {
   const code = hash.slice(PREFIX.length);
   return CODE.test(code) ? { kind: "code", code } : { kind: "damaged" };
 }
+
+export const UNUSABLE_LINK =
+  "This sign-in link could not be used. Open the panel from the pluxy app again, or sign in with the management key.";
+
+export async function signInReason(
+  link: SignInLink,
+  host: { signInWithCode(code: string): Promise<string | undefined> },
+): Promise<string | undefined> {
+  if (link.kind === "none") return undefined;
+  if (link.kind === "damaged") return DAMAGED_LINK;
+  try {
+    return await host.signInWithCode(link.code);
+  } catch {
+    return UNUSABLE_LINK;
+  }
+}

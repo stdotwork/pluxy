@@ -69,6 +69,9 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 		}
 		return code
 	}
+	if status, reply := panelCall(t, base, "/panel/codes", managementKey, "", nil); status != http.StatusForbidden || reply["error"].(map[string]any)["code"] != "local_key_only" {
+		t.Errorf("POST /panel/codes with the management key: %d %v, want 403 local_key_only", status, reply)
+	}
 	code := newCode()
 	if status, reply := panelCall(t, base, "/panel/sign-in", "", "http://evil.example", map[string]string{"code": code}); status != http.StatusForbidden {
 		t.Errorf("the code from another origin: %d %v, want 403", status, reply)
@@ -91,7 +94,10 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 	if status, reply := panelCall(t, base, "/panel/sign-in", "", base, map[string]string{"code": right}); status != http.StatusForbidden || reply["error"].(map[string]any)["code"] != "blocked" {
 		t.Errorf("after 5 wrong codes, a right one: %d %v, want 403 blocked", status, reply)
 	}
-	logs.waitFor(t, "failed management keys in a row from 127.0.0.1")
+	logs.waitFor(t, "failed sign-in codes in a row from 127.0.0.1")
+	if got, _ := managed(t, base, managementKey, "GET", "/status"); got != http.StatusOK {
+		t.Errorf("GET /status with the management key after 5 wrong codes: %d, want 200", got)
+	}
 	if got := chatWith(t, base, clientKey); got != http.StatusOK {
 		t.Fatalf("a chat request for the request log: %d", got)
 	}

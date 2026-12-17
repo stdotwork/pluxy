@@ -243,7 +243,7 @@ const (
 	panelCodesHeld  = 16
 )
 
-var anotherUser = openedByAnotherUser
+var sameUser = openedByThisUser
 
 type panelCodes struct {
 	mu    sync.Mutex
@@ -294,6 +294,10 @@ func (m *Management) panelCode(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusServiceUnavailable, "unavailable", "this pluxy has no local key to sign the panel in with")
 		return
 	}
+	if token, _ := wirecase.Bearer(r.Header.Get("Authorization")); !m.isLocalKey(token) {
+		respond.Error(w, http.StatusForbidden, "local_key_only", "a panel sign-in code is given only to a call that uses core's local key, as the desktop app's calls do, not to one with a management key")
+		return
+	}
 	code, until := m.panelCodes.issue()
 	respond.JSON(w, http.StatusOK, management.PanelCodeReply{Code: code, ExpiresAt: until.UTC()})
 }
@@ -304,9 +308,9 @@ func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
 			"a panel sign-in code is taken only by pluxy's panel, opened at a loopback address in a browser on the computer pluxy runs on")
 		return
 	}
-	g := m.throttle.localGate()
+	g := m.throttle.codeGate()
 	if left := g.blocked(); left > 0 {
-		writeBlocked(w, left, "management keys")
+		writeBlocked(w, left, "sign-in codes")
 		return
 	}
 	var req management.PanelSignInRequest
@@ -322,8 +326,8 @@ func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	right := m.panelCodes.take(req.Code)
-	if left := g.record(right, "management keys"); left > 0 {
-		writeBlocked(w, left, "management keys")
+	if left := g.record(right, "sign-in codes"); left > 0 {
+		writeBlocked(w, left, "sign-in codes")
 		return
 	}
 	if !right {
@@ -353,7 +357,7 @@ func fromOwnPanelHere(r *http.Request) bool {
 		return false
 	}
 	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	return err == nil && !anotherUser(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), localAddrPort(r))
+	return err == nil && sameUser(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), localAddrPort(r))
 }
 
 func (m *Management) isLocalKey(token string) bool {

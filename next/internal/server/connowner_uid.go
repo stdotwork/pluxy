@@ -12,7 +12,7 @@ func openedByRoot(peer, local netip.AddrPort) bool {
 	return ok && uid == 0
 }
 
-func openedByAnotherUser(peer, local netip.AddrPort) bool {
+func openedByThisUser(peer, local netip.AddrPort) bool {
 	uid, ok := connOwner(peer, local)
-	return ok && uid != uint32(os.Getuid())
+	return ok && uid == uint32(os.Getuid())
 }

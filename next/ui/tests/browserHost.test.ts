@@ -22,14 +22,14 @@ afterEach(() => {
 });
 const response = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
-function tab(localStorage = new MemoryStorage(), rotationWaitMs?: number) {
+function tab(localStorage = new MemoryStorage(), rotationWaitMs?: number, signInTimeoutMs?: number) {
   const window = Object.assign(new EventTarget(), {
     localStorage,
     sessionStorage: new MemoryStorage(),
     location: { origin: "http://core.test:8400" },
   });
   Object.defineProperty(globalThis, "window", { configurable: true, value: window });
-  return { window, host: browserHost({ rotationWaitMs }) };
+  return { window, host: browserHost({ rotationWaitMs, signInTimeoutMs }) };
 }
 function storageEvent(window: EventTarget, storage: MemoryStorage, oldValue: string, newValue: string) {
   window.dispatchEvent(
@@ -300,6 +300,21 @@ test("a sign-in code core refuses leaves the tab signed out and says what to do"
   );
   expect(await asked(200, {})).toBe("The reply from pluxy was 200.");
   expect(await asked(200, { key: "" })).toBe("The reply from pluxy was 200.");
+});
+
+test("a sign-in code that core never answers gives up after the timeout and leaves the tab signed out", async () => {
+  const { window, host } = tab(new MemoryStorage(), undefined, 20);
+  let waited: AbortSignal | undefined;
+  globalThis.fetch = ((_url, init) => {
+    waited = init?.signal ?? undefined;
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    });
+  }) as typeof fetch;
+  expect(await host.signInWithCode("ABCDEFGHIJKLMNOPQRSTUVWXYZ")).toBe("Could not reach pluxy.");
+  expect(waited).toBeDefined();
+  expect(host.signedIn()).toBe(false);
+  expect(window.sessionStorage.values.size).toBe(0);
 });
 
 test("the refusal probe asks status with no key and reports the text only for remote_disabled", async () => {

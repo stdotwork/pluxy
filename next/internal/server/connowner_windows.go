@@ -51,7 +51,7 @@ func SeesBehindRootProxy() bool {
 	return ok
 }
 
-func openedByAnotherUser(peer, local netip.AddrPort) bool { return false }
+func openedByThisUser(peer, local netip.AddrPort) bool { return true }
 
 func openedByRoot(peer, local netip.AddrPort) bool {
 	if strconv.IntSize != 64 {

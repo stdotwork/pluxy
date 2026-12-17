@@ -1,12 +1,19 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { nav, useCore } from "./support";
 
 const core = useCore();
 
 async function signInLink(): Promise<string> {
-  const r = await core.mgmt<{ code: string }>("POST", "/panel/codes");
+  const localKey = readFileSync(join(dirname(core.config), "state", "local-management-key"), "utf8").trim();
+  const r = await fetch(`${core.base}/v0/management/panel/codes`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${localKey}` },
+  });
   expect(r.status).toBe(200);
-  return `${core.base}/panel/#sign-in=${r.body.code}`;
+  const { code } = (await r.json()) as { code: string };
+  return `${core.base}/panel/#sign-in=${code}`;
 }
 
 const keptKey = (page: Page) =>

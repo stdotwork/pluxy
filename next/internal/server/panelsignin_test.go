@@ -25,6 +25,10 @@ func panelManagement(t *testing.T) (*Management, *fakeClock) {
 	clock := &fakeClock{time.Unix(1_800_000_000, 0)}
 	m.panelCodes.now = clock.now
 	m.throttle.local.now = clock.now
+	m.throttle.codes.now = clock.now
+	prev := sameUser
+	sameUser = func(peer, local netip.AddrPort) bool { return true }
+	t.Cleanup(func() { sameUser = prev })
 	return m, clock
 }
 
@@ -118,9 +122,7 @@ func TestAPanelCodeIsTakenOnlyByThePanelOnThisComputer(t *testing.T) {
 			r.Header.Set("Origin", "http://rebound.example:7589")
 		},
 		"another user's program": func(r *http.Request) {
-			prev := anotherUser
-			anotherUser = func(peer, local netip.AddrPort) bool { return true }
-			t.Cleanup(func() { anotherUser = prev })
+			sameUser = func(peer, local netip.AddrPort) bool { return false }
 		},
 	}
 	for name, change := range cases {
@@ -129,7 +131,7 @@ func TestAPanelCodeIsTakenOnlyByThePanelOnThisComputer(t *testing.T) {
 		if w := servePanel(m, r); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"local_only"`) {
 			t.Errorf("%s: %d %s, want 403 local_only", name, w.Code, w.Body)
 		}
-		anotherUser = openedByAnotherUser
+		sameUser = func(peer, local netip.AddrPort) bool { return true }
 	}
 	r := panelSignInRequest(code)
 	r.Host = "localhost:7589"
@@ -139,7 +141,7 @@ func TestAPanelCodeIsTakenOnlyByThePanelOnThisComputer(t *testing.T) {
 	}
 }
 
-func TestWrongPanelCodesCountAsWrongKeys(t *testing.T) {
+func TestWrongPanelCodesAreCountedOnTheirOwn(t *testing.T) {
 	m, clock := panelManagement(t)
 	code := issuePanelCode(t, m)
 	for i := range lockoutFailures {
@@ -151,8 +153,14 @@ func TestWrongPanelCodesCountAsWrongKeys(t *testing.T) {
 	if w.Code != http.StatusForbidden || w.Header().Get("Retry-After") != "10" || !strings.Contains(w.Body.String(), `"blocked"`) {
 		t.Errorf("after %d wrong codes, the right code: %d %s, Retry-After %q, want 403 blocked for 10 seconds", lockoutFailures, w.Code, w.Body, w.Header().Get("Retry-After"))
 	}
-	if w := lockoutCall(m, "127.0.0.1", "right-key"); w.Code != http.StatusForbidden {
-		t.Errorf("after %d wrong codes, the management key from this machine: %d, want 403 blocked", lockoutFailures, w.Code)
+	if !strings.Contains(w.Body.String(), "sign-in codes") {
+		t.Errorf("the block says %s, want it to name sign-in codes", w.Body)
+	}
+	if w := lockoutCall(m, "127.0.0.1", "right-key"); w.Code != http.StatusNoContent {
+		t.Errorf("after %d wrong codes, the management key from this machine: %d %s, want 204", lockoutFailures, w.Code, w.Body)
+	}
+	if w := lockoutCall(m, "127.0.0.1", "fake-local-key"); w.Code != http.StatusNoContent {
+		t.Errorf("after %d wrong codes, the local key: %d %s, want 204", lockoutFailures, w.Code, w.Body)
 	}
 	clock.t = clock.t.Add(lockoutLocalFor)
 	signedInKey(t, servePanel(m, panelSignInRequest(code)))
@@ -169,6 +177,18 @@ func TestWrongPanelCodesCountAsWrongKeys(t *testing.T) {
 		}
 	}
 	signedInKey(t, servePanel(m, panelSignInRequest(issuePanelCode(t, m))))
+}
+
+func TestWrongManagementKeysDoNotBlockPanelCodes(t *testing.T) {
+	m, _ := panelManagement(t)
+	code := issuePanelCode(t, m)
+	for range lockoutFailures {
+		lockoutCall(m, "127.0.0.1", "wrong")
+	}
+	if w := lockoutCall(m, "127.0.0.1", "right-key"); w.Code != http.StatusForbidden {
+		t.Fatalf("after %d wrong management keys, the right one: %d, want 403 blocked", lockoutFailures, w.Code)
+	}
+	signedInKey(t, servePanel(m, panelSignInRequest(code)))
 }
 
 func TestPanelCodesAreIssuedOnlyWithAKeyOnThisComputer(t *testing.T) {
@@ -194,8 +214,11 @@ func TestPanelCodesAreIssuedOnlyWithAKeyOnThisComputer(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, ManagementPrefix+panelCodesPath, nil)
 	r.RemoteAddr = "127.0.0.1:40000"
 	r.Header.Set("Authorization", "Bearer right-key")
-	if w := servePanel(m, r); w.Code != http.StatusOK {
-		t.Errorf("the management key from this machine: %d %s, want 200", w.Code, w.Body)
+	if w := servePanel(m, r); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"local_key_only"`) {
+		t.Errorf("the management key from this machine: %d %s, want 403 local_key_only", w.Code, w.Body)
+	}
+	if got := issuePanelCode(t, m); got == "" {
+		t.Error("the local key from this machine gave no code")
 	}
 }
 
@@ -225,7 +248,7 @@ func TestPanelSignInLogsNoCodeOrKey(t *testing.T) {
 	for range lockoutFailures + 1 {
 		servePanel(m, panelSignInRequest(code))
 	}
-	if !strings.Contains(logs.String(), "failed management keys in a row from 127.0.0.1") {
+	if !strings.Contains(logs.String(), "failed sign-in codes in a row from 127.0.0.1") {
 		t.Fatalf("the lockout line is missing, so this test saw no logs: %q", logs.String())
 	}
 	for _, secret := range []string{code, "fake-local-key"} {

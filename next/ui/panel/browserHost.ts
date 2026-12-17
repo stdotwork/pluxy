@@ -53,6 +53,7 @@ export function watchPref(name: string, fn: (value: string | null) => void) {
 }
 
 const SIGN_IN = "/panel/sign-in";
+const SIGN_IN_TIMEOUT_MS = 10_000;
 const LINK_REFUSED =
   "This sign-in link was already used or is more than a minute old. Open the panel from the pluxy app again, or sign in with the management key.";
 
@@ -68,6 +69,7 @@ function givenKey(body: unknown): string | undefined {
 export function browserHost(options?: {
   heard?: (answered: boolean) => void;
   rotationWaitMs?: number;
+  signInTimeoutMs?: number;
 }): BrowserHost {
   const local = store("localStorage");
   const session = store("sessionStorage");
@@ -123,6 +125,7 @@ export function browserHost(options?: {
     body: unknown,
     withKey: string | undefined,
     ifMatch?: string,
+    signal?: AbortSignal,
   ): Promise<Reply<T>> {
     if (badPath(path)) {
       return { status: 400, error: { code: "invalid_request", message: `bad management path ${path}` } };
@@ -145,6 +148,7 @@ export function browserHost(options?: {
         cache: "no-store",
         redirect: "error",
         referrerPolicy: "no-referrer",
+        signal,
       });
     } catch {
       options?.heard?.(false);
@@ -450,7 +454,14 @@ export function browserHost(options?: {
       return undefined;
     },
     async signInWithCode(code) {
-      const r = await send<unknown>("POST", SIGN_IN, { code }, undefined);
+      const r = await send<unknown>(
+        "POST",
+        SIGN_IN,
+        { code },
+        undefined,
+        undefined,
+        AbortSignal.timeout(options?.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS),
+      );
       const given = r.status === 200 ? givenKey(r.body) : undefined;
       if (given === undefined) {
         if (r.status === 0) return "Could not reach pluxy.";

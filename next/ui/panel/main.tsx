@@ -8,7 +8,7 @@ import defaultTheme from "../themes/default.json";
 import paper from "../themes/paper.json";
 import terminal from "../themes/terminal.json";
 import { browserHost, watchPref } from "./browserHost";
-import { DAMAGED_LINK, readSignInLink } from "./signInLink";
+import { readSignInLink, signInReason } from "./signInLink";
 import { panelStatus, type Reach, ReachWatch } from "./status";
 
 const reached = new ReachWatch();
@@ -25,12 +25,6 @@ if (url.searchParams.has("safe")) {
 }
 const link = readSignInLink(location.hash);
 if (link.kind !== "none") history.replaceState(null, "", location.pathname + location.search);
-
-async function signInReason(): Promise<string | undefined> {
-  if (link.kind === "none") return undefined;
-  if (link.kind === "damaged") return DAMAGED_LINK;
-  return host.signInWithCode(link.code);
-}
 
 function Panel(props: { signInReason?: string }) {
   const [reach, setReach] = useState<Reach>("unknown");
@@ -49,4 +43,4 @@ function Panel(props: { signInReason?: string }) {
   );
 }
 
-signInReason().then((reason) => render(<Panel signInReason={reason} />, document.body));
+signInReason(link, host).then((reason) => render(<Panel signInReason={reason} />, document.body));
