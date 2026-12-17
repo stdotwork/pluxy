@@ -23,7 +23,8 @@ func machine() ([]net.Addr, error) {
 }
 
 func local(listen string, tls bool) Local {
-	return Local{Listen: func() (string, bool) { return listen, tls }, Interfaces: machine, DualStack: true}
+	tailscale := func(_ context.Context, a netip.Addr) bool { return a == netip.MustParseAddr("100.64.0.1") }
+	return Local{Listen: func() (string, bool) { return listen, tls }, Interfaces: machine, DualStack: true, Encrypted: tailscale}
 }
 
 func TestLocalGivesTheAddressesOtherComputersReachCoreAt(t *testing.T) {
@@ -41,6 +42,22 @@ func TestLocalGivesTheAddressesOtherComputersReachCoreAt(t *testing.T) {
 	}
 	if local("0.0.0.0:7589", false).Encrypts(context.Background(), netip.MustParseAddr("192.168.1.20")) {
 		t.Fatal("the local network says it encrypts")
+	}
+}
+
+func TestLocalGivesACarrierGradeNATAddressOverPlainHTTPOnlyWhileANetworkMethodEncryptsIt(t *testing.T) {
+	stopped := local("0.0.0.0:7589", false)
+	stopped.Encrypted = func(context.Context, netip.Addr) bool { return false }
+	if s := StatusOf(context.Background(), stopped); !slices.Equal(s.Addresses, []management.NetworkAddress{{URL: "http://192.168.1.5:7589", Kind: management.AddressHome}}) {
+		t.Fatalf("with no method encrypting 100.64.0.1, local gives %+v; want the home network address only", s.Addresses)
+	}
+	only := local("100.64.0.1:7589", false)
+	only.Encrypted = nil
+	if s := StatusOf(context.Background(), only); s.State != management.LocalNeedsHTTPS || len(s.Addresses) != 0 {
+		t.Fatalf("listening on 100.64.0.1 with no method that encrypts, local %+v; want needs_https and no address", s)
+	}
+	if s := StatusOf(context.Background(), local("0.0.0.0:7589", true)); len(s.Addresses) != 3 {
+		t.Fatalf("over https local gives %+v; want every address, 100.64.0.1 and the public one included", s.Addresses)
 	}
 }
 

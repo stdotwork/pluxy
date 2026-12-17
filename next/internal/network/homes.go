@@ -70,7 +70,7 @@ type answer struct {
 	d management.Descriptor
 }
 
-func FindHomes(ctx context.Context, st management.NetworkStatus, self string, p Probing) management.HomesNearby {
+func FindHomes(ctx context.Context, st management.NetworkStatus, encrypts func(context.Context, netip.Addr) bool, self string, p Probing) management.HomesNearby {
 	out := management.HomesNearby{Homes: []management.HomeNearby{}, Complete: true}
 	peers := onlinePeers(st, p.PeersAtMost)
 	out.Online = countOnline(st)
@@ -80,7 +80,7 @@ func FindHomes(ctx context.Context, st management.NetworkStatus, self string, p 
 	}
 	var list []candidate
 	for i, pa := range peers {
-		list = append(list, candidates(i, pa, p)...)
+		list = append(list, candidates(ctx, i, pa, encrypts, p)...)
 	}
 	answers, skipped := probeAll(ctx, list, p)
 	checked := map[int]bool{}
@@ -258,9 +258,9 @@ func hostURL(scheme, host string, port int) string {
 	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
-func candidates(i int, pa peerAt, p Probing) []candidate {
+func candidates(ctx context.Context, i int, pa peerAt, encrypts func(context.Context, netip.Addr) bool, p Probing) []candidate {
 	ip := peerIPs(pa.peer)[0]
-	plain := link.PlainAllowed(ip)
+	plain := link.PlainAllowed(ctx, ip, encrypts)
 	var out []candidate
 	if name := peerName(pa.peer); name != "" {
 		for _, port := range p.HTTPSPorts {

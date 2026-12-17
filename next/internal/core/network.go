@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"time"
@@ -38,8 +39,9 @@ func (c *Core) networkListen() (string, bool) {
 
 func networkMethods(configPath string, getenv func(string) string, listen func() (string, bool), logf func(string, ...any)) network.Methods {
 	dualStack := wildcardDualStack()
-	return network.Methods{
-		network.Local{Listen: listen, Interfaces: net.InterfaceAddrs, DualStack: dualStack},
+	var ms network.Methods
+	ms = network.Methods{
+		network.Local{Listen: listen, Interfaces: net.InterfaceAddrs, DualStack: dualStack, Encrypted: func(ctx context.Context, a netip.Addr) bool { return ms.Encrypts(ctx, a) }},
 		tailscale.NewMethod(tailscale.Options{
 			Getenv:    getenv,
 			Listen:    listen,
@@ -48,6 +50,7 @@ func networkMethods(configPath string, getenv func(string) string, listen func()
 			Logf:      logf,
 		}),
 	}
+	return ms
 }
 
 func (c *Core) startNetwork() {
@@ -168,5 +171,5 @@ func (c *Core) homesNearby(ctx context.Context) management.HomesNearby {
 	sctx, cancel := context.WithTimeout(ctx, peersWithin)
 	st := c.network.Status(sctx)
 	cancel()
-	return network.FindHomes(ctx, st, c.coreID, network.StandardProbing())
+	return network.FindHomes(ctx, st, c.network.Encrypts, c.coreID, network.StandardProbing())
 }

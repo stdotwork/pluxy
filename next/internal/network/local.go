@@ -16,6 +16,7 @@ type Local struct {
 	Listen     func() (listen string, tls bool)
 	Interfaces func() ([]net.Addr, error)
 	DualStack  bool
+	Encrypted  func(ctx context.Context, addr netip.Addr) bool
 }
 
 func (Local) ID() string { return management.NetworkLocal }
@@ -26,7 +27,7 @@ func (Local) Direct() bool { return true }
 
 func (Local) Encrypts(context.Context, netip.Addr) bool { return false }
 
-func (l Local) Status(context.Context) management.NetworkMethod {
+func (l Local) Status(ctx context.Context) management.NetworkMethod {
 	listen, tls := l.Listen()
 	scheme := "http"
 	if tls {
@@ -34,7 +35,8 @@ func (l Local) Status(context.Context) management.NetworkMethod {
 	}
 	detail, _ := json.Marshal(management.LocalDetail{Listen: listen, Scheme: scheme})
 	s := management.NetworkMethod{State: management.LocalReachable, Detail: detail}
-	got := link.HomeAddresses(listen, tls, l.Interfaces, l.DualStack)
+	encrypted := func(a netip.Addr) bool { return l.Encrypted != nil && l.Encrypted(ctx, a) }
+	got := link.HomeAddresses(listen, tls, l.Interfaces, l.DualStack, encrypted)
 	for _, a := range got.Addresses {
 		s.Addresses = append(s.Addresses, management.NetworkAddress(a))
 	}
@@ -70,7 +72,7 @@ func ReachedAt(listen string, tls, dualStack bool, own []netip.Addr, name string
 	for _, a := range own {
 		nets = append(nets, &net.IPNet{IP: a.AsSlice(), Mask: net.CIDRMask(a.BitLen(), a.BitLen())})
 	}
-	got := link.HomeAddresses(listen, tls, func() ([]net.Addr, error) { return nets, nil }, dualStack)
+	got := link.HomeAddresses(listen, tls, func() ([]net.Addr, error) { return nets, nil }, dualStack, func(a netip.Addr) bool { return slices.Contains(own, a) })
 	var out []management.NetworkAddress
 	for _, a := range got.Addresses {
 		u, err := url.Parse(a.URL)

@@ -319,15 +319,21 @@ func TestNormalizeAddress(t *testing.T) {
 }
 
 func TestPlainHTTPStaysOffTheInternet(t *testing.T) {
+	tailscale := func(_ context.Context, a netip.Addr) bool { return a == netip.MustParseAddr("100.100.5.5") }
 	for addr, want := range map[string]bool{
-		"127.0.0.1": true, "::1": true, "192.168.1.20": true, "10.0.0.5": true, "100.101.102.103": true,
-		"fd7a:115c:a1e0::1": true, "fe80::1": true, "8.8.8.8": false, "2001:4860:4860::8888": false, "100.128.0.1": false,
+		"127.0.0.1": true, "::1": true, "192.168.1.20": true, "10.0.0.5": true, "fd00::5": true, "fe80::1": true, "169.254.3.3": true,
+		"100.100.5.5": true, "::ffff:100.100.5.5": true, "100.101.102.103": false, "100.128.0.1": false,
+		"8.8.8.8": false, "2001:4860:4860::8888": false,
 	} {
-		if got := PlainAllowed(netip.MustParseAddr(addr)); got != want {
+		if got := PlainAllowed(context.Background(), netip.MustParseAddr(addr), tailscale); got != want {
 			t.Errorf("PlainAllowed(%s) = %v, want %v", addr, got, want)
 		}
 	}
-	err := call(context.Background(), http.MethodGet, "http://8.8.8.8:7589"+WellKnown, "", nil, nil)
+	if PlainAllowed(context.Background(), netip.MustParseAddr("100.100.5.5"), nil) {
+		t.Error("a tailnet address counts with no network method to encrypt it")
+	}
+	n := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
+	err := n.call(context.Background(), http.MethodGet, "http://8.8.8.8:7589"+WellKnown, "", nil, nil)
 	var he *HomeError
 	if !errors.As(err, &he) || he.Code != "invalid_request" {
 		t.Fatalf("plain http to a public address: %v, want it refused before connecting", err)
