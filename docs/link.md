@@ -576,9 +576,12 @@ every call and every reconnect, on a new connection each time. A plain `http` ad
 else is refused before connecting, with a message to link to the home's tailnet address, with
 Tailscale running on the device on its own network interface, not in userspace networking, or else
 to give the home's `https://` address: `pluxy link` and
-[`POST /link`](management-api.md#devices-and-home-link) fail with it, and a linked device whose
-Tailscale stops goes `offline` with it as `last_error` (`pluxy link status`), sends nothing, and
-connects again once Tailscale encrypts the address again. Anything that answers at a plain `http`
+[`POST /link`](management-api.md#devices-and-home-link) fail with it at once. A link request
+already waiting for the home's approval keeps asking, with the same back-off, until it is approved,
+declined or expires, since Tailscale may be back by then. A linked device whose Tailscale stops
+keeps the connection it has open until that connection fails by itself, and the token is not sent
+again on it; the device then goes `offline` with the message as `last_error` (`pluxy link status`),
+opens no new connection, and connects again once Tailscale encrypts the address again. Anything that answers at a plain `http`
 address can read the device's token, so use plain `http` only on a network you trust. Link calls go
 to the home directly, never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
 

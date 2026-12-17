@@ -41,7 +41,9 @@ func networkMethods(configPath string, getenv func(string) string, listen func()
 	dualStack := wildcardDualStack()
 	var ms network.Methods
 	ms = network.Methods{
-		network.Local{Listen: listen, Interfaces: net.InterfaceAddrs, DualStack: dualStack, Encrypted: func(ctx context.Context, a netip.Addr) bool { return ms.Encrypts(ctx, a) }},
+		network.Local{Listen: listen, Interfaces: net.InterfaceAddrs, DualStack: dualStack, Encrypted: func(ctx context.Context, a netip.Addr, within time.Duration) bool {
+			return ms.EncryptsWithin(ctx, a, within)
+		}},
 		tailscale.NewMethod(tailscale.Options{
 			Getenv:    getenv,
 			Listen:    listen,

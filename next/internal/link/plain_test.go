@@ -30,6 +30,7 @@ func TestLinkCallsGoOverPlainHTTPOnlyToTheHomeNetworkOrAnAddressANetworkEncrypts
 		"a tailnet peer's address with no network method":     {host: "100.100.5.5", peers: []string{"100.100.5.5"}, noMethod: true},
 		"a name that resolves to a carrier-grade NAT address": {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: []string{"100.64.9.9"}},
 		"a public address":                                    {host: "203.0.113.9", peers: []string{"100.100.5.5"}},
+		"no host, which means this computer":                  {host: "", noMethod: true, dialed: "127.0.0.1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newPair(t)
@@ -116,4 +117,55 @@ func TestADeviceReconnectsWithItsTokenOnlyWhileANetworkMethodEncryptsTheHomesAdd
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+func TestALinkRequestWaitingForApprovalOutlivesATimeTheHomesAddressIsNotEncrypted(t *testing.T) {
+	p := newPair(t)
+	f := &fakeNetwork{home: p.srv.Listener.Addr().String(), peers: []string{"100.100.5.5"}}
+	var encrypting atomic.Bool
+	encrypting.Store(true)
+	var refused atomic.Int32
+	var mu sync.Mutex
+	var conns []net.Conn
+	n := p.node
+	n.resolve = f.resolve
+	n.dialIP = func(ctx context.Context, network, address string) (net.Conn, error) {
+		c, err := f.dial(ctx, network, address)
+		if err == nil {
+			mu.Lock()
+			conns = append(conns, c)
+			mu.Unlock()
+		}
+		return c, err
+	}
+	n.SetEncrypts(func(ctx context.Context, a netip.Addr) bool {
+		if !encrypting.Load() {
+			refused.Add(1)
+			return false
+		}
+		return f.encrypts(ctx, a)
+	})
+	if _, err := p.home.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(f.home)
+	s, err := n.Link(context.Background(), "http://"+net.JoinHostPort("100.100.5.5", port), "laptop")
+	if err != nil || s.State != management.LinkWaiting {
+		t.Fatalf("link: %+v, %v", s, err)
+	}
+
+	encrypting.Store(false)
+	mu.Lock()
+	for _, c := range conns {
+		c.Close()
+	}
+	mu.Unlock()
+	eventually(t, "the device asks the home again and is refused", func() bool { return refused.Load() > 0 })
+	time.Sleep(300 * time.Millisecond)
+	if s := n.Status(); s.State != management.LinkWaiting || s.Ended != nil {
+		t.Fatalf("after a refused dial the request is %+v; want it still waiting for the home", s)
+	}
+
+	encrypting.Store(true)
+	p.approve(t, s.Match)
 }

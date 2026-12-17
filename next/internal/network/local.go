@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/management"
@@ -16,7 +17,7 @@ type Local struct {
 	Listen     func() (listen string, tls bool)
 	Interfaces func() ([]net.Addr, error)
 	DualStack  bool
-	Encrypted  func(ctx context.Context, addr netip.Addr) bool
+	Encrypted  func(ctx context.Context, addr netip.Addr, within time.Duration) bool
 }
 
 func (Local) ID() string { return management.NetworkLocal }
@@ -28,6 +29,10 @@ func (Local) Direct() bool { return true }
 func (Local) Encrypts(context.Context, netip.Addr) bool { return false }
 
 func (l Local) Status(ctx context.Context) management.NetworkMethod {
+	return l.RecentStatus(ctx, EncryptsFresh)
+}
+
+func (l Local) RecentStatus(ctx context.Context, within time.Duration) management.NetworkMethod {
 	listen, tls := l.Listen()
 	scheme := "http"
 	if tls {
@@ -35,7 +40,7 @@ func (l Local) Status(ctx context.Context) management.NetworkMethod {
 	}
 	detail, _ := json.Marshal(management.LocalDetail{Listen: listen, Scheme: scheme})
 	s := management.NetworkMethod{State: management.LocalReachable, Detail: detail}
-	encrypted := func(a netip.Addr) bool { return l.Encrypted != nil && l.Encrypted(ctx, a) }
+	encrypted := func(a netip.Addr) bool { return l.Encrypted != nil && l.Encrypted(ctx, a, within) }
 	got := link.HomeAddresses(listen, tls, l.Interfaces, l.DualStack, encrypted)
 	for _, a := range got.Addresses {
 		s.Addresses = append(s.Addresses, management.NetworkAddress(a))

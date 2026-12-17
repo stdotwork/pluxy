@@ -38,9 +38,12 @@ type HomeError struct {
 	Message string
 	Status  int
 	Shaped  bool
+	Cause   error
 }
 
 func (e *HomeError) Error() string { return e.Message }
+
+func (e *HomeError) Unwrap() error { return e.Cause }
 
 type homeLink struct {
 	HomeID   string    `json:"home_id"`
@@ -398,7 +401,7 @@ func (n *Node) await(ctx context.Context, a *attempt) {
 		case errors.As(err, &he) && he.Code == "not_found":
 			n.endAttempt(a, management.EndedExpired, "the link request expired before anyone approved it")
 			return
-		case errors.As(err, &he):
+		case errors.As(err, &he) && !errors.Is(err, errPlainRefused):
 			n.endAttempt(a, management.EndedFailed, he.Message)
 			return
 		case err != nil:
@@ -857,7 +860,7 @@ func callWith(ctx context.Context, client *http.Client, method, u, token string,
 			return ErrMoveUnsafe
 		}
 		if errors.Is(err, errPlainRefused) {
-			return &HomeError{Code: "invalid_request", Message: errPlainRefused.Error()}
+			return &HomeError{Code: "invalid_request", Message: errPlainRefused.Error(), Cause: errPlainRefused}
 		}
 		if NotSent(err) {
 			return markNotSent(homeUnreachable(err))

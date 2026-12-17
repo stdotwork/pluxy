@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -23,7 +24,9 @@ func machine() ([]net.Addr, error) {
 }
 
 func local(listen string, tls bool) Local {
-	tailscale := func(_ context.Context, a netip.Addr) bool { return a == netip.MustParseAddr("100.64.0.1") }
+	tailscale := func(_ context.Context, a netip.Addr, _ time.Duration) bool {
+		return a == netip.MustParseAddr("100.64.0.1")
+	}
 	return Local{Listen: func() (string, bool) { return listen, tls }, Interfaces: machine, DualStack: true, Encrypted: tailscale}
 }
 
@@ -47,7 +50,7 @@ func TestLocalGivesTheAddressesOtherComputersReachCoreAt(t *testing.T) {
 
 func TestLocalGivesACarrierGradeNATAddressOverPlainHTTPOnlyWhileANetworkMethodEncryptsIt(t *testing.T) {
 	stopped := local("0.0.0.0:7589", false)
-	stopped.Encrypted = func(context.Context, netip.Addr) bool { return false }
+	stopped.Encrypted = func(context.Context, netip.Addr, time.Duration) bool { return false }
 	if s := StatusOf(context.Background(), stopped); !slices.Equal(s.Addresses, []management.NetworkAddress{{URL: "http://192.168.1.5:7589", Kind: management.AddressHome}}) {
 		t.Fatalf("with no method encrypting 100.64.0.1, local gives %+v; want the home network address only", s.Addresses)
 	}

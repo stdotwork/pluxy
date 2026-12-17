@@ -82,6 +82,9 @@ func (n *Node) sealed(ctx context.Context, a netip.Addr) bool {
 }
 
 func (n *Node) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
+	if host == "" {
+		return []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1})}, nil
+	}
 	if a, err := netip.ParseAddr(host); err == nil {
 		return []netip.Addr{a.Unmap()}, nil
 	}
