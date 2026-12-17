@@ -25,7 +25,8 @@ type linkCore struct {
 
 func startLinkCore(t *testing.T) linkCore {
 	t.Helper()
-	base, path, _ := runCoreArgs(t, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash})
+	base, path, _ := runCoreArgs(t, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
+		"models": map[string]any{"catalogue_refresh": false}})
 	return linkCore{base: base, state: filepath.Join(filepath.Dir(path), "state"),
 		env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
 }
