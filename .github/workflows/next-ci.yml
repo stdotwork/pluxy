@@ -105,7 +105,7 @@ jobs:
         if: inputs.skip-heavy != true
         env:
           PLUXY_REQUIRE_PANEL: '1'
-        run: go test -race -count=1 -timeout 40m ./...
+        run: go test -race -count=1 -timeout 20m ./...
       - name: Unit tests, without -race, e2e, corpus and conformance
         if: inputs.skip-heavy == true
         run: make test-quick
@@ -203,13 +203,18 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./...
-      - name: Test, with no sh on PATH
+      - name: Test, with no sh on PATH, e2e after the other packages
         env:
           PLUXY_REQUIRE_PANEL: '1'
         run: |
           $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'sh.exe')) }) -join ';'
           if (Get-Command sh -ErrorAction SilentlyContinue) { throw 'sh is still on PATH' }
-          go test -count=1 -timeout 40m ./...
+          $others = go list ./... | Where-Object { $_ -ne 'github.com/stdotwork/pluxy/next/e2e' }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -count=1 -timeout 40m @others
+          $othersCode = $LASTEXITCODE
+          go test -count=1 -timeout 40m ./e2e
+          if ($othersCode) { exit $othersCode }
 
   macos:
     name: core (macos)

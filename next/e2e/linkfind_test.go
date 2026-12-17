@@ -152,8 +152,8 @@ func TestFindHomesOnTheMachinesTailscaleSees(t *testing.T) {
 	if reads := statusReads(dev.fake) - before; reads != 1 {
 		t.Errorf("finding homes ran tailscale status %d times; want once, for the machines, under its time limit", reads)
 	}
-	if h.Online != 8 || h.Checked != 8 || !h.Complete || h.Note != nil {
-		t.Fatalf("online %d, checked %d, complete %v, note %+v; want the 8 machines online all looked at", h.Online, h.Checked, h.Complete, h.Note)
+	if h.Online != 8 || h.Checked != 8 || h.Unanswered > 1 || h.Complete != (h.Unanswered == 0) || h.Note != nil {
+		t.Fatalf("online %d, checked %d, unanswered %d, complete %v, note %+v; want the 8 machines online all looked at, and only public, whose https requests go to 203.0.113.9 where a network may drop them, allowed not to answer", h.Online, h.Checked, h.Unanswered, h.Complete, h.Note)
 	}
 	if took > 5*time.Second {
 		t.Errorf("finding homes took %s although the slow machine gets 2 seconds", took)
@@ -221,6 +221,32 @@ func TestFindHomesKeepsTheIPAddressWhileMagicDNSIsOff(t *testing.T) {
 				t.Errorf("homes at %v; want %v: a machine's name only while MagicDNS makes it resolve", got, want)
 			}
 		})
+	}
+}
+
+func TestFindHomesSaysWhichMachinesDidNotAnswerInsteadOfFindingNoHome(t *testing.T) {
+	t.Parallel()
+	silentIP := spareLoopback(t)
+	silent, err := net.Listen("tcp", net.JoinHostPort(silentIP, strconv.Itoa(homePort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { silent.Close() })
+	homeIP := spareLoopback(t)
+	home := openHomeAt(t, homeIP)
+	st := tailscaletest.Running("device", "tail.example", false).
+		WithPeer("server", "linux", true, homeIP).
+		WithPeer("laptop", "macOS", true, silentIP)
+	st.CurrentTailnet.MagicDNSEnabled = false
+	dev := startNetworkCore(t, tailscaletest.State{Status: st}, "")
+
+	h, _ := homesOf(t, dev.linkCore)
+	if len(h.Homes) != 1 || h.Homes[0].CoreID != coreIDOf(t, home.base) || h.Online != 2 || h.Checked != 2 || h.Unanswered != 1 || h.Complete {
+		t.Fatalf("%+v; want the home on server, and laptop, which accepts the connection and never answers, counted as not answering", h)
+	}
+	r := dev.cli(t, "link")
+	if r.code != 0 || !strings.Contains(r.stderr, "1 machine of the 2 online did not answer in time, so pluxy cannot tell whether a home runs there: try again in a moment") || strings.Contains(r.stderr, "found no pluxy home") {
+		t.Errorf("pluxy link without a terminal: %+v; want it to say one machine did not answer", r)
 	}
 }
 

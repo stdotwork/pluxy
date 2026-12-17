@@ -18,6 +18,10 @@ async function openAt(page: Page) {
   await signIn(page, core);
 }
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 type Box = { x: number; y: number; width: number; height: number };
 
 function strip(page: Page) {

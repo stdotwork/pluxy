@@ -538,7 +538,12 @@ func (c *Core) ApplySetup(ctx context.Context, picks []string, allowUnverified b
 		if i := slices.IndexFunc(consents, func(cn management.SetupConsent) bool { return cn.ID == id }); i >= 0 {
 			req.AllowUnverified, req.Version, req.ExpectSHA256 = true, consents[i].Version, consents[i].ExpectSHA256
 		}
-		v, err := c.installPackage(ctx, req, false)
+		if p, ok := c.cur.Load().pkgs[id]; ok && p.Enabled && c.homeOfPackage(id) != "" {
+			v, _ := c.packageView(id)
+			results = append(results, management.SetupApplyResult{ID: id, Status: management.SetupApplyDone, Package: &v})
+			continue
+		}
+		v, err := c.installPackage(ctx, req, true)
 		if err != nil {
 			res := management.SetupApplyResult{
 				ID:     id,

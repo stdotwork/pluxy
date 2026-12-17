@@ -17,6 +17,7 @@ type memoryBackend struct {
 	files  map[string][]byte
 	locked bool
 	failed bool
+	moves  []TakenMove
 }
 
 type unlock func() error
@@ -63,6 +64,19 @@ func (b *memoryBackend) Save(r Record) error {
 		return err
 	}
 	b.files[r.ID] = raw
+	return nil
+}
+
+func (b *memoryBackend) LoadMoves() ([]TakenMove, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.moves), nil
+}
+
+func (b *memoryBackend) SaveMoves(moves []TakenMove) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.moves = slices.Clone(moves)
 	return nil
 }
 

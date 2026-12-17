@@ -53,7 +53,7 @@ const LATER = new Date(Date.now() + 9 * 60_000).toISOString();
 const EARLIER = new Date(Date.now() - 5 * 60_000).toISOString();
 
 const none: LinkStatus = { state: "none", core_id: "c".repeat(32), name: "server" };
-const noHomes: HomesNearby = { homes: [], online: 0, checked: 0, complete: true };
+const noHomes: HomesNearby = { homes: [], online: 0, checked: 0, unanswered: 0, complete: true };
 const standalone = (): DevicesReply => ({
   linking: { open: false },
   devices: [],
@@ -659,6 +659,7 @@ const found = (homes: HomesNearby["homes"], more: Partial<HomesNearby> = {}): Ho
   homes,
   online: 3,
   checked: 3,
+  unanswered: 0,
   complete: true,
   ...more,
 });
@@ -803,6 +804,27 @@ test("a look that ran out of time says how far it got, and a refused look says w
   expect(n.text()).toContain(
     "Could not look for homes: this pluxy is already linked to a home. Type your home's address.",
   );
+});
+
+test("a look some machines did not answer in time says so instead of saying no home runs on them", async () => {
+  let reply = found([], { unanswered: 3, complete: false });
+  const w = world({ devices: standalone(), nearby: async () => ({ status: 200, body: reply }) });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  expect(nearbyStatus(m.root).textContent).toBe(
+    "None of the 3 machines online answered in time, so pluxy cannot tell whether a home runs there. Look again in a moment, or type your home's address.",
+  );
+  reply = found([tailscaleHome("server", "server", "http://100.90.1.3:7589", "open")], {
+    unanswered: 1,
+    complete: false,
+  });
+  await w.click(button(m.root, "Look again"));
+  expect(m.text()).toContain("serverfound through TailscaleTaking link requests");
+  expect(nearbyStatus(m.root).textContent).toContain(
+    "1 of the 3 machines online did not answer in time, so pluxy cannot tell whether a home runs there.",
+  );
+  expect(m.text()).not.toContain("stopped there");
+  expect(m.text()).not.toContain("None of the");
 });
 
 test("the Devices page opens the link form at once when its address asks for it, then drops the ask so a reload does not open it again", async () => {

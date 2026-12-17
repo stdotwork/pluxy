@@ -239,8 +239,11 @@ func (c *Core) clientTool(ctx context.Context, tool, name, home string, install 
 	if !ok && !install {
 		return nil, errAddonNotInstalled
 	}
+	if !ok && c.homeOfPackage(pkg) != "" {
+		return nil, c.homeAddonConflict(name, pkg)
+	}
 	if !ok {
-		if _, err := c.installPackage(ctx, InstallRequest{ID: pkg, Registry: server.BundledRegistry, Enable: true}, false); err != nil {
+		if _, err := c.installPackage(ctx, InstallRequest{ID: pkg, Registry: server.BundledRegistry, Enable: true}, true); err != nil {
 			return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf(
 				"pluxy connects %s with its add-on %s, which is not installed, and it could not be installed from the packages that come with pluxy (%v): install it with pluxy ext install %s", name, pkg, err, pkg)}
 		}
@@ -252,6 +255,9 @@ func (c *Core) clientTool(ctx context.Context, tool, name, home string, install 
 	case in.Revoked != "":
 		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s %s was revoked (%s): update it to connect %s", pkg, in.Version, in.Revoked, name)}
 	case !in.Enabled:
+		if c.homeOfPackage(pkg) != "" {
+			return nil, c.homeAddonConflict(name, pkg)
+		}
 		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s is turned off: turn it on to connect %s (pluxy ext enable %s)", pkg, name, pkg)}
 	}
 	manifest := in.Manifest(c.pkgDir)
@@ -778,9 +784,24 @@ func (c *Core) nothingToUndo(ctx context.Context, id, name string) error {
 	return &editError{http.StatusConflict, "conflict", why}
 }
 
+func (c *Core) homeAddonConflict(name, pkg string) error {
+	home, on := c.homePackageState(pkg)
+	next := "turn it on there, and this device installs it and turns it on too"
+	if on {
+		next = "the home has it turned on, so this device installs it and turns it on by itself: connect again once it has (pluxy ext list)"
+	}
+	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+		"pluxy connects %s with its add-on %s, which is managed on your home %s while this pluxy is linked to it: %s", name, pkg, home, next)}
+}
+
 func (c *Core) removeAddon(tool string) {
 	pkg := clientPackages[tool]
-	if err := c.removePackage(pkg, false, false); err != nil {
+	err := c.removePackage(pkg, false, true)
+	var held *homePackageError
+	switch {
+	case errors.As(err, &held):
+		log.Printf("setup: %s stays installed although connecting %s installed it: it is managed on your home %s while this pluxy is linked to it", pkg, tool, held.home)
+	case err != nil:
 		log.Printf("setup: removing %s, which connecting %s installed: %v", pkg, tool, err)
 	}
 }

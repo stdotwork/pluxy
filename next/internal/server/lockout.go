@@ -161,15 +161,15 @@ func (l *lockout) dropOne(now time.Time) {
 type throttle struct {
 	name                   string
 	direct, proxied, proxy *lockout
-	local                  *lockout
+	local, codes           *lockout
 }
 
 func newThrottle(name string) *throttle {
-	local := newLockout(lockoutFailures)
-	local.hold = lockoutLocalFor
+	local, codes := newLockout(lockoutFailures), newLockout(lockoutFailures)
+	local.hold, codes.hold = lockoutLocalFor, lockoutLocalFor
 	proxy := newLockout(lockoutProxyFailures)
 	proxy.keep, proxy.leak = true, lockoutFor/lockoutProxyFailures
-	return &throttle{name: name, direct: newLockout(lockoutFailures), proxied: newLockout(lockoutFailures), proxy: proxy, local: local}
+	return &throttle{name: name, direct: newLockout(lockoutFailures), proxied: newLockout(lockoutFailures), proxy: proxy, local: local, codes: codes}
 }
 
 type gate struct {
@@ -194,6 +194,10 @@ var thisMachine = netip.MustParseAddr("127.0.0.1")
 
 func (t *throttle) localGate() gate {
 	return gate{name: t.name, client: thisMachine, counts: t.local}
+}
+
+func (t *throttle) codeGate() gate {
+	return gate{name: t.name, client: thisMachine, counts: t.codes}
 }
 
 func (g gate) blocked() time.Duration {

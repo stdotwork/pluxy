@@ -6,12 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +45,15 @@ func TestPanelcoreDemo(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tailscaleOnPath, testenv.Exe("tailscale")), fakeTailscale, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	env := slices.DeleteFunc(append(os.Environ(), testHomeEnv(home)...), func(kv string) bool {
+		return strings.HasPrefix(kv, "PLUXY_TAILSCALE=") || strings.HasPrefix(kv, "PATH=")
+	})
+	env = append(env, "PATH="+tailscaleOnPath+string(os.PathListSeparator)+os.Getenv("PATH"))
+	prepare := exec.Command(bin, "-prepare", t.TempDir())
+	prepare.Env = env
+	if out, err := prepare.CombinedOutput(); err != nil {
+		t.Fatalf("panelcore -prepare: %v\n%s", err, out)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var (
 		cmd     *exec.Cmd
@@ -62,18 +71,10 @@ func TestPanelcoreDemo(t *testing.T) {
 		}
 	})
 	for attempt := 1; ; attempt++ {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		listen = ln.Addr().String()
-		ln.Close()
+		listen = "127.0.0.1:" + strconv.Itoa(freePort(t))
 
 		cmd = exec.CommandContext(ctx, bin, "-demo", "-listen", listen)
-		cmd.Env = slices.DeleteFunc(append(os.Environ(), testHomeEnv(home)...), func(kv string) bool {
-			return strings.HasPrefix(kv, "PLUXY_TAILSCALE=") || strings.HasPrefix(kv, "PATH=")
-		})
-		cmd.Env = append(cmd.Env, "PATH="+tailscaleOnPath+string(os.PathListSeparator)+os.Getenv("PATH"))
+		cmd.Env = env
 		testenv.Interruptible(cmd)
 		cmd.Cancel = func() error { return testenv.Interrupt(cmd.Process) }
 		cmd.WaitDelay = 15 * time.Second
@@ -108,7 +109,7 @@ func TestPanelcoreDemo(t *testing.T) {
 			break
 		}
 		_ = cmd.Wait()
-		if !strings.Contains(stderr.String(), "address already in use") {
+		if !testenv.AddressInUse(stderr.String()) {
 			break
 		}
 		t.Logf("attempt %d: %s was taken between the free-port probe and panelcore's bind; trying another", attempt, listen)

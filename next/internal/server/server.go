@@ -29,6 +29,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
@@ -151,6 +152,7 @@ type Generation struct {
 	Info        func(extension string) protocol.Info
 	RequestLog  *RequestLog
 	Usage       *usage.Store
+	Started     func(management.RequestStarted)
 	Finished    func(usage.Event)
 	Listening   func() bool
 	Price       PriceFunc
@@ -494,7 +496,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		}
 	}
 	r, t := requestTrace(r)
-	m := g.newMeter(r, arrived, req, clientToken(r, f.googleKeys))
+	m := g.startMeter(r, arrived, req, clientToken(r, f.googleKeys))
 	if cancelledBeforeRouting(w, r, f, m) {
 		return
 	}

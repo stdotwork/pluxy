@@ -212,15 +212,17 @@ type TakeOverReply struct {
 }
 
 // HomesNearby is what GET /link/homes answers: the pluxy homes found on the machines the network
-// methods see. Online counts the machines online, Checked those looked at in full; Complete is
-// false when the search stopped at its time limit first. Note, when set, says why nothing could
-// be looked at and how to fix it.
+// methods see. Online counts the machines online, Checked those looked at in full, and Unanswered
+// those of the checked that answered none of the search's requests in time, so whether they run a
+// home is not known; Complete is false when the search stopped at its time limit first or a
+// machine did not answer. Note, when set, says why nothing could be looked at and how to fix it.
 type HomesNearby struct {
-	Homes    []HomeNearby    `json:"homes"`
-	Online   int             `json:"online"`
-	Checked  int             `json:"checked"`
-	Complete bool            `json:"complete"`
-	Note     *NetworkProblem `json:"note,omitempty"`
+	Homes      []HomeNearby    `json:"homes"`
+	Online     int             `json:"online"`
+	Checked    int             `json:"checked"`
+	Unanswered int             `json:"unanswered"`
+	Complete   bool            `json:"complete"`
+	Note       *NetworkProblem `json:"note,omitempty"`
 }
 
 // HomeNearby is one home found: its core id and name as its /.well-known/pluxy gives them, the

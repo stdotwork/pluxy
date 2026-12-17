@@ -245,8 +245,8 @@ func (c *Core) resumeMoves() {
 }
 
 func (c *Core) homeAcceptsMove(device, move string, raw json.RawMessage) (string, error) {
-	if id, ok := c.creds.MovedHere(device, move); ok {
-		return id, nil
+	if id, ok, err := c.creds.MovedHere(device, move); err != nil || ok {
+		return id, err
 	}
 	var a lentAccount
 	if err := json.Unmarshal(raw, &a); err != nil {

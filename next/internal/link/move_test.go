@@ -97,6 +97,7 @@ func TestAMoveGoesOverPlainHTTPOnlyToThisComputerOrAnAddressANetworkEncrypts(t *
 		"a name that resolves to a tailnet peer's IPv6 address":           {host: "home.tail.test", peers: []string{"fd7a:115c:a1e0::5"}, answers: [][]string{{"fd7a:115c:a1e0::5"}}, dialed: "fd7a:115c:a1e0::5"},
 		"a name that resolves to this computer":                           {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dialed: "127.0.0.1"},
 		"a tailnet peer's address":                                        {host: "100.100.5.5", peers: []string{"100.100.5.5"}, dialed: "100.100.5.5"},
+		"no host, which means this computer":                              {host: "", dialed: "127.0.0.1"},
 		"a name that resolves to a tailnet peer's IPv4-mapped address":    {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: [][]string{{"::ffff:100.100.5.5"}}, dialed: "100.100.5.5"},
 		"a name with a home network address and a tailnet peer's":         {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: [][]string{{"192.168.1.20", "100.100.5.5"}}, dialed: "100.100.5.5"},
 		"a name that resolves to the home network":                        {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: [][]string{{"192.168.1.20"}}},

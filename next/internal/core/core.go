@@ -767,7 +767,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		return protocol.Info{}
 	}
 	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, Info: info, KeyID: c.keyID, Requests: c.requests, Quota: c.quotaSource,
-		Finished: c.requestFinished, Listening: c.events.Listening, Price: func(extension string, settings json.RawMessage, model string) (usage.Price, bool) {
+		Started: c.requestStarted, Finished: c.requestFinished, Listening: c.events.Listening, Price: func(extension string, settings json.RawMessage, model string) (usage.Price, bool) {
 			return c.catalogue.PriceFor(catalogueOf(next.exts, extension), settings, model)
 		}}
 	if cfg.Usage.On() {

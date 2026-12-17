@@ -165,8 +165,9 @@ func TestUsageRecordsRequests(t *testing.T) {
 	if code, _, _ = chatReply(t, c.base, secondClientKey, true, "X-Forwarded-For", "198.51.100.7"); code != http.StatusOK {
 		t.Fatalf("streamed request: status %d", code)
 	}
-	if code, _, _ = chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody"); code != http.StatusNotFound {
-		t.Fatalf("pinned to no account: status %d", code)
+	code, refusedTrace, _ := chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody")
+	if code != http.StatusNotFound || refusedTrace == "" {
+		t.Fatalf("pinned to no account: status %d, trace %q", code, refusedTrace)
 	}
 	if code, _, _ = chatReply(t, c.base, "wrong-key", false); code != http.StatusUnauthorized {
 		t.Fatalf("wrong key: status %d", code)
@@ -200,7 +201,7 @@ func TestUsageRecordsRequests(t *testing.T) {
 		streamed.Seq <= plain.Seq {
 		t.Errorf("streamed request's event: %+v", streamed)
 	}
-	if !refused.Failed || refused.Status != 404 || refused.ErrorCode != "not_found" || refused.Account != "" || refused.ID != "" ||
+	if !refused.Failed || refused.Status != 404 || refused.ErrorCode != "not_found" || refused.Account != "" || refused.ID != refusedTrace ||
 		refused.Tokens.Total != nil {
 		t.Errorf("refused request's event: %+v", refused)
 	}
