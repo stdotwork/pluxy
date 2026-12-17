@@ -1430,6 +1430,8 @@ fn opens_a_file_by_its_extension() {
     );
     #[cfg(windows)]
     assert!(p.windowless, "the open mode starts with no console");
+    #[cfg(windows)]
+    assert!(!review.contains(r"\\?\"), "{review}");
 
     let html = within.join("page.html");
     fs::write(&html, "x").unwrap();

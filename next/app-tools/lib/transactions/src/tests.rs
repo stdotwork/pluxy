@@ -3022,10 +3022,9 @@ fn a_state_kept_with_verbatim_targets_still_matches_its_files() {
     std::fs::write(data.join(STATE), old).unwrap();
     let p = tx.preview("s", &[Selection::File(file.clone())]).unwrap();
     assert_eq!(p["applied"], json!(true));
-    assert_eq!(
-        tx.status().unwrap()["sets"]["s"]["targets"][0]["target"],
-        json!(file)
-    );
+    let status = tx.status().unwrap();
+    assert_eq!(status["sets"]["s"]["targets"][0]["target"], json!(file));
+    assert_eq!(status["sets"]["s"]["targets"][0]["selected"], json!(file));
     let pins = vec![Pin::from_json(&p["targets"][0]).unwrap()];
     let o = tx.clear("s", &pins, &Json, &mut none).unwrap();
     assert_eq!(o["outcome"], "cleared");

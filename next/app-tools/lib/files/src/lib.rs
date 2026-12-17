@@ -122,12 +122,18 @@ pub fn plain_windows_path(p: &str) -> Result<String, String> {
         p.to_string()
     };
     let names = if let Some(unc) = s.strip_prefix(r"\\") {
-        let mut parts = unc.splitn(3, '\\');
-        let (server, share) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-        if server.is_empty() || share.is_empty() || server == "?" || server == "." {
+        let mut parts = unc.splitn(2, '\\');
+        let (server, names) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        let share = names.split('\\').next().unwrap_or("");
+        if server.is_empty()
+            || share.is_empty()
+            || server == "?"
+            || server == "."
+            || server.contains('/')
+        {
             return Err(format!("{p} is not a path pluxy can show plainly"));
         }
-        parts.next().unwrap_or("")
+        names
     } else {
         let b = s.as_bytes();
         if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {

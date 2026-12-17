@@ -118,7 +118,7 @@ fn simplify_targets(v: &mut Value) {
         Value::Object(o) => {
             for (k, x) in o.iter_mut() {
                 match x {
-                    Value::String(s) if k == "target" || k == "root" => {
+                    Value::String(s) if k == "target" || k == "root" || k == "selected" => {
                         let plain = pluxy_files::simplified(PathBuf::from(s.as_str()));
                         if let Some(p) = plain.to_str() {
                             *s = p.to_string();

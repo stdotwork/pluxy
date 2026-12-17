@@ -437,9 +437,9 @@ fn details(exact: &ExactAction, words: &Words, what_is_summary: bool) -> Rows {
                 text::ROW_OPENS,
                 line(&format!(
                     "{} ({}, inside {})",
-                    o.file.canonical.display(),
+                    shown(&o.file.canonical),
                     o.content_type,
-                    o.within.canonical.display()
+                    shown(&o.within.canonical)
                 )),
                 &[
                     "launch.opens.file.canonical".into(),
