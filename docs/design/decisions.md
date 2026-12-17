@@ -44,8 +44,8 @@ routes in the same process, so `pluxy mcp` and `/mcp` answer alike. Agent keys a
 the config, as quota keys are, so no other key's code path reaches one by mistake, and they belong
 to one pluxy: a home does not share them with its devices. `/mcp` keeps no session and opens no
 stream, since no tool streams. OAuth, which the MCP specification describes for HTTP servers, is left
-out: it would need an authorization server in core for a key the person can give by hand.
-See [management-api.md](../management-api.md#agent-tools-over-http).
+out: it would need an authorization server in core for a key the person can give by hand. Pull
+request #1850. See [management-api.md](../management-api.md#agent-tools-over-http).
 
 ## Paid usage and failover
 
