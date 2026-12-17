@@ -16,9 +16,12 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const (
@@ -180,13 +183,35 @@ func listenedBy(c *net.UnixConn, pid string) error {
 	if strconv.Itoa(int(cred.Pid)) != pid {
 		return fmt.Errorf("the socket is process %d's, not tailscaled %s's", cred.Pid, pid)
 	}
-	if cred.Uid != 0 && int(cred.Uid) != coreUID() {
+	if !trustedListener(cred.Uid) {
 		return fmt.Errorf("tailscaled %s runs as uid %d, neither root nor core's user", pid, cred.Uid)
 	}
 	return nil
 }
 
-var coreUID = os.Geteuid
+// A user namespace shows every user it does not map as the overflow uid, so a core that runs as
+// that uid cannot tell its own user from any other.
+// https://man7.org/linux/man-pages/man7/user_namespaces.7.html (Unmapped user and group IDs)
+func trustedListener(uid uint32) bool {
+	return uid == 0 || int(uid) == coreUID() && int(uid) != overflowUID()
+}
+
+var (
+	coreUID     = os.Geteuid
+	overflowUID = sync.OnceValue(readOverflowUID)
+)
+
+func readOverflowUID() int {
+	b, err := private.ReadFile("/proc/sys/kernel/overflowuid")
+	if err != nil {
+		return 65534
+	}
+	uid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		return 65534
+	}
+	return uid
+}
 
 // tailscaled's LocalAPI socket is its --socket, else a default that depends on the system.
 // https://github.com/tailscale/tailscale/blob/v1.104.2/paths/paths.go#L55-L89

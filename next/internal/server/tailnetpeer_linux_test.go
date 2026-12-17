@@ -244,6 +244,23 @@ func TestATailscaledOfAnotherUserIsNotTrustedToNameADevice(t *testing.T) {
 	}
 }
 
+func TestACoreRunningAsTheOverflowUserTrustsOnlyRootsTailscaled(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("the fake tailscaled listens as this test's user, and root's is trusted")
+	}
+	rig := newTailnetRig(t, true)
+	prev := overflowUID
+	overflowUID = os.Geteuid
+	t.Cleanup(func() { overflowUID = prev })
+	if got := rig.call("100.64.0.2", "right-key"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
+		t.Errorf("core running as the overflow uid %d, a tailscaled that reads as the same uid names 100.64.0.2: %d, shown at %s; want 204 at 127.0.0.1", os.Geteuid(), got.code, got.shown)
+	}
+	overflowUID = prev
+	if got := rig.call("100.64.0.2", "right-key"); got.shown != "100.64.0.2" {
+		t.Errorf("core running as uid %d, not the overflow uid, and a tailscaled of the same uid: shown at %s, want 100.64.0.2", os.Geteuid(), got.shown)
+	}
+}
+
 func TestALookupThatTimesOutOrOutlivesTheConnectionStaysOnTheSharedCount(t *testing.T) {
 	rig := newTailnetRig(t, true)
 	var conn net.Conn

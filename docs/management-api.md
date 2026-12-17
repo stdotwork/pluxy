@@ -87,7 +87,9 @@ forwarding header, core asks that `tailscaled` which tailnet device the connecti
 and core checks that this `tailscaled` is the process listening on that socket and that it runs as
 root or as core's own user. Any program can be named `tailscaled`, so the answer of one run by
 another user, such as a `tailscaled` another user runs without root, is not trusted: its calls stay
-passed on at `127.0.0.1`, as above. `tailscaled` knows
+passed on at `127.0.0.1`, as above. When core itself runs, inside a user namespace, as the user that
+namespace shows every unmapped user as (the overflow uid in `/proc/sys/kernel/overflowuid`, 65534 by
+default), another user's `tailscaled` looks like core's own, so core then trusts only root's. `tailscaled` knows
 only the connections it passes on in userspace networking, not those of `tailscale serve --tcp` or
 Tailscale SSH. When it names a device, the call is that device's, as if the device had called core
 at a network address: core shows the device's tailnet address (its IPv4 one, when it has one), counts
