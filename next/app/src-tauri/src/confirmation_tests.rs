@@ -2212,7 +2212,7 @@ fn a_remembered_launch_reads_in_words() {
     assert!(!shown.contains('{') && !shown.contains("\":"), "{shown}");
     assert!(shown.starts_with("Start fixture\n"), "{shown}");
     for fact in [
-        format!("{}: {}", text::ROW_STARTS, exe.display()),
+        format!("{}: {}", text::ROW_STARTS, view::path(&exe)),
         "launch.metadata.ino: ".to_string(),
         "launch.environment_revision: 1".to_string(),
     ] {
