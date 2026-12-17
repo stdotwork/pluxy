@@ -5,7 +5,7 @@ fn folder() -> PathBuf {
     let d = std::env::temp_dir().join(crate::test_folder_name("pluxy-execution"));
     std::fs::create_dir_all(&d).unwrap();
     let r = std::fs::canonicalize(&d).unwrap();
-    PathBuf::from(crate::winpath::plain(r.to_str().unwrap()).unwrap())
+    PathBuf::from(pluxy_files::plain_windows_path(r.to_str().unwrap()).unwrap())
 }
 
 fn pe(p: &Path) {

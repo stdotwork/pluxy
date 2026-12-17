@@ -37,7 +37,7 @@ fn absent(path: &Path) -> bool {
 
 fn unmade(folder: &Path, files: &[PathBuf; 3]) -> Result<Value, Error> {
     let parent = folder.parent().unwrap_or(folder);
-    let real = std::fs::canonicalize(parent)
+    let real = pluxy_files::canonicalize(parent)
         .map_err(|e| Error::unavailable(format!("{}: {e}", parent.display())))?;
     let dir = real.join(folder.file_name().unwrap_or_default());
     Ok(Value::Array(

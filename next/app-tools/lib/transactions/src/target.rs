@@ -192,7 +192,9 @@ impl Pin {
                     root: selected,
                     path: p.as_str().ok_or_else(|| bad("path"))?.to_string(),
                 },
-                Some(PathBuf::from(s("root").ok_or_else(|| bad("root"))?)),
+                Some(pluxy_files::simplified(PathBuf::from(
+                    s("root").ok_or_else(|| bad("root"))?,
+                ))),
                 Some(Id::from_json(&id["root"])?.ok_or_else(|| bad("root identity"))?),
             ),
         };
@@ -202,7 +204,9 @@ impl Pin {
             link_id: Id::from_json(&id["link"])?,
             root,
             root_id,
-            target: PathBuf::from(s("target").ok_or_else(|| bad("target"))?),
+            target: pluxy_files::simplified(PathBuf::from(
+                s("target").ok_or_else(|| bad("target"))?,
+            )),
             parent_id: Id::from_json(&id["parent"])?.ok_or_else(|| bad("parent identity"))?,
             file_id: Id::from_json(&id["file"])?,
             sha256: opt("sha256")?,
@@ -407,7 +411,7 @@ fn on_disk_name(d: &Dir, name: &Path, at: &Path) -> Result<PathBuf, Error> {
 }
 
 fn canonical(p: &Path) -> Result<PathBuf, Error> {
-    let c = std::fs::canonicalize(p).map_err(|e| match e.kind() {
+    let c = pluxy_files::canonicalize(p).map_err(|e| match e.kind() {
         ErrorKind::NotFound => Error::invalid_request(format!(
             "{} does not resolve to an existing file or folder",
             p.display()

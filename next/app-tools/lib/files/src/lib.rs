@@ -1,6 +1,6 @@
 use std::fs::{self, File, Metadata};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +111,61 @@ pub fn windows_device_name(name: &str) -> bool {
         "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
     ) || numbered("COM")
         || numbered("LPT")
+}
+
+pub fn plain_windows_path(p: &str) -> Result<String, String> {
+    let s = if let Some(rest) = p.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = p.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        p.to_string()
+    };
+    let names = if let Some(unc) = s.strip_prefix(r"\\") {
+        let mut parts = unc.splitn(2, '\\');
+        let (server, names) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        let share = names.split('\\').next().unwrap_or("");
+        if server.is_empty()
+            || share.is_empty()
+            || server == "?"
+            || server == "."
+            || server.contains('/')
+        {
+            return Err(format!("{p} is not a path pluxy can show plainly"));
+        }
+        names
+    } else {
+        let b = s.as_bytes();
+        if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
+            return Err(format!("{p} is not a full path"));
+        }
+        &s[3..]
+    };
+    for name in names.split('\\').filter(|n| !n.is_empty()) {
+        if name.ends_with(['.', ' ']) || name.contains(['/', ':', '*', '?', '"', '<', '>', '|']) {
+            return Err(format!(
+                "{p} has a name Windows would change in its plain form ({name})"
+            ));
+        }
+        if windows_device_name(name) {
+            return Err(format!("{p} names a device name ({name})"));
+        }
+    }
+    Ok(s)
+}
+
+pub fn simplified(p: PathBuf) -> PathBuf {
+    if !cfg!(windows) {
+        return p;
+    }
+    match p.to_str().map(plain_windows_path) {
+        Some(Ok(plain)) => PathBuf::from(plain),
+        _ => p,
+    }
+}
+
+pub fn canonicalize<P: AsRef<Path>>(p: P) -> io::Result<PathBuf> {
+    fs::canonicalize(p).map(simplified)
 }
 
 pub fn windows_name_problem(name: &str) -> Option<&'static str> {

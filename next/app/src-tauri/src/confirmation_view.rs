@@ -162,12 +162,19 @@ fn lines(items: &[String]) -> String {
     items.iter().map(|s| line(s)).collect::<Vec<_>>().join("\n")
 }
 
-fn path(p: &Path) -> String {
-    line(&p.display().to_string())
+fn shown(p: &Path) -> String {
+    #[cfg(windows)]
+    return open_os::shown(p);
+    #[cfg(not(windows))]
+    p.display().to_string()
+}
+
+pub(super) fn path(p: &Path) -> String {
+    line(&shown(p))
 }
 
 pub(crate) fn fits_in_words(p: &Path) -> bool {
-    p.display().to_string().chars().count() <= PATH_IN_WORDS
+    shown(p).chars().count() <= PATH_IN_WORDS
 }
 
 pub(crate) fn add_on_says(words: &str) -> String {
@@ -430,9 +437,9 @@ fn details(exact: &ExactAction, words: &Words, what_is_summary: bool) -> Rows {
                 text::ROW_OPENS,
                 line(&format!(
                     "{} ({}, inside {})",
-                    o.file.canonical.display(),
+                    shown(&o.file.canonical),
                     o.content_type,
-                    o.within.canonical.display()
+                    shown(&o.within.canonical)
                 )),
                 &[
                     "launch.opens.file.canonical".into(),
