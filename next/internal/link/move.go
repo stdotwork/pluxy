@@ -23,7 +23,7 @@ const (
 	msgLeasesAgain = "leases.again"
 )
 
-var ErrMoveUnsafe = errors.New("a move sends the account's secret (its refresh token or API key), so over plain http it goes only to this computer or to an address a network such as Tailscale encrypts: on a tailnet without HTTPS certificates, link to the home at its Tailscale share or tailnet address and keep Tailscale running here; elsewhere, link to the home's https:// address")
+var ErrMoveUnsafe = errors.New("a move sends the account's secret (its refresh token or API key), so over plain http it goes only to this computer or to an address a network such as Tailscale encrypts: on a tailnet without HTTPS certificates, link to the home at its Tailscale share or tailnet address, with Tailscale running here on its own network interface, not in userspace networking; elsewhere, link to the home's https:// address")
 
 type Refusal struct {
 	Status  int
@@ -82,6 +82,9 @@ func (n *Node) sealed(ctx context.Context, a netip.Addr) bool {
 }
 
 func (n *Node) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
+	if host == "" {
+		return []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1})}, nil
+	}
 	if a, err := netip.ParseAddr(host); err == nil {
 		return []netip.Addr{a.Unmap()}, nil
 	}
@@ -92,30 +95,32 @@ func (n *Node) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
 	return addrs, err
 }
 
-func (n *Node) dialMove(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, err
-	}
-	addrs, err := n.lookup(ctx, host)
-	if err != nil {
-		return nil, markNotSent(err)
-	}
-	var failed []error
-	for _, a := range addrs {
-		if !n.sealed(ctx, a) {
-			continue
+func (n *Node) dialOnly(allowed func(context.Context, netip.Addr) bool, refused error) func(ctx context.Context, network, address string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
 		}
-		c, err := n.dialIP(ctx, network, net.JoinHostPort(a.String(), port))
-		if err == nil {
-			return c, nil
+		addrs, err := n.lookup(ctx, host)
+		if err != nil {
+			return nil, markNotSent(err)
 		}
-		failed = append(failed, err)
+		var failed []error
+		for _, a := range addrs {
+			if !allowed(ctx, a) {
+				continue
+			}
+			c, err := n.dialIP(ctx, network, net.JoinHostPort(a.String(), port))
+			if err == nil {
+				return c, nil
+			}
+			failed = append(failed, err)
+		}
+		if len(failed) == 0 {
+			return nil, refused
+		}
+		return nil, markNotSent(errors.Join(failed...))
 	}
-	if len(failed) == 0 {
-		return nil, ErrMoveUnsafe
-	}
-	return nil, markNotSent(errors.Join(failed...))
 }
 
 type notSentError struct{ err error }
@@ -146,7 +151,7 @@ func notSentDial(dial func(ctx context.Context, network, address string) (net.Co
 	}
 }
 
-func newMoveClient(dial func(ctx context.Context, network, address string) (net.Conn, error)) *http.Client {
+func newPlainClient(dial func(ctx context.Context, network, address string) (net.Conn, error)) *http.Client {
 	return &http.Client{
 		Transport:     &http.Transport{Proxy: nil, DialContext: dial, DisableKeepAlives: true, ResponseHeaderTimeout: longPoll + 10*time.Second},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -209,7 +214,7 @@ func (n *Node) MoveAccount(ctx context.Context, id, move string, account json.Ra
 	if err := n.MoveSafe(ctx, l.Address); err != nil {
 		return "", err
 	}
-	client := clientFor(l.Address)
+	client := n.clientFor(l.Address)
 	if wirecase.HasScheme(l.Address, "http") {
 		client = n.moves
 	}

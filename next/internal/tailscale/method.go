@@ -12,8 +12,6 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-const encryptsReused = time.Second
-
 var (
 	readLimit              = 10 * time.Second
 	seesDevicesBehindServe = servedByRoot
@@ -170,7 +168,11 @@ func (m *Method) addresses(r reading) []management.NetworkAddress {
 }
 
 func (m *Method) Encrypts(ctx context.Context, addr netip.Addr) bool {
-	r := m.readRecent(ctx, encryptsReused)
+	return m.EncryptsWithin(ctx, addr, network.EncryptsFresh)
+}
+
+func (m *Method) EncryptsWithin(ctx context.Context, addr netip.Addr, within time.Duration) bool {
+	r := m.readRecent(ctx, within)
 	if r.state != management.TailscaleRunning || !r.tun || !addr.IsValid() {
 		return false
 	}

@@ -104,7 +104,8 @@ to the address the method gave for that machine, never through a proxy, follows 
 at most 4 KiB, waits at most 2 seconds for each answer, asks at most 16 at a time, and stops after
 15 seconds in all, answers still on their way included (it then says how many machines it looked
 at). Plain `http` goes only to an address a link may use over plain `http`
-([below](#addresses-and-transport)), so each address it finds is one the link takes. Of a home's addresses it keeps the `https` name first, then
+([below](#addresses-and-transport)), so each address it finds is one the link takes: while
+Tailscale here runs in userspace networking, it tries only `https` at tailnet machines. Of a home's addresses it keeps the `https` name first, then
 the address on port 7589, then the `http` name. A home on another port, or one only reachable
 some other way, is not found: give its address. When there was nothing to look at, it says why:
 no method that sees other machines works here (such as Tailscale not installed or not running,
@@ -366,8 +367,8 @@ of the home's Tailscale share, so a device linked through the share on a tailnet
 certificates moves its sign-ins, and a name that resolves elsewhere by the time the move is sent gets
 nothing. Any other plain `http` address is refused before the move starts, with 400
 `invalid_request`, and nothing changes: on a tailnet without HTTPS certificates, link to the home at
-its Tailscale share or tailnet address and keep Tailscale running on the device; elsewhere, link to
-the home's `https://` address. The home gives its
+its Tailscale share or tailnet address, with Tailscale running on the device on its own network
+interface, not in userspace networking; elsewhere, link to the home's `https://` address. The home gives its
 own public ID to the moved account, so usage shown from before the move keeps the device's public ID.
 
 ## When the home is gone for good
@@ -583,14 +584,25 @@ and records it had not sent stay only in its own usage.
 ## Addresses and transport
 
 A device sends its token over `https` with the usual certificate checks, or over plain `http` only
-to an address on this computer (loopback), a home network (`10.0.0.0/8`, `172.16.0.0/12`,
-`192.168.0.0/16`, `fc00::/7`, link-local addresses) or `100.64.0.0/10`, the range a tailnet's
-devices get, where WireGuard encrypts the traffic. Some internet providers use that same range for
-their own address translation, so on such a connection, outside a tailnet, give the home's
-`https://` address. A plain `http` address that resolves anywhere else is refused before connecting,
-with a message to use the home's `https://` address. Anything that answers at a plain `http`
-address can read the device's token, so use plain `http` only on a network you trust. Link calls go to the home
-directly, never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
+to an address on this computer (loopback), on a home network (`10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `fc00::/7`, link-local addresses), or one a network method encrypts, as a move
+does ([above](#moving-a-sign-in-to-the-home)): for Tailscale, a machine on the tailnet while
+Tailscale runs on the device with its own network interface. An address in `100.64.0.0/10` counts
+only that way: the range is also the one some internet providers use for their own address
+translation, and with Tailscale stopped or in userspace networking, traffic to a tailnet address
+leaves the device unencrypted. The device checks each address it dials, after resolving a name, on
+every call and every reconnect, on a new connection each time. A plain `http` address anywhere
+else is refused before connecting, with a message to link to the home's tailnet address, with
+Tailscale running on the device on its own network interface, not in userspace networking, or else
+to give the home's `https://` address: `pluxy link` and
+[`POST /link`](management-api.md#devices-and-home-link) fail with it at once. A link request
+already waiting for the home's approval keeps asking, with the same back-off, until it is approved,
+declined or expires, since Tailscale may be back by then. A linked device whose Tailscale stops
+keeps the connection it has open until that connection fails by itself, and the token is not sent
+again on it; the device then goes `offline` with the message as `last_error` (`pluxy link status`),
+opens no new connection, and connects again once Tailscale encrypts the address again. Anything that answers at a plain `http`
+address can read the device's token, so use plain `http` only on a network you trust. Link calls go
+to the home directly, never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
 
 ### Addresses the home gives
 
@@ -600,8 +612,10 @@ loopback is the one address. `0.0.0.0`, `::` or no host means every non-loopback
 computer's network interfaces (IPv6 link-local addresses are left out). A loopback address means
 none. Each is labelled by kind: `tailnet` (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), `home` (the
 home network ranges above, and link-local), or `other`. With plain `http`, an address a device
-would refuse is left out, not listed: only loopback, home network and tailnet addresses are given,
-and when that leaves none, `why` is `needs_https`.
+would refuse is left out, not listed: only home network addresses and those a network method here
+encrypts are given (an address in `100.64.0.0/10` only while Tailscale runs here with its own
+network interface and the address is this computer's on the tailnet), and when that leaves none,
+`why` is `needs_https`.
 
 These are the `local` network method's addresses ([`GET /network`](management-api.md#network)).
 The home gives its devices every method's addresses, best first: a share through a method, then

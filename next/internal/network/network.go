@@ -34,6 +34,12 @@ type Shared struct {
 	OffCommand string
 }
 
+const EncryptsFresh = time.Second
+
+type RecentEncrypter interface {
+	EncryptsWithin(ctx context.Context, addr netip.Addr, within time.Duration) bool
+}
+
 type RecentStatuser interface {
 	RecentStatus(ctx context.Context, within time.Duration) management.NetworkMethod
 }
@@ -58,6 +64,15 @@ func (ms Methods) Find(id string) (Method, bool) {
 
 func (ms Methods) Encrypts(ctx context.Context, addr netip.Addr) bool {
 	return slices.ContainsFunc(ms, func(m Method) bool { return m.Encrypts(ctx, addr) })
+}
+
+func (ms Methods) EncryptsWithin(ctx context.Context, addr netip.Addr, within time.Duration) bool {
+	return slices.ContainsFunc(ms, func(m Method) bool {
+		if r, ok := m.(RecentEncrypter); ok {
+			return r.EncryptsWithin(ctx, addr, within)
+		}
+		return m.Encrypts(ctx, addr)
+	})
 }
 
 func (ms Methods) Status(ctx context.Context) management.NetworkStatus {

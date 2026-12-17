@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -39,9 +38,12 @@ type HomeError struct {
 	Message string
 	Status  int
 	Shaped  bool
+	Cause   error
 }
 
 func (e *HomeError) Error() string { return e.Message }
+
+func (e *HomeError) Unwrap() error { return e.Cause }
 
 type homeLink struct {
 	HomeID   string    `json:"home_id"`
@@ -74,6 +76,7 @@ type Node struct {
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
 	moves   *http.Client
+	plain   *http.Client
 	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	dialIP  func(ctx context.Context, network, address string) (net.Conn, error)
 
@@ -108,7 +111,8 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	}
 	n.dialIP = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
-	n.moves = newMoveClient(n.dialMove)
+	n.moves = newPlainClient(n.dialOnly(n.sealed, ErrMoveUnsafe))
+	n.plain = newPlainClient(n.dialOnly(n.plainAllowed, errPlainRefused))
 	n.ended = n.loadEnded()
 	l, found, err := readLink(path)
 	if err != nil {
@@ -343,7 +347,7 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 		return management.LinkStatus{}, err
 	}
 	var d management.Descriptor
-	if err := call(ctx, http.MethodGet, addr+WellKnown, "", nil, &d); err != nil {
+	if err := n.call(ctx, http.MethodGet, addr+WellKnown, "", nil, &d); err != nil {
 		return fail(err)
 	}
 	switch {
@@ -355,7 +359,7 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 		return fail(&HomeError{Code: "link_closed", Message: fmt.Sprintf("the pluxy at %s is not taking link requests: run pluxy device add on it, then try again", addr)})
 	}
 	var r askReply
-	if err := call(ctx, http.MethodPost, addr+requestsPath, "", askBody{CoreID: n.self.CoreID, Name: name, OS: n.self.OS, Version: n.self.Version}, &r); err != nil {
+	if err := n.call(ctx, http.MethodPost, addr+requestsPath, "", askBody{CoreID: n.self.CoreID, Name: name, OS: n.self.OS, Version: n.self.Version}, &r); err != nil {
 		return fail(err)
 	}
 	if !wordy(r.ID, 64) || !wordy(r.Secret, 64) || !validMatch(r.Match) {
@@ -388,7 +392,7 @@ func (n *Node) await(ctx context.Context, a *attempt) {
 	for {
 		next := time.Now().Add(pollAtLeast)
 		var ans answer
-		err := call(ctx, http.MethodGet, path, a.secret, nil, &ans)
+		err := n.call(ctx, http.MethodGet, path, a.secret, nil, &ans)
 		var he *HomeError
 		switch {
 		case ctx.Err() != nil:
@@ -397,7 +401,7 @@ func (n *Node) await(ctx context.Context, a *attempt) {
 		case errors.As(err, &he) && he.Code == "not_found":
 			n.endAttempt(a, management.EndedExpired, "the link request expired before anyone approved it")
 			return
-		case errors.As(err, &he):
+		case errors.As(err, &he) && !errors.Is(err, errPlainRefused):
 			n.endAttempt(a, management.EndedFailed, he.Message)
 			return
 		case err != nil:
@@ -493,7 +497,7 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 		n.mu.Unlock()
 		a.cancel()
 		path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
-		err := call(ctx, http.MethodDelete, path, a.secret, nil, nil)
+		err := n.call(ctx, http.MethodDelete, path, a.secret, nil, nil)
 		return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: err == nil}, nil
 	case l != nil:
 		n.mu.Lock()
@@ -502,7 +506,7 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 			n.cancelConn = nil
 		}
 		n.mu.Unlock()
-		err := call(ctx, http.MethodDelete, l.Address+devicePath, l.Token, nil, nil)
+		err := n.call(ctx, http.MethodDelete, l.Address+devicePath, l.Token, nil, nil)
 		var he *HomeError
 		told := err == nil || errors.As(err, &he) && he.Code == "unauthorized"
 		if err := n.drop(l, management.EndedUnlinked, "unlinked here"); err != nil {
@@ -626,11 +630,14 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	u := "ws" + strings.TrimPrefix(l.Address, "http") + connectPath
-	ws, resp, err := websocket.Dial(dctx, u, &websocket.DialOptions{HTTPClient: clientFor(l.Address),
+	ws, resp, err := websocket.Dial(dctx, u, &websocket.DialOptions{HTTPClient: n.clientFor(l.Address),
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + l.Token}}, CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound) {
 			return false, n.forgotten(ctx, l, err)
+		}
+		if errors.Is(err, errPlainRefused) {
+			return false, errPlainRefused
 		}
 		return false, homeUnreachable(err)
 	}
@@ -750,7 +757,7 @@ func (n *Node) keep(l *homeLink, set func()) {
 
 func (n *Node) forgotten(ctx context.Context, l *homeLink, dialErr error) error {
 	var d management.Descriptor
-	if err := call(ctx, http.MethodGet, l.Address+WellKnown, "", nil, &d); err != nil {
+	if err := n.call(ctx, http.MethodGet, l.Address+WellKnown, "", nil, &d); err != nil {
 		return homeUnreachable(dialErr)
 	}
 	if d.CoreID != l.HomeID {
@@ -791,44 +798,39 @@ func NormalizeAddress(s string) (string, error) {
 	return u.Scheme + "://" + host, nil
 }
 
-var errPlainPublic = errors.New("plain http goes only to this computer, a home network or a tailnet, as the link's token would cross the internet in clear: give the home's https:// address")
+var errPlainRefused = errors.New("plain http carries the link's token, so it goes only to this computer, a home network or an address a network such as Tailscale encrypts: link to the home's tailnet address with Tailscale here on its own network interface, not in userspace networking, or give the home's https:// address")
 
-func PlainAllowed(a netip.Addr) bool {
-	a = a.Unmap()
-	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || tailnetV4.Contains(a)
+func PlainAllowed(ctx context.Context, a netip.Addr, encrypts func(context.Context, netip.Addr) bool) bool {
+	return onHomeNetwork(a) || encrypts != nil && encrypts(ctx, a.Unmap())
 }
 
-var tailnetV4 = netip.MustParsePrefix("100.64.0.0/10")
+func onHomeNetwork(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
+}
 
-var plainClient, tlsClient = newClient(true), newClient(false)
+var tlsClient = &http.Client{
+	Transport: &http.Transport{Proxy: nil, DialContext: notSentDial((&net.Dialer{Timeout: 10 * time.Second}).DialContext), TLSHandshakeTimeout: 10 * time.Second,
+		ResponseHeaderTimeout: longPoll + 10*time.Second, IdleConnTimeout: 90 * time.Second},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
-func clientFor(address string) *http.Client {
+func (n *Node) clientFor(address string) *http.Client {
 	if wirecase.HasScheme(address, "http") {
-		return plainClient
+		return n.plain
 	}
 	return tlsClient
 }
 
-func newClient(plain bool) *http.Client {
-	d := &net.Dialer{Timeout: 10 * time.Second}
-	if plain {
-		d.Control = func(_, hostport string, _ syscall.RawConn) error {
-			ap, err := netip.ParseAddrPort(hostport)
-			if err != nil || !PlainAllowed(ap.Addr()) {
-				return errPlainPublic
-			}
-			return nil
-		}
-	}
-	return &http.Client{
-		Transport: &http.Transport{Proxy: nil, DialContext: notSentDial(d.DialContext), TLSHandshakeTimeout: 10 * time.Second,
-			ResponseHeaderTimeout: longPoll + 10*time.Second, IdleConnTimeout: 90 * time.Second},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+func (n *Node) plainAllowed(ctx context.Context, a netip.Addr) bool {
+	n.mu.Lock()
+	f := n.encrypts
+	n.mu.Unlock()
+	return PlainAllowed(ctx, a, f)
 }
 
-func call(ctx context.Context, method, u, token string, in, out any) error {
-	return callWith(ctx, clientFor(u), method, u, token, in, out)
+func (n *Node) call(ctx context.Context, method, u, token string, in, out any) error {
+	return callWith(ctx, n.clientFor(u), method, u, token, in, out)
 }
 
 func callWith(ctx context.Context, client *http.Client, method, u, token string, in, out any) error {
@@ -857,8 +859,8 @@ func callWith(ctx context.Context, client *http.Client, method, u, token string,
 		if errors.Is(err, ErrMoveUnsafe) {
 			return ErrMoveUnsafe
 		}
-		if errors.Is(err, errPlainPublic) {
-			return &HomeError{Code: "invalid_request", Message: errPlainPublic.Error()}
+		if errors.Is(err, errPlainRefused) {
+			return &HomeError{Code: "invalid_request", Message: errPlainRefused.Error(), Cause: errPlainRefused}
 		}
 		if NotSent(err) {
 			return markNotSent(homeUnreachable(err))
