@@ -169,3 +169,74 @@ func TestALinkRequestWaitingForApprovalOutlivesATimeTheHomesAddressIsNotEncrypte
 	encrypting.Store(true)
 	p.approve(t, s.Match)
 }
+
+func TestAnOpenLinkConnectionClosesAtItsNextPingOnceNoNetworkMethodEncryptsItsAddress(t *testing.T) {
+	p := newPair(t)
+	f := &fakeNetwork{home: p.srv.Listener.Addr().String(), peers: []string{"100.100.5.5"}}
+	var encrypting atomic.Bool
+	encrypting.Store(true)
+	n := p.node
+	n.ping = 100 * time.Millisecond
+	n.resolve, n.dialIP = f.resolve, f.dial
+	n.SetEncrypts(func(ctx context.Context, a netip.Addr) bool { return encrypting.Load() && f.encrypts(ctx, a) })
+	if _, err := p.home.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(f.home)
+	s, err := n.Link(context.Background(), "http://"+net.JoinHostPort("100.100.5.5", port), "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.approve(t, s.Match)
+	eventually(t, "the device is online", func() bool {
+		l := list(t, p.home)
+		return n.Status().Connection == management.ConnectionOnline && len(l.Devices) == 1 && l.Devices[0].Online
+	})
+
+	encrypting.Store(false)
+	before := len(f.dials())
+	eventually(t, "the device closes its connection and says why", func() bool {
+		s, l := n.Status(), list(t, p.home)
+		return s.Connection != management.ConnectionOnline && s.LastError == errPlainRefused.Error() && !l.Devices[0].Online
+	})
+	time.Sleep(5 * n.ping)
+	if s := n.Status(); s.Connection == management.ConnectionOnline || list(t, p.home).Devices[0].Online {
+		t.Fatalf("online again while no method encrypts the home's address: %+v", s)
+	}
+	if d := f.dials(); len(d) != before {
+		t.Fatalf("dialed %v while no method encrypted the home's address", d[before:])
+	}
+
+	encrypting.Store(true)
+	deadline := time.Now().Add(15 * time.Second)
+	for n.Status().Connection != management.ConnectionOnline {
+		if time.Now().After(deadline) {
+			t.Fatalf("not online again within 15s of Tailscale encrypting the address again: %+v", n.Status())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestAnOpenLinkConnectionOnTheHomeNetworkStaysOpenWithNoNetworkMethod(t *testing.T) {
+	p := newPair(t)
+	f := &fakeNetwork{home: p.srv.Listener.Addr().String()}
+	n := p.node
+	n.ping = 50 * time.Millisecond
+	n.resolve, n.dialIP = f.resolve, f.dial
+	n.SetEncrypts(func(context.Context, netip.Addr) bool { return false })
+	if _, err := p.home.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(f.home)
+	s, err := n.Link(context.Background(), "http://"+net.JoinHostPort("192.168.1.20", port), "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.approve(t, s.Match)
+	eventually(t, "the device is online", func() bool { return n.Status().Connection == management.ConnectionOnline })
+	since, dialed := n.Status().Since, len(f.dials())
+	time.Sleep(10 * n.ping)
+	if s := n.Status(); s.Connection != management.ConnectionOnline || !s.Since.Equal(*since) || len(f.dials()) != dialed {
+		t.Fatalf("after ten pings: %+v, dialed %v; want the first connection still open", s, f.dials())
+	}
+}
