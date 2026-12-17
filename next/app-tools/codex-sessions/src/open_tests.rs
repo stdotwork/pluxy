@@ -23,7 +23,7 @@ impl Home {
     }
 
     fn write(&self, path: &str, bytes: &str) -> PathBuf {
-        let p = self.0.join(path);
+        let p = path.split('/').fold(self.0.clone(), |p, part| p.join(part));
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, bytes).unwrap();
         p
