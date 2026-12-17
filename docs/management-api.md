@@ -893,8 +893,9 @@ back.
   instead of using core. Crush finds the models core serves by itself, from core's `/v1/models`, so its file lists none;
   a model picked inside Crush later is kept in Crush's own data folder and can take the place of the one connect wrote.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
-  `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
-  revoked, when its files changed since it was installed, or when it cannot run with this core. An
+  `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off
+  (connect only: `disconnect` runs a turned-off add-on) or revoked, when its files changed since it was
+  installed, or when it cannot run with this core. An
   add-on that connect installed is removed again by `disconnect` (and by a connect that wrote
   nothing); one installed by hand stays. What the add-on keeps in `state/tool-data/` stays too.
 - When the tool's file or its folder is a link, the add-on changes the file the link leads to,

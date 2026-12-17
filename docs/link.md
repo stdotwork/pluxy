@@ -479,7 +479,9 @@ enable`, `disable`, `remove`, `install`, `update`, `try`, `keep` and `rollback` 
 one: `pluxy setup apply` and the first-run setup give such a pick an error that names the home,
 unless the device already has it turned on; connecting a coding tool whose add-on the home has, while
 the device lacks it or has it turned off, fails with 409 `conflict` naming the home, and
-disconnecting one leaves the add-on installed; the switch from CLIProxyAPI skips installing it and
+disconnecting one runs the add-on even while it is turned off and leaves it installed (a device that
+lacks the add-on gets a 409 `conflict` naming the home, which says to turn it on there or to put the
+tool's file back by hand); the switch from CLIProxyAPI skips installing it and
 says the device installs what the home has turned on; an old config setting that moved into such a
 package, such as `routing.ignition`, stays in the config until the home has the package turned on
 (core logs why once); and `packages.auto_update` leaves it as it is. The device still gives an
