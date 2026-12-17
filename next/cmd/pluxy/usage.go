@@ -141,10 +141,10 @@ func runUsageEvents(x *invocation) error {
 	if x.opts.limit < 0 {
 		return usageError{"--limit must be 0 or greater (0 uses core's default of 100)"}
 	}
-	if x.opts.last < 0 {
+	if x.opts.last.set && x.opts.last.n < 1 {
 		return usageError{"--last must be 1 or greater"}
 	}
-	if x.opts.last > 0 && (x.opts.after != "" || x.opts.before != "" || x.opts.limit > 0) {
+	if x.opts.last.set && (x.opts.after != "" || x.opts.before != "" || x.opts.limit > 0) {
 		return usageError{"--last is the newest events, newest first: use it without --after, --before and --limit"}
 	}
 	if err := refuseAmbiguousDevice(x); err != nil {
@@ -163,9 +163,9 @@ func runUsageEvents(x *invocation) error {
 	if x.opts.limit > 0 {
 		q.Set("limit", strconv.Itoa(x.opts.limit))
 	}
-	if x.opts.last > 0 {
+	if x.opts.last.set {
 		q.Set("before", "0")
-		q.Set("limit", strconv.Itoa(x.opts.last))
+		q.Set("limit", strconv.Itoa(x.opts.last.n))
 	}
 	var r management.UsageEventsReply
 	return x.call(http.MethodGet, "/usage/events", q, nil, &r, func() {

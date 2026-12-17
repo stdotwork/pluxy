@@ -73,6 +73,8 @@ func TestUsageEventsLastIsTheNewestFirstAndTakesTheFilters(t *testing.T) {
 	queries = nil
 	for _, args := range [][]string{
 		{"--last", "-1"},
+		{"--last", "0"},
+		{"--last=0"},
 		{"--last", "2", "--limit", "5"},
 		{"--last", "2", "--before", "9"},
 		{"--last", "2", "--before"},
