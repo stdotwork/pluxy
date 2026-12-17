@@ -99,6 +99,12 @@ that device's without asking again. After a question that fails, core asks nothi
 each time it finds no device, `tailscaled` holds its main lock for about 180 ms. A call made in those
 5 seconds, or whose question waited a second for its turn or got no answer within a second, stays at
 `127.0.0.1` too, and core asks again on that connection's next call.
+Core finds no socket to ask, and every call stays at `127.0.0.1`, for a `tailscaled` started without
+`--socket` on QNAP or Gokrazy, or on a system without `/var/run` (whose socket is then
+`tailscaled.sock` in its working folder), and for a relative `--socket` when core cannot read
+`tailscaled`'s working folder. On Synology, a `tailscaled` started without `--tun` may use userspace
+networking, so core asks about its calls even while its TUN device works; then the calls core counts
+as passed on are ones `tailscaled` cannot name (above), so those questions fail and the calls stay at `127.0.0.1`.
 
 Core does not see a `tailscaled` outside its own process namespace, or one hidden by `/proc`'s
 `hidepid` option. The usual container setup is such a case: Tailscale in a sidecar container that
