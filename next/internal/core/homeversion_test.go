@@ -57,9 +57,9 @@ func TestADeviceInstallsTheVersionItsHomeRuns(t *testing.T) {
 	if v := themesVersion(c); v != "1.0.0" {
 		t.Errorf("the device installed %s, want 1.0.0 as the home runs", v)
 	}
-	if !strings.Contains(logged.String(), "link: installed the "+themesID+" extension the home has installed") {
-		t.Errorf("the log does not say the device installed it:\n%s", logged.String())
-	}
+	waitUntil(t, "the log to say the device installed it", func() bool {
+		return strings.Contains(logged.String(), "link: installed the "+themesID+" extension the home has installed")
+	})
 }
 
 func TestADeviceMovesToTheVersionItsHomeRunsDownAndUp(t *testing.T) {
@@ -68,9 +68,9 @@ func TestADeviceMovesToTheVersionItsHomeRunsDownAndUp(t *testing.T) {
 	logged := captureCoreLog(t)
 	c := restartLinked(t, h.c, homeAt("1.0.0"))
 	waitUntil(t, "the device to move down to the home's version", func() bool { return themesVersion(c) == "1.0.0" })
-	if !strings.Contains(logged.String(), "link: this device now runs the "+themesID+" extension 1.0.0, as the home does (it ran 1.1.0)") {
-		t.Errorf("the log does not say the device moved:\n%s", logged.String())
-	}
+	waitUntil(t, "the log to say the device moved", func() bool {
+		return strings.Contains(logged.String(), "link: this device now runs the "+themesID+" extension 1.0.0, as the home does (it ran 1.1.0)")
+	})
 	if p := c.cur.Load().pkgs[themesID]; !p.Enabled || p.Tier != packages.TierVerified {
 		t.Errorf("after the move the package is %+v, want it on and verified", p)
 	}
@@ -138,9 +138,9 @@ func TestADeviceDoesNotMoveToAVersionPluxyDoesNotVouchFor(t *testing.T) {
 	if v := themesVersion(c); v != "1.1.0" {
 		t.Errorf("the device moved to %s from a registry it does not trust", v)
 	}
-	if !strings.Contains(logged.String(), "error: link: the home runs the "+themesID+" extension 1.0.0, and this device keeps 1.1.0") {
-		t.Errorf("the log does not say why the device keeps its version:\n%s", logged.String())
-	}
+	waitUntil(t, "the log to say why the device keeps its version", func() bool {
+		return strings.Contains(logged.String(), "error: link: the home runs the "+themesID+" extension 1.0.0, and this device keeps 1.1.0")
+	})
 }
 
 func TestADeviceOfAHomeThatSendsNoVersionsKeepsWhatItRuns(t *testing.T) {
