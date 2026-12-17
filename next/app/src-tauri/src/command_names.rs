@@ -11,6 +11,7 @@ pub const COMMANDS: &[&str] = &[
     "core_restart",
     "core_call",
     "core_upload",
+    "panel_open",
     "core_events_open",
     "core_events_close",
     "core_versions",

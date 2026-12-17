@@ -1,7 +1,23 @@
-import { expect, test } from "@playwright/test";
-import { useCore } from "./support";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { nav, useCore } from "./support";
 
 const core = useCore();
+
+async function signInLink(): Promise<string> {
+  const localKey = readFileSync(join(dirname(core.config), "state", "local-management-key"), "utf8").trim();
+  const r = await fetch(`${core.base}/v0/management/panel/codes`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${localKey}` },
+  });
+  expect(r.status).toBe(200);
+  const { code } = (await r.json()) as { code: string };
+  return `${core.base}/panel/#sign-in=${code}`;
+}
+
+const keptKey = (page: Page) =>
+  page.evaluate(() => sessionStorage.getItem("pluxy.key") ?? localStorage.getItem("pluxy.key"));
 
 test.describe("from another address", () => {
   test.use({ extraHTTPHeaders: { "X-Forwarded-For": "203.0.113.9" } });
@@ -25,6 +41,15 @@ test.describe("from another address", () => {
     await page.getByRole("button", { name: `Copy ${core.base}` }).click();
     await expect(page.getByRole("button", { name: `Copy ${core.base}` })).toHaveText("Copied");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(core.base);
+  });
+
+  test("a sign-in link signs in no browser that reaches pluxy through a proxy", async ({ page }) => {
+    await page.goto(await signInLink());
+
+    await expect(page.getByRole("heading", { name: "This pluxy runs on another computer" })).toBeVisible();
+    await expect(nav(page)).toBeHidden();
+    expect(new URL(page.url()).hash).toBe("");
+    expect(await keptKey(page)).toBeNull();
   });
 
   test("the key form and how to turn on remote management are behind the disclosure", async ({ page }) => {
@@ -52,4 +77,25 @@ test("from the computer it runs on, the sign-in is the plain key form", async ({
   await expect(page.getByRole("heading", { name: "Sign in to pluxy" })).toBeVisible();
   await expect(page.getByLabel("Management key")).toBeVisible();
   await expect(page.getByText("This pluxy runs on another computer")).toHaveCount(0);
+});
+
+test("a sign-in link from the app opens the panel signed in once, and the same link again asks for the key", async ({
+  context,
+}) => {
+  const link = await signInLink();
+  const first = await context.newPage();
+  await first.goto(link);
+  await expect(nav(first)).toBeVisible();
+  await expect(first.getByRole("heading", { name: "Home", level: 1 }).first()).toBeVisible();
+  expect(new URL(first.url()).hash).not.toContain("sign-in");
+  expect(await keptKey(first)).not.toBeNull();
+
+  const again = await context.newPage();
+  await again.goto(link);
+  await expect(again.getByRole("heading", { name: "Sign in to pluxy" })).toBeVisible();
+  await expect(
+    again.getByText("This sign-in link was already used or is more than a minute old."),
+  ).toBeVisible();
+  await expect(nav(again)).toBeHidden();
+  expect(await keptKey(again)).toBeNull();
 });

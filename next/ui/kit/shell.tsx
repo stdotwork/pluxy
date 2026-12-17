@@ -421,6 +421,7 @@ export function Shell(props: {
   switcher?: ComponentChildren;
   surface?: Surface;
   versionActions?: (mismatch: Mismatch) => ComponentChildren;
+  signInReason?: string;
 }) {
   const { themes, privacy } = props;
   const privacyOn = usePrivacyOn(privacy);
@@ -444,7 +445,7 @@ export function Shell(props: {
     document.documentElement.dataset.panelAnimations =
       host.prefs.get(PANEL_ANIMATIONS_PREF) === "on" ? "on" : "off";
   }, [host]);
-  const [reason, setReason] = useState<string>();
+  const [reason, setReason] = useState(props.signInReason);
   const [uiVersion, setUiVersion] = useState(0);
   const [toasts] = useState(() => new Toasts());
   const events = useMemo(() => createEventHub(host), [host]);

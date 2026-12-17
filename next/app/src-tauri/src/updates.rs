@@ -181,6 +181,24 @@ pub(crate) fn open_external(app: &AppHandle, url: String) {
             return;
         }
     };
+    launch(app, url, None);
+}
+
+pub(crate) fn open_with_secret(app: &AppHandle, url: String, secret: String) {
+    launch(app, url, Some(secret));
+}
+
+fn launch(app: &AppHandle, url: String, secret: Option<String>) {
+    let failed = move |url: &str, why: &str| {
+        let line = format!("pluxy-app: could not open {url}{why}");
+        eprintln!(
+            "{}",
+            match &secret {
+                Some(s) if !s.is_empty() => line.replace(s.as_str(), "[sign-in code]"),
+                _ => line,
+            }
+        );
+    };
     #[cfg(target_os = "linux")]
     {
         let _ = app.run_on_main_thread(move || {
@@ -188,7 +206,7 @@ pub(crate) fn open_external(app: &AppHandle, url: String) {
             if let Err(e) =
                 gio::AppInfo::launch_default_for_uri(&url, None::<&gio::AppLaunchContext>)
             {
-                eprintln!("pluxy-app: could not open {url}: {e}");
+                failed(&url, &format!(": {e}"));
             }
         });
     }
@@ -196,7 +214,7 @@ pub(crate) fn open_external(app: &AppHandle, url: String) {
     {
         let _ = app.run_on_main_thread(move || {
             if let Err(e) = shell_open(&url) {
-                eprintln!("pluxy-app: could not open {url}: {e}");
+                failed(&url, &format!(": {e}"));
             }
         });
     }
@@ -208,7 +226,7 @@ pub(crate) fn open_external(app: &AppHandle, url: String) {
             let opened = NSURL::URLWithString(&NSString::from_str(&url))
                 .is_some_and(|u| NSWorkspace::sharedWorkspace().openURL(&u));
             if !opened {
-                eprintln!("pluxy-app: could not open {url}");
+                failed(&url, "");
             }
         });
     }
@@ -222,7 +240,12 @@ fn shell_open(url: &str) -> Result<(), String> {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (verb, file, class) = (wide("open"), wide(url), wide("https"));
+    let scheme = if url.starts_with("http://") {
+        "http"
+    } else {
+        "https"
+    };
+    let (verb, file, class) = (wide("open"), wide(url), wide(scheme));
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
     info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI | SEE_MASK_CLASSNAME;
