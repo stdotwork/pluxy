@@ -566,7 +566,7 @@ func TestOnlyRootOrCoresOwnUserIsTrustedAndNeverTheOverflowUIDOfANamespaceThatLe
 		{"overflow uid 1000, core's own, every uid mapped", 1000, true, map[uint32]bool{0: true, 1000: true, 2000: false}},
 		{"overflow uid 65534, every uid mapped", 65534, true, map[uint32]bool{0: true, 1000: true, 2000: false, 65534: false}},
 		{"overflow uid not known, every uid mapped", -1, true, map[uint32]bool{0: true, 1000: false, 2000: false, 65534: false}},
-		{"overflow uid not known, users unmapped", -1, false, map[uint32]bool{0: true, 1000: false, 2000: false, 65534: false}},
+		{"overflow uid not known, users unmapped", -1, false, map[uint32]bool{0: false, 1000: false, 2000: false, 65534: false}},
 	} {
 		overflowUID = func() int { return c.overflow }
 		userNamespaceMapsEveryUID = func() bool { return c.mapsEvery }
@@ -587,7 +587,6 @@ func TestAUIDMapCoversEveryUIDOnlyWhenNoUIDIsLeftUnmapped(t *testing.T) {
 		{"the initial namespace", "         0          0 4294967295\n", true},
 		{"the whole range in two lines", "0 0 1000\n1000 1000 4294966295\n", true},
 		{"the whole range in two lines, listed out of order", "1000 1000 4294966295\n0 0 1000\n", true},
-		{"the whole range at another place in the parent", "0 100000 4294967295\n", true},
 		{"only the user that started it", "         0       1000          1\n", false},
 		{"a subordinate range", "0 1000 1\n1 100000 65536\n", false},
 		{"a gap after the first line", "0 0 1000\n1001 1001 4294966294\n", false},

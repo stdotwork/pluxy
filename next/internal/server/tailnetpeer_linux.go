@@ -205,7 +205,7 @@ func trustedListener(uid uint32) bool {
 	}
 	overflow := overflowUID()
 	if overflow < 0 {
-		return uid == 0
+		return uid == 0 && userNamespaceMapsEveryUID()
 	}
 	return int(uid) != overflow || userNamespaceMapsEveryUID()
 }
