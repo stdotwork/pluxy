@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ActiveRequest, type ClientKey, type Package, problem } from "../api";
+import type { EventSignal } from "../events";
+import { answerWithin } from "../host";
 import { requestSource, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -14,9 +16,66 @@ const t = strings("home.inFlight", {
   noTool: "Not from a tool",
   noAccount: "No account yet",
   share: "{name} ({n})",
+  readLate: "Core did not list the requests in time",
 });
 
-const AFTER_FINISH_MS = 500;
+const SETTLE_MS = 500;
+export const READ_MS = 15_000;
+export const FINISHED_MEMORY_MS = 10_000;
+export const FINISHED_MEMORY_MAX = 1_000;
+
+export type InFlightChange = { kind: "started"; request: ActiveRequest } | { kind: "finished"; id: string };
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const isOptionalString = (v: unknown): v is string | undefined => v === undefined || typeof v === "string";
+const isOptionalBoolean = (v: unknown): v is boolean | undefined => v === undefined || typeof v === "boolean";
+
+export function inFlightChange(signal: EventSignal): InFlightChange | undefined {
+  if (signal.kind !== "event") return undefined;
+  const { type, data } = signal.event;
+  if (!isRecord(data) || typeof data.id !== "string" || data.id === "") return undefined;
+  if (type === "request.finished") return { kind: "finished", id: data.id };
+  if (type !== "request.started" || typeof data.started_at !== "string") return undefined;
+  const { id, started_at, endpoint, stream, model, key_id } = data;
+  if (
+    !isOptionalString(endpoint) ||
+    !isOptionalBoolean(stream) ||
+    !isOptionalString(model) ||
+    !isOptionalString(key_id)
+  )
+    return undefined;
+  return { kind: "started", request: { id, started_at, endpoint, stream, model, key_id } };
+}
+
+export function applyInFlight(requests: ActiveRequest[], change: InFlightChange): ActiveRequest[] {
+  if (change.kind === "finished")
+    return requests.some((r) => r.id === change.id) ? requests.filter((r) => r.id !== change.id) : requests;
+  return requests.some((r) => r.id === change.request.id) ? requests : [...requests, change.request];
+}
+
+export function rememberFinished(recent: Map<string, number>, id: string, now: number): void {
+  recent.delete(id);
+  recent.set(id, now);
+  forgetFinished(recent, now);
+}
+
+function forgetFinished(recent: Map<string, number>, now: number): void {
+  for (const [id, at] of recent) {
+    if (recent.size <= FINISHED_MEMORY_MAX && now - at < FINISHED_MEMORY_MS) return;
+    recent.delete(id);
+  }
+}
+
+export function withoutFinished(
+  requests: ActiveRequest[],
+  recent: Map<string, number>,
+  now: number,
+): ActiveRequest[] {
+  forgetFinished(recent, now);
+  return recent.size === 0 || !requests.some((r) => recent.has(r.id))
+    ? requests
+    : requests.filter((r) => !recent.has(r.id));
+}
 
 export interface InFlightShare {
   name: string;
@@ -79,6 +138,8 @@ export function InFlightNow(props: {
   const naming = useNaming(props.accounts);
   const [requests, setRequests] = useState<ActiveRequest[]>();
   const busy = useRef<Promise<void>>(undefined);
+  const during = useRef<InFlightChange[]>([]);
+  const finished = useRef(new Map<string, number>());
   const live = useRef(true);
   const soon = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
@@ -90,13 +151,16 @@ export function InFlightNow(props: {
   }, []);
   const load = useCallback((): Promise<void> => {
     if (busy.current) return busy.current;
-    const read = api
-      .requestsNow()
+    during.current = [];
+    const read = answerWithin(api.requestsNow(), READ_MS, t("readLate"))
       .then((r) => {
         if (!live.current) return;
         if (r.status === 401) return unauthorized();
         const list = r.body?.requests;
-        if (problem(r) === undefined && Array.isArray(list)) setRequests(list);
+        if (problem(r) === undefined && Array.isArray(list))
+          setRequests(
+            withoutFinished(during.current.reduce(applyInFlight, list), finished.current, Date.now()),
+          );
       })
       .catch(() => {})
       .finally(() => {
@@ -109,12 +173,19 @@ export function InFlightNow(props: {
     void load();
   }, [load, props.refreshed]);
   usePoll(load, props.pollMs);
-  useCoreEvents(["request.finished"], () => {
+  useCoreEvents(["request.started", "request.finished"], (signal) => {
+    const change = inFlightChange(signal);
+    if (change) {
+      if (change.kind === "finished") rememberFinished(finished.current, change.id, Date.now());
+      else finished.current.delete(change.request.id);
+      if (busy.current) during.current.push(change);
+      setRequests((now) => now && applyInFlight(now, change));
+    }
     if (soon.current !== undefined) return;
     soon.current = setTimeout(() => {
       soon.current = undefined;
       void load();
-    }, AFTER_FINISH_MS);
+    }, SETTLE_MS);
   });
   if (!requests) return null;
   const now = inFlightOf({

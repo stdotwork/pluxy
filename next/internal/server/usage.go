@@ -10,12 +10,14 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/management"
 )
 
 type PriceFunc func(extension string, settings json.RawMessage, model string) (usage.Price, bool)
 
 type meter struct {
 	store     *usage.Store
+	started   func(management.RequestStarted)
 	finished  func(usage.Event)
 	listening func() bool
 	price     PriceFunc
@@ -44,12 +46,12 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 		m.entered = g.Config.Models.Prices
 	}
 	if g.Finished != nil && g.Listening != nil {
-		m.finished, m.listening = g.Finished, g.Listening
-	}
-	if t := traceOf(r); t != nil {
-		m.running = t.running
+		m.started, m.finished, m.listening = g.Started, g.Finished, g.Listening
 	}
 	m.ev = usage.Event{Timestamp: start.UTC(), Endpoint: r.URL.Path, Stream: req.Stream, Model: askedModel(req)}
+	if t := traceOf(r); t != nil {
+		m.running, m.ev.ID = t.running, t.id
+	}
 	if m.running != nil {
 		m.ev.KeyID = m.running.keyID
 	} else {
@@ -62,6 +64,20 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 		m.ev.ClientIP = a.String()
 	}
 	return m
+}
+
+func (g *Generation) startMeter(r *http.Request, start time.Time, req llm.Request, key string) *meter {
+	m := g.newMeter(r, start, req, key)
+	m.announce()
+	return m
+}
+
+func (m *meter) announce() {
+	if m == nil || m.started == nil || !m.listening() {
+		return
+	}
+	m.started(management.RequestStarted{ID: m.ev.ID, StartedAt: m.ev.Timestamp, Endpoint: m.ev.Endpoint, Stream: m.ev.Stream,
+		Model: m.ev.Model, KeyID: m.ev.KeyID, Label: m.ev.Label})
 }
 
 func (g *Generation) keyIDOf(key string) string {
