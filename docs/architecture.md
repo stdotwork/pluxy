@@ -664,7 +664,10 @@ window: its webview never holds the management key, and the Rust side (`core_cal
 runs a core it installed (`cores.rs`, `managed.rs`), and then sends core's local key in place of the
 management key (`ManagementKey` in `managed.rs`), connects to one on this computer, or connects to
 a remote core over `https://`, plain `http://` over Tailscale, or a network the user marked trusted
-(`conn.rs`). A management key the user asks the app to keep for such a core goes to the system
+(`conn.rs`). Plain `http://` counts as over Tailscale only to a machine on the tailnet (a peer in
+`tailscale status --json`, read at most a second earlier, while Tailscale runs) from a computer with
+a Tailscale network interface of its own (`tailnet.rs`); any other address in Tailscale's ranges is
+a plain network's. A management key the user asks the app to keep for such a core goes to the system
 keyring (`kept_key.rs`: Secret Service, Keychain or Credential Manager); where there is none the app
 can use, it stays in the app's `connection.json`, readable by the user only, and the app says so.
 The app can also share the core it uses on this computer with the user's other devices on their

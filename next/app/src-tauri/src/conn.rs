@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LockResult, Mutex, MutexGuard, PoisonError, TryLockResult};
@@ -416,25 +416,22 @@ pub enum Link {
 
 impl Link {
     fn of(client: &Client) -> Option<Link> {
-        let locals = if client.tailscale_only() {
-            crate::tailnet::local_addresses().unwrap_or_default()
+        let reading = if client.tailscale_only() {
+            crate::tailnet::Reading::now()
         } else {
-            Vec::new()
+            crate::tailnet::Reading::default()
         };
-        Link::of_with(client, &locals)
+        Link::of_with(client, &reading)
     }
 
-    fn of_with(client: &Client, locals: &[IpAddr]) -> Option<Link> {
+    fn of_with(client: &Client, reading: &crate::tailnet::Reading) -> Option<Link> {
         let u = Url::parse(client.base()).ok()?;
         Some(if is_loopback(&u) {
             Link::Here
         } else if u.scheme() == "https" {
             Link::Https
         } else if client.tailscale_only() {
-            if client
-                .peer()
-                .is_some_and(|ip| crate::tailnet::carries_with(ip, locals))
-            {
+            if client.peer().is_some_and(|ip| reading.carries(ip)) {
                 Link::Tailscale
             } else {
                 Link::TailscaleOff
@@ -708,17 +705,20 @@ impl KeyTarget {
     pub(crate) fn route(self) -> Result<KeyTarget, String> {
         let base = self.base().to_owned();
         if crate::client::proxied(&base) {
-            return Ok(self.route_at(None, &[]));
+            return Ok(self.route_at(None, &crate::tailnet::Reading::default()));
         }
         let peer = peer_of(&base).ok_or("The host name could not be resolved.")?;
-        let locals = crate::tailnet::local_addresses().unwrap_or_default();
-        Ok(self.route_at(Some(peer), &locals))
+        Ok(self.route_at(Some(peer), &crate::tailnet::Reading::now()))
     }
 
-    fn route_at(mut self, peer: Option<SocketAddr>, locals: &[IpAddr]) -> KeyTarget {
+    fn route_at(
+        mut self,
+        peer: Option<SocketAddr>,
+        reading: &crate::tailnet::Reading,
+    ) -> KeyTarget {
         let base = self.base().to_owned();
         let plain = Url::parse(&base).is_ok_and(|u| plain_elsewhere(&u));
-        let tailscale = plain && peer.is_some_and(|p| crate::tailnet::carries_with(p.ip(), locals));
+        let tailscale = plain && peer.is_some_and(|p| reading.carries(p.ip()));
         self.tailscale_shaped =
             plain && !tailscale && peer.is_some_and(|p| crate::tailnet::in_range(p.ip()));
         self.client = Client::routed(
@@ -729,7 +729,7 @@ impl KeyTarget {
                 tailscale_only: tailscale,
             },
         );
-        self.link = Link::of_with(&self.client, locals);
+        self.link = Link::of_with(&self.client, reading);
         self
     }
 
@@ -3434,23 +3434,31 @@ mod tests {
         (dir, Shared::new(Connection::open(dirs, None)))
     }
 
-    fn lan() -> Vec<IpAddr> {
-        ["127.0.0.1", "192.168.1.5", "::1"]
-            .map(|a| a.parse().unwrap())
-            .to_vec()
+    fn lan() -> crate::tailnet::Reading {
+        crate::tailnet::Reading::of(
+            ["127.0.0.1", "192.168.1.5", "::1"]
+                .map(|a| a.parse().unwrap())
+                .to_vec(),
+            Vec::new(),
+        )
     }
-    fn tailnet() -> Vec<IpAddr> {
-        ["127.0.0.1", "192.168.1.5", "100.101.1.2", "::1"]
-            .map(|a| a.parse().unwrap())
-            .to_vec()
+    fn tailnet() -> crate::tailnet::Reading {
+        crate::tailnet::Reading::of(
+            ["127.0.0.1", "192.168.1.5", "100.101.1.2", "::1"]
+                .map(|a| a.parse().unwrap())
+                .to_vec(),
+            ["100.92.228.112", "fd7a:115c:a1e0::9"]
+                .map(|a| a.parse().unwrap())
+                .to_vec(),
+        )
     }
 
     fn to_stand_in(
         base: &str,
-        locals: Vec<IpAddr>,
+        reading: crate::tailnet::Reading,
     ) -> impl FnOnce(KeyTarget) -> Result<KeyTarget, String> {
         let addr: SocketAddr = base.trim_start_matches("http://").parse().unwrap();
-        move |t: KeyTarget| Ok(t.route_at(Some(addr), &locals))
+        move |t: KeyTarget| Ok(t.route_at(Some(addr), &reading))
     }
 
     #[test]
@@ -3743,6 +3751,16 @@ mod tests {
         let own: SocketAddr = "100.101.1.2:8317".parse().unwrap();
         let mine = target("http://100.101.1.2:8317").route_at(Some(own), &tailnet());
         assert_eq!(mine.link, Some(Link::Plain));
+        for stranger in ["100.64.9.9:8317", "[fd7a:115c:a1e0::8]:8317"] {
+            let addr: SocketAddr = stranger.parse().unwrap();
+            let no_peer = target(&format!("http://{stranger}")).route_at(Some(addr), &tailnet());
+            assert_eq!(no_peer.link, Some(Link::Plain), "{stranger}");
+            assert!(no_peer.asks_trust(), "{stranger}");
+            assert!(!no_peer.client.tailscale_only(), "{stranger}");
+        }
+        let v6: SocketAddr = "[fd7a:115c:a1e0::9]:8317".parse().unwrap();
+        let v6_peer = target("http://[fd7a:115c:a1e0::9]:8317").route_at(Some(v6), &tailnet());
+        assert_eq!(v6_peer.link, Some(Link::Tailscale));
         let unchecked = target(ts);
         assert_eq!(unchecked.link, None);
         assert!(!unchecked.summary().contains("Tailscale"));
@@ -3763,7 +3781,10 @@ mod tests {
         );
         assert_eq!(Link::of_with(&client, &tailnet()), Some(Link::Tailscale));
         assert_eq!(Link::of_with(&client, &lan()), Some(Link::TailscaleOff));
-        assert_eq!(Link::of_with(&client, &[]), Some(Link::TailscaleOff));
+        assert_eq!(
+            Link::of_with(&client, &crate::tailnet::Reading::default()),
+            Some(Link::TailscaleOff)
+        );
         let (dir, conn) = unchosen();
         let dirs = conn.grab().dirs.clone();
         Settings {

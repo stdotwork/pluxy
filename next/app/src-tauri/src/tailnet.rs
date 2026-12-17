@@ -1,5 +1,7 @@
 //! https://www.rfc-editor.org/rfc/rfc6598
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 pub fn in_range(ip: IpAddr) -> bool {
     match ip {
@@ -11,8 +13,58 @@ pub fn in_range(ip: IpAddr) -> bool {
     }
 }
 
-pub fn carries_with(ip: IpAddr, locals: &[IpAddr]) -> bool {
-    in_range(ip) && !locals.contains(&ip) && locals.iter().any(|l| in_range(*l))
+const FRESH: Duration = Duration::from_secs(1);
+
+static PEERS: Cached = Mutex::new(None);
+
+#[derive(Default)]
+pub struct Reading {
+    locals: Vec<IpAddr>,
+    peers: Vec<IpAddr>,
+}
+
+impl Reading {
+    #[cfg(test)]
+    pub fn of(locals: Vec<IpAddr>, peers: Vec<IpAddr>) -> Reading {
+        Reading { locals, peers }
+    }
+
+    pub fn now() -> Reading {
+        let locals = local_addresses().unwrap_or_default();
+        let peers = if locals.iter().any(|l| in_range(*l)) {
+            peers_within(&PEERS, FRESH, || {
+                crate::tailscale::peer_addresses(crate::tailscale::Cli::find().as_ref())
+            })
+        } else {
+            Vec::new()
+        };
+        Reading { locals, peers }
+    }
+
+    pub fn carries(&self, ip: IpAddr) -> bool {
+        in_range(ip)
+            && !self.locals.contains(&ip)
+            && self.locals.iter().any(|l| in_range(*l))
+            && self.peers.contains(&ip)
+    }
+}
+
+type Cached = Mutex<Option<(Instant, Vec<IpAddr>)>>;
+
+fn peers_within(
+    cache: &Cached,
+    fresh: Duration,
+    read: impl FnOnce() -> Vec<IpAddr>,
+) -> Vec<IpAddr> {
+    let mut held = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, peers)) = held.as_ref() {
+        if at.elapsed() < fresh {
+            return peers.clone();
+        }
+    }
+    let peers = read();
+    *held = Some((Instant::now(), peers.clone()));
+    peers
 }
 
 #[cfg(unix)]
@@ -121,24 +173,58 @@ pub fn local_addresses() -> std::io::Result<Vec<IpAddr>> {
 mod tests {
     use super::*;
 
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
+    fn reading(locals: &[&str], peers: &[&str]) -> Reading {
+        Reading::of(
+            locals.iter().map(|s| ip(s)).collect(),
+            peers.iter().map(|s| ip(s)).collect(),
+        )
+    }
+
     #[test]
-    fn tailscale_carries_only_with_a_tailscale_interface_here() {
-        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
-        let lan = [ip("127.0.0.1"), ip("192.168.1.5"), ip("::1")];
+    fn tailscale_carries_only_a_peer_and_only_with_a_tailscale_interface_here() {
+        let lan = ["127.0.0.1", "192.168.1.5", "::1"];
         let tailnet = [
-            ip("127.0.0.1"),
-            ip("192.168.1.5"),
-            ip("100.101.1.2"),
-            ip("fd7a:115c:a1e0::2"),
+            "127.0.0.1",
+            "192.168.1.5",
+            "100.101.1.2",
+            "fd7a:115c:a1e0::2",
         ];
-        for target in ["100.92.228.112", "100.64.0.1", "fd7a:115c:a1e0::1"] {
+        let peers = ["100.92.228.112", "100.64.0.1", "fd7a:115c:a1e0::1"];
+        for target in peers {
             assert!(
-                !carries_with(ip(target), &lan),
+                !reading(&lan, &peers).carries(ip(target)),
                 "{target}: no Tailscale interface here, so it is ISP shared space or unreachable"
             );
-            assert!(carries_with(ip(target), &tailnet), "{target}");
+            assert!(reading(&tailnet, &peers).carries(ip(target)), "{target}");
         }
-        assert!(!carries_with(ip("100.101.1.2"), &tailnet), "this computer");
+        let here = reading(&tailnet, &peers);
+        for stranger in ["100.64.9.9", "100.127.255.254", "fd7a:115c:a1e0::ffff"] {
+            assert!(
+                !here.carries(ip(stranger)),
+                "{stranger}: in Tailscale's range but no machine on the tailnet"
+            );
+        }
+        assert!(
+            !reading(&tailnet, &[]).carries(ip("100.92.228.112")),
+            "Tailscale named no peers"
+        );
+        assert!(!here.carries(ip("100.101.1.2")), "this computer");
+        let mine = reading(&tailnet, &["100.101.1.2"]);
+        assert!(!mine.carries(ip("100.101.1.2")), "this computer");
+        let all = reading(
+            &tailnet,
+            &[
+                "10.0.0.2",
+                "192.168.1.20",
+                "100.63.255.255",
+                "100.128.0.1",
+                "fd7a:115c:a1e1::1",
+            ],
+        );
         for elsewhere in [
             "10.0.0.2",
             "192.168.1.20",
@@ -147,8 +233,35 @@ mod tests {
             "fd7a:115c:a1e1::1",
             "::ffff:100.64.0.1",
         ] {
-            assert!(!carries_with(ip(elsewhere), &tailnet), "{elsewhere}");
+            assert!(!all.carries(ip(elsewhere)), "{elsewhere}");
         }
+    }
+
+    #[test]
+    fn the_peers_are_read_again_only_after_they_go_stale() {
+        let cache: Cached = Mutex::new(None);
+        let reads = std::cell::Cell::new(0);
+        let read = |peers: &str| {
+            reads.set(reads.get() + 1);
+            vec![ip(peers)]
+        };
+        let long = Duration::from_secs(60);
+        assert_eq!(
+            peers_within(&cache, long, || read("100.64.0.1")),
+            [ip("100.64.0.1")]
+        );
+        assert_eq!(
+            peers_within(&cache, long, || read("100.64.0.2")),
+            [ip("100.64.0.1")],
+            "a reading from a moment ago is reused"
+        );
+        assert_eq!(reads.get(), 1);
+        assert_eq!(
+            peers_within(&cache, Duration::ZERO, || read("100.64.0.2")),
+            [ip("100.64.0.2")],
+            "a stale reading is read again"
+        );
+        assert_eq!(reads.get(), 2);
     }
 
     #[test]

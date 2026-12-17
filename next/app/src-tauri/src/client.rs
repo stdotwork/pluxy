@@ -103,10 +103,10 @@ impl ureq::unversioned::resolver::Resolver for Routed {
         if !self.0.tailscale_only {
             return Ok(found);
         }
-        let locals = crate::tailnet::local_addresses().unwrap_or_default();
+        let reading = crate::tailnet::Reading::now();
         let mut carried = self.empty();
         for addr in found.iter() {
-            if crate::tailnet::carries_with(addr.ip(), &locals) {
+            if reading.carries(addr.ip()) {
                 carried.push(*addr);
             }
         }
