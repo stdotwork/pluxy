@@ -475,7 +475,8 @@ message that names the home: `pluxy settings set` of a `routing.` or `extensions
 which the panel's config editor uses), and a restore of a config history revision that does the same
 (`POST /config/history/{id}/restore`). The same holds for the extensions the home has: `pluxy ext
 enable`, `disable`, `remove`, `install`, `update`, `try`, `keep` and `rollback` refuse one (`pin` and
-`unpin` stay the device's own), and nothing else on the device installs, turns on, updates or removes
+`unpin` stay the device's own, but `pin <id>@<version>` of another version than the device runs is
+refused, as it installs one), and nothing else on the device installs, turns on, updates or removes
 one: `pluxy setup apply` and the first-run setup give such a pick an error that names the home,
 unless the device already has it turned on; connecting a coding tool whose add-on the home has, while
 the device lacks it or has it turned off, fails with 409 `conflict` naming the home, and

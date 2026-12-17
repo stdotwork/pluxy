@@ -282,7 +282,7 @@ func TestADeviceFollowsItsHomesPackagesEvenWhenItAlreadyRunsThem(t *testing.T) {
 		t.Fatalf("pluxy ext disable %s on the home: %+v", extra, r)
 	}
 	within(t, 30*time.Second, "the device turns off the extension its home turned off", func() bool { return !enabled() })
-	for _, args := range [][]string{{"ext", "enable", extra}, {"ext", "disable", extra}, {"ext", "remove", extra}, {"ext", "install", extra}} {
+	for _, args := range [][]string{{"ext", "enable", extra}, {"ext", "disable", extra}, {"ext", "remove", extra}, {"ext", "install", extra}, {"ext", "pin", extra + "@9.9.9"}} {
 		r := dev.cli(t, append(args, "--json")...)
 		t.Logf("pluxy %s on the device: exit %d, %s", strings.Join(args, " "), r.code, strings.TrimSpace(r.stderr))
 		if r.code != 6 || !strings.Contains(r.stderr, `"code":"conflict"`) || !strings.Contains(r.stderr, homeName) {
