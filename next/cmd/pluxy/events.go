@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/accountview"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -220,7 +221,7 @@ func (x *invocation) quotaDetail(q management.QuotaUpdated) string {
 			name = l.ID
 		}
 		part := x.cell(name)
-		left, shared := limitLeftPercent(l)
+		left, shared := accountview.LeftPercent(l)
 		switch {
 		case shared:
 			part += fmt.Sprintf(" %d%% left", left)

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/internal/accountview"
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/management"
@@ -1802,7 +1803,7 @@ func quotaCell(r *management.QuotaReply) string {
 		if l.Feature || l.Paid || (l.ResetsAt != 0 && l.ResetsAt <= now) {
 			continue
 		}
-		if _, ok := limitLeftPercent(l); !ok {
+		if _, ok := accountview.LeftPercent(l); !ok {
 			continue
 		}
 		if len(l.Models) > 0 {
@@ -1819,7 +1820,7 @@ func quotaCell(r *management.QuotaReply) string {
 	var tightestLeft int
 	for i := range candidates {
 		l := &candidates[i]
-		left, ok := limitLeftPercent(*l)
+		left, ok := accountview.LeftPercent(*l)
 		if !ok {
 			continue
 		}
@@ -1839,7 +1840,7 @@ func quotaWindows(q *protocol.Quota) string {
 	if q != nil {
 		for _, l := range q.Limits {
 			if !l.Feature {
-				if left, ok := limitLeftPercent(l); ok {
+				if left, ok := accountview.LeftPercent(l); ok {
 					parts = append(parts, fmt.Sprintf("%s %d%% left", quotaLabel(l), left))
 				}
 			}
@@ -1858,34 +1859,8 @@ func quotaLabel(l protocol.QuotaLimit) string {
 	return dash(l.ID)
 }
 
-func limitLeftPercent(l protocol.QuotaLimit) (int, bool) {
-	if l.Unlimited {
-		return 0, false
-	}
-	var used float64
-	switch {
-	case l.UsedPercent != nil && !math.IsNaN(*l.UsedPercent) && !math.IsInf(*l.UsedPercent, 0):
-		used = *l.UsedPercent
-	case l.Used != nil && l.Limit != nil && *l.Limit > 0:
-		used = *l.Used / *l.Limit * 100
-	case l.Remaining != nil && l.Limit != nil && *l.Limit > 0:
-		used = (*l.Limit - *l.Remaining) / *l.Limit * 100
-	default:
-		return 0, false
-	}
-	return wholeLeft(100 - used), true
-}
-
-func wholeLeft(left float64) int {
-	left = math.Min(100, math.Max(0, left))
-	if left <= 0 {
-		return 0
-	}
-	return int(math.Max(1, math.Round(left)))
-}
-
 func quotaLeft(l protocol.QuotaLimit) string {
-	left, ok := limitLeftPercent(l)
+	left, ok := accountview.LeftPercent(l)
 	if !ok {
 		return "-"
 	}
