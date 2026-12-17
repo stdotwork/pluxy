@@ -342,7 +342,7 @@ func TestHeldByTailscale(t *testing.T) {
 			}
 		}
 		procRoot, distroRoot = filepath.Join(root, "proc"), filepath.Join(root, "host")
-		got := heldByTailscale(peer, local)
+		got := handOverOf(peer, local).passedOn
 		procRoot, distroRoot = "/proc", "/"
 		if got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
@@ -401,7 +401,7 @@ func TestARestartedTailscaledIsFoundAtOnce(t *testing.T) {
 		if first.hidden {
 			os.Chmod(filepath.Join(root, "100", "fd"), 0)
 		}
-		if heldByTailscale(peer, local) {
+		if handOverOf(peer, local).passedOn {
 			t.Errorf("%s: a connection it does not hold counts as passed on", first.name)
 		}
 		os.Chmod(filepath.Join(root, "100", "fd"), 0o755)
@@ -409,7 +409,7 @@ func TestARestartedTailscaledIsFoundAtOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		daemon("200", "userspace-networking", "777")
-		if !heldByTailscale(peer, local) {
+		if !handOverOf(peer, local).passedOn {
 			t.Errorf("%s, then gone, and a userspace tailscaled started after the last look: its connection not counted as passed on", first.name)
 		}
 	}
@@ -433,7 +433,7 @@ func TestATailscaledWhoseOpenFilesCannotBeListedHoldsEveryConnection(t *testing.
 	}
 	procRoot = root
 	t.Cleanup(func() { procRoot = "/proc" })
-	if !heldByTailscale(netip.MustParseAddrPort("127.0.0.1:40000"), netip.MustParseAddrPort("127.0.0.1:8318")) {
+	if !handOverOf(netip.MustParseAddrPort("127.0.0.1:40000"), netip.MustParseAddrPort("127.0.0.1:8318")).passedOn {
 		t.Error("a call while a tailscaled runs whose open files core could not list (not for lack of permission): counted as from this machine")
 	}
 }

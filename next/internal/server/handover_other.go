@@ -4,4 +4,4 @@ package server
 
 import "net/netip"
 
-func heldByTailscale(peer, local netip.AddrPort) bool { return false }
+func handOverOf(peer, local netip.AddrPort) handOver { return handOver{} }

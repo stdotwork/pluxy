@@ -1,0 +1,333 @@
+//go:build linux
+
+package server
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type fakeLocalAPI struct {
+	mu      sync.Mutex
+	devices map[string]string
+	asked   atomic.Int64
+	reply   func(w http.ResponseWriter, addr string) bool
+}
+
+func (f *fakeLocalAPI) name(conn net.Conn, device string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.devices[conn.LocalAddr().String()] = device
+}
+
+func (f *fakeLocalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.asked.Add(1)
+	if r.Host != "local-tailscaled.sock" || r.URL.Path != "/localapi/v0/whois" || r.FormValue("proto") != "tcp" {
+		http.Error(w, "invalid localapi request", http.StatusForbidden)
+		return
+	}
+	addr := r.FormValue("addr")
+	if f.reply != nil && f.reply(w, addr) {
+		return
+	}
+	f.mu.Lock()
+	device, ok := f.devices[addr]
+	f.mu.Unlock()
+	if !ok {
+		http.Error(w, "no match for IP:port", http.StatusNotFound)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{
+		"Node":        map[string]any{"Name": "device.tail.lab.", "Addresses": []string{"fd7a:115c:a1e0::9/128", device + "/32"}},
+		"UserProfile": map[string]any{"LoginName": "someone@example.com"},
+	})
+}
+
+type tailnetRig struct {
+	t      *testing.T
+	api    *fakeLocalAPI
+	addr   string
+	shown  chan string
+	here   chan bool
+	daemon string
+}
+
+func newTailnetRig(t *testing.T, listenedByTailscaled bool) *tailnetRig {
+	t.Helper()
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "tailscaled.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := &fakeLocalAPI{devices: map[string]string{}}
+	apiSrv := &http.Server{Handler: api, ReadHeaderTimeout: 10 * time.Second}
+	go apiSrv.Serve(ln)
+	t.Cleanup(func() { apiSrv.Close() })
+
+	pid := fmt.Sprint(os.Getpid())
+	if !listenedByTailscaled {
+		pid = "1"
+	}
+	root := t.TempDir()
+	for _, err := range []error{
+		os.Symlink("/proc/net", filepath.Join(root, "net")),
+		os.Mkdir(filepath.Join(root, pid), 0o755),
+		os.WriteFile(filepath.Join(root, pid, "comm"), []byte("tailscaled\n"), 0o644),
+		os.WriteFile(filepath.Join(root, pid, "cmdline"), []byte("/usr/sbin/tailscaled\x00--tun=userspace-networking\x00--socket\x00"+sock+"\x00"), 0o644),
+		os.Symlink(fmt.Sprintf("/proc/%d/fd", os.Getpid()), filepath.Join(root, pid, "fd")),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	procRoot = root
+	forgetDaemons()
+	t.Cleanup(func() { procRoot = "/proc"; forgetDaemons() })
+	quietUntil := func(at time.Time) { whois.Lock(); whois.quietUntil = at; whois.Unlock() }
+	quietUntil(time.Time{})
+	t.Cleanup(func() { quietUntil(time.Time{}) })
+
+	rig := &tailnetRig{t: t, api: api, shown: make(chan string, 1), here: make(chan bool, 1), daemon: pid}
+	cfg := &Config{ManagementKey: "right-key", ManagementAllowRemote: true}
+	m := NewManagement(func() *Config { return cfg }, nil, nil)
+	m.Handle("GET /ping", func(w http.ResponseWriter, r *http.Request) {
+		rig.shown <- ClientIP(r).String()
+		rig.here <- FromThisMachine(r)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: WithClientIP(func() *Config { return cfg }, m), ConnContext: ConnContext, ReadHeaderTimeout: 10 * time.Second}
+	go srv.Serve(tcp)
+	t.Cleanup(func() { srv.Close() })
+	rig.addr = tcp.Addr().String()
+	return rig
+}
+
+type tailnetCall struct {
+	code       int
+	retryAfter string
+	shown      string
+}
+
+func (rig *tailnetRig) call(device, key string) tailnetCall {
+	rig.t.Helper()
+	c, err := net.Dial("tcp4", rig.addr)
+	if err != nil {
+		rig.t.Fatal(err)
+	}
+	defer c.Close()
+	if device != "" {
+		rig.api.name(c, device)
+	}
+	return rig.send(c, key)
+}
+
+func (rig *tailnetRig) send(c net.Conn, key string) tailnetCall {
+	rig.t.Helper()
+	fmt.Fprintf(c, "GET %s/ping HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n\r\n", ManagementPrefix, key)
+	res, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		rig.t.Fatal(err)
+	}
+	res.Body.Close()
+	got := tailnetCall{code: res.StatusCode, retryAfter: res.Header.Get("Retry-After")}
+	if res.StatusCode == http.StatusNoContent {
+		got.shown = <-rig.shown
+		if <-rig.here {
+			rig.t.Errorf("a call tailscaled passed on counted as from this machine")
+		}
+	}
+	return got
+}
+
+func TestEachTailnetDeviceTailscaledPassesOnHasItsOwnCount(t *testing.T) {
+	rig := newTailnetRig(t, true)
+	if got := rig.call("100.64.0.2", "right-key"); got.code != http.StatusNoContent || got.shown != "100.64.0.2" {
+		t.Errorf("device 100.64.0.2 with the right key: %d, shown at %s; want 204 at 100.64.0.2", got.code, got.shown)
+	}
+	for i := range lockoutFailures {
+		if got := rig.call("100.64.0.2", "wrong"); got.code != http.StatusUnauthorized {
+			t.Fatalf("wrong key %d from 100.64.0.2: %d, want 401", i+1, got.code)
+		}
+	}
+	if got := rig.call("100.64.0.2", "right-key"); got.code != http.StatusForbidden || got.retryAfter != "1800" {
+		t.Errorf("device 100.64.0.2 after %d wrong keys, with the right key: %d, Retry-After %q; want 403 and 1800", lockoutFailures, got.code, got.retryAfter)
+	}
+	if got := rig.call("100.64.0.4", "right-key"); got.code != http.StatusNoContent || got.shown != "100.64.0.4" {
+		t.Errorf("device 100.64.0.4 while 100.64.0.2 is blocked: %d, shown at %s; want 204 at 100.64.0.4", got.code, got.shown)
+	}
+
+	c, err := net.Dial("tcp4", rig.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	rig.api.name(c, "100.64.0.4")
+	asked := rig.api.asked.Load()
+	for range 3 {
+		rig.send(c, "right-key")
+	}
+	if n := rig.api.asked.Load() - asked; n != 1 {
+		t.Errorf("three calls on one connection asked tailscaled %d times, want once", n)
+	}
+}
+
+func TestACallTailscaledCannotNameStaysOnTheSharedCount(t *testing.T) {
+	rig := newTailnetRig(t, true)
+	if got := rig.call("", "right-key"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
+		t.Fatalf("a call tailscaled names no device for: %d, shown at %s; want 204 at 127.0.0.1", got.code, got.shown)
+	}
+	asked := rig.api.asked.Load()
+	if got := rig.call("100.64.0.2", "right-key"); got.shown != "127.0.0.1" || rig.api.asked.Load() != asked {
+		t.Errorf("a named device's call right after a lookup that failed: shown at %s, tailscaled asked %d more times; want 127.0.0.1 and not asked", got.shown, rig.api.asked.Load()-asked)
+	}
+	for i := range lockoutFailures + 1 {
+		if got := rig.call("100.64.0.2", "wrong"); got.code != http.StatusUnauthorized {
+			t.Fatalf("wrong key %d while lookups pause: %d, want 401 on the shared count of %d", i+1, got.code, lockoutProxyFailures)
+		}
+	}
+
+	whois.Lock()
+	whois.quietUntil = time.Now()
+	whois.Unlock()
+	if got := rig.call("100.64.0.2", "right-key"); got.code != http.StatusNoContent || got.shown != "100.64.0.2" {
+		t.Errorf("a named device once lookups resume: %d, shown at %s; want 204 at 100.64.0.2", got.code, got.shown)
+	}
+}
+
+func TestATailnetDeviceIsNamedOnlyByTheTailscaledThatPassedItOn(t *testing.T) {
+	rig := newTailnetRig(t, false)
+	if got := rig.call("100.64.0.2", "right-key"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
+		t.Errorf("a whois socket another process listens on: %d, shown at %s; want 204 at 127.0.0.1", got.code, got.shown)
+	}
+	if rig.api.asked.Load() != 0 {
+		t.Errorf("asked for a device on a socket that tailscaled (process %s) does not listen on", rig.daemon)
+	}
+}
+
+func TestALookupThatTimesOutOrOutlivesTheConnectionStaysOnTheSharedCount(t *testing.T) {
+	rig := newTailnetRig(t, true)
+	var conn net.Conn
+	rig.api.reply = func(w http.ResponseWriter, addr string) bool {
+		if conn != nil && addr == conn.LocalAddr().String() {
+			conn.(*net.TCPConn).SetLinger(0)
+			conn.Close()
+			time.Sleep(50 * time.Millisecond)
+		}
+		return false
+	}
+	c, err := net.Dial("tcp4", rig.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn = c
+	rig.api.name(c, "100.64.0.2")
+	fmt.Fprintf(c, "GET %s/ping HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer right-key\r\n\r\n", ManagementPrefix)
+	select {
+	case shown := <-rig.shown:
+		<-rig.here
+		if shown != "127.0.0.1" {
+			t.Errorf("a connection closed while tailscaled named its device: shown at %s, want 127.0.0.1", shown)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the call never reached the handler")
+	}
+
+	rig.api.reply = func(w http.ResponseWriter, addr string) bool {
+		time.Sleep(whoisWait + 200*time.Millisecond)
+		return false
+	}
+	start := time.Now()
+	if got := rig.call("100.64.0.2", "right-key"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
+		t.Errorf("a whois that takes longer than %s: %d, shown at %s; want 204 at 127.0.0.1", whoisWait, got.code, got.shown)
+	}
+	if took := time.Since(start); took > whoisWait+500*time.Millisecond {
+		t.Errorf("a whois that never answered held the call for %s", took)
+	}
+}
+
+func TestDeviceAddress(t *testing.T) {
+	for _, c := range []struct {
+		in   []string
+		want string
+	}{
+		{[]string{"100.64.0.2/32", "fd7a:115c:a1e0::2/128"}, "100.64.0.2"},
+		{[]string{"fd7a:115c:a1e0::2/128", "100.64.0.2/32"}, "100.64.0.2"},
+		{[]string{"fd7a:115c:a1e0::2/128"}, "fd7a:115c:a1e0::2"},
+		{[]string{"127.0.0.1/32", "::1/128", "0.0.0.0/0", "fe80::1/128"}, "invalid IP"},
+		{[]string{"not an address"}, "invalid IP"},
+		{nil, "invalid IP"},
+	} {
+		a, ok := deviceAddress(c.in)
+		if a.String() != c.want || ok != (c.want != "invalid IP") {
+			t.Errorf("%q: %s %v, want %s", c.in, a, ok, c.want)
+		}
+	}
+}
+
+func TestLocalAPISockets(t *testing.T) {
+	distroRoot = t.TempDir()
+	t.Cleanup(func() { distroRoot = "/" })
+	if got := (tailscaled{socket: "/tmp/tailscaled.sock"}).localAPISockets(); len(got) != 1 || got[0] != "/tmp/tailscaled.sock" {
+		t.Errorf("--socket=/tmp/tailscaled.sock: %q", got)
+	}
+	if got := (tailscaled{}).localAPISockets(); len(got) != 1 || got[0] != filepath.Join(distroRoot, "var/run/tailscale/tailscaled.sock") {
+		t.Errorf("no --socket: %q", got)
+	}
+	if err := os.MkdirAll(filepath.Join(distroRoot, "usr", "syno"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := (tailscaled{}).localAPISockets(); len(got) != 2 || got[0] != filepath.Join(distroRoot, "var/packages/Tailscale/var/tailscaled.sock") {
+		t.Errorf("no --socket, on Synology: %q", got)
+	}
+}
+
+func TestCoreAsksTailscaledOneLookupAtATime(t *testing.T) {
+	rig := newTailnetRig(t, true)
+	var inFlight, most atomic.Int64
+	rig.api.reply = func(w http.ResponseWriter, addr string) bool {
+		n := inFlight.Add(1)
+		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+		}
+		time.Sleep(20 * time.Millisecond)
+		inFlight.Add(-1)
+		return false
+	}
+	var wg sync.WaitGroup
+	for i := range 8 {
+		c, err := net.Dial("tcp4", rig.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		rig.api.name(c, fmt.Sprintf("100.64.0.%d", 10+i))
+		wg.Go(func() {
+			fmt.Fprintf(c, "GET %s/ping HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer right-key\r\n\r\n", ManagementPrefix)
+			if res, err := http.ReadResponse(bufio.NewReader(c), nil); err == nil {
+				res.Body.Close()
+			}
+		})
+	}
+	go func() {
+		for range rig.shown {
+			<-rig.here
+		}
+	}()
+	wg.Wait()
+	if rig.api.asked.Load() != 8 || most.Load() != 1 {
+		t.Errorf("8 connections at once: tailscaled asked %d times, at most %d at a time; want 8, one at a time", rig.api.asked.Load(), most.Load())
+	}
+}

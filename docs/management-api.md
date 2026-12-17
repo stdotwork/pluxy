@@ -80,6 +80,21 @@ or without the capability.
 So behind a root `tailscaled` with a TUN device, when core runs as another user, a call through
 `tailscale serve --tcp` counts as from this machine.
 
+When a `tailscaled` that may use userspace networking passed a call on, and the call carries no
+forwarding header, core asks that `tailscaled` which tailnet device the connection came from: the
+`whois` of its LocalAPI, on the socket its `--socket` names, else on
+`/var/run/tailscale/tailscaled.sock` (on Synology, the Tailscale package's). Any local user may ask,
+and core checks that this `tailscaled` is the process listening on that socket. `tailscaled` knows
+only the connections it passes on in userspace networking, not those of `tailscale serve --tcp` or
+Tailscale SSH. When it names a device, the call is that device's, as if the device had called core
+at a network address: core shows the device's tailnet address (its IPv4 one, when it has one), counts
+its wrong keys on that address's own count (below), and answers it as another machine. Core asks once
+per connection, one question at a time, and waits at most a second. When `tailscaled` names no
+device, does not answer in time, or the connection is gone by the time it answers, the call stays
+passed on at `127.0.0.1`, as above. After a question that fails, core asks nothing for 5 seconds,
+and every call that `tailscaled` passes on meanwhile stays at `127.0.0.1` too: each time it finds no
+device, `tailscaled` holds its main lock for about 180 ms.
+
 Core does not see a `tailscaled` outside its own process namespace, or one hidden by `/proc`'s
 `hidepid` option. The usual container setup is such a case: Tailscale in a sidecar container that
 shares core's network namespace (Docker Compose's `network_mode: service:<tailscale container>`, or a
@@ -133,11 +148,14 @@ Wrong client keys that arrive through a proxy on this machine that core cannot t
 behind (one not in `trusted_proxies` and not a root proxy, above) are not counted, so one
 caller cannot block every caller of that proxy. Put such a proxy in `trusted_proxies` to have its
 callers counted one by one. Calls that core sees Tailscale pass on (above) are the exception, with or
-without a forwarding header: they are all counted together, on the count that the callers of a root
-proxy at the same loopback address share (below), and so are their wrong management keys, on that
-count for management keys. Core cannot tell the tailnet devices behind them apart, so it does not
-count them one by one: 50 wrong keys of a kind from any of them block that kind of call from every
-device Tailscale passes on, and through a root proxy at that address, for 30 minutes.
+without a forwarding header. One whose tailnet device `tailscaled` names (above) is counted at that
+device's address, like a call from any other machine: five wrong keys block that device alone.
+The rest are all counted together, on the count that the callers of a root proxy at the same
+loopback address share (below), and so are their wrong management keys, on that count for
+management keys. Core cannot tell the tailnet devices behind those apart, so it does not count them
+one by one: 50 wrong keys of a kind from any of them block that kind of call, for 30 minutes, from
+every device whose calls Tailscale passes on without a device named, and through a root proxy at
+that address.
 
 Behind a root proxy on this machine (above), each client is counted on its own, and all of them
 together are counted too, on a count that a right key does not clear: the count forgets one wrong

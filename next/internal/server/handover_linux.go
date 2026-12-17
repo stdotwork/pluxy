@@ -33,6 +33,7 @@ type tailscaled struct {
 	uid       uint32
 	userspace bool
 	hidden    bool
+	socket    string
 }
 
 func (d tailscaled) canTell() bool { return d.userspace || !d.hidden }
@@ -57,28 +58,36 @@ func knownDaemons(rescan bool) []tailscaled {
 // own: in userspace networking every connection to one of this machine's Tailscale addresses, and
 // in any mode one that `tailscale serve --tcp` forwards there.
 // https://github.com/tailscale/tailscale/blob/v1.104.2/wgengine/netstack/netstack.go#L1773-L1774
-func heldByTailscale(peer, local netip.AddrPort) bool {
+func handOverOf(peer, local netip.AddrPort) handOver {
 	list := knownDaemons(false)
 	if !slices.ContainsFunc(list, tailscaled.canTell) && slices.ContainsFunc(list, tailscaled.gone) {
 		list = knownDaemons(true)
 	}
 	if !slices.ContainsFunc(list, tailscaled.canTell) {
-		return false
+		return handOver{}
 	}
 	held, ok := heldSockets(list)
 	if !ok {
 		if list = knownDaemons(true); !slices.ContainsFunc(list, tailscaled.canTell) {
-			return false
+			return handOver{}
 		}
 		if held, ok = heldSockets(list); !ok {
-			return true
+			return handOver{passedOn: true}
 		}
 	}
 	s, found := connSocket(peer, local)
 	if !found {
-		return true
+		return handOver{passedOn: true}
 	}
-	return held.holds(s)
+	d, holds := held.holder(s)
+	if !holds {
+		return handOver{}
+	}
+	h := handOver{passedOn: true}
+	if d.userspace {
+		h.namePeer = func() (netip.Addr, bool) { return askTailscaled(d, peer, local, s.inode) }
+	}
+	return h
 }
 
 func (d tailscaled) gone() bool {
@@ -87,43 +96,55 @@ func (d tailscaled) gone() bool {
 }
 
 type tailscaleSockets struct {
-	inodes        map[string]bool
-	hiddenOfUsers []uint32
+	inodes map[string]tailscaled
+	hidden []tailscaled
 }
 
-func (t tailscaleSockets) holds(s procSocket) bool {
-	return t.inodes[s.inode] || slices.Contains(t.hiddenOfUsers, s.uid)
+func (t tailscaleSockets) holder(s procSocket) (tailscaled, bool) {
+	if d, ok := t.inodes[s.inode]; ok {
+		return d, true
+	}
+	var of []tailscaled
+	for _, d := range t.hidden {
+		if d.uid == s.uid {
+			of = append(of, d)
+		}
+	}
+	if len(of) == 1 {
+		return of[0], true
+	}
+	return tailscaled{}, len(of) > 0
 }
 
 func heldSockets(list []tailscaled) (tailscaleSockets, bool) {
-	t := tailscaleSockets{inodes: map[string]bool{}}
+	t := tailscaleSockets{inodes: map[string]tailscaled{}}
 	for _, d := range list {
 		dir := filepath.Join(procRoot, d.pid, "fd")
 		fds, err := os.ReadDir(dir)
 		switch {
 		case errors.Is(err, fs.ErrPermission):
 			if d.userspace {
-				t.hiddenOfUsers = append(t.hiddenOfUsers, d.uid)
+				t.hidden = append(t.hidden, d)
 			}
 			continue
 		case err != nil:
 			return t, false
 		}
-		if !t.addSockets(dir, fds) && d.userspace {
-			t.hiddenOfUsers = append(t.hiddenOfUsers, d.uid)
+		if !t.addSockets(d, dir, fds) && d.userspace {
+			t.hidden = append(t.hidden, d)
 		}
 	}
 	return t, true
 }
 
-func (t tailscaleSockets) addSockets(dir string, fds []fs.DirEntry) bool {
+func (t tailscaleSockets) addSockets(d tailscaled, dir string, fds []fs.DirEntry) bool {
 	for _, fd := range fds {
 		target, err := os.Readlink(filepath.Join(dir, fd.Name()))
 		if errors.Is(err, fs.ErrPermission) {
 			return false
 		}
 		if inode, ok := strings.CutPrefix(target, "socket:["); err == nil && ok {
-			t.inodes[strings.TrimSuffix(inode, "]")] = true
+			t.inodes[strings.TrimSuffix(inode, "]")] = d
 		}
 	}
 	return true
@@ -168,7 +189,9 @@ func runningTailscaleds() []tailscaled {
 		}
 		d := tailscaled{pid: pid, uid: st.Uid}
 		if cmdline, err := private.ReadFile(filepath.Join(dir, "cmdline")); err == nil {
-			d.userspace = runsUserspaceNetworking(strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00")[1:])
+			args := strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00")[1:]
+			d.userspace = runsUserspaceNetworking(args)
+			d.socket, _ = lastFlag(args, "socket")
 		}
 		d.hidden = openFilesHidden(filepath.Join(dir, "fd"))
 		out = append(out, d)
@@ -177,14 +200,14 @@ func runningTailscaleds() []tailscaled {
 }
 
 func runsUserspaceNetworking(args []string) bool {
-	tun, set := tunFlag(args)
+	tun, set := lastFlag(args, "tun")
 	if !set {
 		tun = defaultTunNames()
 	}
 	return slices.Contains(strings.Split(tun, ","), userspaceTunName)
 }
 
-func tunFlag(args []string) (tun string, set bool) {
+func lastFlag(args []string, flag string) (value string, set bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -193,17 +216,17 @@ func tunFlag(args []string) (tun string, set bool) {
 		if !strings.HasPrefix(a, "-") {
 			continue
 		}
-		name, value, hasValue := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-"), "=")
-		if name != "tun" {
+		name, v, hasValue := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-"), "=")
+		if name != flag {
 			continue
 		}
 		if !hasValue && i+1 < len(args) {
 			i++
-			value = args[i]
+			v = args[i]
 		}
-		tun, set = value, true
+		value, set = v, true
 	}
-	return tun, set
+	return value, set
 }
 
 // tailscaled's --tun defaults to a list ending in userspace networking on Synology, and to
@@ -211,13 +234,18 @@ func tunFlag(args []string) (tun string, set bool) {
 // https://github.com/tailscale/tailscale/blob/v1.104.2/cmd/tailscaled/tailscaled.go#L87-L102
 // https://github.com/tailscale/tailscale/blob/v1.104.2/version/distro/distro.go#L75-L92
 func defaultTunNames() string {
-	if info, err := os.Stat(filepath.Join(distroRoot, "usr", "syno")); err == nil && info.IsDir() {
+	if onSynology() {
 		return "tailscale0," + userspaceTunName
 	}
 	if _, err := os.Stat(filepath.Join(distroRoot, "opt", "google", "cros-containers", "bin", "garcon")); err == nil {
 		return userspaceTunName
 	}
 	return "tailscale0"
+}
+
+func onSynology() bool {
+	info, err := os.Stat(filepath.Join(distroRoot, "usr", "syno"))
+	return err == nil && info.IsDir()
 }
 
 func connSocket(peer, local netip.AddrPort) (procSocket, bool) {

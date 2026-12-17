@@ -145,15 +145,33 @@ func clientOf(trusted []netip.Prefix, r *http.Request) client {
 	if local := localAddr(r); c.addr.IsValid() && local == c.addr {
 		c.ownAddress = true
 	}
-	c.forwarded = carriesForwarding(r.Header) || c.thisMachine() && passedOnByTailscale(r)
+	if carriesForwarding(r.Header) {
+		c.forwarded = true
+		return c
+	}
+	if !c.thisMachine() {
+		return c
+	}
+	h := handOverFor(r)
+	if a, ok := tailnetDevice(r, h); ok {
+		return client{addr: a}
+	}
+	c.forwarded = h.passedOn
 	return c
 }
 
-var tailscaleHandedOver = heldByTailscale
+type handOver struct {
+	passedOn bool
+	namePeer func() (netip.Addr, bool)
+}
+
+var tailscaleHandedOver = handOverOf
 
 type connFacts struct {
-	once       sync.Once
-	handedOver bool
+	once     sync.Once
+	handOver handOver
+	named    sync.Once
+	device   netip.Addr
 }
 
 type connFactsKey struct{}
@@ -162,14 +180,32 @@ func ConnContext(ctx context.Context, _ net.Conn) context.Context {
 	return context.WithValue(ctx, connFactsKey{}, &connFacts{})
 }
 
-func passedOnByTailscale(r *http.Request) bool {
+func handOverFor(r *http.Request) handOver {
 	peer, local := remoteAddrPort(r), localAddrPort(r)
 	f, ok := r.Context().Value(connFactsKey{}).(*connFacts)
 	if !ok {
 		return tailscaleHandedOver(peer, local)
 	}
-	f.once.Do(func() { f.handedOver = tailscaleHandedOver(peer, local) })
-	return f.handedOver
+	f.once.Do(func() { f.handOver = tailscaleHandedOver(peer, local) })
+	return f.handOver
+}
+
+func passedOnByTailscale(r *http.Request) bool { return handOverFor(r).passedOn }
+
+func tailnetDevice(r *http.Request, h handOver) (netip.Addr, bool) {
+	if h.namePeer == nil {
+		return netip.Addr{}, false
+	}
+	f, ok := r.Context().Value(connFactsKey{}).(*connFacts)
+	if !ok {
+		return h.namePeer()
+	}
+	f.named.Do(func() {
+		if a, ok := h.namePeer(); ok {
+			f.device = a
+		}
+	})
+	return f.device, f.device.IsValid()
 }
 
 func clientFor(r *http.Request) client {
