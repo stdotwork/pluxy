@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,10 +90,25 @@ var noWatch = []string{"-watch-interval", "0"}
 
 func writeConfig(t *testing.T, path string, cfg map[string]any) {
 	t.Helper()
-	b, _ := json.Marshal(cfg)
+	b, _ := json.Marshal(noCatalogueRefresh(cfg))
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func noCatalogueRefresh(cfg map[string]any) map[string]any {
+	models, isMap := cfg["models"].(map[string]any)
+	if _, set := models["catalogue_refresh"]; set || (cfg["models"] != nil && !isMap) {
+		return cfg
+	}
+	models = maps.Clone(models)
+	if models == nil {
+		models = map[string]any{}
+	}
+	models["catalogue_refresh"] = false
+	out := maps.Clone(cfg)
+	out["models"] = models
+	return out
 }
 
 type extensionStatus struct {
