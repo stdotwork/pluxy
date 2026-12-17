@@ -85,6 +85,25 @@ function knownFolders(ctx: Context): { roaming: string; local: string } {
   return { roaming: out[0] as string, local: out[1] as string };
 }
 
+let testCoreBuilt = false;
+
+function buildTestCoreOnce(say: (line: string) => void) {
+  if (testCoreBuilt) return;
+  say("building the test core and its add-ons, once for every session");
+  const out = mkdtempSync(join(tmpdir(), "pluxy-tools-core-"));
+  try {
+    const r = spawnSync("go", ["run", "./e2e/panelcore", "-probe", "-prepare", out], {
+      cwd: next,
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    if (r.status !== 0)
+      throw new Error(`building the test core failed: ${r.error?.message ?? `exit ${r.status}`}`);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+  testCoreBuilt = true;
+}
+
 async function startCore(): Promise<{ proc: ChildProcess; base: string; key: string; config: string }> {
   const proc = spawn("go", ["run", "./e2e/panelcore", "-probe"], {
     cwd: next,
@@ -406,6 +425,7 @@ export async function toolSession(name: ToolSession, ctx: Context) {
     );
     writeFileSync(join(configDir, "device-registries.json"), JSON.stringify({ version: 0, registries }));
 
+    buildTestCoreOnce(say);
     say("starting the test core");
     core = await startCore();
     if (name === "vault") {
