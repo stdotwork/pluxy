@@ -467,7 +467,15 @@ func TestUninstallRemovesTheFoldersExtensionsLeftBehind(t *testing.T) {
 	for _, v := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(v, tmp)
 	}
-	removeExtensionLeftovers = host.RemoveLeftovers
+	removeExtensionLeftovers = func() []string {
+		var here []string
+		for _, dir := range host.RemoveLeftovers() {
+			if filepath.Dir(dir) == tmp {
+				here = append(here, dir)
+			}
+		}
+		return here
+	}
 	t.Cleanup(func() { removeExtensionLeftovers = func() []string { return nil } })
 	left := filepath.Join(tmp, "pluxy-ext-1234")
 	if err := os.Mkdir(left, 0o700); err != nil {
