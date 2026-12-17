@@ -103,7 +103,9 @@ first address (IPv4 first). It sends each one straight
 to the address the method gave for that machine, never through a proxy, follows no redirect, reads
 at most 4 KiB, waits at most 2 seconds for each answer, asks at most 16 at a time, and stops after
 15 seconds in all, answers still on their way included (it then says how many machines it looked
-at). Plain `http` goes only to an address a link may use over plain `http`
+at). A machine that answers none of its requests in time, as for a few seconds after Tailscale
+comes up here or there, is not taken for one without a home: it says how many machines did not
+answer, to look again in a moment. Plain `http` goes only to an address a link may use over plain `http`
 ([below](#addresses-and-transport)), so each address it finds is one the link takes: while
 Tailscale here runs in userspace networking, it tries only `https` at tailnet machines. Of a home's addresses it keeps the `https` name first, then
 the address on port 7589, then the `http` name. A home on another port, or one only reachable

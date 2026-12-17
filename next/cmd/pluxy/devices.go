@@ -376,14 +376,28 @@ func sayHomesFound(x *invocation, h management.HomesNearby) {
 		}
 		return
 	}
+	stopped := h.Checked < h.Online
 	switch {
-	case !h.Complete && len(h.Homes) == 0:
+	case stopped && len(h.Homes) == 0:
 		x.eprintf("found no pluxy home on the %s pluxy looked at, of the %d online, and stopped there: to reach another one, give its address\n", countOf(h.Checked, "machine", "machines"), h.Online)
-	case !h.Complete:
+	case stopped:
 		x.eprintf("pluxy looked at %d of the %d machines online and stopped there: to reach another one, give its address\n", h.Checked, h.Online)
-	case len(h.Homes) == 0:
+	case h.Unanswered == 0 && len(h.Homes) == 0:
 		x.eprintf("found no pluxy home on the %s online\n", countOf(h.Online, "other machine", "other machines"))
 	}
+	if h.Unanswered > 0 {
+		x.eprintf("%s, so pluxy cannot tell whether a home runs there: try again in a moment, or give your home's address\n", unansweredMachines(h))
+	}
+}
+
+func unansweredMachines(h management.HomesNearby) string {
+	switch {
+	case h.Online == 1:
+		return "the one machine online did not answer in time"
+	case h.Unanswered == h.Online:
+		return fmt.Sprintf("none of the %d machines online answered in time", h.Online)
+	}
+	return fmt.Sprintf("%s of the %d online did not answer in time", countOf(h.Unanswered, "machine", "machines"), h.Online)
 }
 
 func duplicateHomes(x *invocation, homes []management.HomeNearby) []string {
