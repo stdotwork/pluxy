@@ -23,7 +23,22 @@ func deviceWhoseHomeHasTheClaudeCodeAddOnOff(t *testing.T) linkedToolDevice {
 	t.Helper()
 	home := startLinkCore(t)
 	installClientAddOns(t, home.base, "claude-code")
+	dev, settings, original := startConnectedClaudeCodeDevice(t, nil, func(c linkCore) { installClientAddOns(t, c.base, "claude-code") })
 
+	linkDevice(t, home, dev)
+	enabled := func() bool {
+		p, ok := devicePackage(t, dev.base, claudeCodeAddOn)
+		return ok && p.Enabled
+	}
+	if r := home.cli(t, "ext", "disable", claudeCodeAddOn); r.code != 0 {
+		t.Fatalf("pluxy ext disable %s on the home: %s", claudeCodeAddOn, r)
+	}
+	within(t, 30*time.Second, "the device turns off the add-on its home turned off", func() bool { return !enabled() })
+	return linkedToolDevice{dev: dev, settings: settings, theirs: original}
+}
+
+func startConnectedClaudeCodeDevice(t *testing.T, registries []any, install func(linkCore)) (dev linkCore, settings, original string) {
+	t.Helper()
 	user := t.TempDir()
 	env := isolatedSetupEnv(user, testenv.Dir(t))
 	srv := oauthtest.New(t)
@@ -41,6 +56,12 @@ func deviceWhoseHomeHasTheClaudeCodeAddOnOff(t *testing.T) linkedToolDevice {
 			}},
 		},
 	})
+	if registries != nil {
+		var withRegistries map[string]any
+		_ = json.Unmarshal(cfg, &withRegistries)
+		withRegistries["packages"] = map[string]any{"registries": registries}
+		cfg, _ = json.Marshal(withRegistries)
+	}
 	if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -48,12 +69,12 @@ func deviceWhoseHomeHasTheClaudeCodeAddOnOff(t *testing.T) linkedToolDevice {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev := linkCore{base: base, state: filepath.Join(filepath.Dir(cfgPath), "state"),
+	dev = linkCore{base: base, state: filepath.Join(filepath.Dir(cfgPath), "state"),
 		env: append(append([]string{}, env...), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)}
-	installClientAddOns(t, base, "claude-code")
+	install(dev)
 
-	settings := filepath.Join(user, ".claude", "settings.json")
-	original := "{\n  \"theme\": \"dark\"\n}\n"
+	settings = filepath.Join(user, ".claude", "settings.json")
+	original = "{\n  \"theme\": \"dark\"\n}\n"
 	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -63,17 +84,7 @@ func deviceWhoseHomeHasTheClaudeCodeAddOnOff(t *testing.T) linkedToolDevice {
 	if r := dev.cli(t, "tool", "connect", "claude-code"); r.code != 0 {
 		t.Fatalf("pluxy tool connect claude-code: %s", r)
 	}
-
-	linkDevice(t, home, dev)
-	enabled := func() bool {
-		p, ok := devicePackage(t, dev.base, claudeCodeAddOn)
-		return ok && p.Enabled
-	}
-	if r := home.cli(t, "ext", "disable", claudeCodeAddOn); r.code != 0 {
-		t.Fatalf("pluxy ext disable %s on the home: %s", claudeCodeAddOn, r)
-	}
-	within(t, 30*time.Second, "the device turns off the add-on its home turned off", func() bool { return !enabled() })
-	return linkedToolDevice{dev: dev, settings: settings, theirs: original}
+	return dev, settings, original
 }
 
 func TestADeviceDisconnectsAToolWhileItsHomeHasTheAddOnTurnedOff(t *testing.T) {

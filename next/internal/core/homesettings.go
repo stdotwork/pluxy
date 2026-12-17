@@ -195,16 +195,21 @@ func (c *Core) homeOfPackage(id string) string {
 }
 
 func (c *Core) homePackageState(id string) (home string, enabled bool) {
+	home, p := c.homeEntry(id)
+	return home, p.Enabled
+}
+
+func (c *Core) homeEntry(id string) (home string, p link.HomePackage) {
 	name, linked := c.linkedHome()
 	if !linked {
-		return "", false
+		return "", link.HomePackage{}
 	}
 	for _, p := range c.node.HomeSettings().Packages {
 		if p.ID == id {
-			return name, p.Enabled
+			return name, p
 		}
 	}
-	return "", false
+	return "", link.HomePackage{}
 }
 
 type homePackageError struct{ id, home string }

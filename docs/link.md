@@ -488,7 +488,7 @@ unless the device already has it turned on; connecting a coding tool whose add-o
 the device lacks it or has it turned off, fails with 409 `conflict` naming the home, and
 disconnecting one, or taking its agent tools out, runs the add-on even while it is turned off and
 leaves it installed (a device that lacks the add-on gets a 409 `conflict` naming the home, which says
-to turn it on there or to undo the change in the tool's files by hand); the switch from CLIProxyAPI skips installing it and
+to turn it on there or to undo the change in the tool's files by hand); a revoked copy the device has is replaced by the version the home runs once the home runs one that a registry this device uses offers, so `pluxy ext update <id>` on the home is the fix, and until then the 409 `conflict` of connecting, disconnecting or taking the agent tools out says so (and, for a copy pinned on the device, to unpin it; for a home that does not send its version, to remove the add-on on the home, after which the device keeps its copy as its own and can update it); the switch from CLIProxyAPI skips installing it and
 says the device installs what the home has turned on; an old config setting that moved into such a
 package, such as `routing.ignition`, stays in the config until the home has the package turned on
 (core logs why once); and `packages.auto_update` leaves it as it is. The device still gives an

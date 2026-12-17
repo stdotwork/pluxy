@@ -963,7 +963,7 @@ back.
   a model picked inside Crush later is kept in Crush's own data folder and can take the place of the one connect wrote.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off
-  (connect only: `disconnect` and taking the agent tools out run a turned-off add-on) or revoked, when its files changed since it was
+  (connect only: `disconnect` and taking the agent tools out run a turned-off add-on) or revoked (on a linked device whose home manages the add-on, the message says what to do there: usually to update it on the home, see [Settings a home manages](link.md#settings-a-home-manages)), when its files changed since it was
   installed, or when it cannot run with this core. An
   add-on that connect installed is removed again by `disconnect` (and by a connect that wrote
   nothing); one installed by hand stays. What the add-on keeps in `state/tool-data/` stays too.
