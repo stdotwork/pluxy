@@ -472,3 +472,32 @@ func TestNetworkShareThatFailedAfterTailscaleServedItIsStillPluxys(t *testing.T)
 		t.Fatalf("after unshare, Tailscale still serves %q on 443: pluxy took its own route for someone else's", got)
 	}
 }
+
+func TestNetworkSaysCoreOnLoopbackIsStillReachedOnTheTailnetWhereTailscaleRunsInUserspaceNetworking(t *testing.T) {
+	t.Parallel()
+	st := tailscaletest.Running("home", "tail.example", false)
+	st.TUN = false
+	c := startNetworkCore(t, tailscaletest.State{Status: st}, "")
+	port := c.base[strings.LastIndex(c.base, ":")+1:]
+
+	r := c.cli(t, "network")
+	if r.code != 0 {
+		t.Fatalf("pluxy network: %+v", r)
+	}
+	for _, want := range []string{"core's addresses through it: http://home.tail.example:" + port + " (tailnet)", "http://100.64.0.1:" + port + " (tailnet)"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, r.stdout)
+		}
+	}
+	for _, want := range []string{"note: Tailscale: Tailscale here runs in userspace networking", "links to a home on the tailnet only over https", "Other machines on the tailnet still reach core at this computer's tailnet addresses", "to fix: for plain http to a home on the tailnet, run Tailscale with its own network interface"} {
+		if !strings.Contains(r.stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, r.stderr)
+		}
+	}
+
+	r = c.cli(t, "device", "add")
+	if r.code != 0 || !strings.Contains(r.stdout, "pluxy link http://home.tail.example:"+port+" (tailnet)") || strings.Contains(r.stderr, "listens only on this computer") {
+		t.Errorf("pluxy device add: %+v; want the tailnet address to link with, and no warning that no device can link", r)
+	}
+	c.onlyRead(t)
+}

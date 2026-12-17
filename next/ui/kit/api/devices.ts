@@ -62,6 +62,7 @@ export interface DevicesReply {
   addresses: HomeAddress[];
   reachable: boolean;
   why?: NoAddressWhy;
+  note?: NetworkNote;
 }
 
 export interface LentKey {
@@ -131,10 +132,14 @@ export interface HomeNearby {
   duplicate_id: boolean;
 }
 
-export interface HomesNote {
-  code: "no_network" | "no_machines";
+export interface NetworkNote {
+  code: string;
   message: string;
   fix?: string;
+}
+
+export interface HomesNote extends NetworkNote {
+  code: "no_network" | "no_machines" | "https_only";
 }
 
 export interface HomesNearby {

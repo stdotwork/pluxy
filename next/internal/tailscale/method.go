@@ -138,6 +138,10 @@ func (m *Method) statusOf(r reading) management.NetworkMethod {
 	detail, _ := json.Marshal(r.detail)
 	share := m.currentShare()
 	s := management.NetworkMethod{State: r.state, Problem: r.problem, Notes: slices.Clone(r.notes), Addresses: m.addresses(r), Share: &share, Detail: detail}
+	if r.state == management.TailscaleRunning && !r.tun {
+		listen, tls := m.listen()
+		s.Notes = append(s.Notes, userspaceNetworking(listen, handsOverTo(listen, tls, m.dualStack)))
+	}
 	if share.State == management.ShareOn && share.URL != "" && r.state == management.TailscaleRunning {
 		s.Addresses = append([]management.NetworkAddress{{URL: share.URL, Kind: management.AddressTailnet}}, s.Addresses...)
 		if r.devicesAtLoopback {
@@ -160,6 +164,9 @@ func (m *Method) addresses(r reading) []management.NetworkAddress {
 		return nil
 	}
 	listen, tls := m.listen()
+	if !r.tun && handsOverTo(listen, tls, m.dualStack) {
+		listen = handedOverListen(listen)
+	}
 	var dns string
 	if r.detail.MagicDNS {
 		dns = self.DNSName

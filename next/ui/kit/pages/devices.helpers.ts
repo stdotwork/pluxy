@@ -8,6 +8,7 @@ import type {
   LinkHome,
   LinkRequest,
   LinkStatus,
+  NetworkNote,
   NoAddressWhy,
 } from "../api/devices";
 import { isLoopbackHost } from "../loopback";
@@ -28,11 +29,11 @@ export function devicesMode(devices: DevicesReply, link: LinkStatus): DevicesMod
 export type LinkAddress =
   | { kind: "listed"; addresses: HomeAddress[] }
   | { kind: "reached"; address: string }
-  | { kind: "closed"; why: NoAddressWhy };
+  | { kind: "closed"; why: NoAddressWhy; note?: NetworkNote };
 
 export function linkAddress(
   reachedAt: string | undefined,
-  devices: Pick<DevicesReply, "addresses" | "why">,
+  devices: Pick<DevicesReply, "addresses" | "why" | "note">,
 ): LinkAddress {
   if (devices.addresses.length > 0) return { kind: "listed", addresses: devices.addresses };
   if (reachedAt) {
@@ -41,7 +42,7 @@ export function linkAddress(
       if (!isLoopbackHost(u.hostname)) return { kind: "reached", address: u.origin };
     } catch {}
   }
-  return { kind: "closed", why: devices.why ?? "no_address" };
+  return { kind: "closed", why: devices.why ?? "no_address", note: devices.note };
 }
 
 export const linkCommand = (address: string) => `pluxy link ${address}`;

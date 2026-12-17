@@ -79,8 +79,13 @@ func FindHomes(ctx context.Context, st management.NetworkStatus, encrypts func(c
 		return out
 	}
 	var list []candidate
+	var httpsOnly []peerAt
 	for i, pa := range peers {
-		list = append(list, candidates(ctx, i, pa, encrypts, p)...)
+		got, plain := candidates(ctx, i, pa, encrypts, p)
+		list = append(list, got...)
+		if !plain {
+			httpsOnly = append(httpsOnly, pa)
+		}
 	}
 	answers, cut, silent := probeAll(ctx, list, p)
 	type found struct {
@@ -135,7 +140,38 @@ func FindHomes(ctx context.Context, st management.NetworkStatus, encrypts func(c
 		}
 	}
 	out.Complete = out.Checked == len(peers) && len(peers) == out.Online && out.Unanswered == 0
+	if len(out.Homes) == 0 && len(httpsOnly) > 0 {
+		out.Note = httpsOnlyNote(httpsOnly)
+	}
 	return out
+}
+
+func httpsOnlyNote(skipped []peerAt) *management.NetworkProblem {
+	m := skipped[0].method
+	lead := "pluxy tried only https at " + countMachines(len(skipped)) + ", not plain http, "
+	end := ", so a home that serves plain http is not found"
+	if m.State != management.TailscaleRunning && m.Problem != nil {
+		return &management.NetworkProblem{Code: management.HomesHTTPSOnly,
+			Message: lead + "because " + m.Label + " does not encrypt yet (" + strings.TrimSuffix(m.Problem.Message, ".") + ")" + end,
+			Fix:     "look again once " + m.Label + " runs, or give the home's https:// address"}
+	}
+	for _, n := range m.Notes {
+		if n.Code == management.TailscaleProblemUserspace {
+			return &management.NetworkProblem{Code: management.HomesHTTPSOnly,
+				Message: lead + "because " + m.Label + " here runs in userspace networking, and this computer's own connections to tailnet addresses do not go through " + m.Label + end,
+				Fix:     "run " + m.Label + " with its own network interface, or give the home's https:// address"}
+		}
+	}
+	return &management.NetworkProblem{Code: management.HomesHTTPSOnly,
+		Message: lead + "because " + m.Label + " did not say it encrypts plain http to them" + end,
+		Fix:     "look again in a moment, or give the home's https:// address"}
+}
+
+func countMachines(n int) string {
+	if n == 1 {
+		return "1 machine"
+	}
+	return strconv.Itoa(n) + " machines"
 }
 
 func boolRank(b bool) int {
@@ -257,7 +293,7 @@ func hostURL(scheme, host string, port int) string {
 	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
-func candidates(ctx context.Context, i int, pa peerAt, encrypts func(context.Context, netip.Addr) bool, p Probing) []candidate {
+func candidates(ctx context.Context, i int, pa peerAt, encrypts func(context.Context, netip.Addr) bool, p Probing) ([]candidate, bool) {
 	ip := peerIPs(pa.peer)[0]
 	plain := link.PlainAllowed(ctx, ip, encrypts)
 	var out []candidate
@@ -275,7 +311,7 @@ func candidates(ctx context.Context, i int, pa peerAt, encrypts func(context.Con
 		ap := netip.AddrPortFrom(ip, uint16(p.DirectPort))
 		out = append(out, candidate{peer: i, url: "http://" + ap.String(), pin: ap, reach: reachDirect})
 	}
-	return out
+	return out, plain
 }
 
 func probeAll(ctx context.Context, list []candidate, p Probing) (answers []answer, cut, silent map[int]bool) {

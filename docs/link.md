@@ -107,7 +107,9 @@ at). A machine that answers none of its requests in time, as for a few seconds a
 comes up here or there, is not taken for one without a home: it says how many machines did not
 answer, to look again in a moment. Plain `http` goes only to an address a link may use over plain `http`
 ([below](#addresses-and-transport)), so each address it finds is one the link takes: while
-Tailscale here runs in userspace networking, it tries only `https` at tailnet machines. Of a home's addresses it keeps the `https` name first, then
+Tailscale here runs in userspace networking, or does not encrypt yet, it tries only `https` at tailnet machines,
+and when it then finds no home it says so (`https_only` in `note`, with the reason and the fix: Tailscale with its own
+network interface, or the home's `https://` address). Of a home's addresses it keeps the `https` name first, then
 the address on port 7589, then the `http` name. A home on another port, or one only reachable
 some other way, is not found: give its address. When there was nothing to look at, it says why:
 no method that sees other machines works here (such as Tailscale not installed or not running,
@@ -610,7 +612,11 @@ MagicDNS name and the port, `:80` or `:8080`; the port is written out because `p
 `http://` address without one as port 7589. Then `reachable` is true even when core listens only on
 this computer. A tailnet IP address is not given for the share: Tailscale serves it only under the
 MagicDNS name. While Tailscale runs and core listens on an address the tailnet reaches, the
-computer's MagicDNS name with core's port comes next, before its tailnet IP addresses. The home
+computer's MagicDNS name with core's port comes next, before its tailnet IP addresses.
+While Tailscale runs in userspace networking, tailscaled passes the tailnet's connections to this
+computer on to `127.0.0.1` at the same port, so core listening on `127.0.0.1` is reached at those addresses too;
+core listening on any other single address is not, and when that leaves a home with no address
+but ones that need `https`, `GET /devices` carries Tailscale's `userspace_networking` note with `why`. The home
 waits at most 2 seconds for Tailscale's answer; past that it gives the other addresses. It reuses
 an answer from Tailscale for 5 seconds.
 
