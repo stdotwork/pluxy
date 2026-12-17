@@ -97,30 +97,35 @@ func (n *Node) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
 
 func (n *Node) dialOnly(allowed func(context.Context, netip.Addr) bool, refused error) func(ctx context.Context, network, address string) (net.Conn, error) {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(address)
-		if err != nil {
-			return nil, err
-		}
-		addrs, err := n.lookup(ctx, host)
-		if err != nil {
-			return nil, markNotSent(err)
-		}
-		var failed []error
-		for _, a := range addrs {
-			if !allowed(ctx, a) {
-				continue
-			}
-			c, err := n.dialIP(ctx, network, net.JoinHostPort(a.String(), port))
-			if err == nil {
-				return c, nil
-			}
-			failed = append(failed, err)
-		}
-		if len(failed) == 0 {
-			return nil, refused
-		}
-		return nil, markNotSent(errors.Join(failed...))
+		c, _, err := n.dialAllowed(ctx, allowed, refused, network, address)
+		return c, err
 	}
+}
+
+func (n *Node) dialAllowed(ctx context.Context, allowed func(context.Context, netip.Addr) bool, refused error, network, address string) (net.Conn, netip.Addr, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, netip.Addr{}, err
+	}
+	addrs, err := n.lookup(ctx, host)
+	if err != nil {
+		return nil, netip.Addr{}, markNotSent(err)
+	}
+	var failed []error
+	for _, a := range addrs {
+		if !allowed(ctx, a) {
+			continue
+		}
+		c, err := n.dialIP(ctx, network, net.JoinHostPort(a.String(), port))
+		if err == nil {
+			return c, a, nil
+		}
+		failed = append(failed, err)
+	}
+	if len(failed) == 0 {
+		return nil, netip.Addr{}, refused
+	}
+	return nil, netip.Addr{}, markNotSent(errors.Join(failed...))
 }
 
 type notSentError struct{ err error }
