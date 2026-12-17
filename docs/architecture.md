@@ -711,7 +711,9 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 
 - Unit tests sit beside the code in each package.
 - `next/e2e`: builds `cmd/pluxy` and the extensions, runs them on random free ports in temporary
-  folders. The panel's e2e tests skip when the panel is not built (`PLUXY_REQUIRE_PANEL=1` makes them
+  folders. A port a test must name before the program binds it (in a config, or to restart on) comes
+  from `testenv.FreePort`: outside the system's ephemeral ports, which port-0 listeners and outgoing
+  connections take, and never the same one twice in a run. The panel's e2e tests skip when the panel is not built (`PLUXY_REQUIRE_PANEL=1` makes them
   fail instead).
 - `next/conformance`: `conformance.Run` checks an extension against the protocol (handshake,
   streaming, media, errors); `conformance.BuildExtension` builds one for it.

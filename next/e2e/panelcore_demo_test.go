@@ -6,12 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -62,12 +62,7 @@ func TestPanelcoreDemo(t *testing.T) {
 		}
 	})
 	for attempt := 1; ; attempt++ {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		listen = ln.Addr().String()
-		ln.Close()
+		listen = "127.0.0.1:" + strconv.Itoa(freePort(t))
 
 		cmd = exec.CommandContext(ctx, bin, "-demo", "-listen", listen)
 		cmd.Env = slices.DeleteFunc(append(os.Environ(), testHomeEnv(home)...), func(kv string) bool {
@@ -108,7 +103,7 @@ func TestPanelcoreDemo(t *testing.T) {
 			break
 		}
 		_ = cmd.Wait()
-		if !strings.Contains(stderr.String(), "address already in use") {
+		if !testenv.AddressInUse(stderr.String()) {
 			break
 		}
 		t.Logf("attempt %d: %s was taken between the free-port probe and panelcore's bind; trying another", attempt, listen)
