@@ -628,7 +628,7 @@ func (s *Server) issueLocked() tokens {
 	}
 	t := tokens{
 		AccessToken:  jwt(map[string]any{"exp": time.Now().Add(ttl).Unix(), "sub": random()}),
-		RefreshToken: "rt-" + random(),
+		RefreshToken: "rt-" + random() + random(),
 		IDToken:      IDToken(),
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(ttl.Seconds()),
