@@ -817,7 +817,7 @@ func PlainAllowed(ctx context.Context, a netip.Addr, encrypts func(context.Conte
 
 func onHomeNetwork(a netip.Addr) bool {
 	a = a.Unmap()
-	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
+	return a.IsLoopback() || a.IsPrivate() && !tailnetV6.Contains(a) || a.IsLinkLocalUnicast()
 }
 
 var tlsClient = &http.Client{
