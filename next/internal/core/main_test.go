@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/stdotwork/pluxy/next/internal/tailscale/tailscaletest"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -18,6 +19,7 @@ func cheapHash(key string) (string, error) {
 }
 
 func TestMain(m *testing.M) {
+	tailscaletest.MainIfRunAsFake()
 	hashKey = cheapHash
 	testenv.ApplyProgramEnv()
 	if _, ok := os.LookupEnv("CORETEST_TOOL_SAYS"); ok {

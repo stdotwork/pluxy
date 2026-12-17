@@ -141,6 +141,7 @@ export interface HomesNearby {
   homes: HomeNearby[];
   online: number;
   checked: number;
+  unanswered: number;
   complete: boolean;
   note?: HomesNote;
 }

@@ -2,9 +2,11 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -268,13 +270,24 @@ func TestARefusedTakeOverLeavesTheLinkAsItWas(t *testing.T) {
 }
 
 type failingFront struct {
-	URL    string
-	fail   atomic.Value
-	moves  atomic.Int64
-	onMove atomic.Value
-	mu     sync.Mutex
-	sent   []string
-	listen net.Listener
+	URL       string
+	fail      atomic.Value
+	moves     atomic.Int64
+	onMove    atomic.Value
+	afterMove atomic.Value
+	mu        sync.Mutex
+	sent      []string
+	backs     []net.Conn
+	listen    net.Listener
+}
+
+func (f *failingFront) cutLinks() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.backs {
+		c.Close()
+	}
+	f.backs = nil
 }
 
 func (f *failingFront) sends(account string) int {
@@ -310,13 +323,26 @@ func frontHome(t *testing.T, base string) *failingFront {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) { pr.SetURL(target) }}
 	f := &failingFront{}
+	var dialer net.Dialer
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) { pr.SetURL(target) },
+		Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := dialer.DialContext(ctx, network, addr)
+			if err == nil {
+				f.mu.Lock()
+				f.backs = append(f.backs, c)
+				f.mu.Unlock()
+			}
+			return c, err
+		}},
+	}
 	f.fail.Store("")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mode, _ := f.fail.Load().(string)
+		account := ""
 		if r.Method == http.MethodPost && r.URL.Path == "/v0/link/moves" {
-			account := f.record(r)
+			account = f.record(r)
 			if hook, ok := f.onMove.Load().(func(string)); ok {
 				hook(account)
 			}
@@ -348,7 +374,18 @@ func frontHome(t *testing.T, base string) *failingFront {
 		if rec.Code == http.StatusOK {
 			f.moves.Add(1)
 		}
+		if hook, ok := f.afterMove.Load().(func(string)); ok {
+			hook(account)
+		}
 		switch mode {
+		case "relay":
+			maps.Copy(w.Header(), rec.Header())
+			w.WriteHeader(rec.Code)
+			w.Write(rec.Body.Bytes())
+		case "cut":
+			if c, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				c.Close()
+			}
 		case "empty":
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte(`{}`))
@@ -457,6 +494,36 @@ func TestAMoveWhoseReplyFailsStaysPausedUntilTheHomeConfirms(t *testing.T) {
 				t.Fatalf("the home took the move %d times through the failing front, want once", front.moves.Load())
 			}
 		})
+	}
+}
+
+func TestAMoveTheHomeTookIsNotTakenAgainAfterItsAccountIsRemovedThere(t *testing.T) {
+	srv := oauthtest.New(t)
+	home, dev, front := movePendingBehindAFront(t, srv, "502")
+	home.restart(t)
+	within(t, 60*time.Second, "the restarted home answers the move sent again", func() bool {
+		return front.moves.Load() >= 2
+	})
+	if r := home.cli(t, "account", "remove", "mine"); r.code != 0 {
+		t.Fatalf("removing mine on the home: %+v", r)
+	}
+	home.restart(t)
+	within(t, 60*time.Second, "the home answers the move sent again after the account was removed there", func() bool {
+		return front.moves.Load() >= 3
+	})
+	if got := home.sources(t); len(got) != 0 {
+		t.Fatalf("the home has %v after a move of an account it removed was sent again, want nothing", got)
+	}
+
+	sent := front.sends("mine")
+	front.fail.Store("")
+	home.restart(t)
+	within(t, 60*time.Second, "the device finishes the move", func() bool {
+		_, ok := dev.sources(t)["mine"]
+		return front.sends("mine") > sent && !ok
+	})
+	if got := home.sources(t); len(got) != 0 {
+		t.Fatalf("the home has %v, want the removed account to stay removed", got)
 	}
 }
 

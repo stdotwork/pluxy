@@ -17,7 +17,7 @@ keeps the rest of its own settings, such as its address, logs and updates.
 | | Standalone | Home | Device |
 | --- | --- | --- | --- |
 | Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it takes link requests for a while), then approving one | `pluxy link <home>` (or `pluxy link` to pick a home it finds), once the home approves it |
-| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json`, `state/home-usage.json`, and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings, and `state/home-usage.jsonl` while usage records wait for the home |
+| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json`, and `.moves-taken` in its credentials folder once it has removed an account a device moved to it ([below](#moving-a-sign-in-to-the-home)) | `state/home-link.json`, `state/home-usage.json`, and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings, and `state/home-usage.jsonl` while usage records wait for the home |
 | Runs | nothing for linking | one WebSocket per device online | one WebSocket to its home |
 
 A standalone pluxy runs no link code, writes no link file (beyond `state/link-ended.json`, which says why its last link or link request ended) and answers 404 to everything under
@@ -103,8 +103,11 @@ first address (IPv4 first). It sends each one straight
 to the address the method gave for that machine, never through a proxy, follows no redirect, reads
 at most 4 KiB, waits at most 2 seconds for each answer, asks at most 16 at a time, and stops after
 15 seconds in all, answers still on their way included (it then says how many machines it looked
-at). Plain `http` goes only to an address a link may use over plain `http`
-([below](#addresses-and-transport)), so each address it finds is one the link takes. Of a home's addresses it keeps the `https` name first, then
+at). A machine that answers none of its requests in time, as for a few seconds after Tailscale
+comes up here or there, is not taken for one without a home: it says how many machines did not
+answer, to look again in a moment. Plain `http` goes only to an address a link may use over plain `http`
+([below](#addresses-and-transport)), so each address it finds is one the link takes: while
+Tailscale here runs in userspace networking, it tries only `https` at tailnet machines. Of a home's addresses it keeps the `https` name first, then
 the address on port 7589, then the `http` name. A home on another port, or one only reachable
 some other way, is not found: give its address. When there was nothing to look at, it says why:
 no method that sees other machines works here (such as Tailscale not installed or not running,
@@ -282,8 +285,17 @@ A sign-in a device made itself stays its own. To give it to the home, run `pluxy
    link token and `{"move", "account"}`, where `move` is a random ID made for this move and `account`
    is the account as the home lends one, plus its credential with the refresh token;
 3. the home keeps it as its own account, with the same ID, and answers `{"account"}`, the ID it
-   has there. A move the home already took from this device under the same `move` ID gets the same
-   answer and no second account;
+   has there. The account's record on the home says which device moved it under which `move` ID,
+   written with the account itself, and when the account is removed there the home first adds that
+   to `.moves-taken` in its credentials folder (readable by its owner only, mode 0600, the newest
+   1024 kept). A move the home already took from this device under the same `move` ID gets the same
+   answer and no second account, also after the home restarts and also when the account has been
+   removed on the home since: the home then adds nothing, so an account removed there does not come
+   back, and the device finishes the move as below. While `.moves-taken` cannot be read, the home
+   takes no move (it answers 500, so the device's move stays pending) and refuses to remove an
+   account a device moved to it; fix the file or remove it. Only removing the account on the home records
+   a move: undoing a failed take-over, and a device deleting its own copy once its home took it, neither
+   write the file nor need it;
 4. the device then deletes its own copy and tells the home (`leases.again`) to send its accounts
    again, so the account comes back to the device as a lent one, with no refresh token. From then
    on only the home refreshes it.
@@ -357,8 +369,8 @@ of the home's Tailscale share, so a device linked through the share on a tailnet
 certificates moves its sign-ins, and a name that resolves elsewhere by the time the move is sent gets
 nothing. Any other plain `http` address is refused before the move starts, with 400
 `invalid_request`, and nothing changes: on a tailnet without HTTPS certificates, link to the home at
-its Tailscale share or tailnet address and keep Tailscale running on the device; elsewhere, link to
-the home's `https://` address. The home gives its
+its Tailscale share or tailnet address, with Tailscale running on the device on its own network
+interface, not in userspace networking; elsewhere, link to the home's `https://` address. The home gives its
 own public ID to the moved account, so usage shown from before the move keeps the device's public ID.
 
 ## When the home is gone for good
@@ -465,11 +477,21 @@ message that names the home: `pluxy settings set` of a `routing.` or `extensions
 which the panel's config editor uses), and a restore of a config history revision that does the same
 (`POST /config/history/{id}/restore`). The same holds for the extensions the home has: `pluxy ext
 enable`, `disable`, `remove`, `install`, `update`, `try`, `keep` and `rollback` refuse one (`pin` and
-`unpin` stay the device's own). Change them on the home, and the device follows. `pluxy settings list` and the
-settings schema mark them as managed on the home (`home` in `GET /settings/schema`), `pluxy chain
-list` says so (`home` in `GET /chains`), and the panel and the app show those rows turned off,
-saying "Managed on your home" with its name. Editing the config file by hand is still allowed: it is
-the device's own, and the home's values stay on top of it until the link ends.
+`unpin` stay the device's own), and nothing else on the device installs, turns on, updates or removes
+one: `pluxy setup apply` and the first-run setup give such a pick an error that names the home,
+unless the device already has it turned on; connecting a coding tool whose add-on the home has, while
+the device lacks it or has it turned off, fails with 409 `conflict` naming the home, and
+disconnecting one leaves the add-on installed; the switch from CLIProxyAPI skips installing it and
+says the device installs what the home has turned on; an old config setting that moved into such a
+package, such as `routing.ignition`, stays in the config until the home has the package turned on
+(core logs why once); and `packages.auto_update` leaves it as it is. The device still gives an
+extension that comes with pluxy the files its own pluxy comes with after pluxy is updated, and rolls
+one back that crashes right after an update. Change them on the home, and the device follows.
+`pluxy settings list` and the settings schema mark them as managed on the home (`home` in
+`GET /settings/schema`), `pluxy chain list` says so (`home` in `GET /chains`), and the panel and
+the app show those rows turned off, saying "Managed on your home" with its name. Editing the config
+file by hand is still allowed: it is the device's own, and the home's values stay on top of it until
+the link ends.
 
 While linked, the device owns the home's extension set. For each extension the home has, the device
 installs it if it is turned on at the home and the device lacks it (only a package pluxy vouches for:
@@ -564,14 +586,25 @@ and records it had not sent stay only in its own usage.
 ## Addresses and transport
 
 A device sends its token over `https` with the usual certificate checks, or over plain `http` only
-to an address on this computer (loopback), a home network (`10.0.0.0/8`, `172.16.0.0/12`,
-`192.168.0.0/16`, `fc00::/7`, link-local addresses) or `100.64.0.0/10`, the range a tailnet's
-devices get, where WireGuard encrypts the traffic. Some internet providers use that same range for
-their own address translation, so on such a connection, outside a tailnet, give the home's
-`https://` address. A plain `http` address that resolves anywhere else is refused before connecting,
-with a message to use the home's `https://` address. Anything that answers at a plain `http`
-address can read the device's token, so use plain `http` only on a network you trust. Link calls go to the home
-directly, never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
+to an address on this computer (loopback), on a home network (`10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `fc00::/7`, link-local addresses), or one a network method encrypts, as a move
+does ([above](#moving-a-sign-in-to-the-home)): for Tailscale, a machine on the tailnet while
+Tailscale runs on the device with its own network interface. An address in `100.64.0.0/10` counts
+only that way: the range is also the one some internet providers use for their own address
+translation, and with Tailscale stopped or in userspace networking, traffic to a tailnet address
+leaves the device unencrypted. The device checks each address it dials, after resolving a name, on
+every call and every reconnect, on a new connection each time. A plain `http` address anywhere
+else is refused before connecting, with a message to link to the home's tailnet address, with
+Tailscale running on the device on its own network interface, not in userspace networking, or else
+to give the home's `https://` address: `pluxy link` and
+[`POST /link`](management-api.md#devices-and-home-link) fail with it at once. A link request
+already waiting for the home's approval keeps asking, with the same back-off, until it is approved,
+declined or expires, since Tailscale may be back by then. A linked device whose Tailscale stops
+keeps the connection it has open until that connection fails by itself, and the token is not sent
+again on it; the device then goes `offline` with the message as `last_error` (`pluxy link status`),
+opens no new connection, and connects again once Tailscale encrypts the address again. Anything that answers at a plain `http`
+address can read the device's token, so use plain `http` only on a network you trust. Link calls go
+to the home directly, never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
 
 ### Addresses the home gives
 
@@ -581,8 +614,10 @@ loopback is the one address. `0.0.0.0`, `::` or no host means every non-loopback
 computer's network interfaces (IPv6 link-local addresses are left out). A loopback address means
 none. Each is labelled by kind: `tailnet` (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), `home` (the
 home network ranges above, and link-local), or `other`. With plain `http`, an address a device
-would refuse is left out, not listed: only loopback, home network and tailnet addresses are given,
-and when that leaves none, `why` is `needs_https`.
+would refuse is left out, not listed: only home network addresses and those a network method here
+encrypts are given (an address in `100.64.0.0/10` only while Tailscale runs here with its own
+network interface and the address is this computer's on the tailnet), and when that leaves none,
+`why` is `needs_https`.
 
 These are the `local` network method's addresses ([`GET /network`](management-api.md#network)).
 The home gives its devices every method's addresses, best first: a share through a method, then

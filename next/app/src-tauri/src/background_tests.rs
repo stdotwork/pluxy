@@ -388,7 +388,21 @@ fn a_current_service_core_is_managed_with_the_local_key_it_writes_at_each_start(
     assert_eq!(before.call("GET", "/status", None).status, 200);
     assert_eq!(c.key.as_ref().map(ManagementKey::current), Some(second));
     assert_eq!(answers(&c), 200);
-    assert!(c.view().signed_in);
+    let view = c.view();
+    assert!(view.signed_in && view.local_key, "{view:?}");
+}
+
+#[test]
+fn a_service_core_that_keeps_a_clear_key_is_managed_without_the_local_key() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    assert_eq!(answers(&c), 200);
+    let view = c.view();
+    assert!(view.signed_in && !view.local_key, "{view:?}");
 }
 
 #[test]

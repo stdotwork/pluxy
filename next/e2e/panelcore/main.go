@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -528,12 +527,8 @@ func writeCPASetup(home string) error {
 
 func freeCPAPort() (int, error) {
 	for range 10 {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		port, err := testenv.FreePort()
 		if err != nil {
-			return 0, err
-		}
-		port := ln.Addr().(*net.TCPAddr).Port
-		if err := ln.Close(); err != nil {
 			return 0, err
 		}
 		if port != 8317 {

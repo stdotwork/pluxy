@@ -168,7 +168,7 @@ func TestSwitchFromCPAAndBack(t *testing.T) {
 		if err == nil {
 			break
 		}
-		if attempt == 5 || !logs.contains("address already in use") {
+		if attempt == 5 || !logs.addressInUse() {
 			t.Fatal(err)
 		}
 	}

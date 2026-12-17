@@ -10,7 +10,7 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-var tailnetV6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+var tailnetV4, tailnetV6 = netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 
 func addressKind(a netip.Addr) string {
 	a = a.Unmap()
@@ -33,7 +33,7 @@ func KindRank(kind string) int {
 	return 2
 }
 
-func HomeAddresses(listen string, tls bool, interfaces func() ([]net.Addr, error), dualStack bool) management.HomeAddresses {
+func HomeAddresses(listen string, tls bool, interfaces func() ([]net.Addr, error), dualStack bool, encrypted func(netip.Addr) bool) management.HomeAddresses {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil || port == "" || port == "0" {
 		return management.HomeAddresses{Addresses: []management.HomeAddress{}, Why: management.WhyNoAddress}
@@ -101,7 +101,7 @@ func HomeAddresses(listen string, tls bool, interfaces func() ([]net.Addr, error
 	}
 	refused := false
 	for _, c := range candidates {
-		if scheme == "http" && !PlainAllowed(c) {
+		if scheme == "http" && !onHomeNetwork(c) && (encrypted == nil || !encrypted(c)) {
 			refused = true
 			continue
 		}

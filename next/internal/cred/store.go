@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"regexp"
 	"slices"
 	"strings"
@@ -66,6 +67,15 @@ type MovedFrom struct {
 	At     time.Time `json:"at"`
 }
 
+type TakenMove struct {
+	Device  string    `json:"device"`
+	Move    string    `json:"move"`
+	Account string    `json:"account"`
+	At      time.Time `json:"at"`
+}
+
+const maxTakenMoves = 1024
+
 func (r Record) cleanReason() string {
 	if r.Reason == "" {
 		return ""
@@ -113,6 +123,8 @@ type Backend interface {
 	Load() ([]Record, []Broken, error)
 	Save(Record) error
 	Delete(id string) error
+	LoadMoves() ([]TakenMove, error)
+	SaveMoves([]TakenMove) error
 }
 
 var (
@@ -145,6 +157,8 @@ type Store struct {
 	recs    map[string]Record
 	unsaved map[string]bool
 	broken  []Broken
+	moves   []TakenMove
+	lost    error
 	now     func() time.Time
 	shape   func(extension string) *protocol.CredentialShape
 }
@@ -202,6 +216,10 @@ func load(b Backend) (*Store, error) {
 		s.recs[r.ID] = r
 	}
 	slices.SortFunc(s.broken, func(a, b Broken) int { return strings.Compare(a.ID, b.ID) })
+	if s.moves, err = b.LoadMoves(); err != nil {
+		s.lost = err
+		log.Printf("error: %v; until it is fixed or removed, this pluxy takes no account its devices move to it and removes none they moved here", err)
+	}
 	return s, nil
 }
 
@@ -379,12 +397,25 @@ func (s *Store) Flush(id string) error {
 }
 
 func (s *Store) Delete(id string) error {
+	return s.delete(id, true)
+}
+
+func (s *Store) DeleteUnrecorded(id string) error {
+	return s.delete(id, false)
+}
+
+func (s *Store) delete(id string, record bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, known := s.recs[id]
+	cur, known := s.recs[id]
 	broken := slices.ContainsFunc(s.broken, func(b Broken) bool { return b.ID == id })
 	if !known && !broken {
 		return noAccount(id)
+	}
+	if record {
+		if err := s.keepMoveLocked(cur); err != nil {
+			return err
+		}
 	}
 	if err := s.b.Delete(id); err != nil {
 		return err
@@ -410,6 +441,58 @@ func (s *Store) DeleteAt(id, registration string, version uint64) error {
 	}
 	delete(s.recs, id)
 	delete(s.unsaved, id)
+	return nil
+}
+
+func (s *Store) MovedHere(device, move string) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.recs {
+		if r.MovedFrom != nil && r.MovedFrom.Device == device && r.MovedFrom.Move == move {
+			return r.ID, true, nil
+		}
+	}
+	if err := s.movesLocked(); err != nil {
+		return "", false, err
+	}
+	for _, t := range s.moves {
+		if t.Device == device && t.Move == move {
+			return t.Account, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func (s *Store) movesLocked() error {
+	if s.lost == nil {
+		return nil
+	}
+	moves, err := s.b.LoadMoves()
+	if err != nil {
+		s.lost = err
+		return err
+	}
+	s.moves, s.lost = moves, nil
+	return nil
+}
+
+func (s *Store) keepMoveLocked(r Record) error {
+	f := r.MovedFrom
+	if f == nil {
+		return nil
+	}
+	if err := s.movesLocked(); err != nil {
+		return fmt.Errorf("account %q was moved here by device %s, and the record of the moves this pluxy took cannot be read (%w), so removing the account would let that device move it here again", r.ID, f.Device, err)
+	}
+	if slices.ContainsFunc(s.moves, func(t TakenMove) bool { return t.Device == f.Device && t.Move == f.Move }) {
+		return nil
+	}
+	next := append(slices.Clone(s.moves), TakenMove{Device: f.Device, Move: f.Move, Account: r.ID, At: f.At})
+	next = next[max(0, len(next)-maxTakenMoves):]
+	if err := s.b.SaveMoves(next); err != nil {
+		return err
+	}
+	s.moves = next
 	return nil
 }
 

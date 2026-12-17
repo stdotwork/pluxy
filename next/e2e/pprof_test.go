@@ -226,7 +226,7 @@ func TestPprofReloadStartsMovesAndStops(t *testing.T) {
 				active++
 				return addr
 			}
-			if attempt < 5 && s.Active.Revision == active && strings.Contains(s.Desired.Error, "address already in use") {
+			if attempt < 5 && s.Active.Revision == active && testenv.AddressInUse(s.Desired.Error) {
 				t.Logf("%s: %s was taken before the reload bound it; picking another port", what, addr)
 				active++
 				continue

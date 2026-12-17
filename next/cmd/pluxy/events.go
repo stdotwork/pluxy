@@ -113,6 +113,11 @@ func (x *invocation) eventDetail(ev management.Event) string {
 			}
 			return fmt.Sprintf("%s  %s → %s", who, x.cell(p.OldState), state)
 		}
+	case management.EventRequestStarted:
+		var s management.RequestStarted
+		if json.Unmarshal(ev.Data, &s) == nil {
+			return fmt.Sprintf("%s  %s  %s  %s", x.cell(cmp.Or(s.Model, "-")), x.cell(cmp.Or(s.Label, s.KeyID, "-")), x.cell(s.Endpoint), x.cell(s.ID))
+		}
 	case management.EventRequestFinished:
 		var u usage.Event
 		if json.Unmarshal(ev.Data, &u) == nil {
