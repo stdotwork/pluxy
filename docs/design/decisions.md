@@ -36,9 +36,12 @@ An agent key is a fourth kind of key. It works on `POST /mcp`, where core serves
 over MCP's Streamable HTTP transport, and nowhere else: the other client routes and the management
 API answer it with 401, and `/mcp` takes no other key. A coding agent on another computer, or in a
 sandbox that cannot run `pluxy mcp`, adds pluxy as an HTTP MCP server with a key that can do what an
-agent needs and no more: the tools that only read. `set_client_model` is left out because it changes
-coding tools on core's computer, and `request_detail` leaves out the request bodies, so the prompts
-stay with a caller on core's computer. The route is on the client API, as `GET /v0/quota` is, so a
+agent needs and no more: the tools about accounts and requests that only read. `set_client_model`
+is left out because it changes coding tools on core's computer, and `clients` because it scans that
+computer, which an agent elsewhere does not need. `request_detail` leaves out the request and reply
+bodies, the client's address and its headers, so the prompts, the replies and who asked stay with a
+caller on core's computer, and `refresh_quota` reuses a reading less than a minute old, so an agent
+cannot make core ask a provider on every call. The route is on the client API, as `GET /v0/quota` is, so a
 remote agent needs no `management_allow_remote`; core answers each tool through its own management
 routes in the same process, so `pluxy mcp` and `/mcp` answer alike. Agent keys are their own list in
 the config, as quota keys are, so no other key's code path reaches one by mistake, and they belong

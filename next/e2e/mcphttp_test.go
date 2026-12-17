@@ -133,7 +133,7 @@ func TestMCPOverHTTPWithAnAgentKey(t *testing.T) {
 		t.Errorf("notifications/initialized: %d %q", note.status, note.body)
 	}
 	list := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, legacy)
-	if list.status != http.StatusOK || strings.Contains(list.body, "set_client_model") || strings.Contains(list.body, "include_bodies") || !strings.Contains(list.body, `"name":"status"`) {
+	if list.status != http.StatusOK || strings.Contains(list.body, "set_client_model") || strings.Contains(list.body, `"name":"clients"`) || strings.Contains(list.body, "include_bodies") || !strings.Contains(list.body, `"name":"status"`) {
 		t.Errorf("tools/list: %d %s", list.status, list.body)
 	}
 	if text, failed := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}`, legacy).tool(t); failed || !strings.Contains(text, `"providers"`) {
@@ -174,12 +174,20 @@ func TestMCPOverHTTPWithAnAgentKey(t *testing.T) {
 	if text, failed := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"request_detail","arguments":{"id":"`+trace+`","include_bodies":true}}}`, nil).tool(t); !failed || strings.Contains(text, "a secret prompt") {
 		t.Errorf("request_detail with include_bodies over HTTP: %s", text)
 	}
-	if text, failed := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"request_detail","arguments":{"id":"`+trace+`"}}}`, nil).tool(t); failed || strings.Contains(text, "a secret prompt") || !strings.Contains(text, "the upstream broke") {
-		t.Errorf("request_detail over HTTP: %s", text)
+	detail, failed := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"request_detail","arguments":{"id":"`+trace+`"}}}`, nil).tool(t)
+	if failed || !strings.Contains(detail, "=== RESPONSE ===") || !strings.Contains(detail, "Status: 500") || !strings.Contains(detail, "bytes left out]") {
+		t.Errorf("request_detail over HTTP: %s", detail)
 	}
-	refused := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"set_client_model","arguments":{"tool":"claude-code","model":"m-agent"},`+meta+`}}`, modern("tools/call", "set_client_model"))
-	if refused.rpc.Error == nil || refused.rpc.Error.Code != -32602 {
-		t.Errorf("set_client_model over HTTP: %d %s", refused.status, refused.body)
+	for _, leaked := range []string{"a secret prompt", "the upstream broke", "Client IP", "127.0.0.1", "=== HEADERS ===", "User-Agent", "Authorization"} {
+		if strings.Contains(detail, leaked) {
+			t.Errorf("request_detail over HTTP leaks %q: %s", leaked, detail)
+		}
+	}
+	for _, name := range []string{"set_client_model", "clients"} {
+		refused := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"`+name+`","arguments":{},`+meta+`}}`, modern("tools/call", name))
+		if refused.rpc.Error == nil || refused.rpc.Error.Code != -32602 {
+			t.Errorf("%s over HTTP: %d %s", name, refused.status, refused.body)
+		}
 	}
 
 	if mismatch := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"status","arguments":{},`+meta+`}}`, modern("tools/call", "models")); mismatch.status != http.StatusBadRequest || mismatch.rpc.Error == nil || mismatch.rpc.Error.Code != -32020 {
@@ -190,8 +198,10 @@ func TestMCPOverHTTPWithAnAgentKey(t *testing.T) {
 			t.Errorf("%s /mcp: %d %v %s", method, r.status, r.header, r.body)
 		}
 	}
-	if r := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":10,"method":"ping"}`, map[string]string{"Origin": "http://attacker.example"}); r.status != http.StatusForbidden {
-		t.Errorf("a foreign Origin: %d %s", r.status, r.body)
+	for _, origin := range []string{"http://attacker.example", base} {
+		if r := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":10,"method":"ping"}`, map[string]string{"Origin": origin}); r.status != http.StatusForbidden {
+			t.Errorf("Origin %s: %d %s", origin, r.status, r.body)
+		}
 	}
 
 	var quota struct {

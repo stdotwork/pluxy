@@ -1179,12 +1179,23 @@ their own: once blocked, a call from that address is 429 with `Retry-After`. Cor
 OAuth authorization server and publishes no protected resource metadata: the agent key is a bearer
 token the person gives the agent's MCP settings by hand.
 
-An agent key reaches the tools that only read: every tool but `set_client_model`, which changes a
-coding tool's settings on core's computer. `tools/list` leaves it out, and a call of it is the
-JSON-RPC error for an unknown tool (`-32602`). `request_detail` leaves out the request bodies and
-does not offer `include_bodies`; a call that sends it is a tool error, so the prompts stay with a
-caller on core's computer. Core answers each tool by calling its own management routes in the same
-process, as the matching `pluxy` command would, never over the network: an agent key reaches no
+An agent key reaches the tools about pluxy's accounts and requests that only read: `status`,
+`quota`, `refresh_quota`, `models`, `route`, `recent_requests` and `request_detail`. It does not
+reach `set_client_model`, which changes a coding tool's settings on core's computer, nor `clients`,
+which scans core's computer for coding tools and describes them. `tools/list` leaves both out, and
+a call of one is the JSON-RPC error for an unknown tool (`-32602`).
+
+- `request_detail` leaves out what stays with a caller on core's computer. The request log of a
+  request keeps its sections and status lines, and each body (the request's, each upstream
+  request's and response's, and the reply's) is replaced by its size, such as `[48 bytes left
+  out]`; the `Client IP:` line and the `=== HEADERS ===` block are left out. It does not offer
+  `include_bodies`, and a call that sends it is a tool error.
+- `refresh_quota` asks the provider only when the account's last reading is more than a minute old
+  (it sends `max_age=60s` to `GET /accounts/{id}/quota`), so an agent calling it in a loop does not
+  reach the provider more than once a minute per account. `pluxy mcp` always asks.
+
+Core answers each tool by calling its own management routes in the same process, as the matching
+`pluxy` command would, never over the network, and only with `GET`: an agent key reaches no
 management route but its tool's, and a tool's argument is only ever one part of that route's path
 or query (an ID of `.` or `..` is refused). The routes see the call as coming from where the agent
 is, as they would see a `pluxy` command run there.
@@ -1194,9 +1205,11 @@ is, as they would see a `pluxy` command run there.
   `Content-Type: application/json`, never a stream. Core keeps no session: it never sends
   `Mcp-Session-Id` and ignores one it is sent. `GET`, `DELETE` and every other method are 405 with
   `Allow: POST`.
-- A request whose `Origin` header is present and is not core's own (`http://`, or `https://` with
-  TLS on, then the `Host` it was sent to) is 403, so a web page cannot reach the tools through a
-  browser on the agent's computer. MCP clients send no `Origin`.
+- A request with an `Origin` header, whatever it names, is 403: a web page's request always has
+  one, an MCP client sends none, and `/mcp` answers no CORS preflight. Comparing it with the `Host`
+  would not stop a page whose name was rebound to core's address, which controls both. A request
+  with no `Origin` is not a page's, but it is not made safe by that: the agent key is what guards
+  the tools.
 - A body that is not JSON is 400 with `-32700`; a batch, or any JSON that is not one object, is 400
   with `-32600`. Errors that come before a message is read have no `id`.
 - The protocol version is the `MCP-Protocol-Version` header, or `2025-03-26` without it. A version

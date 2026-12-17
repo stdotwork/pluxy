@@ -247,12 +247,12 @@ computer, with the management key in `$PLUXY_MANAGEMENT_KEY`; `--config` and `--
 | --- | --- |
 | `status` | Whether anything needs the person (accounts signed out, broken, cooling or out of quota, with why, until when and the fix), and the quota left per provider and when it resets, as `pluxy glance` and `pluxy account list` |
 | `quota` | Each account's plan, health and limits, with share left and reset time; `provider` narrows it to one provider |
-| `refresh_quota` | Reads one account's quota from its provider now, as `pluxy account quota <id>`; it sends no model request |
+| `refresh_quota` | Reads one account's quota from its provider now, as `pluxy account quota <id>`; it sends no model request. Over `/mcp` it reuses a reading less than a minute old |
 | `models` | The models clients can ask for, with their provider and accounts; `provider` narrows it |
 | `route` | The accounts a request for a model would try now, in order, and why each other account that offers it is left out, as `pluxy route`; a model no account offers is an answer with `served` `false`, not an error |
 | `recent_requests` | The newest requests, newest first (`limit`, at most 50), only failed ones with `failed` `true`, and only recent ones with `since` (such as `24h`), each with its trace ID, status and error code |
-| `request_detail` | One request's log by its trace ID, as `pluxy log request`, without the request bodies (the prompts) unless `include_bodies` is `true` |
-| `clients` | The coding tools on core's computer, whether each is connected, and the model it starts with |
+| `request_detail` | One request's log by its trace ID, as `pluxy log request`, without the request bodies (the prompts) unless `include_bodies` is `true`. Over `/mcp` it also leaves out the replies' bodies, the client's address and its headers, and has no `include_bodies` |
+| `clients` | The coding tools on core's computer, whether each is connected, and the model it starts with. Not over `/mcp` |
 | `set_client_model` | Connects a coding tool, or changes the model it starts with, as `pluxy tool connect <tool> --model <model>` |
 
 Every tool but `set_client_model` only reads, and says so in its MCP annotations. A tool's answer is
@@ -280,9 +280,10 @@ other than its flags exits 2; `pluxy mcp -h` prints its flags.
 
 An agent on another computer, or in a sandbox that cannot run `pluxy`, reaches the same tools over
 HTTP at core's `/mcp`, with an agent key that [`pluxy key agent add`](#pluxy-key-agent-add) makes and
-prints. That key reaches the tools that only read and nothing else: not `set_client_model`, not the
-request bodies (`request_detail` takes no `include_bodies` there), and no other route of core; it
-works whatever `management_allow_remote` says ([management-api.md](management-api.md#agent-tools-over-http)).
+prints. That key reaches the tools about accounts and requests that only read and nothing else: not
+`set_client_model`, not `clients`, not the request or reply bodies, the client addresses or the
+headers of the request log (`request_detail` takes no `include_bodies` there), and no other route of
+core; it works whatever `management_allow_remote` says ([management-api.md](management-api.md#agent-tools-over-http)).
 The address is core's as the agent's computer reaches it, such as `http://192.168.1.20:7589/mcp`;
 a new core listens on `127.0.0.1` only, and [`pluxy network`](#pluxy-network) says what to change so
 other computers reach it. Give the agent the address and the key:

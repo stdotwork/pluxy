@@ -14,8 +14,8 @@ const MCPPath = "/mcp"
 
 func serveMCP(mux *http.ServeMux, src Source, keys *throttle) {
 	mux.HandleFunc(MCPPath, accessLog(func(w http.ResponseWriter, r *http.Request) {
-		if !mcpserver.SameOrigin(r) {
-			mcpserver.WriteError(w, http.StatusForbidden, mcpserver.CodeInvalidRequest, "Origin "+strconv.Quote(r.Header.Get("Origin"))+" is not this server's own origin")
+		if mcpserver.HasOrigin(r) {
+			mcpserver.WriteError(w, http.StatusForbidden, mcpserver.CodeInvalidRequest, "a request with an Origin header, which a web page sends, is refused: "+MCPPath+" is for MCP clients, which send none")
 			return
 		}
 		if r.Method != http.MethodPost {
@@ -32,7 +32,7 @@ func serveMCP(mux *http.ServeMux, src Source, keys *throttle) {
 			mcpserver.WriteError(w, http.StatusServiceUnavailable, mcpserver.CodeInvalidRequest, "this core does not serve its agent tools")
 			return
 		}
-		tools := &mcpserver.Server{Management: g.AgentTools(r), Offer: agenttools.IsReadOnly, WithoutBodies: true}
+		tools := &mcpserver.Server{Management: g.AgentTools(r), Offer: agenttools.IsRemote, Remote: true}
 		tools.Post(w, r)
 	}))
 }

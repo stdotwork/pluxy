@@ -635,8 +635,8 @@ shaped like `management.Client.Call`, then shapes the reply; `Server.Offer` pick
 offered. `mcp.go` finds core as every client command does (`target.go`), passes a caller backed by
 `management.Client` and words a tool's failure as the command's error. `internal/mcpserver/server_test.go`
 drives the server against a fake core, `cmd/pluxy/mcp_test.go` the program's flags and how it finds
-core, and `e2e/mcp_test.go` the program against a real one. Its tool names, and which of them only
-read, are in `internal/agenttools`, which core reads too when a connect adds `pluxy mcp` to a coding tool
+core, and `e2e/mcp_test.go` the program against a real one. Its tool names, which of them only
+read and which of those core serves over HTTP are in `internal/agenttools`, which core reads too when a connect adds `pluxy mcp` to a coding tool
 (`core/setup_agenttools.go`: the add-on's `agent-tools-apply` and `agent-tools-clear`). Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
 user service, on macOS from a launch agent, or on Windows from a sign-in task, through `next/internal/service`; the desktop app's "Keep pluxy running when the app is

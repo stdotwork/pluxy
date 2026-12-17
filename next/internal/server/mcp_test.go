@@ -22,7 +22,7 @@ const (
 	mcpTestStatus   = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{}}}`
 )
 
-type glanceOnly struct{ callers *[]*http.Request }
+type glanceOnly struct{}
 
 func (g glanceOnly) Call(_ context.Context, method, path string, _ url.Values, _, _ any) ([]byte, error) {
 	if path == "/glance" {
@@ -47,7 +47,7 @@ func mcpTestHandler(t *testing.T) (http.Handler, *[]*http.Request) {
 	var callers []*http.Request
 	g := &Generation{Config: cfg, Router: router, Attempt: attempt, Quota: quotasource.Empty, AgentTools: func(caller *http.Request) mcpserver.Management {
 		callers = append(callers, caller)
-		return glanceOnly{&callers}
+		return glanceOnly{}
 	}}
 	return NewHandler(fixedSource{g}, nil), &callers
 }
@@ -61,6 +61,10 @@ func mcpRequest(h http.Handler, method, from, key, body string, headers map[stri
 	for k, v := range headers {
 		r.Header.Set(k, v)
 	}
+	return serveMCPRequest(h, r)
+}
+
+func serveMCPRequest(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
@@ -77,7 +81,7 @@ func TestAgentKeyReachesTheToolsAndNothingElse(t *testing.T) {
 		t.Errorf("the tools were not given the agent's own request: %v", *callers)
 	}
 	list := mcpRequest(h, http.MethodPost, from, "", mcpTestList, map[string]string{"X-Api-Key": mcpTestAgentKey})
-	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), "set_client_model") || !strings.Contains(list.Body.String(), `"name":"clients"`) {
+	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), "set_client_model") || strings.Contains(list.Body.String(), `"name":"clients"`) || !strings.Contains(list.Body.String(), `"name":"status"`) {
 		t.Errorf("tools/list with the agent key in x-api-key: %d %s", list.Code, list.Body)
 	}
 
@@ -102,14 +106,15 @@ func TestMCPRefusals(t *testing.T) {
 		message     string
 		auth        string
 	}{
-		"no key":        {http.MethodPost, "", nil, http.StatusUnauthorized, "missing agent key", `Bearer realm="pluxy"`},
-		"wrong key":     {http.MethodPost, "pa-wrong", nil, http.StatusUnauthorized, "invalid agent key", `Bearer realm="pluxy", error="invalid_token"`},
-		"client key":    {http.MethodPost, quotaTestClientKey, nil, http.StatusUnauthorized, "this route takes an agent key, not a client key or a quota key: make one with pluxy key agent add", `Bearer realm="pluxy", error="invalid_token"`},
-		"quota key":     {http.MethodPost, quotaTestQuotaKey, nil, http.StatusUnauthorized, "this route takes an agent key", `Bearer realm="pluxy", error="invalid_token"`},
-		"GET":           {http.MethodGet, mcpTestAgentKey, nil, http.StatusMethodNotAllowed, "/mcp takes POST, not GET", ""},
-		"DELETE":        {http.MethodDelete, mcpTestAgentKey, nil, http.StatusMethodNotAllowed, "/mcp takes POST, not DELETE", ""},
-		"other origin":  {http.MethodPost, mcpTestAgentKey, map[string]string{"Origin": "http://evil.example"}, http.StatusForbidden, `Origin \"http://evil.example\" is not this server's own origin`, ""},
-		"origin, again": {http.MethodPost, mcpTestAgentKey, map[string]string{"Origin": "https://core.example:7589"}, http.StatusForbidden, "is not this server's own origin", ""},
+		"no key":       {http.MethodPost, "", nil, http.StatusUnauthorized, "missing agent key", `Bearer realm="pluxy"`},
+		"wrong key":    {http.MethodPost, "pa-wrong", nil, http.StatusUnauthorized, "invalid agent key", `Bearer realm="pluxy", error="invalid_token"`},
+		"client key":   {http.MethodPost, quotaTestClientKey, nil, http.StatusUnauthorized, "this route takes an agent key, not a client key or a quota key: make one with pluxy key agent add", `Bearer realm="pluxy", error="invalid_token"`},
+		"quota key":    {http.MethodPost, quotaTestQuotaKey, nil, http.StatusUnauthorized, "this route takes an agent key", `Bearer realm="pluxy", error="invalid_token"`},
+		"GET":          {http.MethodGet, mcpTestAgentKey, nil, http.StatusMethodNotAllowed, "/mcp takes POST, not GET", ""},
+		"DELETE":       {http.MethodDelete, mcpTestAgentKey, nil, http.StatusMethodNotAllowed, "/mcp takes POST, not DELETE", ""},
+		"other origin": {http.MethodPost, mcpTestAgentKey, map[string]string{"Origin": "http://evil.example"}, http.StatusForbidden, "a request with an Origin header", ""},
+		"own origin":   {http.MethodPost, mcpTestAgentKey, map[string]string{"Origin": "http://core.example:7589"}, http.StatusForbidden, "a request with an Origin header", ""},
+		"empty origin": {http.MethodPost, mcpTestAgentKey, map[string]string{"Origin": ""}, http.StatusForbidden, "a request with an Origin header", ""},
 	} {
 		w := mcpRequest(h, c.method, "127.0.0.1", c.key, mcpTestStatus, c.headers)
 		if w.Code != c.status || w.Header().Get("Content-Type") != "application/json" || !strings.Contains(w.Body.String(), c.message) || !strings.HasPrefix(w.Body.String(), `{"jsonrpc":"2.0","error":{"code":-32600,`) {
@@ -125,9 +130,15 @@ func TestMCPRefusals(t *testing.T) {
 	if len(*callers) != 0 {
 		t.Errorf("a refused request reached the tools %d times", len(*callers))
 	}
-	same := mcpRequest(h, http.MethodPost, "127.0.0.1", mcpTestAgentKey, mcpTestStatus, map[string]string{"Origin": "http://core.example:7589"})
-	if same.Code != http.StatusOK {
-		t.Errorf("core's own origin: %d %s", same.Code, same.Body)
+	rebound := httptest.NewRequest(http.MethodPost, "http://rebound.example:7589"+MCPPath, strings.NewReader(mcpTestStatus))
+	rebound.RemoteAddr = "127.0.0.1:4321"
+	rebound.Header.Set("Authorization", "Bearer "+mcpTestAgentKey)
+	rebound.Header.Set("Origin", "http://rebound.example:7589")
+	if w := serveMCPRequest(h, rebound); w.Code != http.StatusForbidden {
+		t.Errorf("a page on a rebound name, whose Origin matches its Host: %d %s, want 403", w.Code, w.Body)
+	}
+	if w := mcpRequest(h, http.MethodPost, "127.0.0.1", mcpTestAgentKey, mcpTestStatus, nil); w.Code != http.StatusOK {
+		t.Errorf("a request with no Origin: %d %s", w.Code, w.Body)
 	}
 }
 

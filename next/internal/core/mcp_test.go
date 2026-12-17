@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +18,12 @@ const mcpCoreAgentKey = "pa-agent-key-for-core-tests-01"
 
 func startHTTPToolsCore(t *testing.T) http.Handler {
 	t.Helper()
+	_, h := startHTTPToolsCoreWith(t)
+	return h
+}
+
+func startHTTPToolsCoreWith(t *testing.T) (*Core, http.Handler) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.json")
 	config := `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","agent_keys":["` + mcpCoreAgentKey + `"]}`
 	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
@@ -30,7 +37,7 @@ func startHTTPToolsCore(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(ManagementPrefix, c.Management())
 	mux.Handle("/", server.NewHandler(c, c.Bindings()))
-	return server.WithClientIP(c.Config, mux)
+	return c, server.WithClientIP(c.Config, mux)
 }
 
 func agentCall(t *testing.T, h http.Handler, peer, body string) (int, string) {
@@ -93,4 +100,31 @@ func TestAgentToolsAnswerAnotherComputerWithoutRemoteManagement(t *testing.T) {
 	if text, failed := toolText(t, body); !failed || !strings.Contains(text, "account quota") {
 		t.Errorf("refresh_quota with a path for an account: %s", text)
 	}
+}
+
+func TestAgentToolsTransportOnlyReads(t *testing.T) {
+	c, _ := startHTTPToolsCoreWith(t)
+	caller := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	caller.RemoteAddr = "192.0.2.10:4321"
+	transport := inProcess{core: c, caller: caller}
+
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		req, err := http.NewRequest(method, inProcessURL+management.Prefix+"/accounts/none", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res, err := transport.RoundTrip(req); !errors.Is(err, errOnlyReads) || res != nil {
+			t.Errorf("%s: %v, %v, want errOnlyReads", method, res, err)
+		}
+	}
+
+	req, err := http.NewRequest(http.MethodGet, inProcessURL+management.Prefix+"/glance", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := transport.RoundTrip(req)
+	if err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("GET /glance: %v, %v", res, err)
+	}
+	res.Body.Close()
 }

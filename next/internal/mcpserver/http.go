@@ -49,15 +49,8 @@ func writeJSON(w http.ResponseWriter, status int, b []byte) {
 	w.Write(b)
 }
 
-func SameOrigin(r *http.Request) bool {
-	if len(r.Header.Values("Origin")) == 0 {
-		return true
-	}
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	return strings.EqualFold(r.Header.Get("Origin"), scheme+"://"+r.Host)
+func HasOrigin(r *http.Request) bool {
+	return len(r.Header.Values("Origin")) > 0
 }
 
 type envelope struct {

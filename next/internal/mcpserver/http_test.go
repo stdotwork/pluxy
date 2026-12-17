@@ -50,7 +50,7 @@ func modern(method, name string) map[string]string {
 
 func overHTTP(t *testing.T) *Server {
 	s := serverFor(fakeCore(t), "k")
-	s.Offer, s.WithoutBodies = agenttools.IsReadOnly, true
+	s.Offer, s.Remote = agenttools.IsRemote, true
 	return s
 }
 
@@ -68,7 +68,7 @@ func TestPostAnswersEachEra(t *testing.T) {
 		Instructions    string `json:"instructions"`
 	}
 	json.Unmarshal(init.reply.Result, &result)
-	if result.ProtocolVersion != "2025-06-18" || strings.Contains(result.Instructions, "set_client_model") || !strings.Contains(result.Instructions, "clients") {
+	if result.ProtocolVersion != "2025-06-18" || strings.Contains(result.Instructions, "set_client_model") || strings.Contains(result.Instructions, "clients") {
 		t.Errorf("initialize: %s", init.reply.Result)
 	}
 	note := post(t, s, `{"jsonrpc":"2.0","method":"notifications/initialized"}`, map[string]string{"MCP-Protocol-Version": "2025-06-18", "Mcp-Session-Id": "from-another-server"})
@@ -177,12 +177,14 @@ func TestOverHTTPToolsKeepThePromptsAndChangeNothing(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(names, ",") != strings.Join(agenttools.ReadOnly(), ",") {
-		t.Errorf("tools over HTTP: %v, want %v", names, agenttools.ReadOnly())
+	if strings.Join(names, ",") != strings.Join(agenttools.Remote(), ",") {
+		t.Errorf("tools over HTTP: %v, want %v", names, agenttools.Remote())
 	}
-	refused := post(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"set_client_model","arguments":{"tool":"claude-code","model":"m1"}}}`, nil)
-	if refused.reply.Error == nil || refused.reply.Error.Code != -32602 {
-		t.Errorf("set_client_model over HTTP: %s", refused.body)
+	for _, name := range []string{"set_client_model", "clients"} {
+		refused := post(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"`+name+`","arguments":{"tool":"claude-code","model":"m1"}}}`, nil)
+		if refused.reply.Error == nil || refused.reply.Error.Code != -32602 {
+			t.Errorf("%s over HTTP: %s", name, refused.body)
+		}
 	}
 	for _, args := range []string{`{"id":"t9","include_bodies":true}`, `{"id":"t9","include_bodies":false}`} {
 		got := post(t, s, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"request_detail","arguments":`+args+`}}`, nil)
@@ -191,8 +193,36 @@ func TestOverHTTPToolsKeepThePromptsAndChangeNothing(t *testing.T) {
 		}
 	}
 	detail := post(t, s, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"request_detail","arguments":{"id":"t9"}}}`, nil)
-	if text := resultOf(t, detail.reply).Content[0].Text; strings.Contains(text, "my private prompt") || strings.Contains(text, "include_bodies") || !strings.Contains(text, "bytes left out]") {
-		t.Errorf("request_detail over HTTP: %s", text)
+	text := logOf(t, resultOf(t, detail.reply).Content[0].Text)
+	for _, leaked := range []string{"my private prompt", "usage limit reached", "include_bodies", "203.0.113.9", "agent-secret", "=== HEADERS ===", "Authorization"} {
+		if strings.Contains(text, leaked) {
+			t.Errorf("request_detail over HTTP leaks %q: %s", leaked, text)
+		}
+	}
+	for _, kept := range []string{"=== REQUEST INFO ===", "URL: /v1/messages", "=== UPSTREAM REQUEST ===", "Account: work", "=== UPSTREAM RESPONSE ===\nStatus: 429\nRetry-After: 60\n[43 bytes left out]\n", "=== RESPONSE ===\nStatus: 429\nContent-Type: application/json\n[53 bytes left out]\n", "bytes left out]"} {
+		if !strings.Contains(text, kept) {
+			t.Errorf("request_detail over HTTP lost %q: %s", kept, text)
+		}
+	}
+	if n := strings.Count(text, "bytes left out]"); n != 4 {
+		t.Errorf("request_detail over HTTP left out %d bodies, want the request, upstream request, upstream response and reply: %s", n, text)
+	}
+}
+
+func TestRefreshQuotaOverHTTPReusesAMinuteOldReading(t *testing.T) {
+	for _, remote := range []bool{true, false} {
+		seen := &routes{}
+		s := &Server{Management: seen, Remote: remote}
+		if res := resultOf(t, exchangeWith(t, s, callLine(1, "refresh_quota", `{"account":"work"}`))[0]); res.IsError {
+			t.Fatalf("remote %v: %+v", remote, res)
+		}
+		want := "GET /accounts/work/quota?"
+		if remote {
+			want += "max_age=60s"
+		}
+		if len(seen.paths) == 0 || seen.paths[0] != want {
+			t.Errorf("remote %v: the quota route was called as %q, want %q", remote, seen.paths, want)
+		}
 	}
 }
 
@@ -229,16 +259,13 @@ func TestToolArgumentsStayInTheirRoute(t *testing.T) {
 	}
 }
 
-func TestSameOrigin(t *testing.T) {
+func TestHasOrigin(t *testing.T) {
 	for origin, want := range map[string]bool{
-		"":                          true,
-		"http://core.example:7589":  true,
-		"HTTP://Core.Example:7589":  true,
-		"http://evil.example":       false,
-		"http://core.example":       false,
-		"https://core.example:7589": false,
-		"null":                      false,
-		"(empty)":                   false,
+		"":                         false,
+		"http://core.example:7589": true,
+		"http://evil.example":      true,
+		"null":                     true,
+		"(empty)":                  true,
 	} {
 		r := httptest.NewRequest(http.MethodPost, "http://core.example:7589/mcp", nil)
 		switch origin {
@@ -248,7 +275,7 @@ func TestSameOrigin(t *testing.T) {
 		default:
 			r.Header.Set("Origin", origin)
 		}
-		if got := SameOrigin(r); got != want {
+		if got := HasOrigin(r); got != want {
 			t.Errorf("Origin %q: %v, want %v", origin, got, want)
 		}
 	}

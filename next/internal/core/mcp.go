@@ -13,7 +13,10 @@ import (
 
 const inProcessURL = "http://core.in-process"
 
-var errNoManagement = errors.New("core's management API is not running")
+var (
+	errNoManagement = errors.New("core's management API is not running")
+	errOnlyReads    = errors.New("the agent tools only read: core's in-process management calls take GET alone")
+)
 
 func (c *Core) agentTools(caller *http.Request) mcpserver.Management {
 	return &management.Client{URL: inProcessURL, Name: "mcp", HTTP: &http.Client{
@@ -28,6 +31,12 @@ type inProcess struct {
 }
 
 func (p inProcess) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodGet {
+		if req.Body != nil {
+			req.Body.Close()
+		}
+		return nil, errOnlyReads
+	}
 	m := p.core.served.Load()
 	if m == nil {
 		return nil, errNoManagement
