@@ -49,8 +49,47 @@ the header says. So a proxy on this machine that forwards calls from elsewhere d
 to them, as long as it adds one of those headers. Apache, Caddy, Traefik, ngrok, Tailscale Serve and
 Cloudflare do by default; nginx, HAProxy and a raw TCP forward (such as `tailscale serve --tcp` or
 `--tls-terminated-tcp`, or an SSH tunnel) add none, and every call they pass on counts as from this
-machine. Have such a proxy send `X-Forwarded-For` (in nginx,
+machine, except where core sees that Tailscale passed it on (below). That includes an SSH tunnel
+(`ssh -L`) to a machine that runs Tailscale SSH: Tailscale SSH opens the tunnel's connection to core
+from inside `tailscaled`, so on Linux a call through it counts as passed on, not from this machine,
+wherever core sees that `tailscaled` hold it. Have such a proxy send `X-Forwarded-For` (in nginx,
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+
+Tailscale passes some calls from the tailnet on to `127.0.0.1` without a header. In userspace
+networking (`tailscaled --tun=userspace-networking`, which Tailscale's container image uses by
+default, Synology falls back to when it cannot make a TUN device, and ChromeOS's Linux container uses
+by default), it passes every connection to this machine's Tailscale addresses on to `127.0.0.1` at
+the same port, so a core that listens only on `127.0.0.1` is reachable from the tailnet there. In any
+mode, `tailscale serve --tcp` and `--tls-terminated-tcp` pass their connections on the same way. On
+Linux, core looks up who holds the other end of a loopback call's connection (in `/proc`). When that
+is a program named `tailscaled`, whatever its flags, the call counts as passed on by a proxy on this
+machine that core cannot tell callers apart behind (below): not from this machine, at `127.0.0.1`.
+While a `tailscaled` runs whose open connections core can see, or one it cannot see that may use
+userspace networking (below), two more kinds of loopback call count as passed on too: one whose
+connection core cannot find at all (its program has closed it already), and any call while core
+fails to list a `tailscaled`'s open files for a reason other than permission. Where core cannot see
+a `tailscaled`'s open connections (it runs as root and core as another user, or as core's user with
+a capability core lacks, such as `CAP_NET_ADMIN` given by its systemd unit), core goes by the user
+instead, and only for a `tailscaled` that may use userspace networking (its `--tun` lists
+`userspace-networking`, or it has no `--tun` and runs on Synology or in ChromeOS's Linux container): a connection opened by that user
+counts as passed on, so while it runs, root's own calls to core do not count as from this machine.
+When that `tailscaled` runs as core's own user, core's user's calls are the ones that stop counting as
+from this machine: the `pluxy` command, and the desktop app, are then refused where only this machine
+may call (403 `remote_disabled` with remote management off). Run such a `tailscaled` as another user,
+or without the capability.
+So behind a root `tailscaled` with a TUN device, when core runs as another user, a call through
+`tailscale serve --tcp` counts as from this machine.
+
+Core does not see a `tailscaled` outside its own process namespace, or one hidden by `/proc`'s
+`hidepid` option. The usual container setup is such a case: Tailscale in a sidecar container that
+shares core's network namespace (Docker Compose's `network_mode: service:<tailscale container>`, or a
+Kubernetes pod) passes tailnet calls on to core's `127.0.0.1`, and they count as from this machine.
+There `management_allow_remote` does not stop tailnet devices, and five wrong management keys only
+block for 10 seconds, so the management key alone guards the API: keep a long random one (as
+`pluxy init` makes), keep `management_allow_remote` off so that callers reaching core any other way
+are still refused, and limit which tailnet devices may reach core's port with Tailscale's access
+rules. Core does not look on macOS or Windows, whose Tailscale apps give the machine a network
+interface; there calls Tailscale passes on to `127.0.0.1` count as from this machine.
 
 A proxy on this machine that runs as root, as Tailscale Serve and Funnel do where Tailscale runs as
 root (tailscaled on Linux; on macOS the Standalone app and the open-source tailscaled, not the Mac
@@ -94,14 +133,23 @@ a row from ...`).
 Wrong client keys that arrive through a proxy on this machine that core cannot tell callers apart
 behind (one not in `trusted_proxies` and not a root proxy, above) are not counted, so one
 caller cannot block every caller of that proxy. Put such a proxy in `trusted_proxies` to have its
-callers counted one by one.
+callers counted one by one. Calls that core sees Tailscale pass on (above) are the exception, with or
+without a forwarding header: they are all counted together, on the count that the callers of a root
+proxy at the same loopback address share (below), and so are their wrong management keys, on that
+count for management keys. Core cannot tell the tailnet devices behind them apart, so it does not
+count them one by one: 50 wrong keys of a kind from any of them block that kind of call from every
+device Tailscale passes on, and through a root proxy at that address, for 30 minutes.
 
 Behind a root proxy on this machine (above), each client is counted on its own, and all of them
-together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block
-every call through it for 30 minutes, and a right key from any of them clears that count. Through a
+together are counted too, on a count that a right key does not clear: the count forgets one wrong
+key every 36 seconds instead, so callers cannot take turns guessing between right keys. 50 wrong
+keys through that proxy that the count has not yet forgotten, from any mix of clients, block every
+call through it for 30 minutes. Through a
 raw TCP forward run as root, such as `tailscale serve --tcp`, what a caller sends arrives as it sent
-it: a caller that sends `X-Forwarded-For` names its own address and is held to those 50 tries, and a
-caller that sends no forwarding header counts as from this machine (above).
+it: a caller that sends `X-Forwarded-For` names its own address and is held to those 50 tries. A
+caller that sends no forwarding header counts as from this machine, except through
+`tailscale serve --tcp` wherever core sees `tailscaled` hold the connection (above): there it counts
+as passed on, and its wrong keys go on the same count of 50.
 
 ### Where the key is kept
 
@@ -590,7 +638,7 @@ stops. A key the browser remembered from an earlier sign-in is left as it is.
 | Call | What it does |
 | --- | --- |
 | `POST /panel/codes` | Makes a sign-in code for the panel: `{"code": "<code>", "expires_at": "<time>"}`, the time a minute away. It takes only core's local key, the key the desktop app uses for the core it runs, and only in a call from this machine (403 `local_only` otherwise): a call with a management key is 403 `local_key_only`, because the local key the panel gets for a code outlives a rotation of the management key. Core keeps a SHA-256 digest of each code, never the code, in memory only, and at most 16 at a time: a seventeenth pushes out the oldest |
-| `POST /panel/sign-in` | `{"code": "<code>"}` and no key: replies `{"key": "<core's local key>"}` with `Cache-Control: no-store`, and the code stops working. Core takes a code only from the panel of this core, opened in a browser on this computer: the call must come from a loopback address and from this machine as [above](#where-a-call-comes-from), name a loopback address or `localhost` as its `Host`, and carry an `Origin` that is this core's own address (`http://`, or `https://` with TLS on, then the `Host`); otherwise 403 `local_only`, which leaves the code as it was. On Linux and macOS, core also looks up which user owns the connection's socket and takes the code only when that is the user core runs as: a call from a program of another user, or one whose socket core cannot find (such as a client that closed its sending side after the request), is refused the same way, with a message that says which of the two it was (the other refusals say the call must come from the panel, in a browser on this computer). A code that is wrong, already traded or more than a minute old is 401 `unauthorized` and counts on a count of its own for sign-in codes, not on the count of wrong management keys ([Wrong keys](#where-a-call-comes-from)): five in a row block further sign-in codes from this machine for 10 seconds (403 `blocked`, with `Retry-After: 10`) and a right code clears the count. Calls with a key, core's local key included, are never blocked by wrong codes, and wrong keys do not block sign-in codes. No code at all is 401 and does not count |
+| `POST /panel/sign-in` | `{"code": "<code>"}` and no key: replies `{"key": "<core's local key>"}` with `Cache-Control: no-store`, and the code stops working. Core takes a code only from the panel of this core, opened in a browser on this computer: the call must come from a loopback address and from this machine as [above](#where-a-call-comes-from), name a loopback address or `localhost` as its `Host`, and carry an `Origin` that is this core's own address (`http://`, or `https://` with TLS on, then the `Host`); otherwise 403 `local_only`, which leaves the code as it was. On Linux and macOS, core also looks up which user owns the connection's socket and takes the code only when that is the user core runs as: a call from a program of another user, or one whose socket core cannot find (such as, on macOS, a client that closed its sending side after the request; on Linux such a socket still names its owner), is refused the same way, with a message that says which of the two it was (the other refusals say the call must come from the panel, in a browser on this computer). A code that is wrong, already traded or more than a minute old is 401 `unauthorized` and counts on a count of its own for sign-in codes, not on the count of wrong management keys ([Wrong keys](#where-a-call-comes-from)): five in a row block further sign-in codes from this machine for 10 seconds (403 `blocked`, with `Retry-After: 10`) and a right code clears the count. Calls with a key, core's local key included, are never blocked by wrong codes, and wrong keys do not block sign-in codes. No code at all is 401 and does not count |
 
 ## Setup
 

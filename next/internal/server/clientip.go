@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 )
 
 var forwardingHeaders = map[string]bool{
@@ -96,12 +97,14 @@ func parseClient(s string) (netip.Addr, bool) {
 	return a.Unmap(), true
 }
 
-func remoteAddr(r *http.Request) netip.Addr {
+func remoteAddr(r *http.Request) netip.Addr { return remoteAddrPort(r).Addr() }
+
+func remoteAddrPort(r *http.Request) netip.AddrPort {
 	ap, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil {
-		return netip.Addr{}
+		return netip.AddrPort{}
 	}
-	return ap.Addr().Unmap()
+	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
 }
 
 func localAddrPort(r *http.Request) netip.AddrPort {
@@ -142,8 +145,31 @@ func clientOf(trusted []netip.Prefix, r *http.Request) client {
 	if local := localAddr(r); c.addr.IsValid() && local == c.addr {
 		c.ownAddress = true
 	}
-	c.forwarded = carriesForwarding(r.Header)
+	c.forwarded = carriesForwarding(r.Header) || c.thisMachine() && passedOnByTailscale(r)
 	return c
+}
+
+var tailscaleHandedOver = heldByTailscale
+
+type connFacts struct {
+	once       sync.Once
+	handedOver bool
+}
+
+type connFactsKey struct{}
+
+func ConnContext(ctx context.Context, _ net.Conn) context.Context {
+	return context.WithValue(ctx, connFactsKey{}, &connFacts{})
+}
+
+func passedOnByTailscale(r *http.Request) bool {
+	peer, local := remoteAddrPort(r), localAddrPort(r)
+	f, ok := r.Context().Value(connFactsKey{}).(*connFacts)
+	if !ok {
+		return tailscaleHandedOver(peer, local)
+	}
+	f.once.Do(func() { f.handedOver = tailscaleHandedOver(peer, local) })
+	return f.handedOver
 }
 
 func clientFor(r *http.Request) client {
@@ -212,11 +238,11 @@ func rootProxied(r *http.Request) (netip.Addr, bool) {
 	if !ok {
 		return netip.Addr{}, false
 	}
-	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil {
+	peer := remoteAddrPort(r)
+	if !peer.IsValid() {
 		return netip.Addr{}, false
 	}
-	if !ownerOf(r)(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), localAddrPort(r)) {
+	if !ownerOf(r)(peer, localAddrPort(r)) {
 		return netip.Addr{}, false
 	}
 	return a, true

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func TestAPanelCodeOnARealConnection(t *testing.T) {
 	}
 }
 
-func TestAPanelCodeIsRefusedToAClientThatHalfClosesItsConnection(t *testing.T) {
+func TestAClientThatHalfClosesItsConnectionIsStillKnownByItsOwner(t *testing.T) {
 	m, _ := panelManagement(t)
 	sameUser = openedByThisUser
 	code := issuePanelCode(t, m)
@@ -69,10 +70,11 @@ func TestAPanelCodeIsRefusedToAClientThatHalfClosesItsConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	defer close(gate)
 	peer := netip.MustParseAddrPort(conn.LocalAddr().String())
 	local := netip.MustParseAddrPort(addr)
-	if _, ok := connOwner(peer, local); !ok {
-		t.Fatalf("the connection %s to %s is not listed as established, so this test shows nothing", peer, local)
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := conn.Write([]byte(panelPost(addr, code))); err != nil {
 		t.Fatal(err)
@@ -80,27 +82,21 @@ func TestAPanelCodeIsRefusedToAClientThatHalfClosesItsConnection(t *testing.T) {
 	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, ok := connOwner(peer, local); !ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the half-closed connection is still listed as established")
-		}
-		time.Sleep(5 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	if uid, ok := connOwner(peer, local); !ok || uid != uint32(os.Getuid()) {
+		t.Fatalf("the half-closed connection %s to %s: owner %d, found %v; want uid %d, found", peer, local, uid, ok, os.Getuid())
 	}
-	close(gate)
+	select {
+	case gate <- struct{}{}:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request never reached core's handler")
+	}
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	var reply struct{ Error struct{ Code string } }
-	_ = json.NewDecoder(resp.Body).Decode(&reply)
-	if resp.StatusCode != http.StatusForbidden || reply.Error.Code != "local_only" {
-		t.Errorf("a client that half-closed after sending: %d %s, want 403 local_only", resp.StatusCode, reply.Error.Code)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("a client of this user that half-closed after sending: %d, want 200", resp.StatusCode)
 	}
-	sameUser = func(peer, local netip.AddrPort) connUser { return connUserThis }
-	signedInKey(t, servePanel(m, panelSignInRequest(code)))
 }
