@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/scrub"
@@ -26,7 +27,16 @@ const (
 )
 
 func ErrorText(s string) string {
-	s = strings.Join(strings.Fields(scrub.Text(s)), " ")
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, scrub.Text(s))
+	s = strings.Join(strings.Fields(s), " ")
 	if utf8.RuneCountInString(s) <= MaxErrorRunes {
 		return s
 	}

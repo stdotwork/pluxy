@@ -1835,14 +1835,16 @@ account is the home's, else the account's public ID on the device. `error_code` 
 `provider` and no `account`.
 
 A failed event also has `error`, the message the client was sent: one line of at most 300 characters,
-with secrets removed, and left out when there is none. `retry_at` (RFC 3339,
-UTC, whole seconds) is when the reply told the client to try again, and is left out when it told none:
-the usage-limit reply's reset time, or the time `Retry-After` named (counted from when the reply was
-sent, rounded up) on a 429, 503 or 529. A Responses WebSocket turn has it only when its `error` message
-carries the reset or `Retry-After`. A reply that stops the client
-(`X-Should-Retry: false`) has no `retry_at`. Both fields are kept in the usage files, in
-`GET /usage/export` and in `request.finished`, and `POST /usage/import` cleans an imported `error` the same way (secrets
-removed, one line, at most 300 characters). The `id` of a request that failed before any account was
+with secrets, control characters and invisible formatting characters removed, and left out when there
+is none. `retry_at` (RFC 3339, UTC, whole seconds) is when the reply told the client to try again, and
+is left out when it told none: the usage-limit reply's reset time, or the time `Retry-After` named
+(counted from when the reply was sent, rounded up, at most a year) on a 429, 503 or 529, which with
+`routing.quota_response_mode` `retryable` is when the soonest account's quota comes back. A Responses
+WebSocket turn has it only when its `error` message carries the reset or `Retry-After`. A reply other
+than the usage-limit reply that stops the client (`X-Should-Retry: false`) has no `retry_at`. Both
+fields are kept in the usage files, in `GET /usage/export` and in `request.finished` (a package gets
+`retry_at` but not `error`, [protocol.md](protocol.md)), and `POST /usage/import` cleans an imported
+`error` the same way (secrets and control characters removed, one line, at most 300 characters). The `id` of a request that failed before any account was
 picked (a model no account serves, for instance) is the trace ID its reply carried, so
 `GET /request-log-by-id/{id}` finds its request log.
 

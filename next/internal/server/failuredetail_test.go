@@ -14,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 func failureHandler(t *testing.T, accounts []route.Account, e *llm.Error) (http.Handler, *usage.Store) {
@@ -143,6 +144,9 @@ func TestMeterRetryAtOnlyWhatTheReplyTold(t *testing.T) {
 		{"usage limit on a socket", &llm.Error{Status: 429, UsageLimit: &llm.UsageLimit{ResetsAt: reset, At: now}}, 429, true, "2026-12-15T13:00:00Z"},
 		{"socket without a quota reset sends no retry after", &llm.Error{Status: 429, RetryAfterMS: 30000}, 429, true, ""},
 		{"socket with a quota reset", &llm.Error{Status: 429, RetryAfterMS: 30000, QuotaResetsAt: now.Add(30 * time.Second)}, 429, true, "2026-12-15T10:00:31Z"},
+		{"retryable quota: the soonest account, not the last error's wait", &llm.Error{Status: 429, RetryAfterMS: 7_200_000, Exhausted: &llm.Exhausted{Retryable: true, At: now, Until: now.Add(4 * time.Minute)}}, 429, false, "2026-12-15T10:04:01Z"},
+		{"retryable quota on a socket", &llm.Error{Status: 429, Exhausted: &llm.Exhausted{Retryable: true, At: now, Until: now.Add(4 * time.Minute)}}, 429, true, "2026-12-15T10:04:01Z"},
+		{"a wait past a year is a year", &llm.Error{Status: 429, RetryAfterMS: 1 << 62}, 429, false, now.Add(llm.WholeSeconds(sdk.MaxRetryAfter) + time.Second - 1).Truncate(time.Second).Format(time.RFC3339)},
 	} {
 		m := &meter{socket: c.socket}
 		got := ""

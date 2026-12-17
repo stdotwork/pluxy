@@ -11,6 +11,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 type PriceFunc func(extension string, settings json.RawMessage, model string) (usage.Price, bool)
@@ -172,9 +173,12 @@ func (m *meter) retryAt(e *llm.Error, status int, now time.Time) *time.Time {
 
 func RetryAt(e *llm.Error, status int, socket bool, now time.Time) *time.Time {
 	var at time.Time
+	until, retryable := route.RetryableUntil(e)
 	switch {
 	case e.UsageLimit != nil:
 		at = e.UsageLimit.ResetsAt.UTC().Truncate(time.Second)
+	case retryable:
+		at = now.Add(llm.WholeSeconds(min(until.Sub(now), sdk.MaxRetryAfter)) + time.Second - 1).UTC().Truncate(time.Second)
 	case route.WaitCannotHelp(e):
 		return nil
 	case socket && e.QuotaResetsAt.IsZero():
@@ -182,7 +186,11 @@ func RetryAt(e *llm.Error, status int, socket bool, now time.Time) *time.Time {
 	case !socket && status != http.StatusTooManyRequests && status != http.StatusServiceUnavailable && status != 529:
 		return nil
 	case e.RetryAfterMS > 0:
-		at = now.Add(llm.WholeSeconds(time.Duration(e.RetryAfterMS)*time.Millisecond) + time.Second - 1).UTC().Truncate(time.Second)
+		wait := sdk.MaxRetryAfter
+		if e.RetryAfterMS < wait.Milliseconds() {
+			wait = time.Duration(e.RetryAfterMS) * time.Millisecond
+		}
+		at = now.Add(llm.WholeSeconds(wait) + time.Second - 1).UTC().Truncate(time.Second)
 	}
 	if at.IsZero() {
 		return nil

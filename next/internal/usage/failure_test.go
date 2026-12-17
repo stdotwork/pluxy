@@ -27,6 +27,9 @@ func TestErrorTextScrubsFlattensAndCaps(t *testing.T) {
 	if got := ErrorText(strings.Repeat("a", MaxErrorRunes)); len([]rune(got)) != MaxErrorRunes || strings.HasSuffix(got, "…") {
 		t.Errorf("a message of exactly the cap was cut: %d runes", len([]rune(got)))
 	}
+	if got := ErrorText("bad \x1b[2J\x1b]0;pwned\a thing \u202eevil\u200b\u2028end"); got != "bad [2J]0;pwned thing evil end" {
+		t.Errorf("control and format characters kept: %q", got)
+	}
 	if got := ErrorText(""); got != "" {
 		t.Errorf("empty = %q", got)
 	}

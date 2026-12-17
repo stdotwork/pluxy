@@ -333,6 +333,7 @@ func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
 	withoutName := e
 	withoutName.AccountName = ""
 	withoutName.DeviceName = ""
+	withoutName.Error = ""
 	want, _ := json.Marshal(withoutName)
 	got, _ := json.Marshal(usageRecord(e))
 	if string(got) != string(want) {
@@ -626,6 +627,18 @@ func TestAPackageHearsAccountEventsWithoutAccountNames(t *testing.T) {
 	}
 	if got := withoutAccountNames(protocol.Event{Type: management.EventQuotaUpdated, Data: json.RawMessage(`not json`)}); got.Data != nil {
 		t.Errorf("unreadable data reached a package as %s", got.Data)
+	}
+}
+
+func TestAPackageNeverReadsTheMessageAFailedRequestGotFromItsProvider(t *testing.T) {
+	retry := time.Date(2026, 12, 17, 18, 0, 0, 0, time.UTC)
+	ev := withoutAccountNames(protocol.Event{Type: management.EventRequestFinished, Data: json.RawMessage(`{"failed":true,"error":"input_value='my plan'","retry_at":"2026-12-17T18:00:00Z"}`)})
+	if strings.Contains(string(ev.Data), "my plan") || !strings.Contains(string(ev.Data), `"retry_at"`) {
+		t.Errorf("request.finished reached a package as %s, want retry_at without the error", ev.Data)
+	}
+	rec, err := json.Marshal(usageRecord(usage.Event{Failed: true, Error: "input_value='my plan'", RetryAt: &retry}))
+	if err != nil || strings.Contains(string(rec), "my plan") || !strings.Contains(string(rec), `"retry_at":"2026-12-17T18:00:00Z"`) {
+		t.Errorf("usage.query's record = %s (%v), want retry_at without the error", rec, err)
 	}
 }
 
