@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	maxLogBody = 2000
-	scanEvery  = time.Second
-	scanTries  = 10
+	maxLogBody     = 2000
+	scanEvery      = time.Second
+	scanTries      = 10
+	remoteQuotaAge = "60s"
 )
 
 type arguments map[string]any
@@ -36,6 +37,14 @@ func (a arguments) need(name string) (string, error) {
 		return s, nil
 	}
 	return "", fmt.Errorf("%s is required", name)
+}
+
+func (a arguments) id(name string) (string, error) {
+	s, err := a.need(name)
+	if err == nil && (s == "." || s == "..") {
+		return "", fmt.Errorf("%s %q is not an id", name, s)
+	}
+	return s, err
 }
 
 type tool struct {
@@ -315,13 +324,17 @@ func quota(c *session, a arguments) (any, error) {
 func accountPath(id string) string { return "/accounts/" + url.PathEscape(id) }
 
 func refreshQuota(c *session, a arguments) (any, error) {
-	id, err := a.need("account")
+	id, err := a.id("account")
 	if err != nil {
 		return nil, err
 	}
 	var q management.QuotaReply
 	command := Command{Words: "account quota", Args: []string{id}}
-	if _, err := c.try(command, http.MethodGet, accountPath(id)+"/quota", nil, nil, &q); err != nil {
+	var query url.Values
+	if c.server.Remote {
+		query = url.Values{"max_age": {remoteQuotaAge}}
+	}
+	if _, err := c.try(command, http.MethodGet, accountPath(id)+"/quota", query, nil, &q); err != nil {
 		var ae *management.APIError
 		if !errors.As(err, &ae) || ae.Status != http.StatusUnprocessableEntity || ae.Code != "unsupported" {
 			return nil, c.server.stepFailed(command, err)
@@ -444,8 +457,24 @@ func recentRequests(c *session, a arguments) (any, error) {
 	return out, nil
 }
 
+func forRemote(t tool) tool {
+	switch t.name {
+	case "request_detail":
+		t.description = "One request by its id: what the client sent pluxy and each attempt upstream, with their statuses. The bodies of the request and of the replies, the client's address and its headers are left out."
+		t.properties = map[string]any{"id": t.properties["id"]}
+	case "refresh_quota":
+		t.description = "Read one account's quota from its provider, reusing a reading less than a minute old. It reads quota only and sends no model request."
+	}
+	return t
+}
+
+var errBodiesHere = errors.New("include_bodies is offered only by pluxy mcp on core's computer: the request bodies hold the prompts")
+
 func requestDetail(c *session, a arguments) (any, error) {
-	id, err := a.need("id")
+	if _, sent := a["include_bodies"]; sent && c.server.Remote {
+		return nil, errBodiesHere
+	}
+	id, err := a.id("id")
 	if err != nil {
 		return nil, err
 	}
@@ -456,17 +485,21 @@ func requestDetail(c *session, a arguments) (any, error) {
 		return nil, err
 	}
 	bodies, _ := a["include_bodies"].(bool)
-	return map[string]any{"id": id, "log": trimLog(r.Content, bodies)}, nil
+	return map[string]any{"id": id, "log": trimLog(r.Content, bodies, c.server.Remote)}, nil
 }
 
-func trimLog(log string, bodies bool) string {
+func trimLog(log string, bodies, remote bool) string {
+	hint := "; include_bodies=true returns them"
+	if remote {
+		hint = ""
+	}
 	var b strings.Builder
 	section := ""
-	inBody := false
+	inBody, sawStatus, dropped := false, false, false
 	bodyBytes := 0
 	flush := func() {
 		if bodyBytes > 0 {
-			fmt.Fprintf(&b, "[%d bytes left out; include_bodies=true returns them]\n", bodyBytes)
+			fmt.Fprintf(&b, "[%d bytes left out%s]\n", bodyBytes, hint)
 		}
 		bodyBytes = 0
 	}
@@ -475,10 +508,20 @@ func trimLog(log string, bodies bool) string {
 			flush()
 			section = strings.Trim(t, "= ")
 			inBody = section == "REQUEST BODY"
-			b.WriteString(line)
+			sawStatus = false
+			dropped = remote && section == "HEADERS"
+			if !dropped {
+				b.WriteString(line)
+			}
 			continue
 		}
-		if section == "UPSTREAM REQUEST" && strings.TrimSpace(line) == "" {
+		if dropped || (remote && section == "REQUEST INFO" && strings.HasPrefix(line, "Client IP: ")) {
+			continue
+		}
+		if strings.HasPrefix(line, "Status: ") {
+			sawStatus = true
+		}
+		if strings.TrimSpace(line) == "" && (section == "UPSTREAM REQUEST" || remote && (section == "RESPONSE" || section == "UPSTREAM RESPONSE" && sawStatus)) {
 			inBody = true
 		}
 		if inBody && !bodies {
@@ -534,7 +577,7 @@ func clients(c *session, _ arguments) (any, error) {
 }
 
 func setClientModel(c *session, a arguments) (any, error) {
-	name, err := a.need("tool")
+	name, err := a.id("tool")
 	if err != nil {
 		return nil, err
 	}

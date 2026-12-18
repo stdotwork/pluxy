@@ -449,6 +449,7 @@ only stays with the device as well.
 | Config key | Who owns it on a device | |
 | --- | --- | --- |
 | `client_keys`, `client_key_labels`, `quota_keys` | both | the home's keys work beside the device's own ([Keys a home shares](#keys-a-home-shares)) |
+| `agent_keys` | device | the keys agents reach this pluxy's own tools with; a home does not share them |
 | `routing`, with `routing.chains` | home | strategy, session affinity, tries, waits, cooldowns, time limits, quota replies and fallback chains: the home's whole section replaces the device's |
 | `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | home | the home's model names, for every extension: the device's own are set aside while it is linked |
 | installed extensions, their versions, and whether each is turned on | home | the device installs and follows the home's, as below; the ones only the device has stay its own |

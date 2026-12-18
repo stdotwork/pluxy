@@ -69,7 +69,7 @@ func fakeCore(t *testing.T) *httptest.Server {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			w.Write([]byte(`{"content":"=== REQUEST INFO ===\nURL: /v1/messages\n\n=== HEADERS ===\nAuthorization: Bearer [redacted]\n\n=== REQUEST BODY ===\n{\"messages\":[{\"content\":\"my private prompt\"}]}\n\n=== UPSTREAM REQUEST ===\nAccount: work\nURL: https://up\n\n{\"prompt\":\"my private prompt\"}\n\n=== UPSTREAM RESPONSE ===\nStatus: 429\n\n{\"error\":\"usage limit reached\"}\n\n=== RESPONSE ===\nStatus: 429\n\n{\"error\":{\"message\":\"usage limit reached\"}}\n"}`))
+			w.Write([]byte(`{"content":"=== REQUEST INFO ===\nURL: /v1/messages\nClient IP: 203.0.113.9\nTrace ID: t9\n\n=== HEADERS ===\nAuthorization: Bearer [redacted]\nUser-Agent: agent-secret/1.0\n\n=== REQUEST BODY ===\n{\"messages\":[{\"content\":\"my private prompt\"}]}\n\n=== UPSTREAM REQUEST ===\nAccount: work\nURL: https://up\n\n{\"prompt\":\"my private prompt\"}\n\n=== UPSTREAM RESPONSE ===\nStatus: 429\nRetry-After: 60\n\n{\"error\":\"usage limit reached upstream\"}\n\n=== RESPONSE ===\nStatus: 429\nContent-Type: application/json\n\n{\"error\":{\"message\":\"usage limit reached for you\"}}\n"}`))
 		case "POST /v0/management/setup/scan":
 			w.Write([]byte(`{"scanning":false,"found":{"clients":[` +
 				`{"id":"claude-code","name":"Claude Code","installed":true,"config":"/home/u/.claude/settings.json","state":"configured","connected_by_pluxy":true,"agent_tools":"on"},` +
@@ -101,6 +101,15 @@ type testReply struct {
 	ID     json.RawMessage `json:"id"`
 	Result json.RawMessage `json:"result"`
 	Error  *rpcError       `json:"error"`
+}
+
+func logOf(t *testing.T, text string) string {
+	t.Helper()
+	var detail struct{ Log string }
+	if err := json.Unmarshal([]byte(text), &detail); err != nil {
+		t.Fatalf("request_detail is not JSON: %q", text)
+	}
+	return detail.Log
 }
 
 func serverFor(srv *httptest.Server, key string) *Server {
@@ -301,8 +310,9 @@ func TestToolsAnswerFromCore(t *testing.T) {
 	if !strings.Contains(recent, `"error":"usage limit reached"`) || !strings.Contains(recent, `"retry_at":"2027-01-15T08:00:00Z"`) || strings.Contains(recent, "key_id") || strings.Contains(recent, "client_ip") {
 		t.Errorf("recent_requests: %s", recent)
 	}
-	detail := resultOf(t, got[6]).Content[0].Text
-	if strings.Contains(detail, "my private prompt") || !strings.Contains(detail, "usage limit reached") || !strings.Contains(detail, "include_bodies=true") {
+	detail := logOf(t, resultOf(t, got[6]).Content[0].Text)
+	if strings.Contains(detail, "my private prompt") || !strings.Contains(detail, "usage limit reached upstream") || !strings.Contains(detail, "usage limit reached for you") || !strings.Contains(detail, "include_bodies=true") ||
+		!strings.Contains(detail, "Client IP: 203.0.113.9") || !strings.Contains(detail, "=== HEADERS ===\n") || !strings.Contains(detail, "User-Agent: agent-secret/1.0") {
 		t.Errorf("request_detail without bodies: %s", detail)
 	}
 	if full := resultOf(t, got[7]).Content[0].Text; !strings.Contains(full, "my private prompt") {

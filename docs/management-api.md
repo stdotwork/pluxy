@@ -261,6 +261,7 @@ as passed on, and its wrong keys go on the same count of 50.
   `PATCH /settings`, `POST /setup/apply`, `POST /setup/skip`, `POST /setup/import`, `POST /setup/switch`,
   `POST /setup/switch/back`, `PUT /chains/{name}`, `PUT /theme`,
   `POST /client-keys`, `PATCH /client-keys/{id}`, `POST /quota-keys`, `PATCH /quota-keys/{id}`,
+  `POST /agent-keys`, `PATCH /agent-keys/{id}`,
   `POST /setup/quota-source/{tool}/connect`, `POST /setup/quota-source/{tool}/agent-tools`,
   `POST /setup/quota-source/{tool}/disconnect`,
   `POST /management-key/rotate/commit` and `PATCH /accounts/{id}`. The other calls that read a JSON body ignore the fields they do not know.
@@ -400,9 +401,9 @@ another program writes the file while a change is being prepared, the change is 
 
 Two writers (two panels, a panel and a script, or anyone and a hand edit of the file) can keep from
 overwriting each other's change without seeing it. `GET /config`, `GET /settings`, `GET /client-keys`,
-`GET /quota-keys`, `GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
+`GET /quota-keys`, `GET /agent-keys`, `GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
 `"sha256:<hex>"` (`GET /config`'s is the file on disk; the others' the file as core last loaded it).
-`PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys` and `/quota-keys`,
+`PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys`, `/quota-keys` and `/agent-keys`,
 `POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, `POST`
 and `DELETE` on `/trusted-keys`, `POST /setup/apply`, `POST /setup/import` and `POST /setup/switch`
 take an `If-Match` header with one or more of those values,
@@ -477,7 +478,7 @@ JSON config, in a `config.yaml` and in an account's `settings`:
   `client_keys`). A name ending in a number or in `value`, `pem`, `der`, `data`, `raw`, `b64`,
   `base64`, `hex`, `str`, `string`, `text` or `bytes` is read without that ending (`apiKey2`,
   `api_key_value`, `privateKeyPem`). The result is a secret name when it is `apikeys`,
-  `managementkey`, `clientkeys` or `quotakeys`, or ends in `token`, `secret`, `secrets`, `password`, `passwords`,
+  `managementkey`, `clientkeys`, `quotakeys` or `agentkeys`, or ends in `token`, `secret`, `secrets`, `password`, `passwords`,
   `apikey`, `secretkey`, `privatekey`, `secretaccesskey` or `passphrase`. Below any key named `settings` (an
   account's, in any letter case) and in the `settings` of one account or package on their own, a
   name is also a secret name when it is `authorization`, `auth`, `bearer`, `cookie`, `cookies`, `key`,
@@ -641,12 +642,12 @@ optional `label`.
 On a device, `POST /client-keys/{id}/reveal`, `PATCH` and `DELETE` of a key from its home answer
 409 `conflict`, with a message that names the home; the same goes for its quota keys.
 
-A label is trimmed, one line, at most 64 characters, and never a client key or the management key
-(400 `invalid_request` otherwise). The labels are kept in the config file as `client_key_labels`,
+A label is trimmed, one line, at most 64 characters, and never a client key, a quota key, an agent
+key or the management key (400 `invalid_request` otherwise). The labels are kept in the config file as `client_key_labels`,
 keyed by the key's `id`; usage events record the label a key had at request time. `GET /config` shows
 them, since labels are not secrets. A label edited into the file by hand that is not valid (not one
-line of at most 64 characters), or that is a client key, a quota key or the management key, makes
-core refuse the file.
+line of at most 64 characters), or that is a client key, a quota key, an agent key or the management
+key, makes core refuse the file.
 
 ### Quota keys
 
@@ -667,6 +668,26 @@ labels in `client_key_labels`, by the key's `id`.
 | `POST /quota-keys/{id}/reveal` | 200 with `{"key": {...}, "value": "<the key>"}`. Core logs that the key was shown, with its ID and the caller's address, never the key. 404 `not_found` for an ID no quota key has |
 | `PATCH /quota-keys/{id}` | `{"label": "..."}` names a quota key; `""` or `null` removes the name. 200 with the key as stored. 404 for an ID no quota key has |
 | `DELETE /quota-keys/{id}` | Removes the key and its label: the tool that reads with it gets 401 from then on. 204. 404 for an ID no quota key has. The last quota key can go: a config needs none |
+
+### Agent keys
+
+An agent key reaches pluxy's agent tools over HTTP, at [`POST /mcp`](#agent-tools-over-http), and
+nothing else: every other client route answers it as a wrong client key (401, counted toward
+blocking a client as any wrong key is), and the management API answers it as a wrong management
+key. It is for a coding agent on another computer, or in a sandbox, that cannot run
+[`pluxy mcp`](cli.md#pluxy-mcp) on core's computer. Agent keys are kept in the config file as
+`agent_keys` ([config.md](config.md)), apart from client keys and quota keys; their labels are kept
+with the client keys' labels in `client_key_labels`, by the key's `id`. They belong to one pluxy: a
+home does not share them with its devices. Like the client keys and the management key, they are
+left out of the config history, and restoring a version keeps the agent keys in use now.
+
+| Call | What it does |
+| --- | --- |
+| `GET /agent-keys` | `{"keys": [{"id", "masked", "label"?}]}`, as `GET /client-keys` lists client keys |
+| `POST /agent-keys` | Adds a random agent key (`pa-` and 26 random characters). An optional body `{"label": "..."}` names it, as for a client key. 201 with `{"key": {...}, "value": "<the key>"}` |
+| `POST /agent-keys/{id}/reveal` | 200 with `{"key": {...}, "value": "<the key>"}`. Core logs that the key was shown, with its ID and the caller's address, never the key. 404 `not_found` for an ID no agent key has |
+| `PATCH /agent-keys/{id}` | `{"label": "..."}` names an agent key; `""` or `null` removes the name. 200 with the key as stored. 404 for an ID no agent key has |
+| `DELETE /agent-keys/{id}` | Removes the key and its label: the agent that uses it gets 401 from then on. 204. 404 for an ID no agent key has. The last agent key can go: a config needs none |
 
 ## Management key
 
@@ -1289,6 +1310,64 @@ changes folder with each update) it moves the entry to the program it runs now, 
 entries and logged as `migrate:`, once it knows its address if it was given port `0`. An entry switched off
 in T3 Code stays switched off, one the person removed stays removed, and one that is no longer pluxy's is left
 as it is, with the log saying so.
+
+### Agent tools over HTTP
+
+`POST /mcp` serves pluxy's agent tools, the tools of [`pluxy mcp`](cli.md#pluxy-mcp), over MCP's
+Streamable HTTP transport. It is on the client API, beside `/v1/...`, not under `/v0/management`:
+it is served to other machines like the rest of the client API, whatever `management_allow_remote`
+says. It takes only an [agent key](#agent-keys), sent as a client key is (`Authorization: Bearer
+<key>` or `x-api-key`). A missing or wrong key is 401 with `WWW-Authenticate: Bearer realm="pluxy"`
+(and `error="invalid_token"` when a key was sent) and a JSON-RPC error; a client key or a quota key
+is told that this route takes an agent key, made with `pluxy key agent add`. Wrong keys here are
+counted and blocked as wrong client keys are ([Wrong keys](#where-a-call-comes-from)), on a count of
+their own: once blocked, a call from that address is 429 with `Retry-After`. Core does not run an
+OAuth authorization server and publishes no protected resource metadata: the agent key is a bearer
+token the person gives the agent's MCP settings by hand.
+
+An agent key reaches the tools about pluxy's accounts and requests that only read: `status`,
+`quota`, `refresh_quota`, `models`, `route`, `recent_requests` and `request_detail`. It does not
+reach `set_client_model`, which changes a coding tool's settings on core's computer, nor `clients`,
+which scans core's computer for coding tools and describes them. `tools/list` leaves both out, and
+a call of one is the JSON-RPC error for an unknown tool (`-32602`).
+
+- `request_detail` leaves out what stays with a caller on core's computer. The request log of a
+  request keeps its sections and status lines, and each body (the request's, each upstream
+  request's and response's, and the reply's) is replaced by its size, such as `[48 bytes left
+  out]`; the `Client IP:` line and the `=== HEADERS ===` block are left out. It does not offer
+  `include_bodies`, and a call that sends it is a tool error.
+- `refresh_quota` asks the provider only when the account's last reading is more than a minute old
+  (it sends `max_age=60s` to `GET /accounts/{id}/quota`), so an agent calling it in a loop does not
+  reach the provider more than once a minute per account. `pluxy mcp` always asks.
+
+Core answers each tool by calling its own management routes in the same process, as the matching
+`pluxy` command would, never over the network, and only with `GET`: an agent key reaches no
+management route but its tool's, and a tool's argument is only ever one part of that route's path
+or query (an ID of `.` or `..` is refused). The routes see the call as coming from where the agent
+is, as they would see a `pluxy` command run there.
+
+- Every message is its own `POST` of one JSON-RPC request or notification, at most 1 MiB (413
+  above that). A notification, or a response, is 202 with no body. A request is answered 200 with
+  `Content-Type: application/json`, never a stream. Core keeps no session: it never sends
+  `Mcp-Session-Id` and ignores one it is sent. `GET`, `DELETE` and every other method are 405 with
+  `Allow: POST`.
+- A request with an `Origin` header, whatever it names, is 403: a web page's request always has
+  one, an MCP client sends none, and `/mcp` answers no CORS preflight. Comparing it with the `Host`
+  would not stop a page whose name was rebound to core's address, which controls both. A request
+  with no `Origin` is not a page's, but it is not made safe by that: the agent key is what guards
+  the tools.
+- A body that is not JSON is 400 with `-32700`; a batch, or any JSON that is not one object, is 400
+  with `-32600`. Errors that come before a message is read have no `id`.
+- The protocol version is the `MCP-Protocol-Version` header, or `2025-03-26` without it. A version
+  core does not speak is 400 with `-32022` and the versions it speaks in `data.supported`: the ones
+  `pluxy mcp` speaks.
+- Under `2026-07-28` the headers must match the body: `MCP-Protocol-Version` the body's `_meta`
+  `io.modelcontextprotocol/protocolVersion`, `Mcp-Method` the method, and for `tools/call`
+  `Mcp-Name` the tool's name, as it is or as `=?base64?<the name in base64>?=`. A header that is
+  missing, is sent twice, holds a character a header value may not, or does not match is 400 with
+  `-32020` (`HeaderMismatch`) and the request's `id`; so is a body that names `2026-07-28` in its
+  `_meta` while the header is missing or names an older revision. A method core does not have is 404
+  with `-32601` under `2026-07-28`, and that error with 200 under the older revisions.
 
 ### Use a sign-in found on this computer
 

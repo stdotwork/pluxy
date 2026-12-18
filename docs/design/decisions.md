@@ -30,6 +30,26 @@ provider. Quota keys are their own list in the config, not a flag on client keys
 path (routing, usage, lockout, redaction) can reach one by mistake. Pull request #1523.
 See [management-api.md](../management-api.md#quota-for-outside-tools).
 
+## Agent keys
+
+An agent key is a fourth kind of key. It works on `POST /mcp`, where core serves its agent tools
+over MCP's Streamable HTTP transport, and nowhere else: the other client routes and the management
+API answer it with 401, and `/mcp` takes no other key. A coding agent on another computer, or in a
+sandbox that cannot run `pluxy mcp`, adds pluxy as an HTTP MCP server with a key that can do what an
+agent needs and no more: the tools about accounts and requests that only read. `set_client_model`
+is left out because it changes coding tools on core's computer, and `clients` because it scans that
+computer, which an agent elsewhere does not need. `request_detail` leaves out the request and reply
+bodies, the client's address and its headers, so the prompts, the replies and who asked stay with a
+caller on core's computer, and `refresh_quota` reuses a reading less than a minute old, so an agent
+cannot make core ask a provider on every call. The route is on the client API, as `GET /v0/quota` is, so a
+remote agent needs no `management_allow_remote`; core answers each tool through its own management
+routes in the same process, so `pluxy mcp` and `/mcp` answer alike. Agent keys are their own list in
+the config, as quota keys are, so no other key's code path reaches one by mistake, and they belong
+to one pluxy: a home does not share them with its devices. `/mcp` keeps no session and opens no
+stream, since no tool streams. OAuth, which the MCP specification describes for HTTP servers, is left
+out: it would need an authorization server in core for a key the person can give by hand. Pull
+request #1850. See [management-api.md](../management-api.md#agent-tools-over-http).
+
 ## Paid usage and failover
 
 **Paid usage is held back.** `spend_paid_usage` is off by default, and pluxy never turns on paid
@@ -156,7 +176,8 @@ Coding agents reach pluxy through `pluxy mcp`, a small MCP server inside the `pl
 well as through the CLI. It runs only while a coding tool that was set up to use it is open, and
 core does not change: each of its tools calls the management route the matching `pluxy` command
 calls and shapes the reply, so the CLI and the agent tools stay one surface and a fix to one reaches
-the other. The server is its own package, so core can serve the same tools later. It is not an extension, because
+the other. The server is its own package, which core also serves over HTTP
+([Agent keys](#agent-keys)). It is not an extension, because
 an extension cannot read from standard input or answer on core's address, and it is not a route in
 core, because a local server needs neither a port nor a new key: on core's computer it uses core's
 local key, as the CLI does, so a coding tool's config never holds a secret, and an agent gains
@@ -169,8 +190,8 @@ again, and change the model a coding tool starts with; turning accounts off, set
 extensions stay with the person. The set is small on purpose, since each tool's description costs
 the agent context, and a request's log leaves out the prompts unless asked. The server speaks the
 current protocol revision and the earlier ones that start with `initialize`, because coding tools
-move to new revisions at different times. A server for agents on other computers, over HTTP with a
-key of its own, is left for later. See [cli.md](../cli.md#pluxy-mcp).
+move to new revisions at different times. Agents on other computers reach the tools that only read
+over HTTP, with a key of their own ([Agent keys](#agent-keys)). See [cli.md](../cli.md#pluxy-mcp).
 
 Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI adds `pluxy mcp` as its MCP server by default, since a connected
 tool's agent should not need setting up by hand; the person can leave it out or turn it off alone.

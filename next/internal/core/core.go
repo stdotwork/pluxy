@@ -101,6 +101,7 @@ type packageRules struct {
 type Core struct {
 	opts           Options
 	quotaViews     quotaViews
+	served         atomic.Pointer[server.Management]
 	coreID         string
 	home           *link.Home
 	lender         *lender
@@ -358,7 +359,7 @@ func configSecrets(cfg *server.Config, localKey string, shape func(extension str
 			cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: k})
 		}
 	}
-	for _, k := range slices.Concat(cfg.ClientKeys, cfg.QuotaKeys) {
+	for _, k := range slices.Concat(cfg.ClientKeys, cfg.QuotaKeys, cfg.AgentKeys) {
 		cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: k})
 	}
 	for _, f := range proxyurl.Password(cfg.ProxyURL) {
@@ -766,7 +767,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		return protocol.Info{}
 	}
-	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, Info: info, KeyID: c.keyID, Requests: c.requests, Quota: c.quotaSource,
+	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, Info: info, KeyID: c.keyID, Requests: c.requests, Quota: c.quotaSource, AgentTools: c.agentTools,
 		Started: c.requestStarted, Finished: c.requestFinished, Listening: c.events.Listening, Price: func(extension string, settings json.RawMessage, model string) (usage.Price, bool) {
 			return c.catalogue.PriceFor(catalogueOf(next.exts, extension), settings, model)
 		}}

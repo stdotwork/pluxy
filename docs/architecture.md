@@ -42,7 +42,7 @@ Core is one Go process. Its packages under `next/internal/`:
 
 | Package | What it does |
 | --- | --- |
-| `server` | Client API handlers (`server.go`, `responses_ws.go` for Responses over WebSocket), client key checks and lockout, config parsing (`config.go`), request logs, keep-alive, usage metering, the management HTTP routes (`manage.go`) |
+| `server` | Client API handlers (`server.go`, `responses_ws.go` for Responses over WebSocket), client key checks and lockout, config parsing (`config.go`), request logs, keep-alive, usage metering, the management HTTP routes (`manage.go`), and `POST /mcp`, which checks an agent key and hands the message to `mcpserver` (`mcp.go`) |
 | `manage` | The management API's routes for core's state, packages, models and the event stream (`manage.go`, `events.go`), and the helpers every management handler uses to read a request and write a reply (`http.go`). It reaches core through the `Core` interface it declares, and does not import `core` |
 | `events` | Core's event bus: `Publish` hands an event to every subscribed stream, each with a queue of 1024; an event a full queue cannot take is dropped and counted in the `lost` of the next one the stream gets. A listening package's subscription (`SubscribeKept`) is not ended when a management key change disconnects the management streams |
 | `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started`, `request.started`, `request.finished`, `pieces.changed`, `devices.changed`, `link.changed` and `client.changed` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`, `pieceevents.go`, `link.go`, `clientevents.go`), UI pieces: the pieces routes (`managepieces.go`), the cached program answers and core's own sources (`pieces.go`, and `quotahistorychart.go` for the quota history chart) and the suggestions from registries (`suggestions.go`), setup and coding-tool connect, which runs the tool's add-on from `next/app-tools` through `host.AppTool` (`setup*.go`, `setup_connect.go`), first config (`firstconfig.go`), package updates and rollback (`updates.go`, `rollback.go`), config watching and reload (`watch.go`), and the host calls of package programs, with their rate limits and the kept notifications (`hostcalls.go`) |
@@ -86,7 +86,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `breaker` | The breaker that rules, hooks and routers share: it opens after 5 failures within a minute, stays open 30 seconds, then lets one trial call through |
 | `resources` | Which account holds each file, upload, batch, stored response, video and Gemini file, each kind with its lifetime (`server/bindings.go`); `core/bindings.go` keeps it in `state/bindings.json` |
 | `nostart` | Marks work that may use an extension program only while it runs and must not start it (background work), and the `not_started` refusal such work gets |
-| `mcpserver` | The MCP server behind `pluxy mcp`: JSON-RPC handling for each protocol revision, the tool list and every tool, which call the management routes the matching CLI commands call (`server.go`, `tools.go`) |
+| `mcpserver` | The MCP server behind `pluxy mcp` and core's `POST /mcp`: JSON-RPC handling for each protocol revision, the tool list and every tool, which call the management routes the matching CLI commands call (`server.go`, `tools.go`), and the Streamable HTTP transport, which checks the headers against the body (`http.go`). Over `/mcp` core answers the tools through its own management handler in the same process (`core/mcp.go`); agent keys are made and removed by `core/managelistedkeys.go`, which also serves quota keys |
 | `accountview` | How the CLI and the MCP tools word an account's access, health, fix and quota left, so both say the same |
 | `buildinfo` | The version, commit and build time a release stamps into the program, with Go's build information as the fallback, and the bundled registry index's digest |
 | `casefold`, `jsonscan`, `jsonerr` | Helpers: Unicode case folding, a JSON reader that accepts exactly what `encoding/json` accepts, and readable messages for JSON type errors |
@@ -635,8 +635,8 @@ shaped like `management.Client.Call`, then shapes the reply; `Server.Offer` pick
 offered. `mcp.go` finds core as every client command does (`target.go`), passes a caller backed by
 `management.Client` and words a tool's failure as the command's error. `internal/mcpserver/server_test.go`
 drives the server against a fake core, `cmd/pluxy/mcp_test.go` the program's flags and how it finds
-core, and `e2e/mcp_test.go` the program against a real one. Its tool names, and which of them only
-read, are in `internal/agenttools`, which core reads too when a connect adds `pluxy mcp` to a coding tool
+core, and `e2e/mcp_test.go` the program against a real one. Its tool names, which of them only
+read and which of those core serves over HTTP are in `internal/agenttools`, which core reads too when a connect adds `pluxy mcp` to a coding tool
 (`core/setup_agenttools.go`: the add-on's `agent-tools-apply` and `agent-tools-clear`). Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
 user service, on macOS from a launch agent, or on Windows from a sign-in task, through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
