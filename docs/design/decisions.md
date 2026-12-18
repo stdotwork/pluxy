@@ -257,6 +257,21 @@ fails. A call core cannot name stays on the shared count, so a device that makes
 only what that count already allowed, besides its own five. Pull request #1844. See
 [management-api.md](../management-api.md#where-a-call-comes-from).
 
+## A connection tailscaled passes on is no trusted proxy's
+
+`trusted_proxies` trusts a proxy by its address, and a proxy on the same machine is at `127.0.0.1`.
+With Tailscale in userspace networking, or behind `tailscale serve --tcp`, `tailscaled` passes a
+tailnet device's connection on to `127.0.0.1` with the bytes the device sent, so with `127.0.0.1`
+listed, the device's own `X-Forwarded-For` named the client: it could claim this machine and pass the
+remote-management switch, or claim a new address per call and guess keys without a block. Core
+cannot tell such a connection from one of Tailscale Serve's HTTP proxy, which writes a true
+`X-Forwarded-For`: `tailscaled` holds both. So a connection core sees `tailscaled` hold is never a
+trusted proxy's, and its call is handled as any call Tailscale passes on with a forwarding header.
+The cost: behind Serve, core shows `127.0.0.1` rather than the device, though a root `tailscaled`
+still has its callers counted one by one by the root proxy rule. Trusting the header only when
+`tailscaled`'s `whois` names no device was rejected: a device that makes the lookup fail would be
+trusted again. Pull request #1856. See [management-api.md](../management-api.md#where-a-call-comes-from).
+
 ## A home shows where a device connects from, not where its forwarding header says
 
 Behind a root proxy on the same machine, core counts each caller's wrong keys by the last address in

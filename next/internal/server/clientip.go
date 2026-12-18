@@ -138,12 +138,12 @@ func WithClientIP(cfg func() *Config, next http.Handler) http.Handler {
 }
 
 func clientOf(trusted []netip.Prefix, r *http.Request) client {
-	if a, ok := forwardedClient(trusted, r); ok {
-		return client{addr: a, proxied: true}
-	}
 	c := client{addr: remoteAddr(r)}
 	if local := localAddr(r); c.addr.IsValid() && local == c.addr {
 		c.ownAddress = true
+	}
+	if a, ok := forwardedClient(trusted, r); ok && !(c.thisMachine() && passedOnByTailscale(r)) {
+		return client{addr: a, proxied: true}
 	}
 	if carriesForwarding(r.Header) {
 		c.forwarded = true

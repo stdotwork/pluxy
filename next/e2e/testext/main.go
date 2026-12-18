@@ -160,6 +160,7 @@ func main() {
 		Login:        login,
 		LoginFile:    loginFile,
 		Refresh:      refresh,
+		Lease:        lease,
 		Models:       models,
 		Check:        check,
 		Quota:        quota,
@@ -522,6 +523,28 @@ func refresh(_ context.Context, call sdk.RefreshCall) (*protocol.Credential, err
 		return nil, &llm.Error{Code: llm.CodeAuth, Message: "the test provider revoked this sign-in", Status: http.StatusUnauthorized, Scope: llm.ScopeCredential}
 	}
 	return oauthCredential(c.RefreshToken), nil
+}
+
+func lease(ctx context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	if _, err := os.Stat("lease-fail"); err == nil {
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "the test provider cannot make a lease now", Scope: llm.ScopeCredential}
+	}
+	if _, err := os.Stat("lease-hold"); err == nil {
+		if err := os.WriteFile("lease-held", nil, 0o644); err != nil {
+			return nil, err
+		}
+		for {
+			if _, err := os.Stat("release-lease"); err == nil {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	return sdk.CallOnly(call.Account.Credential, json.RawMessage(loginMarker))
 }
 
 func models(_ context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
