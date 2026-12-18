@@ -1,5 +1,4 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { flushSync } from "preact/compat";
 import { type CoreEvent, isCoreEvent } from "../../ui/kit/events";
 import type { CallOptions, Feature, Host, Method, Reply } from "../../ui/kit/host";
@@ -191,7 +190,7 @@ export function appHost(
 ): Host {
   let signed = conn.signed_in;
   const core = conn.target ?? null;
-  const features = new Set<Feature>(["rotateManagementKey", "confirmsKeyReplacement", "sharing"]);
+  const features = new Set<Feature>(["rotateManagementKey", "confirmsKeyReplacement"]);
   if (conn.mode === "local" || conn.mode === "remote") features.add("signOut");
   if (conn.mode === "managed") {
     features.add("httpOnly");
@@ -413,6 +412,7 @@ export interface TailscaleActionPlan {
   problem?: TailscaleProblem;
   status: TailscaleStatus;
 }
+export const tailscaleStatus = () => invoke<TailscaleStatus>("tailscale_status");
 export const tailscalePluxyMachines = () => invoke<TailscaleDiscovery>("tailscale_pluxy_machines");
 export const tailscaleActionPreview = (action: TailscaleAction) =>
   invoke<TailscaleActionPlan>("tailscale_action_preview", { action });
@@ -470,40 +470,4 @@ export function tailscaleProblemOf(e: unknown): TailscaleProblem {
     }
   }
   return { code: "refused", message: String(e) };
-}
-
-export interface ShareTailnet {
-  name: string;
-  machine: string;
-  devices: number;
-  people: string[];
-}
-export type ShareView =
-  | { state: "elsewhere"; wanted: boolean }
-  | { state: "no_core"; wanted: boolean }
-  | { state: "unshareable"; wanted: boolean }
-  | { state: "tailscale"; wanted: boolean; tailscale: TailscaleStatus }
-  | { state: "no_magic_dns"; wanted: boolean; tailnet: ShareTailnet; next: TailscaleNext }
-  | { state: "off"; tailnet: ShareTailnet; url: string; https: boolean }
-  | { state: "starting"; tailnet: ShareTailnet; url: string; https: boolean }
-  | { state: "on"; tailnet: ShareTailnet; url: string; https: boolean }
-  | {
-      state: "trouble";
-      tailnet: ShareTailnet;
-      url: string;
-      https: boolean;
-      problem: TailscaleProblem;
-      retrying: boolean;
-    };
-export const shareGet = () => invoke<ShareView>("share_get");
-export const shareSet = (on: boolean) => invoke<ShareView>("share_set", { on });
-
-export function onShareChanged(changed: () => void): () => void {
-  const off = listen("pluxy-share", changed);
-  return () => {
-    off.then(
-      (f) => f(),
-      () => {},
-    );
-  };
 }

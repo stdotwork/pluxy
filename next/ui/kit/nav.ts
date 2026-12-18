@@ -81,7 +81,6 @@ const SECTION_IDS = [
   "access",
   "devices",
   "connection",
-  "sharing",
   "config-file",
   "about",
 ] as const;
@@ -135,7 +134,6 @@ const SECTIONS: SectionDef[] = [
   { id: "access", group: "connections", icon: "key", views: [{ id: "", page: "access" }] },
   { id: "devices", group: "connections", icon: "devices", views: [{ id: "", page: "devices" }] },
   { id: "connection", group: "connections", icon: "computer", views: [{ id: "", page: "connection" }] },
-  { id: "sharing", group: "connections", icon: "share", views: [{ id: "", page: "sharing" }] },
   { id: "config-file", group: "bottom", icon: "file", views: [{ id: "", page: "config" }] },
   { id: "about", group: "bottom", icon: "info", views: [{ id: "", page: "about" }] },
 ];
@@ -199,8 +197,7 @@ const isViewPage = (id: string): id is ViewPage => (VIEW_PAGES as readonly strin
 const viewLabel = (page: PageDef): string =>
   isViewPage(page.id) ? t(`view.${page.id}`) : (page.label ?? page.title);
 
-const titledByPage = (id: SectionId): id is "connection" | "sharing" =>
-  id === "connection" || id === "sharing";
+const titledByPage = (id: SectionId): id is "connection" => id === "connection";
 const sectionLabel = (id: SectionId, page: PageDef): string =>
   titledByPage(id) ? (page.label ?? page.title) : t(`section.${id}`);
 

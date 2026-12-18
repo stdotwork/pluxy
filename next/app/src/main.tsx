@@ -34,13 +34,13 @@ import {
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
 import { RemoveRow } from "./removal";
-import { sharingPage } from "./sharing";
 import {
   createKeepRunningStore,
   createStartupStore,
   KeepRunningStoreContext,
   StartupStoreContext,
 } from "./startup";
+import { TailscaleSetup } from "./tailscaleSetup";
 import { toolHooks } from "./toolHooks";
 import { type ReleaseView, updatesPage } from "./updates";
 import { VersionActions } from "./versionActions";
@@ -201,7 +201,10 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     });
     return [
       ...corePages({
-        remoteAccess: false,
+        remoteAccess:
+          conn.mode === "remote"
+            ? undefined
+            : { tailscaleSetup: (refresh) => <TailscaleSetup refresh={refresh} /> },
         about: {
           startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
           appVersion,
@@ -225,7 +228,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
         title: WHERE.title,
         render: () => <ConnectionPage connection={shown} onChange={changed} />,
       },
-      sharingPage(),
       updatesPage(shown),
       devicePage(loadDevice),
       launcherPage(),

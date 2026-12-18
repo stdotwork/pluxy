@@ -411,8 +411,7 @@
   }
 
   .setting-control .field > .label,
-  .setting-control fieldset > .switch .label,
-  .setting-control fieldset > .share-switch > .switch .label {
+  .setting-control fieldset > .switch .label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -884,39 +883,13 @@
     color: var(--px-tone-bad-text);
   }
 
-  .share > .page-intro {
-    margin: 0;
-    padding-inline: calc(var(--s) * 1);
-  }
-
-  .share-address {
-    display: grid;
-    gap: calc(var(--s) * 2);
-  }
-
-  .share-address-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: calc(var(--s) * 3);
-    min-width: 0;
-  }
-
-  .share-url {
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: var(--px-font-size-title);
-    overflow-wrap: anywhere;
-    user-select: all;
-  }
-
-  .share-quiet {
+  .tailscale-quiet {
     margin: 0;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
   }
 
-  .share-command {
+  .tailscale-command {
     display: block;
     padding: calc(var(--s) * 2) calc(var(--s) * 3);
     border: var(--px-shape-border) solid var(--px-color-border);
@@ -926,21 +899,21 @@
     overflow-wrap: anywhere;
   }
 
-  .share-plan {
+  .tailscale-plan {
     display: grid;
     gap: calc(var(--s) * 2);
   }
 
-  .share-plan p,
-  .share-plan ol {
+  .tailscale-plan p,
+  .tailscale-plan ol {
     margin: 0;
   }
 
-  .share-plan ol {
+  .tailscale-plan ol {
     padding-inline-start: calc(var(--s) * 5);
   }
 
-  .share-problem {
+  .tailscale-problem {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

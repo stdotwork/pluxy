@@ -71,7 +71,7 @@ this computer ([cli.md](cli.md#pluxy-network-share-method)). `--json` prints wha
 
 The panel and the app do the same in Settings, Devices: on the home, Let a device link shows the
 command to run on the device, with the other addresses to pick, and where no other computer can
-reach this pluxy a warning with a way to Settings, Network, and to sharing it on your tailnet instead (Settings, Remote access in the panel; Settings, Sharing in the app; `pluxy network share tailscale`) and each waiting request with its match phrase, to approve or decline;
+reach this pluxy a warning with a way to Settings, Network, and to sharing it on your tailnet instead (Settings, Remote access; `pluxy network share tailscale`) and each waiting request with its match phrase, to approve or decline;
 on the device, Link to a home lists the homes core finds ([below](#finding-your-home)), each with
 the machine it runs on, the method that found it and whether it takes link requests, fills in the
 address of the one picked (or takes one typed), and shows the phrase until the home answers. Look

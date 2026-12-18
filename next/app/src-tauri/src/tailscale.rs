@@ -246,10 +246,6 @@ impl Cli {
         }
     }
 
-    pub(crate) fn program(&self) -> &Path {
-        &self.program
-    }
-
     fn identity(&self) -> String {
         let meta = std::fs::metadata(&self.program).ok();
         let modified = meta

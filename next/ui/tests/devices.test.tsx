@@ -124,7 +124,6 @@ function world(opts: {
   devices: DevicesReply;
   link?: LinkStatus;
   address?: string;
-  sharing?: boolean;
   removed?: DeviceRemoved;
   accounts?: Account[];
   linkError?: { status: number; code: string; message: string };
@@ -215,7 +214,7 @@ function world(opts: {
         else prefs.set(name, value);
       },
     },
-    features: new Set<Feature>(opts.sharing ? ["sharing"] : []),
+    features: new Set<Feature>(),
     address: opts.address ?? "http://192.168.1.20:7589",
     events: (_types, on) => {
       stream.on = on;
@@ -412,11 +411,10 @@ test("address tabs name the port unless it is the scheme's default, so two addre
   expect(m.text()).toContain("pluxy link http://homebox.tail.lab:80");
 });
 
-test("a home that only listens on this computer warns, and points to Network and Sharing", async () => {
+test("a home that only listens on this computer warns and points to Network and Remote access, and a core behind a proxy keeps the address the page reached", async () => {
   const w = world({
     devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
     address: "http://127.0.0.1:7589",
-    sharing: true,
   });
   const m = await w.mount();
   expect(m.text()).toContain("only listens on this computer");
@@ -426,18 +424,7 @@ test("a home that only listens on this computer warns, and points to Network and
       .find((a) => a.textContent === name)
       ?.attributes.find((a) => a.name === "href")?.value;
   expect(hrefOf("Open to other computers")).toBe("#/settings/network");
-  expect(hrefOf("Sharing")).toBe("#/settings/sharing");
-});
-
-test("the web panel points to Remote access instead of Sharing, and a core behind a proxy keeps the address the page reached", async () => {
-  const w = world({
-    devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
-    address: "http://127.0.0.1:7589",
-  });
-  const m = await w.mount();
-  expect(all(m.root, "a").some((a) => a.textContent === "Sharing")).toBe(false);
-  const remote = all(m.root, "a").find((a) => a.textContent === "Remote access");
-  expect(remote?.attributes.find((a) => a.name === "href")?.value).toBe("#/settings/remote");
+  expect(hrefOf("Remote access")).toBe("#/settings/remote");
   const proxied = world({
     devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
     address: "https://pluxy.example.com",
