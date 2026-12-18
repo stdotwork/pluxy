@@ -37,7 +37,7 @@ func TestClearToolUsesKeepsTheNewestAndReportsTheEdit(t *testing.T) {
 	req.Caller = "caller"
 	req.Native.Headers = map[string]string{"anthropic-beta": "context-management-2025-06-27"}
 
-	got := ClearTranslatedToolUses(req)
+	got, edits := ApplyContextEditing(req)
 	if bytes.Equal(req.Native.Body, got.Native.Body) || !bytes.Equal(req.Native.Body, original) {
 		t.Fatal("clearing did not replace the body, or it rewrote the caller's body")
 	}
@@ -56,8 +56,8 @@ func TestClearToolUsesKeepsTheNewestAndReportsTheEdit(t *testing.T) {
 	if !strings.Contains(text, kept) || strings.Count(text, clearedToolResultText) != 2 {
 		t.Fatalf("body = %s, want the newest result and two placeholders", text)
 	}
-	edits := appliedOf(t, AppliedContextEdits(original))
-	if len(edits) != 1 || edits[0].Type != clearToolUsesType || edits[0].ClearedToolUses != 2 || edits[0].ClearedInputTokens <= 0 {
+	gotEdits := appliedOf(t, edits)
+	if len(gotEdits) != 1 || gotEdits[0].Type != clearToolUsesType || gotEdits[0].ClearedToolUses != 2 || gotEdits[0].ClearedInputTokens <= 0 {
 		t.Fatalf("applied = %+v, want one clear_tool_uses edit that freed tokens", edits)
 	}
 }
@@ -68,18 +68,15 @@ func TestClearToolUsesDefaultsDoNotFireOnAShortPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ClearTranslatedToolUses(req); got.Native != req.Native {
-		t.Fatal("the default 100000-token trigger cleared a short prompt")
-	}
-	edits := appliedOf(t, AppliedContextEdits(body))
-	if len(edits) != 1 || edits[0].ClearedToolUses != 0 || edits[0].ClearedInputTokens != 0 {
-		t.Fatalf("applied = %+v, want a zero clear_tool_uses edit", edits)
+	got, edits := ApplyContextEditing(req)
+	if got.Native != req.Native || len(edits) != 0 {
+		t.Fatalf("the default trigger cleared a short prompt or reported it: %s", edits)
 	}
 }
 
 func TestClearToolUsesDefaultKeepIsThree(t *testing.T) {
 	body := history(clearEdit(0, -1, 0, false, nil), "a-old", "b-keep", "c-keep", "d-keep")
-	got := ClearTranslatedToolUses(mustRequest(t, body))
+	got, _ := ApplyContextEditing(mustRequest(t, body))
 	text := string(got.Native.Body)
 	if strings.Contains(text, "a-old") || strings.Count(text, clearedToolResultText) != 1 {
 		t.Fatalf("body = %s, want only the oldest of four results cleared", text)
@@ -103,7 +100,7 @@ func TestClearToolUsesSkipsExcludedRunningAndASmallClear(t *testing.T) {
 		{"role":"assistant","content":[{"type":"tool_use","id":"new","name":"read","input":{"q":"new"}}]},
 		{"role":"user","content":[{"type":"tool_result","tool_use_id":"new","content":"NEW-RESULT"}]}
 	]}`, clearEdit(0, 1, 0, true, []string{"memory"})))
-	text := string(ClearTranslatedToolUses(mustRequest(t, body)).Native.Body)
+	text := string(mustApply(t, body).Native.Body)
 	if strings.Contains(text, "OLD-RESULT-TEXT") || !strings.Contains(text, clearedToolResultText) {
 		t.Fatalf("body = %s, want the old read result cleared", text)
 	}
@@ -117,22 +114,19 @@ func TestClearToolUsesSkipsExcludedRunningAndASmallClear(t *testing.T) {
 	}
 
 	small := history(clearEdit(0, 0, 1000000, false, nil), "tiny")
-	if got := ClearTranslatedToolUses(mustRequest(t, small)); !bytes.Equal(got.Native.Body, small) {
-		t.Fatal("clear_at_least cleared a result that could not free the minimum")
-	}
-	edits := appliedOf(t, AppliedContextEdits(small))
-	if len(edits) != 1 || edits[0].ClearedToolUses != 0 {
-		t.Fatalf("applied = %+v, want no clear when clear_at_least cannot be met", edits)
+	got, edits := ApplyContextEditing(mustRequest(t, small))
+	if !bytes.Equal(got.Native.Body, small) || len(edits) != 0 {
+		t.Fatalf("clear_at_least cleared or reported a result it could not free: %s", edits)
 	}
 }
 
 func TestClearToolUsesTriggerCanCountToolUses(t *testing.T) {
 	under := history(fmt.Sprintf(`{"type":%q,"trigger":{"type":"tool_uses","value":2},"keep":{"type":"tool_uses","value":0}}`, clearToolUsesType), "one", "two")
-	if got := ClearTranslatedToolUses(mustRequest(t, under)); !bytes.Equal(got.Native.Body, under) {
+	if got, edits := ApplyContextEditing(mustRequest(t, under)); !bytes.Equal(got.Native.Body, under) || len(edits) != 0 {
 		t.Fatal("a tool_uses trigger fired when the count did not exceed it")
 	}
 	over := history(fmt.Sprintf(`{"type":%q,"trigger":{"type":"tool_uses","value":1},"keep":{"type":"tool_uses","value":1}}`, clearToolUsesType), "old-use", "new-use")
-	text := string(ClearTranslatedToolUses(mustRequest(t, over)).Native.Body)
+	text := string(mustApply(t, over).Native.Body)
 	if strings.Contains(text, "old-use") || !strings.Contains(text, "new-use") || strings.Count(text, clearedToolResultText) != 1 {
 		t.Fatalf("body = %s, want the older of two uses cleared", text)
 	}
@@ -140,15 +134,60 @@ func TestClearToolUsesTriggerCanCountToolUses(t *testing.T) {
 
 func TestClearToolInputsCanNameOneTool(t *testing.T) {
 	edit := fmt.Sprintf(`{"type":%q,"trigger":{"type":"input_tokens","value":0},"keep":{"type":"tool_uses","value":0},"clear_tool_inputs":["read"]}`, clearToolUsesType)
-	text := string(ClearTranslatedToolUses(mustRequest(t, history(edit, "gone"))).Native.Body)
+	text := string(mustApply(t, history(edit, "gone")).Native.Body)
 	if strings.Contains(text, `"q":"t0"`) || !strings.Contains(text, clearedToolResultText) {
 		t.Fatalf("body = %s, want the named tool's input cleared with its result", text)
 	}
 }
 
-func TestTranslatedReplyCarriesAppliedEdits(t *testing.T) {
-	body := history(clearEdit(0, 1, 0, false, nil), "old-result", "new-result")
+func TestAnthropicWireReplyCarriesTheEditsThatRan(t *testing.T) {
+	body := history(clearEdit(0, 1, 0, false, nil), "old-result-one is long enough that replacing it frees input tokens", "kept-result-text")
 	req := mustRequest(t, body)
+	_, edits := ApplyContextEditing(req)
+	if len(edits) == 0 {
+		t.Fatal("the clear did not run")
+	}
+	start := []byte(`{"message":{"content":[],"id":"msg_1","model":"k","role":"assistant","stop_reason":null,"stop_sequence":null,"type":"message","usage":{"input_tokens":1,"output_tokens":0}},"type":"message_start"}`)
+	delta := []byte(`{"delta":{"stop_reason":"end_turn","stop_sequence":null},"type":"message_delta","usage":{"output_tokens":1}}`)
+	message := []byte(`{"content":[{"text":"ok","type":"text"}],"id":"msg_1","model":"k","role":"assistant","stop_reason":"end_turn","stop_sequence":null,"type":"message","usage":{"input_tokens":1,"output_tokens":1}}`)
+	events := []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "msg_1", Model: "k", Format: format, ContextEdits: edits}, Raw: start},
+		{Type: llm.EventNative, Raw: delta},
+		{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}, Raw: message},
+	}
+	var stream bytes.Buffer
+	w := NewStreamWriter(&stream)
+	a := NewAggregator()
+	for _, ev := range events {
+		if err := w.Write(ev); err != nil {
+			t.Fatal(err)
+		}
+		a.Add(ev)
+	}
+	out, err := a.Response()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stream.String(), `"cleared_tool_uses":1`) && !strings.Contains(stream.String(), `"cleared_tool_uses": 1`) {
+		t.Fatalf("stream = %s, want applied_edits on the Anthropic-wire message_delta", stream.String())
+	}
+	if !bytes.Contains(out, []byte(`"cleared_tool_uses":1`)) && !bytes.Contains(out, []byte(`"cleared_tool_uses": 1`)) {
+		t.Fatalf("message = %s, want applied_edits on the Anthropic-wire message", out)
+	}
+}
+
+func TestDroppedBodyIsNotReportedAsCleared(t *testing.T) {
+	body := history(clearEdit(0, 0, 0, false, nil), "old-result-one is long enough that replacing it frees input tokens")
+	req := mustRequest(t, body)
+	stripped := req
+	stripped.Native = nil
+	sent, edits := ApplyContextEditing(stripped)
+	if sent.Native != nil || len(edits) != 0 {
+		t.Fatalf("a dropped body was cleared or reported: native %v edits %s", sent.Native, edits)
+	}
+	var buf bytes.Buffer
+	w := NewStreamWriter(&buf)
+	a := NewAggregator()
 	events := []llm.Event{
 		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "chatcmpl-1", Model: "gpt", Format: llm.FormatOpenAIChat}},
 		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
@@ -156,9 +195,41 @@ func TestTranslatedReplyCarriesAppliedEdits(t *testing.T) {
 		{Type: llm.EventItemEnd, Index: 0},
 		{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
 	}
+	for _, ev := range events {
+		if err := w.Write(ev); err != nil {
+			t.Fatal(err)
+		}
+		a.Add(ev)
+	}
+	out, err := a.Response()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "context_management") || bytes.Contains(out, []byte("context_management")) {
+		t.Fatalf("a clear that never ran was reported\n%s\n%s", buf.String(), out)
+	}
+}
+
+func TestUnfiredEditIsOmitted(t *testing.T) {
+	body := history(fmt.Sprintf(`{"type":%q}`, clearToolUsesType), "one", "two", "three")
+	if _, edits := ApplyContextEditing(mustRequest(t, body)); len(edits) != 0 {
+		t.Fatalf("an edit that did not fire was listed: %s", edits)
+	}
+}
+
+func TestTranslatedReplyCarriesAppliedEdits(t *testing.T) {
+	body := history(clearEdit(0, 1, 0, false, nil), "old-result", "new-result")
+	_, edits := ApplyContextEditing(mustRequest(t, body))
+	events := []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "chatcmpl-1", Model: "gpt", Format: llm.FormatOpenAIChat, ContextEdits: edits}},
+		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "ok"},
+		{Type: llm.EventItemEnd, Index: 0},
+		{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
+	}
 	var stream bytes.Buffer
-	w := NewStreamWriter(&stream).WithContextEdits(req)
-	a := NewAggregator().WithContextEdits(req)
+	w := NewStreamWriter(&stream)
+	a := NewAggregator()
 	for _, ev := range events {
 		if err := w.Write(ev); err != nil {
 			t.Fatal(err)
@@ -181,9 +252,10 @@ func TestTranslatedReplyCarriesAppliedEdits(t *testing.T) {
 	}
 
 	var claude bytes.Buffer
-	cw := NewStreamWriter(&claude).WithContextEdits(req)
-	ca := NewAggregator().WithContextEdits(req)
+	cw := NewStreamWriter(&claude)
+	ca := NewAggregator()
 	events[0].Response.Format = format
+	events[0].Response.ContextEdits = nil
 	for _, ev := range events {
 		if err := cw.Write(ev); err != nil {
 			t.Fatal(err)
@@ -232,6 +304,15 @@ func clearEdit(trigger, keep, atLeast int, clearInputs bool, exclude []string) s
 		excluded = `,"exclude_tools":` + string(names)
 	}
 	return fmt.Sprintf(`{"type":%q,"trigger":{"type":"input_tokens","value":%d}%s%s%s%s}`, clearToolUsesType, trigger, keepJSON, atLeastJSON, inputs, excluded)
+}
+
+func mustApply(t *testing.T, body []byte) llm.Request {
+	t.Helper()
+	got, edits := ApplyContextEditing(mustRequest(t, body))
+	if len(edits) == 0 || got.Native == nil {
+		t.Fatalf("the edit did not run: %s", edits)
+	}
+	return got
 }
 
 func mustRequest(t *testing.T, body []byte) llm.Request {

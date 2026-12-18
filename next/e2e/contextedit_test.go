@@ -78,9 +78,8 @@ func TestTranslatedContextEditingClearsOldToolResults(t *testing.T) {
 		if !strings.Contains(upstream, old) || !strings.Contains(upstream, kept) || strings.Contains(upstream, "[tool result removed]") {
 			t.Fatalf("upstream = %s, want both results untouched", upstream)
 		}
-		uses, tokens := appliedEdits(t, client)
-		if uses != 0 || tokens != 0 {
-			t.Fatalf("client applied edits cleared_tool_uses=%d cleared_input_tokens=%d\n%s", uses, tokens, client)
+		if strings.Contains(client, "applied_edits") || strings.Contains(client, "context_management") {
+			t.Fatalf("an edit that did not fire was reported: %s", client)
 		}
 	})
 	t.Run("stream", func(t *testing.T) {
@@ -100,6 +99,48 @@ func TestTranslatedContextEditingClearsOldToolResults(t *testing.T) {
 			t.Fatalf("stream applied edits cleared_tool_uses=%d cleared_input_tokens=%d", uses, tokens)
 		}
 	})
+}
+
+func TestMessagesWireReportsTheEditsThatRan(t *testing.T) {
+	t.Parallel()
+	const old = "OLD-TOOL-RESULT-messages-wire-should-be-cleared"
+	const kept = "KEPT-TOOL-RESULT-messages-wire"
+	var got string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = string(body)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"gpt-test","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":3,"output_tokens":1}}`)
+	}))
+	t.Cleanup(up.Close)
+	base := runCore(t, map[string]any{
+		"listen":         "127.0.0.1:0",
+		"client_keys":    []string{clientKey},
+		"management_key": managementKeyHash,
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
+			"accounts": []any{map[string]any{
+				"id":     "translated-messages",
+				"models": []string{"gpt-test"},
+				"settings": map[string]any{
+					"base_url": up.URL + "/v1",
+					"wire_api": "messages",
+				},
+				"credential": map[string]any{"kind": "api_key", "api_key": upstreamKey},
+			}},
+		},
+	})
+	status, client := postMessages(t, base, contextEditBody(1, false, old, kept), false)
+	if status != http.StatusOK {
+		t.Fatalf("status %d %s", status, client)
+	}
+	if strings.Contains(got, old) || !strings.Contains(got, kept) || !strings.Contains(got, "[tool result removed]") {
+		t.Fatalf("upstream = %s, want the older result cleared", got)
+	}
+	uses, tokens := appliedEdits(t, client)
+	if uses != 1 || tokens <= 0 {
+		t.Fatalf("client applied edits cleared_tool_uses=%d cleared_input_tokens=%d\n%s", uses, tokens, client)
+	}
 }
 
 func contextEditBody(trigger int, defaults bool, results ...string) string {

@@ -17,18 +17,18 @@ const (
 	clearedToolResultText = "[tool result removed]"
 )
 
-func ClearTranslatedToolUses(req llm.Request) llm.Request {
+func ApplyContextEditing(req llm.Request) (llm.Request, json.RawMessage) {
 	n := req.Native
 	if n == nil || n.Format != format || len(n.Body) == 0 {
-		return req
+		return req, nil
 	}
-	edited, _, changed := contextEditPlan(n.Body)
+	edited, management, changed := contextEditPlan(n.Body)
 	if !changed {
-		return req
+		return req, nil
 	}
 	parsed, err := ParseRequest(edited)
 	if err != nil {
-		return req
+		return req, nil
 	}
 	native := *parsed.Native
 	if len(n.Headers) > 0 {
@@ -41,12 +41,7 @@ func ClearTranslatedToolUses(req llm.Request) llm.Request {
 	parsed.Caller = req.Caller
 	parsed.MayMoveOn = req.MayMoveOn
 	parsed.StreamUsage = req.StreamUsage
-	return parsed
-}
-
-func AppliedContextEdits(body []byte) json.RawMessage {
-	_, management, _ := contextEditPlan(body)
-	return management
+	return parsed, management
 }
 
 type clearSpec struct {
@@ -74,14 +69,18 @@ func contextEditPlan(body []byte) (edited []byte, management json.RawMessage, ch
 		return body, nil, false
 	}
 	cur := body
-	applied := make([]appliedEdit, 0, len(specs))
+	var applied []appliedEdit
 	for _, spec := range specs {
 		next, uses, freed, did := applyClearToolUses(cur, spec)
-		applied = append(applied, appliedEdit{Type: clearToolUsesType, ClearedToolUses: uses, ClearedInputTokens: freed})
-		if did {
-			cur = next
-			changed = true
+		if !did {
+			continue
 		}
+		applied = append(applied, appliedEdit{Type: clearToolUsesType, ClearedToolUses: uses, ClearedInputTokens: freed})
+		cur = next
+		changed = true
+	}
+	if len(applied) == 0 {
+		return body, nil, false
 	}
 	raw, err := json.Marshal(struct {
 		Applied []appliedEdit `json:"applied_edits"`

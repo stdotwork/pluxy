@@ -591,6 +591,9 @@ type ResponseInfo struct {
 	// integer, an RFC 3339 time or a duration); no cookie, token or text ID. A numeric ID cannot be
 	// told from a number and is carried.
 	Headers map[string]string `json:"headers,omitempty"`
+	// ContextEdits is the context_management object core applied on this attempt, when it cleared
+	// tool results itself. Empty when this attempt cleared nothing. It is not sent to the extension.
+	ContextEdits json.RawMessage `json:"-"`
 }
 
 const (
