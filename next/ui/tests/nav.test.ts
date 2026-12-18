@@ -23,7 +23,7 @@ const page = (id: string, more: Partial<PageDef> = {}): PageDef => ({
 
 const panel = buildNav(corePages());
 const appPages = [
-  ...corePages(),
+  ...corePages({ remoteAccess: false }),
   page("connection", { title: "Where pluxy runs" }),
   page("sharing", { title: "Sharing" }),
   page("versions", { title: "Updates" }),
@@ -122,6 +122,7 @@ describe("Settings", () => {
       ["core", "Logs & history"],
       ["core", "Updates"],
       ["connections", "Network"],
+      ["connections", "Remote access"],
       ["connections", "Keys & access"],
       ["connections", "Devices"],
       ["bottom", "Config file"],
@@ -158,6 +159,7 @@ describe("Settings", () => {
       logging: ["logging", "logs"],
       updates: ["updates"],
       network: ["network"],
+      remote: ["remote-access"],
       access: ["access"],
       devices: ["devices"],
       "config-file": ["config"],

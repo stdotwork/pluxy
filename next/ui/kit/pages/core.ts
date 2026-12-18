@@ -15,6 +15,7 @@ import { loggingPage } from "./logging";
 import { logsPage } from "./logs";
 import { modelsPage } from "./models";
 import { networkPage } from "./network";
+import { remoteAccessPage } from "./remoteAccess";
 import { requestsPage } from "./requests";
 import { routingPage } from "./routing";
 import { routingRulesPage } from "./routingRulesPage";
@@ -31,6 +32,7 @@ export interface CorePageOptions {
   setup?: SetupOptions;
   tools?: ToolsOptions;
   tool?: ToolPageOptions;
+  remoteAccess?: boolean;
 }
 
 export const corePages = (options?: CorePageOptions): PageDef[] => [
@@ -48,6 +50,7 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   generalPage(options?.general),
   themesPage(),
   networkPage(),
+  ...(options?.remoteAccess === false ? [] : [remoteAccessPage()]),
   accessPage(),
   devicesPage(),
   loggingPage(),

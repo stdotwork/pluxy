@@ -201,6 +201,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     });
     return [
       ...corePages({
+        remoteAccess: false,
         about: {
           startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
           appVersion,

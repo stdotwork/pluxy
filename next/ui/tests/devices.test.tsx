@@ -429,14 +429,15 @@ test("a home that only listens on this computer warns, and points to Network and
   expect(hrefOf("Sharing")).toBe("#/settings/sharing");
 });
 
-test("the web panel offers no Sharing link, and a core behind a proxy keeps the address the page reached", async () => {
+test("the web panel points to Remote access instead of Sharing, and a core behind a proxy keeps the address the page reached", async () => {
   const w = world({
     devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
     address: "http://127.0.0.1:7589",
   });
   const m = await w.mount();
   expect(all(m.root, "a").some((a) => a.textContent === "Sharing")).toBe(false);
-  expect(m.text()).toContain("Turn on Open to other computers, then come back here.");
+  const remote = all(m.root, "a").find((a) => a.textContent === "Remote access");
+  expect(remote?.attributes.find((a) => a.name === "href")?.value).toBe("#/settings/remote");
   const proxied = world({
     devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
     address: "https://pluxy.example.com",
