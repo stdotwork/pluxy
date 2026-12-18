@@ -23,7 +23,10 @@ test("Remote access shows how other computers reach pluxy, and Devices points to
   await goTo(page, "Devices");
   await modal.getByRole("button", { name: "Let a device link" }).click();
   await expect(modal.getByText(/only listens on this computer/)).toBeVisible();
-  await modal.getByRole("link", { name: "Remote access", exact: true }).click();
+  await modal
+    .getByRole("region", { name: "Linking" })
+    .getByRole("link", { name: "Remote access", exact: true })
+    .click();
   await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Remote access");
   await core.mgmt("DELETE", "/devices/linking");
 });
