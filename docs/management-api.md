@@ -2207,8 +2207,9 @@ and no network method here encrypts it, so a device reaches it only over `https`
 network address, or the listen port is not known yet); `problem` then has that code, and for
 `loopback` the fix opens core to other computers (Settings, Network, or `pluxy settings set
 listen=0.0.0.0:<port>`). `addresses` are those [link.md](link.md#addresses-the-home-gives)
-describes. `peers` is empty. `detail` is `{"listen", "scheme"}`: the address core listens on, and
-`http` or `https`.
+describes. `peers` is empty. `detail` is `{"listen", "scheme"}`: the address core listens on, as it was
+asked for (`0.0.0.0:7589` for every IPv4 address, with the port core picked when it was asked for
+port 0), and `http` or `https`.
 
 `tailscale`: `state` is `running`, `not_installed`, `not_running` (Tailscale's service is not
 running; with Tailscale's app on a Mac, its network extension is turned off or failed to start), `no_access` (core's user may not read Tailscale: its socket is closed to that user, or
