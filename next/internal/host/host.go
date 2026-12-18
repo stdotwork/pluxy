@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/format"
+	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/scrub"
@@ -686,6 +687,10 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 		return failed(llm.CodeExtensionUnavailable, fmt.Sprintf("extension %s is not running", e.manifest.ID))
 	default:
 	}
+	var contextEdits json.RawMessage
+	if (op == protocol.OpGenerate || op == protocol.OpCountTokens) && e.manifest.ID != "pluxy/claude" {
+		req, contextEdits = anthropicmessages.ApplyContextEditing(req)
+	}
 	proxy, perr := e.outbound(&account, clientHeaders(ctx))
 	if perr != nil {
 		s := &Stream{}
@@ -743,7 +748,7 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 		}
 		return failed(llm.CodeExtensionUnavailable, fmt.Sprintf("extension %s is not reachable: %v", e.manifest.ID, err))
 	}
-	s := &Stream{conn: conn, ctx: ctx, ext: e, redact: redact, pieces: e.accountPieces(account), capture: capture(ctx, e.info), account: account.ID, lost: lost}
+	s := &Stream{conn: conn, ctx: ctx, ext: e, redact: redact, pieces: e.accountPieces(account), capture: capture(ctx, e.info), account: account.ID, lost: lost, contextEdits: contextEdits}
 	alive := e.info.ProtocolMinor >= AliveMinor
 	if alive {
 		s.watch = watchdog(watch, req.Stream)
@@ -774,30 +779,31 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 }
 
 type Stream struct {
-	conn    net.Conn
-	frames  *protocol.FrameReader
-	ctx     context.Context
-	ext     *Extension
-	redact  *liveRedactor
-	body    *liveBody
-	stop    func() bool
-	seq     llm.Sequence
-	final   *llm.Event
-	onClose func()
-	capture CaptureFunc
-	account string
-	watch   time.Duration
-	first   time.Duration
-	limit   time.Duration
-	live    bool
-	timed   bool
-	started bool
-	alives  atomic.Int64
-	closed  atomic.Bool
-	pieces  pieces
-	held    heldCapture
-	lost    []llm.Loss
-	join    protocol.RawJoin
+	conn         net.Conn
+	frames       *protocol.FrameReader
+	ctx          context.Context
+	ext          *Extension
+	redact       *liveRedactor
+	body         *liveBody
+	stop         func() bool
+	seq          llm.Sequence
+	final        *llm.Event
+	onClose      func()
+	capture      CaptureFunc
+	account      string
+	watch        time.Duration
+	first        time.Duration
+	limit        time.Duration
+	live         bool
+	timed        bool
+	started      bool
+	alives       atomic.Int64
+	closed       atomic.Bool
+	pieces       pieces
+	held         heldCapture
+	lost         []llm.Loss
+	join         protocol.RawJoin
+	contextEdits json.RawMessage
 }
 
 func (s *Stream) Alives() int { return int(s.alives.Load()) }
@@ -873,9 +879,9 @@ func (s *Stream) Next() llm.Event {
 		} else {
 			ev.Raw = reply.Event.Raw
 		}
-		return ev
+		return s.carry(ev)
 	}
-	ev := withLosses(s.ext.normalizeEvent(s.pieces.event(s.redact.Event(reply.Event))), s.lost)
+	ev := s.carry(withLosses(s.ext.normalizeEvent(s.pieces.event(s.redact.Event(reply.Event))), s.lost))
 	if ev.Terminal() {
 		if ev.Type == llm.EventFinish {
 			s.held.succeed()
@@ -884,6 +890,19 @@ func (s *Stream) Next() llm.Event {
 		s.Close()
 		return s.last()
 	}
+	return ev
+}
+
+func (s *Stream) carry(ev llm.Event) llm.Event {
+	if ev.Type != llm.EventResponseStart || len(s.contextEdits) == 0 {
+		return ev
+	}
+	info := llm.ResponseInfo{}
+	if ev.Response != nil {
+		info = *ev.Response
+	}
+	info.ContextEdits = s.contextEdits
+	ev.Response = &info
 	return ev
 }
 

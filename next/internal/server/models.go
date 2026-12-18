@@ -419,7 +419,7 @@ func anthropicCapabilities(c *protocol.ModelCapabilities) json.RawMessage {
 		"batch":              noSupport,
 		"citations":          noSupport,
 		"code_execution":     noSupport,
-		"context_management": map[string]any{"supported": false, "clear_thinking_20251015": noSupport, "clear_tool_uses_20250919": noSupport, "compact_20260112": noSupport},
+		"context_management": map[string]any{"supported": true, "clear_thinking_20251015": noSupport, "clear_tool_uses_20250919": map[string]bool{"supported": true}, "compact_20260112": noSupport},
 		"effort":             effort,
 		"image_input":        support(c.Vision),
 		"pdf_input":          support(c.PDF),

@@ -76,7 +76,7 @@ type request struct {
 }
 
 var requestFields = []string{"model", "messages", "system", "max_tokens", "stream", "temperature", "top_p",
-	"stop_sequences", "tools", "tool_choice", "thinking", "output_config"}
+	"stop_sequences", "tools", "tool_choice", "thinking", "output_config", "context_management"}
 
 func parseServiceTier(top map[string]json.RawMessage) (string, []string) {
 	if speed, ok := rawjson.Text(top["speed"]); ok && speed == "fast" {

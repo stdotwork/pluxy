@@ -520,10 +520,27 @@ type StreamWriter struct {
 	active *streamBlock
 	queue  []*streamBlock
 	next   int
+	edits  json.RawMessage
 }
 
 func NewStreamWriter(w io.Writer) *StreamWriter {
 	return &StreamWriter{w: w, blocks: map[int]*streamBlock{}}
+}
+
+func addContextManagement(raw, edits json.RawMessage) json.RawMessage {
+	if len(edits) == 0 || len(raw) == 0 {
+		return raw
+	}
+	m := rawjson.Object(raw)
+	if m == nil || len(m["context_management"]) > 0 {
+		return raw
+	}
+	m["context_management"] = append(json.RawMessage(nil), edits...)
+	b, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return b
 }
 
 func (s *StreamWriter) Losses() []llm.Loss { return s.b.cites.WithLoss(s.b.losses) }
@@ -612,7 +629,8 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 	if s.failed {
 		return nil
 	}
-	if ev.Type == llm.EventResponseStart {
+	if ev.Type == llm.EventResponseStart && ev.Response != nil {
+		s.edits = ev.Response.ContextEdits
 		s.native = ev.Response.Format == format && upstreamEvent(ev.Raw) != ""
 	}
 	if s.native {
@@ -621,6 +639,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			raw = ev.Error.Raw
 		}
 		if typ := upstreamEvent(raw); typ != "" {
+			if typ == "message_delta" {
+				raw = addContextManagement(raw, s.edits)
+			}
 			if !sse.ValidName(typ) {
 				s.b.lose("events", "an upstream event whose type is not an event name")
 				return nil
@@ -763,7 +784,11 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		if searched {
 			usage["server_tool_use"] = obj{"web_search_requests": 1}
 		}
-		if err := s.emit("message_delta", obj{"delta": obj{"stop_reason": b.stopReason(), "stop_sequence": nil}, "usage": usage}); err != nil {
+		delta := obj{"delta": obj{"stop_reason": b.stopReason(), "stop_sequence": nil}, "usage": usage}
+		if len(s.edits) > 0 {
+			delta["context_management"] = json.RawMessage(s.edits)
+		}
+		if err := s.emit("message_delta", delta); err != nil {
 			return err
 		}
 		return s.emit("message_stop", obj{})
@@ -793,6 +818,7 @@ type Aggregator struct {
 	final   json.RawMessage
 	acc     accumulator
 	meter   replysize.Meter
+	edits   json.RawMessage
 }
 
 func NewAggregator() *Aggregator { return &Aggregator{blocks: map[int]*aggBlock{}} }
@@ -805,6 +831,9 @@ func (a *Aggregator) Add(ev llm.Event) {
 	b := &a.b
 	if ev.Type == llm.EventResponseStart {
 		b.start(ev.Response)
+		if ev.Response != nil {
+			a.edits = ev.Response.ContextEdits
+		}
 		a.meter.Built(replysize.Text(b.id) + replysize.Text(b.model))
 		b.upstreamData(ev)
 	}
@@ -929,9 +958,12 @@ func (a *Aggregator) Size() int {
 
 func (a *Aggregator) Response() ([]byte, error) {
 	if len(a.final) > 0 {
-		return a.final, nil
+		return addContextManagement(a.final, a.edits), nil
 	}
 	if a.acc.message != nil {
+		if len(a.edits) > 0 && len(a.acc.message["context_management"]) == 0 {
+			a.acc.message["context_management"] = append(json.RawMessage(nil), a.edits...)
+		}
 		return a.acc.result()
 	}
 	b := &a.b
@@ -971,8 +1003,12 @@ func (a *Aggregator) Response() ([]byte, error) {
 	if hasSearch {
 		usage["server_tool_use"] = obj{"web_search_requests": 1}
 	}
-	return json.Marshal(obj{"id": b.id, "type": "message", "role": "assistant", "model": b.model, "content": content,
-		"stop_reason": b.stopReason(), "stop_sequence": nil, "usage": usage})
+	msg := obj{"id": b.id, "type": "message", "role": "assistant", "model": b.model, "content": content,
+		"stop_reason": b.stopReason(), "stop_sequence": nil, "usage": usage}
+	if len(a.edits) > 0 {
+		msg["context_management"] = json.RawMessage(a.edits)
+	}
+	return json.Marshal(msg)
 }
 
 type accumulator struct {
