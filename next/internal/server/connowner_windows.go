@@ -28,6 +28,8 @@ const (
 	scStatusProcessInfo      = 0
 	serviceRunning           = 4
 	serviceConfigMaxSize     = 8192
+
+	processQueryLimitedInformation = 0x1000
 )
 
 var (
@@ -51,7 +53,55 @@ func SeesBehindRootProxy() bool {
 	return ok
 }
 
-func openedByThisUser(peer, local netip.AddrPort) connUser { return connUserThis }
+func openedByThisUser(peer, local netip.AddrPort) connUser {
+	if strconv.IntSize != 64 {
+		return connUserUnknown
+	}
+	o, ok := tcpConnOwner(peer, local)
+	if !ok {
+		return connUserUnknown
+	}
+	h, err := syscall.OpenProcess(processQueryLimitedInformation, false, o.pid)
+	if err != nil {
+		return connUserUnknown
+	}
+	defer syscall.CloseHandle(h)
+	var created, exited, kernel, user syscall.Filetime
+	if syscall.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil || filetime(created) <= 0 || filetime(created) >= o.created {
+		return connUserUnknown
+	}
+	theirs, ok := processUser(h)
+	if !ok {
+		return connUserUnknown
+	}
+	self, _ := syscall.GetCurrentProcess()
+	ours, ok := processUser(self)
+	if !ok {
+		return connUserUnknown
+	}
+	if theirs == ours {
+		return connUserThis
+	}
+	return connUserOther
+}
+
+func processUser(h syscall.Handle) (string, bool) {
+	var t syscall.Token
+	if syscall.OpenProcessToken(h, syscall.TOKEN_QUERY, &t) != nil {
+		return "", false
+	}
+	defer t.Close()
+	u, err := t.GetTokenUser()
+	if err != nil {
+		return "", false
+	}
+	sid, err := u.User.Sid.String()
+	return sid, err == nil && sid != ""
+}
+
+func filetime(t syscall.Filetime) int64 {
+	return int64(t.HighDateTime)<<32 | int64(t.LowDateTime)
+}
 
 func openedByRoot(peer, local netip.AddrPort) bool {
 	if strconv.IntSize != 64 {
