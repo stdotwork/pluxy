@@ -256,3 +256,20 @@ core asks one question at a time, waits at most a second, and asks nothing for 5
 fails. A call core cannot name stays on the shared count, so a device that makes lookups fail gets
 only what that count already allowed, besides its own five. Pull request #1844. See
 [management-api.md](../management-api.md#where-a-call-comes-from).
+
+## A home shows where a device connects from, not where its forwarding header says
+
+Behind a root proxy on the same machine, core counts each caller's wrong keys by the last address in
+`X-Forwarded-For` (pull request #1835), and a home also showed that address for a device and its
+link request. Through a raw forward run as root (`tailscale serve --tcp`) or a `tailscaled` in
+userspace networking, the device writes that header itself, so its link request could show any
+address, the person's own laptop's included, beside the match phrase they check. Core cannot tell
+those connections from Tailscale Serve's, so a home now shows the client address core uses
+everywhere else: the connection's (`127.0.0.1` behind a proxy on the home), the device `tailscaled`
+names, or what a proxy in `trusted_proxies` names. The cost: devices that come through the home's
+Tailscale share are listed at `127.0.0.1`, not at their tailnet address, and at most 4 of their link
+requests wait at once. Showing the header's address marked as unchecked was rejected: the device
+still picks it. The per-caller wrong-key counts behind a root proxy stay: a device that names a new
+address on each call gets no more than the 50 tries the proxy's shared count allows, and without
+them one device's 50 wrong keys would block every device behind the proxy. Pull request #1860. See
+[link.md](../link.md#addresses-the-home-gives).
