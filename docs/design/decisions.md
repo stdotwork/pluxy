@@ -268,7 +268,10 @@ those connections from Tailscale Serve's, so a home now shows the client address
 everywhere else: the connection's (`127.0.0.1` behind a proxy on the home), the device `tailscaled`
 names, or what a proxy in `trusted_proxies` names. The cost: devices that come through the home's
 Tailscale share are listed at `127.0.0.1`, not at their tailnet address, and at most 4 of their link
-requests wait at once. Showing the header's address marked as unchecked was rejected: the device
+requests wait at once, so one device that reaches the share can hold all 4 while linking is open, and
+the home cannot show which device it is. Keeping the tailnet address soundly needs a share target only
+Tailscale Serve's HTTP proxy reaches (a socket or a secret path of core's own), which changes how the
+share is set up; it is left for later. Showing the header's address marked as unchecked was rejected: the device
 still picks it. The per-caller wrong-key counts behind a root proxy stay: a device that names a new
 address on each call gets no more than the 50 tries the proxy's shared count allows, and without
 them one device's 50 wrong keys would block every device behind the proxy. Pull request #1860. See

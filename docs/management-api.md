@@ -138,7 +138,7 @@ runs as LocalSystem, or a process it starts from the service's own program file;
 that count. `X-Forwarded-Proto: https` from any caller makes the address in setup snippets
 `https://`, since it only upgrades the scheme.
 Such calls still do not count as from this machine, and core takes that address only for those
-counts: it shows such a call at `127.0.0.1`, and a home lists a device or link request that comes
+counts and the log lines about them: it shows such a call at `127.0.0.1`, and a home lists a device or link request that comes
 through such a proxy at `127.0.0.1` too ([link.md](link.md#addresses-the-home-gives)). Through a raw TCP
 forward run as root (below), or a `tailscaled` in userspace networking, the caller writes that
 header itself, so it could name any address, another device's included.
@@ -2100,9 +2100,9 @@ tailscaled` or Tailscale's sign-in page. `notes` hold `https_off` while the tail
 certificates, the `code` of a failed `tailscale serve status`, `userspace_networking` while Tailscale runs in userspace networking (no network interface of its own: this computer's own connections to tailnet addresses do not go through it, so they never reach the tailnet from here and pluxy sends no plain `http` to them; the note also says whether other machines on the tailnet reach core, which they do while core listens on `127.0.0.1` or every address, as tailscaled passes their connections on to core at `127.0.0.1`), and `devices_at_loopback` while core
 is shared on Windows while the `Tailscale` service does not run as LocalSystem, or on macOS unless
 core can tell that Tailscale runs as root, since otherwise
-core cannot tell the devices that come through the share apart. Its message says the home lists each
-such device at `127.0.0.1` in [`GET /devices`](#devices-and-home-link); that holds wherever Tailscale
-runs, as root or not ([Where a call comes from](#where-a-call-comes-from)). On macOS core tells it from the `tailscale` program it
+core cannot tell the devices that come through the share apart. Its message says their wrong keys
+share one count, and that the home lists each such device at `127.0.0.1` in
+[`GET /devices`](#devices-and-home-link), as it does wherever Tailscale runs, as root or not ([Where a call comes from](#where-a-call-comes-from)). On macOS core tells it from the `tailscale` program it
 runs: Tailscale's Standalone app (bundle id `io.tailscale.ipn.macsys`, read from the app's
 `Info.plist`, also through a link to the app) runs as root, and the Mac App Store app
 (`io.tailscale.ipn.macos`) or an app whose bundle id cannot be read does not. A separate `tailscale`

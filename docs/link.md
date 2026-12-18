@@ -120,8 +120,11 @@ with that method's fix), or no other machine is online.
 The match phrase is how you tell your device's request from anyone else's: anyone who can reach
 the home while it takes requests can ask, and the home links nothing without a person's approval.
 The home keeps at most 16 requests waiting, at most 4 from one address. Requests that come through a
-proxy on the home, such as its Tailscale share, all come from `127.0.0.1`, so at most 4 of them wait at
-once. A request that carries the
+proxy on the home, such as its Tailscale share, all come from `127.0.0.1` (unless the proxy is listed in
+`trusted_proxies`, which then names the client), so at most 4 of them wait at once: one device that
+reaches the share can hold all 4 while linking is open, and the home cannot show which device it is.
+Decline its requests, or close linking ([`pluxy device close`](cli.md#pluxy-device-close)) and open
+it again when your device is ready. A request that carries the
 core id of a device already linked says so (`replaces` in `GET /devices`, and `pluxy device list`):
 approving it gives that core id's link to the new request and unlinks the old device.
 
