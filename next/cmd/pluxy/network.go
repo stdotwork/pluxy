@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,9 +50,43 @@ func withNetworkFix(err error) error {
 	return networkRefusal{err: err, problem: body.Error}
 }
 
-func runShare(x *invocation, method string) error {
+func runShare(x *invocation) error {
 	var m management.NetworkMethod
-	return withNetworkFix(x.call(method, "/network/"+url.PathEscape(x.args[0])+"/share", nil, nil, &m, func() { printShare(x, m) }))
+	return withNetworkFix(x.call(http.MethodPost, "/network/"+url.PathEscape(x.args[0])+"/share", nil, nil, &m, func() { printShare(x, m) }))
+}
+
+func runUnshare(x *invocation) error {
+	before := onlineDevices(x)
+	var m management.NetworkMethod
+	err := withNetworkFix(x.call(http.MethodDelete, "/network/"+url.PathEscape(x.args[0])+"/share", nil, nil, &m, func() { printShare(x, m) }))
+	if err != nil || len(before) == 0 {
+		return err
+	}
+	after := onlineDevices(x)
+	var gone []string
+	for _, d := range before {
+		if !slices.ContainsFunc(after, func(a management.Device) bool { return a.ID == d.ID }) {
+			gone = append(gone, x.errCell(d.Name))
+		}
+	}
+	if len(gone) > 0 {
+		x.eprintf("warning: %s went offline when core stopped sharing; devices that linked through the share come back once it is shared again (pluxy network share %s)\n", strings.Join(gone, ", "), x.errCell(x.args[0]))
+	}
+	return nil
+}
+
+func onlineDevices(x *invocation) []management.Device {
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return nil
+	}
+	var on []management.Device
+	for _, d := range r.Devices {
+		if d.Online {
+			on = append(on, d)
+		}
+	}
+	return on
 }
 
 func printShare(x *invocation, m management.NetworkMethod) {
@@ -86,10 +121,10 @@ func networkCommands() []command {
 			}},
 		{words: "network share", args: []string{"method"}, routes: []string{"POST /network/{method}/share"},
 			summary: "share core through a network method, so other computers on it reach core while core keeps listening only on this computer; tailscale serves it with tailscale serve, never Funnel: over https on port 443 when the tailnet has HTTPS certificates (8443 when something else has 443), else plain http on port 80 (or 8080), and puts the share back when it goes missing, until pluxy network unshare tailscale",
-			run:     func(x *invocation) error { return runShare(x, http.MethodPost) }},
-		{words: "network unshare", args: []string{"method"}, routes: []string{"DELETE /network/{method}/share"},
-			summary: "stop sharing core through a network method; tailscale removes only the route pluxy set up, and leaves what else Tailscale serves as it is",
-			run:     func(x *invocation) error { return runShare(x, http.MethodDelete) }},
+			run:     runShare},
+		{words: "network unshare", args: []string{"method"}, routes: []string{"DELETE /network/{method}/share", "GET /devices"},
+			summary: "stop sharing core through a network method; tailscale removes only the route pluxy set up, and leaves what else Tailscale serves as it is, and names the linked devices that went offline with the share",
+			run:     runUnshare},
 	}
 }
 
