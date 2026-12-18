@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -347,19 +348,112 @@ func TestDeviceAddress(t *testing.T) {
 }
 
 func TestLocalAPISockets(t *testing.T) {
-	distroRoot = t.TempDir()
-	t.Cleanup(func() { distroRoot = "/" })
-	if got := (tailscaled{socket: "/tmp/tailscaled.sock"}).localAPISockets(); len(got) != 1 || got[0] != "/tmp/tailscaled.sock" {
-		t.Errorf("--socket=/tmp/tailscaled.sock: %q", got)
+	distroRoot, procRoot = t.TempDir(), t.TempDir()
+	t.Cleanup(func() { distroRoot, procRoot = "/", "/proc" })
+	place := func(path string, folder bool) {
+		t.Helper()
+		full := filepath.Join(distroRoot, path)
+		if !folder {
+			full = filepath.Dir(full)
+		}
+		if err := os.MkdirAll(full, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if !folder {
+			if err := os.WriteFile(filepath.Join(distroRoot, path), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	if got := (tailscaled{}).localAPISockets(); len(got) != 1 || got[0] != filepath.Join(distroRoot, "var/run/tailscale/tailscaled.sock") {
-		t.Errorf("no --socket: %q", got)
-	}
-	if err := os.MkdirAll(filepath.Join(distroRoot, "usr", "syno"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(procRoot, "100"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := (tailscaled{}).localAPISockets(); len(got) != 2 || got[0] != filepath.Join(distroRoot, "var/packages/Tailscale/var/tailscaled.sock") {
-		t.Errorf("no --socket, on Synology: %q", got)
+	if err := os.Symlink("/srv/ts", filepath.Join(procRoot, "100", "cwd")); err != nil {
+		t.Fatal(err)
+	}
+	check := func(what string, d tailscaled, want ...string) {
+		t.Helper()
+		if got := d.localAPISockets(); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	under := func(path string) string { return filepath.Join(distroRoot, path) }
+
+	check("--socket=/tmp/tailscaled.sock", tailscaled{pid: "100", socket: "/tmp/tailscaled.sock"}, "/tmp/tailscaled.sock")
+	check("--socket=run/ts.sock, run from /srv/ts", tailscaled{pid: "100", socket: "run/ts.sock"}, "/srv/ts/run/ts.sock")
+	check("no --socket, no /var/run, run from /srv/ts", tailscaled{pid: "100"}, "/srv/ts/tailscaled.sock")
+	place("var/run", true)
+	check("no --socket", tailscaled{pid: "100"}, under("var/run/tailscale/tailscaled.sock"))
+	place("gokrazy", true)
+	check("no --socket, on Gokrazy", tailscaled{pid: "100"}, under("perm/tailscaled/tailscaled.sock"))
+	place("etc/config/uLinux.conf", false)
+	check("no --socket, on QNAP", tailscaled{pid: "100"}, under("tmp/tailscale/tailscaled.sock"))
+	place("etc/debian_version", false)
+	check("no --socket, on Debian with QNAP's file", tailscaled{pid: "100"}, under("var/run/tailscale/tailscaled.sock"))
+	place("usr/syno", true)
+	check("no --socket, on Synology", tailscaled{pid: "100"}, under("var/packages/Tailscale/var/tailscaled.sock"), under("var/packages/Tailscale/etc/tailscaled.sock"))
+}
+
+func TestOnlyATailscaledThatFellBackToUserspaceNetworkingIsAskedToNameADevice(t *testing.T) {
+	distroRoot, procRoot = t.TempDir(), t.TempDir()
+	t.Cleanup(func() { distroRoot, procRoot = "/", "/proc" })
+	const header = "Inter-|   Receive                                                |  Transmit\n" +
+		" face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
+	const lo = "    lo: 1048 12 0 0 0 0 0 0 1048 12 0 0 0 0 0 0\n"
+	const tailscale0 = "tailscale0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+	for _, c := range []struct {
+		name, tun, devices string
+		synology, want     bool
+	}{
+		{"--tun=userspace-networking", "userspace-networking", header + lo + tailscale0, false, true},
+		{"--tun=tailscale0", "tailscale0", header + lo + tailscale0, false, false},
+		{"--tun=tailscale0,userspace-networking, tailscale0 made", "tailscale0,userspace-networking", header + lo + tailscale0, false, false},
+		{"--tun=tailscale0,userspace-networking, no tailscale0", "tailscale0,userspace-networking", header + lo, false, true},
+		{"--tun=tailscale0,userspace-networking, its network devices not readable", "tailscale0,userspace-networking", "", false, true},
+		{"--tun=tap:ts0:br0,userspace-networking, ts0 made", "tap:ts0:br0,userspace-networking", header + lo + "   ts0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n", false, false},
+		{"no --tun on Synology, tailscale0 made", "", header + lo + tailscale0, true, false},
+		{"no --tun on Synology, no tailscale0", "", header + lo, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := os.RemoveAll(filepath.Join(distroRoot, "usr")); err != nil {
+				t.Fatal(err)
+			}
+			if c.synology {
+				if err := os.MkdirAll(filepath.Join(distroRoot, "usr", "syno"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dir := filepath.Join(procRoot, "100")
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(dir, "net"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			args := "/usr/sbin/tailscaled\x00"
+			if c.tun != "" {
+				args += "--tun=" + c.tun + "\x00"
+			}
+			files := map[string]string{"comm": "tailscaled\n", "cmdline": args}
+			if c.devices != "" {
+				files["net/dev"] = c.devices
+			}
+			for name, content := range files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			list := runningTailscaleds()
+			if len(list) != 1 {
+				t.Fatalf("found %d tailscaleds, want 1", len(list))
+			}
+			if mayUse := c.synology || strings.Contains(c.tun, userspaceTunName); list[0].userspace != mayUse {
+				t.Errorf("taken as one that may use userspace networking %v, want %v", list[0].userspace, mayUse)
+			}
+			if list[0].netstack != c.want {
+				t.Errorf("asked to name a device %v, want %v", list[0].netstack, c.want)
+			}
+		})
 	}
 }
 
