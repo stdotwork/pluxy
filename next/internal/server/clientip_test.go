@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"crypto/tls"
 	"net"
@@ -134,10 +133,6 @@ func TestRootProxied(t *testing.T) {
 			r.Header.Set("X-Real-IP", "100.64.0.2")
 		}
 		r = r.WithContext(context.WithValue(r.Context(), clientKey{}, clientOf(trusted, r)))
-		shown := ClientIPBehindRootProxy(r)
-		if want := cmp.Or(c.want, ClientIP(r).String()); shown.String() != want {
-			t.Errorf("%s: ClientIPBehindRootProxy %s, want %s", c.name, shown, want)
-		}
 		*asked = (*asked)[:0]
 		got, ok := rootProxied(r)
 		if c.want == "" {

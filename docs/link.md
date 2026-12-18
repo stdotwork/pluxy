@@ -119,7 +119,12 @@ with that method's fix), or no other machine is online.
 
 The match phrase is how you tell your device's request from anyone else's: anyone who can reach
 the home while it takes requests can ask, and the home links nothing without a person's approval.
-The home keeps at most 16 requests waiting, at most 4 from one address. A request that carries the
+The home keeps at most 16 requests waiting, at most 4 from one address. Requests that come through a
+proxy on the home, such as its Tailscale share, all come from `127.0.0.1` (unless the proxy is listed in
+`trusted_proxies`, which then names the client), so at most 4 of them wait at once: one device that
+reaches the share can hold all 4 while linking is open, and the home cannot show which device it is.
+Decline its requests, or close linking ([`pluxy device close`](cli.md#pluxy-device-close)) and open
+it again when your device is ready. A request that carries the
 core id of a device already linked says so (`replaces` in `GET /devices`, and `pluxy device list`):
 approving it gives that core id's link to the new request and unlinks the old device.
 
@@ -672,14 +677,17 @@ but ones that need `https`, `GET /devices` carries Tailscale's `userspace_networ
 waits at most 2 seconds for Tailscale's answer; past that it gives the other addresses. It reuses
 an answer from Tailscale for 5 seconds.
 
-A device that comes through the share reaches core from `tailscale serve` on the home. The home sees
-that Tailscale, run as root (on Windows: as its `Tailscale` service, as LocalSystem), forwards it and lists the
-device at its tailnet address. The Mac App Store
-app of Tailscale runs as the signed-in user, not root, so behind it the home lists each such device
-at `127.0.0.1` too; the Standalone app and the open-source `tailscaled` run as root. Where the home
-lists such devices at `127.0.0.1`, or on macOS cannot tell which Tailscale it is, or on Windows
-the `Tailscale` service is not running as LocalSystem, the Tailscale
-method's status carries the `devices_at_loopback` note
+A device that comes through the share reaches core from `tailscale serve` on the home, and the home
+lists it, and its link request, at `127.0.0.1`. Serve names the device in `X-Forwarded-For`, but a
+device that reaches core through a raw forward (`tailscale serve --tcp`, or Tailscale in userspace
+networking) sends that header itself, and core cannot tell those connections from Serve's, so the
+home does not show the address it names. Where Tailscale runs as root (on Windows: as its
+`Tailscale` service, as LocalSystem), the home still counts each device's wrong keys by that address
+([management-api.md](management-api.md#where-a-call-comes-from)). The Mac App Store app of
+Tailscale runs as the signed-in user, not root; the Standalone app and the open-source `tailscaled`
+run as root. Where the home cannot count them apart (behind the Mac App Store app, on macOS when it
+cannot tell which Tailscale it is, or on Windows when the `Tailscale` service is not running as
+LocalSystem), the Tailscale method's status carries the `devices_at_loopback` note
 ([management-api.md](management-api.md#network)). The share stays while
 core is stopped and after the home restarts, until `pluxy network unshare tailscale` or `pluxy
 uninstall` ([cli.md](cli.md#pluxy-network-share-method)). Unsharing ends the link connections of

@@ -130,7 +130,7 @@ func needsOperator(program string) *Problem {
 
 func devicesAtLoopback() Problem {
 	return Problem{Code: management.TailscaleProblemDevicesAtLoopback,
-		Message: "On this computer pluxy cannot tell which device comes through the share, so the home lists every device that does at 127.0.0.1, not at its tailnet address."}
+		Message: "pluxy cannot tell the devices that come through the share apart, so their wrong keys share one count; the home lists them at 127.0.0.1, as it does wherever Tailscale runs."}
 }
 
 func handsOverTo(listen string, tls, dualStack bool) bool {

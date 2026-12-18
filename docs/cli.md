@@ -1226,11 +1226,13 @@ The share lasts until `pluxy network unshare tailscale`: Tailscale keeps serving
 and after this computer restarts, so a home stays reachable across restarts. While core is not
 running, whatever program listens on core's port then gets the requests devices send to the share,
 with their keys; [`pluxy uninstall`](#pluxy-uninstall) removes the share. The home lists
-each device that comes through the share at its tailnet address (on macOS with Tailscale's Standalone
-app or the open-source `tailscaled`, which run as root; behind the Mac App Store app, which does not,
-at `127.0.0.1`; on Windows while Tailscale runs as its `Tailscale` service as LocalSystem, as its installer sets
-it up). Where the home lists them at `127.0.0.1`, or on macOS cannot tell that Tailscale runs
-as root, or on Windows the `Tailscale` service is not running as LocalSystem, the share's output
+each device that comes through the share, and its link request, at `127.0.0.1`, not at the tailnet
+address Serve names: a device can send that header itself through a raw forward
+([link.md](link.md#addresses-the-home-gives)). It counts each device's wrong keys apart where Tailscale
+runs as root (on macOS the Standalone app or the open-source `tailscaled`, not the Mac App Store app;
+on Windows the `Tailscale` service as LocalSystem, as its installer sets it up). Where it cannot
+count them apart (behind the Mac App Store app, on macOS when it cannot tell that Tailscale runs as
+root, or on Windows when the `Tailscale` service is not running as LocalSystem), the share's output
 says so in a `note:`.
 
 When it cannot share, it prints why and `to fix:` with the command or setting on standard error.
