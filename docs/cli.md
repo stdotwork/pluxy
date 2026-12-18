@@ -600,14 +600,14 @@ keys or any other secret ([management-api.md](management-api.md#changing-the-con
 
 ### `pluxy config history show <id>`
 
-What a kept version held, with its secrets replaced by placeholders and without the client keys and
-management key; an account's or the appearance's settings as JSON. A number that is not a version of the list exits 5 (not found), and one that is not a
+What a kept version held, with its secrets replaced by placeholders and without the client, quota and
+agent keys and the management key; an account's or the appearance's settings as JSON. A number that is not a version of the list exits 5 (not found), and one that is not a
 number exits 2.
 
 ### `pluxy config restore <id>`
 
-Put a kept version back, as a new change. The client keys, their labels and the management key stay
-as they are now: a restore never lets a removed key back in, and never changes the key you use. It
+Put a kept version back, as a new change. The client keys, their labels, the quota and agent keys and
+the management key stay as they are now: a restore never lets a removed key back in, and never changes the key you use. It
 says when the file already is that version and changes nothing. Core refusing the file now is exit 6.
 `--if-match` works as for `pluxy settings set`.
 

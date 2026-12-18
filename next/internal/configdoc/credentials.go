@@ -16,6 +16,7 @@ func (d *Doc) DropCredentials() {
 	d.Delete(clientKeyLabels...)
 	d.Delete(management...)
 	d.Delete(agentKeys...)
+	d.Delete(quotaKeys...)
 }
 
 func (d *Doc) CopyCredentials(from *Doc) error {
@@ -24,6 +25,10 @@ func (d *Doc) CopyCredentials(from *Doc) error {
 		return err
 	}
 	agents, err := from.AgentKeys()
+	if err != nil {
+		return err
+	}
+	quotas, err := from.QuotaKeys()
 	if err != nil {
 		return err
 	}
@@ -40,7 +45,7 @@ func (d *Doc) CopyCredentials(from *Doc) error {
 	for _, list := range []struct {
 		path []string
 		keys []string
-	}{{keyPath, keys}, {agentKeys, agents}} {
+	}{{keyPath, keys}, {agentKeys, agents}, {quotaKeys, quotas}} {
 		if len(list.keys) == 0 {
 			continue
 		}
