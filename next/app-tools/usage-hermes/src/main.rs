@@ -78,9 +78,17 @@ fn expand_tilde(text: &str, home: &Path) -> Option<PathBuf> {
     })
 }
 
-fn absolute_home(text: &str, home: &Path) -> Option<PathBuf> {
+fn is_full(path: &Path, windows: bool) -> bool {
+    if windows || !cfg!(windows) {
+        path.is_absolute()
+    } else {
+        path.has_root()
+    }
+}
+
+fn absolute_home(text: &str, home: &Path, windows: bool) -> Option<PathBuf> {
     let path = expand_tilde(text, home).unwrap_or_else(|| PathBuf::from(text));
-    path.is_absolute().then_some(path)
+    is_full(&path, windows).then_some(path)
 }
 
 fn data_suffix(var: &dyn Fn(&str) -> Option<OsString>) -> String {
@@ -99,14 +107,14 @@ fn roots_for(home: &Path, windows: bool, var: &dyn Fn(&str) -> Option<OsString>)
     let default = if windows {
         var_text(var, "LOCALAPPDATA")
             .map(PathBuf::from)
-            .filter(|d| d.is_absolute())
+            .filter(|d| is_full(d, true))
             .unwrap_or_else(|| home.join("AppData").join("Local"))
             .join(format!("hermes{suffix}"))
     } else {
         home.join(format!(".hermes{suffix}"))
     };
     let mut roots: Vec<PathBuf> = var_text(var, "HERMES_HOME")
-        .and_then(|t| absolute_home(&t, home))
+        .and_then(|t| absolute_home(&t, home, windows))
         .into_iter()
         .collect();
     if !roots.contains(&default) {
