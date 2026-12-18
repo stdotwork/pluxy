@@ -79,9 +79,9 @@ func TestADeviceInstallsTheBundledPackageOfAnAccountItIsLent(t *testing.T) {
 	if p := h.c.cur.Load().pkgs[lentPackage]; p.Tier != packages.TierBundled {
 		t.Errorf("installed as %q, want the bundled tier", p.Tier)
 	}
-	if !strings.Contains(logged.String(), "link: installed the "+lentPackage+" extension for the accounts the home lends") {
-		t.Errorf("the log does not say the device installed it: %q", logged.String())
-	}
+	waitUntil(t, "the log to say the device installed it", func() bool {
+		return strings.Contains(logged.String(), "link: installed the "+lentPackage+" extension for the accounts the home lends")
+	})
 }
 
 func TestADeviceDoesNotInstallAPackagePluxyDoesNotVouchForAndSaysWhatToDo(t *testing.T) {

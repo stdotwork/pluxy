@@ -10,6 +10,7 @@ import (
 )
 
 func TestOpenAICompatibleModelListCarriesUpstreamMetadata(t *testing.T) {
+	t.Parallel()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)

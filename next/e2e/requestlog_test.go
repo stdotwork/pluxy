@@ -78,6 +78,7 @@ func requestWithSecrets(t *testing.T, base, pin string) (int, string) {
 }
 
 func TestRequestLogs(t *testing.T) {
+	t.Parallel()
 	c := startManaged(t, false)
 	dir := c.logsDir()
 	secrets := []string{clientKey, secondClientKey, upstreamKey, managementKey}
@@ -170,6 +171,7 @@ func TestRequestLogs(t *testing.T) {
 }
 
 func TestErrorLogForStreamFailingMidway(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -224,6 +226,7 @@ func TestErrorLogForStreamFailingMidway(t *testing.T) {
 }
 
 func TestRequestLogWebSocketTurn(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -281,6 +284,7 @@ func TestRequestLogWebSocketTurn(t *testing.T) {
 }
 
 func TestRequestLogJSON(t *testing.T) {
+	t.Parallel()
 	c := startManaged(t, false)
 	code, trace := requestWithSecrets(t, c.base, "nobody")
 	if code != http.StatusNotFound {
@@ -350,6 +354,7 @@ func TestRequestLogJSON(t *testing.T) {
 }
 
 func TestRequestLogHoldsNoSettingsSecret(t *testing.T) {
+	t.Parallel()
 	const key, token, credential = "sk-log-settings-key", "sk-log-settings-token", "sk-log-credential"
 	pkg := testPackage(t, "0.1.0")
 	base, path, _ := runCoreArgs(t, map[string]any{
@@ -392,6 +397,7 @@ func TestRequestLogHoldsNoSettingsSecret(t *testing.T) {
 }
 
 func TestRequestLogHoldsNoProxyPassword(t *testing.T) {
+	t.Parallel()
 	const accountPass, globalPass = "acct-proxy-pass-0123", "glob-proxy-pass-4567"
 	pkg := testPackage(t, "0.1.0")
 	base, path, _ := runCoreArgs(t, map[string]any{

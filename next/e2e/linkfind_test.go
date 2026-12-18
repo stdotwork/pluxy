@@ -152,8 +152,8 @@ func TestFindHomesOnTheMachinesTailscaleSees(t *testing.T) {
 	if reads := statusReads(dev.fake) - before; reads != 1 {
 		t.Errorf("finding homes ran tailscale status %d times; want once, for the machines, under its time limit", reads)
 	}
-	if h.Online != 8 || h.Checked != 8 || !h.Complete || h.Note != nil {
-		t.Fatalf("online %d, checked %d, complete %v, note %+v; want the 8 machines online all looked at", h.Online, h.Checked, h.Complete, h.Note)
+	if h.Online != 8 || h.Checked != 8 || h.Unanswered > 1 || h.Complete != (h.Unanswered == 0) || h.Note != nil {
+		t.Fatalf("online %d, checked %d, unanswered %d, complete %v, note %+v; want the 8 machines online all looked at, and only public, whose https requests go to 203.0.113.9 where a network may drop them, allowed not to answer", h.Online, h.Checked, h.Unanswered, h.Complete, h.Note)
 	}
 	if took > 5*time.Second {
 		t.Errorf("finding homes took %s although the slow machine gets 2 seconds", took)
@@ -195,6 +195,7 @@ func statusReads(f *tailscaletest.Fake) int {
 }
 
 func TestFindHomesKeepsTheIPAddressWhileMagicDNSIsOff(t *testing.T) {
+	t.Parallel()
 	directIP, frontIP := spareLoopback(t), spareLoopback(t, 8080)
 	openHomeAt(t, directIP)
 	behind := openHomeAt(t, spareLoopback(t))
@@ -223,7 +224,34 @@ func TestFindHomesKeepsTheIPAddressWhileMagicDNSIsOff(t *testing.T) {
 	}
 }
 
+func TestFindHomesSaysWhichMachinesDidNotAnswerInsteadOfFindingNoHome(t *testing.T) {
+	t.Parallel()
+	silentIP := spareLoopback(t)
+	silent, err := net.Listen("tcp", net.JoinHostPort(silentIP, strconv.Itoa(homePort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { silent.Close() })
+	homeIP := spareLoopback(t)
+	home := openHomeAt(t, homeIP)
+	st := tailscaletest.Running("device", "tail.example", false).
+		WithPeer("server", "linux", true, homeIP).
+		WithPeer("laptop", "macOS", true, silentIP)
+	st.CurrentTailnet.MagicDNSEnabled = false
+	dev := startNetworkCore(t, tailscaletest.State{Status: st}, "")
+
+	h, _ := homesOf(t, dev.linkCore)
+	if len(h.Homes) != 1 || h.Homes[0].CoreID != coreIDOf(t, home.base) || h.Online != 2 || h.Checked != 2 || h.Unanswered != 1 || h.Complete {
+		t.Fatalf("%+v; want the home on server, and laptop, which accepts the connection and never answers, counted as not answering", h)
+	}
+	r := dev.cli(t, "link")
+	if r.code != 0 || !strings.Contains(r.stderr, "1 machine of the 2 online did not answer in time, so pluxy cannot tell whether a home runs there: try again in a moment") || strings.Contains(r.stderr, "found no pluxy home") {
+		t.Errorf("pluxy link without a terminal: %+v; want it to say one machine did not answer", r)
+	}
+}
+
 func TestFindHomesSaysWhyNothingWasLookedAt(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		st      tailscaletest.State
@@ -250,5 +278,27 @@ func TestFindHomesSaysWhyNothingWasLookedAt(t *testing.T) {
 				t.Errorf("pluxy link without a terminal: %+v; want exit 0 and nothing linked", r)
 			}
 		})
+	}
+}
+
+func TestFindHomesSaysItTriedOnlyHTTPSWhereTailscaleRunsInUserspaceNetworking(t *testing.T) {
+	t.Parallel()
+	st := tailscaletest.Running("device", "tail.example", false).WithPeer("server", "linux", true, "100.64.0.9")
+	st.CurrentTailnet.MagicDNSEnabled = false
+	st.TUN = false
+	dev := startNetworkCore(t, tailscaletest.State{Status: st}, "")
+
+	h, _ := homesOf(t, dev.linkCore)
+	if len(h.Homes) != 0 || h.Note == nil || h.Note.Code != mgmt.HomesHTTPSOnly {
+		t.Fatalf("%+v; want no homes and an %s note", h, mgmt.HomesHTTPSOnly)
+	}
+	r := dev.cli(t, "link")
+	for _, s := range []string{"pluxy tried only https at 1 machine, not plain http, because Tailscale here runs in userspace networking", "never reach the tailnet from here and a home on it is not found", "to fix: run Tailscale with its own network interface, or give an address of the home this computer reaches without Tailscale, such as an https:// one"} {
+		if !strings.Contains(r.stderr, s) {
+			t.Errorf("pluxy link without a terminal: %+v; want stderr to say %q", r, s)
+		}
+	}
+	if r.code != 0 || dev.linkStatus(t).State != mgmt.LinkNone {
+		t.Errorf("pluxy link without a terminal: %+v; want exit 0 and nothing linked", r)
 	}
 }

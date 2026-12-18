@@ -506,6 +506,7 @@ func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 }
 
 func TestUpstreamCaptureStoppedReadKeepsNoSecretStart(t *testing.T) {
+	t.Parallel()
 	const umlautKey = `p\u00e4sswort!Geheim-2024-xyz`
 	for _, tc := range []struct {
 		name, configKey, secret, spelled string
@@ -574,6 +575,7 @@ func TestUpstreamCaptureStoppedReadKeepsNoSecretStart(t *testing.T) {
 }
 
 func TestUpstreamCaptureDevinReplyLoggedWhole(t *testing.T) {
+	t.Parallel()
 	srv := devintest.New(t)
 	srv.Chat = func(w http.ResponseWriter, r *http.Request, _ devintest.Request) {
 		devintest.Stream(w, r, 300*time.Millisecond, devintest.Text("devin-whole-"), devintest.Text("reply"),

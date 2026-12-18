@@ -15,6 +15,7 @@ import (
 )
 
 func TestVerifyRequestLogLifecycleAcrossConcurrentPaths(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	reply := u.streamReply
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {

@@ -107,7 +107,7 @@ fn unmade(home: &Path, var: Var) -> Result<Option<Unmade>, Error> {
     } else {
         (&pi, vec![name.as_str()])
     };
-    let real = std::fs::canonicalize(above)
+    let real = pluxy_files::canonicalize(above)
         .map_err(|e| Error::unavailable(format!("{}: {e}", above.display())))?;
     let real = rest.iter().fold(real, |p, part| p.join(part));
     let targets = FILES

@@ -13,6 +13,7 @@ import (
 )
 
 func TestQuotaAlertsWarnsAndFillsItsHomeCardOnceInstalled(t *testing.T) {
+	t.Parallel()
 	out := t.TempDir()
 	runPack(t, buildPackTool(t), out, "-extensions", "quota-alerts")
 	index := filepath.Join(out, "bundled", "index.json")

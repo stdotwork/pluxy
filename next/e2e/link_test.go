@@ -25,7 +25,8 @@ type linkCore struct {
 
 func startLinkCore(t *testing.T) linkCore {
 	t.Helper()
-	base, path, _ := runCoreArgs(t, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash})
+	base, path, _ := runCoreArgs(t, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
+		"models": map[string]any{"catalogue_refresh": false}})
 	return linkCore{base: base, state: filepath.Join(filepath.Dir(path), "state"),
 		env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
 }
@@ -144,6 +145,7 @@ func linkDeviceAt(t *testing.T, home, dev linkCore, address string) {
 var matchShown = regexp.MustCompile(`match phrase: ([a-z]+-[a-z]+-[a-z]+)`)
 
 func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
+	t.Parallel()
 	home, dev := startLinkCore(t), startLinkCore(t)
 	waitForSetupScan(t, &mgmt.Client{URL: home.base, Key: managementKey})
 	before := home.files(t)

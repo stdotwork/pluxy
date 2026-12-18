@@ -76,6 +76,7 @@ func rateLimited(w http.ResponseWriter) {
 }
 
 func TestRepliesNameTheAccount(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if keyOf(r) == "sk-a" {
@@ -125,6 +126,7 @@ func TestRepliesNameTheAccount(t *testing.T) {
 }
 
 func TestPublicAccountIDsSurviveRestart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	u := newUpstream(t)
@@ -179,6 +181,7 @@ type explainBody struct {
 }
 
 func TestErrorSaysWhatWasTried(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { rateLimited(w) }
 	base := startExplainCore(t, u, nil, explainAccount{id: "acct-a", key: "sk-a"}, explainAccount{id: "acct-b", key: "sk-b"})
@@ -237,6 +240,7 @@ func TestErrorSaysWhatWasTried(t *testing.T) {
 }
 
 func TestBannedAccountIsNamedInTheError(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -285,6 +289,7 @@ func TestBannedAccountIsNamedInTheError(t *testing.T) {
 }
 
 func TestExplainFalseLeavesOutHeadersAndMember(t *testing.T) {
+	t.Parallel()
 	for _, explain := range []bool{true, false} {
 		for _, f := range explainFormats {
 			for _, failing := range []bool{false, true} {
@@ -327,6 +332,7 @@ type routeReply struct {
 }
 
 func TestRouteSaysWhatARequestWouldDo(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if keyOf(r) == "sk-z" {
@@ -382,6 +388,7 @@ func TestRouteSaysWhatARequestWouldDo(t *testing.T) {
 }
 
 func TestRouteNamesThePinAndARealRequestGoesFirstWhereItSays(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
 	base := startExplainCore(t, u, nil,
@@ -426,6 +433,7 @@ func TestRouteNamesThePinAndARealRequestGoesFirstWhereItSays(t *testing.T) {
 }
 
 func TestPinAcceptsPublicID(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
 	base := startExplainCore(t, u, map[string]any{"strategy": "fill-first"},
@@ -447,6 +455,7 @@ func TestPinAcceptsPublicID(t *testing.T) {
 }
 
 func TestResponsesWebSocketHandshakeCarriesTraceID(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, true, "sk-a")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

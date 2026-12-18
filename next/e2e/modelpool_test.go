@@ -40,6 +40,7 @@ func askPool(t *testing.T, base, model string) pooledReply {
 }
 
 func TestModelPoolFailsOverToTheNextMember(t *testing.T) {
+	t.Parallel()
 	base := startTestextCore(t, nil, map[string]any{"id": "a", "models": poolOf("pub", "rate-limited", "fake-model")})
 	var got []pooledReply
 	for range 3 {
@@ -64,6 +65,7 @@ func TestModelPoolFailsOverToTheNextMember(t *testing.T) {
 }
 
 func TestModelPoolTakesTurns(t *testing.T) {
+	t.Parallel()
 	base := startTestextCore(t, nil, map[string]any{"id": "a", "models": poolOf("pub", "fake-model", "other-model")})
 	var members []string
 	for range 4 {

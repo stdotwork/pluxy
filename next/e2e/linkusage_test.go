@@ -37,6 +37,7 @@ func (c linkCore) publicID(t *testing.T, id string) string {
 }
 
 func TestADevicesRequestsShowInItsHomesUsage(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := oauthLinkCore(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")
@@ -78,6 +79,7 @@ func TestADevicesRequestsShowInItsHomesUsage(t *testing.T) {
 }
 
 func TestRequestsThroughADeviceWhileItsHomeIsAwayArriveOnce(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")

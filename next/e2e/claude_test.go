@@ -94,6 +94,7 @@ func postClaudeCode(t *testing.T, base string) (int, string) {
 }
 
 func TestClaudeSubscription(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	base := startClaudeCore(t)
 	subscriptionLogin(t, base, srv, "max")
@@ -174,6 +175,7 @@ func TestClaudeSubscription(t *testing.T) {
 }
 
 func TestClaudeSetupToken(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	base := startClaudeCore(t)
 	token := srv.SetupToken()
@@ -222,6 +224,7 @@ func TestClaudeSetupToken(t *testing.T) {
 }
 
 func TestClaudeSetupTokenIsCheckedAndAddedOnce(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	srv.InferenceOnly = true
 	base := startClaudeCore(t)
@@ -274,6 +277,7 @@ func TestClaudeSetupTokenIsCheckedAndAddedOnce(t *testing.T) {
 }
 
 func TestClaudeSetupTokenStoredAsAKeyIsASubscription(t *testing.T) {
+	t.Parallel()
 	for _, where := range []string{"credentials", "config"} {
 		t.Run(where, func(t *testing.T) {
 			srv := claudetest.New(t)
@@ -340,6 +344,7 @@ func TestClaudeSetupTokenStoredAsAKeyIsASubscription(t *testing.T) {
 }
 
 func TestClaudeAPIKey(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	key := srv.IssueKey()
 	base := runCore(t, map[string]any{
@@ -368,6 +373,7 @@ func TestClaudeAPIKey(t *testing.T) {
 }
 
 func TestClaudeGatewayKeySignedInAgainStaysAtTheGateway(t *testing.T) {
+	t.Parallel()
 	gateway := claudetest.New(t)
 	key := gateway.IssueKey()
 	proxy := newHTTPProxy(t, false)
@@ -446,6 +452,7 @@ func TestClaudeGatewayKeySignedInAgainStaysAtTheGateway(t *testing.T) {
 }
 
 func TestSignInPageSaysWhenTheAccountIsAlreadyAdded(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	base := startClaudeCore(t)
 	subscriptionLogin(t, base, srv, "max")

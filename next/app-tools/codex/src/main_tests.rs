@@ -143,7 +143,7 @@ fn a_home_where_codex_never_ran_reads_as_not_set_up_and_nothing_is_made() {
     let config = folder.join("config.toml");
     let cat = folder.join(catalog::FILE);
     let sign = folder.join(auth::FILE);
-    let real = std::fs::canonicalize(&home).unwrap().join(".codex");
+    let real = pluxy_files::canonicalize(&home).unwrap().join(".codex");
     assert_eq!(
         v["targets"],
         json!([
@@ -583,7 +583,7 @@ fn codex_home_moves_both_files_and_connect_makes_the_folder_it_names() {
     assert_eq!(v["create_folder"], json!(folder));
     assert_eq!(
         v["targets"][0]["target"],
-        json!(std::fs::canonicalize(&moved)
+        json!(pluxy_files::canonicalize(&moved)
             .unwrap()
             .join("codex")
             .join("config.toml"))

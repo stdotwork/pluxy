@@ -70,17 +70,17 @@ function RoutingSkeleton() {
   );
 }
 
-type TimedState<T> = { loading: boolean; at?: number } & (
+type TimedState<T> = { loading: boolean; at?: number; reads: number } & (
   | { phase: "loading"; data?: undefined; error?: undefined }
   | { phase: "ready"; data?: T; error?: undefined }
   | { phase: "failed"; data?: T; error: string }
 );
 
-type TimedLoad<T> = Loaded<T> & { at?: number };
+type TimedLoad<T> = Loaded<T> & { at?: number; reads: number };
 
 function useTimedLoad<T>(load: () => Promise<Reply<T>>): TimedLoad<T> {
   const { unauthorized } = useKit();
-  const [state, setState] = useState<TimedState<T>>({ phase: "loading", loading: true });
+  const [state, setState] = useState<TimedState<T>>({ phase: "loading", loading: true, reads: 0 });
   const [n, setN] = useState(0);
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -94,14 +94,14 @@ function useTimedLoad<T>(load: () => Promise<Reply<T>>): TimedLoad<T> {
         const error = problem(r);
         setState((s) =>
           error === undefined
-            ? { phase: "ready", data: r.body, loading: false, at: Date.now() }
-            : { phase: "failed", data: s.data, error, loading: false, at: s.at },
+            ? { phase: "ready", data: r.body, loading: false, at: Date.now(), reads: s.reads + 1 }
+            : { phase: "failed", data: s.data, error, loading: false, at: s.at, reads: s.reads },
         );
       },
       (err) => {
         if (!live) return;
         const error = err instanceof Error ? err.message : String(err);
-        setState((s) => ({ phase: "failed", data: s.data, error, loading: false, at: s.at }));
+        setState((s) => ({ phase: "failed", data: s.data, error, loading: false, at: s.at, reads: s.reads }));
       },
     );
     return () => {
@@ -238,7 +238,7 @@ export function RoutingPage() {
                 windows={windows}
                 models={models.data?.models}
                 chains={chains.data?.chains}
-                version={`${accounts.at}:${chains.at}:${settings.at}:${status.at}`}
+                version={`${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`}
               />
             )}
             <section class="routing-order" aria-labelledby="routing-order-h">

@@ -2,7 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  appendFileSync,
   chmodSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -17,7 +19,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, sep } from "node:path";
-import { buildStage, checkOutDir, copyAppTools, LOCAL_RECORD, localVersion, swapIn } from "../package";
+import {
+  buildStage,
+  checkBundledCore,
+  checkOutDir,
+  copyAppTools,
+  LOCAL_RECORD,
+  type LocalTarget,
+  localTarget,
+  localVersion,
+  psProcesses,
+  swapIn,
+} from "../package";
 
 const windows = process.platform === "win32";
 const onLinux = test.skipIf(process.platform !== "linux");
@@ -97,6 +110,70 @@ function localBuildAt(outDir: string, record: Record<string, unknown> = {}) {
     }),
   );
 }
+
+const mac: LocalTarget = { os: "macos", arch: "arm64" };
+const macProgram = (outDir: string) => join(outDir, "pluxy.app", "Contents", "MacOS", "pluxy-app");
+
+function macBuildAt(outDir: string, record: Record<string, unknown> = {}) {
+  const contents = join(outDir, "pluxy.app", "Contents");
+  mkdirSync(join(contents, "MacOS"), { recursive: true });
+  mkdirSync(join(contents, "Resources", "core", "bundled"), { recursive: true });
+  mkdirSync(join(contents, "Resources", "app-tools"), { recursive: true });
+  writeFileSync(join(contents, "MacOS", "pluxy-app"), "old app");
+  writeFileSync(join(contents, "MacOS", "pluxy"), "old core");
+  writeFileSync(join(contents, "Resources", "core", "bundled", "index.json"), '{"packages":{}}');
+  writeFileSync(join(contents, "Resources", "app-tools", "index.json"), '{"packages":{}}');
+  const dmg = join(outDir, "pluxy_0.1.0+local.0123456789ab_aarch64.dmg");
+  writeFileSync(dmg, "old disk image");
+  writeFileSync(
+    join(outDir, LOCAL_RECORD),
+    JSON.stringify({
+      program: macProgram(outDir),
+      bundle: join(outDir, "pluxy.app"),
+      dmg,
+      identifier: "dev.pluxy.desktop",
+      product_name: "pluxy",
+      signed: "ad-hoc",
+      bundled_core: { version: "0.1.0+local.0123456789ab", packages: ["pluxy/claude"] },
+      ...record,
+    }),
+  );
+}
+
+describe("localTarget", () => {
+  test("builds on x86_64 Linux, x64 Windows and macOS on Apple silicon or Intel", () => {
+    expect(localTarget("linux", "x64")).toEqual({ os: "linux" });
+    expect(localTarget("win32", "x64")).toEqual({ os: "windows" });
+    expect(localTarget("darwin", "arm64")).toEqual({ os: "macos", arch: "arm64" });
+    expect(localTarget("darwin", "x64")).toEqual({ os: "macos", arch: "x64" });
+  });
+
+  test("refuses anything else, naming what it is", () => {
+    for (const [platform, cpu] of [
+      ["linux", "arm64"],
+      ["win32", "arm64"],
+      ["freebsd", "x64"],
+    ] as const) {
+      expect(() => localTarget(platform, cpu)).toThrow(
+        `the local build is made on x86_64 Linux, x64 Windows or macOS (Apple silicon or Intel); this is ${platform} ${cpu}`,
+      );
+    }
+  });
+});
+
+describe("psProcesses", () => {
+  test("reads each process's id and program, spaces in its path and all", () => {
+    expect(
+      psProcesses(
+        "    1 /sbin/launchd\n  812 /Users/me/local build/pluxy.app/Contents/MacOS/pluxy-app\n\n 9001 -zsh\n",
+      ),
+    ).toEqual([
+      { pid: "1", exe: "/sbin/launchd" },
+      { pid: "812", exe: "/Users/me/local build/pluxy.app/Contents/MacOS/pluxy-app" },
+      { pid: "9001", exe: "-zsh" },
+    ]);
+  });
+});
 
 function noProcesses(): string | (() => { pid: string; exe: string }[]) {
   if (windows) return () => [];
@@ -331,6 +408,71 @@ describe("checkOutDir", () => {
       expect(() => checkOutDir(outDir)).not.toThrow();
     },
   );
+});
+
+describe("checkOutDir on macOS", () => {
+  const none = () => [];
+  const notLocal =
+    "holds files that are not a local build. Choose an empty or new folder: make app-local LOCAL=<folder>";
+
+  test("lets a missing folder, an empty folder and a macOS local build through", () => {
+    const root = tempDir();
+    expect(() => checkOutDir(join(root, "new"), none, mac)).not.toThrow();
+    mkdirSync(join(root, "empty"));
+    expect(() => checkOutDir(join(root, "empty"), none, mac)).not.toThrow();
+    macBuildAt(join(root, "built"));
+    expect(() => checkOutDir(join(root, "built"), none, mac)).not.toThrow();
+  });
+
+  const refusals: [string, (outDir: string) => void][] = [
+    ["a Linux local build", (d) => localBuildAt(d)],
+    ["a record of another identity", (d) => macBuildAt(d, { identifier: "dev.pluxy.desktop.local" })],
+    ["a record with no disk image", (d) => macBuildAt(d, { dmg: undefined })],
+    ["a record whose disk image is outside the folder", (d) => macBuildAt(d, { dmg: "/tmp/pluxy.dmg" })],
+    ["a record whose program is outside the bundle", (d) => macBuildAt(d, { program: join(d, "pluxy-app") })],
+    [
+      "a build whose core is gone",
+      (d) => {
+        macBuildAt(d);
+        rmSync(join(d, "pluxy.app", "Contents", "MacOS", "pluxy"));
+      },
+    ],
+    [
+      "a build whose add-ons are gone",
+      (d) => {
+        macBuildAt(d);
+        rmSync(join(d, "pluxy.app", "Contents", "Resources", "app-tools"), { recursive: true });
+      },
+    ],
+    [
+      "a build whose providers are gone",
+      (d) => {
+        macBuildAt(d);
+        rmSync(join(d, "pluxy.app", "Contents", "Resources", "core"), { recursive: true });
+      },
+    ],
+  ];
+  for (const [name, fill] of refusals) {
+    test(`refuses ${name}, leaving every file`, () => {
+      const outDir = join(tempDir(), "out");
+      mkdirSync(outDir);
+      fill(outDir);
+      const before = tree(outDir);
+      expect(() => checkOutDir(outDir, none, mac)).toThrow(`not building into ${outDir}: it ${notLocal}`);
+      expect(tree(outDir)).toEqual(before);
+    });
+  }
+
+  test("refuses while a program runs from the folder, and only then", () => {
+    const outDir = join(tempDir(), "out");
+    macBuildAt(outDir);
+    expect(() =>
+      checkOutDir(outDir, () => [{ pid: "1", exe: "/Applications/pluxy.app/Contents/MacOS/pluxy-app" }], mac),
+    ).not.toThrow();
+    expect(() => checkOutDir(outDir, () => [{ pid: "812", exe: macProgram(outDir) }], mac)).toThrow(
+      `pluxy is running from ${outDir}: quit it from its menu bar icon, then build again`,
+    );
+  });
 });
 
 describe("swapIn", () => {
@@ -624,11 +766,98 @@ try {
   );
 });
 
-describe("buildStage", () => {
-  const platform = windows ? "windows/amd64" : "linux/amd64";
-  const platformDir = windows ? "windows-amd64" : "linux-amd64";
+function manifestOf(core: string) {
+  const files = ["pluxy", "bundled/index.json"].map((path) => {
+    const bytes = readFileSync(join(core, ...path.split("/")));
+    return {
+      path,
+      size: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      executable: path === "pluxy",
+    };
+  });
+  return { format: 1, version: "0.1.0+local.0123456789ab", descriptor_sha256: "0".repeat(64), files };
+}
 
-  function toolPrograms(): string[] {
+describe("checkBundledCore", () => {
+  function recorded(): { manifest: string; place: { core: string; bundled: string } } {
+    const root = tempDir();
+    const manifest = join(root, "bundled-core.json");
+    writeFileSync(
+      manifest,
+      JSON.stringify({
+        format: 1,
+        version: "0.1.0+local.0123456789ab",
+        descriptor_sha256: "0".repeat(64),
+        files: [
+          {
+            path: "pluxy",
+            size: 12,
+            sha256: "ed053a9bdfd570e9448070c137aeb3e4bc94d0b8ba9e90820252a1342812e9d9",
+            executable: true,
+          },
+          {
+            path: "bundled/index.json",
+            size: 32,
+            sha256: "1a984b8c4bbd25437c0f5691706c5265dad1efc2892a6d41b4ca71455d97d8e5",
+            executable: false,
+          },
+        ],
+      }),
+    );
+    const contents = join(root, "pluxy.app", "Contents");
+    const place = {
+      core: join(contents, "MacOS", "pluxy"),
+      bundled: join(contents, "Resources", "core", "bundled"),
+    };
+    mkdirSync(join(contents, "MacOS"), { recursive: true });
+    mkdirSync(place.bundled, { recursive: true });
+    writeFileSync(place.core, "core program");
+    writeFileSync(join(place.bundled, "index.json"), '{"packages":{"pluxy/openai":{}}}');
+    return { manifest, place };
+  }
+
+  test("passes a bundle whose core and bundled files are the ones recorded, byte for byte", () => {
+    const { manifest, place } = recorded();
+    expect(() => checkBundledCore(manifest, place, "the app bundle")).not.toThrow();
+  });
+
+  test("refuses a core of another size, naming both sizes as the app would", () => {
+    const { manifest, place } = recorded();
+    appendFileSync(place.core, " signed again");
+    expect(() => checkBundledCore(manifest, place, "the app bundle")).toThrow(
+      "the app bundle holds a core other than the one recorded in the app (pluxy is 25 bytes, not 12)",
+    );
+  });
+
+  test("refuses a core of the recorded size with other bytes", () => {
+    const { manifest, place } = recorded();
+    writeFileSync(place.core, "core PROGRAM");
+    expect(() => checkBundledCore(manifest, place, "the disk image")).toThrow(
+      "the disk image holds a core other than the one recorded in the app (pluxy differs from what the app lists)",
+    );
+  });
+
+  test("refuses a missing bundled file and a link in place of the core", () => {
+    const missing = recorded();
+    rmSync(join(missing.place.bundled, "index.json"));
+    expect(() => checkBundledCore(missing.manifest, missing.place, "the app bundle")).toThrow(
+      "(bundled/index.json is missing)",
+    );
+    const linked = recorded();
+    const real = `${linked.place.core}-real`;
+    renameSync(linked.place.core, real);
+    symlinkSync(real, linked.place.core);
+    expect(() => checkBundledCore(linked.manifest, linked.place, "the app bundle")).toThrow(
+      "(pluxy is not a regular file)",
+    );
+  });
+});
+
+describe("buildStage", () => {
+  const hostPlatform = windows ? "windows/amd64" : "linux/amd64";
+
+  function toolPrograms(platform = hostPlatform): string[] {
     const tools = join(app, "..", "app-tools");
     const names: string[] = [];
     for (const folder of readdirSync(tools)) {
@@ -640,17 +869,30 @@ describe("buildStage", () => {
     return names.sort();
   }
 
-  async function planned() {
+  type Call = { cmd: string; args: string[]; env?: Record<string, string>; config?: unknown };
+
+  async function planned(
+    on?: LocalTarget,
+    targetDir?: string,
+    altered?: "bundle" | "disk image",
+    calls: Call[] = [],
+  ) {
+    const platform = on?.os === "macos" ? "darwin/arm64" : hostPlatform;
+    const platformDir = platform.replace("/", "-");
     const root = tempDir();
-    const target = join(root, "target");
+    const target = targetDir ?? join(root, "target");
     const stage = join(root, "stage");
     mkdirSync(stage);
     const outDir = join(root, "local-build");
-    const calls: { cmd: string; args: string[]; env?: Record<string, string> }[] = [];
+    const images = new Map<string, string>();
     const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1] as string;
     const version = "0.1.0+local.0123456789ab";
+    const macos = on?.os === "macos";
     const run = async (cmd: string, args: string[], _cwd: string, env?: Record<string, string>) => {
-      calls.push({ cmd, args, env });
+      const config = args.includes("--config")
+        ? JSON.parse(readFileSync(after(args, "--config"), "utf8"))
+        : undefined;
+      calls.push({ cmd, args, env, config });
       if (cmd === "go" && args[0] === "run" && args.includes("-app-tools")) {
         const programs = join(after(args, "-app-tools"), platformDir);
         const dest = join(after(args, "-out"), "app-tools");
@@ -684,13 +926,31 @@ describe("buildStage", () => {
       } else if (cmd === "cargo" && args.includes("bundle-core")) {
       } else if (basename(cmd) === (windows ? "bundle-core.exe" : "bundle-core")) {
         const out = args[4] as string;
+        const program = windows ? "pluxy.exe" : "pluxy";
         mkdirSync(join(out, "core", "bundled"), { recursive: true });
-        writeFileSync(join(out, "core", windows ? "pluxy.exe" : "pluxy"), "core program");
+        cpSync(join(args[0] as string, "..", `core-${args[1]}`, program), join(out, "core", program));
         writeFileSync(join(out, "core", "bundled", "index.json"), '{"packages":{"pluxy/openai":{}}}');
-        writeFileSync(join(out, "bundled-core.json"), "{}");
+        writeFileSync(join(out, "bundled-core.json"), JSON.stringify(manifestOf(join(out, "core"))));
       } else if (basename(cmd) === "tauri" || args.some((a) => a.endsWith("tauri.js"))) {
         mkdirSync(join(target, "release"), { recursive: true });
-        if (windows) {
+        if (macos) {
+          const contents = join(target, "release", "bundle", "macos", "pluxy.app", "Contents");
+          mkdirSync(join(contents, "MacOS"), { recursive: true });
+          writeFileSync(join(contents, "MacOS", "pluxy-app"), "app program");
+          const bundle = (config as { bundle: { externalBin: string[]; resources: Record<string, string> } })
+            .bundle;
+          cpSync(`${bundle.externalBin[0]}-aarch64-apple-darwin`, join(contents, "MacOS", "pluxy"));
+          for (const [from, to] of Object.entries(bundle.resources)) {
+            cpSync(from, join(contents, "Resources", to), { recursive: true });
+          }
+          const signingIdentity = (config as { bundle: { macOS?: { signingIdentity?: string } } }).bundle
+            .macOS?.signingIdentity;
+          if (signingIdentity !== undefined && !args.includes("--no-sign")) {
+            appendFileSync(join(contents, "MacOS", "pluxy"), " signed again");
+          }
+          if (altered === "bundle") appendFileSync(join(contents, "MacOS", "pluxy"), " changed");
+          writeFileSync(join(target, "release", "pluxy"), "sidecar copy");
+        } else if (windows) {
           writeFileSync(join(target, "release", "pluxy-app.exe"), "app program");
           mkdirSync(join(target, "release", "bundle", "nsis"), { recursive: true });
           writeFileSync(
@@ -700,20 +960,57 @@ describe("buildStage", () => {
         } else {
           writeFileSync(join(target, "release", "pluxy-app-local"), "app program");
         }
+      } else if (cmd === "ditto") {
+        cpSync(args[3] as string, args[4] as string, { recursive: true });
+      } else if (cmd === "codesign" && basename(args.at(-1) as string) === "pluxy") {
+        appendFileSync(args.at(-1) as string, " signed");
+      } else if (cmd === "codesign") {
+        const contents = join(args.at(-1) as string, "Contents");
+        if (args.includes("--deep")) appendFileSync(join(contents, "MacOS", "pluxy"), " signed again");
+        appendFileSync(join(contents, "MacOS", "pluxy-app"), " sealed");
+        mkdirSync(join(contents, "_CodeSignature"), { recursive: true });
+        writeFileSync(join(contents, "_CodeSignature", "CodeResources"), "resources sealed");
+      } else if (cmd === "hdiutil" && args[0] === "create") {
+        const dmg = args.at(-1) as string;
+        const image = join(root, "images", basename(dmg));
+        cpSync(after(args, "-srcfolder"), image, { recursive: true, verbatimSymlinks: true });
+        images.set(dmg, image);
+        writeFileSync(dmg, "disk image");
+      } else if (cmd === "hdiutil" && args[0] === "attach") {
+        const mount = after(args, "-mountpoint");
+        cpSync(images.get(args.at(-1) as string) as string, mount, {
+          recursive: true,
+          verbatimSymlinks: true,
+        });
+        if (altered === "disk image") {
+          appendFileSync(join(mount, "pluxy.app", "Contents", "MacOS", "pluxy"), " changed");
+        }
+      } else if (cmd === "hdiutil" && args[0] === "detach") {
+        for (const name of readdirSync(args[1] as string)) {
+          rmSync(join(args[1] as string, name), { recursive: true, force: true });
+        }
       } else throw new Error(`a command the plan does not have: ${cmd} ${args.join(" ")}`);
     };
     const before = process.env.CARGO_TARGET_DIR;
     process.env.CARGO_TARGET_DIR = target;
     try {
-      const program = windows ? join(outDir, "app", "pluxy-app.exe") : join(outDir, "bin", "pluxy-app-local");
+      const program = macos
+        ? macProgram(outDir)
+        : windows
+          ? join(outDir, "app", "pluxy-app.exe")
+          : join(outDir, "bin", "pluxy-app-local");
       const built = await buildStage(
         stage,
         version,
         program,
         { run },
-        { prepareNsis: async () => {}, triple: () => "x86_64-pc-windows-msvc" },
+        {
+          prepareNsis: async () => {},
+          triple: () => (macos ? "aarch64-apple-darwin" : "x86_64-pc-windows-msvc"),
+          ...(on ? { target: on } : {}),
+        },
       );
-      return { stage, outDir, built, calls };
+      return { stage, outDir, built, calls, images };
     } finally {
       if (before === undefined) delete process.env.CARGO_TARGET_DIR;
       else process.env.CARGO_TARGET_DIR = before;
@@ -746,7 +1043,7 @@ describe("buildStage", () => {
     const ids = bins.map((p) => `pluxy/${p}`).sort();
     expect(Object.keys(index.packages).sort()).toEqual(ids);
     for (const id of ids) {
-      const a = index.packages[id].releases[0].artifacts[platform];
+      const a = index.packages[id].releases[0].artifacts[hostPlatform];
       expect(a.key_id).toBeUndefined();
       expect(existsSync(join(tools, a.url))).toBe(true);
     }
@@ -825,6 +1122,151 @@ describe("buildStage", () => {
       });
     },
   );
+
+  const plannedOnMac = (targetDir?: string, altered?: "bundle" | "disk image", calls?: Call[]) =>
+    planned(mac, targetDir, altered, calls);
+
+  describe("on macOS", () => {
+    test("bundles the add-ons for its platform into the app's Resources and packs core with them", async () => {
+      const { built, calls } = await plannedOnMac();
+      const appPack = calls.find((c) => c.cmd === "go" && c.args.includes("-app-tools"));
+      const corePack = calls.find((c) => c.cmd === "go" && c.args.includes("-clients"));
+      expect(appPack?.args[appPack.args.indexOf("-platforms") + 1]).toBe("darwin/arm64");
+      expect(corePack?.args[corePack.args.indexOf("-platforms") + 1]).toBe("darwin/arm64");
+      expect(built.addOns.length).toBeGreaterThan(0);
+      expect(built.addOns).not.toContain("pluxy/wsl");
+    });
+
+    test("signs the core ad hoc before recording it, has Tauri build the app unsigned, then seals the app without touching the core", async () => {
+      const { stage, built, calls } = await plannedOnMac();
+      const tauri = calls.filter(
+        (c) => basename(c.cmd) === "tauri" || c.args.some((a) => a.endsWith("tauri.js")),
+      );
+      expect(tauri).toHaveLength(1);
+      const args = tauri[0]?.args ?? [];
+      expect(args).not.toContain("--no-bundle");
+      expect(args).not.toContain("--features");
+      expect(args).not.toContain("--debug");
+      expect(args).toContain("--no-sign");
+      const config = tauri[0]?.config as {
+        identifier?: string;
+        productName?: string;
+        bundle: {
+          targets: string[];
+          macOS?: unknown;
+          externalBin: string[];
+          resources: Record<string, string>;
+        };
+      };
+      expect(config.identifier).toBeUndefined();
+      expect(config.productName).toBeUndefined();
+      expect(config.bundle.targets).toEqual(["app"]);
+      expect(config.bundle.macOS).toBeUndefined();
+      expect(config.bundle.externalBin.map((p) => basename(p))).toEqual(["pluxy"]);
+      expect(Object.values(config.bundle.resources).sort()).toEqual(["app-tools", "core/bundled"]);
+      const appTools = Object.entries(config.bundle.resources).find(
+        ([, to]) => to === "app-tools",
+      )?.[0] as string;
+      expect(tauri[0]?.env?.PLUXY_BUNDLED_APP_TOOLS).toBe(join(appTools, "index.json"));
+      expect(tauri[0]?.env?.PLUXY_BUNDLED_CORE).toBe(built.manifest);
+      const signing = calls.filter((c) => c.cmd === "codesign");
+      const goBuild = calls.find((c) => c.cmd === "go" && c.args[0] === "build") as Call;
+      const recording = calls.find((c) => basename(c.cmd) === "bundle-core") as Call;
+      expect(signing.map((c) => c.args)).toEqual([
+        ["--force", "--sign", "-", goBuild.args[goBuild.args.indexOf("-o") + 1]],
+        ["--force", "--sign", "-", join(stage, "pluxy.app")],
+      ]);
+      expect(calls.indexOf(signing[0] as Call)).toBeGreaterThan(calls.indexOf(goBuild));
+      expect(calls.indexOf(signing[0] as Call)).toBeLessThan(calls.indexOf(recording));
+      expect(calls.indexOf(signing[1] as Call)).toBeGreaterThan(calls.indexOf(tauri[0] as Call));
+      expect(readFileSync(macProgram(stage), "utf8")).toBe("app program sealed");
+      expect(readFileSync(join(stage, "pluxy.app", "Contents", "MacOS", "pluxy"), "utf8")).toBe(
+        "core program signed",
+      );
+      expect(existsSync(join(stage, "pluxy.app", "Contents", "_CodeSignature", "CodeResources"))).toBe(true);
+      expect(existsSync(join(stage, "work"))).toBe(false);
+    });
+
+    test("makes the disk image from the sealed bundle, beside a link to Applications", async () => {
+      const { stage, calls, images } = await plannedOnMac();
+      const dmg = join(stage, "pluxy_0.1.0+local.0123456789ab_aarch64.dmg");
+      expect(readFileSync(dmg, "utf8")).toBe("disk image");
+      const create = calls.find((c) => c.cmd === "hdiutil" && c.args[0] === "create");
+      expect(create?.args.slice(1)).toEqual([
+        "-volname",
+        "pluxy",
+        "-srcfolder",
+        expect.any(String),
+        "-fs",
+        "HFS+",
+        "-format",
+        "UDZO",
+        dmg,
+      ]);
+      expect(calls.indexOf(create as Call)).toBeGreaterThan(calls.findLastIndex((c) => c.cmd === "codesign"));
+      const image = images.get(dmg) as string;
+      expect(readdirSync(image).sort()).toEqual(["Applications", "pluxy.app"]);
+      expect(readlinkSync(join(image, "Applications"))).toBe("/Applications");
+      expect(readFileSync(join(image, "pluxy.app", "Contents", "MacOS", "pluxy-app"), "utf8")).toBe(
+        "app program sealed",
+      );
+      expect(
+        readFileSync(join(image, "pluxy.app", "Contents", "_CodeSignature", "CodeResources"), "utf8"),
+      ).toBe("resources sealed");
+    });
+
+    test("checks the disk image's core on a read-only mount, then detaches it", async () => {
+      const { calls } = await plannedOnMac();
+      const attach = calls.findIndex((c) => c.cmd === "hdiutil" && c.args[0] === "attach");
+      const detach = calls.findIndex((c) => c.cmd === "hdiutil" && c.args[0] === "detach");
+      const args = calls[attach]?.args ?? [];
+      expect(args).toContain("-readonly");
+      expect(args).toContain("-nobrowse");
+      expect(args.at(-1)).toMatch(/pluxy_0\.1\.0\+local\.0123456789ab_aarch64\.dmg$/);
+      expect(detach).toBeGreaterThan(attach);
+      expect(calls[detach]?.args[1]).toBe(args[args.indexOf("-mountpoint") + 1]);
+    });
+
+    for (const altered of ["bundle", "disk image"] as const) {
+      test(`refuses to finish when the core in the ${altered} is not the one the app records`, async () => {
+        const calls: Call[] = [];
+        await expect(plannedOnMac(undefined, altered, calls)).rejects.toThrow(
+          `the ${altered === "bundle" ? "app bundle" : "disk image"} holds a core other than the one recorded in the app (pluxy is 27 bytes, not 19)`,
+        );
+        const hdiutil = calls.filter((c) => c.cmd === "hdiutil").map((c) => c.args[0]);
+        expect(hdiutil).toEqual(altered === "bundle" ? [] : ["create", "attach", "detach"]);
+      });
+    }
+
+    test("clears the copies the build leaves beside the app, and the bundles of an earlier build", async () => {
+      const root = tempDir();
+      const stale = join(root, "target", "release", "bundle", "dmg");
+      mkdirSync(stale, { recursive: true });
+      writeFileSync(join(stale, "pluxy_0.1.0+local.ffffffffffff_aarch64.dmg"), "an earlier build");
+      const { stage } = await plannedOnMac(join(root, "target"));
+      expect(existsSync(join(root, "target", "release", "pluxy"))).toBe(false);
+      expect(readdirSync(stage).filter((n) => n.endsWith(".dmg"))).toEqual([
+        "pluxy_0.1.0+local.0123456789ab_aarch64.dmg",
+      ]);
+    });
+
+    test("writes a record naming the bundle, its disk image and its add-ons where they will be", async () => {
+      const { stage, outDir, built } = await plannedOnMac();
+      expect(JSON.parse(readFileSync(join(stage, LOCAL_RECORD), "utf8"))).toEqual({
+        program: macProgram(outDir),
+        bundle: join(outDir, "pluxy.app"),
+        dmg: join(outDir, "pluxy_0.1.0+local.0123456789ab_aarch64.dmg"),
+        identifier: "dev.pluxy.desktop",
+        product_name: "pluxy",
+        signed: "ad-hoc",
+        bundled_core: { version: "0.1.0+local.0123456789ab", packages: ["pluxy/openai"] },
+        app_tools: {
+          index: join(outDir, "pluxy.app", "Contents", "Resources", "app-tools", "index.json"),
+          packages: built.addOns,
+        },
+      });
+    });
+  });
 });
 
 describe("localVersion", () => {

@@ -48,6 +48,7 @@ const (
 	TailscaleProblemFunnelOn          = "funnel_on"
 	TailscaleProblemUnshareable       = "unshareable"
 	TailscaleProblemDevicesAtLoopback = "devices_at_loopback"
+	TailscaleProblemUserspace         = "userspace_networking"
 	TailscaleProblemInvalidOptions    = "invalid_request"
 )
 

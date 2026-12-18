@@ -1484,11 +1484,12 @@ is `0`), and core sends a session turn its limits as for a streamed request; in 
 the whole upstream request from start to finish, and `header_ms` bounds the wait for headers too.
 Core resolves each limit from the account's override and `routing.timeouts`, and sends `timeouts`
 only to extensions whose `protocol_minor` is 22 or more. For a request that is not streamed whose
-`header_ms` neither the account nor `routing.timeouts` sets, core leaves `header_ms` out (since
-0.70; to an extension below 0.70 it sends the resolved `total_ms` as `header_ms`): an upstream
-request that is not streamed sends its headers only after the whole answer, so the default 60
-seconds would end a slow but healthy request, while an upstream request the extension streams
-anyway (as Codex's always is) keeps the default. The Go SDK tells the two apart by the upstream
+`header_ms` neither the account nor `routing.timeouts` sets, core sends the default `header_ms` on
+an attempt routing could still move to another account, and on the last attempt routing has it
+leaves `header_ms` out (since 0.70; to an extension below 0.70 it sends the resolved `total_ms` as
+`header_ms`): an upstream request that is not streamed sends its headers only after the whole
+answer, so the default 60 seconds would end a slow but healthy request with nowhere left to go,
+while an upstream request the extension streams anyway (as Codex's always is) keeps the default. The Go SDK tells the two apart by the upstream
 request itself (`Accept: text/event-stream`, a `streamGenerateContent` path, or a Connect stream).
 
 A timeout that fires before any upstream response byte arrives (no response headers, for
@@ -2442,7 +2443,8 @@ The data of each type is the same as on the management event stream
 ([management-api.md](management-api.md#events)), except that `request.finished`, `account.changed`
 and `quota.updated` reach a package without `name` and `account_name`, which can be an e-mail
 address, `request.finished` also without `device_name`, the name a person gave a device, and
-`account.changed` without `reason`, which can quote a provider's error. Core refuses a package that lists a type it does
+without `error`, the message the client was sent, and `account.changed` without `reason`, both of
+which can quote a provider's error. Core refuses a package that lists a type it does
 not know, a type twice, or a type whose permission is not in `permissions`. A package that lists
 events keeps its program running while it is enabled (it is not stopped for having no calls), and
 core refuses to load it when its program's describe does not list `attach` or reports a
@@ -2509,7 +2511,7 @@ for its calls' results until core has started.
 | `quota.refresh` | `quota.read` | `account` | Since 0.46. One reading, read from the account's provider for the call, with the fields of a reading of `quota.get` |
 | `quota.history` | `quota.read` | `account`; `since` and `until` (optional, Unix seconds) | Since 0.51. `readings`: the readings core kept of the account, oldest first, with the fields of a reading of `quota.get`, as `GET /accounts/{id}/quota/history` gives them |
 | `accounts.models` | `accounts.read` | `account` | Since 0.46. `models`: the account's models as `GET /accounts/{id}/models` lists them, each with the provider's fields of a [model](#models) (`id` and those the provider gives, except `native`), `names` (the names core serves it under) and `excluded` (true when the account's settings leave it out), and never a credential |
-| `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name` and `device_name`, which can be an e-mail address or a name a person gave a device), `next` and `more`, as `GET /usage/events` pages them |
+| `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name` and `device_name`, which can be an e-mail address or a name a person gave a device, and without `error`, which can quote a provider), `next` and `more`, as `GET /usage/events` pages them |
 | `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
 | `generate` | `generate` | `request`, a [request](#the-request) in core's model, or since 0.46 one with only a native body (below); `account` (optional) to send it to that account only (an account that only shows its quota fails with code `not_found`) | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
 | `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted |
@@ -3259,7 +3261,7 @@ for either.
 | 0.67 | A login method's `access` ([Login and refresh](#login-and-refresh)). |
 | 0.68 | `token_prefixes` in `credential` ([`describe`](#describe)). |
 | 0.69 | `options.top_k` and `options.response_modalities` ([Top-k and response modalities](#the-request)). |
-| 0.70 | A call that is not streamed carries no `header_ms` unless the account or `routing.timeouts` sets it ([Timeouts](#timeouts)). |
+| 0.70 | A call that is not streamed carries no `header_ms` on the last attempt routing has, unless the account or `routing.timeouts` sets it ([Timeouts](#timeouts)). |
 | 0.71 | `about` and `more` on a login method ([Login and refresh](#login-and-refresh)). |
 | 0.72 | The `login.end` frame, after `login.done` ([Login and refresh](#login-and-refresh)). |
 

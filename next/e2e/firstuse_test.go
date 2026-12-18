@@ -11,6 +11,7 @@ import (
 )
 
 func TestARestartedCoreStartsNoProviderUntilARequestNeedsIt(t *testing.T) {
+	t.Parallel()
 	pkg := testPackage(t, "0.1.0")
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, path, map[string]any{

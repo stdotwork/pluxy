@@ -129,7 +129,7 @@ func runDevices(x *invocation) error {
 				if d.LastSeen != nil {
 					seen = d.LastSeen.Local().Format(time.DateTime)
 				}
-				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(d.OS)), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
+				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
 			}
 			x.table(rows)
 		}
@@ -140,7 +140,7 @@ func runDevices(x *invocation) error {
 			x.printf("waiting for an answer (pluxy device approve <match>):\n")
 			rows := [][]string{{"MATCH", "NAME", "OS", "FROM", "ASKED", "REPLACES"}}
 			for _, q := range r.Requests {
-				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(q.OS)), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces))})
+				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(osName(q.OS))), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces))})
 			}
 			x.table(rows)
 		}
@@ -175,7 +175,10 @@ func runDevicesAdd(x *invocation) error {
 				x.printf("or, at another address of this computer: pluxy link %s (%s)\n", a.URL, addressKindName(a.Kind))
 			}
 		case l.Why != "":
-			x.eprintf("warning: %s\n", noAddressWarning(l.Why))
+			x.eprintf("warning: %s\n", noAddressWarning(l.Why, l.Note))
+			if l.Note != nil && l.Note.Fix != "" {
+				x.eprintf("to fix: %s\n", x.errCell(l.Note.Fix))
+			}
 			x.eprintf("to open this pluxy to other computers, run: pluxy settings set listen=0.0.0.0:%s (it says when pluxy restart is needed); or share it on your tailnet: pluxy network share tailscale (pluxy network shows each way in)\n", listenPort(x.target.url))
 		default:
 			x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
@@ -194,11 +197,14 @@ func addressKindName(kind string) string {
 	return "other network"
 }
 
-func noAddressWarning(why string) string {
+func noAddressWarning(why string, note *management.NetworkProblem) string {
 	switch why {
 	case management.WhyLoopback:
 		return "this pluxy listens only on this computer, so no other computer can reach it, and no device can link"
 	case management.WhyNeedsHTTPS:
+		if note != nil {
+			return "this pluxy's addresses are on no home network, so a device links to them over plain http only through a network that encrypts them. " + note.Message
+		}
 		return "this pluxy's addresses are on no home network or tailnet, and a device links to those over plain http only when they are: serve https (Settings, Network, Use HTTPS in the panel) so the addresses are https ones"
 	}
 	return "this computer has no network address a device could reach this pluxy at, so no device can link"
@@ -369,21 +375,42 @@ func linkRequestsWord(l string) string {
 }
 
 func sayHomesFound(x *invocation, h management.HomesNearby) {
-	if h.Note != nil {
-		x.eprintf("%s\n", x.errCell(h.Note.Message))
-		if h.Note.Fix != "" {
-			x.eprintf("to fix: %s\n", x.errCell(h.Note.Fix))
-		}
+	if h.Note != nil && h.Note.Code != management.HomesHTTPSOnly {
+		sayHomesNote(x, *h.Note)
 		return
 	}
+	stopped := h.Checked < h.Online
 	switch {
-	case !h.Complete && len(h.Homes) == 0:
+	case stopped && len(h.Homes) == 0:
 		x.eprintf("found no pluxy home on the %s pluxy looked at, of the %d online, and stopped there: to reach another one, give its address\n", countOf(h.Checked, "machine", "machines"), h.Online)
-	case !h.Complete:
+	case stopped:
 		x.eprintf("pluxy looked at %d of the %d machines online and stopped there: to reach another one, give its address\n", h.Checked, h.Online)
-	case len(h.Homes) == 0:
+	case h.Unanswered == 0 && len(h.Homes) == 0:
 		x.eprintf("found no pluxy home on the %s online\n", countOf(h.Online, "other machine", "other machines"))
 	}
+	if h.Unanswered > 0 {
+		x.eprintf("%s, so pluxy cannot tell whether a home runs there: try again in a moment, or give your home's address\n", unansweredMachines(h))
+	}
+	if h.Note != nil {
+		sayHomesNote(x, *h.Note)
+	}
+}
+
+func sayHomesNote(x *invocation, n management.NetworkProblem) {
+	x.eprintf("%s\n", x.errCell(n.Message))
+	if n.Fix != "" {
+		x.eprintf("to fix: %s\n", x.errCell(n.Fix))
+	}
+}
+
+func unansweredMachines(h management.HomesNearby) string {
+	switch {
+	case h.Online == 1:
+		return "the one machine online did not answer in time"
+	case h.Unanswered == h.Online:
+		return fmt.Sprintf("none of the %d machines online answered in time", h.Online)
+	}
+	return fmt.Sprintf("%s of the %d online did not answer in time", countOf(h.Unanswered, "machine", "machines"), h.Online)
 }
 
 func duplicateHomes(x *invocation, homes []management.HomeNearby) []string {
@@ -666,4 +693,18 @@ func readBackupFile(root *os.Root, name string, most int64) ([]byte, error) {
 		return nil, fmt.Errorf("%s changed while it was read: run the command again", name)
 	}
 	return bounded.ReadAll(f, most)
+}
+
+func osName(os string) string {
+	switch os {
+	case "linux":
+		return "Linux"
+	case "darwin":
+		return "macOS"
+	case "windows":
+		return "Windows"
+	case "freebsd":
+		return "FreeBSD"
+	}
+	return os
 }

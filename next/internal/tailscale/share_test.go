@@ -28,6 +28,7 @@ type shareLab struct {
 	mu     sync.Mutex
 	listen string
 	logs   []string
+	ended  int
 }
 
 func newShareLab(t *testing.T, st tailscaletest.State) *shareLab {
@@ -41,9 +42,10 @@ func newShareLab(t *testing.T, st tailscaletest.State) *shareLab {
 
 func (l *shareLab) method() *Method {
 	return NewMethod(Options{
-		Getenv:    envWith(l.fake.Program),
-		Listen:    func() (string, bool) { l.mu.Lock(); defer l.mu.Unlock(); return l.listen, false },
-		ShareFile: l.record,
+		Getenv:     envWith(l.fake.Program),
+		Listen:     func() (string, bool) { l.mu.Lock(); defer l.mu.Unlock(); return l.listen, false },
+		ShareFile:  l.record,
+		ShareEnded: func() { l.mu.Lock(); defer l.mu.Unlock(); l.ended++ },
 		Logf: func(f string, a ...any) {
 			l.mu.Lock()
 			defer l.mu.Unlock()
@@ -60,6 +62,12 @@ func (l *shareLab) share() (management.NetworkShare, error) {
 func (l *shareLab) unshare() (management.NetworkShare, error) {
 	err := l.m.Unshare(context.Background())
 	return l.m.currentShare(), err
+}
+
+func (l *shareLab) endedShares() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ended
 }
 
 func (l *shareLab) changes() [][]string {
@@ -272,9 +280,15 @@ func TestUnshareRemovesOnlyPluxysRoute(t *testing.T) {
 	st.Serve.Web["home.tail.example:8080"] = tailscaletest.Web{Handlers: map[string]tailscaletest.Handler{"/": {Proxy: "http://127.0.0.1:3002"}}}
 	l.fake.Set(st)
 	l.clearCalls(t)
+	if l.endedShares() != 0 {
+		t.Fatalf("sharing ended the share's connections %d times", l.endedShares())
+	}
 	out, err := l.unshare()
 	if err != nil || out.State != management.ShareOff {
 		t.Fatalf("unshare: %v %+v", err, out)
+	}
+	if l.endedShares() != 1 {
+		t.Fatalf("unshare ended the share's connections %d times, want once", l.endedShares())
 	}
 	if want := [][]string{{"serve", "--https=443", "--set-path=/", "off"}}; !slices.EqualFunc(l.changes(), want, slices.Equal) {
 		t.Fatalf("changes %q", l.changes())
@@ -317,13 +331,16 @@ func TestUnshareWhileTailscaleIsDownFinishesOnceItIsBack(t *testing.T) {
 	_, err := l.unshare()
 	shareRefused(t, err, management.TailscaleProblemNotRunning, http.StatusConflict)
 	l.m.Check(context.Background())
-	if l.m.currentShare().State != management.ShareTrouble {
-		t.Fatalf("share %+v", l.m.currentShare())
+	if l.m.currentShare().State != management.ShareTrouble || l.endedShares() != 0 {
+		t.Fatalf("share %+v, its connections ended %d times while the route stays", l.m.currentShare(), l.endedShares())
 	}
 	l.fake.Set(up)
 	l.m.Check(context.Background())
 	if l.m.currentShare().State != management.ShareOff || len(handlers(l.fake.Get(), "home.tail.example", 443)) != 0 {
 		t.Fatalf("share %+v, serve %+v", l.m.currentShare(), l.fake.Get().Serve)
+	}
+	if l.endedShares() != 1 {
+		t.Fatalf("finishing the unshare ended the share's connections %d times, want once", l.endedShares())
 	}
 	if _, err := os.Stat(l.record); !os.IsNotExist(err) {
 		t.Fatal("the record is still there")
@@ -501,7 +518,7 @@ func TestCheckFollowsARenamedMachine(t *testing.T) {
 }
 
 func (l *shareLab) withProgram(program string) {
-	l.m = NewMethod(Options{Getenv: envWith(program), Listen: l.m.listen, ShareFile: l.record, Logf: l.m.logf})
+	l.m = NewMethod(Options{Getenv: envWith(program), Listen: l.m.listen, ShareFile: l.record, ShareEnded: l.m.ended, Logf: l.m.logf})
 }
 
 func TestUnshareForgetsTheShareOnceTailscaleIsUninstalled(t *testing.T) {
@@ -520,6 +537,9 @@ func TestUnshareForgetsTheShareOnceTailscaleIsUninstalled(t *testing.T) {
 	}
 	if _, err := os.Stat(l.record); !os.IsNotExist(err) {
 		t.Fatal("the record is still there")
+	}
+	if l.endedShares() != 0 {
+		t.Fatalf("forgetting a share whose route Tailscale took with it ended its connections %d times", l.endedShares())
 	}
 }
 
@@ -556,6 +576,9 @@ func TestARouteThatWasThereBeforeTheShareStaysAfterUnshare(t *testing.T) {
 	if len(l.changes()) != 0 || handlers(l.fake.Get(), "home.tail.example", 443)["/"].Proxy != coreTarget {
 		t.Fatalf("unshare removed a route pluxy did not make: changes %q", l.changes())
 	}
+	if l.endedShares() != 0 {
+		t.Fatalf("unshare ended the connections of a route that stays %d times", l.endedShares())
+	}
 
 	l.clearCalls(t)
 	if _, err := l.share(); err != nil {
@@ -570,6 +593,9 @@ func TestARouteThatWasThereBeforeTheShareStaysAfterUnshare(t *testing.T) {
 	}
 	if len(handlers(l.fake.Get(), "home.tail.example", 443)) != 0 {
 		t.Fatalf("a route pluxy put back itself stayed after unshare: %+v", l.fake.Get().Serve)
+	}
+	if l.endedShares() != 1 {
+		t.Fatalf("removing the route ended its connections %d times, want once", l.endedShares())
 	}
 }
 
@@ -625,11 +651,15 @@ func TestAShareSaysWhereDevicesShowWhenCoreCannotSeeThroughTailscaleServe(t *tes
 	}
 	was := seesDevicesBehindServe
 	t.Cleanup(func() { seesDevicesBehindServe = was })
-	seesDevicesBehindServe = func() bool { return false }
+	var asked []string
+	seesDevicesBehindServe = func(_ context.Context, program string) bool { asked = append(asked, program); return false }
 	if !hasNote() {
 		t.Fatal("no note that devices show at 127.0.0.1 where core cannot see through tailscale serve")
 	}
-	seesDevicesBehindServe = func() bool { return true }
+	if len(asked) == 0 || asked[len(asked)-1] != l.fake.Program {
+		t.Fatalf("asked about %q, want the tailscale core runs, %s", asked, l.fake.Program)
+	}
+	seesDevicesBehindServe = func(context.Context, string) bool { return true }
 	if hasNote() {
 		t.Fatal("the note shows where core sees each device's tailnet address")
 	}

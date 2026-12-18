@@ -45,7 +45,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `server` | Client API handlers (`server.go`, `responses_ws.go` for Responses over WebSocket), client key checks and lockout, config parsing (`config.go`), request logs, keep-alive, usage metering, the management HTTP routes (`manage.go`) |
 | `manage` | The management API's routes for core's state, packages, models and the event stream (`manage.go`, `events.go`), and the helpers every management handler uses to read a request and write a reply (`http.go`). It reaches core through the `Core` interface it declares, and does not import `core` |
 | `events` | Core's event bus: `Publish` hands an event to every subscribed stream, each with a queue of 1024; an event a full queue cannot take is dropped and counted in the `lost` of the next one the stream gets. A listening package's subscription (`SubscribeKept`) is not ended when a management key change disconnects the management streams |
-| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started`, `request.finished`, `pieces.changed`, `devices.changed`, `link.changed` and `client.changed` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`, `pieceevents.go`, `link.go`, `clientevents.go`), UI pieces: the pieces routes (`managepieces.go`), the cached program answers and core's own sources (`pieces.go`, and `quotahistorychart.go` for the quota history chart) and the suggestions from registries (`suggestions.go`), setup and coding-tool connect, which runs the tool's add-on from `next/app-tools` through `host.AppTool` (`setup*.go`, `setup_connect.go`), first config (`firstconfig.go`), package updates and rollback (`updates.go`, `rollback.go`), config watching and reload (`watch.go`), and the host calls of package programs, with their rate limits and the kept notifications (`hostcalls.go`) |
+| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started`, `request.started`, `request.finished`, `pieces.changed`, `devices.changed`, `link.changed` and `client.changed` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`, `pieceevents.go`, `link.go`, `clientevents.go`), UI pieces: the pieces routes (`managepieces.go`), the cached program answers and core's own sources (`pieces.go`, and `quotahistorychart.go` for the quota history chart) and the suggestions from registries (`suggestions.go`), setup and coding-tool connect, which runs the tool's add-on from `next/app-tools` through `host.AppTool` (`setup*.go`, `setup_connect.go`), first config (`firstconfig.go`), package updates and rollback (`updates.go`, `rollback.go`), config watching and reload (`watch.go`), and the host calls of package programs, with their rate limits and the kept notifications (`hostcalls.go`) |
 | `contrib` | The contribution registry each config revision carries: the steps extension contributions add on the request path, by phase (the body as it arrives, the parsed request, each attempt on an account, the reply's events). With nothing contributed it is nil, and the request path does one nil check per phase |
 | `rules` | Packages' rules ([protocol.md](protocol.md#rules)): checks and compiles them, runs request rules on a body in pieces under the package's time budget with a breaker, reply rules on text deltas with hold-back, and attempt rules on upstream headers; one pass finds the candidates of all of a package's request rules |
 | `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`), packages' strategies and virtual models (`routers.go`) |
@@ -58,12 +58,12 @@ Core is one Go process. Its packages under `next/internal/`:
 | `logfile` | `main.log` rotation and the logs folder size cap |
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
 | `legacy` | Reads a CLIProxyAPI `config.yaml` and auth files into pluxy's config |
-| `cpa` | Finds CLIProxyAPI setups on this machine and the program running each (processes, user services, EasyCLIProxyAPI's folder), for setup and the switch from CLIProxyAPI (`core/setupswitch.go`) |
+| `cpa` | Finds CLIProxyAPI setups on this machine and the program running each (processes, from `/proc` on Linux and the kernel's process table on macOS, user services, launch agents, EasyCLIProxyAPI's folder), for setup and the switch from CLIProxyAPI (`core/setupswitch.go`) |
 | `catalogue` | An embedded models.dev snapshot for context lengths; `go generate ./internal/catalogue` rewrites it from `https://models.dev/api.json`, or from the address or file `PLUXY_MODELS_DEV_URL` names |
 | `extconfig` | Extension settings: their schema and store |
 | `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |
 | `uipiece` | UI pieces as a manifest declares them: slots, sources, counters and the checks of a declaration |
-| `quotasource` | The reply of `GET /v0/quota` (`server/quota.go`), for outside tools such as T3 Code: accounts' last quota readings in T3 Code's HTTP quota source format, built from what core holds and never read from a provider; T3 Code's setup is `core/setupquotasource.go` |
+| `quotasource` | The reply of `GET /v0/quota` (`server/quota.go`), for outside tools such as T3 Code: accounts' last quota readings in T3 Code's HTTP quota source format, built from what core holds and never read from a provider; T3 Code's setup is `core/setupquotasource.go`, and its agent tools entry (`mcpServers.pluxy`) `core/setup_t3codemcp.go` |
 | `quotastore` | Accounts' quota readings on disk: the last one of each in `state/quota.json` and a history in `state/quota-history.jsonl` (30 days, 64 MiB, at most one reading per 5 minutes per account plus every change of plan, limits, reset or used-up state), written in the background |
 | `daycount` | Packages' daily counters behind their UI pieces (rule matches and refusals, hook refusals, timeouts and overloads): per local day, the last 8 days, saved to `state/counters.json` at most every 10 seconds; deleted with the package |
 | `pages` | Serves extension pages on a separate origin |
@@ -74,7 +74,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `thismachine` | Whether a host is this computer: `IsLoopback` (`localhost`, a loopback IP, also bracketed or IPv4-mapped) and `Has` (that, or an IP address of one of this computer's network interfaces; names are not looked up). Every Go check uses it, and a lint flags hand-written ones |
 | `link` | A home and its devices ([link.md](link.md)): on a home, the devices file, link requests and each device's WebSocket, served under `/v0/link/` (`home.go`, `homehttp.go`); on a device, its link file and the connection to its home (`node.go`); the home's client and quota keys, sent as hashes and kept on the device (`homekeys.go`, which core turns into the keys the client API takes beside the config's, `server/sharedkeys.go` and `core/homekeys.go`); the settings the home manages, kept on the device the same way (`homesettings.go`, both through `fromhome.go`), which core lays over the device's config at each load and turns into the extensions it installs (`core/homesettings.go`, `core/lentprovider.go`); a device's own sign-in moved to its home, which the home keeps and lends back (`move.go`), the device's usage records, queued in its outbox until the home acknowledges them and stored on the home tagged with the device (`usage.go`, and `core/deviceusage.go`, which picks the fields a device shares and checks them on the home). Both sides read the connection's messages through one loop that hands each type to its handler (`wire.go`), and keep their files through `store.go`. Core makes both at start (`core/link.go`); a core that is neither answers 404 under `/v0/link/` and writes nothing beyond why its last link ended |
 | `network` | The ways other computers reach core, one `Method` each (`network.go`): its state, what to fix, core's addresses through it, the other machines it sees and its own detail, whether it encrypts traffic to an address, and whether it is core's own listener reached directly (`Direct`); a `Sharer` also shares core through it, with the options the method takes, and says what it shares (`Shared`), and a `RecentStatuser` can answer from a recent reading. `Local` (`local.go`) is the network this computer is on, from the address core listens on and the interface addresses (`link.HomeAddresses`); the Tailscale method is in `tailscale`. `core/network.go` makes them at start (and, for `pluxy uninstall` while core is stopped, from the config's `state` folder alone: `core.Shares`, `core.UnshareStopped`), serves them as `GET /network` and `POST`/`DELETE /network/{method}/share`, and gives a home's devices their addresses, each share first, then ranked by kind with the direct method's last (`Methods.ForDevices`), and finds the homes on the machines the methods see for `GET /link/homes` (`homes.go`, `FindHomes`: each one's `/.well-known/pluxy`, at the address the method gave) |
-| `tailscale` | The Tailscale network method (`method.go`), through Tailscale's installed `tailscale` program (`PLUXY_TAILSCALE`, else on `PATH`, else where Tailscale installs it; `tailscale.go`): reads `tailscale status --json` (`status.go`) and `tailscale serve status --json` (`serve.go`) under one time limit, one read at a time shared by the calls that arrive meanwhile, and turns a failure into a problem with its fix, never Tailscale's raw output (`problem.go`). It shares core with `tailscale serve --bg` (`share.go`), keeps the route it set in `state/tailscale-share.json` so it changes only that one (a route that was there before is recorded as adopted and left in place on unshare, until core forwards it to a new address; the record is written before `tailscale serve` runs, so a share that fails partway stays pluxy's), and checks it every 30 seconds to put it back and follow a renamed machine |
+| `tailscale` | The Tailscale network method (`method.go`), through Tailscale's installed `tailscale` program (`PLUXY_TAILSCALE`, else on `PATH`, else where Tailscale installs it; `tailscale.go`): reads `tailscale status --json` (`status.go`) and `tailscale serve status --json` (`serve.go`) under one time limit, one read at a time shared by the calls that arrive meanwhile, and turns a failure into a problem with its fix, never Tailscale's raw output (`problem.go`). On macOS it tells whether that Tailscale runs as root, so core sees each device behind `tailscale serve`, from the app's bundle id or root's `tailscaled` socket (`macinstall.go`); on Windows, whether the `Tailscale` service runs as LocalSystem (`internal/server/connowner_windows.go`). It shares core with `tailscale serve --bg` (`share.go`), keeps the route it set in `state/tailscale-share.json` so it changes only that one (a route that was there before is recorded as adopted and left in place on unshare, until core forwards it to a new address; the record is written before `tailscale serve` runs, so a share that fails partway stays pluxy's), and checks it every 30 seconds to put it back and follow a renamed machine |
 | `service` | Core as the user's background service, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`), through one `Manager` (`manager.go`). On Linux a systemd user service: writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` (`systemd.go`). On Windows a sign-in task in Task Scheduler (`task.go`, `task_windows.go`), and on macOS a launch agent, `dev.pluxy.core`, that launchd loads at sign-in (`agent.go` writes and reads its plist, `launchd.go` runs `launchctl`); both run `pluxy service run`, which starts core again whenever it stops and writes `logs/service.log` (`supervise.go`) |
 | `private` | Files and folders only the user can read, on Unix and Windows, the atomic file write (`Write`, `WritePath`), and the read (`Open`, `ReadFile`) that on Windows neither fails nor holds up a write while core replaces the file |
 | `secretshapes` | The table of secret shapes both redactors are tested against, and `NeverLeaks`, the never-leaks property the redaction tests share: seeded random secrets at random places in random text, cut at random points, checked absent from each output; and `ScrubLeaks`, the classes of text `scrub` is known to leak from, with examples: a shape property lets a secret through only when its place in the text is in one of them |
@@ -86,6 +86,8 @@ Core is one Go process. Its packages under `next/internal/`:
 | `breaker` | The breaker that rules, hooks and routers share: it opens after 5 failures within a minute, stays open 30 seconds, then lets one trial call through |
 | `resources` | Which account holds each file, upload, batch, stored response, video and Gemini file, each kind with its lifetime (`server/bindings.go`); `core/bindings.go` keeps it in `state/bindings.json` |
 | `nostart` | Marks work that may use an extension program only while it runs and must not start it (background work), and the `not_started` refusal such work gets |
+| `mcpserver` | The MCP server behind `pluxy mcp`: JSON-RPC handling for each protocol revision, the tool list and every tool, which call the management routes the matching CLI commands call (`server.go`, `tools.go`) |
+| `accountview` | How the CLI and the MCP tools word an account's access, health, fix and quota left, so both say the same |
 | `buildinfo` | The version, commit and build time a release stamps into the program, with Go's build information as the fallback, and the bundled registry index's digest |
 | `casefold`, `jsonscan`, `jsonerr` | Helpers: Unicode case folding, a JSON reader that accepts exactly what `encoding/json` accepts, and readable messages for JSON type errors |
 | `untar` | The one tar.gz unpacker, shared by package installs and self-update: it keeps every entry inside the target folder, takes only files and folders, never replaces an entry, and caps the decompressed stream, the entry count and the context |
@@ -533,7 +535,7 @@ modalities, or an account that names its `models` itself, gets its images.
   request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 - A silent upstream or extension does not hold a request while another account is free. Before the
   first reply byte, each of these ends the attempt retry-safe, and a request moves on after a
-  timeout, at most twice per upstream (then to its fallback chain's next step) and four times in all: `header_ms` (for a request that is not streamed too, when it is set; on the Codex
+  timeout, at most twice per upstream (then to its fallback chain's next step) and four times in all: `header_ms` (for a request that is not streamed too, when it is set or when routing could move the attempt on, `llm.Request.MayMoveOn`; on the Codex
   extension's upstream WebSocket, until the turn's first message, `sdk.SilentBeforeReply`), `idle_ms` when no
   body byte has arrived yet, `total_ms` when no response headers have arrived yet, and, for an
   extension that reports protocol minor 38, `header_ms` plus 5 seconds without any frame from the
@@ -567,7 +569,7 @@ modalities, or an account that names its `models` itself, gets its images.
   its cost, priced once when it is recorded (`next/internal/usage/price.go`) from the models.dev
   prices in `next/internal/catalogue` (`PriceFor`) and kept with the record, so day summaries and
   later reads sum stored costs and a price change never rewrites one. Token
-  counts and WebSocket warmups are not recorded. The meter also runs, without storing, when usage statistics are off and a stream listens: `Generation.Finished` (set by core, `internal/core/requestevents.go`) then publishes each record as `request.finished`, and with no listener the request path does one nil check and one atomic load.
+  counts and WebSocket warmups are not recorded. The meter also runs, without storing, when usage statistics are off and a stream listens: `Generation.Finished` (set by core, `internal/core/requestevents.go`) then publishes each record as `request.finished`, and `Generation.Started` publishes `request.started` when the meter is made, after the body is parsed and before routing, and with no listener the request path does one nil check and one atomic load.
 - Resources an upstream keeps for an account (files, caches, batches, background jobs):
   `next/internal/resources` remembers which account (and model) holds each one, by a kind and id
   the caller names, so later calls on it go to that account. A binding lasts its kind's lifetime or
@@ -626,10 +628,15 @@ routes write is in its table (the link routes' codes are in link.md). The CLI ([
 each command's code sits in the file of its area (such as `account.go`, `theme.go` or `usage.go`), and
 how a command finds core is in `target.go`; `TestEveryRouteHasACommand` fails when a route has no
 command. `pluxy mcp` (`mcp.go`) serves a few of those commands to coding agents as MCP tools over
-standard input and output: each tool runs its commands in the same process with `--json`, as
-`runCLIWithInput`, and shapes the reply; `mcp_test.go` drives it against a fake core and
-`e2e/mcp_test.go` against a real one. Its tool names, and which of them only read, are in
-`internal/agenttools`, which core reads too when a connect adds `pluxy mcp` to a coding tool
+standard input and output. The server is `internal/mcpserver`: it answers JSON-RPC messages for every
+protocol revision it speaks (`Server.Answer`, and `Serve` for the standard-input loop) and runs each
+tool by calling the management routes the matching command calls, through a `Management` caller
+shaped like `management.Client.Call`, then shapes the reply; `Server.Offer` picks which tools are
+offered. `mcp.go` finds core as every client command does (`target.go`), passes a caller backed by
+`management.Client` and words a tool's failure as the command's error. `internal/mcpserver/server_test.go`
+drives the server against a fake core, `cmd/pluxy/mcp_test.go` the program's flags and how it finds
+core, and `e2e/mcp_test.go` the program against a real one. Its tool names, and which of them only
+read, are in `internal/agenttools`, which core reads too when a connect adds `pluxy mcp` to a coding tool
 (`core/setup_agenttools.go`: the add-on's `agent-tools-apply` and `agent-tools-clear`). Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
 user service, on macOS from a launch agent, or on Windows from a sign-in task, through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
@@ -653,7 +660,8 @@ new core has answered `/healthz` for a minute (`cmd/pluxy/trial.go`); a start th
 (`selfupdate.Start`) puts the earlier version back, starts it, and records why in `state/self-update.json`.
 The desktop app's "Remove pluxy from this computer" (`removal.rs` in `next/app/src-tauri/src`, also run by the
 Windows uninstaller as `pluxy-app.exe --remove-pluxy`) runs `pluxy uninstall --yes --keep-data` on the pluxy the app
-runs itself, then removes the keys and sign-in entry the app kept and deletes its own folders.
+runs itself, then removes the keys and sign-in entry the app kept and deletes its own folders (on macOS
+including `~/Library/WebKit/<bundle identifier>`, where WebKit keeps the window's web data).
 
 The panel and the app are two builds of one UI kit, `next/ui/kit`, which calls the management API
 through `next/ui/kit/api`. The panel (`next/ui/panel`) runs in a browser with the management key;
@@ -663,7 +671,10 @@ window: its webview never holds the management key, and the Rust side (`core_cal
 runs a core it installed (`cores.rs`, `managed.rs`), and then sends core's local key in place of the
 management key (`ManagementKey` in `managed.rs`), connects to one on this computer, or connects to
 a remote core over `https://`, plain `http://` over Tailscale, or a network the user marked trusted
-(`conn.rs`). A management key the user asks the app to keep for such a core goes to the system
+(`conn.rs`). Plain `http://` counts as over Tailscale only to a machine on the tailnet (a peer in
+`tailscale status --json`, read at most a second earlier, while Tailscale runs) from a computer with
+a Tailscale network interface of its own (`tailnet.rs`); any other address in Tailscale's ranges is
+a plain network's. A management key the user asks the app to keep for such a core goes to the system
 keyring (`kept_key.rs`: Secret Service, Keychain or Credential Manager); where there is none the app
 can use, it stays in the app's `connection.json`, readable by the user only, and the app says so.
 The app can also share the core it uses on this computer with the user's other devices on their
@@ -710,7 +721,9 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 
 - Unit tests sit beside the code in each package.
 - `next/e2e`: builds `cmd/pluxy` and the extensions, runs them on random free ports in temporary
-  folders. The panel's e2e tests skip when the panel is not built (`PLUXY_REQUIRE_PANEL=1` makes them
+  folders. A port a test must name before the program binds it (in a config, or to restart on) comes
+  from `testenv.FreePort`: outside the system's ephemeral ports, which port-0 listeners and outgoing
+  connections take, and never the same one twice in a run. The panel's e2e tests skip when the panel is not built (`PLUXY_REQUIRE_PANEL=1` makes them
   fail instead).
 - `next/conformance`: `conformance.Run` checks an extension against the protocol (handshake,
   streaming, media, errors); `conformance.BuildExtension` builds one for it.

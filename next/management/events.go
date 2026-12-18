@@ -9,6 +9,7 @@ import (
 const (
 	EventReady           = "ready"
 	EventPackageChanged  = protocol.EventPackageChanged
+	EventRequestStarted  = "request.started"
 	EventRequestFinished = protocol.EventRequestFinished
 	EventAccountChanged  = protocol.EventAccountChanged
 	EventQuotaUpdated    = protocol.EventQuotaUpdated
@@ -56,6 +57,16 @@ type PackageChanged struct {
 	OldState string `json:"old_state"`
 	State    string `json:"state"`
 	Error    string `json:"error,omitempty"`
+}
+
+type RequestStarted struct {
+	ID        string    `json:"id"`
+	StartedAt time.Time `json:"started_at"`
+	Endpoint  string    `json:"endpoint"`
+	Stream    bool      `json:"stream"`
+	Model     string    `json:"model"`
+	KeyID     string    `json:"key_id,omitempty"`
+	Label     string    `json:"label,omitempty"`
 }
 
 type AccountChanged struct {

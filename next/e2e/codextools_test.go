@@ -388,6 +388,7 @@ func customBody(streamed bool) string {
 }
 
 func TestCodexToolsAtTheHTTPSeam(t *testing.T) {
+	t.Parallel()
 	for _, tg := range toolTargets {
 		for _, streamed := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/stream=%t", tg.name, streamed), func(t *testing.T) {
@@ -437,6 +438,7 @@ func TestCodexToolsAtTheHTTPSeam(t *testing.T) {
 }
 
 func TestCodexCustomToolCallAtTheHTTPSeam(t *testing.T) {
+	t.Parallel()
 	const input = "*** Begin Patch\n*** Add File: a.txt\n+é\n*** End Patch\n"
 	args, _ := json.Marshal(map[string]string{"input": input})
 	for _, tg := range toolTargets {
@@ -482,6 +484,7 @@ func TestCodexCustomToolCallAtTheHTTPSeam(t *testing.T) {
 }
 
 func TestCodexCustomToolCallCutOffAtTheHTTPSeam(t *testing.T) {
+	t.Parallel()
 	const cut = `{"input":"rm -rf /home/me/project/build`
 	for _, tg := range toolTargets {
 		for _, streamed := range []bool{true, false} {
@@ -518,6 +521,7 @@ func TestCodexCustomToolCallCutOffAtTheHTTPSeam(t *testing.T) {
 }
 
 func TestCodexCustomToolCallNotWholeFailsAtTheHTTPSeam(t *testing.T) {
+	t.Parallel()
 	const args = `{"patch":"secret-looking-text"}`
 	for _, tg := range toolTargets {
 		for _, streamed := range []bool{true, false} {
@@ -547,6 +551,7 @@ func TestCodexCustomToolCallNotWholeFailsAtTheHTTPSeam(t *testing.T) {
 }
 
 func TestCodexCustomToolCallNotWholeKeepsAccountUsable(t *testing.T) {
+	t.Parallel()
 	const args = `{"patch":"x"}`
 	for _, tg := range toolTargets {
 		t.Run(tg.name, func(t *testing.T) {
@@ -565,6 +570,7 @@ func TestCodexCustomToolCallNotWholeKeepsAccountUsable(t *testing.T) {
 }
 
 func TestCodexToolNameRepairAtTheHTTPSeam(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 150)
 	ns := "mcp__" + strings.Repeat("s", 40) + "__"
 	body := fmt.Sprintf(`{"model":%q,"input":"go","tools":[{"type":"namespace","name":%q,"tools":[{"type":"function","name":%q,"parameters":{"type":"object"}}]}]}`, toolModel, ns, long)
@@ -595,6 +601,7 @@ func TestCodexToolNameRepairAtTheHTTPSeam(t *testing.T) {
 }
 
 func TestCodexAllowedToolsNamespaceAtTheHTTPSeam(t *testing.T) {
+	t.Parallel()
 	body := fmt.Sprintf(`{"model":%q,"input":"go","tools":[{"type":"namespace","name":"docs","tools":[{"type":"function","name":"search","parameters":{"type":"object"}},{"type":"function","name":"fetch","parameters":{"type":"object"}}]}],
 		"tool_choice":{"type":"allowed_tools","mode":"required","tools":[{"type":"function","name":"search","namespace":"docs"}]}}`, toolModel)
 	for _, tg := range toolTargets {

@@ -126,8 +126,9 @@ fn deny_entries_are_ignored() {
     let dir = t.0.join("dir");
     fs::create_dir(&dir).unwrap();
     make_private_dir(&dir).unwrap();
+    let held = open(&dir);
     assert!(icacls(&dir, &["/deny", "*S-1-1-0:(W)"]));
-    assert!(private(&dir));
+    assert!(is_private(&held).unwrap());
 }
 
 #[test]

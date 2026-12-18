@@ -54,6 +54,16 @@ const t = strings("deviceLink", {
   },
   stoppedEarly:
     "pluxy looked at {checked} of the {online} machines online and stopped there. To reach another one, type its address.",
+  unanswered: {
+    one: "1 of the {online} machines online did not answer in time, so pluxy cannot tell whether a home runs there. Look again in a moment, or type your home's address.",
+    other:
+      "{count} of the {online} machines online did not answer in time, so pluxy cannot tell whether a home runs there. Look again in a moment, or type your home's address.",
+  },
+  noneAnswered: {
+    one: "The one machine online did not answer in time, so pluxy cannot tell whether a home runs there. Look again in a moment, or type your home's address.",
+    other:
+      "None of the {count} machines online answered in time, so pluxy cannot tell whether a home runs there. Look again in a moment, or type your home's address.",
+  },
   lookFailed: "Could not look for homes: {error}. Type your home's address.",
   noteFix: "To fix: {fix}.",
   onMachine: "on {machine}",
@@ -198,6 +208,7 @@ function NearbyHomeList(props: {
   }, []);
   const homes = look.phase === "done" ? look.found.homes : [];
   const note = look.phase === "done" ? look.found.note : undefined;
+  const nothingLookedAt = note !== undefined && note.code !== "https_only";
   return (
     <fieldset class="devices-nearby" aria-busy={look.phase === "looking" ? "true" : undefined}>
       <legend class="label">{t("nearby")}</legend>
@@ -230,14 +241,21 @@ function NearbyHomeList(props: {
       <div class="devices-nearby-status" role="status" aria-live="polite" data-part="nearby-status">
         {look.phase === "looking" && <span class="devices-muted">{t("looking")}</span>}
         {homes.length > 0 && <span class="sr-only">{t("found", { count: homes.length })}</span>}
-        {look.phase === "done" && homes.length === 0 && look.found.complete && !note && (
+        {look.phase === "done" && homes.length === 0 && look.found.complete && !nothingLookedAt && (
           <span class="devices-muted">{t("noneNearby", { count: look.found.online })}</span>
         )}
         {note && <span class="devices-muted">{note.message}</span>}
         {note?.fix && <span class="devices-muted">{t("noteFix", { fix: note.fix })}</span>}
-        {look.phase === "done" && !look.found.complete && !note && (
+        {look.phase === "done" && look.found.checked < look.found.online && !nothingLookedAt && (
           <span class="devices-muted">
             {t("stoppedEarly", { checked: look.found.checked, online: look.found.online })}
+          </span>
+        )}
+        {look.phase === "done" && look.found.unanswered > 0 && !nothingLookedAt && (
+          <span class="devices-muted">
+            {look.found.unanswered === look.found.online
+              ? t("noneAnswered", { count: look.found.online })
+              : t("unanswered", { count: look.found.unanswered, online: look.found.online })}
           </span>
         )}
         {look.phase === "failed" && (

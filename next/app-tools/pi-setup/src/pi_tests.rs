@@ -751,7 +751,7 @@ fn a_plugin_moved_aside_that_cannot_go_back_is_named_and_put_back_by_the_next_st
     hook(None);
     drop(folder);
     let aside = aside_in(&agent).unwrap();
-    let resolved = std::fs::canonicalize(&aside).unwrap();
+    let resolved = pluxy_files::canonicalize(&aside).unwrap();
     assert!(
         e.message.contains(&resolved.display().to_string())
             && e.message.contains("preview it again"),
@@ -1205,7 +1205,7 @@ fn a_marker_rewritten_in_place_once_moved_aside_is_never_removed() {
             assert_eq!(run.reports[0]["outcome"], "committed", "{op}");
             assert_eq!(
                 run.reports[0]["conflicts"],
-                serde_json::json!([std::fs::canonicalize(&at).unwrap()]),
+                serde_json::json!([pluxy_files::canonicalize(&at).unwrap()]),
                 "{op}"
             );
             assert_eq!(
@@ -1354,7 +1354,7 @@ fn a_hidden_copy_swapped_by_another_program_is_left_as_it_is_and_named() {
         };
         assert_eq!(
             run.reports[0]["conflicts"],
-            serde_json::json!([std::fs::canonicalize(named).unwrap()]),
+            serde_json::json!([pluxy_files::canonicalize(named).unwrap()]),
             "{case}"
         );
         let b = |t: &Tree| {
@@ -1511,7 +1511,7 @@ fn a_home_where_pi_never_ran_reads_as_not_set_up_and_nothing_is_made() {
     assert_eq!(v["pi"]["adapter"]["pin"], serde_json::Value::Null);
     assert_eq!(v["applied"], false);
     assert_eq!(v["create_folder"], serde_json::json!(agent));
-    let real = std::fs::canonicalize(&home)
+    let real = pluxy_files::canonicalize(&home)
         .unwrap()
         .join(".pi")
         .join("agent");
@@ -1679,7 +1679,7 @@ fn connect_makes_no_agent_folder_through_a_link_at_pi() {
     let h = home.clone();
     let at = move || Ok(h.clone());
     let agent = home.join(".pi").join("agent");
-    let real = std::fs::canonicalize(&elsewhere).unwrap().join("agent");
+    let real = pluxy_files::canonicalize(&elsewhere).unwrap().join("agent");
     let (input, secrets) = connect_input(&unmade_input(&agent, &real));
     let r = crate::apply_in(
         &Mem::default(),
@@ -1914,7 +1914,7 @@ fn the_agent_folder_follows_pi_coding_agent_dir_and_expands_the_home_folder() {
         .iter()
         .map(|t| t["target"].as_str().unwrap().to_string())
         .collect();
-    let real = std::fs::canonicalize(&moved).unwrap();
+    let real = pluxy_files::canonicalize(&moved).unwrap();
     assert!(
         targets
             .iter()
@@ -2057,7 +2057,7 @@ fn connecting_again_moves_pi_to_pluxys_names_and_disconnect_still_restores_the_f
         .iter()
         .map(|c| c.as_str().unwrap().to_string())
         .collect();
-    let real = std::fs::canonicalize(&agent).unwrap();
+    let real = pluxy_files::canonicalize(&agent).unwrap();
     for n in [
         "cliproxyapi.json",
         "cliproxyapi-models.json",

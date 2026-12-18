@@ -48,10 +48,14 @@ that core and says so on standard error, one line, `pluxy: using the desktop app
 standard output holds the reply alone. `--verbose` names that config as the desktop app's core instead.
 A key given with `--key` or `PLUXY_MANAGEMENT_KEY` and no address goes to that core too. Every client
 command takes this step, `pluxy stop` and `pluxy restart` included, which then stop or restart the
-app's core. When the app's core is not running, the command says to start the desktop app.
-`pluxy serve`, `pluxy init`, `pluxy setup`, `pluxy update`, `pluxy service`, `pluxy uninstall`,
-`pluxy key management` and extension commands do not take this step: they act on pluxy's home, or on
-the config `--config` names. A `config.json` that merely sits in the current folder is
+app's core. So does `pluxy <name>`, an extension command run by its name (`pluxy ext run` and
+`pluxy ext commands` are client commands like the rest). `pluxy help` and `pluxy help <name>` ask the app's
+core for the `From extensions` block the same way, but print no notice. When the app's core is not
+running, a command says to start the desktop app, and `pluxy help` lists no extension commands and says
+that no core is listening at the app core's address.
+`pluxy serve`, `pluxy init`, `pluxy setup`, `pluxy update`, `pluxy service`, `pluxy uninstall` and
+`pluxy key management` do not take this step: they act on pluxy's home, or on the config `--config`
+names. A `config.json` that merely sits in the current folder is
 never used: a folder you work in, such as a repository someone else controls, cannot stand in for
 your own config. Only to word a hint, pluxy looks at it when it is a regular file (not a link) of
 at most 1 MiB; when it is a JSON object with at least one key of a pluxy config (`listen`,
@@ -233,8 +237,8 @@ the line so far, so it follows the program. Any other shell exits 2.
 Serves pluxy's tools to a coding agent over MCP (the Model Context Protocol), on standard input and
 output, so an agent can ask pluxy itself how much quota is left, why a request failed or which model
 to use. A coding tool starts it as an MCP server and stops it when the tool exits, by closing its
-input; nothing else runs it, and core does not change. Each tool runs a `pluxy` command against the
-core it finds as every client command does, so on core's computer it needs no key: it uses core's
+input; nothing else runs it, and core does not change. Each tool calls the management routes of the
+matching `pluxy` command against the core it finds as every client command does, so on core's computer it needs no key: it uses core's
 local key, and the tool's config holds only the command. `--url` points it at a core on another
 computer, with the management key in `$PLUXY_MANAGEMENT_KEY`; `--config` and `--key` are as for
 [every client command](#flags-every-client-command-takes).
@@ -246,7 +250,7 @@ computer, with the management key in `$PLUXY_MANAGEMENT_KEY`; `--config` and `--
 | `refresh_quota` | Reads one account's quota from its provider now, as `pluxy account quota <id>`; it sends no model request |
 | `models` | The models clients can ask for, with their provider and accounts; `provider` narrows it |
 | `route` | The accounts a request for a model would try now, in order, and why each other account that offers it is left out, as `pluxy route`; a model no account offers is an answer with `served` `false`, not an error |
-| `recent_requests` | The newest requests, newest first (`limit`, at most 50), only failed ones with `failed` `true`, and only recent ones with `since` (such as `24h`), each with its trace ID, status and error code |
+| `recent_requests` | The newest requests, newest first (`limit`, at most 50), only failed ones with `failed` `true`, and only recent ones with `since` (such as `24h`), each with its trace ID, status, error code and, for a failed one, `error` (the message the client was sent) and `retry_at` (when it was told to try again) |
 | `request_detail` | One request's log by its trace ID, as `pluxy log request`, without the request bodies (the prompts) unless `include_bodies` is `true` |
 | `clients` | The coding tools on core's computer, whether each is connected, and the model it starts with |
 | `set_client_model` | Connects a coding tool, or changes the model it starts with, as `pluxy tool connect <tool> --model <model>` |
@@ -284,7 +288,7 @@ Starts with where to begin (`pluxy setup` on a terminal, `pluxy setup --yes --js
 agents), then lists the commands and the folder that is pluxy's home, then a `From extensions` block with the
 commands installed packages add (see [Extension commands](#extension-commands)): each one's name and
 usage, then its summary and the title of its package. The block comes from core: pluxy asks the core
-it finds as any command with no flags does, waits at most 3 seconds, and never prompts. When core
+it finds as any command with no flags does (the desktop app's core included, with no notice), waits at most 3 seconds, and never prompts. When core
 cannot be asked (no config, nothing listening, a wrong key, no answer in time) the block is one line
 that says extension commands could not be listed and why, and the exit code is still 0. When core's
 address is not on this computer (not `localhost`, a loopback IP or an IP address of one of this computer's network interfaces) the heading adds `(they run on the core at <address>)`. An
@@ -346,7 +350,11 @@ lines and exits 3.
 
 It refuses with exit 1, changing nothing, a config whose `listen` port is `0` (a service needs a
 port that stays the same), a port another program holds (such as `pluxy serve` in a terminal), and
-a program run from Go's build cache. On Windows it also refuses a program or config path holding a
+a program run from Go's build cache. For a held port it asks the pluxy at the config's address which
+program holds it, and says so: the desktop app's own pluxy (the app starts it and keeps its
+port while it is open; the message points to the app's "Keep pluxy running when the app is closed"
+setting, or to quitting the app first), `pluxy serve`, or, when nothing answers as that config's pluxy, that it
+cannot tell. On Windows it also refuses a program or config path holding a
 `"` or a `%`, which a sign-in task cannot carry. Run again for the same config, it rewrites the unit,
 task or launch agent when the program (or, on Linux and macOS, `PATH`) changed and restarts the service; for another config
 it exits 6, since one service runs one pluxy: `pluxy service remove` it first.
@@ -429,7 +437,7 @@ Takes pluxy off this computer, the pluxy of one config file (`--config`, else th
 1. **Stops sharing core and puts back the coding tools.** Each network method that shares core stops sharing it, as [`pluxy network unshare`](#pluxy-network-unshare-method) does, and uninstall prints `Stopped sharing core through <method>`; a Tailscale route that served core before `pluxy network share` stays, and uninstall lists it as kept. While pluxy is not running, uninstall stops the share itself, without starting pluxy. When a share cannot be stopped (Tailscale does not answer, or `PLUXY_TAILSCALE` names a program that is not there), uninstall removes nothing more, names the method, the reason, the address where it still serves core and the command that removes it by hand (for Tailscale, such as `tailscale serve --https=443 --set-path=/ off`), and exits 1. Then every tool pluxy connected gets its settings back as they were, by [`pluxy tool disconnect`](#pluxy-tool-disconnect-tool), and the client key pluxy made for it is removed. When a tool is connected and pluxy is not running, uninstall starts pluxy in the background for this and stops it again. When pluxy cannot be started for that or a tool cannot be put back, uninstall removes nothing more, names the tool and the reason, and exits 1: do what the message says, then run it again.
 2. **Removes the extensions**, each with its settings and data, as `pluxy ext remove` does. Accounts stay until step 4.
 3. **Stops pluxy.** When the background service is for this config, it is removed, as [`pluxy service remove`](#pluxy-service-remove) does, which stops it. Otherwise core is asked to stop, as [`pluxy stop`](#pluxy-stop) does. A background service for another config stays and is listed.
-4. **Deletes pluxy's data**: the config file, and the folders `credentials`, `packages`, `state`, `usage` and `logs` beside it, then the folder itself when nothing else is in it. A `credentials_dir` or `packages.dir` that the config puts outside that folder stays and is listed, and so does any other file in the folder. Nothing is deleted when step 3 failed, or when the config cannot be read. Then, unless step 3 failed, it removes the folders named `pluxy-ext-<number>` in the temporary folder whose extension no longer runs (their socket is gone or refuses, and they are over a minute old): a core that was killed instead of stopped leaves them there, while a core that stops removes its own.
+4. **Deletes pluxy's data**: the config file, and the folders `credentials`, `packages`, `state`, `usage` and `logs` beside it, then the folder itself when nothing else is in it. A `credentials_dir` or `packages.dir` that the config puts outside that folder stays and is listed, and so does any other file in the folder. Nothing is deleted when step 3 failed, or when the config cannot be read. Then, unless step 3 failed, it removes the folders named `pluxy-ext-<number>` in the temporary folder, and in `/tmp` (`%PUBLIC%` on Windows) when that is another folder, whose extension no longer runs (their socket is gone or refuses, and they are over a minute old): a core that was killed instead of stopped leaves them there, while a core that stops removes its own. It prints one line for each of those folders that it removed some from, naming the folder.
 5. **Removes the program `install.sh` placed.** When the `pluxy` program that runs has an `install.json` beside it that names it ([install.md](install.md)), uninstall removes the link in the bin folder, the files `install.json` lists and the folder when nothing else is in it. A link that does not point to that program, a file not listed and an `install.json` that is not for this program stay, listed. Nothing is removed when an earlier step failed, so a second run finishes the job. A program that was not placed by `install.sh` (one built from source, or the app's own core) stays. In a folder unpacked from a release archive (the program with `bundled/` beside it), uninstall removes `previous/`, the earlier version [`pluxy update`](#pluxy-update) kept there, and names the folder, which stays for you to delete.
 
 On a terminal it asks a second time before step 4: `Delete pluxy's config and sign-ins in <folder> too? They cannot be brought back. [y/N]`; `n` keeps them, as `--keep-data` does. Without a terminal it asks nothing and exits 2 unless `--yes` is given.
@@ -501,7 +509,7 @@ When core ends the stream (because it stopped, for one) the command says so and 
 `--json` it prints one line per event: the local time, the event's type and what happened. For
 `package.changed` that is the package, its version and the states it went from and to, such as
 `acme/sunset 1.0.0  not_installed → active`, with the error after the new state when it failed.
-The other types print one line too: `request.finished` the model (and the model that served it when it differs), the account, the status or error code, the latency, the time to first token, the input and output tokens and the cost (as `pluxy usage events` shows it); `account.changed` the account and the states it went from and to, with `until` and the reason when there are any; `quota.updated` the account and each limit's share left and reset time; `config.changed` the revision and the sections that changed; `notification` the package's title (its ID when it has none), the tone, and the title with the body after a colon; `client.changed` the tool, its state, whether pluxy connected it and whether its agent tools are on, such as `claude-code  configured, connected by pluxy, agent tools on`; `core.started` the version, why and the revision. A type this command does not know prints its data as compact JSON. `--type` takes any text, because packages publish their own `ext.<package>.<event>` types: a type core does not publish matches nothing, so the command waits and prints no event. Once core has set the stream up, a line on standard
+The other types print one line too: `request.started` the model, the client key's label (its ID when it has none, `-` for no key), the endpoint and the trace ID; `request.finished` the model (and the model that served it when it differs), the account, the status or error code, the latency, the time to first token, the input and output tokens and the cost (as `pluxy usage events` shows it); `account.changed` the account and the states it went from and to, with `until` and the reason when there are any; `quota.updated` the account and each limit's share left and reset time; `config.changed` the revision and the sections that changed; `notification` the package's title (its ID when it has none), the tone, and the title with the body after a colon; `client.changed` the tool, its state, whether pluxy connected it and whether its agent tools are on, such as `claude-code  configured, connected by pluxy, agent tools on`; `core.started` the version, why and the revision. A type this command does not know prints its data as compact JSON. `--type` takes any text, because packages publish their own `ext.<package>.<event>` types: a type core does not publish matches nothing, so the command waits and prints no event. Once core has set the stream up, a line on standard
 error says it is listening; an event that comes after dropped ones adds a line there saying how many
 were lost. With `--json` it prints each event as it came from core, one JSON object per line, with no
 `ready` event and no line on standard error.
@@ -694,7 +702,10 @@ Record that a first-run setup step is skipped, so `pluxy setup` and the panel do
 ### `pluxy setup use-sign-in <from>`
 
 Move a sign-in found on core's computer into pluxy and point its tool at pluxy, so only pluxy renews
-it: `codex` (Codex's `~/.codex/auth.json`, which stays, so the tool keeps its earlier conversations). It
+it: `codex` (Codex's `~/.codex/auth.json`, which stays, so the tool keeps its earlier conversations).
+`claude-code` is refused and exits 6: pluxy does not take Claude Code's sign-in, and on macOS, where
+Claude Code keeps it in the Keychain, the message says to sign in with
+[`pluxy account add pluxy/claude`](#pluxy-account-add-provider) instead. It
 prints the account that now holds the sign-in, the tool it connected, and any step that failed and what to do; see
 [`POST /setup/sign-ins/{from}/use`](management-api.md#use-a-sign-in-found-on-this-computer).
 
@@ -759,15 +770,25 @@ Undo `pluxy switch cpa`: hand the sign-ins back to CLIProxyAPI, move pluxy to it
 
 ### `pluxy outside-tool`
 
-The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quota`, [management-api.md](management-api.md#quota-for-outside-tools)), which takes a quota key and no client key, and whether T3 Code on core's computer reads it, with any problem reading its settings. `pluxy quota-source` does the same, as `pluxy quota-source connect` and `disconnect` do what `pluxy outside-tool connect` and `disconnect` do. A tool on another computer gets this address and a key from `pluxy key quota add`; in T3 Code that is Settings, Providers, Usage providers, Add HTTP source.
+The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quota`, [management-api.md](management-api.md#quota-for-outside-tools)), which takes a quota key and no client key, and whether T3 Code on core's computer reads it, with any problem reading its settings. `pluxy quota-source` does the same, as `pluxy quota-source connect`, `agent-tools` and `disconnect` do what `pluxy outside-tool connect`, `agent-tools` and `disconnect` do. A tool on another computer gets this address and a key from `pluxy key quota add`; in T3 Code that is Settings, Providers, Usage providers, Add HTTP source.
 
 ### `pluxy outside-tool connect <tool>`
 
 Set up an outside tool on core's machine to read pluxy's quota, with a quota key made for it. Today the tool is `t3code`: core writes the source into T3 Code's `settings.json` (in `$T3CODE_HOME/userdata`, or `~/.t3/userdata`; a core that does not see your shell takes `T3CODE_HOME` from the setting `tools.env`), and T3 Code picks it up by itself. Exits 6 when T3 Code is not installed on core's computer.
 
+A first connect also adds [`pluxy mcp`](#pluxy-mcp) to T3 Code as its MCP server `pluxy` (`mcpServers.pluxy` in the same file), started as this pluxy program with `mcp --config <the config core runs on>`, so the agents T3 Code runs (Claude, Codex, OpenCode, Cursor and the ACP agents) can ask pluxy about quota, models, routes and failed requests, with no key in T3 Code's files. A session that is already open reads it when it starts again. Connecting again keeps them as they are; `--agent-tools=false` leaves them out, and `--agent-tools` puts them in. When they cannot be added the quota source is still connected, and the command says why on standard error. When core later starts from another path (the desktop app's core does after an update), it moves the entry to the program it runs now. [`pluxy outside-tool agent-tools`](#pluxy-outside-tool-agent-tools-tool-onoff) turns them off and on alone.
+
+| Flag | What it does |
+| --- | --- |
+| `--agent-tools` | also add pluxy mcp as T3 Code's MCP server (default: on for a first connect, else as it was; `--agent-tools=false` leaves it out) |
+
+### `pluxy outside-tool agent-tools <tool> on|off`
+
+Add [`pluxy mcp`](#pluxy-mcp) to T3 Code as its MCP server (`on`), or take it out again (`off`); the quota source stays as it is. The command prints the settings file it changed and, for `on`, that the agents can ask pluxy. Exits 6 when T3 Code is not installed on core's computer, when its `settings.json` is one core refuses (comments, trailing commas), or when `mcpServers.pluxy` is an entry pluxy did not add, which stays as it is.
+
 ### `pluxy outside-tool disconnect <tool>`
 
-Take pluxy out of an outside tool's quota sources and remove the quota key made for it. A source pluxy did not set up stays, and the command exits 6.
+Take pluxy out of an outside tool's quota sources and MCP servers and remove the quota key made for it. A source or server pluxy did not set up stays; when nothing of pluxy's is there to take out, the command exits 6.
 
 ### `pluxy tool list`
 
@@ -807,11 +828,11 @@ Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI also gives i
 
 ### `pluxy tool agent-tools <tool> on|off`
 
-Add [`pluxy mcp`](#pluxy-mcp) to a Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI that pluxy connected, as `pluxy tool connect` does (`on`), or take out the MCP server and the permissions it added (`off`), leaving the rest of the connection and every other setting as they are; it prints the files it changed. `on` also works for a tool that pluxy did not connect itself but whose settings point at this pluxy, such as one the desktop app's tool page connected: pluxy then keeps a record of the agent tools alone, and `off` takes them out again. A tool that does not point at this pluxy (connect it first) and any other tool exit 6 and change nothing; a word other than `on` or `off` exits 2. Start the tool again so it reads the change.
+Add [`pluxy mcp`](#pluxy-mcp) to a Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI that pluxy connected, as `pluxy tool connect` does (`on`), or take out the MCP server and the permissions it added (`off`), leaving the rest of the connection and every other setting as they are; it prints the files it changed. `off` runs the add-on even when the add-on is turned off, as `pluxy tool disconnect` does. `on` also works for a tool that pluxy did not connect itself but whose settings point at this pluxy, such as one the desktop app's tool page connected: pluxy then keeps a record of the agent tools alone, and `off` takes them out again. A tool that does not point at this pluxy (connect it first) and any other tool exit 6 and change nothing; a word other than `on` or `off` exits 2. Start the tool again so it reads the change.
 
 ### `pluxy tool disconnect <tool>`
 
-Put back a coding tool's settings as they were before pluxy tool connect, remove the client key it made and the add-on it installed. Pluxy's agent tools go with them: the MCP server and the permissions connect added are taken out, and a file connect made for them is removed. For a tool pluxy added only its agent tools to (`pluxy tool agent-tools <tool> on` on a tool connected another way, such as from the desktop app), it takes those out, says the tool's settings still point at pluxy, and leaves them for whatever made them to undo.
+Put back a coding tool's settings as they were before pluxy tool connect, remove the client key it made and the add-on it installed. It runs the add-on even when the add-on is turned off. Pluxy's agent tools go with them: the MCP server and the permissions connect added are taken out, and a file connect made for them is removed. For a tool pluxy added only its agent tools to (`pluxy tool agent-tools <tool> on` on a tool connected another way, such as from the desktop app), it takes those out, says the tool's settings still point at pluxy, and leaves them for whatever made them to undo.
 
 ### `pluxy tool test <tool>`
 
@@ -1022,7 +1043,10 @@ The devices linked to this pluxy, its home, and the link requests waiting for an
 device online, `MISSING PROVIDERS` names the extensions of the accounts this pluxy lends it that it
 does not run, such as a provider it has not installed ([link.md](link.md#accounts-a-home-lends)).
 `LAST HOUR` and `TODAY` count the requests the device served in the last hour and since midnight, from the
-usage records it sends this pluxy ([link.md](link.md#usage-a-device-sends-its-home)).
+usage records it sends this pluxy ([link.md](link.md#usage-a-device-sends-its-home)). A pluxy
+names itself by its computer's host name, without the `.local` a Mac's network name ends in. `OS`
+names the system as the panel does (`macOS`, `Linux`, `Windows`), and `--json` keeps the name the
+device sent (`darwin`, `linux`, `windows`).
 
 ### `pluxy device add`
 
@@ -1150,16 +1174,20 @@ reports it, until Funnel is off again.
 The share lasts until `pluxy network unshare tailscale`: Tailscale keeps serving it when core stops
 and after this computer restarts, so a home stays reachable across restarts. While core is not
 running, whatever program listens on core's port then gets the requests devices send to the share,
-with their keys; [`pluxy uninstall`](#pluxy-uninstall) removes the share. On Linux the home lists
-each device that comes through the share at its tailnet address; on macOS and Windows core cannot
-tell those devices apart yet and lists each at `127.0.0.1`, which the share's output says in a
-`note:`.
+with their keys; [`pluxy uninstall`](#pluxy-uninstall) removes the share. The home lists
+each device that comes through the share at its tailnet address (on macOS with Tailscale's Standalone
+app or the open-source `tailscaled`, which run as root; behind the Mac App Store app, which does not,
+at `127.0.0.1`; on Windows while Tailscale runs as its `Tailscale` service as LocalSystem, as its installer sets
+it up). Where the home lists them at `127.0.0.1`, or on macOS cannot tell that Tailscale runs
+as root, or on Windows the `Tailscale` service is not running as LocalSystem, the share's output
+says so in a `note:`.
 
 When it cannot share, it prints why and `to fix:` with the command or setting on standard error.
 It exits 6 and changes nothing when Tailscale is not installed, not running, not signed in or
 waiting for approval; core's user may not change what Tailscale serves (the fix is `sudo tailscale
-set --operator=<that user>` on Linux, and running pluxy as an administrator of this computer on
-macOS and Windows); MagicDNS is off; both ports are taken; Funnel is on for the port; or core
+set --operator=<that user>` on Linux and on a Mac whose Tailscale is the command-line one, such as
+Homebrew's, and running pluxy as an administrator of this computer on Windows and with the
+Tailscale app on a Mac); MagicDNS is off; both ports are taken; Funnel is on for the port; or core
 listens on an address Tailscale cannot forward to. It exits 1
 when Tailscale refused the change for another reason or failed after it (`tailscale_failed`), or did
 not answer within 20 seconds (`no_answer`). When Tailscale refused the change itself, nothing
@@ -1183,6 +1211,17 @@ Tailscale cannot be reached, it exits 6 with the fix (exit 1 for `tailscale_fail
 `no_answer`, as for `share`), and core removes its route once Tailscale is back. A
 `tailscale_failed` can also come after the route was removed, when pluxy could not delete its
 record of the share; core deletes it later.
+
+Once pluxy's route is gone, core ends the link connection of each device that came through the
+share at once, so the home's `pluxy device list` shows those devices offline then: Tailscale stops
+answering the share's address but leaves a connection that is in use open. Core cannot tell
+`tailscale serve` from another proxy on this computer, so it ends every device connection that
+reaches it from this computer with forwarding headers, such as `X-Forwarded-For`; a device that comes
+through another such proxy, or another `tailscale serve` route to core, connects again within about a
+second. When the share is the route pluxy took over at its share port, one that served core exactly
+so before the share, that route stays and so do its connections; connections through any other route
+or proxy to core are ended only when pluxy removes a route of its own, and when no route was removed,
+such as when Tailscale is gone, nothing is ended. A device linked at the share's address stays offline while core is not shared.
 
 ## Routing and models
 
@@ -1493,7 +1532,9 @@ Run the extension command `<name>`, when `<name>` is not one of pluxy's own comm
 (these always win: `pluxy help` marks an extension command they hide). Every word after `<name>`
 goes to the command unchanged, including `--json`, `--help`, `--` and flags that look like
 pluxy's own such as `--url`; the command's flags are its own. Because no word is pluxy's, the core is
-found as a command with no flags finds it: `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`, else the config file.
+found as a command with no flags finds it: `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`, else the config in
+pluxy's home, else the desktop app's core, on the same terms and with the same notice as under
+[Flags every client command takes](#flags-every-client-command-takes).
 To pass `--url`, `--key` or `--config` after the name, use `pluxy ext run`; before the name they are pluxy's, as for any command (`pluxy --url <address> --key <key> <name> [args]...`), and `--json` before the name is passed to the command as its first word.
 
 If two packages have a command of this name, pluxy exits 2 and the message names the packages; run
@@ -1578,13 +1619,24 @@ known price, and adds how many had none when only some did. Prices and how a cos
 
 ### `pluxy usage events`
 
-Recorded requests, oldest first or newest first with --before. The KEY column names the client key
+Recorded requests, oldest first, or newest first with --before or --last. `--last <n>` is the newest
+`n` events, newest first, and takes the filters: `pluxy usage events --failed true --last 1` is the
+newest failure. It is the same as `--before 0 --limit <n>`, so it cannot be combined with `--after`,
+`--before` or `--limit` (exit 2). `TRACE` is the request's trace ID, the one `pluxy log request <id>`
+takes (`-` for a request recorded before core kept it for every request). The KEY column names the client key
 a request came with as `label (id)` when it has a label, or `package <id>` for a request a package made through core.
 On a home, when the page holds requests its devices served, a `DEVICE` column names the device of
 each, and `(this pluxy)` for the home's own ([link.md](link.md#usage-a-device-sends-its-home)). `FIRST TOKEN` is
 the time to first token (`-` when the request had no output). `COST` is the request's cost, with
 `sub` after it for a subscription request priced at API prices; `no price` when core has no price for
 the model, `-` when there is nothing to price.
+
+When any event listed failed with a message, the table ends with `ERROR`, the message the client was
+sent (one line, at most 300 characters, with secrets removed), and when any event told the client when
+to try again, with `RETRY AT` before it: that time in your local time, from `Retry-After` or, when
+every account is out of quota, the time quota comes back. Both are `-` for a request that has none.
+`--json` prints core's reply as it is, where each event's `error` and `retry_at` are in
+[`GET /usage/events`](management-api.md#usage).
 
 | Flag | What it does |
 | --- | --- |
@@ -1595,6 +1647,7 @@ the model, `-` when there is nothing to price.
 | `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself. A name two devices share is refused, and the command lists their core IDs |
 | `--error-code <value>` | only requests that failed with this error code, such as rate_limit (separate several with commas) |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
+| `--last <n>` | the newest n events, newest first (1 or greater; not with --after, --before or --limit) |
 | `--limit <n>` | at most this many events (0 or greater; default: core's, 100; negative values exit 2) |
 | `--model <value>` | only this model |
 | `--provider <value>` | only this provider (extension) |

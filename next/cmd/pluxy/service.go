@@ -17,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/home"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/service"
+	"github.com/stdotwork/pluxy/next/management"
 )
 
 var serviceCommands = []command{
@@ -100,17 +101,20 @@ func readServiceStatus(x *invocation, sd service.Manager) (serviceStatus, error)
 	}
 	s.Enabled = st.Enabled == "enabled"
 	s.StartsAtBoot = s.Enabled && sd.StartsAtBoot()
-	fromConfigOnly := func(k string) string {
+	if t, err := findCore(where{configFlag: u.Config, getenv: configOnly(x)}); err == nil {
+		s.URL = t.url
+		s.Answering = st.Running() && answers(x.ctx, t)
+	}
+	return s, nil
+}
+
+func configOnly(x *invocation) func(string) string {
+	return func(k string) string {
 		if k == "PLUXY_URL" || k == "PLUXY_MANAGEMENT_KEY" {
 			return ""
 		}
 		return x.getenv(k)
 	}
-	if t, err := findCore(where{configFlag: u.Config, getenv: fromConfigOnly}); err == nil {
-		s.URL = t.url
-		s.Answering = st.Running() && answers(x.ctx, t)
-	}
-	return s, nil
 }
 
 func answers(ctx context.Context, t target) bool {
@@ -332,7 +336,7 @@ func installService(x *invocation, sd service.Manager) (serviceStatus, service.I
 		return serviceStatus{}, service.Installed{}, err
 	}
 	if !(found && st.Running()) {
-		if err := portFree(cfg.Listen); err != nil {
+		if err := portFree(x, path, cfg.Listen); err != nil {
 			return serviceStatus{}, service.Installed{}, err
 		}
 	}
@@ -400,12 +404,43 @@ func firstServiceConfig(x *invocation, path string, src configSource) error {
 	return nil
 }
 
-func portFree(listen string) error {
+func portFree(x *invocation, path, listen string) error {
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
-		return fmt.Errorf("%s is in use by another program, so the service could not listen there (%v). Is pluxy serve running in a terminal? Stop it, then run pluxy service install again", listen, err)
+		return portTaken(x, path, listen, err)
 	}
 	return ln.Close()
+}
+
+func portTaken(x *invocation, path, listen string, cause error) error {
+	taken := fmt.Sprintf("%s is in use by another program, so the service could not listen there (%v).", listen, cause)
+	st, answered := holderStatus(x, path)
+	switch {
+	case !answered:
+		return fmt.Errorf("%s Whatever holds it did not answer as the pluxy of %s, so pluxy cannot tell what it is: it may be pluxy serve in a terminal, the desktop app or another program. Stop it, then run pluxy service install again", taken, path)
+	case st.CanRestart:
+		return fmt.Errorf("%s Is pluxy serve running in a terminal? Stop it, then run pluxy service install again", taken)
+	}
+	app, err := home.AppCoreConfig(x.getenv)
+	if err == nil && service.SameConfig(path, app) {
+		return fmt.Errorf("%s That is the desktop app's own pluxy, which the app is running now with this config: it keeps the port while the app is open. "+
+			"To keep it running when the app is closed, turn on \"Keep pluxy running when the app is closed\" in the app's Settings, under Where pluxy runs; "+
+			"or quit the app, then run pluxy service install again", taken)
+	}
+	return fmt.Errorf("%s It is a pluxy that another program started and keeps the port for, as the desktop app does with its own pluxy. Stop that program, then run pluxy service install again", taken)
+}
+
+func holderStatus(x *invocation, path string) (management.Status, bool) {
+	var s management.Status
+	t, err := findCore(where{configFlag: path, getenv: configOnly(x)})
+	if err != nil {
+		return s, false
+	}
+	ctx, cancel := context.WithTimeout(x.ctx, 2*time.Second)
+	defer cancel()
+	c := &management.Client{URL: t.url, Key: t.key, HTTP: t.http}
+	_, err = c.Call(ctx, http.MethodGet, "/status", nil, nil, &s)
+	return s, err == nil
 }
 
 func serviceControl(verb string) func(x *invocation) error {

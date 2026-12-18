@@ -10,6 +10,7 @@ import (
 )
 
 func TestAHomeRenewsItsSignInsWithoutRequestsOnceADeviceLinks(t *testing.T) {
+	t.Parallel()
 	const life = 5*time.Minute + 4*time.Second
 	srv := oauthtest.New(t)
 	srv.AccessTTL = func(n int) time.Duration {

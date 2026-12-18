@@ -49,6 +49,7 @@ func importAuthFile(t *testing.T, base, key, name, content string) (int, string,
 }
 
 func TestImportAuthFile(t *testing.T) {
+	t.Parallel()
 	kimi := kimitest.New(t)
 	proxy := newHTTPProxy(t, false)
 	access, refresh := kimi.Grant()
@@ -164,6 +165,7 @@ func countStatus(codes []int, want int) int {
 }
 
 func TestImportAuthFileRefusals(t *testing.T) {
+	t.Parallel()
 	kimi := kimitest.New(t)
 	access, refresh := kimi.Grant()
 	base := runCore(t, map[string]any{

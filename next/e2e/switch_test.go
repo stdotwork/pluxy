@@ -107,6 +107,7 @@ func answeredBy(addr string) string {
 }
 
 func TestSwitchFromCPAAndBack(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -167,7 +168,7 @@ func TestSwitchFromCPAAndBack(t *testing.T) {
 		if err == nil {
 			break
 		}
-		if attempt == 5 || !logs.contains("address already in use") {
+		if attempt == 5 || !logs.addressInUse() {
 			t.Fatal(err)
 		}
 	}

@@ -98,6 +98,7 @@ func pinnedChat(t *testing.T, base, id string) int {
 }
 
 func TestManageAccountCooldowns(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	base := startAccountsCore(t, srv)
 
@@ -193,6 +194,7 @@ func TestManageAccountFields(t *testing.T) {
 }
 
 func TestManageAccountSettings(t *testing.T) {
+	t.Parallel()
 	pkg := testPackage(t, "0.1.0")
 	base := runCore(t, map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
@@ -450,6 +452,7 @@ func TestManageAccountSettings(t *testing.T) {
 }
 
 func TestManageLoginMethods(t *testing.T) {
+	t.Parallel()
 	base, _ := startOAuthCore(t)
 	var reply struct {
 		Extensions []struct {
@@ -482,6 +485,7 @@ func TestManageLoginMethods(t *testing.T) {
 }
 
 func TestManageAccountModelsAndTest(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	base := startAccountsCore(t, srv)
 
@@ -556,6 +560,7 @@ func TestManageAccountModelsAndTest(t *testing.T) {
 }
 
 func TestManageAccountQuota(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	settings := map[string]string{"base_url": srv.URL}
 	base := runCore(t, map[string]any{
@@ -653,6 +658,7 @@ func listQuotas(t *testing.T, base string) map[string]accountQuotaView {
 }
 
 func TestManageAccountsListLastQuota(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	front, calls := countQuotaCalls(t, srv)
 	settings := map[string]string{"base_url": front}
@@ -882,6 +888,7 @@ func labelOf(t *testing.T, base, id string) labelledAccount {
 }
 
 func TestManageAccountIDAndLabel(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	base := startAccountsCore(t, srv)
 

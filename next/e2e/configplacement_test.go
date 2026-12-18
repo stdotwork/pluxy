@@ -289,6 +289,7 @@ func wantReached(t *testing.T, u *keyUpstream, upstream string) {
 }
 
 func TestConfigPlacementManagementKeyAsAccountKey(t *testing.T) {
+	t.Parallel()
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			p := startPlacement(t, f.yaml)
@@ -303,6 +304,7 @@ func TestConfigPlacementManagementKeyAsAccountKey(t *testing.T) {
 }
 
 func TestConfigPlacementOtherAccountKey(t *testing.T) {
+	t.Parallel()
 	p := startPlacement(t, false)
 	r := p.config(t)
 	m := p.marks(t, r.Content)
@@ -313,6 +315,7 @@ func TestConfigPlacementOtherAccountKey(t *testing.T) {
 }
 
 func TestConfigPlacementMovedBaseURL(t *testing.T) {
+	t.Parallel()
 	p := startPlacement(t, false)
 	r := p.config(t)
 	move := func(cfg map[string]any) {
@@ -337,6 +340,7 @@ func TestConfigPlacementMovedBaseURL(t *testing.T) {
 }
 
 func TestConfigPlacementMovedBaseURLByAFoldedKey(t *testing.T) {
+	t.Parallel()
 	p := startPlacement(t, false)
 	r := p.config(t)
 	p.putRefused(t, "b's settings holding base_url and, beside it, a key that folds to base_url", editJSON(t, r.Content, func(cfg map[string]any) {
@@ -351,6 +355,7 @@ func TestConfigPlacementMovedBaseURLByAFoldedKey(t *testing.T) {
 }
 
 func TestConfigPlacementGlobalProxyMove(t *testing.T) {
+	t.Parallel()
 	p := startPlacement(t, false)
 	before := p.snap(t)
 	code, body := p.call(t, http.MethodPatch, "/settings", map[string]any{"proxy_url": "http://proxy.example:3128"})
@@ -365,6 +370,7 @@ func TestConfigPlacementGlobalProxyMove(t *testing.T) {
 }
 
 func TestConfigPlacementSecretInHeader(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, header, secret string
 		mark                 func(placeMarks) string
@@ -388,6 +394,7 @@ func TestConfigPlacementSecretInHeader(t *testing.T) {
 }
 
 func TestConfigPlacementYAMLAlias(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, secret string
 		edit         func(t *testing.T, content string, m placeMarks) string

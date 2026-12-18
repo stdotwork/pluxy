@@ -80,6 +80,7 @@ func startDroidCodexCore(t *testing.T, up *droidUpstream) string {
 }
 
 func TestVerifyDroidResponsesStringInput(t *testing.T) {
+	t.Parallel()
 	up := newDroidUpstream(t, codexReply)
 	base := startDroidCodexCore(t, up)
 	const body = `{"model":"gpt-5-codex","input":"Summarize this Droid session for auto-compress.","stream":false,"instructions":"Return a compact summary."}`
@@ -128,6 +129,7 @@ func TestVerifyDroidResponsesStringInput(t *testing.T) {
 }
 
 func TestVerifyDroidGeminiToolTurns(t *testing.T) {
+	t.Parallel()
 	up := newFakeGemini(t, jsonReply(`{"candidates":[{"content":{"role":"model","parts":[{"text":"Read complete."}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":3,"totalTokenCount":15}}`))
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -237,6 +239,7 @@ func TestVerifyDroidGeminiToolTurns(t *testing.T) {
 }
 
 func TestVerifyDroidBareResponsesAlias(t *testing.T) {
+	t.Parallel()
 	up := newDroidUpstream(t, codexReply)
 	base := startDroidCodexCore(t, up)
 	resp := postPath(t, context.Background(), base, "/responses", clientKey, `{"model":"gpt-5-codex","input":"Say hello.","stream":false}`)

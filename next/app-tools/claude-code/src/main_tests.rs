@@ -120,7 +120,7 @@ fn a_home_where_claude_code_never_ran_reads_as_not_set_up_and_nothing_is_made() 
     );
     assert_eq!(v["create_folder"], json!(folder));
     let file = folder.join("settings.json");
-    let target = std::fs::canonicalize(&home)
+    let target = pluxy_files::canonicalize(&home)
         .unwrap()
         .join(".claude")
         .join("settings.json");
@@ -413,7 +413,7 @@ fn claude_config_dir_moves_the_settings_and_the_folder_connect_makes() {
     assert_eq!(v["create_folder"], json!(folder));
     assert_eq!(
         v["targets"][0]["target"],
-        json!(std::fs::canonicalize(&moved)
+        json!(pluxy_files::canonicalize(&moved)
             .unwrap()
             .join("elsewhere")
             .join("settings.json"))

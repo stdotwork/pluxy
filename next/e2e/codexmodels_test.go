@@ -15,6 +15,7 @@ import (
 )
 
 func TestCodexClientModels(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	entry := func(slug string, priority int) map[string]any {
 		e := codextest.CatalogEntry(slug, priority)
@@ -82,6 +83,7 @@ func TestCodexClientModels(t *testing.T) {
 }
 
 func TestCodexCatalogNoEnabledAccounts(t *testing.T) {
+	t.Parallel()
 	for _, disabled := range []bool{false, true} {
 		t.Run(fmt.Sprint(disabled), func(t *testing.T) {
 			srv := codextest.New(t)
@@ -115,6 +117,7 @@ func TestCodexCatalogNoEnabledAccounts(t *testing.T) {
 }
 
 func TestCodexAPIKeySignInChecksTheKey(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	base := runCore(t, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash, "credentials_dir": filepath.Join(t.TempDir(), "credentials"), "extension": map[string]any{"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"), "accounts": []any{}}})
 	add := func(id, key string) loginReply {

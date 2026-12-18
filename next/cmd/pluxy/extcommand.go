@@ -196,9 +196,13 @@ func runExtensionName(args, lead []string, stdout, stderr io.Writer, getenv func
 		rest = append([]string{"--json"}, rest...)
 	}
 	asJSON := wantsJSON(rest)
-	t, err := findCore(where{configFlag: g.config, urlFlag: g.url, keyFlag: g.key, urlSet: g.urlSet, keySet: g.keySet, getenv: getenv})
+	urlGiven := g.url != "" || getenv("PLUXY_URL") != ""
+	t, err := findCore(where{configFlag: g.config, urlFlag: g.url, keyFlag: g.key, urlSet: g.urlSet, keySet: g.keySet, getenv: getenv, useApp: !urlGiven})
 	if err == nil {
 		err = t.missingKey()
+	}
+	if err == nil && t.configFrom == fromApp && !g.verbose {
+		printAppCoreNotice(stderr, asJSON, t.usingAppNotice())
 	}
 	if err == nil && g.verbose {
 		if asJSON {
@@ -304,7 +308,7 @@ type extensionLookup struct {
 }
 
 func lookUpExtensionCommands(ctx context.Context, getenv func(string) string) extensionLookup {
-	t, err := findCore(where{getenv: getenv})
+	t, err := findCore(where{getenv: getenv, useApp: getenv("PLUXY_URL") == ""})
 	if err == nil {
 		err = t.missingKey()
 	}

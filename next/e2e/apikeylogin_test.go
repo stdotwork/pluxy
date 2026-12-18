@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -16,10 +15,12 @@ import (
 
 	"github.com/stdotwork/pluxy/next/extensions/kimi/kimitest"
 	"github.com/stdotwork/pluxy/next/extensions/xai/xaitest"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func TestProviderAPIKeyLogin(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"openai-compatible", "xai", "kimi"} {
 		t.Run(provider, func(t *testing.T) {
 			var settings any
@@ -192,7 +193,7 @@ func TestProviderAPIKeyLogin(t *testing.T) {
 				if entry.IsDir() {
 					return nil
 				}
-				raw, err := os.ReadFile(path)
+				raw, err := private.ReadFile(path)
 				if errors.Is(err, fs.ErrNotExist) {
 					return nil
 				}
@@ -223,6 +224,7 @@ func TestProviderAPIKeyLogin(t *testing.T) {
 }
 
 func TestOpenAICompatibleChatOnlyHostSignsInAndAnswers(t *testing.T) {
+	t.Parallel()
 	var chats atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/chat/completions" {

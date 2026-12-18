@@ -48,6 +48,7 @@ func okUpstream(t *testing.T) *upstream {
 }
 
 func TestSessionAffinityIsOnByDefault(t *testing.T) {
+	t.Parallel()
 	u := okUpstream(t)
 	base := startCoreAccounts(t, u, nil, "sk-a", "sk-b", "sk-c")
 	first := sessionPost(t, base, "session-1")
@@ -67,6 +68,7 @@ func TestSessionAffinityIsOnByDefault(t *testing.T) {
 }
 
 func TestSessionAffinityCanBeTurnedOff(t *testing.T) {
+	t.Parallel()
 	u := okUpstream(t)
 	base := startCoreAccounts(t, u, map[string]any{"session_affinity": map[string]any{"enabled": false}}, "sk-a", "sk-b", "sk-c")
 	for range 3 {
@@ -78,6 +80,7 @@ func TestSessionAffinityCanBeTurnedOff(t *testing.T) {
 }
 
 func TestConfigYAMLKeepsAffinityOffUntilAsked(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		routing string
 		want    []string

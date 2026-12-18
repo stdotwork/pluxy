@@ -281,7 +281,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	if len(pin) > 0 {
 		metered.Model = cmp.Or(req.Model, bound.Model)
 	}
-	m := g.newMeter(r, c.arrived, metered, clientToken(r, ep.googleKeys))
+	m := g.startMeter(r, c.arrived, metered, clientToken(r, ep.googleKeys))
 	if m != nil {
 		m.untimed = true
 	}

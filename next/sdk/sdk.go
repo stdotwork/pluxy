@@ -1382,6 +1382,11 @@ func (s *LoginSession) finish() {
 	case e := <-s.ended:
 		end = &e
 	case <-s.closed:
+		select {
+		case e := <-s.ended:
+			end = &e
+		default:
+		}
 	case <-timer.C:
 	}
 	for _, f := range hooks {

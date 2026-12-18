@@ -100,6 +100,7 @@ func noProject(t *testing.T, what, reply string) {
 }
 
 func TestGoogleProjectNoProjectIgnoresTimestamp(t *testing.T) {
+	t.Parallel()
 	for _, ts := range []string{
 		"2026-11-22T10:58:05.455500043Z",
 		"2026-11-22T10:58:05.466600043Z",
@@ -115,6 +116,7 @@ func TestGoogleProjectNoProjectIgnoresTimestamp(t *testing.T) {
 }
 
 func TestGoogleProjectNotInClientErrors(t *testing.T) {
+	t.Parallel()
 	for _, r := range []struct{ name, body string }{{"consumer suspended", suspendedReply}, {"service disabled", disabledReply}, {"other names", otherNamesReply}} {
 		for _, c := range googleProjectClients {
 			for _, mode := range []string{"error status", "error in stream", "error in a 200 reply"} {
@@ -159,6 +161,7 @@ func TestGoogleProjectNotInClientErrors(t *testing.T) {
 }
 
 func TestGoogleProjectKeepsDetailsForGeminiClient(t *testing.T) {
+	t.Parallel()
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
@@ -177,6 +180,7 @@ func TestGoogleProjectKeepsDetailsForGeminiClient(t *testing.T) {
 }
 
 func TestGoogleProjectQuotaFailureKeepsRetryInfo(t *testing.T) {
+	t.Parallel()
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -221,6 +225,7 @@ func TestGoogleProjectQuotaFailureKeepsRetryInfo(t *testing.T) {
 }
 
 func TestGoogleProjectNotInInteractionsErrors(t *testing.T) {
+	t.Parallel()
 	const body = `{"model":"gemini-2.5-flash","input":"Hi"}`
 	streamBody := `{"model":"gemini-2.5-flash","input":"Hi","stream":true}`
 	type kept struct {
@@ -290,6 +295,7 @@ func TestGoogleProjectNotInInteractionsErrors(t *testing.T) {
 }
 
 func TestGoogleProjectOwnerStillSeesIt(t *testing.T) {
+	t.Parallel()
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
@@ -347,6 +353,7 @@ func TestGoogleProjectOwnerStillSeesIt(t *testing.T) {
 }
 
 func TestGoogleProjectNotInOpenAICompatibleErrors(t *testing.T) {
+	t.Parallel()
 	for name, body := range map[string]string{"object": disabledReply, "array": "[" + disabledReply + "]"} {
 		for _, c := range []clientCall{
 			{"chat", "/v1/chat/completions", `{"model":"gpt-test","messages":[{"role":"user","content":"Hi"}]}`, false},
@@ -377,6 +384,7 @@ func TestGoogleProjectNotInOpenAICompatibleErrors(t *testing.T) {
 }
 
 func TestGoogleProjectNotInOpenAICompatibleStreamErrors(t *testing.T) {
+	t.Parallel()
 	for _, c := range []clientCall{
 		{"chat stream", "/v1/chat/completions", `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"Hi"}]}`, true},
 		{"gemini stream", "/v1beta/models/gpt-test:streamGenerateContent?alt=sse", `{"contents":[{"role":"user","parts":[{"text":"Hi"}]}]}`, true},
@@ -399,6 +407,7 @@ func TestGoogleProjectNotInOpenAICompatibleStreamErrors(t *testing.T) {
 }
 
 func TestGoogleProjectNotInCountTokensAndEndpointErrors(t *testing.T) {
+	t.Parallel()
 	t.Run("gemini/countTokens", func(t *testing.T) {
 		t.Parallel()
 		up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {

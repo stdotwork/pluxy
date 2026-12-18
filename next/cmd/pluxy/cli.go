@@ -43,6 +43,7 @@ type opts struct {
 	device                                         string
 	after, before, failed                          string
 	limit                                          int
+	last                                           optionalInt
 	yes, keepData, all                             bool
 	picks                                          stringSliceFlag
 	keyID                                          string
@@ -163,10 +164,16 @@ var commands = []command{
 		summary: "the address outside tools such as T3 Code read pluxy's quota from, and whether T3 Code reads it",
 		run:     runQuotaSource},
 	{words: "outside-tool connect", aliases: []string{"quota-source connect"}, args: []string{"tool"}, routes: []string{"POST /setup/quota-source/{tool}/connect"},
-		summary: "set up an outside tool on core's machine (t3code) to read pluxy's quota, with a quota key made for it",
-		run:     func(x *invocation) error { return runQuotaSourceConnect(x, "connect") }},
+		summary: "set up an outside tool on core's machine (t3code) to read pluxy's quota, with a quota key made for it, and give its agents pluxy's agent tools",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.Var(&o.agentTools, "agent-tools", "also add pluxy mcp as the tool's MCP server (default: on for a first connect, else as it was; --agent-tools=false leaves them out)")
+		},
+		run: func(x *invocation) error { return runQuotaSourceConnect(x, "connect") }},
+	{words: "outside-tool agent-tools", aliases: []string{"quota-source agent-tools"}, args: []string{"tool", "on|off"}, routes: []string{"POST /setup/quota-source/{tool}/agent-tools"},
+		summary: "add pluxy mcp to an outside tool (t3code) as its MCP server (on), or take it out again (off); its quota source stays",
+		run:     runQuotaSourceAgentTools},
 	{words: "outside-tool disconnect", aliases: []string{"quota-source disconnect"}, args: []string{"tool"}, routes: []string{"POST /setup/quota-source/{tool}/disconnect"},
-		summary: "take pluxy out of an outside tool's quota sources and remove the quota key made for it",
+		summary: "take pluxy out of an outside tool's quota sources and MCP servers, and remove the quota key made for it",
 		run:     func(x *invocation) error { return runQuotaSourceConnect(x, "disconnect") }},
 	{words: "key management", local: true, summary: "where the management key the pluxy commands use comes from; --show-key prints it when they hold it",
 		flags: showKeyFlag, run: runKeyManagement},
@@ -346,11 +353,12 @@ var commands = []command{
 			fs.IntVar(&o.buckets, "buckets", 0, "number of time-series buckets, from 1 to 1440 (0 uses core's default)")
 		},
 		run: runUsage},
-	{words: "usage events", routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first or newest first with --before",
+	{words: "usage events", routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first, or newest first with --before or --last",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.after, "after", "", "oldest first: only events with `seq` above this")
 			fs.StringVar(&o.before, "before", "", "newest first: only events with `seq` below this (0 or no value for the latest page)")
 			fs.IntVar(&o.limit, "limit", 0, "at most this many events (default: core's, 100)")
+			fs.Var(&o.last, "last", "the newest `n` events, newest first (not with --after, --before or --limit)")
 			usageFilterFlags(fs, o)
 		},
 		run: runUsageEvents},

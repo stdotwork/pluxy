@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -11,10 +12,13 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -25,6 +29,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
@@ -107,6 +112,7 @@ type Management struct {
 	Redactor          AccountRedactor
 	Keys              *KeyCheck
 	LocalKey          string
+	panelCodes        *panelCodes
 }
 
 type AccountRedactor interface {
@@ -124,7 +130,7 @@ var ErrSecretCopy = errors.New("settings")
 
 func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) *Management {
 	m := &Management{mux: http.NewServeMux(), cfg: cfg, creds: creds, state: state, throttle: newThrottle("management"),
-		Keys: NewKeyCheck()}
+		Keys: NewKeyCheck(), panelCodes: newPanelCodes()}
 	m.mux.HandleFunc("GET "+ManagementPrefix+"/{$}", m.index)
 	m.Handle("GET /accounts", m.list)
 	m.Handle("GET /accounts/{id}", m.show)
@@ -140,6 +146,8 @@ func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) 
 	m.Handle("POST /vertex/import", m.importFile("vertex"))
 	m.Handle("POST /codex/import", m.importFile("codex"))
 	m.Handle("POST /accounts/import", m.importAuthFile)
+	m.Handle("POST "+panelCodesPath, m.panelCode)
+	m.Handle("POST "+panelSignInPath, m.panelSignIn)
 	return m
 }
 
@@ -152,6 +160,10 @@ func (m *Management) Handle(pattern string, h http.HandlerFunc) {
 }
 
 func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == ManagementPrefix+panelSignInPath {
+		m.panelSignIn(w, r)
+		return
+	}
 	cfg := m.cfg()
 	if !cfg.ManagementAllowRemote && !FromThisMachine(r) {
 		respond.Error(w, http.StatusForbidden, "remote_disabled",
@@ -170,8 +182,11 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g := m.throttle.gateFor(r)
-	if here {
+	switch {
+	case here:
 		g = m.throttle.localGate()
+	case !g.proxy.IsValid() && throughUnknownLocalProxy(r) && passedOnByTailscale(r):
+		g = m.throttle.tailscaleGate(r)
 	}
 	if left := g.blocked(); left > 0 {
 		writeBlocked(w, left, "management keys")
@@ -222,6 +237,152 @@ func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what str
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	return token, true
+}
+
+const (
+	panelCodesPath  = "/panel/codes"
+	panelSignInPath = "/panel/sign-in"
+	panelCodeFor    = time.Minute
+	panelCodesHeld  = 16
+)
+
+type connUser int
+
+const (
+	connUserUnknown connUser = iota
+	connUserThis
+	connUserOther
+)
+
+var sameUser = openedByThisUser
+
+type panelCodes struct {
+	mu    sync.Mutex
+	until map[[sha256.Size]byte]time.Time
+	now   func() time.Time
+}
+
+func newPanelCodes() *panelCodes {
+	return &panelCodes{until: map[[sha256.Size]byte]time.Time{}, now: time.Now}
+}
+
+func (p *panelCodes) issue() (string, time.Time) {
+	code := rand.Text()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.now()
+	maps.DeleteFunc(p.until, func(_ [sha256.Size]byte, until time.Time) bool { return !now.Before(until) })
+	for len(p.until) >= panelCodesHeld {
+		var soonest [sha256.Size]byte
+		first := true
+		for d, until := range p.until {
+			if first || until.Before(p.until[soonest]) {
+				soonest, first = d, false
+			}
+		}
+		delete(p.until, soonest)
+	}
+	until := now.Add(panelCodeFor)
+	p.until[sha256.Sum256([]byte(code))] = until
+	return code, until
+}
+
+func (p *panelCodes) take(code string) bool {
+	d := sha256.Sum256([]byte(code))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	until, ok := p.until[d]
+	delete(p.until, d)
+	return ok && p.now().Before(until)
+}
+
+func (m *Management) panelCode(w http.ResponseWriter, r *http.Request) {
+	if !FromThisMachine(r) {
+		respond.Error(w, http.StatusForbidden, "local_only", "a panel sign-in code is given only to a program on the computer pluxy runs on")
+		return
+	}
+	if m.LocalKey == "" {
+		respond.Error(w, http.StatusServiceUnavailable, "unavailable", "this pluxy has no local key to sign the panel in with")
+		return
+	}
+	if token, _ := wirecase.Bearer(r.Header.Get("Authorization")); !m.isLocalKey(token) {
+		respond.Error(w, http.StatusForbidden, "local_key_only", "a panel sign-in code is given only to a call that uses core's local key, as the desktop app's calls do, not to one with a management key")
+		return
+	}
+	code, until := m.panelCodes.issue()
+	respond.JSON(w, http.StatusOK, management.PanelCodeReply{Code: code, ExpiresAt: until.UTC()})
+}
+
+func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
+	if why := panelSignInRefusal(r); why != "" {
+		respond.Error(w, http.StatusForbidden, "local_only", why)
+		return
+	}
+	g := m.throttle.codeGate()
+	if left := g.blocked(); left > 0 {
+		writeBlocked(w, left, "sign-in codes")
+		return
+	}
+	var req management.PanelSignInRequest
+	if !respond.ReadStrict(w, r, &req) {
+		return
+	}
+	if req.Code == "" {
+		respond.Error(w, http.StatusUnauthorized, "unauthorized", "missing sign-in code")
+		return
+	}
+	if m.LocalKey == "" {
+		respond.Error(w, http.StatusServiceUnavailable, "unavailable", "this pluxy has no local key to sign the panel in with")
+		return
+	}
+	right := m.panelCodes.take(req.Code)
+	if left := g.record(right, "sign-in codes"); left > 0 {
+		writeBlocked(w, left, "sign-in codes")
+		return
+	}
+	if !right {
+		respond.Error(w, http.StatusUnauthorized, "unauthorized", "this sign-in code is wrong, already used or expired")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	respond.JSON(w, http.StatusOK, management.PanelSignInReply{Key: m.LocalKey})
+}
+
+const panelHere = "a panel sign-in code is taken only by pluxy's panel, opened at a loopback address in a browser on the computer pluxy runs on"
+
+func panelSignInRefusal(r *http.Request) string {
+	if !fromOwnPanelHere(r) {
+		return panelHere
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return panelHere
+	}
+	switch sameUser(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), localAddrPort(r)) {
+	case connUserOther:
+		return "a panel sign-in code is taken only by a program of the user pluxy runs as"
+	case connUserUnknown:
+		return "pluxy could not tell which user opened this connection, so it did not take the sign-in code: try again, or sign in with the management key"
+	}
+	return ""
+}
+
+func fromOwnPanelHere(r *http.Request) bool {
+	if !FromThisMachine(r) || !thismachine.IsLoopback(remoteAddr(r).String()) {
+		return false
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if !thismachine.IsLoopback(host) {
+		return false
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return strings.EqualFold(r.Header.Get("Origin"), scheme+"://"+r.Host)
 }
 
 func (m *Management) isLocalKey(token string) bool {

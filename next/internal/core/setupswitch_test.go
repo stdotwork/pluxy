@@ -188,6 +188,11 @@ func newSwitchEnv(t *testing.T, cpaAddr string) *switchEnv {
 
 func newSwitchEnvOn(t *testing.T, cpaAddr, coreListen string) *switchEnv {
 	t.Helper()
+	return newSwitchEnvWith(t, cpaAddr, coreListen, nil)
+}
+
+func newSwitchEnvWith(t *testing.T, cpaAddr, coreListen string, beforeStart func(coreConfig string)) *switchEnv {
+	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -217,6 +222,9 @@ func newSwitchEnvOn(t *testing.T, cpaAddr, coreListen string) *switchEnv {
 	}
 	e.coreConfig = filepath.Join(root, "core", "config.json")
 	writeTestFile(t, e.coreConfig, `{"listen":"`+e.coreListen+`","client_keys":["fake-client-key-1"],"management_key":"`+switchMgmtKey+`"}`)
+	if beforeStart != nil {
+		beforeStart(e.coreConfig)
+	}
 	c, err := Start(Options{ConfigPath: e.coreConfig, SafeMode: true})
 	if err != nil {
 		t.Fatal(err)
@@ -555,7 +563,18 @@ func TestBoundOnPort(t *testing.T) {
 }
 
 func TestSwitchEnvNeverGivesCoreTheCLIProxyAPIPort(t *testing.T) {
-	taken, other := freeLoopbackAddr(t), freeLoopbackAddr(t)
+	var held []net.Listener
+	for range 2 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, ln)
+	}
+	taken, other := held[0].Addr().String(), held[1].Addr().String()
+	for _, ln := range held {
+		ln.Close()
+	}
 	picks := []string{taken, taken, other}
 	previous := pickLoopbackAddr
 	pickLoopbackAddr = func(*testing.T) string {

@@ -88,6 +88,7 @@ func TestCoreListEarlyQuotaResetBringsTheAccountBack(t *testing.T) {
 }
 
 func TestCoreListOneModelOrKeyDoesNotFreezeItsSiblings(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	exhausted, served := filepath.Join(dir, "exhausted"), filepath.Join(dir, "served")
 	base := startTestextCore(t, map[string]any{"strategy": "fill-first"},
@@ -120,6 +121,7 @@ func TestCoreListOneModelOrKeyDoesNotFreezeItsSiblings(t *testing.T) {
 }
 
 func TestCoreListFailedAccountServesAgainAfterItsCooldown(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	var refusals atomic.Int32
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -146,6 +148,7 @@ func TestCoreListFailedAccountServesAgainAfterItsCooldown(t *testing.T) {
 }
 
 func TestCoreListSessionMovesWithItsAccount(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	var refuse atomic.Bool
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {

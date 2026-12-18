@@ -74,6 +74,7 @@ func waitListedAccount(t *testing.T, base, id string) mgmt.Account {
 }
 
 func TestQuotaOnlyAccountsShowQuotaAndTakeNoRequests(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/quota", "0.1.0")
 	reader := quotaReaderPackage(t, "test/reader")
 	logPath := filepath.Join(t.TempDir(), "generate.log")
@@ -263,6 +264,7 @@ func wantQuotaReader(t *testing.T, base, when string) {
 }
 
 func TestATurnedOffQuotaReaderStaysAQuotaReader(t *testing.T) {
+	t.Parallel()
 	reader := quotaReaderPackage(t, "test/reader")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
@@ -310,6 +312,7 @@ func TestATurnedOffQuotaReaderStaysAQuotaReader(t *testing.T) {
 }
 
 func TestAnUpdatedTurnedOffQuotaReaderStaysAQuotaReader(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	writeConfig(t, path, map[string]any{
@@ -358,6 +361,7 @@ func TestAnUpdatedTurnedOffQuotaReaderStaysAQuotaReader(t *testing.T) {
 }
 
 func TestAQuotaReaderInstalledTurnedOffIsAQuotaReader(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	writeConfig(t, path, map[string]any{
@@ -383,6 +387,7 @@ func TestAQuotaReaderInstalledTurnedOffIsAQuotaReader(t *testing.T) {
 }
 
 func TestTurningAQuotaReaderOnChecksItAgain(t *testing.T) {
+	t.Parallel()
 	reader := quotaReaderPackage(t, "test/reader")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")

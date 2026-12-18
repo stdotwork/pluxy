@@ -15,6 +15,7 @@ import (
 )
 
 func TestOpenAICompatibleMultipartUploads(t *testing.T) {
+	t.Parallel()
 	const (
 		accountModel = "account-image-model"
 		clientAlias  = "client-image-alias"

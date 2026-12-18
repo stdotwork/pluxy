@@ -59,6 +59,7 @@ func (c linkCore) healthOf(t *testing.T, id string) (state, action, why string) 
 }
 
 func TestADeviceInstallsTheBundledProviderOfAnAccountItsHomeLends(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home := oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")
@@ -102,6 +103,7 @@ func plainChatText(t *testing.T, c linkCore) (int, string) {
 }
 
 func TestADeviceThatCannotInstallALentProviderSaysSoAndTheHomeKnows(t *testing.T) {
+	t.Parallel()
 	srv := oauthtest.New(t)
 	home := oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")

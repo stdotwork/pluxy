@@ -309,6 +309,7 @@ type UsageRecord struct {
 	Failed        bool          `json:"failed"`
 	Status        int           `json:"status,omitempty"`
 	ErrorCode     string        `json:"error_code,omitempty"`
+	RetryAt       *time.Time    `json:"retry_at,omitempty"`
 	LatencyMS     int64         `json:"latency_ms"`
 	TTFTMS        *int64        `json:"ttft_ms,omitempty"`
 	AccountKind   string        `json:"account_kind,omitempty"`

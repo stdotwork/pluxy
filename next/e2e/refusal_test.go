@@ -14,6 +14,7 @@ import (
 )
 
 func TestRefusalFinishReason(t *testing.T) {
+	t.Parallel()
 	claudeRefusalStream := func(w http.ResponseWriter, _ *http.Request, _ claudetest.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, ev := range []struct{ name, data string }{

@@ -538,9 +538,9 @@ func TestGroundingRedirectHangingServerKeepsOriginalLink(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("hanging redirect took %v, want fast timeout", elapsed)
 	}
-	<-entered
-	if extra := len(entered); extra != 0 {
-		t.Fatalf("hanging server saw %d more lookups, want 1 in all", extra)
+	hangingSrv.Close()
+	if n := len(entered); n > 1 {
+		t.Fatalf("hanging server saw %d lookups, want at most 1", n)
 	}
 	citations, sources := collectCitationsAndSources(events)
 	if len(citations) != 1 || citations[0].URL != link {

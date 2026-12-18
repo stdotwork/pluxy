@@ -14,6 +14,7 @@ import (
 )
 
 func TestCodexReplyHeadersReachResponsesClients(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	srv.ReplyHeaders = http.Header{}
 	for k, v := range map[string]string{

@@ -1216,6 +1216,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	}
 	req := SentAs(c.req.LLM, t.upstream)
 	req.Caller = caller(a.Extension, c.req.Tenant)
+	req.MayMoveOn = !c.last
 	var lost []llm.Loss
 	if takesNoImages(r.inputModalities(a, t.upstream)) {
 		if req, lost = withoutImages(req, t.upstream); len(lost) > 0 && req.DropPolicy == llm.DropReject {

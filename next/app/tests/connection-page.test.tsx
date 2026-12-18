@@ -890,6 +890,38 @@ test("Where pluxy runs for the app's own pluxy: its state, who runs it, one acti
   expect(m.commands("core_restart")).toEqual([{}]);
 });
 
+test("Open in browser shows only for the app's own running pluxy, asks the native side, and shows its failure", async () => {
+  const holdsLocalKey = { ...running, local_key: true };
+  const m = await mount(page(holdsLocalKey), settings({ panel_open: null }));
+  await m.click("Open in browser");
+  expect(m.commands("panel_open")).toEqual([{}]);
+  const failing = await mount(
+    page(holdsLocalKey),
+    settings({ panel_open: () => Promise.reject("pluxy answered 503") }),
+  );
+  await failing.click("Open in browser");
+  expect(failing.text()).toContain("pluxy answered 503");
+  for (const c of [
+    running,
+    { ...remote, local_key: true },
+    view({
+      mode: "local",
+      url: "http://127.0.0.1:8317",
+      target: "http://127.0.0.1:8317",
+      signed_in: true,
+      local_key: true,
+    }),
+    managed(
+      { state: "stopped", version: "0.1.0" },
+      { target: "http://127.0.0.1:41000", signed_in: true, local_key: true },
+    ),
+    { ...holdsLocalKey, signed_in: false },
+  ]) {
+    const other = await mount(page(c), settings());
+    expect(other.labels()).not.toContain("Open in browser");
+  }
+});
+
 test("for a pluxy the app only connects to, Starting pluxy is not drawn, and its action is Sign out", async () => {
   const m = await mount(page(remote), settings());
   expect(rows(m).map((r) => r.name)).toEqual([]);

@@ -82,6 +82,25 @@ func (l *eventLog) packageChanges(t *testing.T, want int) []mgmt.PackageChanged 
 	}
 }
 
+func (l *eventLog) await(t *testing.T, typ string) mgmt.Event {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		l.mu.Lock()
+		for _, ev := range l.events {
+			if ev.Type == typ {
+				l.mu.Unlock()
+				return ev
+			}
+		}
+		l.mu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatalf("no %s event", typ)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func eventsConfig(t *testing.T) map[string]any {
 	t.Helper()
 	pkgDir := filepath.Join(t.TempDir(), "packages")
@@ -95,6 +114,7 @@ func eventsConfig(t *testing.T) map[string]any {
 }
 
 func TestEventsFollowAThemePackageInstalledDisabledAndRemoved(t *testing.T) {
+	t.Parallel()
 	base, _, _ := runCoreArgs(t, eventsConfig(t))
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 	folder := filepath.Join(writeThemePackage(t), "acme-themes")
@@ -191,6 +211,7 @@ func TestEventsFollowAThemePackageInstalledDisabledAndRemoved(t *testing.T) {
 }
 
 func TestEventsAreOnlyThoseAskedFor(t *testing.T) {
+	t.Parallel()
 	base, _, _ := runCoreArgs(t, eventsConfig(t))
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 	folder := filepath.Join(writeThemePackage(t), "acme-themes")
@@ -211,6 +232,7 @@ func TestEventsAreOnlyThoseAskedFor(t *testing.T) {
 }
 
 func TestEventsRefuseAWrongKey(t *testing.T) {
+	t.Parallel()
 	base, _, _ := runCoreArgs(t, eventsConfig(t))
 	err := (&mgmt.Client{URL: base, Key: "wrong"}).Events(context.Background(), nil, func(mgmt.Event) error { return nil })
 	var api *mgmt.APIError
@@ -220,6 +242,7 @@ func TestEventsRefuseAWrongKey(t *testing.T) {
 }
 
 func TestServeShutdownEndsAnOpenEventStream(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, path, eventsConfig(t))
 	base, _, stop, err := startCoreEnv(t, nil, filepath.Join(binDir, "pluxy"), "-config", path)

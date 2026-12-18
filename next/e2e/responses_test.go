@@ -10,6 +10,7 @@ import (
 )
 
 func TestResponsesDropPolicy(t *testing.T) {
+	t.Parallel()
 	const body = `{"model":"gpt-test","input":[{"role":"user","content":[
 		{"type":"input_text","text":"Summarise this."},
 		{"type":"input_file","file_url":"https://example.com/report.pdf"}]}]}`
@@ -52,6 +53,7 @@ func TestResponsesDropPolicy(t *testing.T) {
 }
 
 func TestResponsesUpstreamErrorDoesNotLeakCredential(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" {

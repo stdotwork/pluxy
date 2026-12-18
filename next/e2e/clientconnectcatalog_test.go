@@ -11,11 +11,13 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func TestClientConnectCodexKeepsItsProviderAndListsTheModelsFromAFile(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	fakeBin := t.TempDir()
+	fakeBin := testenv.Dir(t)
 	writeFakeTool(t, fakeBin, "codex", "codex-cli 0.170.0")
 	env := isolatedSetupEnv(home, fakeBin)
 	srv := codextest.New(t)

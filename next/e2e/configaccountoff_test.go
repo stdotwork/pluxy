@@ -12,6 +12,7 @@ import (
 )
 
 func TestConfigAccountTurnedOffStaysOffAfterRestart(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/health", "1.0.0")
 	logPath := filepath.Join(t.TempDir(), "generate.log")
 	dir := t.TempDir()

@@ -61,6 +61,7 @@ func TestBuildInfoFromLinker(t *testing.T) {
 }
 
 func TestBuildInfoDefaults(t *testing.T) {
+	t.Parallel()
 	out, err := exec.Command(filepath.Join(binDir, "pluxy"), "-version").CombinedOutput()
 	if want := "pluxy dev (no commit or build date recorded)\n"; err != nil || string(out) != want {
 		t.Errorf("-version: %v; output %q, want %q", err, out, want)

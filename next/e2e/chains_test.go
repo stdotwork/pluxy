@@ -19,6 +19,7 @@ import (
 )
 
 func TestChainServesFromTheNextStep(t *testing.T) {
+	t.Parallel()
 	var claudeCalls atomic.Int32
 	claude := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -169,6 +170,7 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 }
 
 func TestNeedsLoginKeepsTheProvider(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "credentials")
 	store, err := cred.Open(cred.FileBackend{Dir: dir})
 	if err != nil {
@@ -226,6 +228,7 @@ func TestNeedsLoginKeepsTheProvider(t *testing.T) {
 }
 
 func TestDisabledFreeCodexLoginKeepsProModelOnClaude(t *testing.T) {
+	t.Parallel()
 	var claudeCalls atomic.Int32
 	claude := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/messages" || r.Method != http.MethodPost {

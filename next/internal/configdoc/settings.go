@@ -112,7 +112,7 @@ var Settings = []*Setting{
 	{Name: "routing.explain", Kind: Boolean, Default: true,
 		About: "Adds the X-Pluxy-* routing headers and the pluxy part of errors to replies."},
 	{Name: "routing.timeouts.header_ms", Kind: Integer, Unit: "ms", Default: 60000,
-		About: "Default wait for a provider to start answering; 0 is no limit. A request that is not streamed has none until it is set.", Min: limit(0), Max: limit(monthMS)},
+		About: "Default wait for a provider to start answering; 0 is no limit. A request that is not streamed has none on its last attempt until it is set.", Min: limit(0), Max: limit(monthMS)},
 	{Name: "routing.timeouts.idle_ms", Kind: Integer, Unit: "ms", Default: 300000,
 		About: "Default longest pause while an answer comes in; 0 is no limit.", Min: limit(0), Max: limit(monthMS)},
 	{Name: "routing.timeouts.total_ms", Kind: Integer, Unit: "ms", Default: 600000,

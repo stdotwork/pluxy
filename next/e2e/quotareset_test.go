@@ -107,6 +107,7 @@ func toldReset(t *testing.T, r allOutReply, resetAt time.Time) {
 }
 
 func TestEveryAccountOutTellsTheClientWhenQuotaReturns(t *testing.T) {
+	t.Parallel()
 	cooldown := regexp.MustCompile(`\(reset after \d+h\d+m\d+s\)$`)
 	for _, c := range quotaClients {
 		t.Run(c.name, func(t *testing.T) {
@@ -132,6 +133,7 @@ func TestEveryAccountOutTellsTheClientWhenQuotaReturns(t *testing.T) {
 }
 
 func TestEveryAccountOutNearItsResetSaysWhenToRetry(t *testing.T) {
+	t.Parallel()
 	for _, c := range quotaClients {
 		t.Run(c.name, func(t *testing.T) {
 			base, resetAt := quotaOutCore(t, nil, 4*time.Minute)
@@ -152,6 +154,7 @@ func TestEveryAccountOutNearItsResetSaysWhenToRetry(t *testing.T) {
 }
 
 func TestRetryableQuotaModeLeavesTheResetOutAndLetsTheClientRetry(t *testing.T) {
+	t.Parallel()
 	for _, c := range quotaClients {
 		t.Run(c.name, func(t *testing.T) {
 			base, resetAt := quotaOutCore(t, map[string]any{"quota_response_mode": "retryable"}, 3*time.Hour)

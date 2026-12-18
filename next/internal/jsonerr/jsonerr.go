@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -94,28 +95,83 @@ func underPointers(t reflect.Type) reflect.Type {
 	return t
 }
 
+const maxWalked = 32
+
+var fieldNamesEveryStep = func() bool {
+	var v struct {
+		M map[string][]int `json:"m"`
+	}
+	var typed *json.UnmarshalTypeError
+	return errors.As(json.Unmarshal([]byte(`{"m":{"k":[0,"s"]}}`), &v), &typed) && typed.Field != "m"
+}()
+
 func path(t reflect.Type, field string) string {
 	if field == "" {
 		return ""
 	}
-	var named []string
-	for seg := range strings.SplitSeq(field, ".") {
-		for t != nil && (t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map) {
-			t = t.Elem()
-		}
-		next, embedded := member(t, seg)
-		if !embedded {
-			named = append(named, seg)
-		}
-		t = next
+	segs := strings.Split(field, ".")
+	if len(segs) > maxWalked {
+		return ""
 	}
-	return strings.Join(named, ".")
+	if named, ok := walk(t, segs); ok {
+		return strings.Join(named, ".")
+	}
+	return strings.Join(slices.DeleteFunc(segs, wholeLiteral), ".")
 }
 
-func member(t reflect.Type, seg string) (reflect.Type, bool) {
-	if t == nil || t.Kind() != reflect.Struct {
+func walk(t reflect.Type, segs []string) ([]string, bool) {
+	if t == nil {
 		return nil, false
 	}
+	if len(segs) == 0 {
+		return nil, true
+	}
+	switch t.Kind() {
+	case reflect.Pointer:
+		return walk(t.Elem(), segs)
+	case reflect.Slice, reflect.Array:
+		if fieldNamesEveryStep {
+			if !wholeLiteral(segs[0]) {
+				return nil, false
+			}
+			segs = segs[1:]
+		}
+		return walk(t.Elem(), segs)
+	case reflect.Map:
+		if !fieldNamesEveryStep {
+			return walk(t.Elem(), segs)
+		}
+		for n := 1; n <= len(segs); n++ {
+			if named, ok := walk(t.Elem(), segs[n:]); ok {
+				return named, true
+			}
+		}
+		return nil, false
+	case reflect.Struct:
+		f, ok := member(t, segs[0])
+		if !ok {
+			return nil, false
+		}
+		rest, ok := walk(f.typ, segs[1:])
+		if !ok {
+			return nil, false
+		}
+		if f.embedded {
+			return rest, true
+		}
+		return append([]string{f.name}, rest...), true
+	}
+	return nil, false
+}
+
+type field struct {
+	name     string
+	typ      reflect.Type
+	embedded bool
+}
+
+func member(t reflect.Type, seg string) (field, bool) {
+	var all []field
 	seen := map[reflect.Type]bool{}
 	level := []reflect.Type{t}
 	for len(level) > 0 {
@@ -134,20 +190,31 @@ func member(t reflect.Type, seg string) (reflect.Type, bool) {
 				inner := underPointers(f.Type)
 				if f.Anonymous && name == "" && inner.Kind() == reflect.Struct {
 					if f.Name == seg {
-						return inner, true
+						return field{name: f.Name, typ: inner, embedded: true}, true
 					}
 					deeper = append(deeper, inner)
+					continue
+				}
+				if !f.IsExported() {
 					continue
 				}
 				if name == "" {
 					name = f.Name
 				}
-				if name == seg {
-					return f.Type, false
-				}
+				all = append(all, field{name: name, typ: f.Type})
 			}
 		}
 		level = deeper
 	}
-	return nil, false
+	for _, f := range all {
+		if f.name == seg {
+			return f, true
+		}
+	}
+	for _, f := range all {
+		if strings.EqualFold(f.name, seg) {
+			return f, true
+		}
+	}
+	return field{}, false
 }

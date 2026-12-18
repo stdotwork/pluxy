@@ -61,6 +61,7 @@ func failedLogin(t *testing.T, base, baseURL, id string) *llm.Error {
 }
 
 func TestLoginErrorRetryableOnlyWhenNotSent(t *testing.T) {
+	t.Parallel()
 	base, _ := startOAuthCore(t)
 	unavailable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "down", http.StatusServiceUnavailable)

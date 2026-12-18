@@ -91,6 +91,7 @@ func claudeRequestKey(r *http.Request) string {
 }
 
 func TestVerifyWebSearchReplayForeignCitationsDoNotFailCredentialFailover(t *testing.T) {
+	t.Parallel()
 	const (
 		badIndex      = "encrypted-index-minted-for-a"
 		replyText     = "The cited answer remains usable."
@@ -187,6 +188,7 @@ func TestVerifyWebSearchReplayForeignCitationsDoNotFailCredentialFailover(t *tes
 }
 
 func TestVerifyWebSearchReplayForeignSearchResultsDoNotFailCredentialFailover(t *testing.T) {
+	t.Parallel()
 	const encryptedA = "encrypted-content-minted-for-a"
 	srv := claudetest.New(t)
 	keyA, keyB := srv.IssueKey(), srv.IssueKey()
@@ -289,6 +291,7 @@ func TestVerifyWebSearchReplayForeignSearchResultsDoNotFailCredentialFailover(t 
 }
 
 func TestVerifyWebSearchReplayNativeMessagesHistoryDoesNotFailCredentialFailover(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	keyA, keyB := srv.IssueKey(), srv.IssueKey()
 	owners := map[string]string{keyA: "credential-a", keyB: "credential-b"}
@@ -386,6 +389,7 @@ func TestVerifyWebSearchReplayNativeMessagesHistoryDoesNotFailCredentialFailover
 }
 
 func TestVerifyWebSearchReplayRefusedHistoryIsSentAgainWithoutSearch(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	keyA, keyB := srv.IssueKey(), srv.IssueKey()
 	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {

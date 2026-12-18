@@ -130,20 +130,15 @@ func (m *Manager) AcceptMove(device, move string, r Record) (string, error) {
 	return id, nil
 }
 
-func (m *Manager) MovedHere(device, move string) (string, bool) {
-	for _, s := range m.store.List() {
-		if s.MovedFrom != nil && s.MovedFrom.Device == device && s.MovedFrom.Move == move {
-			return s.ID, true
-		}
-	}
-	return "", false
+func (m *Manager) MovedHere(device, move string) (string, bool, error) {
+	return m.store.MovedHere(device, move)
 }
 
 func (m *Manager) acceptMove(device, move string, r Record) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if id, ok := m.MovedHere(device, move); ok {
-		return id, nil
+	if id, ok, err := m.store.MovedHere(device, move); err != nil || ok {
+		return id, err
 	}
 	if m.reserved(r.ID) {
 		return "", fmt.Errorf("%w: account %q is set in core's config", ErrConflict, r.ID)

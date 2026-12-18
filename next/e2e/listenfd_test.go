@@ -22,6 +22,7 @@ import (
 )
 
 func TestListenFD(t *testing.T) {
+	t.Parallel()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +146,7 @@ func holds(pid int, target string) bool {
 }
 
 func TestListenFDStandardStream(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -159,6 +161,7 @@ func TestListenFDStandardStream(t *testing.T) {
 }
 
 func TestListenFDNotOpen(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",

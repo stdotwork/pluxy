@@ -14,8 +14,6 @@ mod launch;
 mod recipe;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod shim;
-#[cfg_attr(not(windows), allow(dead_code))]
-mod winpath;
 
 use pluxy_program::{run, Call, Error, Handler};
 use serde_json::Value;

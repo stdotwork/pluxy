@@ -146,7 +146,7 @@ func clientByID(s mgmt.Setup, id string) mgmt.SetupClient {
 func TestSetupScanKeepApplyDone(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	claudeBin, codexBin := t.TempDir(), t.TempDir()
+	claudeBin, codexBin := testenv.Dir(t), testenv.Dir(t)
 	writeFakeTool(t, claudeBin, "claude", "2.4.1 (Claude Code)")
 	writeFakeTool(t, codexBin, "codex", "", fakeToolSleepEnv+"=30")
 
@@ -223,7 +223,7 @@ func TestSetupScanKeepApplyDone(t *testing.T) {
 func TestSetupRestartApplyAndDone(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	claudeBin, codexBin := t.TempDir(), t.TempDir()
+	claudeBin, codexBin := testenv.Dir(t), testenv.Dir(t)
 	writeFakeTool(t, claudeBin, "claude", "2.4.1 (Claude Code)")
 	writeFakeTool(t, codexBin, "codex", "", fakeToolSleepEnv+"=30")
 	env := isolatedSetupEnv(home, claudeBin, codexBin)
@@ -292,7 +292,7 @@ func TestSetupRestartApplyAndDone(t *testing.T) {
 func TestCLISetupAndClientShow(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	fakeBin := t.TempDir()
+	fakeBin := testenv.Dir(t)
 	writeFakeTool(t, fakeBin, "claude", "2.4.1 (Claude Code)")
 	env := isolatedSetupEnv(home, fakeBin)
 
@@ -412,7 +412,7 @@ func TestSetupScansTheOtherCodingTools(t *testing.T) {
 	t.Run("installed", func(t *testing.T) {
 		var fakeBins []string
 		for _, tool := range tools {
-			dir := t.TempDir()
+			dir := testenv.Dir(t)
 			writeFakeTool(t, dir, tool.program, tool.says)
 			fakeBins = append(fakeBins, dir)
 		}
@@ -447,8 +447,8 @@ func TestSetupScansDesktopTools(t *testing.T) {
 	}
 
 	t.Run("installed", func(t *testing.T) {
-		home := t.TempDir()
-		fakeBin := t.TempDir()
+		home := testenv.Dir(t)
+		fakeBin := testenv.Dir(t)
 		ran := filepath.Join(t.TempDir(), "claude-desktop-ran")
 		if runtime.GOOS == "darwin" {
 			if err := os.MkdirAll(filepath.Join(home, "Applications", "Claude.app"), 0o755); err != nil {

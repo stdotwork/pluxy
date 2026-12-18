@@ -154,8 +154,9 @@ rollback. Pull request #1563.
 
 Coding agents reach pluxy through `pluxy mcp`, a small MCP server inside the `pluxy` program, as
 well as through the CLI. It runs only while a coding tool that was set up to use it is open, and
-core does not change: each of its tools runs a `pluxy` command and shapes the reply, so the CLI and
-the agent tools stay one surface and a fix to one reaches the other. It is not an extension, because
+core does not change: each of its tools calls the management route the matching `pluxy` command
+calls and shapes the reply, so the CLI and the agent tools stay one surface and a fix to one reaches
+the other. The server is its own package, so core can serve the same tools later. It is not an extension, because
 an extension cannot read from standard input or answer on core's address, and it is not a route in
 core, because a local server needs neither a port nor a new key: on core's computer it uses core's
 local key, as the CLI does, so a coding tool's config never holds a secret, and an agent gains
@@ -198,6 +199,10 @@ undo the connection. Core publishes `client.changed` when a tool is connected, d
 agent tools change, so the panel and the app show a change made from the CLI or the other window
 without waiting for focus.
 
+T3 Code runs agents of its own and lists their MCP servers in its settings file, so the Outside
+tools connect adds the same server there as well (on a first connect, with a switch of its own
+after), written as carefully as T3 Code's quota source, and its disconnect takes both out.
+
 ## Installers ask first
 
 An installer turns on nothing that runs on its own or changes the person's environment unless they
@@ -226,3 +231,28 @@ account, among others, dropped the field and answered only the new turn, as if t
 just started. xAI API keys now send the field to xAI, which keeps responses. A Grok sign-in
 refuses, because nobody has checked whether Grok's CLI proxy keeps them. See
 [protocol.md](../protocol.md).
+
+## Callers core cannot tell apart share one count that a right key does not clear
+
+Core counts wrong keys per caller address. Behind a root proxy on the same machine, such as Tailscale
+Serve, each caller is counted by the address the proxy names, and all of them are also counted
+together, 50 to a block. With Tailscale in userspace networking, every tailnet device reaches core
+from `127.0.0.1`; the wrong keys of those core cannot name (below) go on that shared count. A right key does not clear a shared count, since that would give a guesser 49 more tries
+after every legitimate call. Instead the count forgets one wrong key every 36 seconds, the rate the
+30-minute block allows anyway. One device retrying a stale key faster than that can keep every
+device Tailscale passes on blocked; that is the price of not letting peers guess without limit.
+Pull request #1835. See [management-api.md](../management-api.md#where-a-call-comes-from).
+
+## Core asks tailscaled which device a call it passed on came from
+
+In userspace networking, `tailscaled` records which tailnet address each connection it passes on to
+`127.0.0.1` came from, and its LocalAPI's `whois` names the device to any local user. So core asks
+it, over its socket, at most once per connection that it gets an answer for, and counts a named call at the device's tailnet address,
+as it counts any other machine. Core trusts the answer only from a `tailscaled` run as root or as
+core's own user: any program can take that name, and one of another user could name any address,
+a new one per connection, and so guess without limit. Running `tailscale whois` per connection was rejected: a program per
+connection. Each `whois` that finds no device holds `tailscaled`'s main lock for about 180 ms, so
+core asks one question at a time, waits at most a second, and asks nothing for 5 seconds after one
+fails. A call core cannot name stays on the shared count, so a device that makes lookups fail gets
+only what that count already allowed, besides its own five. Pull request #1844. See
+[management-api.md](../management-api.md#where-a-call-comes-from).

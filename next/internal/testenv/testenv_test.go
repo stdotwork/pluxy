@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,7 +40,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestProgramRunsTheTestBinaryWithItsEnv(t *testing.T) {
-	dir := t.TempDir()
+	dir := Dir(t)
 	prog := Program(t, dir, "fake", "TESTENV_PROGRAM_SAYS=hello from the fake")
 	if prog != Exe("fake") {
 		t.Errorf("Program = %q, want %q", prog, Exe("fake"))
@@ -48,6 +50,35 @@ func TestProgramRunsTheTestBinaryWithItsEnv(t *testing.T) {
 	out, err := cmd.Output()
 	if err != nil || string(out) != "hello from the fake" {
 		t.Errorf("the program said %q, %v", out, err)
+	}
+}
+
+type fatalRecorder struct {
+	testing.TB
+	msg string
+}
+
+func (r *fatalRecorder) Helper() {}
+
+func (r *fatalRecorder) Fatalf(format string, args ...any) {
+	r.msg = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+func TestProgramRefusesAFolderNotFromDir(t *testing.T) {
+	dir := t.TempDir()
+	r := &fatalRecorder{TB: t}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Program(r, dir, "fake")
+	}()
+	<-done
+	if !strings.Contains(r.msg, dir) {
+		t.Errorf("Program in t.TempDir failed with %q, want a refusal naming %s", r.msg, dir)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, Exe("fake"))); !os.IsNotExist(err) {
+		t.Errorf("Program left %s in t.TempDir: %v", Exe("fake"), err)
 	}
 }
 

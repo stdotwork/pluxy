@@ -109,6 +109,7 @@ func keepChat(t *testing.T, base, account, name string) protocol.ListItem {
 }
 
 func TestCacheKeeperListsAnHourCachedClaudeChatOnItsHomeCard(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/claude", "1.0.0")
 	base, _ := cacheKeeperCore(t, map[string]any{
 		"manifest": filepath.Join(pkg, "pluxy-extension.json"),
@@ -118,6 +119,7 @@ func TestCacheKeeperListsAnHourCachedClaudeChatOnItsHomeCard(t *testing.T) {
 }
 
 func TestCacheKeeperNamesAKeptChatsAccountByItsLabel(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/claude", "1.0.0")
 	base, env := cacheKeeperCore(t, map[string]any{"manifest": filepath.Join(pkg, "pluxy-extension.json"), "accounts": []any{},
 		"model_alias": []any{map[string]any{"name": "fake-model", "alias": "claude-test"}}})

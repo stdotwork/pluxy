@@ -68,6 +68,7 @@ type brokenAccountView struct {
 }
 
 func TestBrokenCredentialFileDoesNotStopCore(t *testing.T) {
+	t.Parallel()
 	c := newBrokenCredentialCore(t)
 	base, stop := c.start()
 	deviceLogin(t, base, c.srv, "work")

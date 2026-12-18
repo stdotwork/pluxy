@@ -248,9 +248,16 @@ func refuseAfterA401(t *testing.T, m *Manager, store *Store) {
 func TestRefusedRenewalAfterA401HoldsAtOnce(t *testing.T) {
 	p := &fakeProvider{fail: invalidGrant()}
 	m, store := newManager(t, p, time.Hour)
-	changes := noticed(m)
+	var toldHeld atomic.Bool
+	m.OnChange(func() {
+		if rec, _ := store.Get("acct"); !m.Serves(rec) {
+			toldHeld.Store(true)
+		}
+	})
 	refuseAfterA401(t, m, store)
-	wait(t, changes)
+	if !toldHeld.Load() {
+		t.Error("Rejected returned before it reported that the account no longer serves")
+	}
 	heldForSignIn(t, m)
 	if rec, _ := store.Get("acct"); m.Serves(rec) {
 		t.Error("an account whose token and renewal the provider refused still serves")

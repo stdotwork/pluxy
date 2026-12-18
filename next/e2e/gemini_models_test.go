@@ -13,6 +13,7 @@ import (
 )
 
 func TestGeminiAPIKeyServesItsPulledModels(t *testing.T) {
+	t.Parallel()
 	const generated = `{"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

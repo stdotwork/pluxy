@@ -114,7 +114,7 @@ func TestSelfUpdateUndoneRestartForgetsTheUpdate(t *testing.T) {
 
 func TestSelfUpdateAfterARestartOnTheOldProgramKeepsTheVersionToGoBackTo(t *testing.T) {
 	c := selfUpdateCore(t)
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	writeTestFile(t, filepath.Join(dir, selfupdate.BundledName, "index.json"), `{"registry_version":1,"packages":{}}`)
 	program := filepath.Join(dir, testenv.Program(t, dir, "pluxy", "CORETEST_TOOL_SAYS=pluxy 1.1.0"))
 	previous := filepath.Join(dir, selfupdate.PreviousName)
@@ -218,7 +218,7 @@ func TestAnUpdateUndoneAtStartIsLoggedOnceAndShownUntilTheNextUpdate(t *testing.
 
 func TestSelfUpdateSaysWhichVersionIsInstalledWhileTheOldOneStillRuns(t *testing.T) {
 	c := selfUpdateCore(t)
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	writeTestFile(t, filepath.Join(dir, selfupdate.BundledName, "index.json"), `{"registry_version":1,"packages":{}}`)
 	program := filepath.Join(dir, testenv.Program(t, dir, "pluxy", "CORETEST_TOOL_SAYS=pluxy 1.1.0"))
 	u := c.self

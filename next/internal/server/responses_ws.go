@@ -608,6 +608,12 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	turnReq := sessReq
 	turnReq.Stream = true
 	m := g.newMeter(r, arrived, turnReq, clientToken(r, false))
+	if m != nil {
+		m.socket = true
+	}
+	if !httpTurn.Warmup {
+		m.announce()
+	}
 	var answered struct{ extension, replyModel, account string }
 	rr.Attempting = func(a route.Attempt) {
 		answered.extension, answered.replyModel, answered.account = a.Extension, a.ReplyModel, a.Account
@@ -890,7 +896,7 @@ func (s *wsSocket) quotaStops(e *llm.Error) bool {
 	if !route.WaitCannotHelp(e) {
 		return false
 	}
-	if !e.QuotaResetsAt.IsZero() {
+	if !e.QuotaResetsAt.IsZero() || e.Exhausted.Until.IsZero() {
 		return true
 	}
 	if e.Status != http.StatusTooManyRequests || s.src == nil {

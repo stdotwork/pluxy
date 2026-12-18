@@ -60,6 +60,7 @@ func mutedListener(t *testing.T) string {
 }
 
 func TestListenerPackageRaisesANotificationOnAQuotaReading(t *testing.T) {
+	t.Parallel()
 	cfg := eventsConfig(t)
 	cfg["extension"] = listenerProvider(t)
 	base, _, logs := runCoreArgs(t, cfg, noWatch...)

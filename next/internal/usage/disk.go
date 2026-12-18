@@ -125,6 +125,7 @@ func openStore(opts Options, now func() time.Time, writeLine func(day string, li
 		closeTimeout: defaultCloseTimeout,
 		flushTimeout: defaultFlushTimeout,
 		writeLine:    writeLine,
+		saveSeq:      func(data []byte) error { return writeFileAtomic(opts.Dir, seqFile, data) },
 	}
 	s.keepDays.Store(int64(keepDays))
 
@@ -293,7 +294,7 @@ func (s *Store) writeSeqMark() {
 	}
 	b, err := json.Marshal(seqMark{V: seqMarkVersion, Seq: seq})
 	if err == nil {
-		err = writeFileAtomic(s.dir, seqFile, append(b, '\n'))
+		err = s.saveSeq(append(b, '\n'))
 	}
 	if err != nil {
 		log.Printf("error: usage: recording seq %d in %s failed: %v", seq, filepath.Join(s.dir, seqFile), err)

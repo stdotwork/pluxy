@@ -34,6 +34,7 @@ func trialPackages(t *testing.T, base string) []mgmt.Package {
 }
 
 func TestTryKeepAndSearchFromTheCLI(t *testing.T) {
+	t.Parallel()
 	registry := packThemes(t, buildPackTool(t), "acme/themes")
 	work := t.TempDir()
 	cfg := map[string]any{

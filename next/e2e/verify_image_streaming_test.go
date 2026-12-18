@@ -18,6 +18,7 @@ import (
 )
 
 func TestVerifyStreamingImageEditJSONFromCodexBecomesSSE(t *testing.T) {
+	t.Parallel()
 	var (
 		mu      sync.Mutex
 		bodies  []map[string]any
@@ -137,6 +138,7 @@ func TestVerifyStreamingImageEditJSONFromCodexBecomesSSE(t *testing.T) {
 }
 
 func TestVerifyStreamingImageEditJSONOverReplyLimitFails(t *testing.T) {
+	t.Parallel()
 	u := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/models" {
 			http.NotFound(w, r)

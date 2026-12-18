@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/private"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -121,6 +122,7 @@ func TestUnbelievedResetIsChecked(t *testing.T) {
 }
 
 func TestSavedBlockKeepsAccountOutAfterRestart(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/health", "1.0.0")
 	logPath := filepath.Join(t.TempDir(), "generate.log")
 	resetAt := time.Now().Add(3 * time.Hour).Unix()
@@ -225,6 +227,7 @@ func TestSavedBlockKeepsAccountOutAfterRestart(t *testing.T) {
 }
 
 func TestSavedCooldownSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -378,13 +381,13 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 		}
 	}
 
-	before, _ := os.ReadFile(file)
+	before, _ := private.ReadFile(file)
 	if code, b := mcall(t, base, managementKey, http.MethodPost, "/accounts/alpha/cooldown/reset", nil); code != http.StatusOK {
 		t.Fatalf("cooldown reset: %d %s", code, b)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		b, _ := os.ReadFile(file)
+		b, _ := private.ReadFile(file)
 		if !bytes.Equal(b, before) {
 			if strings.Contains(string(b), `"alpha"`) {
 				t.Errorf("%s after alpha's cooldown was cleared: %s", file, b)
@@ -417,6 +420,7 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 }
 
 func TestRoutingFileIsLeftAloneUntilABlockMustBeSaved(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/health", "1.0.0")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
@@ -494,6 +498,7 @@ func TestRoutingFileIsLeftAloneUntilABlockMustBeSaved(t *testing.T) {
 }
 
 func TestBannedAccountSurvivesRestartAndRecoversOnEnable(t *testing.T) {
+	t.Parallel()
 	var aCalls, bCalls atomic.Int32
 	var aSuspended atomic.Bool
 	aSuspended.Store(true)
@@ -624,6 +629,7 @@ func TestBannedAccountSurvivesRestartAndRecoversOnEnable(t *testing.T) {
 }
 
 func TestBannedAccountReauthUnbans(t *testing.T) {
+	t.Parallel()
 	var suspended atomic.Bool
 	suspended.Store(true)
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -698,6 +704,7 @@ func TestBannedAccountReauthUnbans(t *testing.T) {
 }
 
 func TestBannedConfigAccountEnable(t *testing.T) {
+	t.Parallel()
 	var closed atomic.Bool
 	closed.Store(true)
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,10 +90,25 @@ var noWatch = []string{"-watch-interval", "0"}
 
 func writeConfig(t *testing.T, path string, cfg map[string]any) {
 	t.Helper()
-	b, _ := json.Marshal(cfg)
+	b, _ := json.Marshal(noCatalogueRefresh(cfg))
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func noCatalogueRefresh(cfg map[string]any) map[string]any {
+	models, isMap := cfg["models"].(map[string]any)
+	if _, set := models["catalogue_refresh"]; set || (cfg["models"] != nil && !isMap) {
+		return cfg
+	}
+	models = maps.Clone(models)
+	if models == nil {
+		models = map[string]any{}
+	}
+	models["catalogue_refresh"] = false
+	out := maps.Clone(cfg)
+	out["models"] = models
+	return out
 }
 
 type extensionStatus struct {
@@ -231,6 +247,7 @@ func rest(r *bufio.Reader) string {
 }
 
 func TestHotSwapFinishesOldStreamsOnOldVersion(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	v1, v2 := testPackage(t, "0.1.0"), testPackage(t, "0.2.0")
 	base, path, _ := runCoreArgs(t, lifecycleConfig(v1, g, nil), noWatch...)
@@ -276,6 +293,7 @@ func TestHotSwapFinishesOldStreamsOnOldVersion(t *testing.T) {
 }
 
 func TestFailedReloadKeepsActiveConfig(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	v1 := testPackage(t, "0.1.0")
 	cfg := lifecycleConfig(v1, g, nil)
@@ -336,6 +354,7 @@ func TestFailedReloadKeepsActiveConfig(t *testing.T) {
 }
 
 func TestStartRefusesConfigWithoutClientKeys(t *testing.T) {
+	t.Parallel()
 	cfg := lifecycleConfig(testPackage(t, "0.1.0"), newGate(t), nil)
 	cfg["client_keys"] = []string{}
 	b, _ := json.Marshal(cfg)
@@ -353,6 +372,7 @@ func TestStartRefusesConfigWithoutClientKeys(t *testing.T) {
 }
 
 func TestStartRefusedByTheCredentialStore(t *testing.T) {
+	t.Parallel()
 	cfg := lifecycleConfig(testPackage(t, "0.1.0"), newGate(t), nil)
 	notFolder := filepath.Join(t.TempDir(), "credentials")
 	if err := os.WriteFile(notFolder, []byte("x"), 0o600); err != nil {
@@ -372,6 +392,7 @@ func TestStartRefusedByTheCredentialStore(t *testing.T) {
 }
 
 func TestReloadSwitchesToAnotherExtension(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	base, path, _ := runCoreArgs(t, lifecycleConfig(testPackage(t, "0.1.0"), g, nil), noWatch...)
 	writeConfig(t, path, lifecycleConfig(testPackageID(t, "test/other", "0.2.0"), g, nil))
@@ -387,6 +408,7 @@ func TestReloadSwitchesToAnotherExtension(t *testing.T) {
 }
 
 func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
 	cfg := lifecycleConfig(pkg, g, map[string]any{
@@ -432,6 +454,7 @@ func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
 }
 
 func TestReloadReplacesAnExtensionWhoseStartOutOfQuarantineIsRunning(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
 	cfg := lifecycleConfig(pkg, g, map[string]any{
@@ -466,6 +489,7 @@ func TestReloadReplacesAnExtensionWhoseStartOutOfQuarantineIsRunning(t *testing.
 }
 
 func TestQuarantinedExtensionStartsAgainByItself(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
 	cfg := lifecycleConfig(pkg, g, map[string]any{
@@ -518,6 +542,7 @@ func TestIdleExtensionStopsAndStartsOnDemand(t *testing.T) {
 }
 
 func TestSafeModeStartsNoExtensions(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
 	base, _, _ := runCoreArgs(t, lifecycleConfig(pkg, g, nil), append(noWatch, "-safe-mode")...)
@@ -561,6 +586,7 @@ func TestDrainStopsAtDeadline(t *testing.T) {
 }
 
 func TestRoutingStateSurvivesReload(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -607,6 +633,7 @@ func TestRoutingStateSurvivesReload(t *testing.T) {
 }
 
 func TestConfigFileWatch(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
 	cfg := lifecycleConfig(pkg, g, nil)
@@ -642,6 +669,7 @@ func TestConfigFileWatch(t *testing.T) {
 }
 
 func TestManagementNeedsKey(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	base, _, _ := runCoreArgs(t, lifecycleConfig(testPackage(t, "0.1.0"), g, nil), noWatch...)
 	for _, key := range []string{"", clientKey} {
@@ -666,6 +694,7 @@ func itoa(n int) string {
 }
 
 func TestRotationCarriesOnAcrossReload(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
 	config := func(keys ...string) map[string]any {

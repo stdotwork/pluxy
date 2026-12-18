@@ -112,6 +112,7 @@ func aliasPair(upstream, name string) []any {
 }
 
 func TestForceMappingTranslatedReplies(t *testing.T) {
+	t.Parallel()
 	base := startTestextCore(t, nil, map[string]any{"id": "a", "prefix": "team", "models": aliasPair("fake-model", "fake")})
 
 	for _, c := range replyClients("team/fake-forced(high)") {
@@ -142,6 +143,7 @@ func TestForceMappingTranslatedReplies(t *testing.T) {
 }
 
 func TestForceMappingNativeReplies(t *testing.T) {
+	t.Parallel()
 	u := httptest.NewServer(http.HandlerFunc(reportingUpstream))
 	t.Cleanup(u.Close)
 	var accounts []any
@@ -193,6 +195,7 @@ func TestForceMappingNativeReplies(t *testing.T) {
 }
 
 func TestForceMappingNativeResponsesWebSocket(t *testing.T) {
+	t.Parallel()
 	for _, websockets := range []bool{true, false} {
 		u := newWSUpstream(t)
 		base := startWSCoreAccounts(t, u, websockets, func(_ int, acct map[string]any) {
@@ -215,6 +218,7 @@ func TestForceMappingNativeResponsesWebSocket(t *testing.T) {
 }
 
 func TestForceMappingSetWhileRunning(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/forced", "1.0.0")
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",

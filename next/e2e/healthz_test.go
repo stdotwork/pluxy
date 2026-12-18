@@ -53,6 +53,7 @@ func checkHealthz(t *testing.T, client *http.Client, base string) {
 }
 
 func TestHealthz(t *testing.T) {
+	t.Parallel()
 	base := startCore(t, newUpstream(t), func(cfg map[string]any) {
 		cfg["management_key"] = managementKeyHash
 		cfg["trusted_proxies"] = []string{"127.0.0.1"}
@@ -70,6 +71,7 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestHealthzTLS(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
 	cert := newTestCert(t, "pluxy-healthz")
