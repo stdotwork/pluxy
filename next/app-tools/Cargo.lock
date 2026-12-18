@@ -941,6 +941,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "usage-hermes"
+version = "0.1.0"
+dependencies = [
+ "pluxy-program",
+ "pluxy-sqlite-ro",
+ "pluxy-usage",
+ "rusqlite",
+ "serde_json",
+]
+
+[[package]]
 name = "usage-omp"
 version = "0.1.0"
 dependencies = [

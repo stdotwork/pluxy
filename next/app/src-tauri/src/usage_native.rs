@@ -806,6 +806,108 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     page.close(main)?;
 
+    let hermes = expect["hermes"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let canaries: Vec<String> = expect["hermes"]["canaries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str().map(String::from))
+        .collect();
+    let files = &expect["hermes"]["files"];
+    let path = |k: &str| PathBuf::from(files[k].as_str().unwrap_or_default());
+    let untouched = |want: &str, what: &str| -> Result<(), String> {
+        let db = std::fs::read(path("db")).map_err(|e| e.to_string())?;
+        let copy = std::fs::read(path(want)).map_err(|e| e.to_string())?;
+        require(db == copy, format!("{what}: the Hermes database changed"))?;
+        let mut names: Vec<String> = std::fs::read_dir(path("folder"))
+            .map_err(|e| e.to_string())?
+            .filter_map(|e| e.ok().and_then(|e| e.file_name().into_string().ok()))
+            .collect();
+        names.sort();
+        require(
+            json!(names) == files["entries"],
+            format!("{what}: Hermes's home holds {names:?}"),
+        )
+    };
+    let mut page = Page::open(app, main, &hub)?;
+    step(
+        "hermes",
+        (|| {
+            install(
+                main,
+                "curated",
+                &hermes,
+                expect["versions"][&hermes].as_str().unwrap_or_default(),
+            )?;
+            require(
+                program(&hermes).is_file(),
+                format!("{} is not installed", program(&hermes).display()),
+            )?;
+            enable(app, main, &hermes)?;
+            let mut seen = String::new();
+            let mut check = |page: &mut Page, sync: &str, cases: &str| -> Result<(), String> {
+                let s = synced(page, &hub, true)?;
+                require(
+                    counts(&s, &hermes) == expect["hermes"]["syncs"][sync],
+                    format!("the {sync} sync of the Hermes Agent source: {s}"),
+                )?;
+                for case in expect["hermes"]["reports"][cases]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    let got = unasked(page, &hub, "report", case["input"].clone())?;
+                    seen.push_str(&got.to_string());
+                    let what = format!("hermes {sync} ({})", case["name"]);
+                    matches(&got, &case["output"], &what)?;
+                }
+                Ok(())
+            };
+            check(&mut page, "first", "first")?;
+            untouched("before", "after the first sync")?;
+            check(&mut page, "repeat", "first")?;
+            untouched("before", "after the repeated sync")?;
+            std::fs::copy(path("after"), path("db")).map_err(|e| e.to_string())?;
+            check(&mut page, "after", "after")?;
+            untouched("after", "after the third sync")?;
+            no_canary(&canaries, &seen, "a report")?;
+            let data = app
+                .path()
+                .app_data_dir()
+                .map_err(|e| e.to_string())?
+                .join("tools")
+                .join(&hub);
+            let stored = folder_text(&data)?;
+            require(
+                stored.contains("gemini-3-flash") && seen.contains("gemini-3-flash"),
+                "the store and the reports should hold the Hermes models: the canary search reads nothing",
+            )?;
+            no_canary(&canaries, &stored, "the hub's store")?;
+            wait_for("the Hermes Agent parser to stop when idle", || {
+                processes(&program(&hermes)).is_empty().then_some(())
+            })?;
+            ok(
+                main,
+                "device_enable",
+                json!({"id": hermes, "enabled": false}),
+            )?;
+            let s = synced(&mut page, &hub, true)?;
+            require(
+                counts(&s, &hermes).is_null(),
+                format!("a sync with the Hermes Agent parser disabled schedules it: {s}"),
+            )?;
+            require(
+                processes(&program(&hermes)).is_empty(),
+                "a disabled Hermes Agent parser was started",
+            )?;
+            untouched("after", "after the sync with the parser disabled")
+        })(),
+    )?;
+    page.close(main)?;
+
     step(
         "page",
         (|| {

@@ -56,6 +56,9 @@ fn a_scan_lists_wanted_files_newest_first_skipping_links_and_deep_files() {
         ]
     );
     assert!(!truncated);
+    let (shallow, _) = scan_within(std::slice::from_ref(&root), 1, &log, &|| false).unwrap();
+    let shallow: Vec<PathBuf> = shallow.into_iter().map(|f| f.path).collect();
+    assert_eq!(shallow, vec![root.join("x/b.log"), root.join("a.log")]);
     assert!(scan(&[d.join("missing")], &log, &|| false)
         .unwrap()
         .0

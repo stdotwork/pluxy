@@ -177,6 +177,15 @@ pub fn scan(
     wanted: &dyn Fn(&Path) -> bool,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Vec<Found>, bool), Error> {
+    scan_within(roots, MAX_DEPTH, wanted, cancelled)
+}
+
+pub fn scan_within(
+    roots: &[PathBuf],
+    max_depth: usize,
+    wanted: &dyn Fn(&Path) -> bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(Vec<Found>, bool), Error> {
     let mut found = Vec::new();
     let mut seen = HashSet::new();
     let mut visits = 0usize;
@@ -200,7 +209,7 @@ pub fn scan(
                 let Ok(m) = std::fs::symlink_metadata(&path) else {
                     continue;
                 };
-                if m.is_dir() && depth < MAX_DEPTH {
+                if m.is_dir() && depth < max_depth.min(MAX_DEPTH) {
                     stack.push((path, depth + 1));
                 } else if m.is_file() && wanted(&path) && seen.insert(path.clone()) {
                     found.push(Found {
@@ -328,6 +337,9 @@ impl<'a> LineReader<'a> {
 pub trait Parser: Send + Sync {
     fn label(&self) -> &str;
     fn default_roots(&self, home: &Path) -> Vec<PathBuf>;
+    fn max_depth(&self) -> usize {
+        MAX_DEPTH
+    }
     fn wanted(&self, path: &Path) -> bool;
     fn file_id(&self, path: &Path) -> Option<String> {
         path.to_str().map(String::from)
@@ -539,7 +551,8 @@ pub fn produce(call: &Call, parser: &dyn Parser) -> Result<Value, Error> {
     match input["mode"].as_str() {
         Some("files") => {
             let wanted = |p: &Path| parser.wanted(p);
-            let (found, mut truncated) = scan(&roots, &wanted, &|| call.cancelled())?;
+            let (found, mut truncated) =
+                scan_within(&roots, parser.max_depth(), &wanted, &|| call.cancelled())?;
             let mut entries = Vec::new();
             let mut parts: BTreeMap<String, Entry> = BTreeMap::new();
             for f in &found {
