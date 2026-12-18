@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
+	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
 const oauthProvider = "example/oauth"
@@ -86,9 +87,10 @@ func TestADeviceInstallsTheBundledProviderOfAnAccountItsHomeLends(t *testing.T) 
 	if state, _, why := dev.healthOf(t, "work"); state != "ok" {
 		t.Errorf("the lent account's health is %q (%s), want ok", state, why)
 	}
-	within(t, 10*time.Second, "the home lists no missing provider", func() bool {
+	within(t, 10*time.Second, "the home lists no missing provider, and the provider among the device's packages", func() bool {
 		d := home.devices(t).Devices
-		return len(d) == 1 && d[0].Online && len(d[0].MissingProviders) == 0
+		return len(d) == 1 && d[0].Online && len(d[0].MissingProviders) == 0 && d[0].Status != nil &&
+			slices.ContainsFunc(d[0].Status.Packages, func(p mgmt.DevicePackage) bool { return p.ID == oauthProvider })
 	})
 }
 

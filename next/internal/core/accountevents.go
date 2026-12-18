@@ -13,9 +13,9 @@ import (
 const accountTimerSlack = 20 * time.Millisecond
 
 type accountSeen struct {
-	publicID, name, label, provider, state, reason string
-	until                                          time.Time
-	disabled                                       bool
+	publicID, name, label, provider, state, reason, source string
+	until                                                  time.Time
+	disabled                                               bool
 }
 
 func (a accountSeen) shown() accountSeen {
@@ -30,6 +30,7 @@ type accountViews struct {
 func (c *Core) startAccountEvents() {
 	m := c.newManagement()
 	c.accountViews.last, _ = accountsSeen(m)
+	c.reportAccountStatus(c.accountViews.last)
 	c.state.OnChange(c.pokeAccountEvents)
 	c.bgWG.Add(1)
 	go func() {
@@ -65,7 +66,7 @@ func accountsSeen(m *server.Management) (map[string]accountSeen, time.Time) {
 	var earliest time.Time
 	now := time.Now()
 	for _, v := range m.Views() {
-		a := accountSeen{publicID: v.PublicID, name: v.Name, label: v.Label, provider: v.Extension, state: v.Health.State, reason: v.Health.Why, disabled: v.Disabled}
+		a := accountSeen{publicID: v.PublicID, name: v.Name, label: v.Label, provider: v.Extension, state: v.Health.State, reason: v.Health.Why, source: v.Source, disabled: v.Disabled}
 		if v.Health.Until != nil {
 			a.until = v.Health.Until.UTC()
 			if a.until.After(now) && (earliest.IsZero() || a.until.Before(earliest)) {
@@ -111,5 +112,6 @@ func (c *Core) publishAccountChanges(m *server.Management) time.Time {
 		}
 	}
 	c.accountViews.last = now
+	c.reportAccountStatus(now)
 	return earliest
 }

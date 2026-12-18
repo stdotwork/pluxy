@@ -71,6 +71,7 @@ type Home struct {
 	openUntil      time.Time
 	requests       map[string]*request
 	conns          map[string]*homeConn
+	statuses       map[string]management.DeviceStatus
 	lent           []json.RawMessage
 	lentRev        uint64
 	keep           []string
@@ -81,7 +82,7 @@ type Home struct {
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{},
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
 	return h
@@ -336,6 +337,10 @@ func (h *Home) view(d storedDevice) management.Device {
 		v.Online, v.Since, v.LastSeen = true, &since, &seen
 	}
 	v.MissingProviders, v.MissingReportedAt = slices.Clone(d.Missing), d.MissingAt
+	if s, ok := h.statuses[d.ID]; ok {
+		s.Accounts, s.Packages = slices.Clone(s.Accounts), slices.Clone(s.Packages)
+		v.Status = &s
+	}
 	return v
 }
 
@@ -425,6 +430,7 @@ func (h *Home) withdraw(r *request) error {
 			if err := h.putDevices(devices); err != nil {
 				return err
 			}
+			delete(h.statuses, r.view.CoreID)
 			h.changed()
 			log.Printf("link: %s (%s) withdrew its request after it was approved, so it is unlinked", r.view.Name, r.view.CoreID)
 		}
@@ -470,6 +476,7 @@ func (h *Home) Approve(id string) (management.Device, error) {
 	if err := h.putDevices(devices); err != nil {
 		return management.Device{}, err
 	}
+	delete(h.statuses, d.ID)
 	if c := h.conns[d.ID]; c != nil {
 		go c.end("linked again")
 	}
@@ -518,6 +525,7 @@ func (h *Home) Remove(id string) (management.DeviceRemoved, error) {
 	}
 	v := h.view(gone)
 	lent := slices.Clone(h.keys)
+	delete(h.statuses, id)
 	c := h.conns[id]
 	for rid, r := range h.requests {
 		if r.answer.State == answerApproved && r.view.CoreID == id {

@@ -39,6 +39,36 @@ type Device struct {
 	MissingReportedAt *time.Time `json:"missing_reported_at,omitempty"`
 
 	Requests *DeviceRequests `json:"requests,omitempty"`
+
+	// Status is what the device last reported of its own accounts and packages, kept until
+	// this home stops or the device is removed.
+	Status *DeviceStatus `json:"status,omitempty"`
+}
+
+type DeviceStatus struct {
+	ReportedAt   time.Time       `json:"reported_at"`
+	Accounts     []DeviceAccount `json:"accounts"`
+	MoreAccounts int             `json:"more_accounts,omitempty"`
+	Packages     []DevicePackage `json:"packages"`
+	MorePackages int             `json:"more_packages,omitempty"`
+}
+
+type DeviceAccount struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Label     string `json:"label,omitempty"`
+	Extension string `json:"extension,omitempty"`
+	Source    string `json:"source"`
+	State     string `json:"state"`
+	Reason    string `json:"reason,omitempty"`
+	Disabled  bool   `json:"disabled,omitempty"`
+}
+
+type DevicePackage struct {
+	ID      string `json:"id"`
+	Version string `json:"version,omitempty"`
+	State   string `json:"state"`
+	Error   string `json:"error,omitempty"`
 }
 
 type DeviceRequests struct {

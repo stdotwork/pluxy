@@ -1127,6 +1127,17 @@ device links to this pluxy.
 
 Decline a link request, named by its match phrase (or the device's name or the request ID).
 
+### `pluxy device show <device>`
+
+A linked device, named by its name or ID: whether it is online, its pluxy version and system, and its
+own accounts and packages as it last reported them, with when. Each account shows its provider,
+whether it is the device's own (`this device`) or lent by this pluxy (`the home`), its state
+(`turned off` when it is) and why. A device reports them each time it connects and again when
+they change, at most every 5 seconds; this pluxy keeps the last report until it stops or the
+device is removed. A device that has not reported since this pluxy started, or whose pluxy is older
+than the report, says so. `--json` prints the device as [`GET /devices`](management-api.md#devices-and-home-link)
+lists it, with `status`.
+
 ### `pluxy device remove <device>`
 
 Unlink a device, named by its name or ID: its link token stops working, and a device online is told
