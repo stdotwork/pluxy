@@ -390,6 +390,40 @@ test("Rest an account after it fails sends the inverse of disable-cooling", asyn
   });
 });
 
+test("a switch turned back before the page has read core again is sent on the version its first change made", async () => {
+  let stored: CoreSettings = { ...settings(), hash: "h0" };
+  let saves = 0;
+  let reads = 0;
+  const page = await mount(
+    {
+      "GET /settings": () => {
+        reads++;
+        return reads === 2 ? (new Promise(() => {}) as unknown as Reply<unknown>) : ok(stored);
+      },
+      "PATCH /settings": (call: Call) => {
+        const { base_hash, ...change } = call.body as {
+          base_hash?: string;
+          routing: Partial<CoreSettings["routing"]>;
+        };
+        if (base_hash !== stored.hash) return { status: 409, error: { code: "conflict", message: "stale" } };
+        stored = { ...stored, routing: { ...stored.routing, ...change.routing }, hash: `h${++saves}` };
+        return ok(stored);
+      },
+    },
+    "rules",
+  );
+  const box = toggle(page.root, "Rest an account after it fails");
+  await flip(box);
+  expect(stored.routing.disable_cooling).toBe(true);
+  await flip(box);
+  expect(page.changes().map((c) => c.body)).toEqual([
+    { routing: { disable_cooling: true }, base_hash: "h0" },
+    { routing: { disable_cooling: false }, base_hash: "h1" },
+  ]);
+  expect(stored.routing.disable_cooling).toBe(false);
+  expect(box.checked).toBe(true);
+});
+
 test("Show tools when a limit resets is the usage-limit quota response", async () => {
   const page = await mountRules();
   const box = toggle(page.root, "Show tools when a limit resets");
