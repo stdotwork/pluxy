@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -335,39 +337,46 @@ func TestStartFailuresStayUnderTheDeadline(t *testing.T) {
 }
 
 func TestStartLimitErrorSaysWhereTheStartWas(t *testing.T) {
-	const startTimeout = 500 * time.Millisecond
-	dir := fakePackage(t, "silent")
-	_, err := Start(filepath.Join(dir, ManifestFile), Options{StartTimeout: startTimeout, Log: io.Discard})
-	if err == nil {
-		t.Fatal("Start succeeded, want an error")
-	}
-	msg := err.Error()
-	t.Log(msg)
-	if !strings.HasPrefix(msg, "extension hosttest/silent sent no handshake within 500ms (") {
-		t.Errorf("error = %q, want the start limit's error", msg)
-	}
-	var took time.Duration
-	_, rest, ok := strings.Cut(msg, "starting its process took ")
-	if ok {
-		took, err = time.ParseDuration(strings.FieldsFunc(rest, func(r rune) bool { return r == ';' || r == ')' })[0])
-	}
-	if !ok || err != nil || took <= 0 || took >= startTimeout {
-		t.Errorf("error = %q, want how long starting the process took, between 0 and %s", msg, startTimeout)
-	}
-	want := []string{"handshake: not read"}
-	if runtime.GOOS == "linux" {
-		want = []string{"; handshake: not read, no bytes waiting in its stdout;", "; process state S;", "; wchan "}
-	}
-	for _, w := range want {
-		if !strings.Contains(msg, w) {
-			t.Errorf("error = %q, want it to contain %q", msg, w)
+	for _, startTimeout := range []time.Duration{500 * time.Millisecond, 2 * time.Second, 5 * time.Second} {
+		dir := fakePackage(t, "silent")
+		_, err := Start(filepath.Join(dir, ManifestFile), Options{StartTimeout: startTimeout, Log: io.Discard})
+		if err == nil {
+			t.Fatal("Start succeeded, want an error")
 		}
+		msg := err.Error()
+		t.Log(msg)
+		if !strings.HasPrefix(msg, "extension hosttest/silent sent no handshake within "+startTimeout.String()+" (") {
+			t.Errorf("error = %q, want the start limit's error", msg)
+		}
+		var took time.Duration
+		_, rest, ok := strings.Cut(msg, "starting its process took ")
+		if ok {
+			took, err = time.ParseDuration(strings.FieldsFunc(rest, func(r rune) bool { return r == ';' || r == ')' })[0])
+		}
+		if !ok || err != nil || took <= 0 || took >= startTimeout {
+			t.Errorf("error = %q, want how long starting the process took, between 0 and %s", msg, startTimeout)
+		}
+		want := []string{"handshake: not read"}
+		if runtime.GOOS == "linux" {
+			want = []string{"; handshake: not read, no bytes waiting in its stdout;", "; process state S;", "; wchan "}
+		}
+		for _, w := range want {
+			if !strings.Contains(msg, w) {
+				t.Errorf("error = %q, want it to contain %q", msg, w)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, "pid")); errors.Is(err, fs.ErrNotExist) {
+			t.Logf("the fake extension was stopped after %s, before it wrote its pid: trying again with longer", startTimeout)
+			continue
+		}
+		pid := readPID(t, filepath.Join(dir, "pid"))
+		if testenv.ProcessExists(pid) {
+			_ = testenv.KillProcess(pid)
+			t.Errorf("after Start failed, process %d still exists or was not reaped", pid)
+		}
+		return
 	}
-	pid := readPID(t, filepath.Join(dir, "pid"))
-	if testenv.ProcessExists(pid) {
-		_ = testenv.KillProcess(pid)
-		t.Errorf("after Start failed, process %d still exists or was not reaped", pid)
-	}
+	t.Fatal("the fake extension never wrote its pid before Start gave up on it")
 }
 
 func TestLateHandshakeFailsWithTheStartLimitError(t *testing.T) {
