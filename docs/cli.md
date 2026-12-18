@@ -1222,6 +1222,9 @@ second. When the share is the route pluxy took over at its share port, one that 
 so before the share, that route stays and so do its connections; connections through any other route
 or proxy to core are ended only when pluxy removes a route of its own, and when no route was removed,
 such as when Tailscale is gone, nothing is ended. A device linked at the share's address stays offline while core is not shared.
+Unshare reads `GET /devices` before and after, and when a linked device that was online is offline
+after, it names those devices in a warning on stderr (also with `--json`), with
+`pluxy network share <method>` to bring them back.
 
 ## Routing and models
 
