@@ -296,7 +296,8 @@ other than its flags exits 2; `pluxy mcp -h` prints its flags.
 An agent on another computer, or in a sandbox that cannot run `pluxy`, reaches the same tools over
 HTTP at core's `/mcp`, with an agent key that [`pluxy key agent add`](#pluxy-key-agent-add) makes and
 prints. That key reaches the tools about accounts and requests that only read and nothing else: not
-`set_client_model`, not `clients`, not the request or reply bodies, the client addresses or the
+`set_client_model`, not `clients`, not `pin_session` or `unpin_session` (pin a session there with
+[`pluxy session pin`](#pluxy-session-pin-session-account) on core's computer), not the request or reply bodies, the client addresses or the
 headers of the request log (`request_detail` takes no `include_bodies` there), and no other route of
 core; it works whatever `management_allow_remote` says ([management-api.md](management-api.md#agent-tools-over-http)).
 The address is core's as the agent's computer reaches it, such as `http://192.168.1.20:7589/mcp`;

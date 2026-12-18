@@ -1327,9 +1327,10 @@ token the person gives the agent's MCP settings by hand.
 
 An agent key reaches the tools about pluxy's accounts and requests that only read: `status`,
 `quota`, `refresh_quota`, `models`, `route`, `recent_requests` and `request_detail`. It does not
-reach `set_client_model`, which changes a coding tool's settings on core's computer, nor `clients`,
-which scans core's computer for coding tools and describes them. `tools/list` leaves both out, and
-a call of one is the JSON-RPC error for an unknown tool (`-32602`).
+reach `set_client_model`, which changes a coding tool's settings on core's computer, `clients`,
+which scans core's computer for coding tools and describes them, or `pin_session` and
+`unpin_session`, which change how a session is routed. `tools/list` leaves them out, and a call of
+one is the JSON-RPC error for an unknown tool (`-32602`).
 
 - `request_detail` leaves out what stays with a caller on core's computer. The request log of a
   request keeps its sections and status lines, and each body (the request's, each upstream
