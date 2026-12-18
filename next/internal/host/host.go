@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/format"
+	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/scrub"
@@ -685,6 +686,9 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 	case <-e.exited:
 		return failed(llm.CodeExtensionUnavailable, fmt.Sprintf("extension %s is not running", e.manifest.ID))
 	default:
+	}
+	if (op == protocol.OpGenerate || op == protocol.OpCountTokens) && e.manifest.ID != "pluxy/claude" {
+		req = anthropicmessages.ClearTranslatedToolUses(req)
 	}
 	proxy, perr := e.outbound(&account, clientHeaders(ctx))
 	if perr != nil {

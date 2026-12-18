@@ -145,7 +145,7 @@ func TestAnthropicModelListFollowsTheModelsAPI(t *testing.T) {
 	}
 
 	sameJSON(t, "gpt-x capabilities", byID["gpt-x"]["capabilities"], `{"batch":{"supported":false},"citations":{"supported":false},"code_execution":{"supported":false},
- "context_management":{"clear_thinking_20251015":{"supported":false},"clear_tool_uses_20250919":{"supported":false},"compact_20260112":{"supported":false},"supported":false},
+ "context_management":{"clear_thinking_20251015":{"supported":false},"clear_tool_uses_20250919":{"supported":true},"compact_20260112":{"supported":false},"supported":true},
  "effort":{"high":{"supported":true},"low":{"supported":true},"max":{"supported":false},"medium":{"supported":false},"supported":true,"xhigh":{"supported":false}},
  "image_input":{"supported":true},"pdf_input":{"supported":false},
  "server_tools":{"code_execution":{"supported":false},"supported":false,"web_search":{"supported":false}},

@@ -109,10 +109,12 @@ var responsesFormat = clientFormat{
 }
 
 var messagesFormat = clientFormat{
-	format:    llm.FormatAnthropicMessages,
-	parse:     bodyOnly(anthropicmessages.ParseRequest),
-	stream:    func(w io.Writer, _ llm.Request) eventWriter { return anthropicmessages.NewStreamWriter(w) },
-	aggregate: func(llm.Request) aggregator { return anthropicmessages.NewAggregator() },
+	format: llm.FormatAnthropicMessages,
+	parse:  bodyOnly(anthropicmessages.ParseRequest),
+	stream: func(w io.Writer, req llm.Request) eventWriter {
+		return anthropicmessages.NewStreamWriter(w).WithContextEdits(req)
+	},
+	aggregate: func(req llm.Request) aggregator { return anthropicmessages.NewAggregator().WithContextEdits(req) },
 	errorBody: anthropicmessages.ErrorResponse,
 	headers:   slices.Concat(anthropicmessages.Headers, anthropicmessages.ClientHeaders, anthropicmessages.ClaudeCodeHeaders),
 }

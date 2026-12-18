@@ -515,15 +515,30 @@ type StreamWriter struct {
 	ended  bool
 	failed bool
 
-	blocks map[int]*streamBlock
-	held   streamerror.Held
-	active *streamBlock
-	queue  []*streamBlock
-	next   int
+	blocks   map[int]*streamBlock
+	held     streamerror.Held
+	active   *streamBlock
+	queue    []*streamBlock
+	next     int
+	editBody []byte
 }
 
 func NewStreamWriter(w io.Writer) *StreamWriter {
 	return &StreamWriter{w: w, blocks: map[int]*streamBlock{}}
+}
+
+func (s *StreamWriter) WithContextEdits(req llm.Request) *StreamWriter {
+	if n := req.Native; n != nil && n.Format == format {
+		s.editBody = n.Body
+	}
+	return s
+}
+
+func contextManagement(body []byte, upFormat string) json.RawMessage {
+	if upFormat == "" || upFormat == format || len(body) == 0 {
+		return nil
+	}
+	return AppliedContextEdits(body)
 }
 
 func (s *StreamWriter) Losses() []llm.Loss { return s.b.cites.WithLoss(s.b.losses) }
@@ -763,7 +778,11 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		if searched {
 			usage["server_tool_use"] = obj{"web_search_requests": 1}
 		}
-		if err := s.emit("message_delta", obj{"delta": obj{"stop_reason": b.stopReason(), "stop_sequence": nil}, "usage": usage}); err != nil {
+		delta := obj{"delta": obj{"stop_reason": b.stopReason(), "stop_sequence": nil}, "usage": usage}
+		if cm := contextManagement(s.editBody, b.upFormat); cm != nil {
+			delta["context_management"] = cm
+		}
+		if err := s.emit("message_delta", delta); err != nil {
 			return err
 		}
 		return s.emit("message_stop", obj{})
@@ -785,17 +804,25 @@ type aggBlock struct {
 }
 
 type Aggregator struct {
-	b       builder
-	blocks  map[int]*aggBlock
-	order   []int
-	sources []llm.Source
-	query   string
-	final   json.RawMessage
-	acc     accumulator
-	meter   replysize.Meter
+	b        builder
+	blocks   map[int]*aggBlock
+	order    []int
+	sources  []llm.Source
+	query    string
+	final    json.RawMessage
+	acc      accumulator
+	meter    replysize.Meter
+	editBody []byte
 }
 
 func NewAggregator() *Aggregator { return &Aggregator{blocks: map[int]*aggBlock{}} }
+
+func (a *Aggregator) WithContextEdits(req llm.Request) *Aggregator {
+	if n := req.Native; n != nil && n.Format == format {
+		a.editBody = n.Body
+	}
+	return a
+}
 
 func (a *Aggregator) Losses() []llm.Loss {
 	return a.b.cites.WithLoss(append(slices.Clip(a.b.losses), a.acc.losses...))
@@ -971,8 +998,12 @@ func (a *Aggregator) Response() ([]byte, error) {
 	if hasSearch {
 		usage["server_tool_use"] = obj{"web_search_requests": 1}
 	}
-	return json.Marshal(obj{"id": b.id, "type": "message", "role": "assistant", "model": b.model, "content": content,
-		"stop_reason": b.stopReason(), "stop_sequence": nil, "usage": usage})
+	msg := obj{"id": b.id, "type": "message", "role": "assistant", "model": b.model, "content": content,
+		"stop_reason": b.stopReason(), "stop_sequence": nil, "usage": usage}
+	if cm := contextManagement(a.editBody, b.upFormat); cm != nil {
+		msg["context_management"] = cm
+	}
+	return json.Marshal(msg)
 }
 
 type accumulator struct {
