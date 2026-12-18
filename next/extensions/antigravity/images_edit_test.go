@@ -78,6 +78,20 @@ func TestAntigravityImagesEditSendsTheImagesBeforeThePrompt(t *testing.T) {
 	}
 }
 
+func TestAntigravityImagesEditWithoutASizeKeepsTheImagesShape(t *testing.T) {
+	ext, srv, acct := imageTestExtension(t)
+
+	body := `{"model":"gemini-3.1-flash-image","prompt":"make it night","size":"auto","images":[{"image_url":"data:image/png;base64,` + editPNG + `"}]}`
+	decodeImagesReplyAs(t, imageEvents(t, ext, acct, "gemini-3.1-flash-image", llm.FormatOpenAIImagesEdits, body), llm.FormatOpenAIImagesEdits)
+	requests := srv.Requests()
+	if len(requests) != 1 {
+		t.Fatalf("upstream got %d requests, want 1", len(requests))
+	}
+	if strings.Contains(string(requests[0].Body), "imageConfig") || strings.Contains(string(requests[0].Body), "aspectRatio") {
+		t.Errorf("an edit with size auto names an aspect ratio: %s", requests[0].Body)
+	}
+}
+
 func TestAntigravityImagesEditRefusals(t *testing.T) {
 	ext, srv, acct := imageTestExtension(t)
 	srv.Generate = func(w http.ResponseWriter, r *http.Request, req agtest.Request) {
@@ -103,6 +117,9 @@ func TestAntigravityImagesEditRefusals(t *testing.T) {
 		{"high quality", edit(`,"images":[` + image + `],"quality":"high"`), llm.CodeUnsupported, true, "quality"},
 		{"url reply", edit(`,"images":[` + image + `],"response_format":"url"`), llm.CodeUnsupported, true, "response_format"},
 		{"transparent background", edit(`,"images":[` + image + `],"background":"transparent"`), llm.CodeUnsupported, true, "background"},
+		{"high fidelity", edit(`,"images":[` + image + `],"input_fidelity":"high"`), llm.CodeUnsupported, true, "input_fidelity"},
+		{"jpeg output", edit(`,"images":[` + image + `],"output_format":"jpeg"`), llm.CodeUnsupported, true, "output_format"},
+		{"low moderation", edit(`,"images":[` + image + `],"moderation":"low"`), llm.CodeUnsupported, true, "moderation"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			events := imageEvents(t, ext, acct, "gemini-3.1-flash-image", llm.FormatOpenAIImagesEdits, tc.body)

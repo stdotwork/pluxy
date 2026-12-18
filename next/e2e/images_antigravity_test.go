@@ -43,7 +43,9 @@ func TestAntigravityImagesEditFromAForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	part.Write(png)
+	if _, err := part.Write(png); err != nil {
+		t.Fatal(err)
+	}
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}

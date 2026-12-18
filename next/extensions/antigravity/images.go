@@ -51,8 +51,8 @@ type inlineData struct {
 const maxInlineEditBytes = 20 * 1000 * 1000
 
 type imageGenerationConfig struct {
-	CandidateCount int         `json:"candidateCount"`
-	ImageConfig    imageConfig `json:"imageConfig"`
+	CandidateCount int          `json:"candidateCount"`
+	ImageConfig    *imageConfig `json:"imageConfig,omitempty"`
 }
 
 type imageConfig struct {
@@ -84,6 +84,10 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			Message:   fmt.Sprintf("the Antigravity extension does not serve %q", format),
 		}
 	}
+	inner, err := readImagesRequest(call.Request)
+	if err != nil {
+		return err
+	}
 	s, c, data, err := signedInAccount(call)
 	if err != nil {
 		return err
@@ -100,10 +104,6 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			Retryable: true,
 			Message:   fmt.Sprintf("model %q does not support image generation", call.Request.Model),
 		}
-	}
-	inner, err := readImagesRequest(call.Request)
-	if err != nil {
-		return err
 	}
 	env := imageEnvelope{
 		Project:     data.ProjectID,
@@ -243,7 +243,7 @@ func readImagesRequest(r llm.Request) (imageInnerRequest, error) {
 	if err != nil {
 		return out, err
 	}
-	if ratio == "" {
+	if ratio == "" && !edit {
 		ratio = "1:1"
 	}
 	var parts []imagePart
@@ -253,9 +253,9 @@ func readImagesRequest(r llm.Request) (imageInnerRequest, error) {
 		}
 	}
 	out.Contents = []imageContent{{Role: "user", Parts: append(parts, imagePart{Text: prompt})}}
-	out.GenerationConfig = imageGenerationConfig{
-		CandidateCount: 1,
-		ImageConfig:    imageConfig{AspectRatio: ratio},
+	out.GenerationConfig = imageGenerationConfig{CandidateCount: 1}
+	if ratio != "" {
+		out.GenerationConfig.ImageConfig = &imageConfig{AspectRatio: ratio}
 	}
 	return out, nil
 }
