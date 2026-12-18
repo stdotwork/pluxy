@@ -186,8 +186,9 @@ nothing it could not already do by running `pluxy`.
 The tools answer what an agent needs while it works: quota left and when it resets, the models it
 can ask for, which accounts would serve a model and why the others are left out, which requests
 failed and why, and which coding tools are connected. Agents may read, read an account's quota
-again, and change the model a coding tool starts with; turning accounts off, settings, keys and
-extensions stay with the person. The set is small on purpose, since each tool's description costs
+again, change the model a coding tool starts with, and pin their own session to an account (see
+[Session pins](#session-pins)); turning accounts off, settings, keys and extensions stay with the
+person. The set is small on purpose, since each tool's description costs
 the agent context, and a request's log leaves out the prompts unless asked. The server speaks the
 current protocol revision and the earlier ones that start with `initialize`, because coding tools
 move to new revisions at different times. Agents on other computers reach the tools that only read
@@ -196,7 +197,7 @@ over HTTP, with a key of their own ([Agent keys](#agent-keys)). See [cli.md](../
 Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI adds `pluxy mcp` as its MCP server by default, since a connected
 tool's agent should not need setting up by hand; the person can leave it out or turn it off alone.
 Its read-only tools are allowed in the tool's own permission settings so the agent is not asked for
-each, while `set_client_model` still asks, and the entry is only the command, so no secret is
+each, while the tools that change something (`set_client_model`, `pin_session`, `unpin_session`) still ask, and the entry is only the command, so no secret is
 written. OpenCode gets the form both OpenCode 1 and 2 read, and its own 2.x form only where the file
 already uses it, so a file never gets a section the installed version would not read; Pi has no
 setting to ask before a tool runs, so it runs them all. A tool stays `unsupported` until its
@@ -223,6 +224,31 @@ without waiting for focus.
 T3 Code runs agents of its own and lists their MCP servers in its settings file, so the Outside
 tools connect adds the same server there as well (on a first connect, with a switch of its own
 after), written as carefully as T3 Code's quota source, and its disconnect takes both out.
+
+## Session pins
+
+Session affinity keeps a conversation on the account routing first picked and moves it once when
+that account goes out; nobody chooses the account. A pin lets the person, or the agent for them,
+choose it: "keep this session on my work account", or on the account with the most quota left. While
+a session is pinned, each of its requests for a model the account serves goes to that account alone,
+as a request naming it in `X-Pluxy-Account` would, so an agent can get what that header gives
+without setting headers on its own tool's requests. A request for a model the account does not
+serve (a subagent on another provider) routes as usual, so a pin never breaks a session; so does
+every request while routing cannot see the account at all (it was removed, its provider is turned off,
+not installed or not running, or it is lent from another home and still waits for its provider).
+While the account cannot serve a model it serves, the request fails rather than moving, as a header
+pin does, and the error names the pin and how to end it, because a pin that quietly moved would not
+be a pin. A sub-session that names a pinned parent follows the parent's pin unless it has its own.
+
+A pin is routing state, not config: it is kept in memory beside the affinity bindings, at most
+10 000, and it ends with an unpin, when its account is removed, when core restarts, or once the
+session has sent no request for `routing.session_affinity.ttl_ms`, so it never outlasts what
+affinity would keep. Pins are keyed by the session key the request path already reads, across
+client keys and models, and are set through the management API, `pluxy session pin` and the agent
+tools `pin_session` and `unpin_session`, which ask before they run. Those tools find the calling
+session from what the coding tool gives its MCP server: Codex and OpenCode send it with each tool
+call, and Claude Code sets `CLAUDE_CODE_SESSION_ID` when it starts the server, which goes stale after
+`/clear`, so the tool says how to pass the new one. See [cli.md](../cli.md#pluxy-session-pin-session-account).
 
 ## Installers ask first
 

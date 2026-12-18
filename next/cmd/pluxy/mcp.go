@@ -46,6 +46,7 @@ func runMCP(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fun
 		Management: coreOf{configFlag: configPath, urlFlag: addr, keyFlag: key, getenv: getenv},
 		Failure:    mcpFailure,
 		Now:        time.Now,
+		Getenv:     getenv,
 	}
 	server.Serve(context.Background(), stdin, stdout)
 	return exitOK

@@ -249,6 +249,22 @@ func TestRouteSessionPackageOrderAndVirtualModel(t *testing.T) {
 	}
 }
 
+func TestRouteSaysWhyASessionPinDoesNotApply(t *testing.T) {
+	pin := `"session":"s1","session_pin":{"id":"alpha-2","name":"alpha-2","account":"acc_2","expires":"2026-11-20T09:00:00Z","applies":false},"strategy":"round-robin","affinity":true,"left_out":[]`
+	run, _ := routeServer(t, map[string]string{
+		"fake-model":  `{"model":"fake-model",` + pin + `,"order":[{"id":"local-1","account":"acc_1","provider":"test/local","model":"fake-model","pick":"only"}]}`,
+		"alpha-model": `{"model":"alpha-model",` + pin + `,"order":[{"id":"beta-1","account":"acc_3","provider":"test/beta","model":"alpha-model","pick":"only"}],"providers_off":[{"provider":"test/alpha","state":"turned_off","accounts":["alpha-1","alpha-2"]}]}`,
+	})
+	for model, want := range map[string]string{
+		"fake-model":  "session s1 is pinned to alpha-2, which does not serve fake-model, so the pin does not apply to it\n",
+		"alpha-model": "session s1 is pinned to alpha-2, whose provider is turned off, so the pin does not apply to it\n",
+	} {
+		if out, errOut, code := run("route", model, "--session", "s1"); code != exitOK || errOut != "" || !strings.HasPrefix(out, want) {
+			t.Errorf("route %s --session s1: code=%d err=%q out:\n%s\nwant it to start with %q", model, code, errOut, out, want)
+		}
+	}
+}
+
 func TestRouteQuotaShowsAWholePercent(t *testing.T) {
 	for _, c := range []struct {
 		left float64

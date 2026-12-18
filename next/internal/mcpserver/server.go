@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/agenttools"
@@ -68,6 +69,32 @@ type Server struct {
 	Remote     bool
 	Failure    func(command Command, err error) string
 	Now        func() time.Time
+	Getenv     func(string) string
+
+	mu     sync.Mutex
+	client string
+}
+
+func (s *Server) clientName() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.client
+}
+
+func (s *Server) noteClient(name string) {
+	if name == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.client = name
+}
+
+func (s *Server) env(name string) string {
+	if s.Getenv == nil {
+		return ""
+	}
+	return strings.TrimSpace(s.Getenv(name))
 }
 
 type request struct {
@@ -156,10 +183,15 @@ func (s *Server) answer(ctx context.Context, req request) reply {
 		ProtocolVersion string                     `json:"protocolVersion"`
 		Name            string                     `json:"name"`
 		Arguments       arguments                  `json:"arguments"`
+		ClientInfo      clientInfo                 `json:"clientInfo"`
 	}
 	if len(req.Params) > 0 && json.Unmarshal(req.Params, &params) != nil {
 		return reply{ID: req.ID, Error: &rpcError{Code: -32602, Message: "invalid params"}}
 	}
+	if raw, ok := params.Meta[metaPrefix+"clientInfo"]; ok {
+		json.Unmarshal(raw, &params.ClientInfo)
+	}
+	s.noteClient(params.ClientInfo.Name)
 	modern := ""
 	if raw, ok := params.Meta[metaPrefix+"protocolVersion"]; ok {
 		json.Unmarshal(raw, &modern)
@@ -204,7 +236,7 @@ func (s *Server) answer(ctx context.Context, req request) reply {
 		if i < 0 {
 			return reply{ID: req.ID, Error: &rpcError{Code: -32602, Message: "unknown tool " + strconv.Quote(params.Name)}}
 		}
-		result = s.call(ctx, offered[i], params.Arguments)
+		result = s.call(ctx, offered[i], params.Arguments, params.Meta)
 	default:
 		return reply{ID: req.ID, Error: &rpcError{Code: -32601, Message: "method not found: " + req.Method}}
 	}
@@ -233,8 +265,12 @@ func toolList(offered []tool) []any {
 	return list
 }
 
-func (s *Server) call(ctx context.Context, t tool, a arguments) map[string]any {
-	v, err := t.run(&session{ctx: ctx, server: s}, a)
+type clientInfo struct {
+	Name string `json:"name"`
+}
+
+func (s *Server) call(ctx context.Context, t tool, a arguments, meta map[string]json.RawMessage) map[string]any {
+	v, err := t.run(&session{ctx: ctx, server: s, meta: meta}, a)
 	if err != nil {
 		return failed(err)
 	}

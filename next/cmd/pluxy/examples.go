@@ -305,6 +305,15 @@ var commandExamples = map[string][]example{
 	"chain remove": {
 		{"pluxy chain remove claude-sonnet-5-5", "remove a fallback chain"},
 	},
+	"session pins": {
+		{"pluxy session pins", "the pinned sessions and their accounts"},
+	},
+	"session pin": {
+		{"pluxy session pin \"$CLAUDE_CODE_SESSION_ID\" acc_3f2a9c1b", "keep this Claude Code session on one account"},
+	},
+	"session unpin": {
+		{"pluxy session unpin \"$CLAUDE_CODE_SESSION_ID\"", "let routing choose this session's account again"},
+	},
 	"account enable": {
 		{"pluxy account enable acc_3f2a9c1b", "turn an account on"},
 	},

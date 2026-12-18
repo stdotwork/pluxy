@@ -486,6 +486,19 @@ modalities, or an account that names its `models` itself, gets its images.
   turns); the first that can serve wins. The bound account is used while it can serve; otherwise
   the conversation moves and is bound where it was served. Token counts follow the bindings but
   never change them.
+- A session pin (`next/internal/route/pins.go`, kept in `State` beside affinity, at most 10 000)
+  names the account for every request whose sent session key (before a derived key) is pinned,
+  else whose parent session is, across client keys and models. `Router.Generate` looks the pin up
+  (`call.sessionPin`) and moves its expiry to `ttl_ms` after this request. `call.attempts` drops a
+  pin whose account the router does not have, and routes as for an `X-Pluxy-Account` header with
+  the account's public ID only when `Router.pinServes` finds the request's model, or a virtual
+  model's choice, among the account's `models` or last model list; otherwise `call.route` runs the
+  request again without the pin, reusing the router's answer. Any failure of a pinned request ends
+  it with the pin named (`call.pinNote`). `Router.Plan` decides with the same `pinServes` for
+  `GET /route` with a session, and the reply's `session_pin` says whether it applies. Core
+  drops pins of accounts that are gone after each reload and each change of signed-in accounts
+  (`State.RetainPins`, called from `Core.publish` and `Core.accountsChanged`); the routes are in
+  `next/internal/core/manageroute.go`.
 - Blocks on an account or model with more than 30 seconds left, and bans, are saved in
   `state/routing.json` and read back at start; endpoint blocks are not saved. A ban is an account
   routing took out after three refusals in a row (`next/internal/route/takeout.go`), with its class
@@ -633,7 +646,10 @@ protocol revision it speaks (`Server.Answer`, and `Serve` for the standard-input
 tool by calling the management routes the matching command calls, through a `Management` caller
 shaped like `management.Client.Call`, then shapes the reply; `Server.Offer` picks which tools are
 offered. `mcp.go` finds core as every client command does (`target.go`), passes a caller backed by
-`management.Client` and words a tool's failure as the command's error. `internal/mcpserver/server_test.go`
+`management.Client` and its environment, and words a tool's failure as the command's error. The tools
+that act on the calling session (`pin_session`, `unpin_session`, `route`) take it from the tool call's
+`_meta` (Codex's `sessionId`, OpenCode's `ai.opencode/sessionID`), else, when the client that started
+the server named itself `claude-code`, from `CLAUDE_CODE_SESSION_ID` (`session.caller` in `tools.go`). `internal/mcpserver/server_test.go`
 drives the server against a fake core, `cmd/pluxy/mcp_test.go` the program's flags and how it finds
 core, and `e2e/mcp_test.go` the program against a real one. Its tool names, which of them only
 read and which of those core serves over HTTP are in `internal/agenttools`, which core reads too when a connect adds `pluxy mcp` to a coding tool

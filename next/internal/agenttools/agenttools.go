@@ -20,6 +20,8 @@ var Tools = []Tool{
 	{Name: "request_detail", ReadOnly: true, Remote: true},
 	{Name: "clients", ReadOnly: true},
 	{Name: "set_client_model"},
+	{Name: "pin_session"},
+	{Name: "unpin_session"},
 }
 
 func ReadOnly() []string {

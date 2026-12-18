@@ -454,13 +454,31 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 func (r *Router) Generate(ctx context.Context, req Request) Stream {
-	conv := conversationOf(req.LLM)
-	derived := false
-	if req.Session == "" && conv.key != "" {
-		req.Session = conv.key
-		derived = true
+	c := &call{r: r, ctx: ctx, req: req, conv: conversationOf(req.LLM)}
+	c.pinnedTo, c.pinSession = c.sessionPin()
+	if req.Session == "" && c.conv.key != "" {
+		c.req.Session, c.derived = c.conv.key, true
 	}
-	return &call{r: r, ctx: ctx, req: req, conv: conv, derived: derived}
+	return c
+}
+
+func (c *call) sessionPin() (account, session string) {
+	pins := c.r.state.pins
+	if c.req.Session == "" || pins.empty() {
+		return "", ""
+	}
+	now, ttl := c.r.now(), c.r.cfg.AffinityTTL()
+	session = c.req.Session
+	account, ok := pins.touch(session, now, ttl)
+	if !ok && c.req.Pin == "" {
+		if session = c.parentSession(); session != "" {
+			account, ok = pins.touch(session, now, ttl)
+		}
+	}
+	if !ok || c.req.Pin != "" {
+		return "", ""
+	}
+	return account, session
 }
 
 type call struct {
@@ -506,6 +524,12 @@ type call struct {
 	last     bool
 
 	failedUpstream map[string]bool
+
+	pinnedTo   string
+	pinSession string
+	pinAcct    *Account
+	pinMissed  bool
+	answer     routerAnswer
 }
 
 func (c *call) Next() llm.Event {
@@ -558,7 +582,12 @@ func (c *call) anyModel() bool {
 }
 
 func (c *call) route() llm.Event {
+	unpinned := c.req
 	ev := c.attempts()
+	if c.pinMissed {
+		*c = call{r: c.r, ctx: c.ctx, req: unpinned, conv: c.conv, derived: c.derived, started: true, answer: c.answer}
+		ev = c.attempts()
+	}
 	if c.cur == nil {
 		c.virtualEnded(ev.Error)
 	}
@@ -572,8 +601,42 @@ func (c *call) route() llm.Event {
 			e.Exhausted = x
 			ev.Error = &e
 		}
+		if c.pinnedTo != "" {
+			e := *ev.Error
+			e.Message += c.pinNote()
+			ev.Error = &e
+		}
 	}
 	return ev
+}
+
+func (c *call) pinNote() string {
+	return fmt.Sprintf("; session %q is pinned to account %q: unpin it with the agent tool unpin_session or with pluxy session unpin %q",
+		c.pinSession, c.r.state.PublicID(c.pinnedTo), c.pinSession)
+}
+
+func (c *call) missPin() llm.Event {
+	if c.ctx.Err() != nil {
+		return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
+	}
+	c.pinMissed = true
+	return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: "the session's pin does not cover this request", ProviderCode: "model_not_found"})
+}
+
+func (c *call) pinServes(steps []Step, eligible []*Account, served map[string][]string) bool {
+	a := c.pinAcct
+	use := useView
+	if slices.Contains(eligible, a) {
+		if c.r.pinServes(a, steps, served[a.ID]) {
+			return true
+		}
+		use = useWake
+	}
+	return c.r.pinServes(a, steps, c.r.servedAfter(c.ctx, use, []*Account{a}, c.creds, c.r.catalogFunc())[a.ID])
+}
+
+func (r *Router) pinServes(a *Account, steps []Step, list []string) bool {
+	return len(r.targets(steps, []*Account{a}, map[string][]string{a.ID: list})) > 0
 }
 
 func (c *call) setTargets(accounts []*Account, served map[string][]string) {
@@ -586,12 +649,26 @@ func (c *call) attempts() llm.Event {
 	r, model := c.r, c.req.LLM.Model
 	accounts, creds := r.knownSnapshot()
 	c.creds = creds
-	var eligible []*Account
+	if c.pinnedTo != "" {
+		i := slices.IndexFunc(accounts, func(a *Account) bool { return a.ID == c.pinnedTo })
+		if i < 0 {
+			c.pinnedTo = ""
+		} else {
+			c.pinAcct, c.req.Pin = accounts[i], r.state.PublicID(c.pinnedTo)
+		}
+	}
+	if c.pinAcct != nil && c.req.Extensions != nil && !c.req.Extensions(c.pinAcct.Extension) {
+		return c.missPin()
+	}
+	var eligible, unpinned []*Account
 	for _, a := range r.routed(accounts) {
-		if c.req.Pin != "" && !c.pinned(a) || c.req.Extensions != nil && !c.req.Extensions(a.Extension) {
+		if c.req.Extensions != nil && !c.req.Extensions(a.Extension) {
 			continue
 		}
-		eligible = append(eligible, a)
+		unpinned = append(unpinned, a)
+		if c.req.Pin == "" || c.pinned(a) {
+			eligible = append(eligible, a)
+		}
 	}
 	if c.anyModel() {
 		c.steps = []Step{{}}
@@ -614,12 +691,18 @@ func (c *call) attempts() llm.Event {
 		}
 		if !c.chain {
 			if vm := c.virtualModel(model, eligible, served); vm != nil {
-				steps, e := c.virtualSteps(vm, eligible, served)
+				steps, e := c.virtualSteps(vm, eligible, unpinned, served)
+				if c.pinMissed {
+					return c.missPin()
+				}
 				if e != nil {
 					return errorEvent(e)
 				}
 				c.steps, c.chain, c.vm = steps, true, vm
 			}
+		}
+		if c.pinAcct != nil && !c.pinServes(c.steps, eligible, served) {
+			return c.missPin()
 		}
 		c.setTargets(eligible, served)
 		if len(c.capable) == 0 && len(c.held) == 0 {
