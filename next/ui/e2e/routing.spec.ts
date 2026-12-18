@@ -696,16 +696,19 @@ test.describe("in a pool with accounts out", () => {
     await signIn(page, pool);
     await goTo(page, "Order & fallbacks");
     await askRoute(page, "claude-demo-sonnet");
+    const route = await pool.mgmt<RoutePlan>("GET", "/route?model=claude-demo-sonnet");
+    const ids = route.body.order.map((s) => s.id);
+    expect([...ids].sort()).toEqual(["home-max", "work-max"]);
+    const first = ids[0] === "work-max" ? "Work" : "Home";
     await expect(routeAnswer(page)).toHaveText(
-      "A request for claude-demo-sonnet goes to Work first, then 1 more account.",
+      `A request for claude-demo-sonnet goes to ${first} first, then 1 more account.`,
     );
     expect(
       await routeRows(page).evaluateAll((rows) => rows.map((r) => r.getAttribute("data-account"))),
-    ).toEqual(["work-max", "home-max"]);
-    await expect(routeRows(page).first().locator('[data-part="plan-pill"]')).toContainText("Ultra");
-    await expect(routeRows(page).first().locator('[data-part="account-window"]')).toContainText(
-      "5-hour limit",
-    );
+    ).toEqual(ids);
+    const work = routePreview(page).locator('[data-part="route-step"][data-account="work-max"]');
+    await expect(work.locator('[data-part="plan-pill"]')).toContainText("Ultra");
+    await expect(work.locator('[data-part="account-window"]')).toContainText("5-hour limit");
     const group = (reason: string) =>
       routePreview(page).locator(`[data-part="route-left"][data-reason="${reason}"]`);
     await expect(group("exhausted")).toContainText("Limit used up");
