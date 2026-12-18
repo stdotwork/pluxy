@@ -50,6 +50,18 @@ func TestConnOwnerNamesTheProcessThatOpenedTheConnection(t *testing.T) {
 	}
 }
 
+func TestAConnectionOfThisProcessIsThisUsersUntilItCloses(t *testing.T) {
+	client, server := connPair(t, "tcp4", "127.0.0.1:0", "127.0.0.1")
+	peer, local := addrPort(server.RemoteAddr()), addrPort(server.LocalAddr())
+	if u := openedByThisUser(peer, local); u != connUserThis {
+		t.Errorf("a connection this test's process opened: %v, want this user's", u)
+	}
+	client.Close()
+	if u := openedByThisUser(peer, local); u != connUserUnknown {
+		t.Errorf("after the client closed its end: %v, want unknown", u)
+	}
+}
+
 func TestLocalSystemServicePID(t *testing.T) {
 	procs, ok := processList()
 	if !ok {
