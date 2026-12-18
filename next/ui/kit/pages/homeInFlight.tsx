@@ -142,17 +142,21 @@ export function InFlightNow(props: {
   const finished = useRef(new Map<string, number>());
   const live = useRef(true);
   const soon = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const reading = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
       clearTimeout(soon.current);
+      reading.current?.abort();
     };
   }, []);
   const load = useCallback((): Promise<void> => {
     if (busy.current) return busy.current;
     during.current = [];
-    const read = answerWithin(api.requestsNow(), READ_MS, t("readLate"))
+    const control = new AbortController();
+    reading.current = control;
+    const read = answerWithin(api.requestsNow(control.signal), READ_MS, t("readLate"))
       .then((r) => {
         if (!live.current) return;
         if (r.status === 401) return unauthorized();
@@ -164,6 +168,7 @@ export function InFlightNow(props: {
       })
       .catch(() => {})
       .finally(() => {
+        control.abort();
         busy.current = undefined;
       });
     busy.current = read;

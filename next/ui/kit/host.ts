@@ -18,6 +18,7 @@ export interface Reply<T> {
 
 export interface CallOptions {
   ifMatch?: string;
+  signal?: AbortSignal;
 }
 
 export interface StreamEnd {
