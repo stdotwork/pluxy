@@ -1,16 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, nav, openPanel, signIn, useCore } from "./support";
+import { freePort, goTo, nav, openPanel, signIn, useCore } from "./support";
 
-const corePort = execFileSync(process.execPath, [
-  "-e",
-  "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{process.stdout.write(String(s.address().port));s.close()})",
-])
-  .toString()
-  .trim();
+const corePort = freePort();
 const core = useCore({ firstRun: true, cpa: true, listen: `127.0.0.1:${corePort}` });
 
 interface Accounts {

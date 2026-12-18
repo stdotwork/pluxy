@@ -1,7 +1,39 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, type Locator, type Page, type Request, test } from "@playwright/test";
+
+const handedOut = new Set<number>();
+
+const PICK_PORT = `
+const net = require("net");
+const taken = new Set(JSON.parse(process.argv[1]));
+const tryPort = (left) => {
+  if (left === 0) {
+    const s = net.createServer().listen(0, "127.0.0.1", () => {
+      process.stdout.write(String(s.address().port));
+      s.close();
+    });
+    return;
+  }
+  const port = 20000 + Math.floor(Math.random() * 12768);
+  if (taken.has(port)) return tryPort(left - 1);
+  const s = net.createServer();
+  s.once("error", () => tryPort(left - 1));
+  s.listen(port, "127.0.0.1", () => s.close(() => process.stdout.write(String(port))));
+};
+tryPort(1000);
+`;
+
+export function freePort(): number {
+  const port = Number(
+    execFileSync(process.execPath, ["-e", PICK_PORT, JSON.stringify([...handedOut])])
+      .toString()
+      .trim(),
+  );
+  handedOut.add(port);
+  return port;
+}
 
 export interface StorePaths {
   folder: string;
