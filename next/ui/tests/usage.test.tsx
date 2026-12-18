@@ -356,6 +356,11 @@ test("a key is shown by its label, else as Key sk…48, and a key not on this pl
   expect(usageKeyName("3fa9c1d2e4b5a6c7d8e9f0a1", keys)).toBe("A key not on this pluxy (3fa9c1)");
 });
 
+test("while the key list is not read, Usage does not say a key is missing from this pluxy", () => {
+  expect(usageKeyName("3fa9c1d2e4b5a6c7d8e9f0a1", undefined)).toBe("Key 3fa9c1");
+  expect(usageKeyName("3fa9c1d2e4b5a6c7d8e9f0a1", undefined, "Old tool")).toBe("Old tool");
+});
+
 test("filters go into the address and come back out of it", () => {
   const f = {
     ...NO_FILTERS,

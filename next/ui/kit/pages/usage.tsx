@@ -54,6 +54,7 @@ const t = strings("usage", {
   thisPluxy: "This pluxy",
   noKey: "Not from a tool (extensions)",
   keyElsewhere: "A key not on this pluxy ({id})",
+  keyUnread: "Key {id}",
   noAccount: "No account took them",
   requests: "Requests",
   paid: "Paid",
@@ -286,7 +287,7 @@ export function speedText(
 }
 
 export const usageKeyName = (id: string, keys?: ClientKey[], label?: string): string =>
-  keyName(id, keys, label) ?? t("keyElsewhere", { id: id.slice(0, 6) });
+  keyName(id, keys, label) ?? t(keys ? "keyElsewhere" : "keyUnread", { id: id.slice(0, 6) });
 
 export function UsagePage() {
   const { api } = useKit();
