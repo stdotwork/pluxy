@@ -147,9 +147,9 @@ func TestAnthropicWireReplyCarriesTheEditsThatRan(t *testing.T) {
 	if len(edits) == 0 {
 		t.Fatal("the clear did not run")
 	}
-	start := []byte(`{"message":{"content":[],"id":"msg_1","model":"k","role":"assistant","stop_reason":null,"stop_sequence":null,"type":"message","usage":{"input_tokens":1,"output_tokens":0}},"type":"message_start"}`)
-	delta := []byte(`{"delta":{"stop_reason":"end_turn","stop_sequence":null},"type":"message_delta","usage":{"output_tokens":1}}`)
-	message := []byte(`{"content":[{"text":"ok","type":"text"}],"id":"msg_1","model":"k","role":"assistant","stop_reason":"end_turn","stop_sequence":null,"type":"message","usage":{"input_tokens":1,"output_tokens":1}}`)
+	start := []byte(fmt.Sprintf(`{"message":{"content":[],"id":%q,"model":"k","role":"assistant","stop_reason":null,"stop_sequence":null,"type":"message","usage":{"input_tokens":1,"output_tokens":0}},"type":"message_start"}`, "msg_1"))
+	delta := []byte(fmt.Sprintf(`{"delta":{"stop_reason":%q,"stop_sequence":null},"type":"message_delta","usage":{"output_tokens":1}}`, "end_turn"))
+	message := []byte(fmt.Sprintf(`{"content":[{"text":"ok","type":"text"}],"id":%q,"model":"k","role":"assistant","stop_reason":"end_turn","stop_sequence":null,"type":"message","usage":{"input_tokens":1,"output_tokens":1}}`, "msg_1"))
 	events := []llm.Event{
 		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "msg_1", Model: "k", Format: format, ContextEdits: edits}, Raw: start},
 		{Type: llm.EventNative, Raw: delta},
