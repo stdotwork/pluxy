@@ -10,6 +10,7 @@ import {
   LINK_CHANGED,
   type LinkRequest,
   type LinkStatus,
+  type NetworkNote,
   type NoAddressWhy,
 } from "../api/devices";
 import { SegmentedControl, StateChip } from "../base";
@@ -85,6 +86,9 @@ const t = strings("devices", {
   needsHttps:
     "This computer's addresses are not on a home network or a tailnet, and a device links to those only over https.",
   needsHttpsHow: "Turn on Use HTTPS in {network}, then come back here.",
+  needsHttpsNoNetwork:
+    "This computer's addresses are not on a home network, so a device links to them over plain http only through a network that encrypts them.",
+  noteFix: "To fix: {fix}.",
   noAddress: "This computer has no network address a device could reach this pluxy at.",
   noAddressHow: "Connect it to a network, or check {network}.",
   network: "Network settings",
@@ -391,7 +395,7 @@ function LinkHowTo(props: { address: LinkAddress; sharing: boolean }) {
         </div>
       );
     case "closed":
-      return <NoAddress why={a.why} sharing={props.sharing} />;
+      return <NoAddress why={a.why} note={a.note} sharing={props.sharing} />;
     default: {
       const _exhaustive: never = a;
       return _exhaustive;
@@ -399,7 +403,7 @@ function LinkHowTo(props: { address: LinkAddress; sharing: boolean }) {
   }
 }
 
-function NoAddress(props: { why: NoAddressWhy; sharing: boolean }) {
+function NoAddress(props: { why: NoAddressWhy; note?: NetworkNote; sharing: boolean }) {
   const network = <a href="#/settings/network">{t("network")}</a>;
   switch (props.why) {
     case "loopback":
@@ -415,6 +419,16 @@ function NoAddress(props: { why: NoAddressWhy; sharing: boolean }) {
         </Notice>
       );
     case "needs_https":
+      if (props.note) {
+        return (
+          <Notice tone="warn">
+            <p>{t("needsHttpsNoNetwork")}</p>
+            <p>{props.note.message}</p>
+            {props.note.fix && <p>{t("noteFix", { fix: props.note.fix })}</p>}
+            <p>{rich(t("needsHttpsHow"), { network })}</p>
+          </Notice>
+        );
+      }
       return (
         <Notice tone="warn">
           <p>{t("needsHttps")}</p>

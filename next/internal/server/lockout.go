@@ -31,6 +31,8 @@ type lockout struct {
 	failures int
 	hold     time.Duration
 	max      int
+	keep     bool
+	leak     time.Duration
 	swept    time.Time
 	now      func() time.Time
 }
@@ -39,6 +41,7 @@ type attempts struct {
 	key      netip.Prefix
 	failures int
 	last     time.Time
+	leaked   time.Time
 	until    time.Time
 	in       *list.List
 	at       *list.Element
@@ -81,7 +84,7 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 		}
 	}
 	if right {
-		if at != nil {
+		if at != nil && !l.keep {
 			l.forget(at)
 		}
 		return 0, false
@@ -94,6 +97,13 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 		l.clients[key] = at
 	} else if now.Sub(at.last) > lockoutIdle {
 		at.failures = 0
+	} else if l.leak > 0 {
+		n := int(now.Sub(at.leaked) / l.leak)
+		at.failures -= n
+		at.leaked = at.leaked.Add(time.Duration(n) * l.leak)
+	}
+	if at.failures <= 0 {
+		at.failures, at.leaked = 0, now
 	}
 	at.failures++
 	at.last = now
@@ -157,7 +167,9 @@ type throttle struct {
 func newThrottle(name string) *throttle {
 	local, codes := newLockout(lockoutFailures), newLockout(lockoutFailures)
 	local.hold, codes.hold = lockoutLocalFor, lockoutLocalFor
-	return &throttle{name: name, direct: newLockout(lockoutFailures), proxied: newLockout(lockoutFailures), proxy: newLockout(lockoutProxyFailures), local: local, codes: codes}
+	proxy := newLockout(lockoutProxyFailures)
+	proxy.keep, proxy.leak = true, lockoutFor/lockoutProxyFailures
+	return &throttle{name: name, direct: newLockout(lockoutFailures), proxied: newLockout(lockoutFailures), proxy: proxy, local: local, codes: codes}
 }
 
 type gate struct {
@@ -172,6 +184,10 @@ func (t *throttle) gateFor(r *http.Request) gate {
 		g.client, g.proxy, g.counts = a, g.client, t.proxied
 	}
 	return g
+}
+
+func (t *throttle) tailscaleGate(r *http.Request) gate {
+	return gate{name: t.name, client: ClientIP(r), counts: t.proxy}
 }
 
 var thisMachine = netip.MustParseAddr("127.0.0.1")
@@ -198,11 +214,15 @@ func (g gate) record(right bool, what string) time.Duration {
 		var proxyBlockedNow bool
 		left, proxyBlockedNow = g.proxyCounts.attempt(g.proxy, right)
 		if proxyBlockedNow {
-			log.Printf("%s: %d failed %s in a row through the proxy at %s; refusing every call through it for %s", g.name, lockoutProxyFailures, what, g.proxy, lockoutFor)
+			log.Printf("%s: %d failed %s through the proxy at %s; refusing every call through it for %s", g.name, lockoutProxyFailures, what, g.proxy, lockoutFor)
 		}
 	}
 	if left == 0 && !right && blockedNow {
-		log.Printf("%s: %d failed %s in a row from %s; refusing it for %s", g.name, g.counts.failures, what, g.client, g.counts.hold)
+		inARow := " in a row"
+		if g.counts.keep {
+			inARow = ""
+		}
+		log.Printf("%s: %d failed %s%s from %s; refusing it for %s", g.name, g.counts.failures, what, inARow, g.client, g.counts.hold)
 	}
 	return left
 }

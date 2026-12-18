@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os/user"
 	"path/filepath"
 	"regexp"
@@ -130,6 +131,36 @@ func needsOperator(program string) *Problem {
 func devicesAtLoopback() Problem {
 	return Problem{Code: management.TailscaleProblemDevicesAtLoopback,
 		Message: "On this computer pluxy cannot tell which device comes through the share, so the home lists every device that does at 127.0.0.1, not at its tailnet address."}
+}
+
+func handsOverTo(listen string, tls, dualStack bool) bool {
+	target, p := Target(listen, tls, dualStack)
+	return p == nil && strings.Contains(target, "://127.0.0.1:")
+}
+
+func handedOverListen(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil || host != "127.0.0.1" {
+		return listen
+	}
+	return net.JoinHostPort("0.0.0.0", port)
+}
+
+func userspaceNetworking(listen string, handedOver bool) Problem {
+	const own = "this computer's own connections to tailnet addresses do not go through Tailscale, so they never reach the tailnet from here, and pluxy sends no plain http to them"
+	const fix = "to link to a home on the tailnet from this computer, run Tailscale with its own network interface; or give an address of the home this computer reaches without Tailscale, such as an https:// one"
+	if handedOver {
+		return Problem{Code: management.TailscaleProblemUserspace,
+			Message: "Tailscale here runs in userspace networking: " + own + ". Other machines on the tailnet still reach core at this computer's tailnet addresses, because tailscaled passes their connections on to core at 127.0.0.1.",
+			Fix:     fix}
+	}
+	port := "7589"
+	if _, p, err := net.SplitHostPort(listen); err == nil && p != "" && p != "0" {
+		port = p
+	}
+	return Problem{Code: management.TailscaleProblemUserspace,
+		Message: "Tailscale here runs in userspace networking: it passes the tailnet's connections on only to 127.0.0.1, and core listens on " + listen + ", so no tailnet address reaches core. Also, " + own + ".",
+		Fix:     "make core listen on 127.0.0.1 or on every address (pluxy settings set listen=0.0.0.0:" + port + "); to link to a home on the tailnet from this computer, run Tailscale with its own network interface"}
 }
 
 func noAnswer(limitSeconds int, program string) *Problem {

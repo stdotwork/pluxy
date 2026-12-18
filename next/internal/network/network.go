@@ -123,8 +123,14 @@ func (ms Methods) ForDevices(ctx context.Context, within time.Duration) manageme
 func (ms Methods) forDevices(statuses []management.NetworkMethod) management.HomeAddresses {
 	var shares, own, direct []management.NetworkAddress
 	why := ""
+	var userspace *management.NetworkProblem
 	for i, m := range ms {
 		s := statuses[i]
+		for _, n := range s.Notes {
+			if n.Code == management.TailscaleProblemUserspace && userspace == nil {
+				userspace = &n
+			}
+		}
 		if m.Direct() {
 			direct = append(direct, s.Addresses...)
 			if why == "" && s.Problem != nil {
@@ -153,6 +159,9 @@ func (ms Methods) forDevices(statuses []management.NetworkMethod) management.Hom
 	out.Reachable = len(out.Addresses) > 0
 	if !out.Reachable {
 		out.Why = cmp.Or(why, management.WhyNoAddress)
+		if out.Why == management.WhyNeedsHTTPS {
+			out.Note = userspace
+		}
 	}
 	return out
 }

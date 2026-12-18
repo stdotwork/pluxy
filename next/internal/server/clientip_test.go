@@ -156,6 +156,37 @@ func TestRootProxied(t *testing.T) {
 	}
 }
 
+func TestThroughLocalProxy(t *testing.T) {
+	trusted, err := parseTrustedProxies([]string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, peer, local string
+		headers           map[string]string
+		want              bool
+	}{
+		{"tailscale serve, with loopback a trusted proxy", "127.0.0.1:40000", "127.0.0.1:8318", map[string]string{"X-Forwarded-For": "100.64.0.2", "X-Forwarded-Host": "home.tail.example"}, true},
+		{"tailscale serve to localhost", "[::1]:40000", "[::1]:8318", map[string]string{"X-Forwarded-Host": "home.tail.example"}, true},
+		{"IPv4 in IPv6 loopback", "[::ffff:127.0.0.1]:40000", "127.0.0.1:8318", map[string]string{"X-Forwarded-For": "100.64.0.2"}, true},
+		{"a proxy at this computer's own address", "192.168.1.5:40000", "192.168.1.5:8318", map[string]string{"Forwarded": "for=192.168.1.9"}, true},
+		{"a program on this computer", "127.0.0.1:40000", "127.0.0.1:8318", nil, false},
+		{"another machine through its proxy", "192.168.1.9:40000", "192.168.1.5:8318", map[string]string{"X-Forwarded-For": "100.64.0.2"}, false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = c.peer
+		local := net.TCPAddrFromAddrPort(netip.MustParseAddrPort(c.local))
+		r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, net.Addr(local)))
+		for k, v := range c.headers {
+			r.Header.Set(k, v)
+		}
+		r = r.WithContext(context.WithValue(r.Context(), clientKey{}, clientOf(trusted, r)))
+		if got := ThroughLocalProxy(r); got != c.want {
+			t.Errorf("%s: through a local proxy %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestReachedURLScheme(t *testing.T) {
 	trusted, err := parseTrustedProxies([]string{"10.0.0.0/8"})
 	if err != nil {

@@ -17,5 +17,6 @@ func newHTTPServer(handler http.Handler) *http.Server {
 		Handler:           server.WithBodyStall(handler, bodyStall),
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       serverIdleTimeout,
+		ConnContext:       server.ConnContext,
 	}
 }

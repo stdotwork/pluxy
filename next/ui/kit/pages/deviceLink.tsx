@@ -208,6 +208,7 @@ function NearbyHomeList(props: {
   }, []);
   const homes = look.phase === "done" ? look.found.homes : [];
   const note = look.phase === "done" ? look.found.note : undefined;
+  const nothingLookedAt = note !== undefined && note.code !== "https_only";
   return (
     <fieldset class="devices-nearby" aria-busy={look.phase === "looking" ? "true" : undefined}>
       <legend class="label">{t("nearby")}</legend>
@@ -240,17 +241,17 @@ function NearbyHomeList(props: {
       <div class="devices-nearby-status" role="status" aria-live="polite" data-part="nearby-status">
         {look.phase === "looking" && <span class="devices-muted">{t("looking")}</span>}
         {homes.length > 0 && <span class="sr-only">{t("found", { count: homes.length })}</span>}
-        {look.phase === "done" && homes.length === 0 && look.found.complete && !note && (
+        {look.phase === "done" && homes.length === 0 && look.found.complete && !nothingLookedAt && (
           <span class="devices-muted">{t("noneNearby", { count: look.found.online })}</span>
         )}
         {note && <span class="devices-muted">{note.message}</span>}
         {note?.fix && <span class="devices-muted">{t("noteFix", { fix: note.fix })}</span>}
-        {look.phase === "done" && look.found.checked < look.found.online && !note && (
+        {look.phase === "done" && look.found.checked < look.found.online && !nothingLookedAt && (
           <span class="devices-muted">
             {t("stoppedEarly", { checked: look.found.checked, online: look.found.online })}
           </span>
         )}
-        {look.phase === "done" && look.found.unanswered > 0 && !note && (
+        {look.phase === "done" && look.found.unanswered > 0 && !nothingLookedAt && (
           <span class="devices-muted">
             {look.found.unanswered === look.found.online
               ? t("noneAnswered", { count: look.found.online })

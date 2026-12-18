@@ -37,6 +37,11 @@ func installBundled(t *testing.T, base string, ids ...string) {
 
 func bundledRegistry(t *testing.T, programs map[string]string) string {
 	t.Helper()
+	return bundledReleases(t, programs, "0.1.0")
+}
+
+func bundledReleases(t *testing.T, programs map[string]string, versions ...string) string {
+	t.Helper()
 	dir := t.TempDir()
 	pkgs := map[string]any{}
 	for id, prog := range programs {
@@ -44,41 +49,11 @@ func bundledRegistry(t *testing.T, programs map[string]string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m, _ := json.Marshal(map[string]any{
-			"manifest_version": 0, "id": id, "version": "0.1.0", "protocol": []int{0},
-			"programs": map[string]string{platform: "bin/" + testenv.Exe("program")},
-		})
-		var buf bytes.Buffer
-		gz, _ := gzip.NewWriterLevel(&buf, gzip.NoCompression)
-		tw := tar.NewWriter(gz)
-		for _, f := range []struct {
-			name string
-			mode int64
-			body []byte
-			typ  byte
-		}{{"pluxy-extension.json", 0o644, m, tar.TypeReg}, {"bin/", 0o755, nil, tar.TypeDir}, {"bin/" + testenv.Exe("program"), 0o755, body, tar.TypeReg}} {
-			if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.body)), Typeflag: f.typ}); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tw.Write(f.body); err != nil {
-				t.Fatal(err)
-			}
+		releases := []any{}
+		for _, version := range versions {
+			releases = append(releases, bundledRelease(t, dir, id, version, body))
 		}
-		if err := tw.Close(); err != nil {
-			t.Fatal(err)
-		}
-		if err := gz.Close(); err != nil {
-			t.Fatal(err)
-		}
-		name := strings.ReplaceAll(id, "/", "-") + ".tar.gz"
-		if err := os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		sum := sha256.Sum256(buf.Bytes())
-		pkgs[id] = map[string]any{"releases": []any{map[string]any{
-			"version": "0.1.0", "protocol": []int{0},
-			"artifacts": map[string]any{platform: map[string]any{"url": name, "sha256": hex.EncodeToString(sum[:]), "size": buf.Len()}},
-		}}}
+		pkgs[id] = map[string]any{"releases": releases}
 	}
 	index, _ := json.Marshal(map[string]any{"registry_version": 0, "packages": pkgs})
 	path := filepath.Join(dir, "index.json")
@@ -86,6 +61,45 @@ func bundledRegistry(t *testing.T, programs map[string]string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func bundledRelease(t *testing.T, dir, id, version string, body []byte) map[string]any {
+	t.Helper()
+	m, _ := json.Marshal(map[string]any{
+		"manifest_version": 0, "id": id, "version": version, "protocol": []int{0},
+		"programs": map[string]string{platform: "bin/" + testenv.Exe("program")},
+	})
+	var buf bytes.Buffer
+	gz, _ := gzip.NewWriterLevel(&buf, gzip.NoCompression)
+	tw := tar.NewWriter(gz)
+	for _, f := range []struct {
+		name string
+		mode int64
+		body []byte
+		typ  byte
+	}{{"pluxy-extension.json", 0o644, m, tar.TypeReg}, {"bin/", 0o755, nil, tar.TypeDir}, {"bin/" + testenv.Exe("program"), 0o755, body, tar.TypeReg}} {
+		if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.body)), Typeflag: f.typ}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(f.body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	name := strings.ReplaceAll(id, "/", "-") + "-" + version + ".tar.gz"
+	if err := os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(buf.Bytes())
+	return map[string]any{
+		"version": version, "protocol": []int{0},
+		"artifacts": map[string]any{platform: map[string]any{"url": name, "sha256": hex.EncodeToString(sum[:]), "size": buf.Len()}},
+	}
 }
 
 func freePort(t *testing.T) int {

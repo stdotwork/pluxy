@@ -182,8 +182,11 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g := m.throttle.gateFor(r)
-	if here {
+	switch {
+	case here:
 		g = m.throttle.localGate()
+	case !g.proxy.IsValid() && throughUnknownLocalProxy(r) && passedOnByTailscale(r):
+		g = m.throttle.tailscaleGate(r)
 	}
 	if left := g.blocked(); left > 0 {
 		writeBlocked(w, left, "management keys")

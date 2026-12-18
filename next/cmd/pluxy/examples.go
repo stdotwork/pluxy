@@ -135,10 +135,15 @@ var commandExamples = map[string][]example{
 		{"pluxy outside-tool", "the address outside tools read pluxy's quota from, and whether T3 Code on this computer reads it"},
 	},
 	"outside-tool connect": {
-		{"pluxy outside-tool connect t3code", "have T3 Code on core's computer show pluxy's quota, with a key made for it"},
+		{"pluxy outside-tool connect t3code", "have T3 Code on core's computer show pluxy's quota, with a key made for it, and give its agents pluxy mcp"},
+		{"pluxy outside-tool connect t3code --agent-tools=false", "the same without pluxy mcp"},
+	},
+	"outside-tool agent-tools": {
+		{"pluxy outside-tool agent-tools t3code off", "take pluxy mcp out of T3 Code's MCP servers; it keeps reading pluxy's quota"},
+		{"pluxy outside-tool agent-tools t3code on", "give T3 Code's agents pluxy mcp again"},
 	},
 	"outside-tool disconnect": {
-		{"pluxy outside-tool disconnect t3code", "take pluxy out of T3 Code's quota sources and remove its key"},
+		{"pluxy outside-tool disconnect t3code", "take pluxy out of T3 Code's quota sources and MCP servers, and remove its key"},
 	},
 	"key management": {
 		{"pluxy key management", "say where the management key these commands use comes from"},

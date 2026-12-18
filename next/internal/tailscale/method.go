@@ -23,6 +23,7 @@ type Method struct {
 	dualStack bool
 	shareFile string
 	logf      func(string, ...any)
+	ended     func()
 	limit     time.Duration
 
 	mu     sync.Mutex
@@ -37,11 +38,12 @@ type Method struct {
 }
 
 type Options struct {
-	Getenv    func(string) string
-	Listen    func() (listen string, tls bool)
-	DualStack bool
-	ShareFile string
-	Logf      func(string, ...any)
+	Getenv     func(string) string
+	Listen     func() (listen string, tls bool)
+	DualStack  bool
+	ShareFile  string
+	Logf       func(string, ...any)
+	ShareEnded func()
 }
 
 type flight struct {
@@ -52,9 +54,12 @@ type flight struct {
 }
 
 func NewMethod(o Options) *Method {
-	m := &Method{getenv: o.Getenv, listen: o.Listen, dualStack: o.DualStack, shareFile: o.ShareFile, logf: o.Logf, limit: readLimit, wake: make(chan struct{}, 1)}
+	m := &Method{getenv: o.Getenv, listen: o.Listen, dualStack: o.DualStack, shareFile: o.ShareFile, logf: o.Logf, ended: o.ShareEnded, limit: readLimit, wake: make(chan struct{}, 1)}
 	if m.logf == nil {
 		m.logf = func(string, ...any) {}
+	}
+	if m.ended == nil {
+		m.ended = func() {}
 	}
 	m.current = management.NetworkShare{State: management.ShareOff}
 	if r, ok := m.load(); ok && !r.Off {
@@ -138,6 +143,10 @@ func (m *Method) statusOf(r reading) management.NetworkMethod {
 	detail, _ := json.Marshal(r.detail)
 	share := m.currentShare()
 	s := management.NetworkMethod{State: r.state, Problem: r.problem, Notes: slices.Clone(r.notes), Addresses: m.addresses(r), Share: &share, Detail: detail}
+	if r.state == management.TailscaleRunning && !r.tun {
+		listen, tls := m.listen()
+		s.Notes = append(s.Notes, userspaceNetworking(listen, handsOverTo(listen, tls, m.dualStack)))
+	}
 	if share.State == management.ShareOn && share.URL != "" && r.state == management.TailscaleRunning {
 		s.Addresses = append([]management.NetworkAddress{{URL: share.URL, Kind: management.AddressTailnet}}, s.Addresses...)
 		if r.devicesAtLoopback {
@@ -160,6 +169,9 @@ func (m *Method) addresses(r reading) []management.NetworkAddress {
 		return nil
 	}
 	listen, tls := m.listen()
+	if !r.tun && handsOverTo(listen, tls, m.dualStack) {
+		listen = handedOverListen(listen)
+	}
 	var dns string
 	if r.detail.MagicDNS {
 		dns = self.DNSName

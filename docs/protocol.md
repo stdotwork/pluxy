@@ -2443,7 +2443,8 @@ The data of each type is the same as on the management event stream
 ([management-api.md](management-api.md#events)), except that `request.finished`, `account.changed`
 and `quota.updated` reach a package without `name` and `account_name`, which can be an e-mail
 address, `request.finished` also without `device_name`, the name a person gave a device, and
-`account.changed` without `reason`, which can quote a provider's error. Core refuses a package that lists a type it does
+without `error`, the message the client was sent, and `account.changed` without `reason`, both of
+which can quote a provider's error. Core refuses a package that lists a type it does
 not know, a type twice, or a type whose permission is not in `permissions`. A package that lists
 events keeps its program running while it is enabled (it is not stopped for having no calls), and
 core refuses to load it when its program's describe does not list `attach` or reports a
@@ -2510,7 +2511,7 @@ for its calls' results until core has started.
 | `quota.refresh` | `quota.read` | `account` | Since 0.46. One reading, read from the account's provider for the call, with the fields of a reading of `quota.get` |
 | `quota.history` | `quota.read` | `account`; `since` and `until` (optional, Unix seconds) | Since 0.51. `readings`: the readings core kept of the account, oldest first, with the fields of a reading of `quota.get`, as `GET /accounts/{id}/quota/history` gives them |
 | `accounts.models` | `accounts.read` | `account` | Since 0.46. `models`: the account's models as `GET /accounts/{id}/models` lists them, each with the provider's fields of a [model](#models) (`id` and those the provider gives, except `native`), `names` (the names core serves it under) and `excluded` (true when the account's settings leave it out), and never a credential |
-| `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name` and `device_name`, which can be an e-mail address or a name a person gave a device), `next` and `more`, as `GET /usage/events` pages them |
+| `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name` and `device_name`, which can be an e-mail address or a name a person gave a device, and without `error`, which can quote a provider), `next` and `more`, as `GET /usage/events` pages them |
 | `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
 | `generate` | `generate` | `request`, a [request](#the-request) in core's model, or since 0.46 one with only a native body (below); `account` (optional) to send it to that account only (an account that only shows its quota fails with code `not_found`) | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
 | `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted |

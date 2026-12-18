@@ -37,7 +37,7 @@ func (c *Core) networkListen() (string, bool) {
 	return listen, c.Config().TLS.Enable
 }
 
-func networkMethods(configPath string, getenv func(string) string, listen func() (string, bool), logf func(string, ...any)) network.Methods {
+func networkMethods(configPath string, getenv func(string) string, listen func() (string, bool), logf func(string, ...any), shareEnded func()) network.Methods {
 	dualStack := wildcardDualStack()
 	var ms network.Methods
 	ms = network.Methods{
@@ -45,18 +45,19 @@ func networkMethods(configPath string, getenv func(string) string, listen func()
 			return ms.EncryptsWithin(ctx, a, within)
 		}},
 		tailscale.NewMethod(tailscale.Options{
-			Getenv:    getenv,
-			Listen:    listen,
-			DualStack: dualStack,
-			ShareFile: filepath.Join(StateDir(configPath), tailscaleShareFile),
-			Logf:      logf,
+			Getenv:     getenv,
+			Listen:     listen,
+			DualStack:  dualStack,
+			ShareFile:  filepath.Join(StateDir(configPath), tailscaleShareFile),
+			Logf:       logf,
+			ShareEnded: shareEnded,
 		}),
 	}
 	return ms
 }
 
 func (c *Core) startNetwork() {
-	c.network = networkMethods(c.opts.ConfigPath, os.Getenv, c.networkListen, log.Printf)
+	c.network = networkMethods(c.opts.ConfigPath, os.Getenv, c.networkListen, log.Printf, c.home.EndLocallyProxied)
 	for _, m := range c.network {
 		if r, ok := m.(interface{ Run(context.Context) }); ok {
 			c.bgWG.Add(1)
@@ -142,7 +143,7 @@ type Share struct {
 }
 
 func stoppedCoreNetwork(configPath string, getenv func(string) string) network.Methods {
-	return networkMethods(configPath, getenv, func() (string, bool) { return "", false }, nil)
+	return networkMethods(configPath, getenv, func() (string, bool) { return "", false }, nil, nil)
 }
 
 func Shares(configPath string, getenv func(string) string) []Share {

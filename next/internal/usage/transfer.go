@@ -153,7 +153,7 @@ func (s *Store) Import(events []Event) (ImportResult, error) {
 			res.TooOld++
 			continue
 		}
-		e.Seq = 0
+		e.Seq, e.Error = 0, ErrorText(e.Error)
 		byDay[day] = append(byDay[day], e)
 	}
 

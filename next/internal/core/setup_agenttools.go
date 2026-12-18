@@ -210,7 +210,11 @@ func (c *Core) SetAgentTools(ctx context.Context, tool string, on bool) (managem
 			fmt.Sprintf("pluxy did not connect %s, so it does not add its agent tools to it: connect it first (pluxy tool connect %s)", client.Name, id)}
 	}
 	home := userHomeDir()
-	prog, err := c.clientTool(ctx, id, client.Name, home, false)
+	use := connecting
+	if !on {
+		use = takingAgentToolsOut
+	}
+	prog, err := c.addonProgram(ctx, id, client.Name, home, false, use)
 	if errors.Is(err, errAddonNotInstalled) {
 		return management.ClientConnection{}, &editError{http.StatusConflict, "conflict",
 			fmt.Sprintf("%s, the add-on that connected %s, is not installed: connect it again (pluxy tool connect %s)", clientPackages[id], client.Name, id)}
@@ -278,6 +282,12 @@ func (c *Core) followAgentTools(ctx context.Context) {
 		if err != nil {
 			log.Printf("migrate: pluxy's agent tools in %s keep naming the pluxy program they were added with, and stay as they are: %v", id, err)
 		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if err := c.followT3AgentTools(entry); err != nil {
+		log.Printf("migrate: pluxy's agent tools in %s keep naming the pluxy program they were added with, and stay as they are: %v", t3CodeName, err)
 	}
 }
 

@@ -62,6 +62,8 @@ type usageEvent struct {
 	Failed        bool           `json:"failed"`
 	Status        int            `json:"status"`
 	ErrorCode     string         `json:"error_code"`
+	Error         string         `json:"error"`
+	RetryAt       *time.Time     `json:"retry_at"`
 	LatencyMS     int64          `json:"latency_ms"`
 	Tokens        usageTokens    `json:"tokens"`
 }
@@ -202,7 +204,7 @@ func TestUsageRecordsRequests(t *testing.T) {
 		t.Errorf("streamed request's event: %+v", streamed)
 	}
 	if !refused.Failed || refused.Status != 404 || refused.ErrorCode != "not_found" || refused.Account != "" || refused.ID != refusedTrace ||
-		refused.Tokens.Total != nil {
+		!strings.Contains(refused.Error, `account "nobody" does not exist`) || refused.RetryAt != nil || refused.Tokens.Total != nil {
 		t.Errorf("refused request's event: %+v", refused)
 	}
 

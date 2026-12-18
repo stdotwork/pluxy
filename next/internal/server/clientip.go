@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 )
 
 var forwardingHeaders = map[string]bool{
@@ -96,12 +97,14 @@ func parseClient(s string) (netip.Addr, bool) {
 	return a.Unmap(), true
 }
 
-func remoteAddr(r *http.Request) netip.Addr {
+func remoteAddr(r *http.Request) netip.Addr { return remoteAddrPort(r).Addr() }
+
+func remoteAddrPort(r *http.Request) netip.AddrPort {
 	ap, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil {
-		return netip.Addr{}
+		return netip.AddrPort{}
 	}
-	return ap.Addr().Unmap()
+	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
 }
 
 func localAddrPort(r *http.Request) netip.AddrPort {
@@ -142,8 +145,104 @@ func clientOf(trusted []netip.Prefix, r *http.Request) client {
 	if local := localAddr(r); c.addr.IsValid() && local == c.addr {
 		c.ownAddress = true
 	}
-	c.forwarded = carriesForwarding(r.Header)
+	if carriesForwarding(r.Header) {
+		c.forwarded = true
+		return c
+	}
+	if !c.thisMachine() {
+		return c
+	}
+	h := handOverFor(r)
+	if a, ok := tailnetDevice(r, h); ok {
+		return client{addr: a}
+	}
+	c.forwarded = h.passedOn
 	return c
+}
+
+type handOver struct {
+	passedOn bool
+	namePeer func() (netip.Addr, naming)
+}
+
+type naming int
+
+const (
+	named naming = iota
+	notNamed
+	askAgainLater
+)
+
+var tailscaleHandedOver = handOverOf
+
+type connFacts struct {
+	once     sync.Once
+	handOver handOver
+	naming   sync.Mutex
+	settled  bool
+	device   netip.Addr
+	asking   *question
+}
+
+type question struct {
+	answered chan struct{}
+	device   netip.Addr
+}
+
+type connFactsKey struct{}
+
+func ConnContext(ctx context.Context, _ net.Conn) context.Context {
+	return context.WithValue(ctx, connFactsKey{}, &connFacts{})
+}
+
+func handOverFor(r *http.Request) handOver {
+	peer, local := remoteAddrPort(r), localAddrPort(r)
+	f, ok := r.Context().Value(connFactsKey{}).(*connFacts)
+	if !ok {
+		return tailscaleHandedOver(peer, local)
+	}
+	f.once.Do(func() { f.handOver = tailscaleHandedOver(peer, local) })
+	return f.handOver
+}
+
+func passedOnByTailscale(r *http.Request) bool { return handOverFor(r).passedOn }
+
+func tailnetDevice(r *http.Request, h handOver) (netip.Addr, bool) {
+	if h.namePeer == nil {
+		return netip.Addr{}, false
+	}
+	f, ok := r.Context().Value(connFactsKey{}).(*connFacts)
+	if !ok {
+		a, n := h.namePeer()
+		return a, n == named
+	}
+	f.naming.Lock()
+	if f.settled {
+		f.naming.Unlock()
+		return f.device, f.device.IsValid()
+	}
+	if q := f.asking; q != nil {
+		f.naming.Unlock()
+		<-q.answered
+		return q.device, q.device.IsValid()
+	}
+	q := &question{answered: make(chan struct{})}
+	f.asking = q
+	f.naming.Unlock()
+
+	n := askAgainLater
+	defer func() {
+		f.naming.Lock()
+		f.device, f.settled, f.asking = q.device, n != askAgainLater, nil
+		f.naming.Unlock()
+		close(q.answered)
+	}()
+	var a netip.Addr
+	a, n = h.namePeer()
+	if n == named {
+		q.device = a
+	}
+	return q.device, q.device.IsValid()
 }
 
 func clientFor(r *http.Request) client {
@@ -167,6 +266,11 @@ func (c client) thisMachine() bool { return c.addr.IsLoopback() || c.ownAddress 
 func FromThisMachine(r *http.Request) bool {
 	c := clientFor(r)
 	return c.thisMachine() && !c.forwarded
+}
+
+func ThroughLocalProxy(r *http.Request) bool {
+	c := clientOf(nil, r)
+	return c.thisMachine() && c.forwarded
 }
 
 func throughUnknownLocalProxy(r *http.Request) bool {
@@ -207,11 +311,11 @@ func rootProxied(r *http.Request) (netip.Addr, bool) {
 	if !ok {
 		return netip.Addr{}, false
 	}
-	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil {
+	peer := remoteAddrPort(r)
+	if !peer.IsValid() {
 		return netip.Addr{}, false
 	}
-	if !ownerOf(r)(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), localAddrPort(r)) {
+	if !ownerOf(r)(peer, localAddrPort(r)) {
 		return netip.Addr{}, false
 	}
 	return a, true

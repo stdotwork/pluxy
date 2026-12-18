@@ -13,7 +13,7 @@ import (
 func TestTheAddressesTheHomeGivesReuseTheTailscaleReadingTheyAlreadyHave(t *testing.T) {
 	f := tailscaletest.New(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
 	getenv := func(string) string { return f.Program }
-	ms := networkMethods(filepath.Join(t.TempDir(), "config.json"), getenv, func() (string, bool) { return "100.64.0.1:7589", false }, t.Logf)
+	ms := networkMethods(filepath.Join(t.TempDir(), "config.json"), getenv, func() (string, bool) { return "100.64.0.1:7589", false }, t.Logf, nil)
 	statusReads := func() int {
 		n := 0
 		for _, c := range f.Calls() {
