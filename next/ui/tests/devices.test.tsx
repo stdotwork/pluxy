@@ -37,6 +37,13 @@ import { PrivacyState } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
+function parts(root: FakeNode, name: string): FakeNode[] {
+  return [
+    ...(root.attributes?.some((a) => a.name === "data-part" && a.value === name) ? [root] : []),
+    ...root.childNodes.flatMap((child) => parts(child, name)),
+  ];
+}
+
 const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
 const originalHistory = Object.getOwnPropertyDescriptor(globalThis, "history");
 const unmounts: (() => Promise<void>)[] = [];
@@ -554,6 +561,46 @@ test("a device row lists the providers it lacks, an offline one as last reported
   expect(text).toContain("pluxy ext install <id> on work laptop");
   expect(text).toContain("pluxy ext install <id> on attic");
   expect(text.split("Missing").length).toBe(3);
+});
+
+test("a device row shows what the device last reported: its accounts, where each came from, and its packages", async () => {
+  const reporting = {
+    ...laptop,
+    status: {
+      reported_at: EARLIER,
+      accounts: [
+        { id: "own", name: "own", label: "Personal", extension: "pluxy/codex", source: "login", state: "ok" },
+        {
+          id: "work",
+          name: "work",
+          extension: "pluxy/claude",
+          source: "home",
+          state: "cooldown",
+          reason: "rate limited",
+        },
+        { id: "old", name: "old", source: "config", state: "ok", disabled: true },
+      ],
+      more_accounts: 2,
+      packages: [{ id: "pluxy/codex", version: "1.2.0", state: "running" }],
+    },
+  };
+  const quiet = { ...laptop, id: "f".repeat(32), name: "attic" };
+  const w = world({ devices: { ...standalone(), devices: [reporting, quiet] } });
+  const m = await w.mount();
+  const text = m.text();
+  expect(text).toContain("Reported 5m ago: 5 accounts and 1 package");
+  expect(text.split("Reported").length).toBe(2);
+  const accounts = parts(m.root, "device-report-account").map((n) => n.textContent);
+  expect(accounts).toHaveLength(3);
+  expect(accounts[0]).toContain("Personal");
+  expect(accounts[0]).toContain("its own");
+  expect(accounts[1]).toContain("lent by this pluxy");
+  expect(accounts[1]).toContain("cooldown: rate limited");
+  expect(accounts[2]).toContain("turned off");
+  expect(text).toContain("and 2 more");
+  expect(parts(m.root, "device-report-package").map((n) => n.textContent)).toEqual([
+    "pluxy/codex1.2.0 · running",
+  ]);
 });
 
 test("keys the removed device was lent are listed to replace", async () => {

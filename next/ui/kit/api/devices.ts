@@ -20,6 +20,33 @@ export interface Device {
   missing_providers?: string[];
   missing_reported_at?: string;
   requests?: DeviceRequests;
+  status?: DeviceStatus;
+}
+
+export interface DeviceStatus {
+  reported_at: string;
+  accounts: DeviceAccount[];
+  more_accounts?: number;
+  packages: DevicePackage[];
+  more_packages?: number;
+}
+
+export interface DeviceAccount {
+  id: string;
+  name: string;
+  label?: string;
+  extension?: string;
+  source: string;
+  state: string;
+  reason?: string;
+  disabled?: boolean;
+}
+
+export interface DevicePackage {
+  id: string;
+  version?: string;
+  state: string;
+  error?: string;
 }
 
 export interface DeviceRequests {
