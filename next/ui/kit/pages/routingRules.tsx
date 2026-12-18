@@ -32,7 +32,11 @@ const SAVED_MS = 1500;
 function useSave(settings: CoreSettings, reload: () => void) {
   const { api } = useKit();
   const seen = useRef(settings);
-  seen.current = settings;
+  const given = useRef(settings);
+  if (given.current !== settings) {
+    given.current = settings;
+    seen.current = settings;
+  }
   const [saved, setSaved] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const live = useRef(true);
