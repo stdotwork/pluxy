@@ -32,6 +32,7 @@ type tailscaled struct {
 	pid       string
 	uid       uint32
 	userspace bool
+	netstack  bool
 	hidden    bool
 	socket    string
 }
@@ -84,7 +85,7 @@ func handOverOf(peer, local netip.AddrPort) handOver {
 		return handOver{}
 	}
 	h := handOver{passedOn: true}
-	if d.userspace {
+	if d.netstack {
 		h.namePeer = func() (netip.Addr, naming) { return askTailscaled(d, peer, local, s.inode) }
 	}
 	return h
@@ -190,7 +191,9 @@ func runningTailscaleds() []tailscaled {
 		d := tailscaled{pid: pid, uid: st.Uid}
 		if cmdline, err := private.ReadFile(filepath.Join(dir, "cmdline")); err == nil {
 			args := strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00")[1:]
-			d.userspace = runsUserspaceNetworking(args)
+			names := tunNames(args)
+			d.userspace = slices.Contains(names, userspaceTunName)
+			d.netstack = d.userspace && fellBackToUserspace(dir, names)
 			d.socket, _ = lastFlag(args, "socket")
 		}
 		d.hidden = openFilesHidden(filepath.Join(dir, "fd"))
@@ -200,11 +203,48 @@ func runningTailscaleds() []tailscaled {
 }
 
 func runsUserspaceNetworking(args []string) bool {
+	return slices.Contains(tunNames(args), userspaceTunName)
+}
+
+func tunNames(args []string) []string {
 	tun, set := lastFlag(args, "tun")
 	if !set {
 		tun = defaultTunNames()
 	}
-	return slices.Contains(strings.Split(tun, ","), userspaceTunName)
+	return strings.Split(tun, ",")
+}
+
+// tailscaled tries each --tun name in turn and runs userspace networking only when every TUN or TAP
+// device listed before it could not be made, so a device of an earlier name in its network
+// namespace means it took that one.
+// https://github.com/tailscale/tailscale/blob/v1.104.2/cmd/tailscaled/tailscaled.go#L809-L823
+func fellBackToUserspace(dir string, names []string) bool {
+	i := slices.Index(names, userspaceTunName)
+	if i <= 0 {
+		return i == 0
+	}
+	devices, ok := networkDevices(filepath.Join(dir, "net", "dev"))
+	if !ok {
+		return true
+	}
+	return !slices.ContainsFunc(names[:i], func(name string) bool {
+		device, _, _ := strings.Cut(strings.TrimPrefix(name, "tap:"), ":")
+		return devices[device]
+	})
+}
+
+func networkDevices(path string) (map[string]bool, bool) {
+	b, err := private.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	devices := map[string]bool{}
+	for line := range strings.Lines(string(b)) {
+		if name, _, ok := strings.Cut(line, ":"); ok {
+			devices[strings.TrimSpace(name)] = true
+		}
+	}
+	return devices, true
 }
 
 func lastFlag(args []string, flag string) (value string, set bool) {
@@ -230,22 +270,52 @@ func lastFlag(args []string, flag string) (value string, set bool) {
 }
 
 // tailscaled's --tun defaults to a list ending in userspace networking on Synology, and to
-// userspace networking in ChromeOS's Linux container, which tailscale tells apart by these files.
+// userspace networking in ChromeOS's Linux container.
 // https://github.com/tailscale/tailscale/blob/v1.104.2/cmd/tailscaled/tailscaled.go#L87-L102
-// https://github.com/tailscale/tailscale/blob/v1.104.2/version/distro/distro.go#L75-L92
 func defaultTunNames() string {
-	if onSynology() {
+	switch tailscaleDistro() {
+	case synology:
 		return "tailscale0," + userspaceTunName
-	}
-	if _, err := os.Stat(filepath.Join(distroRoot, "opt", "google", "cros-containers", "bin", "garcon")); err == nil {
+	case crostini:
 		return userspaceTunName
 	}
 	return "tailscale0"
 }
 
-func onSynology() bool {
-	info, err := os.Stat(filepath.Join(distroRoot, "usr", "syno"))
-	return err == nil && info.IsDir()
+type distro int
+
+const (
+	otherDistro distro = iota
+	synology
+	crostini
+	qnap
+	gokrazy
+)
+
+// tailscale tells the systems whose tailscaled defaults differ apart by these files, in this order.
+// https://github.com/tailscale/tailscale/blob/v1.104.2/version/distro/distro.go#L75-L117
+func tailscaleDistro() distro {
+	switch {
+	case onDistro("usr/syno", true):
+		return synology
+	case onDistro("usr/local/bin/freenas-debug", false), onDistro("usr/bin/ubnt-device-info", false):
+		return otherDistro
+	case onDistro("opt/google/cros-containers/bin/garcon", false):
+		return crostini
+	case onDistro("etc/debian_version", false), onDistro("etc/arch-release", false),
+		onDistro("etc/openwrt_version", false), onDistro("run/current-system/sw/bin/nixos-version", false):
+		return otherDistro
+	case onDistro("etc/config/uLinux.conf", false):
+		return qnap
+	case onDistro("gokrazy", true):
+		return gokrazy
+	}
+	return otherDistro
+}
+
+func onDistro(path string, folder bool) bool {
+	info, err := os.Stat(filepath.Join(distroRoot, path))
+	return err == nil && (!folder || info.IsDir())
 }
 
 func connSocket(peer, local netip.AddrPort) (procSocket, bool) {

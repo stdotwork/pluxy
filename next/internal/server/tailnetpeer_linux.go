@@ -270,24 +270,34 @@ func uidMapCoversEveryUID(uidMap string) bool {
 	return covered >= math.MaxUint32
 }
 
-// tailscaled's LocalAPI socket is its --socket, else a default that depends on the system.
+// tailscaled's LocalAPI socket is its --socket, else a default that depends on the system, relative
+// to its working folder where the system has no /var/run.
 // https://github.com/tailscale/tailscale/blob/v1.104.2/paths/paths.go#L55-L89
 func (d tailscaled) localAPISockets() []string {
-	if d.socket != "" {
-		if filepath.IsAbs(d.socket) {
-			return []string{d.socket}
+	socket := d.socket
+	if socket == "" {
+		switch tailscaleDistro() {
+		case synology:
+			return []string{
+				filepath.Join(distroRoot, "var", "packages", "Tailscale", "var", "tailscaled.sock"),
+				filepath.Join(distroRoot, "var", "packages", "Tailscale", "etc", "tailscaled.sock"),
+			}
+		case gokrazy:
+			return []string{filepath.Join(distroRoot, "perm", "tailscaled", "tailscaled.sock")}
+		case qnap:
+			return []string{filepath.Join(distroRoot, "tmp", "tailscale", "tailscaled.sock")}
 		}
-		cwd, err := os.Readlink(filepath.Join(procRoot, d.pid, "cwd"))
-		if err != nil {
-			return nil
+		if onDistro("var/run", true) {
+			return []string{filepath.Join(distroRoot, "var", "run", "tailscale", "tailscaled.sock")}
 		}
-		return []string{filepath.Join(cwd, d.socket)}
+		socket = "tailscaled.sock"
 	}
-	if onSynology() {
-		return []string{
-			filepath.Join(distroRoot, "var", "packages", "Tailscale", "var", "tailscaled.sock"),
-			filepath.Join(distroRoot, "var", "packages", "Tailscale", "etc", "tailscaled.sock"),
-		}
+	if filepath.IsAbs(socket) {
+		return []string{socket}
 	}
-	return []string{filepath.Join(distroRoot, "var", "run", "tailscale", "tailscaled.sock")}
+	cwd, err := os.Readlink(filepath.Join(procRoot, d.pid, "cwd"))
+	if err != nil {
+		return nil
+	}
+	return []string{filepath.Join(cwd, socket)}
 }

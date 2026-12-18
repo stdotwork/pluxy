@@ -87,10 +87,16 @@ or without the capability.
 So behind a root `tailscaled` with a TUN device, when core runs as another user, a call through
 `tailscale serve --tcp` counts as from this machine.
 
-When a `tailscaled` that may use userspace networking passed a call on, and the call carries no
+When a `tailscaled` that runs userspace networking passed a call on, and the call carries no
 forwarding header, core asks that `tailscaled` which tailnet device the connection came from: the
-`whois` of its LocalAPI, on the socket its `--socket` names, else on
-`/var/run/tailscale/tailscaled.sock` (on Synology, the Tailscale package's). Any local user may ask,
+`whois` of its LocalAPI, on the socket its `--socket` names, else on the default socket of its
+system, as Tailscale picks it: the Tailscale package's on Synology, `/tmp/tailscale/tailscaled.sock`
+on QNAP, `/perm/tailscaled/tailscaled.sock` on Gokrazy, and `/var/run/tailscale/tailscaled.sock`
+elsewhere, or `tailscaled.sock` in its working folder on a system without `/var/run`. A
+`tailscaled` whose `--tun` lists a TUN device before `userspace-networking` (Synology's default)
+runs userspace networking only when it could not make that device, so core asks it only while no
+network device of that name exists in its network namespace (`/proc/<pid>/net/dev`; when core cannot
+read that, it asks). Any local user may ask,
 and core checks that this `tailscaled` is the process listening on that socket and that it runs as
 root or as core's own user. Any program can be named `tailscaled`, so the answer of one run by
 another user, such as a `tailscaled` another user runs without root, is not trusted: its calls stay
@@ -117,12 +123,9 @@ each time it finds no device, `tailscaled` holds its main lock for about 180 ms.
 `tailscaled`'s queue of new connections was full, or got no answer within a second, stays at
 `127.0.0.1` too, and core asks again on that connection's next call. Calls that arrive on one
 connection while its question is out wait for that question's answer.
-Core finds no socket to ask, and every call stays at `127.0.0.1`, for a `tailscaled` started without
-`--socket` on QNAP or Gokrazy, or on a system without `/var/run` (whose socket is then
-`tailscaled.sock` in its working folder), and for a relative `--socket` when core cannot read
-`tailscaled`'s working folder. On Synology, a `tailscaled` started without `--tun` may use userspace
-networking, so core asks about its calls even while its TUN device works; then the calls core counts
-as passed on are ones `tailscaled` cannot name (above), so those questions fail and the calls stay at `127.0.0.1`.
+Core finds no socket to ask, and every call stays at `127.0.0.1`, for a relative socket (a relative
+`--socket`, or the default on a system without `/var/run`) when core cannot read `tailscaled`'s
+working folder, as when it runs as root and core as another user.
 
 Core does not see a `tailscaled` outside its own process namespace, or one hidden by `/proc`'s
 `hidepid` option. The usual container setup is such a case: Tailscale in a sidecar container that
