@@ -101,6 +101,7 @@ type packageRules struct {
 type Core struct {
 	opts           Options
 	quotaViews     quotaViews
+	served         atomic.Pointer[server.Management]
 	coreID         string
 	home           *link.Home
 	lender         *lender
@@ -128,6 +129,7 @@ type Core struct {
 	swapped         func()
 	pagesPort       atomic.Int64
 	listenAddr      atomic.Value
+	listenWanted    atomic.Value
 	agentToolsPoke  chan struct{}
 	setup           *setupManager
 	stopAsked       chan struct{}
@@ -358,7 +360,7 @@ func configSecrets(cfg *server.Config, localKey string, shape func(extension str
 			cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: k})
 		}
 	}
-	for _, k := range slices.Concat(cfg.ClientKeys, cfg.QuotaKeys) {
+	for _, k := range slices.Concat(cfg.ClientKeys, cfg.QuotaKeys, cfg.AgentKeys) {
 		cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: k})
 	}
 	for _, f := range proxyurl.Password(cfg.ProxyURL) {
@@ -766,7 +768,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		return protocol.Info{}
 	}
-	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, Info: info, KeyID: c.keyID, Requests: c.requests, Quota: c.quotaSource,
+	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, Info: info, KeyID: c.keyID, Requests: c.requests, Quota: c.quotaSource, AgentTools: c.agentTools,
 		Started: c.requestStarted, Finished: c.requestFinished, Listening: c.events.Listening, Price: func(extension string, settings json.RawMessage, model string) (usage.Price, bool) {
 			return c.catalogue.PriceFor(catalogueOf(next.exts, extension), settings, model)
 		}}
@@ -1055,6 +1057,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	}
 	known := func(id string) bool { _, ok := c.account(next, id); return ok }
 	c.state.RetainQuotas(known)
+	c.state.RetainPins(known)
 	c.quotas.Retain(known)
 	for id, g := range next.exts {
 		g.SetPolicy(policy(c.extensionConfig(next, id)))
@@ -1278,6 +1281,7 @@ func (c *Core) accountsChanged() {
 	if err := s.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
 	}
+	c.state.RetainPins(func(id string) bool { _, ok := c.account(s, id); return ok })
 	c.wakeForLeases(now)
 	c.checkAccounts(s, inService(accounts))
 }

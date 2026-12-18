@@ -29,7 +29,7 @@ func TestACallTailscaleHandsOverIsPassedOn(t *testing.T) {
 	var here, behindProxy bool
 	var shown netip.Addr
 	m.Handle("GET /ping", func(w http.ResponseWriter, r *http.Request) {
-		here, behindProxy, shown = FromThisMachine(r), throughUnknownLocalProxy(r), ClientIPBehindRootProxy(r)
+		here, behindProxy, shown = FromThisMachine(r), throughUnknownLocalProxy(r), ClientIP(r)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	h := WithClientIP(func() *Config { return cfg }, m)

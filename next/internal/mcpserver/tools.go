@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	maxLogBody = 2000
-	scanEvery  = time.Second
-	scanTries  = 10
+	maxLogBody     = 2000
+	scanEvery      = time.Second
+	scanTries      = 10
+	remoteQuotaAge = "60s"
 )
 
 type arguments map[string]any
@@ -36,6 +37,14 @@ func (a arguments) need(name string) (string, error) {
 		return s, nil
 	}
 	return "", fmt.Errorf("%s is required", name)
+}
+
+func (a arguments) id(name string) (string, error) {
+	s, err := a.need(name)
+	if err == nil && (s == "." || s == "..") {
+		return "", fmt.Errorf("%s %q is not an id", name, s)
+	}
+	return s, err
 }
 
 type tool struct {
@@ -77,10 +86,14 @@ var tools = []tool{
 	},
 	{
 		name: "route", title: "Who would serve a model",
-		description: "The accounts a request for this model would try now, in order, and why each other account that offers it is left out (out of quota, cooling down, needs sign-in, turned off), with until when.",
-		properties:  map[string]any{"model": stringProperty("the model name as a client sends it")},
-		required:    []string{"model"},
-		run:         routeOf,
+		description: "The accounts a request for this model would try now, in order, and why each other account that offers it is left out (out of quota, cooling down, needs sign-in, turned off), with until when. " +
+			"For this coding tool's own session when it tells pluxy's tools which one it is, or the session given: the account it is pinned or bound to.",
+		properties: map[string]any{
+			"model":   stringProperty("the model name as a client sends it"),
+			"session": stringProperty(sessionHelp),
+		},
+		required: []string{"model"},
+		run:      routeOf,
 	},
 	{
 		name: "recent_requests", title: "Recent requests",
@@ -117,11 +130,70 @@ var tools = []tool{
 		required: []string{"tool", "model"},
 		run:      setClientModel,
 	},
+	{
+		name: "pin_session", title: "Keep this session on one account",
+		description: "Send every request of this coding tool's session to one account, for each model that account serves (a model it does not serve, such as another provider's, routes as usual). " +
+			"While the account is out of quota, cooling down or needs sign-in, the session's requests fail instead of moving to another account. " +
+			"The pin ends with unpin_session, when the account is removed, when core restarts, or once the session sends no request for routing.session_affinity.ttl_ms (an hour by default). Pinning again moves it.",
+		properties: map[string]any{
+			"account": stringProperty("the account's id from quota or status"),
+			"session": stringProperty(sessionHelp),
+		},
+		required: []string{"account"},
+		run:      pinSession,
+	},
+	{
+		name: "unpin_session", title: "Stop keeping this session on one account",
+		description: "Route this coding tool's session as usual again, after pin_session.",
+		properties:  map[string]any{"session": stringProperty(sessionHelp)},
+		run:         unpinSession,
+	},
+}
+
+const sessionHelp = "a session ID as the coding tool sends it to pluxy (default: this coding tool's own session, when it tells pluxy's tools which one it is)"
+
+const (
+	claudeCodeClient     = "claude-code"
+	claudeCodeSessionEnv = "CLAUDE_CODE_SESSION_ID"
+	codexSessionMeta     = "sessionId"
+	openCodeSessionMeta  = "ai.opencode/sessionID"
+)
+
+type callerSession struct {
+	id, from, note string
+}
+
+func (c *session) caller(a arguments) callerSession {
+	if s := a.text("session"); s != "" {
+		return callerSession{id: s, from: "argument"}
+	}
+	for _, m := range []struct{ key, from string }{{codexSessionMeta, "codex"}, {openCodeSessionMeta, "opencode"}} {
+		var s string
+		if json.Unmarshal(c.meta[m.key], &s) == nil && strings.TrimSpace(s) != "" {
+			return callerSession{id: strings.TrimSpace(s), from: m.from}
+		}
+	}
+	if c.server.clientName() == claudeCodeClient {
+		if s := c.server.env(claudeCodeSessionEnv); s != "" {
+			return callerSession{id: s, from: "claude-code",
+				note: "Claude Code gives pluxy's tools the session they started in, and keeps it after /clear, whose requests are a new session; to pin the new conversation after /clear, call pin_session again with session set to the value of $" + claudeCodeSessionEnv + " in Claude Code's shell"}
+		}
+	}
+	return callerSession{}
+}
+
+func (c *session) needSession(a arguments) (callerSession, error) {
+	if s := c.caller(a); s.id != "" {
+		return s, nil
+	}
+	return callerSession{}, errors.New("session is required: this coding tool does not tell pluxy's tools which session is calling. " +
+		"Pass the session ID it sends pluxy, such as the value of $" + claudeCodeSessionEnv + " in Claude Code's shell")
 }
 
 type session struct {
 	ctx    context.Context
 	server *Server
+	meta   map[string]json.RawMessage
 }
 
 func (c *session) try(command Command, method, path string, query url.Values, in, out any) ([]byte, error) {
@@ -315,13 +387,17 @@ func quota(c *session, a arguments) (any, error) {
 func accountPath(id string) string { return "/accounts/" + url.PathEscape(id) }
 
 func refreshQuota(c *session, a arguments) (any, error) {
-	id, err := a.need("account")
+	id, err := a.id("account")
 	if err != nil {
 		return nil, err
 	}
 	var q management.QuotaReply
 	command := Command{Words: "account quota", Args: []string{id}}
-	if _, err := c.try(command, http.MethodGet, accountPath(id)+"/quota", nil, nil, &q); err != nil {
+	var query url.Values
+	if c.server.Remote {
+		query = url.Values{"max_age": {remoteQuotaAge}}
+	}
+	if _, err := c.try(command, http.MethodGet, accountPath(id)+"/quota", query, nil, &q); err != nil {
 		var ae *management.APIError
 		if !errors.As(err, &ae) || ae.Status != http.StatusUnprocessableEntity || ae.Code != "unsupported" {
 			return nil, c.server.stepFailed(command, err)
@@ -365,7 +441,12 @@ func routeOf(c *session, a arguments) (any, error) {
 		return nil, err
 	}
 	command := Command{Words: "route", Args: []string{model}}
-	body, err := c.get(command, "/route", url.Values{"model": {model}}, nil)
+	query := url.Values{"model": {model}}
+	if s := c.caller(a); s.id != "" {
+		command.Flags = []string{"--session", s.id}
+		query.Set("session", s.id)
+	}
+	body, err := c.get(command, "/route", query, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -444,8 +525,24 @@ func recentRequests(c *session, a arguments) (any, error) {
 	return out, nil
 }
 
+func forRemote(t tool) tool {
+	switch t.name {
+	case "request_detail":
+		t.description = "One request by its id: what the client sent pluxy and each attempt upstream, with their statuses. The bodies of the request and of the replies, the client's address and its headers are left out."
+		t.properties = map[string]any{"id": t.properties["id"]}
+	case "refresh_quota":
+		t.description = "Read one account's quota from its provider, reusing a reading less than a minute old. It reads quota only and sends no model request."
+	}
+	return t
+}
+
+var errBodiesHere = errors.New("include_bodies is offered only by pluxy mcp on core's computer: the request bodies hold the prompts")
+
 func requestDetail(c *session, a arguments) (any, error) {
-	id, err := a.need("id")
+	if _, sent := a["include_bodies"]; sent && c.server.Remote {
+		return nil, errBodiesHere
+	}
+	id, err := a.id("id")
 	if err != nil {
 		return nil, err
 	}
@@ -456,17 +553,21 @@ func requestDetail(c *session, a arguments) (any, error) {
 		return nil, err
 	}
 	bodies, _ := a["include_bodies"].(bool)
-	return map[string]any{"id": id, "log": trimLog(r.Content, bodies)}, nil
+	return map[string]any{"id": id, "log": trimLog(r.Content, bodies, c.server.Remote)}, nil
 }
 
-func trimLog(log string, bodies bool) string {
+func trimLog(log string, bodies, remote bool) string {
+	hint := "; include_bodies=true returns them"
+	if remote {
+		hint = ""
+	}
 	var b strings.Builder
 	section := ""
-	inBody := false
+	inBody, sawStatus, dropped := false, false, false
 	bodyBytes := 0
 	flush := func() {
 		if bodyBytes > 0 {
-			fmt.Fprintf(&b, "[%d bytes left out; include_bodies=true returns them]\n", bodyBytes)
+			fmt.Fprintf(&b, "[%d bytes left out%s]\n", bodyBytes, hint)
 		}
 		bodyBytes = 0
 	}
@@ -475,10 +576,20 @@ func trimLog(log string, bodies bool) string {
 			flush()
 			section = strings.Trim(t, "= ")
 			inBody = section == "REQUEST BODY"
-			b.WriteString(line)
+			sawStatus = false
+			dropped = remote && section == "HEADERS"
+			if !dropped {
+				b.WriteString(line)
+			}
 			continue
 		}
-		if section == "UPSTREAM REQUEST" && strings.TrimSpace(line) == "" {
+		if dropped || (remote && section == "REQUEST INFO" && strings.HasPrefix(line, "Client IP: ")) {
+			continue
+		}
+		if strings.HasPrefix(line, "Status: ") {
+			sawStatus = true
+		}
+		if strings.TrimSpace(line) == "" && (section == "UPSTREAM REQUEST" || remote && (section == "RESPONSE" || section == "UPSTREAM RESPONSE" && sawStatus)) {
 			inBody = true
 		}
 		if inBody && !bodies {
@@ -534,7 +645,7 @@ func clients(c *session, _ arguments) (any, error) {
 }
 
 func setClientModel(c *session, a arguments) (any, error) {
-	name, err := a.need("tool")
+	name, err := a.id("tool")
 	if err != nil {
 		return nil, err
 	}
@@ -548,4 +659,45 @@ func setClientModel(c *session, a arguments) (any, error) {
 		return nil, err
 	}
 	return r, nil
+}
+
+func pinSession(c *session, a arguments) (any, error) {
+	account, err := a.need("account")
+	if err != nil {
+		return nil, err
+	}
+	s, err := c.needSession(a)
+	if err != nil {
+		return nil, err
+	}
+	var p management.SessionPin
+	command := Command{Words: "session pin", Args: []string{s.id, account}}
+	if _, err := c.call(command, http.MethodPut, management.SessionPinPath(s.id), nil, management.SessionPinRequest{Account: account}, &p); err != nil {
+		return nil, err
+	}
+	until, _ := c.whenTime(p.Expires)
+	out := map[string]any{
+		"session": p.Session, "session_from": s.from, "account": p.ID, "public_id": p.Account, "name": p.Name,
+		"until_quiet": until, "unpin": fmt.Sprintf("unpin_session, or pluxy session unpin %q", p.Session),
+	}
+	if s.note != "" {
+		out["note"] = s.note
+	}
+	return out, nil
+}
+
+func unpinSession(c *session, a arguments) (any, error) {
+	s, err := c.needSession(a)
+	if err != nil {
+		return nil, err
+	}
+	command := Command{Words: "session unpin", Args: []string{s.id}}
+	if _, err := c.try(command, http.MethodDelete, management.SessionPinPath(s.id), nil, nil, nil); err != nil {
+		var ae *management.APIError
+		if !errors.As(err, &ae) || ae.Status != http.StatusNotFound {
+			return nil, c.server.stepFailed(command, err)
+		}
+		return map[string]any{"session": s.id, "session_from": s.from, "was_pinned": false}, nil
+	}
+	return map[string]any{"session": s.id, "session_from": s.from, "was_pinned": true}, nil
 }

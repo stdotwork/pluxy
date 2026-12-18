@@ -63,10 +63,22 @@ type lender struct {
 	lent    map[string]string
 	asked   map[string]time.Time
 	pending map[string]bool
+	ready   chan struct{}
 }
 
 func newLender(c *Core) *lender {
-	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, loans: map[string]loan{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}, asked: map[string]time.Time{}, pending: map[string]bool{}}
+	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, loans: map[string]loan{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}, asked: map[string]time.Time{}, pending: map[string]bool{}, ready: make(chan struct{})}
+}
+
+func (l *lender) awaitFirstPass(most time.Duration) bool {
+	t := time.NewTimer(most)
+	defer t.Stop()
+	select {
+	case <-l.ready:
+		return true
+	case <-t.C:
+		return false
+	}
 }
 
 func (l *lender) poke() {
@@ -317,6 +329,7 @@ func (l *lender) publish() {
 	for _, id := range slices.Sorted(maps.Keys(l.failing)) {
 		if _, lent := l.loans[id]; !lent {
 			kept = append(kept, id)
+			publics[l.c.state.PublicID(id)] = id
 			view = append(view, management.LentAccount{ID: id, Why: "the home could not make a lease of it yet: " + l.failing[id]})
 		}
 	}
@@ -325,6 +338,11 @@ func (l *lender) publish() {
 	viewChanged := !slices.Equal(l.view, view)
 	l.view = view
 	l.lent = publics
+	select {
+	case <-l.ready:
+	default:
+		close(l.ready)
+	}
 	l.mu.Unlock()
 	if viewChanged {
 		l.c.publishLinkChange(management.EventDevicesChanged)

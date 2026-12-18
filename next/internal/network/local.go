@@ -15,6 +15,7 @@ import (
 
 type Local struct {
 	Listen     func() (listen string, tls bool)
+	Shown      func(listen string) string
 	Interfaces func() ([]net.Addr, error)
 	DualStack  bool
 	Encrypted  func(ctx context.Context, addr netip.Addr, within time.Duration) bool
@@ -38,7 +39,11 @@ func (l Local) RecentStatus(ctx context.Context, within time.Duration) managemen
 	if tls {
 		scheme = "https"
 	}
-	detail, _ := json.Marshal(management.LocalDetail{Listen: listen, Scheme: scheme})
+	shown := listen
+	if l.Shown != nil {
+		shown = l.Shown(listen)
+	}
+	detail, _ := json.Marshal(management.LocalDetail{Listen: shown, Scheme: scheme})
 	s := management.NetworkMethod{State: management.LocalReachable, Detail: detail}
 	encrypted := func(a netip.Addr) bool { return l.Encrypted != nil && l.Encrypted(ctx, a, within) }
 	got := link.HomeAddresses(listen, tls, l.Interfaces, l.DualStack, encrypted)

@@ -998,31 +998,29 @@ func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
 
 func acceptAnyConfig(json.RawMessage) error { return nil }
 
-func TestAHomeBehindTailscaleServeListsEachDeviceAtItsTailnetAddress(t *testing.T) {
-	const device = "100.64.0.7"
+func TestAHomeListsADeviceBehindAProxyOnThisMachineAtTheProxysAddressNotTheOneItsHeaderNames(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		root bool
-		want string
 	}{
-		{"forwarded by root, as tailscaled is", true, device},
-		{"forwarded by another user's program", false, "127.0.0.1"},
+		{"passed on by a root program, as tailscaled passes on what a device sends through tailscale serve --tcp", true},
+		{"passed on by a program of another user", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newPairBehind(t, func(h http.Handler) http.Handler {
 				owned := server.WithSocketOwner(func(peer, local netip.AddrPort) bool { return tc.root }, h)
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					r.Header.Set("X-Forwarded-For", device)
+					r.Header.Set("X-Forwarded-For", "100.64.0.7")
 					owned.ServeHTTP(w, r)
 				})
 			})
 			s := p.link(t)
-			if got := list(t, p.home).Requests[0].Address; got != tc.want {
-				t.Fatalf("the link request comes from %s; want %s", got, tc.want)
+			if got := list(t, p.home).Requests[0].Address; got != "127.0.0.1" {
+				t.Fatalf("a link request that names 100.64.0.7 in X-Forwarded-For comes from %s; want 127.0.0.1", got)
 			}
 			p.approve(t, s.Match)
-			if got := list(t, p.home).Devices[0].Address; got != tc.want {
-				t.Fatalf("the device connects from %s; want %s", got, tc.want)
+			if got := list(t, p.home).Devices[0].Address; got != "127.0.0.1" {
+				t.Fatalf("a device that names 100.64.0.7 in X-Forwarded-For connects from %s; want 127.0.0.1", got)
 			}
 		})
 	}

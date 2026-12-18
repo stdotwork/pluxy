@@ -152,6 +152,24 @@ func TestNetworkStatusShowsEachMethodThroughCLIAndAPI(t *testing.T) {
 	c.onlyRead(t)
 }
 
+func TestNetworkStatusSaysCoreListensOnEveryAddressAsConfigured(t *testing.T) {
+	c := startNetworkCoreOn(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "", "0.0.0.0:0")
+	var s mgmt.NetworkStatus
+	r := c.cli(t, "network", "status", "--json")
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &s) != nil {
+		t.Fatalf("pluxy network status --json: %+v", r)
+	}
+	var d mgmt.LocalDetail
+	local := methodOf(t, s, mgmt.NetworkLocal)
+	if json.Unmarshal(local.Detail, &d) != nil || !strings.HasPrefix(d.Listen, "0.0.0.0:") || d.Listen == "0.0.0.0:0" {
+		t.Fatalf("detail.listen %q, want 0.0.0.0 and the port core picked", d.Listen)
+	}
+	r = c.cli(t, "network")
+	if r.code != 0 || !strings.Contains(r.stdout, "core listens on "+d.Listen+" over http") {
+		t.Fatalf("pluxy network: %+v", r)
+	}
+}
+
 func TestNetworkStatusGivesTheFixForEachTailscaleProblem(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "tailscale")

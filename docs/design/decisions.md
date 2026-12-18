@@ -30,6 +30,26 @@ provider. Quota keys are their own list in the config, not a flag on client keys
 path (routing, usage, lockout, redaction) can reach one by mistake. Pull request #1523.
 See [management-api.md](../management-api.md#quota-for-outside-tools).
 
+## Agent keys
+
+An agent key is a fourth kind of key. It works on `POST /mcp`, where core serves its agent tools
+over MCP's Streamable HTTP transport, and nowhere else: the other client routes and the management
+API answer it with 401, and `/mcp` takes no other key. A coding agent on another computer, or in a
+sandbox that cannot run `pluxy mcp`, adds pluxy as an HTTP MCP server with a key that can do what an
+agent needs and no more: the tools about accounts and requests that only read. `set_client_model`
+is left out because it changes coding tools on core's computer, and `clients` because it scans that
+computer, which an agent elsewhere does not need. `request_detail` leaves out the request and reply
+bodies, the client's address and its headers, so the prompts, the replies and who asked stay with a
+caller on core's computer, and `refresh_quota` reuses a reading less than a minute old, so an agent
+cannot make core ask a provider on every call. The route is on the client API, as `GET /v0/quota` is, so a
+remote agent needs no `management_allow_remote`; core answers each tool through its own management
+routes in the same process, so `pluxy mcp` and `/mcp` answer alike. Agent keys are their own list in
+the config, as quota keys are, so no other key's code path reaches one by mistake, and they belong
+to one pluxy: a home does not share them with its devices. `/mcp` keeps no session and opens no
+stream, since no tool streams. OAuth, which the MCP specification describes for HTTP servers, is left
+out: it would need an authorization server in core for a key the person can give by hand. Pull
+request #1850. See [management-api.md](../management-api.md#agent-tools-over-http).
+
 ## Paid usage and failover
 
 **Paid usage is held back.** `spend_paid_usage` is off by default, and pluxy never turns on paid
@@ -156,7 +176,8 @@ Coding agents reach pluxy through `pluxy mcp`, a small MCP server inside the `pl
 well as through the CLI. It runs only while a coding tool that was set up to use it is open, and
 core does not change: each of its tools calls the management route the matching `pluxy` command
 calls and shapes the reply, so the CLI and the agent tools stay one surface and a fix to one reaches
-the other. The server is its own package, so core can serve the same tools later. It is not an extension, because
+the other. The server is its own package, which core also serves over HTTP
+([Agent keys](#agent-keys)). It is not an extension, because
 an extension cannot read from standard input or answer on core's address, and it is not a route in
 core, because a local server needs neither a port nor a new key: on core's computer it uses core's
 local key, as the CLI does, so a coding tool's config never holds a secret, and an agent gains
@@ -165,17 +186,18 @@ nothing it could not already do by running `pluxy`.
 The tools answer what an agent needs while it works: quota left and when it resets, the models it
 can ask for, which accounts would serve a model and why the others are left out, which requests
 failed and why, and which coding tools are connected. Agents may read, read an account's quota
-again, and change the model a coding tool starts with; turning accounts off, settings, keys and
-extensions stay with the person. The set is small on purpose, since each tool's description costs
+again, change the model a coding tool starts with, and pin their own session to an account (see
+[Session pins](#session-pins)); turning accounts off, settings, keys and extensions stay with the
+person. The set is small on purpose, since each tool's description costs
 the agent context, and a request's log leaves out the prompts unless asked. The server speaks the
 current protocol revision and the earlier ones that start with `initialize`, because coding tools
-move to new revisions at different times. A server for agents on other computers, over HTTP with a
-key of its own, is left for later. See [cli.md](../cli.md#pluxy-mcp).
+move to new revisions at different times. Agents on other computers reach the tools that only read
+over HTTP, with a key of their own ([Agent keys](#agent-keys)). See [cli.md](../cli.md#pluxy-mcp).
 
 Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI adds `pluxy mcp` as its MCP server by default, since a connected
 tool's agent should not need setting up by hand; the person can leave it out or turn it off alone.
 Its read-only tools are allowed in the tool's own permission settings so the agent is not asked for
-each, while `set_client_model` still asks, and the entry is only the command, so no secret is
+each, while the tools that change something (`set_client_model`, `pin_session`, `unpin_session`) still ask, and the entry is only the command, so no secret is
 written. OpenCode gets the form both OpenCode 1 and 2 read, and its own 2.x form only where the file
 already uses it, so a file never gets a section the installed version would not read; Pi has no
 setting to ask before a tool runs, so it runs them all. A tool stays `unsupported` until its
@@ -202,6 +224,31 @@ without waiting for focus.
 T3 Code runs agents of its own and lists their MCP servers in its settings file, so the Outside
 tools connect adds the same server there as well (on a first connect, with a switch of its own
 after), written as carefully as T3 Code's quota source, and its disconnect takes both out.
+
+## Session pins
+
+Session affinity keeps a conversation on the account routing first picked and moves it once when
+that account goes out; nobody chooses the account. A pin lets the person, or the agent for them,
+choose it: "keep this session on my work account", or on the account with the most quota left. While
+a session is pinned, each of its requests for a model the account serves goes to that account alone,
+as a request naming it in `X-Pluxy-Account` would, so an agent can get what that header gives
+without setting headers on its own tool's requests. A request for a model the account does not
+serve (a subagent on another provider) routes as usual, so a pin never breaks a session; so does
+every request while routing cannot see the account at all (it was removed, its provider is turned off,
+not installed or not running, or it is lent from another home and still waits for its provider).
+While the account cannot serve a model it serves, the request fails rather than moving, as a header
+pin does, and the error names the pin and how to end it, because a pin that quietly moved would not
+be a pin. A sub-session that names a pinned parent follows the parent's pin unless it has its own.
+
+A pin is routing state, not config: it is kept in memory beside the affinity bindings, at most
+10 000, and it ends with an unpin, when its account is removed, when core restarts, or once the
+session has sent no request for `routing.session_affinity.ttl_ms`, so it never outlasts what
+affinity would keep. Pins are keyed by the session key the request path already reads, across
+client keys and models, and are set through the management API, `pluxy session pin` and the agent
+tools `pin_session` and `unpin_session`, which ask before they run. Those tools find the calling
+session from what the coding tool gives its MCP server: Codex and OpenCode send it with each tool
+call, and Claude Code sets `CLAUDE_CODE_SESSION_ID` when it starts the server, which goes stale after
+`/clear`, so the tool says how to pass the new one. See [cli.md](../cli.md#pluxy-session-pin-session-account).
 
 ## Installers ask first
 
@@ -256,3 +303,38 @@ core asks one question at a time, waits at most a second, and asks nothing for 5
 fails. A call core cannot name stays on the shared count, so a device that makes lookups fail gets
 only what that count already allowed, besides its own five. Pull request #1844. See
 [management-api.md](../management-api.md#where-a-call-comes-from).
+
+## A connection tailscaled passes on is no trusted proxy's
+
+`trusted_proxies` trusts a proxy by its address, and a proxy on the same machine is at `127.0.0.1`.
+With Tailscale in userspace networking, or behind `tailscale serve --tcp`, `tailscaled` passes a
+tailnet device's connection on to `127.0.0.1` with the bytes the device sent, so with `127.0.0.1`
+listed, the device's own `X-Forwarded-For` named the client: it could claim this machine and pass the
+remote-management switch, or claim a new address per call and guess keys without a block. Core
+cannot tell such a connection from one of Tailscale Serve's HTTP proxy, which writes a true
+`X-Forwarded-For`: `tailscaled` holds both. So a connection core sees `tailscaled` hold is never a
+trusted proxy's, and its call is handled as any call Tailscale passes on with a forwarding header.
+The cost: behind Serve, core shows `127.0.0.1` rather than the device, though a root `tailscaled`
+still has its callers counted one by one by the root proxy rule. Trusting the header only when
+`tailscaled`'s `whois` names no device was rejected: a device that makes the lookup fail would be
+trusted again. Pull request #1856. See [management-api.md](../management-api.md#where-a-call-comes-from).
+
+## A home shows where a device connects from, not where its forwarding header says
+
+Behind a root proxy on the same machine, core counts each caller's wrong keys by the last address in
+`X-Forwarded-For` (pull request #1835), and a home also showed that address for a device and its
+link request. Through a raw forward run as root (`tailscale serve --tcp`) or a `tailscaled` in
+userspace networking, the device writes that header itself, so its link request could show any
+address, the person's own laptop's included, beside the match phrase they check. Core cannot tell
+those connections from Tailscale Serve's, so a home now shows the client address core uses
+everywhere else: the connection's (`127.0.0.1` behind a proxy on the home), the device `tailscaled`
+names, or what a proxy in `trusted_proxies` names. The cost: devices that come through the home's
+Tailscale share are listed at `127.0.0.1`, not at their tailnet address, and at most 4 of their link
+requests wait at once, so one device that reaches the share can hold all 4 while linking is open, and
+the home cannot show which device it is. Keeping the tailnet address soundly needs a share target only
+Tailscale Serve's HTTP proxy reaches (a socket or a secret path of core's own), which changes how the
+share is set up; it is left for later. Showing the header's address marked as unchecked was rejected: the device
+still picks it. The per-caller wrong-key counts behind a root proxy stay: a device that names a new
+address on each call gets no more than the 50 tries the proxy's shared count allows, and without
+them one device's 50 wrong keys would block every device behind the proxy. Pull request #1860. See
+[link.md](../link.md#addresses-the-home-gives).

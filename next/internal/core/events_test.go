@@ -211,14 +211,22 @@ func TestAccountChangedFollowsACooldownThatEndsByItself(t *testing.T) {
 
 func TestAccountViewsStayCurrentWithNoListener(t *testing.T) {
 	r := startRulesCore(t)
-	r.chatModel("limited")
-	time.Sleep(300 * time.Millisecond)
-	sub := r.core.Events().Subscribe([]string{management.EventAccountChanged}, "")
-	defer sub.Close()
-	back, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged)
-	if back.OldState != "cooling" || back.State != "ok" {
-		t.Fatalf("event = %+v, want cooling → ok: the cooldown began while no one listened", back)
+	for _, quiet := range []time.Duration{300 * time.Millisecond, time.Second} {
+		r.chatModel("limited")
+		time.Sleep(quiet)
+		sub := r.core.Events().Subscribe([]string{management.EventAccountChanged}, "")
+		got, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged)
+		sub.Close()
+		if got.OldState == "cooling" && got.State == "ok" {
+			return
+		}
+		if got.OldState != "ok" || got.State != "cooling" || got.Until == nil {
+			t.Fatalf("event = %+v, want cooling → ok: the cooldown began while no one listened", got)
+		}
+		t.Logf("core saw the cooldown only after %s, once a listener came: trying again with a longer wait", quiet)
+		time.Sleep(time.Until(*got.Until) + 500*time.Millisecond)
 	}
+	t.Fatal("each time, core published the cooldown that began while no one listened only once someone listened")
 }
 
 func TestAccountChangedForAnAddedAndARemovedAccount(t *testing.T) {

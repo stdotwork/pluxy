@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -70,6 +72,11 @@ type tailnetRig struct {
 
 func newTailnetRig(t *testing.T, listenedByTailscaled bool) *tailnetRig {
 	t.Helper()
+	return newTailnetRigWith(t, listenedByTailscaled, &Config{ManagementKey: "right-key", ManagementAllowRemote: true})
+}
+
+func newTailnetRigWith(t *testing.T, listenedByTailscaled bool, cfg *Config) *tailnetRig {
+	t.Helper()
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "tailscaled.sock")
 	ln, err := net.Listen("unix", sock)
@@ -105,7 +112,6 @@ func newTailnetRig(t *testing.T, listenedByTailscaled bool) *tailnetRig {
 	t.Cleanup(func() { quietUntil(time.Time{}) })
 
 	rig := &tailnetRig{t: t, api: api, shown: make(chan string, 1), here: make(chan bool, 1), daemon: pid, sock: sock, apiLn: ln}
-	cfg := &Config{ManagementKey: "right-key", ManagementAllowRemote: true}
 	m := NewManagement(func() *Config { return cfg }, nil, nil)
 	m.Handle("GET /ping", func(w http.ResponseWriter, r *http.Request) {
 		rig.shown <- ClientIP(r).String()
@@ -127,9 +133,10 @@ type tailnetCall struct {
 	code       int
 	retryAfter string
 	shown      string
+	body       string
 }
 
-func (rig *tailnetRig) call(device, key string) tailnetCall {
+func (rig *tailnetRig) call(device, key string, headers ...string) tailnetCall {
 	rig.t.Helper()
 	c, err := net.Dial("tcp4", rig.addr)
 	if err != nil {
@@ -139,18 +146,23 @@ func (rig *tailnetRig) call(device, key string) tailnetCall {
 	if device != "" {
 		rig.api.name(c, device)
 	}
-	return rig.send(c, key)
+	return rig.send(c, key, headers...)
 }
 
-func (rig *tailnetRig) send(c net.Conn, key string) tailnetCall {
+func (rig *tailnetRig) send(c net.Conn, key string, headers ...string) tailnetCall {
 	rig.t.Helper()
-	fmt.Fprintf(c, "GET %s/ping HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n\r\n", ManagementPrefix, key)
+	fmt.Fprintf(c, "GET %s/ping HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n", ManagementPrefix, key)
+	for _, h := range headers {
+		fmt.Fprintf(c, "%s\r\n", h)
+	}
+	fmt.Fprint(c, "\r\n")
 	res, err := http.ReadResponse(bufio.NewReader(c), nil)
 	if err != nil {
 		rig.t.Fatal(err)
 	}
+	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	got := tailnetCall{code: res.StatusCode, retryAfter: res.Header.Get("Retry-After")}
+	got := tailnetCall{code: res.StatusCode, retryAfter: res.Header.Get("Retry-After"), body: string(body)}
 	if res.StatusCode == http.StatusNoContent {
 		got.shown = <-rig.shown
 		if <-rig.here {
@@ -256,13 +268,19 @@ func TestACoreRunningAsTheOverflowUserTrustsOnlyRootsTailscaled(t *testing.T) {
 		t.Skip("the fake tailscaled listens as this test's user, and root's is trusted")
 	}
 	rig := newTailnetRig(t, true)
-	prev := overflowUID
+	prevOverflow, prevMapsEvery := overflowUID, userNamespaceMapsEveryUID
+	t.Cleanup(func() { overflowUID, userNamespaceMapsEveryUID = prevOverflow, prevMapsEvery })
 	overflowUID = os.Geteuid
-	t.Cleanup(func() { overflowUID = prev })
+	userNamespaceMapsEveryUID = func() bool { return false }
 	if got := rig.call("100.64.0.2", "right-key"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
-		t.Errorf("core running as the overflow uid %d, a tailscaled that reads as the same uid names 100.64.0.2: %d, shown at %s; want 204 at 127.0.0.1", os.Geteuid(), got.code, got.shown)
+		t.Errorf("core running as the overflow uid %d in a namespace that leaves users unmapped, a tailscaled that reads as the same uid names 100.64.0.2: %d, shown at %s; want 204 at 127.0.0.1", os.Geteuid(), got.code, got.shown)
 	}
-	overflowUID = prev
+	userNamespaceMapsEveryUID = func() bool { return true }
+	if got := rig.call("100.64.0.2", "right-key"); got.shown != "100.64.0.2" {
+		t.Errorf("core running as the overflow uid %d in a namespace that maps every uid, a tailscaled of the same uid: shown at %s, want 100.64.0.2", os.Geteuid(), got.shown)
+	}
+	overflowUID = prevOverflow
+	userNamespaceMapsEveryUID = func() bool { return false }
 	if got := rig.call("100.64.0.2", "right-key"); got.shown != "100.64.0.2" {
 		t.Errorf("core running as uid %d, not the overflow uid, and a tailscaled of the same uid: shown at %s, want 100.64.0.2", os.Geteuid(), got.shown)
 	}
@@ -543,25 +561,55 @@ func TestADialThatFindsTailscaledsQueueFullIsAskedAboutAgainLater(t *testing.T) 
 	}
 }
 
-func TestOnlyRootOrCoresOwnUserIsTrustedAndNeverTheOverflowUID(t *testing.T) {
-	prevCore, prevOverflow := coreUID, overflowUID
-	t.Cleanup(func() { coreUID, overflowUID = prevCore, prevOverflow })
+func TestOnlyRootOrCoresOwnUserIsTrustedAndNeverTheOverflowUIDOfANamespaceThatLeavesUsersUnmapped(t *testing.T) {
+	prevCore, prevOverflow, prevMapsEvery := coreUID, overflowUID, userNamespaceMapsEveryUID
+	t.Cleanup(func() { coreUID, overflowUID, userNamespaceMapsEveryUID = prevCore, prevOverflow, prevMapsEvery })
 	coreUID = func() int { return 1000 }
 	for _, c := range []struct {
-		name     string
-		overflow int
-		trusted  map[uint32]bool
+		name      string
+		overflow  int
+		mapsEvery bool
+		trusted   map[uint32]bool
 	}{
-		{"overflow uid 65534", 65534, map[uint32]bool{0: true, 1000: true, 2000: false, 65534: false}},
-		{"overflow uid 0, as a host may set it", 0, map[uint32]bool{0: false, 1000: true, 2000: false}},
-		{"overflow uid 1000, core's own", 1000, map[uint32]bool{0: true, 1000: false, 2000: false}},
-		{"overflow uid not known", -1, map[uint32]bool{0: true, 1000: false, 2000: false, 65534: false}},
+		{"overflow uid 65534, users unmapped", 65534, false, map[uint32]bool{0: true, 1000: true, 2000: false, 65534: false}},
+		{"overflow uid 0, as a host may set it, users unmapped", 0, false, map[uint32]bool{0: false, 1000: true, 2000: false}},
+		{"overflow uid 1000, core's own, users unmapped", 1000, false, map[uint32]bool{0: true, 1000: false, 2000: false}},
+		{"overflow uid 0, every uid mapped", 0, true, map[uint32]bool{0: true, 1000: true, 2000: false}},
+		{"overflow uid 1000, core's own, every uid mapped", 1000, true, map[uint32]bool{0: true, 1000: true, 2000: false}},
+		{"overflow uid 65534, every uid mapped", 65534, true, map[uint32]bool{0: true, 1000: true, 2000: false, 65534: false}},
+		{"overflow uid not known, every uid mapped", -1, true, map[uint32]bool{0: true, 1000: false, 2000: false, 65534: false}},
+		{"overflow uid not known, users unmapped", -1, false, map[uint32]bool{0: false, 1000: false, 2000: false, 65534: false}},
 	} {
 		overflowUID = func() int { return c.overflow }
+		userNamespaceMapsEveryUID = func() bool { return c.mapsEvery }
 		for uid, want := range c.trusted {
 			if got := trustedListener(uid); got != want {
 				t.Errorf("%s, core as uid 1000: a listener of uid %d trusted %v, want %v", c.name, uid, got, want)
 			}
+		}
+	}
+}
+
+func TestAUIDMapCoversEveryUIDOnlyWhenNoUIDIsLeftUnmapped(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		uidMap string
+		want   bool
+	}{
+		{"the initial namespace", "         0          0 4294967295\n", true},
+		{"the whole range in two lines", "0 0 1000\n1000 1000 4294966295\n", true},
+		{"the whole range in two lines, listed out of order", "1000 1000 4294966295\n0 0 1000\n", true},
+		{"only the user that started it", "         0       1000          1\n", false},
+		{"a subordinate range", "0 1000 1\n1 100000 65536\n", false},
+		{"a gap after the first line", "0 0 1000\n1001 1001 4294966294\n", false},
+		{"one uid short at the end", "0 0 4294967294\n", false},
+		{"not starting at 0", "1 1 4294967294\n", false},
+		{"a namespace with no mapping yet", "", false},
+		{"a line that is not three numbers", "0 0\n", false},
+		{"a number that is not a uid", "0 0 4294967296\n", false},
+	} {
+		if got := uidMapCoversEveryUID(c.uidMap); got != c.want {
+			t.Errorf("%s: uid_map %q covers every uid %v, want %v", c.name, c.uidMap, got, c.want)
 		}
 	}
 }
@@ -627,5 +675,72 @@ func TestAQuestionThatPanicsFreesTheCallsWaitingOnItAndTheConnectionsNextCall(t 
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the connection's call after a question that panicked still waits on it after 3s")
+	}
+}
+
+func loopbackTrustedRig(t *testing.T, allowRemote bool) *tailnetRig {
+	t.Helper()
+	trusted, err := parseTrustedProxies([]string{"127.0.0.0/8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newTailnetRigWith(t, true, &Config{ManagementKey: "right-key", ManagementAllowRemote: allowRemote, trusted: trusted})
+}
+
+func TestATailnetDeviceCannotClaimThisMachineThroughALoopbackTrustedProxy(t *testing.T) {
+	rig := loopbackTrustedRig(t, false)
+	for _, claim := range []string{"X-Forwarded-For: 127.0.0.1", "X-Real-IP: 127.0.0.1"} {
+		if got := rig.call("", "right-key", claim); got.code != http.StatusForbidden || !strings.Contains(got.body, "remote_disabled") {
+			t.Errorf("a call tailscaled passed on with %q, 127.0.0.0/8 in trusted_proxies, remote management off: %d %s; want 403 remote_disabled", claim, got.code, got.body)
+		}
+	}
+}
+
+func TestATailnetDeviceCannotClaimAnAddressThroughALoopbackTrustedProxy(t *testing.T) {
+	rig := loopbackTrustedRig(t, true)
+	if got := rig.call("", "right-key", "X-Forwarded-For: 198.51.100.7"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
+		t.Errorf("a call tailscaled passed on claiming 198.51.100.7, 127.0.0.0/8 in trusted_proxies: %d, shown at %s; want 204 at 127.0.0.1", got.code, got.shown)
+	}
+	for i := range lockoutProxyFailures {
+		if got := rig.call("", "wrong", fmt.Sprintf("X-Forwarded-For: 198.51.100.%d", 10+i)); got.code != http.StatusUnauthorized {
+			t.Fatalf("wrong key %d tailscaled passed on, a new address claimed each time: %d, want 401", i+1, got.code)
+		}
+	}
+	if got := rig.call("", "wrong", "X-Forwarded-For: 198.51.100.200"); got.code != http.StatusForbidden || got.retryAfter != "1800" {
+		t.Errorf("wrong key %d tailscaled passed on, a new address claimed each time: %d, Retry-After %q; want 403 and 1800, the shared count of %d", lockoutProxyFailures+1, got.code, got.retryAfter, lockoutProxyFailures)
+	}
+}
+
+func TestTailscaleServeThroughALoopbackTrustedProxyIsCountedPerCallerAsARootProxy(t *testing.T) {
+	fakeSocketOwner(t, true)
+	rig := loopbackTrustedRig(t, true)
+	if got := rig.call("", "right-key", "X-Forwarded-For: 100.64.0.2"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
+		t.Errorf("a call a root tailscaled passed on for 100.64.0.2, 127.0.0.0/8 in trusted_proxies: %d, shown at %s; want 204 at 127.0.0.1", got.code, got.shown)
+	}
+	for i := range lockoutFailures {
+		if got := rig.call("", "wrong", "X-Forwarded-For: 100.64.0.2"); got.code != http.StatusUnauthorized {
+			t.Fatalf("wrong key %d a root tailscaled passed on for 100.64.0.2: %d, want 401", i+1, got.code)
+		}
+	}
+	if got := rig.call("", "right-key", "X-Forwarded-For: 100.64.0.2"); got.code != http.StatusForbidden || got.retryAfter != "1800" {
+		t.Errorf("100.64.0.2 after %d wrong keys through a root tailscaled: %d, Retry-After %q; want 403 and 1800", lockoutFailures, got.code, got.retryAfter)
+	}
+	if got := rig.call("", "right-key", "X-Forwarded-For: 100.64.0.3"); got.code != http.StatusNoContent {
+		t.Errorf("100.64.0.3 while 100.64.0.2 is blocked, through a root tailscaled: %d, want 204", got.code)
+	}
+}
+
+func TestALoopbackTrustedProxyThatTailscaledDoesNotHoldStillNamesTheClient(t *testing.T) {
+	rig := loopbackTrustedRig(t, true)
+	fd := filepath.Join(procRoot, rig.daemon, "fd")
+	if err := os.Remove(fd); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(fd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	forgetDaemons()
+	if got := rig.call("", "right-key", "X-Forwarded-For: 203.0.113.9"); got.code != http.StatusNoContent || got.shown != "203.0.113.9" {
+		t.Errorf("a call from a listed proxy on this machine that a running userspace tailscaled does not hold, for 203.0.113.9: %d, shown at %s; want 204 at 203.0.113.9", got.code, got.shown)
 	}
 }

@@ -15,10 +15,15 @@ func (d *Doc) DropCredentials() {
 	d.Delete(keys...)
 	d.Delete(clientKeyLabels...)
 	d.Delete(management...)
+	d.Delete(agentKeys...)
 }
 
 func (d *Doc) CopyCredentials(from *Doc) error {
 	keys, err := from.ClientKeys()
+	if err != nil {
+		return err
+	}
+	agents, err := from.AgentKeys()
 	if err != nil {
 		return err
 	}
@@ -32,12 +37,18 @@ func (d *Doc) CopyCredentials(from *Doc) error {
 	}
 	keyPath, managementPath := d.clientKeys(), d.managementKeyPath()
 	d.DropCredentials()
-	if len(keys) > 0 {
-		list := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-		for _, k := range keys {
-			list.Content = append(list.Content, String(k))
+	for _, list := range []struct {
+		path []string
+		keys []string
+	}{{keyPath, keys}, {agentKeys, agents}} {
+		if len(list.keys) == 0 {
+			continue
 		}
-		if err := d.Set(list, keyPath...); err != nil {
+		n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		for _, k := range list.keys {
+			n.Content = append(n.Content, String(k))
+		}
+		if err := d.Set(n, list.path...); err != nil {
 			return err
 		}
 	}

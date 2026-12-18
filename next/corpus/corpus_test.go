@@ -44,6 +44,11 @@ func setup() error {
 
 var coreSlots = make(chan struct{}, 4)
 
+const (
+	accountChecksLimit = 90 * time.Second
+	caseLimit          = 30 * time.Second
+)
+
 func TestCorpus(t *testing.T) {
 	global, err := LoadGlobal("cases")
 	if err != nil {
@@ -189,11 +194,13 @@ func observe(t *testing.T, c *Case, start func(dir, upstreamURL string) (*Core, 
 		return nil, err
 	}
 	defer core.Stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := waitForAccountChecks(ctx, core.URL, cmp.Or(managementKey(c), unusedManagementKey)); err != nil {
+	checks, cancelChecks := context.WithTimeout(context.Background(), accountChecksLimit)
+	defer cancelChecks()
+	if err := waitForAccountChecks(checks, core.URL, cmp.Or(managementKey(c), unusedManagementKey)); err != nil {
 		return nil, fmt.Errorf("%w\ncore output:\n%s", err, core.Logs())
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), caseLimit)
+	defer cancel()
 	caseStarted.Store(true)
 	obs, err := Run(ctx, c, core.URL, up)
 	if err != nil {

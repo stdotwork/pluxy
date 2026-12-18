@@ -66,6 +66,7 @@ func (c *Core) finishListen(mv *listenMove) {
 		c.setTaken(mv.oldListen, "")
 	}
 	c.SetListenAddr(mv.bound)
+	c.SetListenWanted(mv.want)
 	if mv.oldBound != "" {
 		_ = c.listeners.Close(mv.oldBound)
 	}

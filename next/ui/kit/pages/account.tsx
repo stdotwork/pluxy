@@ -104,6 +104,7 @@ const t = strings("account", {
   moveTextOther:
     "{home} takes this sign-in and lends it back to this pluxy. This pluxy then deletes its own copy.",
   moveNow: "Move the sign-in",
+  moveNowKey: "Move the API key",
   movePending:
     "This sign-in is moving to your home. This pluxy does not refresh it until your home confirms the move, which happens when they next connect.",
   movePendingKey:
@@ -762,9 +763,9 @@ function HowUsed(props: {
 }
 
 const MOVE_WORDS = {
-  key: { about: "moveAboutKey", text: "moveTextKey", pending: "movePendingKey" },
-  token: { about: "moveAbout", text: "moveText", pending: "movePending" },
-  other: { about: "moveAboutOther", text: "moveTextOther", pending: "movePending" },
+  key: { about: "moveAboutKey", text: "moveTextKey", now: "moveNowKey", pending: "movePendingKey" },
+  token: { about: "moveAbout", text: "moveText", now: "moveNow", pending: "movePending" },
+  other: { about: "moveAboutOther", text: "moveTextOther", now: "moveNow", pending: "movePending" },
 } as const;
 
 function moveWords(a: Account) {
@@ -816,7 +817,7 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void;
                 )
               }
             >
-              {t("moveNow")}
+              {t(words.now)}
             </Button>
             <Button onClick={() => setAsking(false)}>{t("cancel")}</Button>
           </div>
