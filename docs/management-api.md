@@ -43,7 +43,13 @@ A call counts as from this machine when both hold:
 
 The client address is the connection's. When the connection is from a proxy listed in
 `trusted_proxies`, it is the client that proxy names in `X-Forwarded-For` or `X-Real-IP`, and that
-client counts as this machine only when it is a loopback address. A call with any of those headers,
+client counts as this machine only when it is a loopback address. A connection that core sees
+Tailscale pass on (below) is the exception, whatever `trusted_proxies` lists: `tailscaled` passes on
+the headers a tailnet device sends, so they could name any address, `127.0.0.1` included, and core
+takes no client from them. Such a call is handled as any other call Tailscale passes on with a
+forwarding header (below). For a call through Tailscale Serve, core then shows `127.0.0.1`, not the
+tailnet device, and where `tailscaled` runs as root it still counts wrong keys by the address Serve
+names (the root proxy rule below). A call with any of those headers,
 where core did not take the client from that header, does not count as from this machine, whatever
 the header says. So a proxy on this machine that forwards calls from elsewhere does not open the API
 to them, as long as it adds one of those headers. Apache, Caddy, Traefik, ngrok, Tailscale Serve and
@@ -72,7 +78,8 @@ a `tailscaled`'s open connections (it runs as root and core as another user, or 
 a capability core lacks, such as `CAP_NET_ADMIN` given by its systemd unit), core goes by the user
 instead, and only for a `tailscaled` that may use userspace networking (its `--tun` lists
 `userspace-networking`, or it has no `--tun` and runs on Synology or in ChromeOS's Linux container): a connection opened by that user
-counts as passed on, so while it runs, root's own calls to core do not count as from this machine.
+counts as passed on, so while it runs, root's own calls to core do not count as from this machine,
+and a proxy listed in `trusted_proxies` that runs as that user no longer names its clients (above).
 When that `tailscaled` runs as core's own user, core's user's calls are the ones that stop counting as
 from this machine: the `pluxy` command, and the desktop app, are then refused where only this machine
 may call (403 `remote_disabled` with remote management off). Run such a `tailscaled` as another user,
@@ -126,7 +133,11 @@ block for 10 seconds, so the management key alone guards the API: keep a long ra
 `pluxy init` makes), keep `management_allow_remote` off so that callers reaching core any other way
 are still refused, and limit which tailnet devices may reach core's port with Tailscale's access
 rules. Core does not look on macOS or Windows, whose Tailscale apps give the machine a network
-interface; there calls Tailscale passes on to `127.0.0.1` count as from this machine.
+interface; there calls Tailscale passes on to `127.0.0.1` count as from this machine. Wherever core
+does not see the `tailscaled` that passes calls on, or cannot tell which calls it passes on (a root
+`tailscaled` with a TUN device while core runs as another user, for `tailscale serve --tcp`), do not
+list `127.0.0.1` in `trusted_proxies`:
+a tailnet device could then name any address in `X-Forwarded-For`, `127.0.0.1` included.
 
 A proxy on this machine that runs as root, as Tailscale Serve and Funnel do where Tailscale runs as
 root (tailscaled on Linux; on macOS the Standalone app and the open-source tailscaled, not the Mac
@@ -574,7 +585,7 @@ otherwise.
 | `drop_policy` | `report` (default) or `reject`: what happens to a request that would lose part of itself in translation |
 | `token_count_estimate` | `true` (default) or `false` |
 | `proxy_url` | The outbound proxy of every account without its own, shown with `redacted` in place of a user name and password; `""` removes it. Sending the value back as shown keeps the password. Moving it to another proxy (also by `PUT /config`, or `requests.proxy-url` in a `config.yaml`) is refused (422 `refused`, naming the accounts) while an account without a proxy of its own keeps a key or secret and uses a plain `http://` address, since the new proxy would see them in clear text; an `https://` account only passes through the proxy as a tunnel, so it does not stop the move |
-| `trusted_proxies` | IP addresses and CIDR ranges of proxies in front of core. A listed proxy's `X-Forwarded-For` (or `X-Real-IP`) decides where a call comes from, so a proxy that forwards `127.0.0.1` makes its calls count as from this computer (see [Where a call comes from](#where-a-call-comes-from)): list only proxies you run. `[]` removes the key |
+| `trusted_proxies` | IP addresses and CIDR ranges of proxies in front of core. A listed proxy's `X-Forwarded-For` (or `X-Real-IP`) decides where a call comes from, so a proxy that forwards `127.0.0.1` makes its calls count as from this computer (see [Where a call comes from](#where-a-call-comes-from)): list only proxies you run. Core takes no client address from the `X-Forwarded-For` or `X-Real-IP` of a connection it sees `tailscaled` pass on. `[]` removes the key |
 | `cors.allowed_origins` | Origins that may call the client API from a browser, each `scheme://host[:port]` or `"*"` ([config.md](config.md#cors)); `[]` removes the key |
 | `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | Per extension ID (`publisher/name`): `model_alias` entries take `name` and `alias`, with optional `fork`, `display_name` and [`force_mapping`](config.md#force_mapping); `excluded_models` is a list of model name patterns. `GET` lists only extensions with either list set. A list sent replaces it, `[]` removes it, and `null` for an ID removes both |
 | `payload` | The payload rules, all five lists at once; absent when there are none. `null` or `{}` removes them |

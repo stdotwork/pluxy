@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -70,6 +72,11 @@ type tailnetRig struct {
 
 func newTailnetRig(t *testing.T, listenedByTailscaled bool) *tailnetRig {
 	t.Helper()
+	return newTailnetRigWith(t, listenedByTailscaled, &Config{ManagementKey: "right-key", ManagementAllowRemote: true})
+}
+
+func newTailnetRigWith(t *testing.T, listenedByTailscaled bool, cfg *Config) *tailnetRig {
+	t.Helper()
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "tailscaled.sock")
 	ln, err := net.Listen("unix", sock)
@@ -105,7 +112,6 @@ func newTailnetRig(t *testing.T, listenedByTailscaled bool) *tailnetRig {
 	t.Cleanup(func() { quietUntil(time.Time{}) })
 
 	rig := &tailnetRig{t: t, api: api, shown: make(chan string, 1), here: make(chan bool, 1), daemon: pid, sock: sock, apiLn: ln}
-	cfg := &Config{ManagementKey: "right-key", ManagementAllowRemote: true}
 	m := NewManagement(func() *Config { return cfg }, nil, nil)
 	m.Handle("GET /ping", func(w http.ResponseWriter, r *http.Request) {
 		rig.shown <- ClientIP(r).String()
@@ -127,9 +133,10 @@ type tailnetCall struct {
 	code       int
 	retryAfter string
 	shown      string
+	body       string
 }
 
-func (rig *tailnetRig) call(device, key string) tailnetCall {
+func (rig *tailnetRig) call(device, key string, headers ...string) tailnetCall {
 	rig.t.Helper()
 	c, err := net.Dial("tcp4", rig.addr)
 	if err != nil {
@@ -139,18 +146,23 @@ func (rig *tailnetRig) call(device, key string) tailnetCall {
 	if device != "" {
 		rig.api.name(c, device)
 	}
-	return rig.send(c, key)
+	return rig.send(c, key, headers...)
 }
 
-func (rig *tailnetRig) send(c net.Conn, key string) tailnetCall {
+func (rig *tailnetRig) send(c net.Conn, key string, headers ...string) tailnetCall {
 	rig.t.Helper()
-	fmt.Fprintf(c, "GET %s/ping HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n\r\n", ManagementPrefix, key)
+	fmt.Fprintf(c, "GET %s/ping HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n", ManagementPrefix, key)
+	for _, h := range headers {
+		fmt.Fprintf(c, "%s\r\n", h)
+	}
+	fmt.Fprint(c, "\r\n")
 	res, err := http.ReadResponse(bufio.NewReader(c), nil)
 	if err != nil {
 		rig.t.Fatal(err)
 	}
+	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	got := tailnetCall{code: res.StatusCode, retryAfter: res.Header.Get("Retry-After")}
+	got := tailnetCall{code: res.StatusCode, retryAfter: res.Header.Get("Retry-After"), body: string(body)}
 	if res.StatusCode == http.StatusNoContent {
 		got.shown = <-rig.shown
 		if <-rig.here {
@@ -663,5 +675,72 @@ func TestAQuestionThatPanicsFreesTheCallsWaitingOnItAndTheConnectionsNextCall(t 
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the connection's call after a question that panicked still waits on it after 3s")
+	}
+}
+
+func loopbackTrustedRig(t *testing.T, allowRemote bool) *tailnetRig {
+	t.Helper()
+	trusted, err := parseTrustedProxies([]string{"127.0.0.0/8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newTailnetRigWith(t, true, &Config{ManagementKey: "right-key", ManagementAllowRemote: allowRemote, trusted: trusted})
+}
+
+func TestATailnetDeviceCannotClaimThisMachineThroughALoopbackTrustedProxy(t *testing.T) {
+	rig := loopbackTrustedRig(t, false)
+	for _, claim := range []string{"X-Forwarded-For: 127.0.0.1", "X-Real-IP: 127.0.0.1"} {
+		if got := rig.call("", "right-key", claim); got.code != http.StatusForbidden || !strings.Contains(got.body, "remote_disabled") {
+			t.Errorf("a call tailscaled passed on with %q, 127.0.0.0/8 in trusted_proxies, remote management off: %d %s; want 403 remote_disabled", claim, got.code, got.body)
+		}
+	}
+}
+
+func TestATailnetDeviceCannotClaimAnAddressThroughALoopbackTrustedProxy(t *testing.T) {
+	rig := loopbackTrustedRig(t, true)
+	if got := rig.call("", "right-key", "X-Forwarded-For: 198.51.100.7"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
+		t.Errorf("a call tailscaled passed on claiming 198.51.100.7, 127.0.0.0/8 in trusted_proxies: %d, shown at %s; want 204 at 127.0.0.1", got.code, got.shown)
+	}
+	for i := range lockoutProxyFailures {
+		if got := rig.call("", "wrong", fmt.Sprintf("X-Forwarded-For: 198.51.100.%d", 10+i)); got.code != http.StatusUnauthorized {
+			t.Fatalf("wrong key %d tailscaled passed on, a new address claimed each time: %d, want 401", i+1, got.code)
+		}
+	}
+	if got := rig.call("", "wrong", "X-Forwarded-For: 198.51.100.200"); got.code != http.StatusForbidden || got.retryAfter != "1800" {
+		t.Errorf("wrong key %d tailscaled passed on, a new address claimed each time: %d, Retry-After %q; want 403 and 1800, the shared count of %d", lockoutProxyFailures+1, got.code, got.retryAfter, lockoutProxyFailures)
+	}
+}
+
+func TestTailscaleServeThroughALoopbackTrustedProxyIsCountedPerCallerAsARootProxy(t *testing.T) {
+	fakeSocketOwner(t, true)
+	rig := loopbackTrustedRig(t, true)
+	if got := rig.call("", "right-key", "X-Forwarded-For: 100.64.0.2"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
+		t.Errorf("a call a root tailscaled passed on for 100.64.0.2, 127.0.0.0/8 in trusted_proxies: %d, shown at %s; want 204 at 127.0.0.1", got.code, got.shown)
+	}
+	for i := range lockoutFailures {
+		if got := rig.call("", "wrong", "X-Forwarded-For: 100.64.0.2"); got.code != http.StatusUnauthorized {
+			t.Fatalf("wrong key %d a root tailscaled passed on for 100.64.0.2: %d, want 401", i+1, got.code)
+		}
+	}
+	if got := rig.call("", "right-key", "X-Forwarded-For: 100.64.0.2"); got.code != http.StatusForbidden || got.retryAfter != "1800" {
+		t.Errorf("100.64.0.2 after %d wrong keys through a root tailscaled: %d, Retry-After %q; want 403 and 1800", lockoutFailures, got.code, got.retryAfter)
+	}
+	if got := rig.call("", "right-key", "X-Forwarded-For: 100.64.0.3"); got.code != http.StatusNoContent {
+		t.Errorf("100.64.0.3 while 100.64.0.2 is blocked, through a root tailscaled: %d, want 204", got.code)
+	}
+}
+
+func TestALoopbackTrustedProxyThatTailscaledDoesNotHoldStillNamesTheClient(t *testing.T) {
+	rig := loopbackTrustedRig(t, true)
+	fd := filepath.Join(procRoot, rig.daemon, "fd")
+	if err := os.Remove(fd); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(fd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	forgetDaemons()
+	if got := rig.call("", "right-key", "X-Forwarded-For: 203.0.113.9"); got.code != http.StatusNoContent || got.shown != "203.0.113.9" {
+		t.Errorf("a call from a listed proxy on this machine that a running userspace tailscaled does not hold, for 203.0.113.9: %d, shown at %s; want 204 at 203.0.113.9", got.code, got.shown)
 	}
 }
