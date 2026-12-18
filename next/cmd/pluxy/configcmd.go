@@ -105,7 +105,7 @@ func runConfigRestore(x *invocation) error {
 		case r.Kind == management.HistoryAppearance:
 			x.printf("revision %d of the appearance is back\n", r.Restored)
 		default:
-			x.printf("config revision %d is back (client keys and the management key stay as they are now)\n", r.Restored)
+			x.printf("config revision %d is back (client, quota and agent keys and the management key stay as they are now)\n", r.Restored)
 		}
 		for _, n := range r.Notes {
 			x.printf("  %s\n", x.cell(n))
