@@ -19,6 +19,7 @@ type packageViews struct {
 
 func (c *Core) startPackageEvents() {
 	c.views.last = c.packagesSeen()
+	c.reportPackageStatus(c.views.last)
 	c.bgWG.Add(1)
 	go func() {
 		defer c.bgWG.Done()
@@ -76,4 +77,5 @@ func (c *Core) publishPackageChanges() {
 		}
 	}
 	c.views.last = now
+	c.reportPackageStatus(now)
 }

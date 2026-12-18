@@ -35,6 +35,7 @@ func init() {
 	commandExamples["device close"] = []example{{"pluxy device close", "stop taking link requests before the time is up"}}
 	commandExamples["device approve"] = []example{{"pluxy device approve amber-otter-maple", "link the device that shows this match phrase"}}
 	commandExamples["device decline"] = []example{{"pluxy device decline amber-otter-maple", "turn the request with this match phrase down"}}
+	commandExamples["device show"] = []example{{"pluxy device show laptop", "the accounts and packages of the device named laptop, and their state"}}
 	commandExamples["device remove"] = []example{{"pluxy device remove laptop", "unlink the device named laptop"}}
 	commandExamples["link"] = []example{
 		{"pluxy link", "look for homes on the machines your networks see, such as your tailnet, and offer to link to one"},
@@ -44,7 +45,7 @@ func init() {
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
 	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy the home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
-	for _, words := range []string{"device approve", "device decline", "device remove"} {
+	for _, words := range []string{"device approve", "device decline", "device show", "device remove"} {
 		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
 	}
 }
@@ -70,6 +71,9 @@ func deviceCommands() []command {
 		{words: "device decline", aliases: []string{"devices decline"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/decline"},
 			summary: "decline a link request, named by its match phrase (or the device's name or the request ID)",
 			run:     func(x *invocation) error { return runAnswer(x, "decline") }},
+		{words: "device show", aliases: []string{"devices show"}, args: []string{"device"}, routes: []string{"GET /devices"},
+			summary: "a linked device, named by its name or ID: its own accounts and packages and their state, as it last reported them",
+			run:     runDeviceShow},
 		{words: "device remove", aliases: []string{"devices remove"}, args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
@@ -276,26 +280,12 @@ func runDevicesRemove(x *invocation) error {
 	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
 		return err
 	}
-	key := strings.TrimSpace(x.args[0])
-	var found []management.Device
-	for _, d := range r.Devices {
-		if d.ID == key {
-			found = []management.Device{d}
-			break
-		}
-		if d.Name == key {
-			found = append(found, d)
-		}
-	}
-	switch len(found) {
-	case 0:
-		return notFoundError{fmt.Sprintf("no device %q is linked to this pluxy; pluxy device list shows them", key)}
-	case 1:
-	default:
-		return usageError{fmt.Sprintf("%d devices are named %q: name one by its ID", len(found), key)}
+	found, err := findDevice(r, x.args[0])
+	if err != nil {
+		return err
 	}
 	var d management.DeviceRemoved
-	return x.call(http.MethodDelete, management.DevicePath(found[0].ID), nil, nil, &d, func() {
+	return x.call(http.MethodDelete, management.DevicePath(found.ID), nil, nil, &d, func() {
 		x.printf("unlinked %s\n", x.cell(d.Device.Name))
 		if len(d.Keys) == 0 {
 			return
@@ -306,6 +296,90 @@ func runDevicesRemove(x *invocation) error {
 		}
 		x.printf("replace each key at its provider, then in pluxy: pluxy account set <id> api_key=- (or pluxy account login <id> for a sign-in)\n")
 	})
+}
+
+func findDevice(r management.DevicesReply, key string) (management.Device, error) {
+	key = strings.TrimSpace(key)
+	var found []management.Device
+	for _, d := range r.Devices {
+		if d.ID == key {
+			return d, nil
+		}
+		if d.Name == key {
+			found = append(found, d)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return management.Device{}, notFoundError{fmt.Sprintf("no device %q is linked to this pluxy; pluxy device list shows them", key)}
+	case 1:
+		return found[0], nil
+	}
+	return management.Device{}, usageError{fmt.Sprintf("%d devices are named %q: name one by its ID", len(found), key)}
+}
+
+func runDeviceShow(x *invocation) error {
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return err
+	}
+	d, err := findDevice(r, x.args[0])
+	if err != nil {
+		return err
+	}
+	if x.json {
+		b, err := json.Marshal(d)
+		if err != nil {
+			return err
+		}
+		return x.emit("%s\n", b)
+	}
+	state := "offline"
+	if d.Online {
+		state = "online"
+	}
+	x.printf("%s (%s), %s, pluxy %s on %s\n", x.cell(d.Name), d.ID, state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))))
+	s := d.Status
+	if s == nil {
+		x.printf("it has not reported its accounts and packages since this pluxy started: a device reports them each time it connects, unless its pluxy is older than this one\n")
+		return nil
+	}
+	x.printf("as it reported at %s:\n", s.ReportedAt.Local().Format(time.DateTime))
+	if len(s.Accounts) == 0 && s.MoreAccounts == 0 {
+		x.printf("\nno accounts\n")
+	} else {
+		x.printf("\n")
+		rows := [][]string{{"ACCOUNT", "NAME", "PROVIDER", "FROM", "STATE", "WHY"}}
+		for _, a := range s.Accounts {
+			st := a.State
+			if a.Disabled {
+				st += " (turned off)"
+			}
+			from := "this device"
+			if a.Source == "home" {
+				from = "the home"
+			}
+			rows = append(rows, []string{x.cell(a.ID), x.cell(a.Name), dash(x.cell(a.Extension)), from, x.cell(st), dash(x.cell(a.Reason))})
+		}
+		x.table(rows)
+		if s.MoreAccounts > 0 {
+			x.printf("and %d more accounts it did not send\n", s.MoreAccounts)
+		}
+	}
+	if len(s.Packages) == 0 && s.MorePackages == 0 {
+		x.printf("\nno packages\n")
+		return nil
+	}
+	x.printf("\n")
+	rows := [][]string{{"PACKAGE", "VERSION", "STATE", "ERROR"}}
+	for _, p := range s.Packages {
+		rows = append(rows, []string{x.cell(p.ID), dash(x.cell(p.Version)), x.cell(p.State), dash(x.cell(p.Error))})
+	}
+	x.table(rows)
+	if s.MorePackages > 0 {
+		x.printf("and %d more packages it did not send\n", s.MorePackages)
+	}
+	return nil
 }
 
 func runLink(x *invocation) error {

@@ -305,6 +305,10 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 			return nil
 		}),
 		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),
+		msgStatus: on(func(_ context.Context, m statusMessage) error {
+			h.takeStatus(device, m)
+			return nil
+		}),
 		msgLeasesAgain: func(context.Context, json.RawMessage) error {
 			select {
 			case c.again <- struct{}{}:

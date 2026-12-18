@@ -82,33 +82,37 @@ type Node struct {
 	dialIP  func(ctx context.Context, network, address string) (net.Conn, error)
 	ping    time.Duration
 
-	mu         sync.Mutex
-	link       *homeLink
-	attempt    *attempt
-	connection string
-	since      time.Time
-	lastErr    string
-	homeVer    string
-	ended      *management.LinkEnded
-	cancelConn context.CancelFunc
-	onHome     func(home string)
-	onLeases   func(home string, accounts []json.RawMessage, keep []string)
-	online     *peer
-	missing    []string
-	missingOut chan struct{}
-	onOnline   func()
-	onChange   func()
-	encrypts   func(ctx context.Context, addr netip.Addr) bool
-	keys       keptCopy[HomeKeys]
-	settings   keptCopy[HomeSettings]
-	usage      *outbox
+	mu             sync.Mutex
+	link           *homeLink
+	attempt        *attempt
+	connection     string
+	since          time.Time
+	lastErr        string
+	homeVer        string
+	ended          *management.LinkEnded
+	cancelConn     context.CancelFunc
+	onHome         func(home string)
+	onLeases       func(home string, accounts []json.RawMessage, keep []string)
+	online         *peer
+	missing        []string
+	missingOut     chan struct{}
+	statusOut      chan struct{}
+	statusEvery    time.Duration
+	statusAccounts []management.DeviceAccount
+	statusPackages []management.DevicePackage
+	onOnline       func()
+	onChange       func()
+	encrypts       func(ctx context.Context, addr netip.Addr) bool
+	keys           keptCopy[HomeKeys]
+	settings       keptCopy[HomeSettings]
+	usage          *outbox
 }
 
 func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage) error) *Node {
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
 		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
-		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), ping: pingEvery}
+		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery}
 	n.resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
 		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	}
@@ -676,6 +680,7 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	}
 	n.mu.Unlock()
 	go n.sendMissing(sctx, p)
+	go n.sendStatus(sctx, p)
 	if online != nil {
 		online()
 	}

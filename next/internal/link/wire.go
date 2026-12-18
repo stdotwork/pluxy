@@ -50,6 +50,7 @@ const (
 	msgLeases   = "leases"
 	msgLeaseAsk = "lease.ask"
 	msgMissing  = "providers.missing"
+	msgStatus   = "status"
 )
 
 type Self struct {
