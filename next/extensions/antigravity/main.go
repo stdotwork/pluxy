@@ -29,7 +29,7 @@ func main() {
 		Version:         version,
 		Generate:        generate,
 		Endpoint:        endpoint,
-		EndpointFormats: []string{llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIResponsesCompact},
+		EndpointFormats: []string{llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIResponsesCompact},
 		CountTokens:     countTokens,
 		LoginMethods:    loginMethods,
 		Login:           login,

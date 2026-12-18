@@ -55,10 +55,20 @@ func decodeImagesReply(t *testing.T, events []llm.Event) struct {
 	} `json:"data"`
 } {
 	t.Helper()
+	return decodeImagesReplyAs(t, events, llm.FormatOpenAIImagesGenerations)
+}
+
+func decodeImagesReplyAs(t *testing.T, events []llm.Event, format string) struct {
+	Created int64 `json:"created"`
+	Data    []struct {
+		B64JSON string `json:"b64_json"`
+	} `json:"data"`
+} {
+	t.Helper()
 	if len(events) < 3 || events[0].Type != llm.EventResponseStart || events[len(events)-1].Type != llm.EventFinish {
 		t.Fatalf("events = %+v, want response.start, body and finish", events)
 	}
-	if events[0].Response == nil || events[0].Response.Format != llm.FormatOpenAIImagesGenerations {
+	if events[0].Response == nil || events[0].Response.Format != format {
 		t.Fatalf("response.start = %+v", events[0].Response)
 	}
 	var start llm.EndpointReply
@@ -252,7 +262,7 @@ func TestAntigravityImagesRefusals(t *testing.T) {
 		{"streaming", "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","stream":true}`, llm.CodeInvalidRequest, http.StatusBadRequest, llm.ScopeRequest, false},
 		{"url response_format", "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","response_format":"url"}`, llm.CodeInvalidRequest, http.StatusBadRequest, llm.ScopeRequest, false},
 		{"non-image model", "gemini-3-pro", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3-pro","prompt":"draw a cat"}`, llm.CodeUnsupported, http.StatusBadRequest, llm.ScopeCredential, true},
-		{"unsupported format", "gemini-3.1-flash-image", llm.FormatOpenAIImagesEdits, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","images":[]}`, llm.CodeUnsupported, 0, llm.ScopeCredential, true},
+		{"unsupported format", "gemini-3.1-flash-image", llm.FormatOpenAIEmbeddings, `{"model":"gemini-3.1-flash-image","input":"a cat"}`, llm.CodeUnsupported, 0, llm.ScopeCredential, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			events := imageEvents(t, ext, acct, tc.model, tc.format, tc.body)

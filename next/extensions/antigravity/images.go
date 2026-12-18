@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,8 +39,16 @@ type imageContent struct {
 }
 
 type imagePart struct {
-	Text string `json:"text"`
+	Text       string      `json:"text,omitempty"`
+	InlineData *inlineData `json:"inlineData,omitempty"`
 }
+
+type inlineData struct {
+	MIMEType string `json:"mimeType"`
+	Data     string `json:"data"`
+}
+
+const maxInlineEditBytes = 20 * 1000 * 1000
 
 type imageGenerationConfig struct {
 	CandidateCount int         `json:"candidateCount"`
@@ -66,7 +76,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if format == llm.FormatOpenAIResponsesCompact {
 		return compact(ctx, call, out)
 	}
-	if format != llm.FormatOpenAIImagesGenerations {
+	if format != llm.FormatOpenAIImagesGenerations && format != llm.FormatOpenAIImagesEdits {
 		return &llm.Error{
 			Code:      llm.CodeUnsupported,
 			Scope:     llm.ScopeCredential,
@@ -106,6 +116,9 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	body, err := json.Marshal(env)
 	if err != nil {
 		return err
+	}
+	if format == llm.FormatOpenAIImagesEdits && len(body) > maxInlineEditBytes {
+		return unsupportedImage(fmt.Sprintf("images: the edit request is over Antigravity's %d MB inline limit", maxInlineEditBytes/1_000_000))
 	}
 	req, err := http.NewRequestWithContext(sdk.WithPayloadRoot(ctx, "request"), http.MethodPost, s.BaseURL+"/v1internal:generateContent", bytes.NewReader(body))
 	if err != nil {
@@ -172,7 +185,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	if err := out.StartBody(llm.FormatOpenAIImagesGenerations, "application/json"); err != nil {
+	if err := out.StartBody(format, "application/json"); err != nil {
 		return err
 	}
 	if err := out.Body(string(reply)); err != nil {
@@ -209,7 +222,8 @@ func readImagesRequest(r llm.Request) (imageInnerRequest, error) {
 	if string(body["stream"]) == "true" || r.Stream {
 		return out, badImageRequest("Antigravity image generation does not support streaming")
 	}
-	if raw, ok := body["response_format"]; ok && string(raw) != "null" {
+	edit := r.Native.Format == llm.FormatOpenAIImagesEdits
+	if raw, ok := body["response_format"]; ok && string(raw) != "null" && !edit {
 		var rf string
 		if err := json.Unmarshal(raw, &rf); err != nil {
 			return out, badImageRequest("response_format must be a string")
@@ -232,7 +246,13 @@ func readImagesRequest(r llm.Request) (imageInnerRequest, error) {
 	if ratio == "" {
 		ratio = "1:1"
 	}
-	out.Contents = []imageContent{{Role: "user", Parts: []imagePart{{Text: prompt}}}}
+	var parts []imagePart
+	if edit {
+		if parts, err = editInputs(body); err != nil {
+			return out, err
+		}
+	}
+	out.Contents = []imageContent{{Role: "user", Parts: append(parts, imagePart{Text: prompt})}}
 	out.GenerationConfig = imageGenerationConfig{
 		CandidateCount: 1,
 		ImageConfig:    imageConfig{AspectRatio: ratio},
@@ -240,8 +260,106 @@ func readImagesRequest(r llm.Request) (imageInnerRequest, error) {
 	return out, nil
 }
 
+func editInputs(body map[string]json.RawMessage) ([]imagePart, error) {
+	for _, field := range []string{"mask", "markup"} {
+		if hasNonEmptyField(body[field]) {
+			return nil, badImageRequest(field + ": Antigravity edits an image from the prompt alone; describe the change in prompt")
+		}
+	}
+	var images []struct {
+		ImageURL string `json:"image_url"`
+		FileID   string `json:"file_id"`
+	}
+	if raw, ok := body["images"]; ok && json.Unmarshal(raw, &images) != nil {
+		return nil, badImageRequest("images must be a list of objects with an image_url")
+	}
+	if len(images) == 0 {
+		return nil, badImageRequest("images is required")
+	}
+	parts := make([]imagePart, 0, len(images))
+	for i, image := range images {
+		if image.FileID != "" {
+			return nil, badImageRequest(fmt.Sprintf("images[%d]: Antigravity cannot read an OpenAI file_id; send the image itself", i))
+		}
+		mediaType, data, problem := geminigenerate.InlineImage(sniffed(image.ImageURL))
+		if problem != "" {
+			return nil, badImageRequest(fmt.Sprintf("images[%d]: Antigravity cannot take this image: %s", i, problem))
+		}
+		parts = append(parts, imagePart{InlineData: &inlineData{MIMEType: mediaType, Data: data}})
+	}
+	if e := unappliedEditFields(body); e != nil {
+		return nil, e
+	}
+	return parts, nil
+}
+
+func hasNonEmptyField(raw json.RawMessage) bool {
+	if len(raw) == 0 || string(raw) == "null" {
+		return false
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return strings.TrimSpace(s) != ""
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) == nil {
+		return len(list) > 0
+	}
+	return true
+}
+
+var unservedEditFields = []struct {
+	name   string
+	served []string
+}{
+	{"input_fidelity", []string{"low"}},
+	{"quality", []string{"auto"}},
+	{"background", []string{"auto", "opaque"}},
+	{"output_format", []string{"png"}},
+	{"response_format", []string{"b64_json"}},
+	{"moderation", []string{"auto"}},
+}
+
+func unappliedEditFields(body map[string]json.RawMessage) *llm.Error {
+	var said []string
+	for _, f := range unservedEditFields {
+		raw, ok := body[f.name]
+		if !ok || string(raw) == "null" {
+			continue
+		}
+		var v string
+		if json.Unmarshal(raw, &v) == nil {
+			v = strings.ToLower(strings.TrimSpace(v))
+			if v == "" || slices.Contains(f.served, v) {
+				continue
+			}
+		}
+		said = append(said, fmt.Sprintf("%s: Antigravity cannot apply %s; it serves %s", f.name, raw, strings.Join(f.served, " or ")))
+	}
+	if len(said) == 0 {
+		return nil
+	}
+	return unsupportedImage(strings.Join(said, "; "))
+}
+
+func sniffed(url string) string {
+	mediaType, data, ok := wirecase.DataURL(url)
+	if !ok || !wirecase.IsMediaType(mediaType, "application/octet-stream") {
+		return url
+	}
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return url
+	}
+	return "data:" + http.DetectContentType(raw) + ";base64," + data
+}
+
 func badImageRequest(message string) *llm.Error {
 	return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: message}
+}
+
+func unsupportedImage(message string) *llm.Error {
+	return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeCredential, Retryable: true, Message: message}
 }
 
 func imageAspectRatio(size string) (string, error) {
