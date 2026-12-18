@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { HomeAddress } from "../api/devices";
 import type {
@@ -67,6 +68,10 @@ const t = strings("remoteAccess", {
 });
 
 const POLL_MS = 5000;
+
+export interface RemoteAccessOptions {
+  tailscaleSetup?: (refresh: () => void) => ComponentChildren;
+}
 
 const kindName = (kind: HomeAddress["kind"]): string =>
   kind === "tailnet" ? t("tailnet") : kind === "home" ? t("homeNetwork") : t("otherNetwork");
@@ -239,7 +244,11 @@ function fixOf(r: Reply<unknown>): string | undefined {
   return typeof e?.fix === "string" ? e.fix : undefined;
 }
 
-function TailscaleGroup(props: { method: NetworkMethod; changed: (m?: NetworkMethod) => void }) {
+function TailscaleGroup(props: {
+  method: NetworkMethod;
+  changed: (m?: NetworkMethod) => void;
+  options?: RemoteAccessOptions;
+}) {
   const m = props.method;
   const detail = detailOf<TailscaleDetail>(m);
   const running = m.state === "running";
@@ -257,7 +266,8 @@ function TailscaleGroup(props: { method: NetworkMethod; changed: (m?: NetworkMet
         </SettingRow>
       )}
       <Problems method={m} />
-      {detail?.login_url && (
+      {props.options?.tailscaleSetup?.(() => props.changed())}
+      {!props.options?.tailscaleSetup && detail?.login_url && (
         <div class="setting-piece">
           <a class="btn" data-part="button" href={detail.login_url} target="_blank" rel="noreferrer">
             {t("signIn")}
@@ -271,10 +281,14 @@ function TailscaleGroup(props: { method: NetworkMethod; changed: (m?: NetworkMet
   );
 }
 
-function MethodGroup(props: { method: NetworkMethod; changed: (m?: NetworkMethod) => void }) {
+function MethodGroup(props: {
+  method: NetworkMethod;
+  changed: (m?: NetworkMethod) => void;
+  options?: RemoteAccessOptions;
+}) {
   if (props.method.id === "local") return <LocalGroup method={props.method} />;
   if (props.method.id === "tailscale")
-    return <TailscaleGroup method={props.method} changed={props.changed} />;
+    return <TailscaleGroup method={props.method} changed={props.changed} options={props.options} />;
   return (
     <SettingGroup title={props.method.label}>
       <Problems method={props.method} />
@@ -283,7 +297,7 @@ function MethodGroup(props: { method: NetworkMethod; changed: (m?: NetworkMethod
   );
 }
 
-export function RemoteAccessPage() {
+export function RemoteAccessPage(props: { options?: RemoteAccessOptions }) {
   const { api } = useKit();
   const load = useLoad(api.network);
   const [answered, setAnswered] = useState<{ over?: NetworkStatus; status: NetworkStatus }>();
@@ -314,15 +328,17 @@ export function RemoteAccessPage() {
             <StatePane kind="loading" title={t("loading")} />
           )
         ) : (
-          status.methods.map((m) => <MethodGroup key={m.id} method={m} changed={changed} />)
+          status.methods.map((m) => (
+            <MethodGroup key={m.id} method={m} changed={changed} options={props.options} />
+          ))
         )}
       </SettingsColumn>
     </>
   );
 }
 
-export const remoteAccessPage = (): PageDef => ({
+export const remoteAccessPage = (options?: RemoteAccessOptions): PageDef => ({
   id: "remote-access",
   title: t("title"),
-  render: () => <RemoteAccessPage />,
+  render: () => <RemoteAccessPage options={options} />,
 });

@@ -6,7 +6,7 @@ import { createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
 import { buildNav } from "../kit/nav";
 import { corePages } from "../kit/pages/core";
-import { RemoteAccessPage } from "../kit/pages/remoteAccess";
+import { type RemoteAccessOptions, RemoteAccessPage } from "../kit/pages/remoteAccess";
 import { PrivacyState } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -49,7 +49,11 @@ const SHARED = "https://homebox.lab.ts.net";
 
 type Call = { method: Method; path: string };
 
-function world(start: NetworkStatus, fail?: { status: number; code: string; message: string; fix?: string }) {
+function world(
+  start: NetworkStatus,
+  fail?: { status: number; code: string; message: string; fix?: string },
+  options?: RemoteAccessOptions,
+) {
   const calls: Call[] = [];
   const state = { status: start };
   const reply = <T,>(status: number, body?: unknown) => ({ status, body }) as Reply<T>;
@@ -93,7 +97,7 @@ function world(start: NetworkStatus, fail?: { status: number; code: string; mess
   const mount = async () => {
     const m = await mountIn(
       <KitContext.Provider value={kit}>
-        <RemoteAccessPage />
+        <RemoteAccessPage options={options} />
       </KitContext.Provider>,
     );
     unmounts.push(m.unmount);
@@ -182,7 +186,35 @@ test("can't share while Tailscale does not run", async () => {
   expect(m.text()).toContain("Tailscale has to run on this computer first.");
 });
 
-test("the app, which has its own Sharing page, can leave Remote access out", () => {
+test("Remote access lives under Settings", () => {
   expect(buildNav(corePages()).sections.find((s) => s.id === "remote")?.address).toBe("settings/remote");
-  expect(buildNav(corePages({ remoteAccess: false })).sections.some((s) => s.id === "remote")).toBe(false);
+});
+
+test("the app's own Tailscale setup shows in the Tailscale group, in place of the sign-in link", async () => {
+  const signedOut = tailscale({ state: "off" }, "logged_out");
+  signedOut.detail = { login_url: "https://login.tailscale.com/a/abc" };
+  const refreshes: (() => void)[] = [];
+  const w = world({ methods: [local("127.0.0.1:7589"), signedOut] }, undefined, {
+    tailscaleSetup: (refresh) => {
+      refreshes.push(refresh);
+      return <p>app setup row</p>;
+    },
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("app setup row");
+  expect(all(m.root, "a").some((a) => a.textContent === "Sign in to Tailscale")).toBe(false);
+  const reads = () => w.calls.filter((c) => c.method === "GET").length;
+  const before = reads();
+  await act(async () => refreshes[refreshes.length - 1]?.());
+  await settle();
+  expect(reads()).toBeGreaterThan(before);
+});
+
+test("the web panel, with no app setup, links to Tailscale's sign-in page", async () => {
+  const signedOut = tailscale({ state: "off" }, "logged_out");
+  signedOut.detail = { login_url: "https://login.tailscale.com/a/abc" };
+  const w = world({ methods: [local("127.0.0.1:7589"), signedOut] });
+  const m = await w.mount();
+  const link = all(m.root, "a").find((a) => a.textContent === "Sign in to Tailscale");
+  expect(link?.attributes.find((a) => a.name === "href")?.value).toBe("https://login.tailscale.com/a/abc");
 });

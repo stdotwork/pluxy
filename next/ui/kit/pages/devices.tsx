@@ -93,7 +93,6 @@ const t = strings("devices", {
   noAddressHow: "Connect it to a network, or check {network}.",
   network: "Network settings",
   openToOthers: "Open to other computers",
-  sharing: "Sharing",
   remoteAccess: "Remote access",
   waiting: "Waiting for you",
   waitingAbout: "Check that your device shows the same three words before you approve it.",
@@ -346,10 +345,7 @@ function LinkingGroup(props: { devices: DevicesReply; reload: () => void }) {
           <span class="devices-spacer" />
           <Button onClick={() => run(() => api.closeLinking())}>{t("stop")}</Button>
         </div>
-        <LinkHowTo
-          address={linkAddress(host.address, props.devices)}
-          sharing={host.features.has("sharing")}
-        />
+        <LinkHowTo address={linkAddress(host.address, props.devices)} />
         {error && <Notice tone="danger">{error}</Notice>}
       </div>
     </SettingGroup>
@@ -392,7 +388,7 @@ function ListedCommand(props: { addresses: readonly HomeAddress[] }) {
   );
 }
 
-function LinkHowTo(props: { address: LinkAddress; sharing: boolean }) {
+function LinkHowTo(props: { address: LinkAddress }) {
   const a = props.address;
   switch (a.kind) {
     case "listed":
@@ -405,7 +401,7 @@ function LinkHowTo(props: { address: LinkAddress; sharing: boolean }) {
         </div>
       );
     case "closed":
-      return <NoAddress why={a.why} note={a.note} sharing={props.sharing} />;
+      return <NoAddress why={a.why} note={a.note} />;
     default: {
       const _exhaustive: never = a;
       return _exhaustive;
@@ -413,7 +409,7 @@ function LinkHowTo(props: { address: LinkAddress; sharing: boolean }) {
   }
 }
 
-function NoAddress(props: { why: NoAddressWhy; note?: NetworkNote; sharing: boolean }) {
+function NoAddress(props: { why: NoAddressWhy; note?: NetworkNote }) {
   const network = <a href="#/settings/network">{t("network")}</a>;
   switch (props.why) {
     case "loopback":
@@ -423,11 +419,7 @@ function NoAddress(props: { why: NoAddressWhy; note?: NetworkNote; sharing: bool
           <p>
             {rich(t("localHow"), {
               network: <a href="#/settings/network">{t("openToOthers")}</a>,
-              sharing: props.sharing ? (
-                <a href="#/settings/sharing">{t("sharing")}</a>
-              ) : (
-                <a href="#/settings/remote">{t("remoteAccess")}</a>
-              ),
+              sharing: <a href="#/settings/remote">{t("remoteAccess")}</a>,
             })}
           </p>
         </Notice>

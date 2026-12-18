@@ -31,8 +31,7 @@ export type Feature =
   | "rotateManagementKey"
   | "confirmsKeyReplacement"
   | "httpOnly"
-  | "followsCoreAddress"
-  | "sharing";
+  | "followsCoreAddress";
 
 export interface Host {
   call<T>(method: Method, path: string, body?: unknown, options?: CallOptions): Promise<Reply<T>>;

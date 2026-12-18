@@ -124,7 +124,7 @@ export const SECTION_WORDS: Record<string, string[]> = {
     "match phrase",
     "lend accounts",
   ],
-  sharing: ["tailscale", "tailnet", "share", "sharing", "other devices", "magicdns"],
+  remote: ["tailscale", "tailnet", "share", "sharing", "other devices", "magicdns", "remote access"],
   updates: ["version management", "upgrade", "new version", "download"],
   about: ["version", "build", "commit", "licence", "license", "system", "health", "troubleshoot"],
 };
