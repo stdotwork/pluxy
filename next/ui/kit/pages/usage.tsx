@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
-import { problem, type UsageGroup, type UsageSummary } from "../api";
+import { type ClientKey, problem, type UsageGroup, type UsageSummary } from "../api";
 import { Slot } from "../extensions/slot";
 import { keyName, Phases, providerName, StatePane, timeTaken, useNaming } from "../parts";
 import { exactMoney, money } from "../parts/cost";
@@ -53,6 +53,8 @@ const t = strings("usage", {
   device: "Device",
   thisPluxy: "This pluxy",
   noKey: "Not from a tool (extensions)",
+  keyElsewhere: "A key not on this pluxy ({id})",
+  keyUnread: "Key {id}",
   noAccount: "No account took them",
   requests: "Requests",
   paid: "Paid",
@@ -284,6 +286,9 @@ export function speedText(
     : t("speedOnly", { time });
 }
 
+export const usageKeyName = (id: string, keys?: ClientKey[], label?: string): string =>
+  keyName(id, keys, label) ?? t(keys ? "keyElsewhere" : "keyUnread", { id: id.slice(0, 6) });
+
 export function UsagePage() {
   const { api } = useKit();
   const [address, setAddress] = useAddressQuery();
@@ -310,7 +315,7 @@ export function UsagePage() {
       : filter === "account"
         ? naming.byId(name, label)
         : filter === "key"
-          ? (keyName(name, keys.data?.keys, label) ?? name)
+          ? usageKeyName(name, keys.data?.keys, label)
           : filter === "device"
             ? label || devices.find((d) => d.name === name)?.label || name
             : name;
