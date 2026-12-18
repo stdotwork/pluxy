@@ -190,8 +190,9 @@ test("an API-key account's Move dialog names its key, and its page follows the m
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Office takes this API key and lends it back to this pluxy.")).toBeVisible();
   await expect(dialog).not.toContainText(/refresh/i);
+  await expect(dialog.getByRole("button", { name: "Move the sign-in" })).toHaveCount(0);
 
-  await dialog.getByRole("button", { name: "Move the sign-in" }).click();
+  await dialog.getByRole("button", { name: "Move the API key" }).click();
   await expect(page.getByText("This account is not in pluxy.")).toHaveCount(0);
   await expect(page.locator('[data-part="account-page"]').getByText("From your home").first()).toBeVisible();
   expect(readsSinceMove).toBeGreaterThanOrEqual(3);

@@ -283,7 +283,7 @@ var commands = []command{
 	{words: "account refresh", args: []string{"id"}, routes: []string{"POST /accounts/{id}/refresh"}, summary: "renew an account's credential now",
 		run: runAccountRefresh},
 	{words: "account move-to-home", args: []string{"id"}, routes: []string{"POST /accounts/{id}/move-to-home"},
-		summary: "move a sign-in this pluxy signed in to itself to its home: the home takes it, refresh token included, and lends it back to this pluxy; this pluxy's own copy goes only once the home has it, and then only the home refreshes it",
+		summary: "move a sign-in or an API key this pluxy holds itself to its home: the home takes it (a sign-in with its refresh token) and lends it back to this pluxy; this pluxy's own copy goes only once the home has it, and a sign-in is then refreshed only by the home",
 		run:     runAccountMoveToHome},
 	{words: "account set", args: []string{"id", "name=value"}, more: true, routes: []string{"PATCH /accounts/{id}"},
 		summary: "change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled back), or api_key=- (reads a new API key from standard input)",
