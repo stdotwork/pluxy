@@ -256,13 +256,19 @@ func TestACoreRunningAsTheOverflowUserTrustsOnlyRootsTailscaled(t *testing.T) {
 		t.Skip("the fake tailscaled listens as this test's user, and root's is trusted")
 	}
 	rig := newTailnetRig(t, true)
-	prev := overflowUID
+	prevOverflow, prevMapsEvery := overflowUID, userNamespaceMapsEveryUID
+	t.Cleanup(func() { overflowUID, userNamespaceMapsEveryUID = prevOverflow, prevMapsEvery })
 	overflowUID = os.Geteuid
-	t.Cleanup(func() { overflowUID = prev })
+	userNamespaceMapsEveryUID = func() bool { return false }
 	if got := rig.call("100.64.0.2", "right-key"); got.code != http.StatusNoContent || got.shown != "127.0.0.1" {
-		t.Errorf("core running as the overflow uid %d, a tailscaled that reads as the same uid names 100.64.0.2: %d, shown at %s; want 204 at 127.0.0.1", os.Geteuid(), got.code, got.shown)
+		t.Errorf("core running as the overflow uid %d in a namespace that leaves users unmapped, a tailscaled that reads as the same uid names 100.64.0.2: %d, shown at %s; want 204 at 127.0.0.1", os.Geteuid(), got.code, got.shown)
 	}
-	overflowUID = prev
+	userNamespaceMapsEveryUID = func() bool { return true }
+	if got := rig.call("100.64.0.2", "right-key"); got.shown != "100.64.0.2" {
+		t.Errorf("core running as the overflow uid %d in a namespace that maps every uid, a tailscaled of the same uid: shown at %s, want 100.64.0.2", os.Geteuid(), got.shown)
+	}
+	overflowUID = prevOverflow
+	userNamespaceMapsEveryUID = func() bool { return false }
 	if got := rig.call("100.64.0.2", "right-key"); got.shown != "100.64.0.2" {
 		t.Errorf("core running as uid %d, not the overflow uid, and a tailscaled of the same uid: shown at %s, want 100.64.0.2", os.Geteuid(), got.shown)
 	}
@@ -543,25 +549,55 @@ func TestADialThatFindsTailscaledsQueueFullIsAskedAboutAgainLater(t *testing.T) 
 	}
 }
 
-func TestOnlyRootOrCoresOwnUserIsTrustedAndNeverTheOverflowUID(t *testing.T) {
-	prevCore, prevOverflow := coreUID, overflowUID
-	t.Cleanup(func() { coreUID, overflowUID = prevCore, prevOverflow })
+func TestOnlyRootOrCoresOwnUserIsTrustedAndNeverTheOverflowUIDOfANamespaceThatLeavesUsersUnmapped(t *testing.T) {
+	prevCore, prevOverflow, prevMapsEvery := coreUID, overflowUID, userNamespaceMapsEveryUID
+	t.Cleanup(func() { coreUID, overflowUID, userNamespaceMapsEveryUID = prevCore, prevOverflow, prevMapsEvery })
 	coreUID = func() int { return 1000 }
 	for _, c := range []struct {
-		name     string
-		overflow int
-		trusted  map[uint32]bool
+		name      string
+		overflow  int
+		mapsEvery bool
+		trusted   map[uint32]bool
 	}{
-		{"overflow uid 65534", 65534, map[uint32]bool{0: true, 1000: true, 2000: false, 65534: false}},
-		{"overflow uid 0, as a host may set it", 0, map[uint32]bool{0: false, 1000: true, 2000: false}},
-		{"overflow uid 1000, core's own", 1000, map[uint32]bool{0: true, 1000: false, 2000: false}},
-		{"overflow uid not known", -1, map[uint32]bool{0: true, 1000: false, 2000: false, 65534: false}},
+		{"overflow uid 65534, users unmapped", 65534, false, map[uint32]bool{0: true, 1000: true, 2000: false, 65534: false}},
+		{"overflow uid 0, as a host may set it, users unmapped", 0, false, map[uint32]bool{0: false, 1000: true, 2000: false}},
+		{"overflow uid 1000, core's own, users unmapped", 1000, false, map[uint32]bool{0: true, 1000: false, 2000: false}},
+		{"overflow uid 0, every uid mapped", 0, true, map[uint32]bool{0: true, 1000: true, 2000: false}},
+		{"overflow uid 1000, core's own, every uid mapped", 1000, true, map[uint32]bool{0: true, 1000: true, 2000: false}},
+		{"overflow uid 65534, every uid mapped", 65534, true, map[uint32]bool{0: true, 1000: true, 2000: false, 65534: false}},
+		{"overflow uid not known, every uid mapped", -1, true, map[uint32]bool{0: true, 1000: false, 2000: false, 65534: false}},
+		{"overflow uid not known, users unmapped", -1, false, map[uint32]bool{0: false, 1000: false, 2000: false, 65534: false}},
 	} {
 		overflowUID = func() int { return c.overflow }
+		userNamespaceMapsEveryUID = func() bool { return c.mapsEvery }
 		for uid, want := range c.trusted {
 			if got := trustedListener(uid); got != want {
 				t.Errorf("%s, core as uid 1000: a listener of uid %d trusted %v, want %v", c.name, uid, got, want)
 			}
+		}
+	}
+}
+
+func TestAUIDMapCoversEveryUIDOnlyWhenNoUIDIsLeftUnmapped(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		uidMap string
+		want   bool
+	}{
+		{"the initial namespace", "         0          0 4294967295\n", true},
+		{"the whole range in two lines", "0 0 1000\n1000 1000 4294966295\n", true},
+		{"the whole range in two lines, listed out of order", "1000 1000 4294966295\n0 0 1000\n", true},
+		{"only the user that started it", "         0       1000          1\n", false},
+		{"a subordinate range", "0 1000 1\n1 100000 65536\n", false},
+		{"a gap after the first line", "0 0 1000\n1001 1001 4294966294\n", false},
+		{"one uid short at the end", "0 0 4294967294\n", false},
+		{"not starting at 0", "1 1 4294967294\n", false},
+		{"a namespace with no mapping yet", "", false},
+		{"a line that is not three numbers", "0 0\n", false},
+		{"a number that is not a uid", "0 0 4294967296\n", false},
+	} {
+		if got := uidMapCoversEveryUID(c.uidMap); got != c.want {
+			t.Errorf("%s: uid_map %q covers every uid %v, want %v", c.name, c.uidMap, got, c.want)
 		}
 	}
 }
