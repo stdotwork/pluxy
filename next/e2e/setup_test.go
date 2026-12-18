@@ -100,14 +100,11 @@ func isolatedSetupEnv(home string, fakeBins ...string) []string {
 func startSetupCore(t *testing.T, env []string, cfgPath, bundledIndex string) (string, *mgmt.Client, func()) {
 	t.Helper()
 	if _, err := os.Stat(cfgPath); err != nil {
-		cfg, _ := json.Marshal(map[string]any{
+		writeConfig(t, cfgPath, map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
 			"management_key": managementKeyHash,
 		})
-		if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
-			t.Fatal(err)
-		}
 	}
 	base, _, stop, err := startCoreEnv(t, env, filepath.Join(binDir, "pluxy"), "serve", "-config", cfgPath, "-bundled", bundledIndex)
 	if err != nil {
