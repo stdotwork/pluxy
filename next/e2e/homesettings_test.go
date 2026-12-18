@@ -35,14 +35,8 @@ func startBundledCore(t *testing.T, bin, index string, extra map[string]any) *bu
 	for k, v := range extra {
 		cfg[k] = v
 	}
-	b, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
 	c := &bundledCore{bin: bin, index: index, path: filepath.Join(dir, "config.json")}
-	if err := os.WriteFile(c.path, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, c.path, cfg)
 	c.start(t)
 	return c
 }

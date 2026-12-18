@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -107,7 +106,8 @@ type stoppableHome struct {
 func startStoppableHome(t *testing.T) *stoppableHome {
 	t.Helper()
 	dir := t.TempDir()
-	cfg, err := json.Marshal(map[string]any{
+	h := &stoppableHome{path: filepath.Join(dir, "config.json")}
+	writeConfig(t, h.path, map[string]any{
 		"listen":          fmt.Sprintf("127.0.0.1:%d", freePort(t)),
 		"client_keys":     []string{clientKey},
 		"management_key":  managementKeyHash,
@@ -117,13 +117,6 @@ func startStoppableHome(t *testing.T) *stoppableHome {
 			"accounts": []any{},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := &stoppableHome{path: filepath.Join(dir, "config.json")}
-	if err := os.WriteFile(h.path, cfg, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	h.start(t)
 	return h
 }

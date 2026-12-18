@@ -100,11 +100,8 @@ func startRouterRig(t *testing.T, routing map[string]any, accounts ...routerAcco
 	if routing != nil {
 		config["routing"] = routing
 	}
-	cfg, _ := json.Marshal(config)
 	r := &routerRig{t: t, cfgPath: filepath.Join(dir, "config.json"), up: u}
-	if err := os.WriteFile(r.cfgPath, cfg, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, r.cfgPath, config)
 	r.argv = append([]string{"-config", r.cfgPath}, noWatch...)
 	r.start()
 	return r
