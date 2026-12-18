@@ -10,6 +10,7 @@ import (
 )
 
 func TestRateLimitHeadersForwarding(t *testing.T) {
+	t.Parallel()
 	claudeUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("anthropic-ratelimit-requests-limit", "50")
 		w.Header().Set("anthropic-ratelimit-requests-remaining", "49")

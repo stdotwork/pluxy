@@ -49,6 +49,13 @@ At start the app opens its window and tray first and reads a kept key from the k
 so a keyring that waits for its unlock prompt never holds the window back: until the keyring
 answers, the window and the tray say the app is waiting for this computer's keyring.
 
+For the core it runs itself, Settings › Where pluxy runs has Open in browser: it opens the web
+panel in the default browser, already signed in, without putting a key in the address
+([Opening the panel signed in](../../docs/management-api.md#opening-the-panel-signed-in)). A core the
+app only connects to keeps the panel's own sign-in page, and so does a core that keeps a plain
+management key in its config file (a key over 72 bytes, or a config file core cannot write), because
+the app then has no local key to ask for a code with.
+
 ## Removing pluxy
 
 Settings > General has "Remove pluxy from this computer". It first checks and stops what reaches
@@ -65,7 +72,9 @@ on anyway):
 2. It removes the keys the app kept in the system's store (the Credential Manager, the Secret
    Service or the Keychain) and its open-at-sign-in entry.
 3. It stops what the app itself started, then deletes the app's config, data and
-   cache folders and the folder of the instance socket (`$XDG_RUNTIME_DIR/pluxy-app` on Linux). A
+   cache folders and the folder of the instance socket (`$XDG_RUNTIME_DIR/pluxy-app` on Linux). On
+   macOS it also deletes the window's web data, which the system keeps outside those folders, in
+   `~/Library/WebKit/dev.pluxy.desktop`. A
    file that is still in use, such as the window's browser profile, is deleted when the app has
    closed.
 
@@ -188,8 +197,8 @@ only when a file it read changes.
 
 ## The local build
 
-The local build is the desktop app built to open and use on this computer (Linux x86_64 or Windows
-x64), with a core, the provider extensions and the coding-tool add-ons inside. It is not a release.
+The local build is the desktop app built to open and use on this computer (Linux x86_64, Windows
+x64, or macOS on Apple silicon or Intel), with a core, the provider extensions and the coding-tool add-ons inside. It is not a release.
 It builds only into a new or empty folder or an earlier local build, stamps the SHA-256 of its
 add-on list into the app (so the add-ons it carries show as "Comes with pluxy" and turn on without
 a confirmation), and prints what it built in its last lines.
@@ -235,3 +244,42 @@ runnable folder (`app\`) under the normal product name `pluxy` (`dev.pluxy.deskt
 and client add-ons), `app\app-tools\` (the coding-tool add-ons and their list), and
 `local-build.json`. Code signing is left for release time, so the installer and executables are
 unsigned.
+
+### macOS
+
+Needs Go, Bun `1.4.3`, Rust and the Xcode Command Line Tools (`xcode-select --install`). From
+`next/`:
+
+```bash
+make app-local                        # builds into next/app/local-build
+make app-local LOCAL=/some/folder     # builds into another folder
+```
+
+It builds for the Mac it runs on (Apple silicon or Intel) an app bundle and disk image laid out as
+the macOS test package's (`package:test`), under the normal product name `pluxy`
+(`dev.pluxy.desktop`), so it shares its settings, data and Keychain entries with any other `pluxy`
+app on that Mac. The folder holds `pluxy.app`, `pluxy_<version>_<aarch64|x64>.dmg` (the same bundle
+on a disk image, to drag to Applications) and `local-build.json`. Inside the bundle,
+`Contents/MacOS/pluxy-app` is the app, `Contents/MacOS/pluxy` the core,
+`Contents/Resources/core/bundled` the provider extensions and client add-ons, and
+`Contents/Resources/app-tools` the coding-tool add-ons and their list.
+
+The bundle is signed ad hoc, not with a Developer ID, and not notarised. The core is signed ad hoc
+as soon as it is built, before the app records its size and SHA-256. Tauri then builds the bundle
+unsigned, and the build seals it with `codesign --force --sign -` without `--deep`, which signs the
+app and seals its files but leaves the core byte for byte the one recorded. The disk image is made
+from the sealed bundle, and the build stops if the core in `pluxy.app` or on the disk image differs
+from that record (the app would refuse such a core as damaged).
+
+A copy built on the same Mac has no download mark (quarantine), so it opens as it is. A copy
+downloaded from elsewhere (such as the disk image a macOS CI run keeps) is stopped the first time it
+opens, because Apple could not verify it: choose Open Anyway in System Settings > Privacy & Security
+(macOS 26.7 then asks to open "pluxy", and for an administrator's name and password, before the app
+opens), or remove the download mark after copying it to Applications:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/pluxy.app
+```
+
+Each build has a new ad-hoc signature, so macOS may ask once whether the new build may read the keys
+an earlier one kept in the Keychain.

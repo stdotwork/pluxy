@@ -16,6 +16,9 @@ import (
 func (c *Core) Rollback(ctx context.Context, id string) (v PackageView, notice string, err error) {
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
+	if err := c.refuseHomePackage(id); err != nil {
+		return PackageView{}, "", err
+	}
 	cur, ok := c.cur.Load().pkgs[id]
 	if !ok {
 		return PackageView{}, "", fmt.Errorf("%w: package %s is not installed", packages.ErrNotFound, id)
@@ -131,6 +134,9 @@ func (c *Core) Pin(ctx context.Context, id string, req management.PinRequest) (P
 		return PackageView{}, fmt.Errorf("%w: package %s is not installed", packages.ErrNotFound, id)
 	}
 	if req.Version != "" && req.Version != cur.Version {
+		if err := c.refuseHomePackage(id); err != nil {
+			return PackageView{}, err
+		}
 		if _, err := c.installVersion(ctx, cur, req.Version, req.AllowUnverified, req.ExpectSHA256); err != nil {
 			return PackageView{}, err
 		}

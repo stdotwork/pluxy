@@ -12,6 +12,7 @@ import (
 )
 
 func TestRemovedLoginAccountBanEnds(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/ban", "1.0.0")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
@@ -63,6 +64,7 @@ func TestRemovedLoginAccountBanEnds(t *testing.T) {
 }
 
 func TestRemovedConfigAccountBanEnds(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/ban", "1.0.0")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
@@ -151,6 +153,7 @@ func startSignedOutLoginAccount(t *testing.T) string {
 }
 
 func TestSavingChangedSettingsLiftsASignInRefusal(t *testing.T) {
+	t.Parallel()
 	base := startSignedOutLoginAccount(t)
 	if code := manage(t, base, http.MethodPatch, "/accounts/login-a", map[string]any{"label": "renamed"}, nil); code != http.StatusOK {
 		t.Fatalf("PATCH label: %d", code)
@@ -170,6 +173,7 @@ func TestSavingChangedSettingsLiftsASignInRefusal(t *testing.T) {
 }
 
 func TestASuccessfulTestLiftsASignInRefusal(t *testing.T) {
+	t.Parallel()
 	base := startSignedOutLoginAccount(t)
 	var failed struct{ Result struct{ OK bool } }
 	if code := manage(t, base, http.MethodPost, "/accounts/login-a/test", map[string]string{"model": "server-error"}, &failed); code != http.StatusOK || failed.Result.OK {

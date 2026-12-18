@@ -13,11 +13,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const StateEnv = "FAKE_TAILSCALE_STATE"
 
 type Fail struct {
+	Stdout string `json:"stdout,omitempty"`
 	Stderr string `json:"stderr"`
 	Exit   int    `json:"exit"`
 }
@@ -194,7 +197,7 @@ func Save(path string, st State) error {
 
 func Load(path string) (State, error) {
 	var st State
-	b, err := os.ReadFile(path)
+	b, err := private.ReadFile(path)
 	if err != nil {
 		return st, err
 	}
@@ -246,7 +249,12 @@ func Run(args []string, statePath string, stdout, stderr io.Writer) int {
 		time.Sleep(time.Duration(st.HangMillis) * time.Millisecond)
 	}
 	fail := func(f *Fail) int {
-		fmt.Fprintln(stderr, f.Stderr)
+		if f.Stdout != "" {
+			fmt.Fprintln(stdout, f.Stdout)
+		}
+		if f.Stderr != "" || f.Stdout == "" {
+			fmt.Fprintln(stderr, f.Stderr)
+		}
 		return max(f.Exit, 1)
 	}
 	switch {

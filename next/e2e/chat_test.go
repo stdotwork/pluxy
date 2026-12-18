@@ -15,12 +15,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/testenv"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const (
@@ -50,8 +52,12 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 	} else if err := ownHome(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+	} else if err := os.Setenv(protocol.EnvTestLoginHosts, "1"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 	} else {
+		startClientAddOnBuild()
 		code = testenv.Run(m)
+		stopAddOnsBuild()
 	}
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -267,6 +273,12 @@ func (l *coreLog) contains(s string) bool {
 	return false
 }
 
+func (l *coreLog) addressInUse() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(l.lines, testenv.AddressInUse)
+}
+
 func (l *coreLog) waitFor(t *testing.T, s string) string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -348,12 +360,8 @@ func runCoreLogged(t *testing.T, cfg map[string]any) (string, *coreLog) {
 
 func runCoreArgs(t *testing.T, cfg map[string]any, args ...string) (string, string, *coreLog) {
 	t.Helper()
-	dir := t.TempDir()
-	b, _ := json.Marshal(cfg)
-	path := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeConfig(t, path, cfg)
 	base, logs := runCoreFile(t, path, args...)
 	return base, path, logs
 }
@@ -479,7 +487,7 @@ func startOnFreePort(t *testing.T, bin, path string, content func(port int) []by
 		if err == nil {
 			return base, port, logs
 		}
-		if attempt == 5 || !logs.contains("address already in use") {
+		if attempt == 5 || !logs.addressInUse() {
 			t.Fatal(err)
 		}
 		t.Logf("port %d was taken before core bound it; starting core on another port", port)
@@ -541,6 +549,7 @@ func readData(t *testing.T, r *bufio.Reader) string {
 }
 
 func TestStreamingChatThroughExtension(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = u.streamReply
 	base := startCore(t, u)
@@ -621,6 +630,7 @@ func TestStreamingChatThroughExtension(t *testing.T) {
 }
 
 func TestNonStreamingChat(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -672,6 +682,7 @@ func TestNonStreamingChat(t *testing.T) {
 }
 
 func TestNonStreamingChatPutsOtherChoicesTogether(t *testing.T) {
+	t.Parallel()
 	for _, last := range []string{
 		`{"index":1,"delta":{},"finish_reason":"tool_calls"}`,
 		`{"index":1,"finish_reason":"tool_calls"}`,
@@ -722,6 +733,7 @@ func TestNonStreamingChatPutsOtherChoicesTogether(t *testing.T) {
 }
 
 func TestUpstreamRateLimitBecomesClientError(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -752,6 +764,7 @@ func TestUpstreamRateLimitBecomesClientError(t *testing.T) {
 }
 
 func TestClientKeyRequired(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = u.streamReply
 	base := startCore(t, u)
@@ -768,6 +781,7 @@ func TestClientKeyRequired(t *testing.T) {
 }
 
 func TestClientDisconnectCancelsUpstream(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = u.streamReply
 	base := startCore(t, u)

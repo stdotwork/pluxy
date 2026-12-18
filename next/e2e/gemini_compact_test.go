@@ -11,6 +11,7 @@ import (
 )
 
 func TestGeminiResponsesCompact(t *testing.T) {
+	t.Parallel()
 	codexHeaders := map[string]string{
 		"User-Agent": "codex_cli_rs/0.150.0 (Linux; x86_64)",
 		"Originator": "codex_cli_rs",

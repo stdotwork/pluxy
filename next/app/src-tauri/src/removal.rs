@@ -272,6 +272,11 @@ fn places(app: &AppHandle, keep_sign_ins: bool) -> Places {
             roots.push(dir);
         }
     }
+    roots.extend(webkit_folders(
+        cfg!(target_os = "macos"),
+        path.home_dir().ok().as_deref(),
+        &app.config().identifier,
+    ));
     let keep = if keep_sign_ins {
         let st = app.state::<App>();
         let c = st.conn.grab();
@@ -281,6 +286,19 @@ fn places(app: &AppHandle, keep_sign_ins: bool) -> Places {
     };
     let roots = outermost(roots);
     Places { roots, keep }
+}
+
+fn webkit_folders(macos: bool, home: Option<&Path>, identifier: &str) -> Vec<PathBuf> {
+    let named_once = !identifier.is_empty()
+        && identifier != "."
+        && identifier != ".."
+        && !identifier.contains(['/', '\\']);
+    match home {
+        Some(home) if macos && named_once && home.is_absolute() => {
+            vec![home.join("Library").join("WebKit").join(identifier)]
+        }
+        _ => Vec::new(),
+    }
 }
 
 fn outermost(mut roots: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -758,6 +776,48 @@ mod tests {
         fs::set_permissions(&file, permissions).unwrap();
         assert!(remove_tree(&file, &[]).is_empty());
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn the_webkit_folder_of_this_app_goes_and_its_neighbours_stay() {
+        let home = TestDir::new("webkit-home");
+        for file in [
+            "Library/WebKit/dev.pluxy.desktop/WebsiteData/LocalStorage/x",
+            "Library/WebKit/dev.pluxy.desktop/WebsiteDataStore/id/y",
+            "Library/WebKit/dev.pluxy.desktop.other/WebsiteData/z",
+            "Library/WebKit/com.example.app/WebsiteData/z",
+        ] {
+            let path = home.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+        }
+        let roots = webkit_folders(true, Some(&*home), "dev.pluxy.desktop");
+        assert_eq!(roots, vec![home.join("Library/WebKit/dev.pluxy.desktop")]);
+        for root in &roots {
+            assert!(remove_tree(root, &[]).is_empty());
+        }
+        assert!(!home.join("Library/WebKit/dev.pluxy.desktop").exists());
+        assert!(home
+            .join("Library/WebKit/dev.pluxy.desktop.other/WebsiteData/z")
+            .exists());
+        assert!(home
+            .join("Library/WebKit/com.example.app/WebsiteData/z")
+            .exists());
+    }
+
+    #[test]
+    fn webkit_folders_are_only_named_on_macos_for_a_plain_identifier() {
+        let dir = TestDir::new("webkit-names");
+        let home: &Path = &dir;
+        assert!(webkit_folders(false, Some(home), "dev.pluxy.desktop").is_empty());
+        assert!(webkit_folders(true, None, "dev.pluxy.desktop").is_empty());
+        assert!(webkit_folders(true, Some(Path::new("Library")), "dev.pluxy.desktop").is_empty());
+        for identifier in ["", ".", "..", "../x", "a/b", r"a\b"] {
+            assert!(
+                webkit_folders(true, Some(home), identifier).is_empty(),
+                "{identifier:?}"
+            );
+        }
     }
 
     #[test]

@@ -10,6 +10,7 @@ import (
 )
 
 func TestPluxysHomeOthersCanChangeIsRefused(t *testing.T) {
+	t.Parallel()
 	h := newPluxyHome(t)
 	open := filepath.Join(t.TempDir(), "home")
 	if err := os.Mkdir(open, 0o700); err != nil {

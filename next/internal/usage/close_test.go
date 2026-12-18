@@ -20,6 +20,7 @@ func TestCloseWaitsForAWriterThatKeepsWriting(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.closeTimeout = 200 * time.Millisecond
+	s.saveSeq = func([]byte) error { return nil }
 
 	const events = 20
 	for i := range events {

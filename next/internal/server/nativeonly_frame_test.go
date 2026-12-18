@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/stdotwork/pluxy/next/format"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -133,7 +134,7 @@ func readFrame(t *testing.T, dir string) frameSeen {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		b, err := os.ReadFile(filepath.Join(dir, "frame"))
+		b, err := private.ReadFile(filepath.Join(dir, "frame"))
 		if err == nil {
 			var f frameSeen
 			if err := json.Unmarshal(b, &f); err != nil {

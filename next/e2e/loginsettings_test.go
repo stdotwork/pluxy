@@ -11,6 +11,7 @@ import (
 )
 
 func TestLoginGrantSettings(t *testing.T) {
+	t.Parallel()
 	pkg := testPackage(t, "0.1.0")
 	base := runCore(t, map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
@@ -69,6 +70,7 @@ func TestLoginGrantSettings(t *testing.T) {
 }
 
 func TestLoginGrantWithoutSettingsInput(t *testing.T) {
+	t.Parallel()
 	pkg := testPackage(t, "0.1.0")
 	base := runCore(t, map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
@@ -102,6 +104,7 @@ func TestLoginGrantWithoutSettingsInput(t *testing.T) {
 }
 
 func TestLoginGrantInvalidCallerSettings(t *testing.T) {
+	t.Parallel()
 	pkg := testPackage(t, "0.1.0")
 	base := runCore(t, map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,

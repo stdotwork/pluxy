@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/service"
 	"github.com/stdotwork/pluxy/next/internal/service/servicetest"
+	"github.com/stdotwork/pluxy/next/management"
 )
 
 func fakeService(t *testing.T, config string) *servicetest.Fake {
@@ -59,8 +62,16 @@ func fakeService(t *testing.T, config string) *servicetest.Fake {
 
 func runService(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
+	return runServiceWith(t, nil, args...)
+}
+
+func runServiceWith(t *testing.T, env map[string]string, args ...string) (int, string, string) {
+	t.Helper()
 	var out, errb bytes.Buffer
 	getenv := func(k string) string {
+		if v, ok := env[k]; ok {
+			return v
+		}
 		switch k {
 		case "PATH":
 			return "/usr/bin:/home/someone/.local/bin"
@@ -71,16 +82,6 @@ func runService(t *testing.T, args ...string) (int, string, string) {
 	}
 	code := runCLIWithInput(args, strings.NewReader(""), &out, &errb, getenv, false)
 	return code, out.String(), errb.String()
-}
-
-func statusJSON(t *testing.T, config string) (int, serviceStatus) {
-	t.Helper()
-	code, out, _ := runService(t, "service", "status", "--json", "--config", config)
-	var s serviceStatus
-	if err := json.Unmarshal([]byte(out), &s); err != nil {
-		t.Fatalf("status --json printed %q: %v", out, err)
-	}
-	return code, s
 }
 
 func TestServiceInstallRefusesATakenPort(t *testing.T) {
@@ -96,11 +97,67 @@ func TestServiceInstallRefusesATakenPort(t *testing.T) {
 	}
 	f := fakeService(t, config)
 	code, _, errOut := runService(t, "service", "install", "--config", config)
-	if code != exitFailed || !strings.Contains(errOut, "is in use by another program") {
+	if code != exitFailed || !strings.Contains(errOut, "is in use by another program") || !strings.Contains(errOut, "cannot tell what it is") || strings.Contains(errOut, "running in a terminal") {
 		t.Errorf("exit %d, %s", code, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(f.UnitDir, service.Name)); !os.IsNotExist(err) {
 		t.Errorf("a unit was written: %v", err)
+	}
+}
+
+func appDataFolder(base string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(base, "Library", "Application Support")
+	}
+	return base
+}
+
+func TestServiceInstallNamesWhoHoldsATakenPort(t *testing.T) {
+	const key = "fake-management-key"
+	cases := []struct {
+		name       string
+		appConfig  bool
+		canRestart bool
+		want       string
+		notWant    string
+	}{
+		{"the app's core on the app's config", true, false, "desktop app's own pluxy", "running in a terminal"},
+		{"a core another program started, on another config", false, false, "another program started", "running in a terminal"},
+		{"pluxy serve on the app's config", true, true, "running in a terminal", "desktop app's own pluxy"},
+		{"pluxy serve on another config", false, true, "running in a terminal", "desktop app's own pluxy"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != management.Prefix+"/status" || r.Header.Get("Authorization") != "Bearer "+key {
+					http.NotFound(w, r)
+					return
+				}
+				fmt.Fprintf(w, `{"can_restart": %t}`, c.canRestart)
+			}))
+			defer core.Close()
+			data := t.TempDir()
+			dir := filepath.Join(data, "other")
+			if c.appConfig {
+				dir = filepath.Join(appDataFolder(data), "dev.pluxy.desktop", "core")
+			}
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			config := filepath.Join(dir, "config.json")
+			cfg := `{"listen": "` + strings.TrimPrefix(core.URL, "http://") + `", "client_keys": ["fake-client-key-1"], "management_key": "` + key + `"}`
+			if err := os.WriteFile(config, []byte(cfg), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f := fakeService(t, config)
+			code, _, errOut := runServiceWith(t, map[string]string{"XDG_DATA_HOME": data, "LOCALAPPDATA": data, "HOME": data}, "service", "install", "--config", config)
+			if code != exitFailed || !strings.Contains(errOut, "is in use by another program") || !strings.Contains(errOut, c.want) || strings.Contains(errOut, c.notWant) {
+				t.Errorf("exit %d, %s", code, errOut)
+			}
+			if _, err := os.Stat(filepath.Join(f.UnitDir, service.Name)); !os.IsNotExist(err) {
+				t.Errorf("a unit was written: %v", err)
+			}
+		})
 	}
 }
 

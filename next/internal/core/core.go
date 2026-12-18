@@ -326,6 +326,12 @@ func Start(opts Options) (*Core, error) {
 	}
 	c.noteStartKeyNotices(c.cur.Load())
 	c.writeLocalKey()
+	start := c.cur.Load()
+	inUse := len(start.pkgs) > 0 || len(start.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
+	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
+	c.setup.inspectAddon = c.inspectAddon
+	c.setup.toolEnv = c.toolEnv
+	c.cpaCtl = systemCPA{}
 	c.startPackageEvents()
 	c.startPieceEvents()
 	c.startAccountEvents()
@@ -335,11 +341,6 @@ func Start(opts Options) (*Core, error) {
 	c.creds.OnChange(c.accountsChanged)
 	snap := c.cur.Load()
 	c.wakeForLeases(snap.routedAt)
-	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
-	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
-	c.setup.inspectAddon = c.inspectAddon
-	c.setup.toolEnv = c.toolEnv
-	c.cpaCtl = systemCPA{}
 	c.creds.OnCredentialChange(c.credentialChanged)
 	c.startModelRefresh()
 	c.startRouting()
@@ -767,7 +768,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		return protocol.Info{}
 	}
 	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, Info: info, KeyID: c.keyID, Requests: c.requests, Quota: c.quotaSource,
-		Finished: c.requestFinished, Listening: c.events.Listening, Price: func(extension string, settings json.RawMessage, model string) (usage.Price, bool) {
+		Started: c.requestStarted, Finished: c.requestFinished, Listening: c.events.Listening, Price: func(extension string, settings json.RawMessage, model string) (usage.Price, bool) {
 			return c.catalogue.PriceFor(catalogueOf(next.exts, extension), settings, model)
 		}}
 	if cfg.Usage.On() {

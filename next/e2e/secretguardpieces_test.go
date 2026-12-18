@@ -93,6 +93,7 @@ func homeCard(t *testing.T, base string) mgmt.PiecesReply {
 }
 
 func TestSecretGuardFillsItsHomeCardAndIsSuggestedOnceRemoved(t *testing.T) {
+	t.Parallel()
 	index := packSecretGuardRegistry(t)
 	u := newMessagesUpstream(t)
 	base, env := secretGuardCore(t, index, messagesAccount(u))

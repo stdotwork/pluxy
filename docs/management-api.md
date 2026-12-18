@@ -49,15 +49,93 @@ the header says. So a proxy on this machine that forwards calls from elsewhere d
 to them, as long as it adds one of those headers. Apache, Caddy, Traefik, ngrok, Tailscale Serve and
 Cloudflare do by default; nginx, HAProxy and a raw TCP forward (such as `tailscale serve --tcp` or
 `--tls-terminated-tcp`, or an SSH tunnel) add none, and every call they pass on counts as from this
-machine. Have such a proxy send `X-Forwarded-For` (in nginx,
+machine, except where core sees that Tailscale passed it on (below). That includes an SSH tunnel
+(`ssh -L`) to a machine that runs Tailscale SSH: Tailscale SSH opens the tunnel's connection to core
+from inside `tailscaled`, so on Linux a call through it counts as passed on, not from this machine,
+wherever core sees that `tailscaled` hold it. Have such a proxy send `X-Forwarded-For` (in nginx,
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
 
-A proxy on this machine that runs as root, as Tailscale Serve and Funnel do (tailscaled runs as root
-on Linux), gets one more trust without `trusted_proxies`, on Linux only: core finds who opened the
-connection in `/proc/net/tcp` and `/proc/net/tcp6` and, when that is root, counts wrong keys by the
+Tailscale passes some calls from the tailnet on to `127.0.0.1` without a header. In userspace
+networking (`tailscaled --tun=userspace-networking`, which Tailscale's container image uses by
+default, Synology falls back to when it cannot make a TUN device, and ChromeOS's Linux container uses
+by default), it passes every connection to this machine's Tailscale addresses on to `127.0.0.1` at
+the same port, so a core that listens only on `127.0.0.1` is reachable from the tailnet there. In any
+mode, `tailscale serve --tcp` and `--tls-terminated-tcp` pass their connections on the same way. On
+Linux, core looks up who holds the other end of a loopback call's connection (in `/proc`). When that
+is a program named `tailscaled`, whatever its flags, the call counts as passed on by a proxy on this
+machine that core cannot tell callers apart behind (below): not from this machine, at `127.0.0.1`.
+While a `tailscaled` runs whose open connections core can see, or one it cannot see that may use
+userspace networking (below), two more kinds of loopback call count as passed on too: one whose
+connection core cannot find at all (its program has closed it already), and any call while core
+fails to list a `tailscaled`'s open files for a reason other than permission. Where core cannot see
+a `tailscaled`'s open connections (it runs as root and core as another user, or as core's user with
+a capability core lacks, such as `CAP_NET_ADMIN` given by its systemd unit), core goes by the user
+instead, and only for a `tailscaled` that may use userspace networking (its `--tun` lists
+`userspace-networking`, or it has no `--tun` and runs on Synology or in ChromeOS's Linux container): a connection opened by that user
+counts as passed on, so while it runs, root's own calls to core do not count as from this machine.
+When that `tailscaled` runs as core's own user, core's user's calls are the ones that stop counting as
+from this machine: the `pluxy` command, and the desktop app, are then refused where only this machine
+may call (403 `remote_disabled` with remote management off). Run such a `tailscaled` as another user,
+or without the capability.
+So behind a root `tailscaled` with a TUN device, when core runs as another user, a call through
+`tailscale serve --tcp` counts as from this machine.
+
+When a `tailscaled` that may use userspace networking passed a call on, and the call carries no
+forwarding header, core asks that `tailscaled` which tailnet device the connection came from: the
+`whois` of its LocalAPI, on the socket its `--socket` names, else on
+`/var/run/tailscale/tailscaled.sock` (on Synology, the Tailscale package's). Any local user may ask,
+and core checks that this `tailscaled` is the process listening on that socket and that it runs as
+root or as core's own user. Any program can be named `tailscaled`, so the answer of one run by
+another user, such as a `tailscaled` another user runs without root, is not trusted: its calls stay
+passed on at `127.0.0.1`, as above. When core itself runs, inside a user namespace, as the user that
+namespace shows every unmapped user as (the overflow uid in `/proc/sys/kernel/overflowuid`, 65534 by
+default), another user's `tailscaled` looks like core's own, so core then trusts only root's. A listener
+that reads as the overflow uid is never trusted, root included when the host sets the overflow uid to 0,
+and while core cannot read the overflow uid it trusts only root's. `tailscaled` knows
+only the connections it passes on in userspace networking, not those of `tailscale serve --tcp` or
+Tailscale SSH. When it names a device, the call is that device's, as if the device had called core
+at a network address: core shows the device's tailnet address (its IPv4 one, when it has one), counts
+its wrong keys on that address's own count (below), and answers it as another machine. Core asks
+one question at a time and waits at most a second. When `tailscaled` names no device, or the
+connection is gone by the time it answers, the call stays passed on at `127.0.0.1`, as above, and so
+does every later call on that connection; when it names a device, later calls on the connection are
+that device's without asking again. After a question that fails, core asks nothing for 5 seconds:
+each time it finds no device, `tailscaled` holds its main lock for about 180 ms. A call made in those
+5 seconds, or whose question waited a second for its turn, could not reach the socket because
+`tailscaled`'s queue of new connections was full, or got no answer within a second, stays at
+`127.0.0.1` too, and core asks again on that connection's next call. Calls that arrive on one
+connection while its question is out wait for that question's answer.
+Core finds no socket to ask, and every call stays at `127.0.0.1`, for a `tailscaled` started without
+`--socket` on QNAP or Gokrazy, or on a system without `/var/run` (whose socket is then
+`tailscaled.sock` in its working folder), and for a relative `--socket` when core cannot read
+`tailscaled`'s working folder. On Synology, a `tailscaled` started without `--tun` may use userspace
+networking, so core asks about its calls even while its TUN device works; then the calls core counts
+as passed on are ones `tailscaled` cannot name (above), so those questions fail and the calls stay at `127.0.0.1`.
+
+Core does not see a `tailscaled` outside its own process namespace, or one hidden by `/proc`'s
+`hidepid` option. The usual container setup is such a case: Tailscale in a sidecar container that
+shares core's network namespace (Docker Compose's `network_mode: service:<tailscale container>`, or a
+Kubernetes pod) passes tailnet calls on to core's `127.0.0.1`, and they count as from this machine.
+There `management_allow_remote` does not stop tailnet devices, and five wrong management keys only
+block for 10 seconds, so the management key alone guards the API: keep a long random one (as
+`pluxy init` makes), keep `management_allow_remote` off so that callers reaching core any other way
+are still refused, and limit which tailnet devices may reach core's port with Tailscale's access
+rules. Core does not look on macOS or Windows, whose Tailscale apps give the machine a network
+interface; there calls Tailscale passes on to `127.0.0.1` count as from this machine.
+
+A proxy on this machine that runs as root, as Tailscale Serve and Funnel do where Tailscale runs as
+root (tailscaled on Linux; on macOS the Standalone app and the open-source tailscaled, not the Mac
+App Store app, which runs as the signed-in user; on Windows the `Tailscale` service, which runs as
+LocalSystem), gets one more trust without `trusted_proxies`: core finds who opened the connection
+(on Linux in `/proc/net/tcp` and `/proc/net/tcp6`, on macOS in the kernel's list of TCP
+connections, the `net.inet.tcp.pcblist_n` sysctl, on Windows in the system's TCP table) and, when
+that is root, counts wrong keys by the
 last address in `X-Forwarded-For` (the tailnet device, or the Funnel caller), apart from the count of
 calls that address makes to core directly. A program of any other user that sends the same headers does
-not get that count. `X-Forwarded-Proto: https` from any caller makes the address in setup snippets
+not get that count. On Windows, where a program that is not an administrator's cannot see which
+user runs another process, root means the process of the `Tailscale` service, while that service
+runs as LocalSystem, or a process it starts from the service's own program file; any other program, LocalSystem's too, does not get
+that count. `X-Forwarded-Proto: https` from any caller makes the address in setup snippets
 `https://`, since it only upgrades the scheme.
 Such calls still do not count as from this machine.
 
@@ -73,7 +151,8 @@ that count. Every caller on this machine shares that one count, whatever loopbac
 uses. A wrong token on a home's link routes counts toward the per-address count of other-machine
 callers above (30 minutes), from this machine too, and a right one does not clear it
 ([link.md](link.md#link-routes)); it does not count toward the 10-second count of this machine's
-management calls.
+management calls. Wrong panel sign-in codes have a 10-second count of their own
+([Opening the panel signed in](#opening-the-panel-signed-in)).
 Behind a proxy on another machine that is not in `trusted_proxies`, every client has the proxy's
 address, so one client's wrong keys block all of them. A Tailscale address (`fd7a:115c:a1e0::/48`)
 is counted on its own, not by its /64, since each device of a tailnet has one there.
@@ -84,16 +163,28 @@ other way round. A blocked client's requests that carry a key are 429 in the cli
 `Retry-After` header, and core logs a line naming the client (`client API: 5 failed client keys in
 a row from ...`).
 Wrong client keys that arrive through a proxy on this machine that core cannot tell callers apart
-behind (one not in `trusted_proxies` and not a root proxy on Linux, above) are not counted, so one
+behind (one not in `trusted_proxies` and not a root proxy, above) are not counted, so one
 caller cannot block every caller of that proxy. Put such a proxy in `trusted_proxies` to have its
-callers counted one by one.
+callers counted one by one. Calls that core sees Tailscale pass on (above) are the exception, with or
+without a forwarding header. One whose tailnet device `tailscaled` names (above) is counted at that
+device's address, like a call from any other machine: five wrong keys block that device alone.
+The rest are all counted together, on the count that the callers of a root proxy at the same
+loopback address share (below), and so are their wrong management keys, on that count for
+management keys. Core cannot tell the tailnet devices behind those apart, so it does not count them
+one by one: 50 wrong keys of a kind from any of them block that kind of call, for 30 minutes, from
+every device whose calls Tailscale passes on without a device named, and through a root proxy at
+that address.
 
 Behind a root proxy on this machine (above), each client is counted on its own, and all of them
-together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block
-every call through it for 30 minutes, and a right key from any of them clears that count. Through a
+together are counted too, on a count that a right key does not clear: the count forgets one wrong
+key every 36 seconds instead, so callers cannot take turns guessing between right keys. 50 wrong
+keys through that proxy that the count has not yet forgotten, from any mix of clients, block every
+call through it for 30 minutes. Through a
 raw TCP forward run as root, such as `tailscale serve --tcp`, what a caller sends arrives as it sent
-it: a caller that sends `X-Forwarded-For` names its own address and is held to those 50 tries, and a
-caller that sends no forwarding header counts as from this machine (above).
+it: a caller that sends `X-Forwarded-For` names its own address and is held to those 50 tries. A
+caller that sends no forwarding header counts as from this machine, except through
+`tailscale serve --tcp` wherever core sees `tailscaled` hold the connection (above): there it counts
+as passed on, and its wrong keys go on the same count of 50.
 
 ### Where the key is kept
 
@@ -124,7 +215,9 @@ caller that sends no forwarding header counts as from this machine (above).
   clean stop. Core takes it as a management key only in a call from this machine, as above; from
   another machine it is a wrong key, counted like any other. It is never written into the config or
   logged, and a new management key does not change it. The `pluxy` command uses it when it is given
-  no key and the config holds only a hash.
+  no key and the config holds only a hash, and the desktop app uses it for the pluxy it runs itself.
+  The panel holds it only when the app opened the panel signed in
+  ([Opening the panel signed in](#opening-the-panel-signed-in)).
 - **What this protects.** Apart from the two cases above where core keeps a key in clear (a key over
   72 bytes, a file core cannot write), no lasting key sits in clear in core's config or its `state`
   folder: a config that is copied, shared, synced, backed up or read by an AI agent does not let
@@ -152,7 +245,8 @@ caller that sends no forwarding header counts as from this machine (above).
   `PATCH /settings`, `POST /setup/apply`, `POST /setup/skip`, `POST /setup/import`, `POST /setup/switch`,
   `POST /setup/switch/back`, `PUT /chains/{name}`, `PUT /theme`,
   `POST /client-keys`, `PATCH /client-keys/{id}`, `POST /quota-keys`, `PATCH /quota-keys/{id}`,
-  `POST /setup/quota-source/{tool}/connect`, `POST /setup/quota-source/{tool}/disconnect`,
+  `POST /setup/quota-source/{tool}/connect`, `POST /setup/quota-source/{tool}/agent-tools`,
+  `POST /setup/quota-source/{tool}/disconnect`,
   `POST /management-key/rotate/commit` and `PATCH /accounts/{id}`. The other calls that read a JSON body ignore the fields they do not know.
   `PUT /themes/{publisher}/{name}` stores any valid JSON object.
 - **Errors.** Every failure is `{"error": {"code": "...", "message": "..."}}` with the HTTP status that
@@ -166,8 +260,9 @@ caller that sends no forwarding header counts as from this machine (above).
   | 400 | `file_required` | `POST /vertex/import` did not get a usable service account key: no file, or (with a code the provider names, such as the Gemini provider's invalid_json, invalid_service_account or project_id_missing) a file it refuses |
   | 401 | `unauthorized` | No key, or the wrong key |
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
-  | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine, or `POST /stop` did |
-  | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
+  | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine, or `POST /stop` did; or a panel sign-in call did not come from this computer as [Opening the panel signed in](#opening-the-panel-signed-in) says |
+  | 403 | `local_key_only` | `POST /panel/codes` came with a management key, not core's local key |
+  | 403 | `blocked` | Too many wrong keys (for `POST /panel/sign-in`, wrong sign-in codes) came from the caller's address; `Retry-After` says for how long |
   | 404 | `not_found` | No such route, account, package, chain, key, log, theme, login, request, command, device, link request or network method; for `POST /vertex/import`, no installed provider that takes the file |
   | 405 | `method_not_allowed` | The path is a management route, but not for this method; `Allow` names the methods it takes |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages, or an account lent by its home takes a reset use, or `POST /config/history/{id}/restore` of an account's version cannot be put back: the account was removed since (or removed and added again with the same ID), it is set in the config file now, or the version has another address (`base_url` or `proxy_url`) and the account holds a key, sign-in or other secret, which a restore never takes to another address |
@@ -204,8 +299,9 @@ caller that sends no forwarding header counts as from this machine (above).
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
 - **Secrets.** No reply holds a credential, a client key, the management key or core's local key,
-  except the reply that creates a client key, `POST /client-keys/{id}/reveal`, and the replies that
-  create a management key. Account IDs and labels are
+  except the reply that creates a client key, `POST /client-keys/{id}/reveal`, the replies that
+  create a management key, and `POST /panel/sign-in`, which gives the panel core's local key
+  ([Opening the panel signed in](#opening-the-panel-signed-in)). Account IDs and labels are
   shown.
 - **Changes are whole.** A call that changes the config is applied completely or not at all, through
   the same steps as a config reload; requests already running finish on what they started with. See
@@ -455,7 +551,7 @@ otherwise.
 | `routing.max_provider_attempts` | Attempts one request makes in a round that fail at one provider's upstream; `0` is no limit (default `3`) |
 | `routing.quota_refresh_ms` | Milliseconds an account's usage reading may age before core reads it again; `0` never reads it, up to 30 days (default `1800000`) |
 | `routing.explain` | `true` (default): replies carry the `X-Pluxy-*` headers and the `pluxy` member of errors |
-| `routing.timeouts.header_ms`, `routing.timeouts.idle_ms`, `routing.timeouts.total_ms` | Default upstream timeouts of every account in milliseconds, up to 30 days; `0` turns a limit off. `GET` shows only those the config sets (core's own are `60000`, `300000` and `600000`, and a request that is not streamed has no `header_ms` limit unless one is set) |
+| `routing.timeouts.header_ms`, `routing.timeouts.idle_ms`, `routing.timeouts.total_ms` | Default upstream timeouts of every account in milliseconds, up to 30 days; `0` turns a limit off. `GET` shows only those the config sets (core's own are `60000`, `300000` and `600000`, and a request that is not streamed has no `header_ms` limit on its last attempt unless one is set) |
 | `logs.to_file` | `true` or `false` (default) |
 | `logs.max_total_size_mb` | Megabytes the log files may take; `0` (default) is no cap, up to `1048576` |
 | `logs.request_log` | `true` or `false` (default) |
@@ -564,6 +660,22 @@ labels in `client_key_labels`, by the key's `id`.
 | `POST /management-key/rotate/commit` | `{"value": "<staged key>"}`: writes a bcrypt hash of the staged key to the config file and puts the key into use; the old key stops working. 204. The key already in use also answers 204 and changes nothing, so a commit sent again after a lost reply is safe. Any other value (wrong, replaced, older than 10 minutes, or staged before a restart) is 409 `conflict` and changes nothing |
 | `POST /management-key/rotate` | A new management key in one step, its bcrypt hash written to the config file at once: the old key stops working as the reply is sent. Replies `{"value": "<new key>"}`. A reply lost on its way leaves the caller with neither key, so a caller that can should use the two calls above |
 
+### Opening the panel signed in
+
+The desktop app opens the web panel of the pluxy it runs itself already signed in, so the person is
+not asked for the management key. No key goes into the address the browser opens: the app asks core
+for a sign-in code, opens `http://127.0.0.1:<port>/panel/#sign-in=<code>`, and the panel takes the
+code out of the address before it draws anything and trades it for core's local key. The code is
+after `#`, so the browser never sends it to core, and it stops working once it is traded or after a
+minute, whichever comes first. The panel keeps the key the way a sign-in without "Remember on this
+device" keeps the management key, for that browser tab only, and the key stops working when core
+stops. A key the browser remembered from an earlier sign-in is left as it is.
+
+| Call | What it does |
+| --- | --- |
+| `POST /panel/codes` | Makes a sign-in code for the panel: `{"code": "<code>", "expires_at": "<time>"}`, the time a minute away. It takes only core's local key, the key the desktop app uses for the core it runs, and only in a call from this machine (403 `local_only` otherwise): a call with a management key is 403 `local_key_only`, because the local key the panel gets for a code outlives a rotation of the management key. Core keeps a SHA-256 digest of each code, never the code, in memory only, and at most 16 at a time: a seventeenth pushes out the oldest |
+| `POST /panel/sign-in` | `{"code": "<code>"}` and no key: replies `{"key": "<core's local key>"}` with `Cache-Control: no-store`, and the code stops working. Core takes a code only from the panel of this core, opened in a browser on this computer: the call must come from a loopback address and from this machine as [above](#where-a-call-comes-from), name a loopback address or `localhost` as its `Host`, and carry an `Origin` that is this core's own address (`http://`, or `https://` with TLS on, then the `Host`); otherwise 403 `local_only`, which leaves the code as it was. On Linux and macOS, core also looks up which user owns the connection's socket and takes the code only when that is the user core runs as: a call from a program of another user, or one whose socket core cannot find (such as, on macOS, a client that closed its sending side after the request; on Linux such a socket still names its owner), is refused the same way, with a message that says which of the two it was (the other refusals say the call must come from the panel, in a browser on this computer). A code that is wrong, already traded or more than a minute old is 401 `unauthorized` and counts on a count of its own for sign-in codes, not on the count of wrong management keys ([Wrong keys](#where-a-call-comes-from)): five in a row block further sign-in codes from this machine for 10 seconds (403 `blocked`, with `Retry-After: 10`) and a right code clears the count. Calls with a key, core's local key included, are never blocked by wrong codes, and wrong keys do not block sign-in codes. No code at all is 401 and does not count |
+
 ## Setup
 
 Core scans the machine it runs on and proposes what to install. Nothing is installed until asked.
@@ -623,7 +735,9 @@ tool ([Agent tools](#agent-tools)), whoever connected it, `off`, or `unsupported
 
 `clients` lists twelve coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
 `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo`. Gemini CLI, Aider, Crush and Kilo CLI count
-as installed when `gemini`, `aider`, `crush` or `kilo` is on core's `PATH` or in `~/.local/bin`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
+as installed when `gemini`, `aider`, `crush` or `kilo` is on core's `PATH` or in `~/.local/bin`. On macOS core also looks for each tool's program in `/opt/homebrew/bin` and
+`/usr/local/bin`, whatever `PATH` it started with (an app opened from Finder or the Dock gives its core only
+`/usr/bin:/bin:/usr/sbin:/sbin`), and its version check runs with those folders on `PATH`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
 Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicClaude` folder under
 `%LOCALAPPDATA%`. A client's `state` is:
 
@@ -649,19 +763,25 @@ Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicCl
 
 `sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
 [use the sign-in](#use-a-sign-in-found-on-this-computer). `movable` is true for a sign-in core can
-take over that way (Codex's `~/.codex/auth.json`); Claude Code's is only pointed out. Once a scan has
-run, `GET /setup` looks for these files again on each call.
+take over that way (Codex's `~/.codex/auth.json`); Claude Code's is only pointed out. On macOS, Claude
+Code keeps its sign-in in the Keychain, which core does not read, and writes `~/.claude/.credentials.json`
+only when the Keychain refuses it. There core also counts Claude Code as signed in when its own config
+(`~/.claude.json`, or `~/.claude/.config.json` when that exists) names the account it signed in with
+(`oauthAccount`), and says so in the label: "Claude Code is signed in on this computer, in the macOS
+Keychain, which pluxy does not read". Once a scan has run, `GET /setup` looks for these files again on
+each call.
 
 `imports` lists the CLIProxyAPI setups of the user core runs as: those a running CLIProxyAPI program
-uses (its `-config`, or `config.yaml` in its working folder), those a user service in
-`~/.config/systemd/user` starts, EasyCLIProxyAPI's folder named by its start-at-login entry, and
+uses (its `-config`, or `config.yaml` in its working folder; on Linux and macOS), those a user service in
+`~/.config/systemd/user` or a launch agent in `~/Library/LaunchAgents` (an XML property list) starts,
+EasyCLIProxyAPI's folder named by its start-at-login entry, and
 `~/cliproxyapi`, `~/CLIProxyAPI` and `~/.cli-proxy-api`. Only a config inside the user's home folder
-counts. `accounts` is how many accounts an import would bring: one for each API key of the config's
+counts, so a CLIProxyAPI that Homebrew installed and runs on its own config in Homebrew's `etc` folder is not listed. `accounts` is how many accounts an import would bring: one for each API key of the config's
 provider sections and one for each sign-in in the auth folder (a Codex file that also holds a
 ChatGPT sign-in has two). `address` is where that setup answers by its config (`:8317` is every network address).
 `running` is there while a CLIProxyAPI program runs that setup, read again at each `GET /setup`:
-its `pid`, the systemd `unit` it runs in (`system` when that is a system service) or the desktop
-`app` that started it. `switched` is there while pluxy has taken that setup's place (`POST
+its `pid`, the systemd `unit` it runs in (`system` when that is a system service), on macOS the
+label of the launch agent that started it as `unit`, or the desktop `app` that started it. `switched` is there while pluxy has taken that setup's place (`POST
 /setup/switch`): `at`, `address` and `before`, the address pluxy answered on before.
 
 An import's `last_import` is there once core has brought that setup across (`POST /setup/import`
@@ -681,7 +801,7 @@ by the config file's path.
 
 `suggested` is true only for a pick that something found on the machine points to. A provider pick (an
 account kind such as Claude or Codex) is pointed to by its tool being installed or by a sign-in found
-there (`~/.claude/.credentials.json` or `~/.codex/auth.json`); `because` says which ("Claude Code is
+there (`~/.claude/.credentials.json`, Claude Code's config on macOS, or `~/.codex/auth.json`); `because` says which ("Claude Code is
 installed and signed in on this computer", "Claude Code is installed on this computer" or "Claude Code
 is signed in on this computer"). A pick that sets up a tool, the add-on of any of the twelve tools
 `connect` takes, is pointed to by the tool being installed (unless that tool's config is in state
@@ -878,8 +998,9 @@ back.
   instead of using core. Crush finds the models core serves by itself, from core's `/v1/models`, so its file lists none;
   a model picked inside Crush later is kept in Crush's own data folder and can take the place of the one connect wrote.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
-  `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
-  revoked, when its files changed since it was installed, or when it cannot run with this core. An
+  `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off
+  (connect only: `disconnect` and taking the agent tools out run a turned-off add-on) or revoked (on a linked device whose home manages the add-on, the message says what to do there: usually to update it on the home, see [Settings a home manages](link.md#settings-a-home-manages)), when its files changed since it was
+  installed, or when it cannot run with this core. An
   add-on that connect installed is removed again by `disconnect` (and by a connect that wrote
   nothing); one installed by hand stays. What the add-on keeps in `state/tool-data/` stays too.
 - When the tool's file or its folder is a link, the add-on changes the file the link leads to,
@@ -1019,7 +1140,7 @@ settings point at this core, as the desktop app's tool pages connect Claude Code
 with the app's own copy of the add-on: core installs the tool's add-on from the packages that come with
 pluxy when it is not installed, adds the agent tools, and keeps a record of them alone
 (`agent_tools_only` in the record; `connected_by_pluxy` stays false). `{"on": false}` then takes them
-out, removes the record, and removes the add-on when this installed it. 400 `invalid_request` without `on`; 404 `not_found` for a tool
+out, removes the record, and removes the add-on when this installed it. `{"on": false}` runs the add-on even while it is turned off, as `disconnect` does; on a linked device that lacks an add-on its home manages, it is 409 `conflict` naming the home, as for `disconnect`. 400 `invalid_request` without `on`; 404 `not_found` for a tool
 core has no add-on for; 409 `conflict` when core did not connect the tool and its settings do not point
 at this core (connect it first), or its add-on is no longer installed; 422 `unsupported` for a tool other than `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` and `kilo`, or an
 add-on too old to add them; 422 `refused` for a file the add-on refuses, as for connect. When a connect
@@ -1071,14 +1192,16 @@ with `Cache-Control: no-store`:
 own for a caller on core's machine, else the address the caller reached core by, as
 [Client paste text](#client-paste-text) gives it), and `tools` the outside tools core can set up on
 its machine. Today that is T3 Code: `{"id": "t3code", "name", "installed", "connected", "settings",
-"key", "problem"}`. `installed` is true when T3 Code's state folder exists: `$T3CODE_HOME/userdata`,
+"key", "problem", "agent_tools"}`. `installed` is true when T3 Code's state folder exists: `$T3CODE_HOME/userdata`,
 or `~/.t3/userdata` when `T3CODE_HOME` is not set, in the environment core runs in or as the setting `tools.env` gives it. `connected` is
 true when its `settings.json` there holds `usageLimitSources.pluxy` of kind `http`, at core's own
 `/v0/quota` address, not turned off (`enabled` `false`; left out, it counts as on); `settings` is
 that file's path, from the home folder; `key` is the quota key core made for it, with `id`,
 `masked` and `label`, while it still exists; `problem` says why core could not read that file (T3
 Code reads comments and trailing commas, core does not) or its own record of the connect, and is
-left out when there is none. The call answers 200 with `url` whatever the file holds.
+left out when there is none; `agent_tools` is `on` when `mcpServers.pluxy` in that file is the entry pluxy
+adds ([below](#agent-tools-in-t3-code)) and not switched off, else `off`. The call answers 200 with `url`
+whatever the file holds.
 
 `POST /setup/quota-source/t3code/connect` (also `t3-code`, in any letter case) makes a quota key
 labelled `T3 Code` and writes the source into T3 Code's `settings.json`, as T3 Code's own Settings,
@@ -1091,22 +1214,65 @@ between core reading and replacing it, core reads it again and tries once more. 
 file again when it changes, moves the key into its own secret store (leaving a mark in its place)
 and starts reading quota at once. A connect again keeps the key it made while core still holds it,
 turns a source that was turned off back on, and changes nothing when the file already holds the
-same source. It replies `{"tool", "change", "key_made"}`, `change` being `created`, `changed` or
-`unchanged`. 422 `refused` when T3 Code is not installed on core's machine (give it the address and
-a quota key by hand) or its `settings.json` is not a JSON object core can change, such as one with
-comments. 409 `conflict` when `usageLimitSources.pluxy` is a source pluxy did not set up (core has
+same source. It replies `{"tool", "change", "key_made", "agent_tools_problem"}`, `change` being `created`,
+`changed` or `unchanged`. The body's optional `agent_tools` (`true` or `false`) says whether the call also
+adds pluxy's agent tools to T3 Code ([Agent tools in T3 Code](#agent-tools-in-t3-code)); without it, a
+first connect adds them and a connect again leaves them as they are. When they cannot be added the quota
+source is still connected, and `agent_tools_problem` says why (left out otherwise). 422 `refused` when T3
+Code is not installed on core's machine (give it the address and a quota key by hand) or its
+`settings.json` is not a JSON object core can change, such as one with comments. 409 `conflict` when `usageLimitSources.pluxy` is a source pluxy did not set up (core has
 no record of a connect and it does not point at core's own address) or takes its key from one of
 T3 Code's secret providers: core leaves it as it is. On any refusal no key is left behind. Core
 keeps which key it made in `state/quota-sources/t3code.json`.
 
 `POST /setup/quota-source/t3code/disconnect` takes `usageLimitSources.pluxy` out of T3 Code's
 settings when it is pluxy's (core has a record of the connect, or it points at core's own
-address), and removes the quota key the connect made, or the quota key the source holds. It replies
-`{"tool", "change", "key_removed"}`, `change` being `removed` or `unchanged`, `key_removed` true
-only when a key was removed. When the key cannot be removed, the call fails and core keeps its
+address), and removes the quota key the connect made, or the quota key the source holds. It takes
+pluxy's agent tools out of T3 Code too ([Agent tools in T3 Code](#agent-tools-in-t3-code)). It replies
+`{"tool", "change", "key_removed", "agent_tools_removed"}`, `change` being `removed` or `unchanged`,
+`key_removed` true only when a key was removed, and `agent_tools_removed` true only when pluxy's own
+MCP server entry was taken out. When the key cannot be removed, the call fails and core keeps its
 record, so a disconnect again removes it. 409 `conflict` when there is nothing of pluxy's to take
 out, including a source named `pluxy` that pluxy did not set up, which stays. Any other tool is 404
-`not_found` on both calls.
+`not_found` on all three calls.
+
+#### Agent tools in T3 Code
+
+T3 Code runs coding agents (Claude, Codex, OpenCode, Cursor and the ACP agents; not Pi) and gives each session the
+MCP servers listed in its `settings.json`, next to the ones the agent loads from its own files. Core adds
+[`pluxy mcp`](cli.md#pluxy-mcp) there as `mcpServers.pluxy`, so the agents T3 Code runs can ask pluxy
+about quota, models, routes and failed requests. This is separate from
+[Agent tools](#agent-tools) of a connected coding tool, which write that tool's own files, and works for
+an agent pluxy does not connect. The entry is written as T3 Code writes its own servers, `{"enabled": true, "transport": {"type": "stdio",
+"command": "<the absolute path of the pluxy program core runs as>", "args": ["mcp", "--config", "<the
+absolute path of core's config file>"], "env": []}}`, with
+`--url <core's address>` added for a config whose port is `0`, as for a coding tool, and never a secret:
+the server reaches this core with core's local key. T3 Code does not pre-approve a user server's tools,
+so its agent's permission mode decides whether each runs, `set_client_model` included. T3 Code reads the file again when it is saved and starts the server in sessions that start after.
+
+`POST /setup/quota-source/t3code/agent-tools` with `{"on": true}` adds the entry and `{"on": false}` takes
+it out, each in one change to `settings.json` that keeps every other setting, handled as the quota source is:
+core writes the file in the folder a link in its path leads to, keeps an existing file's permissions,
+makes a new file readable by your user only, reads the file again and retries once when it changed
+meanwhile, and refuses a file T3 Code would read differently (comments, trailing commas, `mcpServers` that
+is not an object), which T3 Code would answer by falling back to its default settings. It replies
+`{"tool", "change"}` as the other two calls do, `change` being `created`, `changed`, `removed` or
+`unchanged`, and `tool.agent_tools` the new state. An entry T3 Code rewrote when it saved its settings, or one in the flat form other agents' configs use
+(`{"command": ..., "args": [...]}`, with `enabled` or `disabled`), which T3 Code reads as its own, still counts
+as pluxy's when it starts the same program with the same arguments, and an `on` again leaves it as it is;
+one switched off in T3 Code (`enabled` `false`) is turned back on. The entry that counts as pluxy's is the one
+that starts this program with these arguments, or the program and arguments core noted in
+`state/agent-tools/t3code.json`, readable by core's user alone, when it added them. 400 `invalid_request`
+without `on`; 404 `not_found` for another tool; 409 `conflict` when `mcpServers.pluxy` is an entry pluxy did
+not add (on or off: core leaves it as it is) or core's own program cannot be started later (a pluxy run from
+Go's build cache); 422 `refused` when T3 Code is not installed on core's machine or its `settings.json` is
+one core refuses. An `off` when there is nothing of pluxy's to take out is 200 with `unchanged`.
+
+The entry names the program core runs as, so when core starts from another path (the desktop app's core
+changes folder with each update) it moves the entry to the program it runs now, with the coding tools'
+entries and logged as `migrate:`, once it knows its address if it was given port `0`. An entry switched off
+in T3 Code stays switched off, one the person removed stays removed, and one that is no longer pluxy's is left
+as it is, with the log saying so.
 
 ### Use a sign-in found on this computer
 
@@ -1128,7 +1294,9 @@ single-use refresh token sign each other out. In order, core:
 It replies 200 with `{"account", "connected", "problem"}` once the account is in pluxy: `connected` is
 what `connect` replies, and `problem`, when a later step failed, says which and what to do (press
 again). 404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for
-`claude-code`, and 500 `internal` when core's home folder is not known.
+`claude-code` (on macOS its message says Claude Code keeps the sign-in in the Keychain, which pluxy does
+not read, and to sign in to the Claude account in pluxy with `pluxy account add pluxy/claude` or the
+panel's Accounts page), and 500 `internal` when core's home folder is not known.
 
 ### Test a coding tool
 
@@ -1285,7 +1453,9 @@ Refused with 409 `conflict`: CLIProxyAPI runs as a system service (the message g
 to stop it), several programs run the same config, another program answers on the address,
 CLIProxyAPI serves HTTPS and core plain HTTP or the other way round, or pluxy already took over a
 setup; with 400 for a path that is not absolute, not a file or not inside
-the home folder. Stopping and starting CLIProxyAPI works on Linux only.
+the home folder. Stopping and starting CLIProxyAPI works on Linux only: on macOS and Windows a switch
+that needs to stop it fails at that step, and says how to stop it yourself (on macOS, the `launchctl`
+command for a launch agent).
 
 `POST /setup/switch/back` with `{"dry_run": true}` undoes the switch, with the same reply: core
 first reads the auth files it will write, and stops there if one cannot be read; answers on its old
@@ -1320,7 +1490,7 @@ nothing: every package, the bundled ones too, is installed by `POST /packages` o
 
 | Call | What it does |
 | --- | --- |
-| `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `source` (where it was installed from: the `source` of its install, see below, with `kind` `file` for an upload and `commit` for a git clone; a URL's user name, password and query are hidden), `registry` and `url` (the registry and archive URL, for a registry install), `sha256` (of the archive, or of the copied folder's files), `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`; `trial` (`true` for a package on trial, see [Trials](#trials); left out otherwise); `tier` (`verified`, `bundled` or `unverified`, as it was when installed; [protocol.md](protocol.md#trust-tiers)), `signer` (the name of the key that vouched for a `verified` package) and `revoked` (why, when a registry revoked it; it is then disabled). From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package whose program generates, `quota_reader` instead for one whose program reads quota and does not generate, as its program's `describe` says, which core reads by running the program once when the package is installed, updated, turned on or changed on disk, also while it is turned off unless a registry revoked it (`provider` for a package whose program declares nothing else, and after a run that failed, until core starts again or the package changes), `command` for one with commands, `theme` for one with themes, `client` for a coding-tool add-on; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}`; `permissions`, what the package asks to be allowed (its manifest's `permissions` and the permissions its pages declare, such as `config.read`; sorted, without repeats, `[]` for none or when the manifest cannot be read); `settings` (`true` when the manifest declares settings, so `GET /extensions/<id>/config` has a form to show; left out otherwise); and `reads_prompt` (`true` when the package declares a virtual model that is sent the text of each request, see `needs` in [protocol.md](protocol.md); left out otherwise). A package also has `pinned` (`true` when it is pinned; left out otherwise), `previous` (the version kept for rollback), `rolled_back` and `update`; see [Updates, pins and rollback](#updates-pins-and-rollback). `home` is the name of the home that manages the package, on a device linked to a home that has it installed (left out otherwise): the device refuses its enable, disable, remove, install, update, try, keep and rollback, and pin and unpin stay its own ([Settings a home manages](link.md#settings-a-home-manages)) |
+| `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `source` (where it was installed from: the `source` of its install, see below, with `kind` `file` for an upload and `commit` for a git clone; a URL's user name, password and query are hidden), `registry` and `url` (the registry and archive URL, for a registry install), `sha256` (of the archive, or of the copied folder's files), `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`; `trial` (`true` for a package on trial, see [Trials](#trials); left out otherwise); `tier` (`verified`, `bundled` or `unverified`, as it was when installed; [protocol.md](protocol.md#trust-tiers)), `signer` (the name of the key that vouched for a `verified` package) and `revoked` (why, when a registry revoked it; it is then disabled). From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package whose program generates, `quota_reader` instead for one whose program reads quota and does not generate, as its program's `describe` says, which core reads by running the program once when the package is installed, updated, turned on or changed on disk, also while it is turned off unless a registry revoked it (`provider` for a package whose program declares nothing else, and after a run that failed, until core starts again or the package changes), `command` for one with commands, `theme` for one with themes, `client` for a coding-tool add-on; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}`; `permissions`, what the package asks to be allowed (its manifest's `permissions` and the permissions its pages declare, such as `config.read`; sorted, without repeats, `[]` for none or when the manifest cannot be read); `settings` (`true` when the manifest declares settings, so `GET /extensions/<id>/config` has a form to show; left out otherwise); and `reads_prompt` (`true` when the package declares a virtual model that is sent the text of each request, see `needs` in [protocol.md](protocol.md); left out otherwise). A package also has `pinned` (`true` when it is pinned; left out otherwise), `previous` (the version kept for rollback), `rolled_back` and `update`; see [Updates, pins and rollback](#updates-pins-and-rollback). `home` is the name of the home that manages the package, on a device linked to a home that has it installed (left out otherwise): the device refuses its enable, disable, remove, install, update, try, keep and rollback, and pin and unpin stay its own, except that a pin of another version than the device runs is refused ([Settings a home manages](link.md#settings-a-home-manages)) |
 | `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url`, `signer` and `official` (the key core trusts that signed its index, and whether it is pluxy's own), `key_id` (the key that signed it, trusted or not), `bundled` (its index is the one this build shipped with), and what it offers, `packages`, or `error` when it could not be read (a signature that does not match is such an error, and so is an older or unsigned copy of an index core has read signed; see [protocol.md](protocol.md#signed-indexes)) or the revocations it lists could not be recorded. A package has `id`, `title`, `summary`, `kind` (`provider`, `client`, `theme`) and `kinds` (every kind it adds; from `kind` when the registry lists no `kinds`) when its registry says them, `tier` (`verified`, `bundled` or `unverified`, as core works it out; [protocol.md](protocol.md#trust-tiers)) and `signer`, `suggest` (`setup` when setup offers it; the slots a registry suggests a package for show in `GET /pieces`), `slots` (the slots the registry suggests it for, `[]` for none), `permissions`, `reads_prompt` (`true` when the registry entry says the package declares a virtual model that is sent the text of each request, or in an index older than version 1 when `kinds` includes `virtual_model`; left out otherwise), `categories`, and `releases` (`version`, `protocol`, `platforms`, `requires_core`, and `revoked` with the reason for a revoked release; `platforms` is `["any"]` for a package with no program; `runs_here`, whether the checks core can make before downloading pass for this release on this computer, and `why_not`, in plain words which one does not, left out when `runs_here` is true: the release is revoked, needs a newer core, speaks a protocol core does not, has no archive for this computer, has an archive address core would not download from (only `https://`, or a path inside a local registry's folder), or is an app-only package core does not install or adds something this pluxy does not know; `runs_here` is not a promise that the archive installs, since its digest, size and contents are checked only when it is downloaded). Reading a registry applies its revocations ([protocol.md](protocol.md#revocation)) |
 | `GET /trusted-keys` | `{"keys": [...]}`: the keys core trusts to vouch for packages, each `name`, `key` (the public key line), `key_id` and `official` (pluxy's own, built in) |
 | `POST /trusted-keys` | Trusts a key: `{"name": "home", "key": "<public key line>"}`, the line `pluxy-pack -keygen` prints (the `.pub` file's two lines work too). Writes `packages.trusted_keys`. 200 with `{"key": {...}}`; 400 for a key that does not parse or a name that is not 1 to 32 lower-case letters, digits, `.`, `_` or `-`, or is `pluxy`; 409 when the name or the key is already trusted |
@@ -1782,7 +1952,7 @@ days are read from hourly `usage/summary/YYYY-MM-DD.json` files, which stay when
 are pruned, and the current UTC day from memory and `usage/YYYY-MM-DD.jsonl`. A closed day is counted
 in whole UTC hours, so a `since` or `until` inside an hour on a closed day counts that whole hour.
 
-An event holds `seq`, the trace `id`, `timestamp`, `endpoint`, `stream`, the requested `model` (with its
+An event holds `seq`, the trace `id` (also for a request that ended before any account was tried), `timestamp`, `endpoint`, `stream`, the requested `model` (with its
 [thinking suffix](config.md#thinking-suffixes) when the client sent one: `gpt-5(high)`), the
 account's `upstream_model` when it differs, the `served_model` the upstream reply names, `provider`,
 `account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now, when the account still exists), `account_kind` (the account's credential `kind`: `oauth` for a sign-in, `api_key`, ...), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms`, `ttft_ms` and
@@ -1793,6 +1963,20 @@ account is the home's, else the account's public ID on the device. `error_code` 
 `provider_paused` when the request failed because pluxy had paused its provider (see
 [`routing.pause_provider_after`](config.md#routing)); such a request that no account took has that
 `provider` and no `account`.
+
+A failed event also has `error`, the message the client was sent: one line of at most 300 characters,
+with secrets, control characters and invisible formatting characters removed, and left out when there
+is none. `retry_at` (RFC 3339, UTC, whole seconds) is when the reply told the client to try again, and
+is left out when it told none: the usage-limit reply's reset time, or the time `Retry-After` named
+(counted from when the reply was sent, rounded up, at most a year) on a 429, 503 or 529, which with
+`routing.quota_response_mode` `retryable` is when the soonest account's quota comes back. A Responses
+WebSocket turn has it only when its `error` message carries the reset or `Retry-After`. A reply other
+than the usage-limit reply that stops the client (`X-Should-Retry: false`) has no `retry_at`. Both
+fields are kept in the usage files, in `GET /usage/export` and in `request.finished` (a package gets
+`retry_at` but not `error`, [protocol.md](protocol.md)), and `POST /usage/import` cleans an imported
+`error` the same way (secrets and control characters removed, one line, at most 300 characters). The `id` of a request that failed before any account was
+picked (a model no account serves, for instance) is the trace ID its reply carried, so
+`GET /request-log-by-id/{id}` finds its request log.
 
 `ttft_ms`, the time to first token, runs from when core received the request to when the first part
 of the model's output (text, reasoning, tool call input or generated media) reached core, retries
@@ -1857,7 +2041,7 @@ How a home and its devices link is in [link.md](link.md). On the home:
 
 | Call | What it does |
 | --- | --- |
-| `GET /devices` | `{"linking", "devices", "requests", "accounts", "addresses", "reachable"}` (and `why`). `addresses` are the addresses a device can run `pluxy link` with, best first (tailnet, then home network, then other), from the [network methods](#network): a share through a method first, while the method works, then the method's own addresses before the local network's of the same kind, each `{"url", "kind"}` with `kind` `tailnet`, `home` or `other`; `reachable` is true when there is at least one, and otherwise `why` says why: `loopback` (core listens only on this computer), `needs_https` (every address of this computer is outside a home network and a tailnet, and a device links to those only over `https`) or `no_address` (this computer has no network address, or the listen port is not known yet). [link.md](link.md#addresses-the-home-gives) says how they are worked out. `linking` is `{"open", "until"}` (`until` only while open). Each device has `id` (its core id), `name`, `os`, `version`, `match` (the phrase it linked with), `linked_at`, `online`, `since` (while online: since when), `last_seen`, `address` (where it last connected from; for a device that comes through Tailscale's `tailscale serve` on the home, its tailnet address on Linux, and `127.0.0.1` on macOS and Windows, where core cannot yet tell such a device from a program on the home) and `missing_providers` (the extensions of lent accounts that the device did not run when it last reported, kept while it is offline, left out when none) and `missing_reported_at` (when it reported them; [link.md](link.md#accounts-a-home-lends)), and `requests`: `{"last_hour", "today"}`, how many requests the device served in the last hour and since midnight on this pluxy's clock, from the usage records it sent ([link.md](link.md#usage-a-device-sends-its-home)). Each request waiting for an answer has `id`, `core_id`, `name`, `os`, `version`, `match`, `address` (as a device's), `replaces` (when its core id is a linked device's: that device's name, which approving it unlinks), `asked_at` and `expires_at`, oldest first. While a device is linked, `accounts` lists this pluxy's sign-ins that are turned on (not the config file's accounts), each `{"id", "lent"}`, with `why` when `lent` is false: why its devices do not get it now, such as a provider that cannot lend accounts, a sign-in that names no project or needs signing in again, or a lease the home could not make yet ([link.md](link.md#accounts-a-home-lends)); empty otherwise. 503 `unavailable` when `state/devices.json` cannot be read; so are the other calls below that change it ([link.md](link.md#the-connection)) |
+| `GET /devices` | `{"linking", "devices", "requests", "accounts", "addresses", "reachable"}` (and `why`). `addresses` are the addresses a device can run `pluxy link` with, best first (tailnet, then home network, then other), from the [network methods](#network): a share through a method first, while the method works, then the method's own addresses before the local network's of the same kind, each `{"url", "kind"}` with `kind` `tailnet`, `home` or `other`; `reachable` is true when there is at least one, and otherwise `why` says why: `loopback` (core listens only on this computer), `needs_https` (every address of this computer is outside a home network, and no network method here encrypts it, so a device links to it only over `https`) or `no_address` (this computer has no network address, or the listen port is not known yet). With `needs_https`, `note` (`{"code", "message", "fix"}`, left out otherwise) is Tailscale's `userspace_networking` note ([`GET /network`](#network)) while Tailscale runs here in userspace networking, which says why no tailnet address of this computer is given. [link.md](link.md#addresses-the-home-gives) says how they are worked out. `linking` is `{"open", "until"}` (`until` only while open). Each device has `id` (its core id), `name`, `os`, `version`, `match` (the phrase it linked with), `linked_at`, `online`, `since` (while online: since when), `last_seen`, `address` (where it last connected from; for a device that comes through Tailscale's `tailscale serve` on the home, its tailnet address, but `127.0.0.1` on macOS with the Mac App Store app of Tailscale, which does not run as root, and on Windows when Tailscale does not run as its `Tailscale` service) and `missing_providers` (the extensions of lent accounts that the device did not run when it last reported, kept while it is offline, left out when none) and `missing_reported_at` (when it reported them; [link.md](link.md#accounts-a-home-lends)), and `requests`: `{"last_hour", "today"}`, how many requests the device served in the last hour and since midnight on this pluxy's clock, from the usage records it sent ([link.md](link.md#usage-a-device-sends-its-home)). Each request waiting for an answer has `id`, `core_id`, `name`, `os`, `version`, `match`, `address` (as a device's), `replaces` (when its core id is a linked device's: that device's name, which approving it unlinks), `asked_at` and `expires_at`, oldest first. While a device is linked, `accounts` lists this pluxy's sign-ins that are turned on (not the config file's accounts), each `{"id", "lent"}`, with `why` when `lent` is false: why its devices do not get it now, such as a provider that cannot lend accounts, a sign-in that names no project or needs signing in again, or a lease the home could not make yet ([link.md](link.md#accounts-a-home-lends)); empty otherwise. 503 `unavailable` when `state/devices.json` cannot be read; so are the other calls below that change it ([link.md](link.md#the-connection)) |
 | `POST /devices/linking` | `{"seconds": n}` (optional; default 600, at most 3600): take link requests until then. Replies `linking` with the same `addresses`, `reachable` and `why`. 409 `conflict` while this pluxy is linked to a home or waiting for one; 400 `invalid_request` over an hour |
 | `DELETE /devices/linking` | Stop taking link requests now; the requests still waiting are declined. Replies `linking` |
 | `POST /devices/requests/{id}/approve` | Links the device that asked: it gets its link token with its next look at the answer. `{"device": {...}}`. 404 `not_found` for no such request (or one expired), 409 `conflict` when it was already answered, or when this pluxy is linked to a home or waiting for one |
@@ -1868,9 +2052,9 @@ On a device:
 
 | Call | What it does |
 | --- | --- |
-| `GET /link/homes` | The pluxy homes on the other machines the [network methods](#network) see, for linking to one: `{"homes", "online", "checked", "complete"}` and `note`. It takes up to about 25 seconds: up to 10 for the methods to answer, then up to 15 for the machines ([link.md](link.md#finding-your-home) says what it looks at). Each home is `{"core_id", "name", "machine", "os", "address", "link", "method", "method_label", "duplicate_id"}`, one per core id and machine: its core id and name as its `GET /.well-known/pluxy` gives them (the machine's name when it gives none), the machine it runs on and its `os` (left out when not known) as the method names them, the `address` to give `POST /link`, `link` `open` while it takes link requests, else `closed`, and the method that found it, by ID and label; `duplicate_id` is true when another machine found answers with the same core id, as one copies the other (both are listed: check which is the home). Homes taking link requests come first, then by name, then by machine. `online` counts the machines online the methods see, `checked` those looked at in full, and `complete` is false when time ran out first. When there was nothing to look at, `note` is `{"code", "message", "fix"}`: `no_network` (no method that sees other machines works here; `fix` is that method's, such as installing Tailscale) or `no_machines` (no other machine is online). 409 `conflict` on a pluxy that is a home (it has devices, takes link requests or has requests waiting: a home cannot link to another home), or that is linked to a home or waiting for one; 503 `unavailable` when it cannot read its own `state/devices.json` |
+| `GET /link/homes` | The pluxy homes on the other machines the [network methods](#network) see, for linking to one: `{"homes", "online", "checked", "unanswered", "complete"}` and `note`. It takes up to about 25 seconds: up to 10 for the methods to answer, then up to 15 for the machines ([link.md](link.md#finding-your-home) says what it looks at). Each home is `{"core_id", "name", "machine", "os", "address", "link", "method", "method_label", "duplicate_id"}`, one per core id and machine: its core id and name as its `GET /.well-known/pluxy` gives them (the machine's name when it gives none), the machine it runs on and its `os` (left out when not known) as the method names them, the `address` to give `POST /link`, `link` `open` while it takes link requests, else `closed`, and the method that found it, by ID and label; `duplicate_id` is true when another machine found answers with the same core id, as one copies the other (both are listed: check which is the home). Homes taking link requests come first, then by name, then by machine. `online` counts the machines online the methods see, `checked` those looked at in full, `unanswered` those of the checked that answered none of its requests in time (a machine that refuses the connection or answers anything at all has answered), so whether a home runs there is not known, and `complete` is false when time ran out first or a machine did not answer. `note`, when set, is `{"code", "message", "fix"}`. When there was nothing to look at it is `no_network` (no method that sees other machines works here; `fix` is that method's, such as installing Tailscale) or `no_machines` (no other machine is online). When no home was found and plain `http` was left out at some machine because no method encrypts it there, it is `https_only`: the machines were looked at over `https` only, so a home that serves plain `http` may be among them, and the message says why (Tailscale here runs in userspace networking, or does not encrypt yet) and the fix. 409 `conflict` on a pluxy that is a home (it has devices, takes link requests or has requests waiting: a home cannot link to another home), or that is linked to a home or waiting for one; 503 `unavailable` when it cannot read its own `state/devices.json` |
 | `GET /link` | This pluxy's link: `state` (`none`, `waiting` or `linked`), `core_id` and `name` (this pluxy's), and `home` (`core_id`, `name`, `address`, and `version` once connected). While `waiting`: `match` and `expires_at`. While `linked`: `match`, `linked_at`, `connection` (`online`, `connecting` or `offline`), `since` and `last_error`. `ended` describes the last link or request that ended; it survives a restart and stays until a home accepts a new link request: `why` (`unlinked_by_home`, `unlinked`, `declined`, `expired` or `failed`), `at`, `home` and `message` |
-| `POST /link` | `{"address", "name"}` (`name` optional, default: the host name): asks the pluxy at `address` to link, and replies 202 with the status, `waiting` with its `match`; core then waits for the answer by itself. 400 `invalid_request` for an address that is not one ([link.md](link.md#linking-a-device)), or plain `http` to an address off this computer, home network or tailnet; 409 `conflict` when this pluxy is linked or waiting already, has devices, takes link requests or has requests waiting, or the address is this pluxy; 503 `unavailable` when it cannot read its own `state/devices.json`; 409 `link_closed` when the home takes no requests; 502 `home_unreachable` when nothing answers there, 502 `home_refused` for any other refusal, with the home's message |
+| `POST /link` | `{"address", "name"}` (`name` optional, default: the host name): asks the pluxy at `address` to link, and replies 202 with the status, `waiting` with its `match`; core then waits for the answer by itself. 400 `invalid_request` for an address that is not one ([link.md](link.md#linking-a-device)), or plain `http` to an address off this computer and any home network that no network method encrypts ([link.md](link.md#addresses-and-transport)); 409 `conflict` when this pluxy is linked or waiting already, has devices, takes link requests or has requests waiting, or the address is this pluxy; 503 `unavailable` when it cannot read its own `state/devices.json`; 409 `link_closed` when the home takes no requests; 502 `home_unreachable` when nothing answers there, 502 `home_refused` for any other refusal, with the home's message |
 | `POST /home/take-over` | `{"accounts": [...]}`: each one a record of the old home's credentials folder, as its `.json` file holds it ([link.md](link.md#when-the-home-is-gone-for-good)). Checks every record first; only when all pass does it unlink from the old home if linked, then make this pluxy a home with those sign-ins as its own. A record for an account this pluxy is still moving to that home under the same move replaces the paused copy, and every other pending move is cancelled; a record this pluxy already holds as its own with the same extension and the same credential, or the same upstream account (the provider's identity) while this pluxy's copy is usable, is skipped as already taken. `{"accounts": ["<id>", ...], "moves_cancelled": ["<id>", ...], "unlinked", "home_told"}`: `accounts` lists every record's account, those skipped included; `moves_cancelled`, absent when empty, the accounts whose pending move was cancelled, now this pluxy's own again. 409 `conflict` when this pluxy is a home already (devices linked, requests waiting or linking open), an account ID is used here by another account (the accounts the old home lends do not count), or this pluxy's own copy of a record's upstream account is turned off, waiting for a new sign-in or on hold (skipping the record would drop the backup's sign-in); 400 `invalid_request` for a record that is not one of a home's own sign-ins or is not valid (its ID, extension, labels, identity, routing fields, or a credential with no secret), an ID that appears twice, or an empty list. A refused take-over changes nothing, the link included. When adding the sign-ins fails after the unlink, those added are removed again and the error says this pluxy has already unlinked |
 | `DELETE /link` | Unlinks: tells the home to forget this device, and deletes `state/home-link.json`; or withdraws a request still waiting. Replies the status with `home_told`, false when the home could not be reached (it then lists the device until it is removed there) |
 
@@ -1890,11 +2074,11 @@ change. A home shared this way gives the share's address to its devices first
 | --- | --- |
 | `GET /network` | Always 200: `{"methods"}`, one entry per method, `local` first, then `tailscale`. Each is `{"id", "label", "state", "problem", "notes", "addresses", "peers", "detail"}`. `problem`, left out when there is none, is what must change before other computers reach core that way, `{"code", "message", "fix"}`, with `fix` the command or setting that fixes it; `notes` are problems of the same shape that do not stop it. `message` never holds Tailscale's own output beyond one cleaned line. `addresses` are core's addresses through the method, best first, each `{"url", "kind"}` with `kind` `tailnet`, `home` or `other` as in [`GET /devices`](#devices-and-home-link). `peers` are the other machines the method sees, each `{"name", "addresses", "online", "os"}` (`os` left out when not known), with IP addresses in `addresses`, after the machine's name while the method says names resolve (for `tailscale`, while MagicDNS is on). `share`, only on a method that can share core (`tailscale`), is core's own share through it: `state` `off`, `on` or `trouble` (core shares, but the share does not work now and core could not put it back, or an unshare waits until it can reach the method to finish); `checked_at`, when core last checked the share, in every state (left out until its first check after core starts); while not `off`, `url`, `target` (core's address the method forwards to) and `since`; and with `trouble` the `problem`, whose `code` is one the method gives for `problem` or for `POST` below, or `https_off` (the tailnet's HTTPS certificates were turned off, so an `https` share cannot be put back). While `on` and the method works (for `tailscale`, while it runs), `url` is also the first of `addresses`. `detail` is what only that method has, below |
 | `POST /network/{method}/share` | Shares core through the method and replies that method as `GET /network` gives it. The body, optional, is a JSON object of the method's share options; `tailscale` takes none. Sharing again while shared changes nothing. 404 `not_found` for a method `GET /network` does not list, 422 `unsupported` for one that does not share, 400 `invalid_request` for a body that is not a JSON object (`null` included) or holds an option the method does not take. When the method cannot share, the error carries `fix` beside `code` and `message`. A 400 or 409 changes nothing. A 504, or a 502 after the method took the change (for `tailscale`: it could not list what it serves afterwards, or listed it without core), may leave core shared: core keeps that as its share, `GET /network` shows it `trouble` until it works, core finishes it once the method answers, and `DELETE` removes it. For `tailscale` ([cli.md](cli.md#pluxy-network-share-method) says on which port and scheme), recorded in `state/tailscale-share.json`: 409 with a `problem` code of the method (`not_installed`, `not_running`, `no_access`, `logged_out`, `needs_approval`, `stopped`, `starting`, `other_user`, `magic_dns_off`), `needs_operator` (core's user may not change what Tailscale serves), `port_taken` (both ports serve something that is not pluxy's), `funnel_on` (Funnel is on for the port) or `unshareable` (core's address has no port, or is one Tailscale cannot forward to: it forwards only to `127.0.0.1` or `localhost`); 504 `no_answer`; 502 `tailscale_failed`. The share lasts until `DELETE`, also while core is stopped and after this computer restarts |
-| `DELETE /network/{method}/share` | Stops sharing and replies like `POST`; 200 when core was not shared too. `tailscale` removes core's own route (path `/` of its port, only while it still forwards to core, and only when pluxy set it up: a route that served core exactly so before the share stays, until core forwards it to a new address of core, which makes it core's own) and the record; when no `tailscale` program is found at all, it removes only the record, while a `PLUXY_TAILSCALE` that names a program that is not there is 409 `not_installed` and keeps it. When Tailscale cannot be reached, the same errors as `POST`, and core removes the route once it can; a 502 `tailscale_failed` also comes when the route was removed but core could not delete the record, which core deletes later |
+| `DELETE /network/{method}/share` | Stops sharing and replies like `POST`; 200 when core was not shared too. `tailscale` removes core's own route (path `/` of its port, only while it still forwards to core, and only when pluxy set it up: a route that served core exactly so before the share stays, until core forwards it to a new address of core, which makes it core's own) and the record; when no `tailscale` program is found at all, it removes only the record, while a `PLUXY_TAILSCALE` that names a program that is not there is 409 `not_installed` and keeps it. When Tailscale cannot be reached, the same errors as `POST`, and core removes the route once it can; a 502 `tailscale_failed` also comes when the route was removed but core could not delete the record, which core deletes later. Once core's route is removed, core ends the link connection of every device that reached core from this computer with forwarding headers, as `tailscale serve`'s do, so [`GET /devices`](#devices-and-home-link) lists those devices offline at once |
 
 `local`: `state` is `reachable`, or why no other computer reaches core: `loopback` (core listens
-only on this computer), `needs_https` (every address of this computer is outside a home network
-and a tailnet, and a device reaches those only over `https`) or `no_address` (this computer has no
+only on this computer), `needs_https` (every address of this computer is outside a home network,
+and no network method here encrypts it, so a device reaches it only over `https`) or `no_address` (this computer has no
 network address, or the listen port is not known yet); `problem` then has that code, and for
 `loopback` the fix opens core to other computers (Settings, Network, or `pluxy settings set
 listen=0.0.0.0:<port>`). `addresses` are those [link.md](link.md#addresses-the-home-gives)
@@ -1903,16 +2087,24 @@ asked for (`0.0.0.0:7589` for every IPv4 address, with the port core picked when
 port 0), and `http` or `https`.
 
 `tailscale`: `state` is `running`, `not_installed`, `not_running` (Tailscale's service is not
-running), `no_access` (core's user may not read Tailscale: its socket is closed to that user, or
+running; with Tailscale's app on a Mac, its network extension is turned off or failed to start), `no_access` (core's user may not read Tailscale: its socket is closed to that user, or
 Tailscale denied the read), `logged_out`, `needs_approval` (the tailnet's admin has not approved
 this computer yet), `stopped`, `starting`, `other_user` (on Windows, Tailscale is in use by another
 user of this computer) or `unknown`. `problem`'s `code` is the state's name (each but `running`
 and `unknown`), `magic_dns_off` while Tailscale runs with MagicDNS off, `no_answer` when Tailscale
-did not answer in time, or `tailscale_failed`, with `fix` such as `sudo systemctl enable --now
+did not answer in time (on a Mac whose Tailscale network extension is turned off, the app's own prompt to add a VPN configuration holds the answer back, and the problem says so), or `tailscale_failed`, with `fix` such as `sudo systemctl enable --now
 tailscaled` or Tailscale's sign-in page. `notes` hold `https_off` while the tailnet gives no HTTPS
-certificates, the `code` of a failed `tailscale serve status`, and `devices_at_loopback` while core
-is shared on macOS or Windows, where core cannot tell which device comes through the share and
-lists each such device at `127.0.0.1` in [`GET /devices`](#devices-and-home-link). While Tailscale
+certificates, the `code` of a failed `tailscale serve status`, `userspace_networking` while Tailscale runs in userspace networking (no network interface of its own: this computer's own connections to tailnet addresses do not go through it, so they never reach the tailnet from here and pluxy sends no plain `http` to them; the note also says whether other machines on the tailnet reach core, which they do while core listens on `127.0.0.1` or every address, as tailscaled passes their connections on to core at `127.0.0.1`), and `devices_at_loopback` while core
+is shared on Windows while the `Tailscale` service does not run as LocalSystem, or on macOS unless
+core can tell that Tailscale runs as root, since otherwise
+core cannot tell which device comes through the share and lists each such device at `127.0.0.1` in
+[`GET /devices`](#devices-and-home-link). On macOS core tells it from the `tailscale` program it
+runs: Tailscale's Standalone app (bundle id `io.tailscale.ipn.macsys`, read from the app's
+`Info.plist`, also through a link to the app) runs as root, and the Mac App Store app
+(`io.tailscale.ipn.macos`) or an app whose bundle id cannot be read does not. A separate `tailscale`
+program goes by the app in `/Applications/Tailscale.app` when its bundle id can be read, else counts
+as root's only while `/var/run/tailscaled.socket` is a socket that root owns, as the open-source `tailscaled`
+makes. While Tailscale
 runs, `addresses` are the share's address first while core is shared, then, when core listens on
 an address the tailnet reaches (every address, or this computer's tailnet address), this
 computer's MagicDNS name (while MagicDNS is on) and its tailnet addresses, with core's port and
@@ -1967,6 +2159,7 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 | `type` | `data` |
 | --- | --- |
 | `package.changed` | A package's `state`, `version` or `error`, as `GET /packages` shows them, changed: `id`, `version` (left out when not known), `old_state`, `state`, and `error` when `state` is `failed`. The states are the ones `GET /packages` has (`active`, `idle`, `starting`, `crashed`, `quarantined`, `draining`, `stopped`, `disabled`, `failed`) and `not_installed`: the `old_state` of an install and the `state` of a removal. It is sent for an install, enable, disable, a new version, a removal, and a package's program starting, going idle, crashing or being quarantined. A package change that leaves everything `GET /packages` shows as it was sends nothing |
+| `request.started` | Core accepted a client request: its client key was checked, its body parsed and the packages' request rules let it through, and routing has not yet chosen an account. `id` (the trace ID, as `GET /requests` and the `request.finished` that follows name it), `started_at` (the `timestamp` of that `request.finished`), `endpoint`, `stream`, `model` (the model the client asked for), and `key_id` and `label` of the client key (left out when it has none). It never holds the key itself, the prompt or an account. It is sent for each generate and endpoint request and each Responses WebSocket turn, except a warmup turn, and each is followed by at most one `request.finished` with the same `id`: a request whose handler panics sends none, and a client that reads `GET /requests` again drops it. A `request.finished` may come without a `request.started` before it: for a `generate` host call of a package, a request a person cancelled while its body was still arriving, a Responses WebSocket warmup turn that runs over an upstream session or fails (a warmup that core answers itself sends neither event), or a request that started before the stream opened |
 | `request.finished` | A client request ended, whatever the result: `data` is the request's usage record, the same JSON object as one entry of `GET /usage/events` ([Usage](#usage)), with `seq` 0 when the record is not stored because usage statistics are off. It is sent once per generate and endpoint request, per Responses WebSocket turn, and for each `generate` host call a package makes (`endpoint` `package`, with `package` naming it). A request that ends before any account is tried is sent too |
 | `account.changed` | An account's health, as `GET /accounts` shows it in `health`, or its label or turned-off state changed: `id`, `public_id`, `name`, `label` and `provider` (the account's extension; each left out when empty), `old_state`, `state`, `until` (when the state ends, left out when it has no end) and `reason` (the health's `why`). The states are the ones `health.state` has (`ok`, `cooling`, `exhausted`, `needs_login`, `banned`, `disabled`, `broken`, `waiting_for_home`, `no_provider`) and `none`: the `old_state` of an account added and the `state` of one removed. A cooldown that ends by itself sends its return to `ok` within a second of `until` |
 | `quota.updated` | A quota reading of an account succeeded, whichever call asked for it, or a reply showed a change in the account's quota: `account`, `public_id`, `name`, `label` and `provider` (left out when empty), `fetched_at`, `source` (`check` or `reply`) and `quota`, as `GET /accounts/{id}/quota` replies with them (a reply's reading has no `raw`) |

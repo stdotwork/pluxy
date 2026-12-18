@@ -165,7 +165,8 @@ fn text(what: &str, p: &Path) -> Result<String, Error> {
         .to_str()
         .ok_or_else(|| Error::invalid_request(format!("{what} is not a UTF-8 path")))?;
     #[cfg(windows)]
-    return crate::winpath::plain(t).map_err(|e| Error::invalid_request(format!("{what}: {e}")));
+    return pluxy_files::plain_windows_path(t)
+        .map_err(|e| Error::invalid_request(format!("{what}: {e}")));
     #[cfg(unix)]
     Ok(t.to_string())
 }

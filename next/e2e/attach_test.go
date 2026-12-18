@@ -159,6 +159,7 @@ func settingsCore(t *testing.T, idleStopMs int, versions ...string) (string, []s
 }
 
 func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
+	t.Parallel()
 	base, env, logs := settingsCore(t, 60000, "0.1.0")
 	if r := runCLIAgreeing(t, env, "ext", "install", settingsPackage); r.code != 0 {
 		t.Fatalf("ext install: %s", r)
@@ -217,6 +218,7 @@ func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
 }
 
 func TestIdleAttachedPackageStopsAndStartsAgainWithItsCurrentSettings(t *testing.T) {
+	t.Parallel()
 	base, env, logs := settingsCore(t, 1000, "0.1.0")
 	if r := runCLIAgreeing(t, env, "ext", "install", settingsPackage); r.code != 0 {
 		t.Fatalf("ext install: %s", r)
@@ -245,6 +247,7 @@ func TestIdleAttachedPackageStopsAndStartsAgainWithItsCurrentSettings(t *testing
 }
 
 func TestPatchFromConfigureDoesNotStallTheStart(t *testing.T) {
+	t.Parallel()
 	base, env, _ := settingsCore(t, 60000, "0.1.0", "0.2.0")
 	if r := runCLIAgreeing(t, env, "ext", "install", settingsPackage, "--version", "0.1.0"); r.code != 0 {
 		t.Fatalf("ext install 0.1.0: %s", r)

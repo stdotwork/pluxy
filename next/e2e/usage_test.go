@@ -62,6 +62,8 @@ type usageEvent struct {
 	Failed        bool           `json:"failed"`
 	Status        int            `json:"status"`
 	ErrorCode     string         `json:"error_code"`
+	Error         string         `json:"error"`
+	RetryAt       *time.Time     `json:"retry_at"`
 	LatencyMS     int64          `json:"latency_ms"`
 	Tokens        usageTokens    `json:"tokens"`
 }
@@ -154,6 +156,7 @@ func chatReply(t *testing.T, base, key string, stream bool, header ...string) (i
 func i64Is(p *int64, want int64) bool { return p != nil && *p == want }
 
 func TestUsageRecordsRequests(t *testing.T) {
+	t.Parallel()
 	c := startManaged(t, false)
 	start := time.Now().Add(-time.Second)
 
@@ -164,8 +167,9 @@ func TestUsageRecordsRequests(t *testing.T) {
 	if code, _, _ = chatReply(t, c.base, secondClientKey, true, "X-Forwarded-For", "198.51.100.7"); code != http.StatusOK {
 		t.Fatalf("streamed request: status %d", code)
 	}
-	if code, _, _ = chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody"); code != http.StatusNotFound {
-		t.Fatalf("pinned to no account: status %d", code)
+	code, refusedTrace, _ := chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody")
+	if code != http.StatusNotFound || refusedTrace == "" {
+		t.Fatalf("pinned to no account: status %d, trace %q", code, refusedTrace)
 	}
 	if code, _, _ = chatReply(t, c.base, "wrong-key", false); code != http.StatusUnauthorized {
 		t.Fatalf("wrong key: status %d", code)
@@ -199,8 +203,8 @@ func TestUsageRecordsRequests(t *testing.T) {
 		streamed.Seq <= plain.Seq {
 		t.Errorf("streamed request's event: %+v", streamed)
 	}
-	if !refused.Failed || refused.Status != 404 || refused.ErrorCode != "not_found" || refused.Account != "" || refused.ID != "" ||
-		refused.Tokens.Total != nil {
+	if !refused.Failed || refused.Status != 404 || refused.ErrorCode != "not_found" || refused.Account != "" || refused.ID != refusedTrace ||
+		!strings.Contains(refused.Error, `account "nobody" does not exist`) || refused.RetryAt != nil || refused.Tokens.Total != nil {
 		t.Errorf("refused request's event: %+v", refused)
 	}
 
@@ -268,6 +272,7 @@ func TestUsageRecordsRequests(t *testing.T) {
 }
 
 func TestUsageRecordsLeftOut(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -359,6 +364,7 @@ func (c *mcore) usageOn(t *testing.T) bool {
 }
 
 func TestUsageUpstreamModelAndCancel(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = u.streamReply
 	base := runCore(t, map[string]any{
@@ -420,6 +426,7 @@ func TestUsageUpstreamModelAndCancel(t *testing.T) {
 }
 
 func TestUsageRecordsWebSocketTurns(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -453,6 +460,7 @@ func TestUsageRecordsWebSocketTurns(t *testing.T) {
 }
 
 func TestUsageRecordsCacheWriteTokens(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
 		var req struct {
@@ -511,6 +519,7 @@ func TestUsageRecordsCacheWriteTokens(t *testing.T) {
 }
 
 func TestUsageSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -651,6 +660,7 @@ func TestUsageSurvivesRestart(t *testing.T) {
 }
 
 func TestUsageMultiDayRangeAndCLI(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -724,6 +734,7 @@ func TestUsageMultiDayRangeAndCLI(t *testing.T) {
 }
 
 func TestUsageCostsAModelAPersonPriced(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
 		w.Header().Set("Content-Type", "application/json")
@@ -800,6 +811,7 @@ func TestUsageCostsAModelAPersonPriced(t *testing.T) {
 }
 
 func TestUsagePricesAOneHourCacheWriteAtItsOwnRate(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
 		w.Header().Set("Content-Type", "application/json")

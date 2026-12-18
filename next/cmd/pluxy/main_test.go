@@ -10,12 +10,18 @@ import (
 
 var startEnv []string
 
+const testHomeRootEnv = "PLUXY_TEST_CLI_HOME_ROOT"
+
 func TestMain(m *testing.M) {
 	startEnv = os.Environ()
-	home, err := os.MkdirTemp("", "pluxy-cli-test-home-")
+	root := os.Getenv(testHomeRootEnv)
+	home, err := os.MkdirTemp(root, "pluxy-cli-test-home-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	if root == "" {
+		os.Setenv(testHomeRootEnv, home)
 	}
 	xdg := filepath.Join(home, ".xdg")
 	for k, v := range map[string]string{

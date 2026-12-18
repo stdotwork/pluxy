@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/conformance"
-	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/wirecase"
 	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
@@ -127,7 +127,7 @@ type device struct {
 }
 
 func New(t testing.TB) *Server {
-	t.Setenv(protocol.EnvTestLoginHosts, "1")
+	testenv.AllowTestLoginHosts(t)
 	s := Start()
 	t.Cleanup(s.Close)
 	return s
@@ -628,7 +628,7 @@ func (s *Server) issueLocked() tokens {
 	}
 	t := tokens{
 		AccessToken:  jwt(map[string]any{"exp": time.Now().Add(ttl).Unix(), "sub": random()}),
-		RefreshToken: "rt-" + random(),
+		RefreshToken: "rt-" + random() + random(),
 		IDToken:      IDToken(),
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(ttl.Seconds()),

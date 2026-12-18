@@ -1,14 +1,20 @@
 package tailscale
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os/user"
+	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -17,6 +23,7 @@ const (
 	DNSSettings  = "https://login.tailscale.com/admin/dns"
 	MachinesPage = "https://login.tailscale.com/admin/machines"
 	saidLimit    = 300
+	wrapperPeek  = 1024
 )
 
 type Problem = management.NetworkProblem
@@ -28,7 +35,52 @@ var currentUser = func() string {
 	return "$USER"
 }
 
-func onLinux() bool { return runtime.GOOS == "linux" }
+type setup int
+
+const (
+	withApp setup = iota
+	withLinuxService
+	withHomebrew
+	withMacDaemon
+)
+
+var goos = runtime.GOOS
+
+func setupOf(program string) setup {
+	switch goos {
+	case "linux":
+		return withLinuxService
+	case "darwin":
+		return macSetup(program)
+	}
+	return withApp
+}
+
+func macSetup(program string) setup {
+	resolved, err := filepath.EvalSymlinks(program)
+	if err != nil || inAppBundle(resolved) || appWrapper(resolved) {
+		return withApp
+	}
+	if strings.Contains(filepath.ToSlash(resolved), "/Cellar/tailscale/") {
+		return withHomebrew
+	}
+	return withMacDaemon
+}
+
+func inAppBundle(path string) bool { return strings.Contains(filepath.ToSlash(path), ".app/Contents/") }
+
+func appWrapper(path string) bool {
+	f, err := private.Open(path)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	head := make([]byte, wrapperPeek)
+	n, _ := io.ReadFull(f, head)
+	return bytes.HasPrefix(head[:n], []byte("#!")) && bytes.Contains(head[:n], []byte("Tailscale.app"))
+}
+
+func (s setup) usesCommands() bool { return s != withApp }
 
 const lookAtTailscale = "run tailscale status on this computer to see what Tailscale says"
 
@@ -44,11 +96,16 @@ func notInstalled(err error) *Problem {
 	return p
 }
 
-func notRunning() *Problem {
+func notRunning(program string) *Problem {
 	p := &Problem{Code: management.TailscaleProblemNotRunning, Message: "Tailscale is installed, but its service is not running."}
-	if onLinux() {
+	switch setupOf(program) {
+	case withLinuxService:
 		p.Fix = "sudo systemctl enable --now tailscaled"
-	} else {
+	case withHomebrew:
+		p.Fix = "sudo brew services start tailscale"
+	case withMacDaemon:
+		p.Fix = "sudo tailscaled install-system-daemon"
+	default:
 		p.Fix = "open the Tailscale app"
 	}
 	return p
@@ -60,10 +117,10 @@ func noAccess() *Problem {
 		Fix:     "run pluxy as a user that can open tailscaled's socket; in containers, share the socket's folder and run both as the same user"}
 }
 
-func needsOperator() *Problem {
+func needsOperator(program string) *Problem {
 	p := &Problem{Code: management.TailscaleProblemNeedsOperator,
 		Message: fmt.Sprintf("Tailscale on this computer lets only an administrator change what it shares, and pluxy runs as %s.", currentUser())}
-	if onLinux() {
+	if setupOf(program).usesCommands() {
 		p.Fix = "sudo tailscale set --operator=" + currentUser()
 	} else {
 		p.Fix = "run pluxy as an administrator of this computer"
@@ -76,10 +133,66 @@ func devicesAtLoopback() Problem {
 		Message: "On this computer pluxy cannot tell which device comes through the share, so the home lists every device that does at 127.0.0.1, not at its tailnet address."}
 }
 
-func noAnswer(limitSeconds int) *Problem {
+func handsOverTo(listen string, tls, dualStack bool) bool {
+	target, p := Target(listen, tls, dualStack)
+	return p == nil && strings.Contains(target, "://127.0.0.1:")
+}
+
+func handedOverListen(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil || host != "127.0.0.1" {
+		return listen
+	}
+	return net.JoinHostPort("0.0.0.0", port)
+}
+
+func userspaceNetworking(listen string, handedOver bool) Problem {
+	const own = "this computer's own connections to tailnet addresses do not go through Tailscale, so they never reach the tailnet from here, and pluxy sends no plain http to them"
+	const fix = "to link to a home on the tailnet from this computer, run Tailscale with its own network interface; or give an address of the home this computer reaches without Tailscale, such as an https:// one"
+	if handedOver {
+		return Problem{Code: management.TailscaleProblemUserspace,
+			Message: "Tailscale here runs in userspace networking: " + own + ". Other machines on the tailnet still reach core at this computer's tailnet addresses, because tailscaled passes their connections on to core at 127.0.0.1.",
+			Fix:     fix}
+	}
+	port := "7589"
+	if _, p, err := net.SplitHostPort(listen); err == nil && p != "" && p != "0" {
+		port = p
+	}
+	return Problem{Code: management.TailscaleProblemUserspace,
+		Message: "Tailscale here runs in userspace networking: it passes the tailnet's connections on only to 127.0.0.1, and core listens on " + listen + ", so no tailnet address reaches core. Also, " + own + ".",
+		Fix:     "make core listen on 127.0.0.1 or on every address (pluxy settings set listen=0.0.0.0:" + port + "); to link to a home on the tailnet from this computer, run Tailscale with its own network interface"}
+}
+
+func noAnswer(limitSeconds int, program string) *Problem {
+	if goos == "darwin" && program != "" && setupOf(program) == withApp && extensionDisabled(systemExtensions()) {
+		return blockedOnVPNPrompt(limitSeconds)
+	}
 	return &Problem{Code: management.TailscaleProblemNoAnswer,
 		Message: fmt.Sprintf("Tailscale did not answer within %d seconds.", limitSeconds),
 		Fix:     "check that tailscale status answers on this computer, then try again"}
+}
+
+const turnOnExtension = "in System Settings, open General, Login Items & Extensions, scroll to Network Extensions, click the ⓘ icon and turn on Tailscale Network Extension, then choose Allow if macOS asks to add a VPN configuration (on macOS 14 and earlier the steps are under Privacy & Security: " + SystemExtensionPage + ")"
+
+func extensionNotStarted(said string) *Problem {
+	return &Problem{Code: management.TailscaleProblemNotRunning,
+		Message: "Tailscale is installed, but its network extension is not running: the Tailscale app said " + strconv.Quote(said),
+		Fix:     turnOnExtension}
+}
+
+func blockedOnVPNPrompt(limitSeconds int) *Problem {
+	return &Problem{Code: management.TailscaleProblemNoAnswer,
+		Message: fmt.Sprintf("Tailscale did not answer within %d seconds: its network extension is turned off, so the Tailscale app waits on a macOS prompt, \"Tailscale\" Would Like to Add VPN Configurations.", limitSeconds),
+		Fix:     turnOnExtension}
+}
+
+func appFailedToStart(r ran) string {
+	head := r.stdout[:min(len(r.stdout), saidLimit*4)]
+	line := firstLine(string(head))
+	if strings.HasPrefix(strings.ToLower(line), "the tailscale cli failed to start") {
+		return line
+	}
+	return ""
 }
 
 func failed(said string) *Problem {
@@ -112,16 +225,16 @@ func httpsOff() Problem {
 		Fix:     "to share over https, turn on HTTPS certificates in the tailnet's DNS settings (" + DNSSettings + ")"}
 }
 
-func byState(state, loginURL string) *Problem {
+func byState(state, loginURL, program string) *Problem {
 	switch state {
 	case management.TailscaleNotRunning:
-		return notRunning()
+		return notRunning(program)
 	case management.TailscaleLoggedOut:
 		p := &Problem{Code: management.TailscaleProblemLoggedOut, Message: "Tailscale is not signed in on this computer."}
 		switch {
 		case loginURL != "":
 			p.Fix = "sign in at " + loginURL
-		case onLinux():
+		case setupOf(program).usesCommands():
 			p.Fix = "sudo tailscale up"
 		default:
 			p.Fix = "sign in from the Tailscale app"
@@ -133,7 +246,7 @@ func byState(state, loginURL string) *Problem {
 			Fix:     "approve it in the tailnet's admin console (" + MachinesPage + ")"}
 	case management.TailscaleStopped:
 		p := &Problem{Code: management.TailscaleProblemStopped, Message: "Tailscale is turned off on this computer."}
-		if onLinux() {
+		if setupOf(program).usesCommands() {
 			p.Fix = "sudo tailscale up"
 		} else {
 			p.Fix = "turn Tailscale on in its app"
@@ -149,7 +262,7 @@ func byState(state, loginURL string) *Problem {
 	return &Problem{Code: management.TailscaleProblemFailed, Message: "Tailscale is in a state pluxy does not know.", Fix: lookAtTailscale}
 }
 
-func classify(r ran, what string, limitSeconds int) *Problem {
+func classify(r ran, what string, limitSeconds int, program string) *Problem {
 	if r.err != nil {
 		var nf *notFoundError
 		if errors.As(r.err, &nf) {
@@ -157,7 +270,12 @@ func classify(r ran, what string, limitSeconds int) *Problem {
 		}
 	}
 	if r.timedOut {
-		return noAnswer(limitSeconds)
+		return noAnswer(limitSeconds, program)
+	}
+	if goos == "darwin" {
+		if line := appFailedToStart(r); line != "" {
+			return extensionNotStarted(line)
+		}
 	}
 	said := strings.ToLower(r.stderr)
 	switch {
@@ -167,7 +285,7 @@ func classify(r ran, what string, limitSeconds int) *Problem {
 		strings.Contains(said, "doesn't appear to be running"),
 		strings.Contains(said, "is tailscale running"),
 		strings.Contains(said, "is the tailscale service running"):
-		return notRunning()
+		return notRunning(program)
 	}
 	if r.tooLarge {
 		return tooLarge(what)
@@ -177,11 +295,11 @@ func classify(r ran, what string, limitSeconds int) *Problem {
 
 var terminalEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
-func classifyChange(r ran, limitSeconds int) *Problem {
+func classifyChange(r ran, limitSeconds int, program string) *Problem {
 	if !r.timedOut && strings.Contains(strings.ToLower(r.stderr), "access denied") {
-		return needsOperator()
+		return needsOperator(program)
 	}
-	return classify(r, "the change", limitSeconds)
+	return classify(r, "the change", limitSeconds, program)
 }
 
 func firstLine(s string) string {

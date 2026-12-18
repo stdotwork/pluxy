@@ -246,7 +246,7 @@ func (c *Core) autoInstall(ctx context.Context, o offer) {
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
 	p, ok := c.cur.Load().pkgs[o.ID]
-	if !ok || !stillOffered(p, o) || !autoUpdates(p, o.PackageUpdate) || !c.autoUpdateOn() {
+	if !ok || !stillOffered(p, o) || !autoUpdates(p, o.PackageUpdate) || !c.autoUpdateOn() || c.homeOfPackage(p.ID) != "" {
 		return
 	}
 	fail := func(err error) {
@@ -266,7 +266,7 @@ func (c *Core) autoInstall(ctx context.Context, o offer) {
 		staged.Discard()
 		return
 	}
-	v, err := c.commit(staged, InstallRequest{}, false)
+	v, err := c.commit(staged, InstallRequest{}, true)
 	if err != nil {
 		fail(err)
 		return

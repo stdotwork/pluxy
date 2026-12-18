@@ -15,6 +15,7 @@ import (
 )
 
 func TestCodexCatalogCoversEveryProviderOfThePool(t *testing.T) {
+	t.Parallel()
 	claude := claudetest.New(t)
 	codex := codextest.New(t)
 	xai := xaitest.New(t)

@@ -128,6 +128,7 @@ func approveShown(t *testing.T, home linkCore, r *terminalRun) {
 }
 
 func TestLinkWithoutAnAddressOffersTheHomesFoundAndLinksThePickedOne(t *testing.T) {
+	t.Parallel()
 	firstIP, secondIP := spareLoopback(t), spareLoopback(t)
 	first, second := openHomeAt(t, firstIP), openHomeAt(t, secondIP)
 	st := tailscaletest.Running("device", "tail.example", false).
@@ -156,6 +157,7 @@ func TestLinkWithoutAnAddressOffersTheHomesFoundAndLinksThePickedOne(t *testing.
 }
 
 func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
+	t.Parallel()
 	homeIP := spareLoopback(t)
 	home := openHomeAt(t, homeIP)
 
@@ -222,6 +224,7 @@ func stepsShown(text string) []string {
 }
 
 func TestLinkOnATerminalExitsAsTheDocsSay(t *testing.T) {
+	t.Parallel()
 	openIP, closedIP := spareLoopback(t), spareLoopback(t)
 	home := openHomeAt(t, openIP)
 	closed := startLinkCoreAt(t, net.JoinHostPort(closedIP, strconv.Itoa(homePort)))
@@ -269,6 +272,7 @@ func TestLinkOnATerminalExitsAsTheDocsSay(t *testing.T) {
 }
 
 func TestSetupAsADeviceStopsWhenThisPluxyIsAHome(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	config := filepath.Join(dir, "pluxy", "config.json")
 	fake := tailscaletest.NewAt(t, filepath.Join(binDir, testenv.Exe("testtailscale")), tailscaletest.State{

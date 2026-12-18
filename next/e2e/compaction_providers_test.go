@@ -12,6 +12,7 @@ import (
 )
 
 func TestCodexCompactionV2OnXAI(t *testing.T) {
+	t.Parallel()
 	srv := xaitest.New(t)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -68,6 +69,7 @@ func TestCodexCompactionV2OnXAI(t *testing.T) {
 }
 
 func TestAntigravityResponsesCompact(t *testing.T) {
+	t.Parallel()
 	srv := agtest.New(t)
 	srv.Generate = func(w http.ResponseWriter, _ *http.Request, _ agtest.Request) { agtest.JSONText(w, compactionSummary) }
 	access, refresh := srv.Grant()

@@ -19,6 +19,7 @@ import (
 )
 
 func TestServiceTierToClaude(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	base := startClaudeCore(t)
 	subscriptionLogin(t, base, srv, "max")
@@ -70,6 +71,7 @@ func TestServiceTierToClaude(t *testing.T) {
 }
 
 func TestServiceTierToCodex(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
@@ -167,6 +169,7 @@ var wireReplies = map[string]string{
 }
 
 func TestServiceTierAcrossWires(t *testing.T) {
+	t.Parallel()
 	const prompt = `[{"role":"user","content":"Hi"}]`
 	clients := map[string]struct{ path, body string }{
 		"chat-priority":      {"/v1/chat/completions", `{"model":"m","service_tier":"priority","verbosity":"low","messages":` + prompt + `}`},
@@ -275,6 +278,7 @@ func TestServiceTierAcrossWires(t *testing.T) {
 }
 
 func TestServiceTierRejectPolicy(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, path, body, wire string
 		dropped                string
@@ -385,6 +389,7 @@ func serviceTierCore(t *testing.T, wire, policy string) (base string, got func()
 }
 
 func TestServiceTierThirdPartyHost(t *testing.T) {
+	t.Parallel()
 	const body = `{"model":"m","service_tier":"priority","text":{"verbosity":"low"},"input":"Hi"}`
 	for _, wire := range []string{"chat", "messages", "gemini"} {
 		t.Run(wire, func(t *testing.T) {
@@ -413,6 +418,7 @@ func TestServiceTierThirdPartyHost(t *testing.T) {
 }
 
 func TestServiceTierThirdPartyHostReject(t *testing.T) {
+	t.Parallel()
 	base, got := serviceTierCore(t, "chat", "reject")
 	resp := postPath(t, context.Background(), base, "/v1/responses", clientKey,
 		`{"model":"m","service_tier":"priority","text":{"verbosity":"low"},"input":"Hi"}`)
@@ -425,6 +431,7 @@ func TestServiceTierThirdPartyHostReject(t *testing.T) {
 }
 
 func TestServiceTierToGemini(t *testing.T) {
+	t.Parallel()
 	srv := geminitest.New(t)
 	base := runCore(t, map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,

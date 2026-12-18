@@ -40,6 +40,7 @@ func documentedExitCodes(t *testing.T) []int {
 }
 
 func TestCLIExitTableOfTheDocs(t *testing.T) {
+	t.Parallel()
 	pkg := testPackageID(t, "test/account", "0.1.0")
 	base := runCore(t, map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,

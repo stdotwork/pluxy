@@ -152,6 +152,7 @@ func messagesBlocks(t *testing.T, reply string, stream bool) []map[string]any {
 }
 
 func TestOpenRouterReasoningDetailsSurviveAToolTurnFromAMessagesClient(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name         string
 		stream, late bool
@@ -197,6 +198,7 @@ func TestOpenRouterReasoningDetailsSurviveAToolTurnFromAMessagesClient(t *testin
 }
 
 func TestOpenRouterReasoningDetailsStayOutOfAResponsesReply(t *testing.T) {
+	t.Parallel()
 	base := openRouterCore(t, openRouterUpstream(t, false))
 	code, reply := clientPost(t, base, "/v1/responses", fmt.Sprintf(`{"model":%q,"input":"What is it?","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]}`, openRouterModel), nil)
 	if code != http.StatusOK {
@@ -204,5 +206,39 @@ func TestOpenRouterReasoningDetailsStayOutOfAResponsesReply(t *testing.T) {
 	}
 	if strings.Contains(reply, "openrouter#") || strings.Contains(reply, `"encrypted_content":"`) {
 		t.Errorf("reply = %s, want no OpenRouter details in encrypted_content", reply)
+	}
+}
+
+func TestOpenRouterThinkingWithoutItsDetailsIsNotReplayedAsBareReasoning(t *testing.T) {
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, _ *http.Request, body []byte) {
+		var req struct {
+			Messages []map[string]json.RawMessage `json:"messages"`
+		}
+		if err := json.Unmarshal(body, &req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		for _, m := range req.Messages {
+			var details []json.RawMessage
+			_ = json.Unmarshal(m["reasoning_details"], &details)
+			if string(m["role"]) == `"assistant"` && len(details) == 0 && (len(m["reasoning_content"]) > 2 || len(m["reasoning"]) > 2) {
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprint(w, `{"error":{"message":"messages.1.content.0: Invalid signature in thinking block","code":400}}`)
+				return
+			}
+		}
+		fmt.Fprintf(w, `{"id":"gen-3","object":"chat.completion","created":1700000000,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"It is 42."},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":4,"total_tokens":24}}`, openRouterModel)
+	}
+	base := openRouterCore(t, u)
+	turn := fmt.Sprintf(`{"model":%q,"max_tokens":1024,"thinking":{"type":"enabled","budget_tokens":1024},`+
+		`"tools":[{"name":"lookup","description":"Looks it up","input_schema":{"type":"object"}}],"messages":[`+
+		`{"role":"user","content":"What is it?"},`+
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"Let me look.","signature":"EqQBCkgIBBABGAIiQClaudeOwnSignature"},{"type":"tool_use","id":"call_1","name":"lookup","input":{}}]},`+
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"42"}]}]}`, openRouterModel)
+	code, reply := clientPost(t, base, "/v1/messages", turn, nil)
+	if code != http.StatusOK || !strings.Contains(reply, "It is 42.") {
+		t.Fatalf("tool turn: %d %s", code, reply)
 	}
 }

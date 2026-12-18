@@ -16,6 +16,7 @@ import (
 )
 
 func TestSetupInAProcessThenStatusAndStopNeedNoPIDFile(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	config := filepath.Join(home, "pluxy", "config.json")
 	port := freePort(t)
@@ -57,6 +58,7 @@ func TestSetupInAProcessThenStatusAndStopNeedNoPIDFile(t *testing.T) {
 }
 
 func TestUninstallOfARunningCoreLeavesNoHome(t *testing.T) {
+	t.Parallel()
 	for i := range 3 {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
 			home := t.TempDir()

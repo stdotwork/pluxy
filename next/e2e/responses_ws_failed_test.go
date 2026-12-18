@@ -11,6 +11,7 @@ import (
 )
 
 func TestResponsesWebSocketTurnOfACrashedExtensionEndsWithResponseFailed(t *testing.T) {
+	t.Parallel()
 	g := newGate(t)
 	cfg := lifecycleConfig(testPackage(t, "0.1.0"), g, nil)
 	base, _, _ := runCoreArgs(t, cfg, noWatch...)

@@ -749,3 +749,94 @@ fn windows_device_name_answers_the_shared_table() {
         assert_eq!(windows_device_name(name), reserved, "{name:?}");
     }
 }
+
+#[test]
+fn a_verbatim_path_has_a_plain_form_when_it_names_the_same_file() {
+    for (verbatim, plain) in [
+        (
+            r"\\?\C:\Users\me\.codex\sessions",
+            r"C:\Users\me\.codex\sessions",
+        ),
+        (r"C:\Users\me\proj", r"C:\Users\me\proj"),
+        (r"\\?\UNC\server\share\dir", r"\\server\share\dir"),
+        (r"\\server\share\dir", r"\\server\share\dir"),
+        (r"\\?\D:\", r"D:\"),
+        (
+            r"\\?\C:\a b\c.d\com10\nulx.txt",
+            r"C:\a b\c.d\com10\nulx.txt",
+        ),
+    ] {
+        assert_eq!(plain_windows_path(verbatim).as_deref(), Ok(plain));
+    }
+}
+
+#[test]
+fn a_verbatim_path_whose_plain_form_names_another_file_has_none() {
+    for p in [
+        r"\\?\C:\dir.\x",
+        r"\\?\C:\dir \x",
+        r"\\?\C:\x\NUL",
+        r"\\?\C:\x\nul.txt",
+        r"\\?\C:\x\COM1.log",
+        r"\\?\C:\x\lpt9",
+        r"\\?\C:\x\a:stream",
+        r"\\?\GLOBALROOT\Device\x",
+        r"\\?\Volume{0b1c2d3e-0000-0000-0000-100000000000}\x",
+        r"\\?\UNC\server",
+        r"\\?\UNC\server\share.\dir",
+        r"\\?\UNC\server\share \dir",
+        r"\\?\UNC\server\sha/re\dir",
+        r"\\?\UNC\ser/ver\share\dir",
+        r"\\?\UNC\server\NUL\dir",
+        r"\\.\pipe\x",
+        r"relative\x",
+        "/unix/path",
+    ] {
+        assert!(plain_windows_path(p).is_err(), "{p}");
+    }
+}
+
+#[test]
+fn simplified_keeps_a_path_it_cannot_put_plainly() {
+    for p in [r"\\?\C:\dir.\x", r"\\?\GLOBALROOT\Device\x", "/unix/path"] {
+        assert_eq!(simplified(PathBuf::from(p)), PathBuf::from(p));
+    }
+    let shown = simplified(PathBuf::from(r"\\?\C:\Users\me\.claude"));
+    if cfg!(windows) {
+        assert_eq!(shown, PathBuf::from(r"C:\Users\me\.claude"));
+    } else {
+        assert_eq!(shown, PathBuf::from(r"\\?\C:\Users\me\.claude"));
+    }
+}
+
+#[test]
+fn canonicalize_gives_a_path_with_no_verbatim_prefix() {
+    let dir = temp("canonical");
+    let c = canonicalize(&dir).unwrap();
+    assert!(!c.to_string_lossy().starts_with(r"\\?\"), "{}", c.display());
+    assert_eq!(id_of_path(&c).unwrap(), id_of_path(&dir).unwrap());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn canonicalize_keeps_the_verbatim_prefix_of_a_folder_windows_cannot_name_plainly() {
+    let dir = temp("canonical-dot");
+    let odd = format!(
+        r"\\?\{}\dir.",
+        fs::canonicalize(&dir)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .trim_start_matches(r"\\?\")
+    );
+    fs::create_dir(&odd).unwrap();
+    let c = canonicalize(Path::new(&odd)).unwrap();
+    assert!(
+        c.to_str().unwrap().starts_with(r"\\?\") && c.to_str().unwrap().ends_with(r"\dir."),
+        "{}",
+        c.display()
+    );
+    fs::remove_dir(&odd).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+}

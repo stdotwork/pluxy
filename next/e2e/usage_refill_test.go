@@ -10,6 +10,7 @@ import (
 )
 
 func TestRestartedCoreListsTheUsageOfItsWholeHistoryWindow(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	usageDir := filepath.Join(dir, "usage")
 	if err := os.MkdirAll(usageDir, 0o700); err != nil {

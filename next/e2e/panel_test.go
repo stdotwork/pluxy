@@ -47,6 +47,7 @@ func get(t *testing.T, method, url string) (*http.Response, string) {
 }
 
 func TestTheRootAddressOpensThePanel(t *testing.T) {
+	t.Parallel()
 	base := startCore(t, answeringUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKeyHash })
 
 	for _, method := range []string{"GET", "HEAD"} {
@@ -67,6 +68,7 @@ func TestTheRootAddressOpensThePanel(t *testing.T) {
 }
 
 func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
+	t.Parallel()
 	needPanel(t)
 	base := startCore(t, answeringUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKeyHash })
 

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -23,7 +24,10 @@ func machine() ([]net.Addr, error) {
 }
 
 func local(listen string, tls bool) Local {
-	return Local{Listen: func() (string, bool) { return listen, tls }, Interfaces: machine, DualStack: true}
+	tailscale := func(_ context.Context, a netip.Addr, _ time.Duration) bool {
+		return a == netip.MustParseAddr("100.64.0.1")
+	}
+	return Local{Listen: func() (string, bool) { return listen, tls }, Interfaces: machine, DualStack: true, Encrypted: tailscale}
 }
 
 func TestLocalGivesTheAddressesOtherComputersReachCoreAt(t *testing.T) {
@@ -41,6 +45,22 @@ func TestLocalGivesTheAddressesOtherComputersReachCoreAt(t *testing.T) {
 	}
 	if local("0.0.0.0:7589", false).Encrypts(context.Background(), netip.MustParseAddr("192.168.1.20")) {
 		t.Fatal("the local network says it encrypts")
+	}
+}
+
+func TestLocalGivesACarrierGradeNATAddressOverPlainHTTPOnlyWhileANetworkMethodEncryptsIt(t *testing.T) {
+	stopped := local("0.0.0.0:7589", false)
+	stopped.Encrypted = func(context.Context, netip.Addr, time.Duration) bool { return false }
+	if s := StatusOf(context.Background(), stopped); !slices.Equal(s.Addresses, []management.NetworkAddress{{URL: "http://192.168.1.5:7589", Kind: management.AddressHome}}) {
+		t.Fatalf("with no method encrypting 100.64.0.1, local gives %+v; want the home network address only", s.Addresses)
+	}
+	only := local("100.64.0.1:7589", false)
+	only.Encrypted = nil
+	if s := StatusOf(context.Background(), only); s.State != management.LocalNeedsHTTPS || len(s.Addresses) != 0 {
+		t.Fatalf("listening on 100.64.0.1 with no method that encrypts, local %+v; want needs_https and no address", s)
+	}
+	if s := StatusOf(context.Background(), local("0.0.0.0:7589", true)); len(s.Addresses) != 3 {
+		t.Fatalf("over https local gives %+v; want every address, 100.64.0.1 and the public one included", s.Addresses)
 	}
 }
 
@@ -185,5 +205,20 @@ func TestLocalShowsTheListenAddressItIsGiven(t *testing.T) {
 	}
 	if len(s.Addresses) == 0 || s.State != management.LocalReachable {
 		t.Fatalf("local %+v; the addresses must still follow the bound address", s)
+	}
+}
+
+func TestForDevicesCarriesTheUserspaceNoteOnlyWhenNoAddressNeedsHTTPS(t *testing.T) {
+	userspace := management.NetworkProblem{Code: management.TailscaleProblemUserspace, Message: "Tailscale here runs in userspace networking"}
+	tailscale := stub{id: management.NetworkTailscale, s: management.NetworkMethod{Notes: []management.NetworkProblem{userspace}}}
+	got := Methods{local("203.0.113.9:7589", false), tailscale}.ForDevices(context.Background(), 0)
+	if got.Reachable || got.Why != management.WhyNeedsHTTPS || got.Note == nil || got.Note.Code != management.TailscaleProblemUserspace {
+		t.Errorf("%+v; want why needs_https with Tailscale's userspace note", got)
+	}
+	if got := (Methods{local("203.0.113.9:7589", false), stub{id: management.NetworkTailscale}}).ForDevices(context.Background(), 0); got.Why != management.WhyNeedsHTTPS || got.Note != nil {
+		t.Errorf("%+v; want why needs_https and no note while Tailscale is not in userspace networking", got)
+	}
+	if got := (Methods{local("127.0.0.1:7589", false), tailscale}).ForDevices(context.Background(), 0); got.Why != management.WhyLoopback || got.Note != nil {
+		t.Errorf("%+v; want why loopback and no note", got)
 	}
 }

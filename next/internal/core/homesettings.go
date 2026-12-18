@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -97,11 +98,19 @@ func (c *Core) shareSettings() {
 		log.Printf("error: link: the settings this home shares cannot be written: %v", err)
 		return
 	}
-	pkgs := []link.HomePackage{}
-	for _, p := range s.pkgs.Sorted() {
-		pkgs = append(pkgs, link.HomePackage{ID: p.ID, Enabled: p.Enabled})
+	c.home.ShareSettings(link.HomeSettings{Config: raw, Packages: sharedPackages(s.pkgs)})
+}
+
+func sharedPackages(pkgs packages.State) []link.HomePackage {
+	out := []link.HomePackage{}
+	for _, p := range pkgs.Sorted() {
+		shared := link.HomePackage{ID: p.ID, Enabled: p.Enabled}
+		if !p.Trial {
+			shared.Version = p.Version
+		}
+		out = append(out, shared)
 	}
-	c.home.ShareSettings(link.HomeSettings{Config: raw, Packages: pkgs})
+	return out
 }
 
 func (c *Core) takeHomeSettings(s link.HomeSettings) bool {
@@ -181,21 +190,39 @@ func refuseHomeSettingsEdit(home string, before, after *server.Config) error {
 }
 
 func (c *Core) homeOfPackage(id string) string {
-	home, linked := c.linkedHome()
+	home, _ := c.homePackageState(id)
+	return home
+}
+
+func (c *Core) homePackageState(id string) (home string, enabled bool) {
+	home, p := c.homeEntry(id)
+	return home, p.Enabled
+}
+
+func (c *Core) homeEntry(id string) (home string, p link.HomePackage) {
+	name, linked := c.linkedHome()
 	if !linked {
-		return ""
+		return "", link.HomePackage{}
 	}
 	for _, p := range c.node.HomeSettings().Packages {
 		if p.ID == id {
-			return home
+			return name, p
 		}
 	}
-	return ""
+	return "", link.HomePackage{}
 }
+
+type homePackageError struct{ id, home string }
+
+func (e *homePackageError) Error() string {
+	return fmt.Sprintf("%v: %s is managed on your home %s while this pluxy is linked to it: change it there", packages.ErrConflict, e.id, e.home)
+}
+
+func (e *homePackageError) Unwrap() error { return packages.ErrConflict }
 
 func (c *Core) refuseHomePackage(id string) error {
 	if home := c.homeOfPackage(id); home != "" {
-		return fmt.Errorf("%w: %s is managed on your home %s while this pluxy is linked to it: change it there", packages.ErrConflict, id, home)
+		return &homePackageError{id: id, home: home}
 	}
 	return nil
 }
@@ -207,4 +234,41 @@ func (c *Core) refuseHomeOwned(w http.ResponseWriter, what string) bool {
 	}
 	respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("%s is managed on your home %s while this pluxy is linked to it: change it there", what, home))
 	return true
+}
+
+func (c *Core) installHomeVersion(ctx context.Context, id, version string) (PackageView, error) {
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
+	cur, had := c.cur.Load().pkgs[id]
+	if had && cur.Pinned {
+		return PackageView{}, fmt.Errorf("%w: %s is pinned at %s on this device", packages.ErrConflict, id, cur.Version)
+	}
+	if had && cur.Version == version {
+		v, _ := c.packageView(id)
+		return v, nil
+	}
+	var sources []packages.Source
+	if had && cur.From().Updates() {
+		sources = append(sources, sourceOf(cur))
+	}
+	for _, r := range c.installer(c.Config()).Registries {
+		src := packages.Source{Kind: packages.SourceRegistry, Registry: r.Name, ID: id}
+		if !slices.ContainsFunc(sources, src.Same) {
+			sources = append(sources, src)
+		}
+	}
+	err := fmt.Errorf("%w: no registry this device uses offers %s %s", packages.ErrNotFound, id, version)
+	for _, src := range sources {
+		staged, ferr := c.fetch(ctx, packages.Request{Source: src, Version: version})
+		if ferr == nil {
+			return c.commit(staged, InstallRequest{Enable: !had, Replace: true}, false)
+		}
+		if ctx.Err() != nil {
+			return PackageView{}, ferr
+		}
+		if errors.Is(err, packages.ErrNotFound) && !errors.Is(ferr, packages.ErrNotFound) {
+			err = ferr
+		}
+	}
+	return PackageView{}, err
 }

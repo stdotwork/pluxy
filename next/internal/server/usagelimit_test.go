@@ -404,3 +404,71 @@ func TestLongModelLimitOverShortQuotaStopsTheClientOnEveryTransport(t *testing.T
 		})
 	}
 }
+
+func TestAccountAPersonMustFixStopsTheClientOnEveryTransportInEveryMode(t *testing.T) {
+	for _, refusal := range []llm.Error{
+		{Code: llm.CodeAuth, Status: 401, Retryable: true, Scope: llm.ScopeCredential, Message: "sign in again"},
+		{Code: llm.CodeAccountClosed, Status: 403, Retryable: true, Scope: llm.ScopeCredential, Message: "account closed"},
+	} {
+		for _, mode := range []string{route.QuotaUsageLimit, route.QuotaRetryable} {
+			t.Run(refusal.Code+" mode "+mode, func(t *testing.T) {
+				attempt := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
+					e := refusal
+					return &events{evs: []llm.Event{{Type: llm.EventError, Error: &e}}}
+				}
+				router, err := route.New(route.Config{QuotaResponseMode: mode}, []route.Account{{ID: "a"}}, attempt, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg := &Config{ClientKeys: []string{"k"}, Routing: route.Config{QuotaResponseMode: mode}}
+				if err := cfg.CORS.prepare(); err != nil {
+					t.Fatal(err)
+				}
+				src := &swapSource{}
+				src.g.Store(&Generation{Config: cfg, Router: router, Attempt: attempt})
+				srv := httptest.NewServer(NewHandler(src, nil))
+				t.Cleanup(srv.Close)
+				chat := func() *http.Response {
+					req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`))
+					req.Header.Set("Authorization", "Bearer k")
+					resp, err := http.DefaultClient.Do(req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					resp.Body.Close()
+					return resp
+				}
+				for range 3 {
+					chat()
+				}
+				resp := chat()
+				if resp.Header.Get("X-Should-Retry") != "false" {
+					t.Fatalf("HTTP: status %d, headers %v, want X-Should-Retry false once no account can serve until a person acts", resp.StatusCode, resp.Header)
+				}
+
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/v1/responses", &websocket.DialOptions{
+					HTTPHeader: http.Header{"Authorization": {"Bearer k"}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer c.CloseNow()
+				if err := c.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"m","input":[{"role":"user","content":"hi"}]}`)); err != nil {
+					t.Fatal(err)
+				}
+				_, data, err := c.Read(ctx)
+				if err != nil {
+					t.Fatalf("WebSocket: %v, want an error message as over HTTP", err)
+				}
+				var m wsErrorMessage
+				if err := json.Unmarshal(data, &m); err != nil {
+					t.Fatal(err)
+				}
+				if m.Status != resp.StatusCode || m.Headers["X-Should-Retry"] != "false" {
+					t.Errorf("WebSocket message %s, want status %d and X-Should-Retry false, as over HTTP", data, resp.StatusCode)
+				}
+			})
+		}
+	}
+}

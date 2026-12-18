@@ -108,6 +108,7 @@ func hasEmptyFunctionName(input []any) bool {
 }
 
 func TestVerifyMessagesEmptyToolNameOnCodex(t *testing.T) {
+	t.Parallel()
 	up := newResponsesUpstream(t, "gpt-test")
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -151,6 +152,7 @@ func TestVerifyMessagesEmptyToolNameOnCodex(t *testing.T) {
 }
 
 func TestVerifyGeminiClientRoutesModelToServingAccount(t *testing.T) {
+	t.Parallel()
 	other := newResponsesUpstream(t, "gemini-test")
 	wanted := newResponsesUpstream(t, "gpt-test")
 	base := runCore(t, map[string]any{

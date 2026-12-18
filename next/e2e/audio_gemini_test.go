@@ -16,6 +16,7 @@ import (
 )
 
 func TestGeminiAudioRoutesE2E(t *testing.T) {
+	t.Parallel()
 	pcm := []byte{0x10, 0x20, 0x30, 0x40, 0x50, 0x60}
 	pcmB64 := base64.StdEncoding.EncodeToString(pcm)
 	sampleWAV := []byte("RIFF\x24\x00\x00\x00WAVEfmt data\x00\x01")

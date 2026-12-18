@@ -8,6 +8,7 @@ import (
 )
 
 func TestManageConfigSecretValueAlsoPlain(t *testing.T) {
+	t.Parallel()
 	const nested = "fake-nested-secret-1"
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {

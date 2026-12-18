@@ -164,6 +164,7 @@ func checkCodexErrorReply(t *testing.T, what string, r codexErrorReply, wantStat
 }
 
 func TestVerifyCodexHTTPErrorStatusesThroughProxy(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		status int
@@ -202,6 +203,7 @@ func TestVerifyCodexHTTPErrorStatusesThroughProxy(t *testing.T) {
 }
 
 func TestVerifyCodexUpstreamConnectionFailureThroughProxy(t *testing.T) {
+	t.Parallel()
 	t.Run("connection refused", func(t *testing.T) {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -262,6 +264,7 @@ func dialCodexCLI(t *testing.T, base string) (*websocket.Conn, context.Context) 
 }
 
 func TestVerifyCodexWebSocketErrorThroughProxy(t *testing.T) {
+	t.Parallel()
 	t.Run("upstream refuses the request", func(t *testing.T) {
 		up := newCodexErrorUpstream(t, &codexErrorUpstream{status: http.StatusBadRequest,
 			body: `{"error":{"message":"Invalid value for input.","type":"invalid_request_error","code":"invalid_value"}}`})

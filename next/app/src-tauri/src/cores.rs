@@ -1748,7 +1748,16 @@ mod tests {
             share.display()
         );
         let link = temp("fixed-link");
-        std::os::windows::fs::symlink_dir(&share, &link).unwrap();
+        const ERROR_PRIVILEGE_NOT_HELD: i32 = 1314;
+        match std::os::windows::fs::symlink_dir(&share, &link) {
+            Ok(()) => {}
+            Err(e) if e.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD) => {
+                eprintln!("SKIPPED: this account cannot make a symbolic link: {e}");
+                remove_tree(&dir);
+                return;
+            }
+            Err(e) => panic!("{}: {e}", link.display()),
+        }
         let e = Store::open(&link.join("cores")).unwrap_err();
         assert!(e.contains("not on a local drive"), "{e}");
         fs::remove_dir(&link).unwrap();

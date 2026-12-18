@@ -58,6 +58,7 @@ func postVideo(t *testing.T, base, path, body, pin string) (string, string) {
 }
 
 func TestXAIVideos(t *testing.T) {
+	t.Parallel()
 	fake := xaitest.New(t)
 	fake.VideoPending = 2
 	keys := map[string]string{"xai-one": fake.Key(), "xai-two": fake.Key()}

@@ -467,7 +467,15 @@ func TestUninstallRemovesTheFoldersExtensionsLeftBehind(t *testing.T) {
 	for _, v := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(v, tmp)
 	}
-	removeExtensionLeftovers = host.RemoveLeftovers
+	removeExtensionLeftovers = func() []string {
+		var here []string
+		for _, dir := range host.RemoveLeftovers() {
+			if filepath.Dir(dir) == tmp {
+				here = append(here, dir)
+			}
+		}
+		return here
+	}
 	t.Cleanup(func() { removeExtensionLeftovers = func() []string { return nil } })
 	left := filepath.Join(tmp, "pluxy-ext-1234")
 	if err := os.Mkdir(left, 0o700); err != nil {
@@ -487,6 +495,30 @@ func TestUninstallRemovesTheFoldersExtensionsLeftBehind(t *testing.T) {
 	}
 	if want := "Removed " + left + ", the folder of an extension that no longer runs"; !strings.Contains(out, want) {
 		t.Errorf("output lacks %q:\n%s", want, out)
+	}
+}
+
+func TestUninstallNamesEachFolderTheExtensionFoldersWereRemovedFrom(t *testing.T) {
+	noService(t)
+	mine, other := t.TempDir(), t.TempDir()
+	removeExtensionLeftovers = func() []string {
+		return []string{
+			filepath.Join(mine, "pluxy-ext-1"),
+			filepath.Join(mine, "pluxy-ext-2"),
+			filepath.Join(other, "pluxy-ext-3"),
+			filepath.Join(other, "pluxy-ext-4"),
+		}
+	}
+	t.Cleanup(func() { removeExtensionLeftovers = func() []string { return nil } })
+	_, config := runningCore(t, "")
+	code, out, errOut := runUninstallCLI(t, "", false, "--config", config, "--yes")
+	if code != exitOK {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	for _, dir := range []string{mine, other} {
+		if want := "Removed the folders of 2 extensions that no longer run, in " + dir + "\n"; !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 )
 
 func TestGzipAndIdentityRequestBodies(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	var encodings []string
 	var encodingsMu sync.Mutex
@@ -61,6 +62,7 @@ func TestGzipAndIdentityRequestBodies(t *testing.T) {
 }
 
 func TestUnsupportedRequestContentEncoding(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(http.ResponseWriter, *http.Request, []byte) {
 		t.Error("the upstream was called")
@@ -88,6 +90,7 @@ func TestUnsupportedRequestContentEncoding(t *testing.T) {
 }
 
 func TestGzipRequestBodyForEndpoint(t *testing.T) {
+	t.Parallel()
 	const reply = `{"id":"v1_gzip","status":"completed","model":"gemini-2.5-flash","outputs":[{"type":"text","text":"ok"}]}`
 	up := newFakeGemini(t, jsonReply(reply))
 	base := startInteractionsCore(t, interactionsAccount{id: "g1", key: interactionsKey, baseURL: up.URL, enabled: true})
@@ -112,6 +115,7 @@ func TestGzipRequestBodyForEndpoint(t *testing.T) {
 }
 
 func TestGzipRequestBodyForTokenCount(t *testing.T) {
+	t.Parallel()
 	up := newFakeGemini(t, jsonReply(`{"totalTokens":7}`))
 	base := startInteractionsCore(t, interactionsAccount{id: "g1", key: interactionsKey, baseURL: up.URL, enabled: true})
 	body := `{"contents":[{"role":"user","parts":[{"text":"count this compressed request"}]}]}`
@@ -144,6 +148,7 @@ func TestGzipRequestBodyForTokenCount(t *testing.T) {
 }
 
 func TestGzipRequestBodyOverDecodedLimit(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(http.ResponseWriter, *http.Request, []byte) {
 		t.Error("the upstream was called")

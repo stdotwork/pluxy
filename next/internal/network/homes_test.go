@@ -27,24 +27,36 @@ func urlsOf(cs []candidate) []string {
 	return out
 }
 
+func encryptsOnly(addrs ...string) func(context.Context, netip.Addr) bool {
+	return func(_ context.Context, a netip.Addr) bool { return slices.Contains(addrs, a.String()) }
+}
+
 func TestHomeProbesSendPlainHTTPOnlyWhereTheLinkWouldAllowIt(t *testing.T) {
 	p := StandardProbing()
+	tailscale := encryptsOnly("100.64.0.2", "fd7a:115c:a1e0::2")
 	for _, tc := range []struct {
-		name  string
-		addrs []string
-		pin   string
-		want  []string
+		name     string
+		addrs    []string
+		encrypts func(context.Context, netip.Addr) bool
+		pin      string
+		want     []string
 	}{
-		{"a tailnet machine", []string{"server.tail.example", "fd7a:115c:a1e0::2", "100.64.0.2"}, "100.64.0.2",
+		{"a tailnet machine Tailscale encrypts", []string{"server.tail.example", "fd7a:115c:a1e0::2", "100.64.0.2"}, tailscale, "100.64.0.2",
 			[]string{"https://server.tail.example", "https://server.tail.example:8443", "http://server.tail.example:80", "http://server.tail.example:8080", "http://100.64.0.2:7589"}},
-		{"a public address, which the method may encrypt to but the link sends no plain http to", []string{"server.example.net", "203.0.113.9"}, "203.0.113.9",
+		{"a tailnet machine while no method encrypts, as with Tailscale stopped or in userspace networking", []string{"server.tail.example", "fd7a:115c:a1e0::2", "100.64.0.2"}, encryptsOnly(), "100.64.0.2",
+			[]string{"https://server.tail.example", "https://server.tail.example:8443"}},
+		{"a carrier-grade NAT address that is no tailnet machine", []string{"server.example.net", "100.80.0.9"}, tailscale, "100.80.0.9",
 			[]string{"https://server.example.net", "https://server.example.net:8443"}},
-		{"a public IPv6 address", []string{"server.example.net", "2001:db8::9"}, "2001:db8::9",
+		{"a home network machine on a computer without any method that encrypts", []string{"server.lan", "192.168.1.20"}, nil, "192.168.1.20",
+			[]string{"https://server.lan", "https://server.lan:8443", "http://server.lan:80", "http://server.lan:8080", "http://192.168.1.20:7589"}},
+		{"a public address no method encrypts", []string{"server.example.net", "203.0.113.9"}, tailscale, "203.0.113.9",
 			[]string{"https://server.example.net", "https://server.example.net:8443"}},
-		{"no name", []string{"100.64.0.2"}, "100.64.0.2", []string{"http://100.64.0.2:7589"}},
+		{"a public IPv6 address", []string{"server.example.net", "2001:db8::9"}, tailscale, "2001:db8::9",
+			[]string{"https://server.example.net", "https://server.example.net:8443"}},
+		{"no name", []string{"100.64.0.2"}, tailscale, "100.64.0.2", []string{"http://100.64.0.2:7589"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := candidates(0, peerAt{peer: management.NetworkPeer{Name: "server", Addresses: tc.addrs, Online: true}}, p)
+			got, _ := candidates(context.Background(), 0, peerAt{peer: management.NetworkPeer{Name: "server", Addresses: tc.addrs, Online: true}}, tc.encrypts, p)
 			if !slices.Equal(urlsOf(got), tc.want) {
 				t.Fatalf("probes %v\nwant %v", urlsOf(got), tc.want)
 			}
@@ -52,7 +64,7 @@ func TestHomeProbesSendPlainHTTPOnlyWhereTheLinkWouldAllowIt(t *testing.T) {
 				if c.pin.Addr().String() != tc.pin {
 					t.Errorf("%s goes to %s, not the address the method gave", c.url, c.pin)
 				}
-				if strings.HasPrefix(c.url, "http://") && !link.PlainAllowed(c.pin.Addr()) {
+				if strings.HasPrefix(c.url, "http://") && !link.PlainAllowed(context.Background(), c.pin.Addr(), tc.encrypts) {
 					t.Errorf("%s sends plain http to %s, where the link refuses plain http", c.url, c.pin)
 				}
 			}
@@ -65,7 +77,7 @@ func TestEveryAddressAHomeIsFoundAtLinksToThePortThatAnswered(t *testing.T) {
 	p.HTTPSPorts = append(p.HTTPSPorts, 80, 8080)
 	p.HTTPPorts = append(p.HTTPPorts, 443, 8443)
 	peer := management.NetworkPeer{Name: "server", Addresses: []string{"server.tail.example", "100.64.0.2"}, Online: true}
-	got := candidates(0, peerAt{peer: peer}, p)
+	got, _ := candidates(context.Background(), 0, peerAt{peer: peer}, encryptsOnly("100.64.0.2"), p)
 	if len(got) != 9 {
 		t.Fatalf("probes %v; want each port for the name, and the direct one", urlsOf(got))
 	}
@@ -111,7 +123,7 @@ func TestADescriptorPastFourKiBIsNotAHome(t *testing.T) {
 			}))
 			defer srv.Close()
 			c := candidate{url: srv.URL, pin: netip.MustParseAddrPort(strings.TrimPrefix(srv.URL, "http://")), reach: reachDirect}
-			if got := probe(context.Background(), c, 5*time.Second); (got != nil) != tc.home {
+			if got, _ := probe(context.Background(), c, 5*time.Second); (got != nil) != tc.home {
 				t.Errorf("found %+v; want a home: %v", got, tc.home)
 			}
 		})
@@ -125,7 +137,7 @@ func TestTheSearchLooksAtOneHundredMachinesAtMost(t *testing.T) {
 	}
 	p := StandardProbing()
 	p.Limit = 500 * time.Millisecond
-	got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, "", p)
+	got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, nil, "", p)
 	if got.Online != 150 || got.Checked != 100 || got.Complete {
 		t.Errorf("online %d, checked %d, complete %v; want 100 of the 150 machines online looked at, and the search not complete", got.Online, got.Checked, got.Complete)
 	}
@@ -152,7 +164,7 @@ func TestHomeSearchStopsAtItsOverallLimitAndSaysWhichMachinesItDidNotFinish(t *t
 	p := StandardProbing()
 	p.Overall = 300 * time.Millisecond
 	began := time.Now()
-	answers, skipped := probeAll(context.Background(), []candidate{at(0, home), at(1, slow)}, p)
+	answers, skipped, _ := probeAll(context.Background(), []candidate{at(0, home), at(1, slow)}, p)
 	if took := time.Since(began); took > time.Second {
 		t.Errorf("the search took %s although its overall limit is %s and each probe's %s", took, p.Overall, p.Limit)
 	}
@@ -190,12 +202,115 @@ func TestHomesWithOneNameAreListedByTheirMachine(t *testing.T) {
 	}}
 	p := StandardProbing()
 	p.HTTPSPorts, p.HTTPPorts, p.DirectPort = nil, nil, port
-	got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, "", p)
+	got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, nil, "", p)
 	var machines []string
 	for _, h := range got.Homes {
 		machines = append(machines, h.Machine)
 	}
 	if !slices.Equal(machines, []string{"alpha", "beta"}) {
 		t.Errorf("homes named alike listed on %v; want them by machine, alpha then beta", machines)
+	}
+}
+
+func TestAMachineThatAnswersNoProbeInTimeIsCountedAsNotAnswering(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusing := closed.Addr().(*net.TCPAddr).Port
+	closed.Close()
+	notAHome := httptest.NewServer(http.NotFoundHandler())
+	defer notAHome.Close()
+	portOf := func(addr net.Addr) int { return addr.(*net.TCPAddr).Port }
+	for _, tc := range []struct {
+		name       string
+		ports      []int
+		unanswered int
+	}{
+		{"accepts the connection and never answers", []int{portOf(silent.Addr())}, 1},
+		{"refuses the connection", []int{refusing}, 0},
+		{"answers as no home", []int{portOf(notAHome.Listener.Addr())}, 0},
+		{"refuses on one port and never answers on another", []int{refusing, portOf(silent.Addr())}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := management.NetworkMethod{ID: management.NetworkTailscale, Label: "Tailscale", Peers: []management.NetworkPeer{
+				{Name: "server", Addresses: []string{"server.tail.example", "127.0.0.1"}, Online: true},
+			}}
+			p := StandardProbing()
+			p.HTTPSPorts, p.HTTPPorts, p.DirectPort = nil, tc.ports[1:], tc.ports[0]
+			p.Limit = 200 * time.Millisecond
+			got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, nil, "", p)
+			if len(got.Homes) != 0 || got.Checked != 1 || got.Unanswered != tc.unanswered || got.Complete != (tc.unanswered == 0) {
+				t.Errorf("%+v; want the one machine online looked at, unanswered %d, and the search complete only when it answered", got, tc.unanswered)
+			}
+		})
+	}
+}
+
+func TestAFindWithNoHomeSaysWhyPlainHTTPWasLeftOut(t *testing.T) {
+	tailnet := func(state string, problem *management.NetworkProblem, notes ...management.NetworkProblem) management.NetworkMethod {
+		return management.NetworkMethod{ID: management.NetworkTailscale, Label: "Tailscale", State: state, Problem: problem, Notes: notes, Peers: []management.NetworkPeer{
+			{Name: "server", Addresses: []string{"100.64.0.2"}, Online: true},
+			{Name: "laptop", Addresses: []string{"100.64.0.3"}, Online: true},
+		}}
+	}
+	userspace := management.NetworkProblem{Code: management.TailscaleProblemUserspace, Message: "Tailscale here runs in userspace networking"}
+	p := StandardProbing()
+	p.HTTPSPorts, p.HTTPPorts, p.Limit = nil, nil, 100*time.Millisecond
+	for _, tc := range []struct {
+		name     string
+		method   management.NetworkMethod
+		encrypts func(context.Context, netip.Addr) bool
+		says     []string
+	}{
+		{"Tailscale in userspace networking", tailnet(management.TailscaleRunning, nil, userspace), encryptsOnly(),
+			[]string{"tried only https at 2 machines", "not plain http", "userspace networking", "do not go through it", "never reach the tailnet from here", "a home on it is not found"}},
+		{"Tailscale still starting", tailnet(management.TailscaleStarting, &management.NetworkProblem{Code: management.TailscaleProblemStarting, Message: "Tailscale is starting."}), encryptsOnly(),
+			[]string{"tried only https at 2 machines", "Tailscale does not encrypt yet (Tailscale is starting)"}},
+		{"Tailscale running with its own interface that did not say it encrypts them", tailnet(management.TailscaleRunning, nil), encryptsOnly(),
+			[]string{"tried only https at 2 machines", "did not say it encrypts plain http to them"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{tc.method}}, tc.encrypts, "", p)
+			if got.Note == nil || got.Note.Code != management.HomesHTTPSOnly || !strings.Contains(got.Note.Fix, "https://") {
+				t.Fatalf("note %+v; want an https_only note with a fix that names an https:// address", got.Note)
+			}
+			for _, s := range tc.says {
+				if !strings.Contains(got.Note.Message, s) {
+					t.Errorf("note %q lacks %q", got.Note.Message, s)
+				}
+			}
+		})
+	}
+	t.Run("Tailscale encrypts them", func(t *testing.T) {
+		got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{tailnet(management.TailscaleRunning, nil)}}, encryptsOnly("100.64.0.2", "100.64.0.3"), "", p)
+		if got.Note != nil {
+			t.Errorf("note %+v; want none while plain http was tried at every machine", got.Note)
+		}
+	})
+}
+
+func TestAFindThatFoundAHomeSaysNothingAboutPlainHTTPLeftOut(t *testing.T) {
+	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"core_id":"%s","name":"home","link":"open"}`, strings.Repeat("ab", 16))
+	}))
+	defer home.Close()
+	ap := netip.MustParseAddrPort(strings.TrimPrefix(home.URL, "http://"))
+	m := management.NetworkMethod{ID: management.NetworkTailscale, Label: "Tailscale", State: management.TailscaleRunning,
+		Notes: []management.NetworkProblem{{Code: management.TailscaleProblemUserspace, Message: "Tailscale here runs in userspace networking"}},
+		Peers: []management.NetworkPeer{
+			{Name: "server", Addresses: []string{"100.64.0.2"}, Online: true},
+			{Name: "near", Addresses: []string{ap.Addr().String()}, Online: true},
+		}}
+	p := StandardProbing()
+	p.HTTPSPorts, p.HTTPPorts, p.DirectPort = nil, nil, int(ap.Port())
+	got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, encryptsOnly(), "", p)
+	if len(got.Homes) != 1 || got.Note != nil {
+		t.Errorf("homes %d, note %+v; want the home found and no note", len(got.Homes), got.Note)
 	}
 }

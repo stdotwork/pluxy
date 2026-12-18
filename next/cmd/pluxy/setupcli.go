@@ -68,6 +68,27 @@ func (b *optionalBool) Set(v string) error {
 
 func (b *optionalBool) IsBoolFlag() bool { return true }
 
+type optionalInt struct {
+	set bool
+	n   int
+}
+
+func (i *optionalInt) String() string {
+	if i == nil || !i.set {
+		return ""
+	}
+	return strconv.Itoa(i.n)
+}
+
+func (i *optionalInt) Set(v string) error {
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return errors.New("parse error")
+	}
+	i.set, i.n = true, n
+	return nil
+}
+
 func (b optionalBool) value() *bool {
 	if !b.set {
 		return nil

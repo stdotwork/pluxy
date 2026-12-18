@@ -16,6 +16,7 @@ import (
 )
 
 func TestOpenAICompatibleImages(t *testing.T) {
+	t.Parallel()
 	const (
 		apiKey        = "made-up-compat-images-key"
 		imageModel    = "image-model"

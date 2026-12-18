@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/accountview"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -112,6 +113,11 @@ func (x *invocation) eventDetail(ev management.Event) string {
 				state += ": " + x.cell(p.Error)
 			}
 			return fmt.Sprintf("%s  %s → %s", who, x.cell(p.OldState), state)
+		}
+	case management.EventRequestStarted:
+		var s management.RequestStarted
+		if json.Unmarshal(ev.Data, &s) == nil {
+			return fmt.Sprintf("%s  %s  %s  %s", x.cell(cmp.Or(s.Model, "-")), x.cell(cmp.Or(s.Label, s.KeyID, "-")), x.cell(s.Endpoint), x.cell(s.ID))
 		}
 	case management.EventRequestFinished:
 		var u usage.Event
@@ -215,7 +221,7 @@ func (x *invocation) quotaDetail(q management.QuotaUpdated) string {
 			name = l.ID
 		}
 		part := x.cell(name)
-		left, shared := limitLeftPercent(l)
+		left, shared := accountview.LeftPercent(l)
 		switch {
 		case shared:
 			part += fmt.Sprintf(" %d%% left", left)

@@ -140,6 +140,7 @@ func resourceCall(t *testing.T, base, method, path, contentType string, body []b
 }
 
 func TestOpenAIResourcesStayOnTheirAccount(t *testing.T) {
+	t.Parallel()
 	fake := &fakeOpenAIResources{owner: map[string]string{}}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)

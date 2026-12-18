@@ -127,6 +127,7 @@ func trailerRefusal(code, message string) http.HandlerFunc {
 }
 
 func TestDevinBareJWTStaysSecret(t *testing.T) {
+	t.Parallel()
 	token := "devin-session-token$" + devinJWT
 	for _, tc := range []struct {
 		name   string
@@ -149,6 +150,7 @@ func TestDevinBareJWTStaysSecret(t *testing.T) {
 }
 
 func TestDevinConnectMessageIsCleaned(t *testing.T) {
+	t.Parallel()
 	token := "devin-session-token$" + devinJWT
 	piece := devinJWT[37:57]
 	for _, tc := range []struct {
@@ -172,6 +174,7 @@ func TestDevinConnectMessageIsCleaned(t *testing.T) {
 }
 
 func TestDevinAccountSecretPiecesAreCleaned(t *testing.T) {
+	t.Parallel()
 	const gwKey = "Gw5Rt8Yu1Io4Pa7Sd0Fg3Hj6Kl9"
 	t.Run("header", func(t *testing.T) {
 		r := runDevinLeak(t, "devin-session-token$"+devinJWT, map[string]any{"headers": map[string]string{"X-Gateway-Key": gwKey}},
@@ -203,6 +206,7 @@ func TestDevinAccountSecretPiecesAreCleaned(t *testing.T) {
 }
 
 func TestDevinEscapedPieceIsCleaned(t *testing.T) {
+	t.Parallel()
 	piece := devinJWT[40:60]
 	var pct, uni strings.Builder
 	for i := range len(piece) {
@@ -224,6 +228,7 @@ func TestDevinEscapedPieceIsCleaned(t *testing.T) {
 }
 
 func TestAccountHeaderTokenStaysSecret(t *testing.T) {
+	t.Parallel()
 	const gwToken = "gw0Bearer7Tk4Lm1Qz8Wx5Rv2"
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)

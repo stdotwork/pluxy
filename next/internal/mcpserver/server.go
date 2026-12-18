@@ -1,0 +1,255 @@
+package mcpserver
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/agenttools"
+	"github.com/stdotwork/pluxy/next/internal/buildinfo"
+)
+
+var (
+	modernVersions = []string{"2026-07-28"}
+	legacyVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+)
+
+const (
+	metaPrefix   = "io.modelcontextprotocol/"
+	maxText      = 40 << 10
+	instructions = "pluxy is the local AI proxy that this coding tool's model requests go through. " +
+		"Its tools answer: how much quota is left and when it resets (status, quota), which models can be asked for (models), " +
+		"which accounts would serve a model and why others are left out (route), which requests failed and why (recent_requests, request_detail), " +
+		"which coding tools are connected (clients), and they can change the model a coding tool starts with (set_client_model). " +
+		"Times are RFC 3339 in UTC; resets_in is the time left from when the tool answered."
+)
+
+type Management interface {
+	Call(ctx context.Context, method, path string, query url.Values, in, out any) ([]byte, error)
+}
+
+type Command struct {
+	Words string
+	Args  []string
+	Flags []string
+}
+
+func (c Command) String() string {
+	return strings.Join(slices.Concat([]string{c.Words}, c.Args, c.Flags), " ")
+}
+
+type commandKey struct{}
+
+func CommandOf(ctx context.Context) Command {
+	c, _ := ctx.Value(commandKey{}).(Command)
+	return c
+}
+
+type Server struct {
+	Management Management
+	Offer      func(tool string) bool
+	Failure    func(command Command, err error) string
+	Now        func() time.Time
+}
+
+type request struct {
+	ID     json.RawMessage `json:"id,omitempty"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+}
+
+type reply struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Server) offered() []tool {
+	if s.Offer == nil {
+		return tools
+	}
+	return slices.DeleteFunc(slices.Clone(tools), func(t tool) bool { return !s.Offer(t.name) })
+}
+
+func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) {
+	w := bufio.NewWriter(out)
+	sc := bufio.NewScanner(in)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		if b := s.Answer(ctx, sc.Bytes()); b != nil {
+			w.Write(append(b, '\n'))
+			w.Flush()
+		}
+	}
+}
+
+func (s *Server) Answer(ctx context.Context, message []byte) []byte {
+	message = bytes.TrimSpace(message)
+	if len(message) == 0 {
+		return nil
+	}
+	var req request
+	if err := json.Unmarshal(message, &req); err != nil {
+		return encode(reply{ID: json.RawMessage("null"), Error: &rpcError{Code: -32700, Message: "parse error"}})
+	}
+	if len(req.ID) == 0 {
+		return nil
+	}
+	return encode(s.answer(ctx, req))
+}
+
+func encode(r reply) []byte {
+	r.JSONRPC = "2.0"
+	b, _ := json.Marshal(r)
+	return b
+}
+
+func supported() []string {
+	return append(slices.Clone(modernVersions), legacyVersions...)
+}
+
+func (s *Server) answer(ctx context.Context, req request) reply {
+	var params struct {
+		Meta            map[string]json.RawMessage `json:"_meta"`
+		ProtocolVersion string                     `json:"protocolVersion"`
+		Name            string                     `json:"name"`
+		Arguments       arguments                  `json:"arguments"`
+	}
+	if len(req.Params) > 0 && json.Unmarshal(req.Params, &params) != nil {
+		return reply{ID: req.ID, Error: &rpcError{Code: -32602, Message: "invalid params"}}
+	}
+	modern := ""
+	if raw, ok := params.Meta[metaPrefix+"protocolVersion"]; ok {
+		json.Unmarshal(raw, &modern)
+		if !slices.Contains(modernVersions, modern) {
+			return reply{ID: req.ID, Error: &rpcError{Code: -32022, Message: "Unsupported protocol version",
+				Data: map[string]any{"supported": supported(), "requested": modern}}}
+		}
+	}
+	version, _, _ := buildinfo.Get()
+	if version == "" {
+		version = "dev"
+	}
+	var result map[string]any
+	switch req.Method {
+	case "server/discover":
+		result = map[string]any{
+			"supportedVersions": supported(),
+			"capabilities":      map[string]any{"tools": map[string]any{}},
+			"_meta":             map[string]any{metaPrefix + "serverInfo": map[string]any{"name": "pluxy", "version": version}},
+			"instructions":      instructions,
+			"ttlMs":             0,
+			"cacheScope":        "private",
+		}
+	case "initialize":
+		v := legacyVersions[0]
+		if slices.Contains(legacyVersions, params.ProtocolVersion) {
+			v = params.ProtocolVersion
+		}
+		result = map[string]any{
+			"protocolVersion": v,
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"serverInfo":      map[string]any{"name": "pluxy", "title": "pluxy", "version": version},
+			"instructions":    instructions,
+		}
+	case "ping":
+		result = map[string]any{}
+	case "tools/list":
+		result = map[string]any{"tools": toolList(s.offered()), "ttlMs": 0, "cacheScope": "private"}
+	case "tools/call":
+		offered := s.offered()
+		i := slices.IndexFunc(offered, func(t tool) bool { return t.name == params.Name })
+		if i < 0 {
+			return reply{ID: req.ID, Error: &rpcError{Code: -32602, Message: "unknown tool " + strconv.Quote(params.Name)}}
+		}
+		result = s.call(ctx, offered[i], params.Arguments)
+	default:
+		return reply{ID: req.ID, Error: &rpcError{Code: -32601, Message: "method not found: " + req.Method}}
+	}
+	if modern != "" {
+		result["resultType"] = "complete"
+	}
+	return reply{ID: req.ID, Result: result}
+}
+
+func toolList(offered []tool) []any {
+	list := make([]any, 0, len(offered))
+	for _, t := range offered {
+		props := t.properties
+		if props == nil {
+			props = map[string]any{}
+		}
+		schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+		if len(t.required) > 0 {
+			schema["required"] = t.required
+		}
+		list = append(list, map[string]any{
+			"name": t.name, "title": t.title, "description": t.description, "inputSchema": schema,
+			"annotations": map[string]any{"title": t.title, "readOnlyHint": agenttools.IsReadOnly(t.name), "destructiveHint": false, "idempotentHint": true, "openWorldHint": t.openWorld},
+		})
+	}
+	return list
+}
+
+func (s *Server) call(ctx context.Context, t tool, a arguments) map[string]any {
+	v, err := t.run(&session{ctx: ctx, server: s}, a)
+	if err != nil {
+		return failed(err)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return failed(err)
+	}
+	text := string(b)
+	if len(text) > maxText {
+		text = text[:maxText] + " [cut: narrow the question, such as with provider or limit]"
+	}
+	result := map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}, "isError": false}
+	if len(b) <= maxText {
+		result["structuredContent"] = json.RawMessage(b)
+	}
+	return result
+}
+
+func failed(err error) map[string]any {
+	return map[string]any{"content": []any{map[string]any{"type": "text", "text": err.Error()}}, "isError": true}
+}
+
+type stepError struct {
+	text string
+	err  error
+}
+
+func (e *stepError) Error() string { return e.text }
+
+func (e *stepError) Unwrap() error { return e.err }
+
+func (s *Server) stepFailed(c Command, err error) error {
+	text := fmt.Sprintf("pluxy %s failed: %s", c, err)
+	if s.Failure != nil {
+		text = s.Failure(c, err)
+	}
+	return &stepError{text: text, err: err}
+}

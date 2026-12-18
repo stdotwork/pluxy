@@ -79,6 +79,7 @@ func themePackageConfig(t *testing.T) (map[string]any, string) {
 }
 
 func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
+	t.Parallel()
 	cfg, pkgDir := themePackageConfig(t)
 	base, _, _ := runCoreArgs(t, cfg)
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
@@ -180,6 +181,7 @@ func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
 }
 
 func TestSelectedPackageThemeIsClearedWhenItsPackageFailsAtStart(t *testing.T) {
+	t.Parallel()
 	cfg, pkgDir := themePackageConfig(t)
 	b, _ := json.Marshal(cfg)
 	path := filepath.Join(t.TempDir(), "config.json")

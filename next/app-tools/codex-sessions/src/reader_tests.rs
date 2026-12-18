@@ -340,7 +340,7 @@ fn the_child_id_in_a_forked_rollouts_name_is_the_one_found() {
     );
     assert_eq!(
         find_rollout(&root, child),
-        Some(fs::canonicalize(&rollout).unwrap())
+        Some(pluxy_files::canonicalize(&rollout).unwrap())
     );
     assert!(find_rollout(&root, parent).is_none());
 }
@@ -1033,7 +1033,7 @@ fn export_finds_the_rollout_as_detail_does_and_refuses_what_detail_would_not_rea
     let d = detail(&root, "by-database", 0, 50, &never).unwrap();
     assert_eq!(
         d["rollout"],
-        json!(fs::canonicalize(&named).unwrap().to_string_lossy())
+        json!(pluxy_files::canonicalize(&named).unwrap().to_string_lossy())
     );
     assert_eq!(
         export_bytes(&root, "by-database"),

@@ -1430,6 +1430,8 @@ fn opens_a_file_by_its_extension() {
     );
     #[cfg(windows)]
     assert!(p.windowless, "the open mode starts with no console");
+    #[cfg(windows)]
+    assert!(!review.contains(r"\\?\"), "{review}");
 
     let html = within.join("page.html");
     fs::write(&html, "x").unwrap();
@@ -2210,11 +2212,24 @@ fn a_remembered_launch_reads_in_words() {
     assert!(!shown.contains('{') && !shown.contains("\":"), "{shown}");
     assert!(shown.starts_with("Start fixture\n"), "{shown}");
     for fact in [
-        format!("{}: {}", text::ROW_STARTS, exe.display()),
+        format!("{}: {}", text::ROW_STARTS, view::path(&exe)),
         "launch.metadata.ino: ".to_string(),
         "launch.environment_revision: 1".to_string(),
     ] {
         assert!(shown.contains(&fact), "{fact} not in {shown}");
     }
     remove(&dir);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_review_shows_a_resolved_path_with_no_verbatim_prefix() {
+    let resolved = fs::canonicalize(std::env::temp_dir()).unwrap();
+    let verbatim = resolved.to_str().unwrap();
+    assert!(verbatim.starts_with(r"\\?\"), "{verbatim}");
+    let shown = view::path(&resolved);
+    assert!(
+        !shown.contains(r"\\?\") && shown.contains(verbatim.trim_start_matches(r"\\?\")),
+        "{shown}"
+    );
 }

@@ -54,6 +54,7 @@ func sseChunk(w http.ResponseWriter, data string) {
 const chatHead = `"id":"chatcmpl-e","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test"`
 
 func TestOpenAICompatibleStreamErrorBeforeContentMovesOn(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -84,6 +85,7 @@ func TestOpenAICompatibleStreamErrorBeforeContentMovesOn(t *testing.T) {
 }
 
 func TestStreamErrorAfterContentIsNotRetried(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -102,6 +104,7 @@ func TestStreamErrorAfterContentIsNotRetried(t *testing.T) {
 }
 
 func TestClaudeOverloadInTheStreamMovesOn(t *testing.T) {
+	t.Parallel()
 	srv := claudetest.New(t)
 	keyA, keyB := srv.IssueKey(), srv.IssueKey()
 	srv.Messages = func(w http.ResponseWriter, r *http.Request, _ claudetest.Request) {
@@ -138,6 +141,7 @@ func TestClaudeOverloadInTheStreamMovesOn(t *testing.T) {
 }
 
 func TestXAIStreamErrorBeforeContentMovesOn(t *testing.T) {
+	t.Parallel()
 	srv := xaitest.New(t)
 	keyA, keyB := srv.Key(), srv.Key()
 	srv.Generate = func(w http.ResponseWriter, r *http.Request, _ xaitest.Request) {
@@ -180,6 +184,7 @@ func TestXAIStreamErrorBeforeContentMovesOn(t *testing.T) {
 }
 
 func TestXAIStreamRefusalsKeepTheirMeaning(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, frame string
 		status      int
@@ -233,6 +238,7 @@ func TestXAIStreamRefusalsKeepTheirMeaning(t *testing.T) {
 }
 
 func TestStreamModerationRefusalBansNoAccount(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -266,6 +272,7 @@ func TestStreamModerationRefusalBansNoAccount(t *testing.T) {
 }
 
 func TestStreamRateLimitKeepsTheReplysHeaders(t *testing.T) {
+	t.Parallel()
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")

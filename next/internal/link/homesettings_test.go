@@ -37,14 +37,14 @@ func TestTheHomeSendsItsSettingsAndTheDeviceKeepsThemUntilTheLinkEnds(t *testing
 	p.node.OnSettings(got.record)
 	p.home.ShareSettings(HomeSettings{
 		Config:   json.RawMessage(`{"routing": {"strategy": "fill-first"}}`),
-		Packages: []HomePackage{{ID: "pluxy/codex", Enabled: true}, {ID: "no-slash"}, {ID: "pluxy/codex"}},
+		Packages: []HomePackage{{ID: "pluxy/codex", Enabled: true, Version: "1.4.0"}, {ID: "no-slash"}, {ID: "pluxy/codex"}, {ID: "pluxy/claude", Version: "../1"}},
 	})
 	p.approve(t, p.link(t).Match)
 	eventually(t, "the device gets the home's settings on connect", func() bool {
 		return string(got.last().Config) == `{"routing":{"strategy":"fill-first"}}`
 	})
-	if pk := got.last().Packages; len(pk) != 1 || pk[0] != (HomePackage{ID: "pluxy/codex", Enabled: true}) {
-		t.Errorf("the device kept packages %+v, want only pluxy/codex", pk)
+	if pk := got.last().Packages; len(pk) != 2 || pk[0] != (HomePackage{ID: "pluxy/codex", Enabled: true, Version: "1.4.0"}) || pk[1] != (HomePackage{ID: "pluxy/claude"}) {
+		t.Errorf("the device kept packages %+v, want pluxy/codex at the home's version and pluxy/claude with no version", pk)
 	}
 	p.home.ShareSettings(HomeSettings{Config: json.RawMessage(`{"routing":{"strategy":"round-robin"}}`), Packages: []HomePackage{}})
 	eventually(t, "the device gets the change", func() bool {

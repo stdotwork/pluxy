@@ -14,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func awaitEvent[T any](t *testing.T, sub *events.Subscription, typ string) (T, management.Event) {
@@ -130,6 +131,61 @@ func TestRequestFinishedForAFailedRequest(t *testing.T) {
 	got, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
 	if !got.Failed || got.ErrorCode != "rate_limit" || got.Model != "limited" {
 		t.Fatalf("event = %+v", got)
+	}
+}
+
+func TestRequestStartedComesBeforeRoutingWithTheIDRequestFinishedCarries(t *testing.T) {
+	r := startRulesCore(t)
+	sub := r.core.Events().Subscribe([]string{management.EventRequestStarted, management.EventRequestFinished}, "")
+	defer sub.Close()
+	r.chat()
+	started, _ := awaitEvent[management.RequestStarted](t, sub, management.EventRequestStarted)
+	finished, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
+	if started.ID == "" || started.ID != finished.ID || started.Model != "m" || started.Endpoint != "/v1/chat/completions" || started.Stream ||
+		started.KeyID != finished.KeyID || started.Label != finished.Label || !started.StartedAt.Equal(finished.Timestamp) {
+		t.Fatalf("request.started = %+v, request.finished = %+v", started, finished)
+	}
+}
+
+func TestRequestStartedHoldsNoAccountAndNoSecret(t *testing.T) {
+	r := startRulesCore(t)
+	sub := r.core.Events().Subscribe([]string{management.EventRequestStarted}, "")
+	defer sub.Close()
+	r.chat()
+	_, ev := awaitEvent[management.RequestStarted](t, sub, management.EventRequestStarted)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(ev.Data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for name := range fields {
+		switch name {
+		case "id", "started_at", "endpoint", "stream", "model", "key_id", "label":
+		default:
+			t.Errorf("request.started has %q: %s", name, ev.Data)
+		}
+	}
+	if strings.Contains(string(ev.Data), "fake-client-key-1") {
+		t.Errorf("request.started holds the client key: %s", ev.Data)
+	}
+}
+
+func TestRequestFinishedOfARequestNoAccountTookCarriesItsStartedID(t *testing.T) {
+	r := startRulesCore(t)
+	sub := r.core.Events().Subscribe([]string{management.EventRequestStarted, management.EventRequestFinished}, "")
+	defer sub.Close()
+	if code := r.chatModel("no-such-model"); code == http.StatusOK {
+		t.Fatal("a model no account serves was served")
+	}
+	started, _ := awaitEvent[management.RequestStarted](t, sub, management.EventRequestStarted)
+	finished, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
+	if !finished.Failed || finished.Account != "" || started.ID == "" || finished.ID != started.ID {
+		t.Fatalf("request.started = %+v, request.finished = %+v", started, finished)
+	}
+}
+
+func TestAPackageCannotListenToRequestStarted(t *testing.T) {
+	if _, ok := protocol.EventPermission(management.EventRequestStarted); ok {
+		t.Fatal("request.started reaches packages, but the extension protocol does not carry it")
 	}
 }
 

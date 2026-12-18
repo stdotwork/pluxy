@@ -12,6 +12,7 @@ import (
 )
 
 func TestGeminiQuotaFromLast429(t *testing.T) {
+	t.Parallel()
 	const apiKey = "AIza-e2e-gemini-quota-key"
 	upstream := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/v1beta/models" {

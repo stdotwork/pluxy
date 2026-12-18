@@ -14,6 +14,7 @@ import (
 )
 
 func TestCodexAPIKeyServesEmbeddingsAudioAndFiles(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	key := srv.IssueToken("text")
 	base := runCore(t, map[string]any{

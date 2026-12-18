@@ -30,6 +30,7 @@ func codexLinkCore(t *testing.T) linkCore {
 }
 
 func TestTwoDevicesRefusedAtOnceCostTheirHomeOneCodexRefresh(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	home := codexLinkCore(t)
 	devices := []linkCore{codexLinkCore(t), codexLinkCore(t)}

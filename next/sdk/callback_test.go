@@ -227,6 +227,16 @@ func TestCallbackStopsWhenCancelled(t *testing.T) {
 	}
 }
 
+func TestCallbackCloseFreesThePortBeforeItReturns(t *testing.T) {
+	for range 100 {
+		port := sdktest.FreePort(t)
+		listen(t, sdk.Callback{Ports: []int{port}}).Close()
+		if !sdktest.PortFree(port) {
+			t.Fatal("the port is still held after Close returned")
+		}
+	}
+}
+
 func TestCallbackFallsBackToTheNextPort(t *testing.T) {
 	busy, next := sdktest.HoldPort(t), sdktest.FreePort(t)
 	l := listen(t, sdk.Callback{Ports: []int{busy, next}})

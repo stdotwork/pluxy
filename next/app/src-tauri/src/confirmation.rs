@@ -396,15 +396,17 @@ impl Prepared {
             .into_iter()
             .filter(|(at, value)| {
                 let escaped = escape_format_characters(value);
+                let as_shown = view::path(Path::new(value.as_str()));
+                let shows = |text: &str| text.contains(&escaped) || text.contains(&as_shown);
                 if let (Some(w), "what") = (operation, at.as_str()) {
                     return !view::operation_shown(w, value, &shown);
                 }
                 let Some(r) = &rows else {
-                    return !shown.contains(&escaped);
+                    return !shows(&shown);
                 };
                 match r.claims.iter().find(|(p, _)| p == at) {
-                    Some((_, Some(row))) => !r.rows[*row].1.contains(&escaped),
-                    Some((_, None)) => !shown.contains(&escaped),
+                    Some((_, Some(row))) => !shows(&r.rows[*row].1),
+                    Some((_, None)) => !shows(&shown),
                     None => !exact_lines
                         .contains(&escape_format_characters(&format!("{at}: {value}")).as_str()),
                 }

@@ -157,7 +157,7 @@ func (x *invocation) startAsProcess(p *startPlan) (coreStart, error) {
 	if err != nil {
 		return st, core.ScrubConfigError(p.config, err)
 	}
-	if err := portFree(cfg.Listen); err != nil {
+	if err := portFree(x, p.config, cfg.Listen); err != nil {
 		return st, err
 	}
 	program, err := executable()

@@ -692,7 +692,7 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 		s.fail(perr)
 		return s
 	}
-	watch := e.resolveTimeouts(&account, req.Stream)
+	watch := e.resolveTimeouts(&account, headerBound(op, req))
 	rules, perr := e.payload(ctx, req, payloadMinor)
 	if perr != nil {
 		s := &Stream{}

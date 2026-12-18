@@ -34,6 +34,12 @@ type Shared struct {
 	OffCommand string
 }
 
+const EncryptsFresh = time.Second
+
+type RecentEncrypter interface {
+	EncryptsWithin(ctx context.Context, addr netip.Addr, within time.Duration) bool
+}
+
 type RecentStatuser interface {
 	RecentStatus(ctx context.Context, within time.Duration) management.NetworkMethod
 }
@@ -58,6 +64,15 @@ func (ms Methods) Find(id string) (Method, bool) {
 
 func (ms Methods) Encrypts(ctx context.Context, addr netip.Addr) bool {
 	return slices.ContainsFunc(ms, func(m Method) bool { return m.Encrypts(ctx, addr) })
+}
+
+func (ms Methods) EncryptsWithin(ctx context.Context, addr netip.Addr, within time.Duration) bool {
+	return slices.ContainsFunc(ms, func(m Method) bool {
+		if r, ok := m.(RecentEncrypter); ok {
+			return r.EncryptsWithin(ctx, addr, within)
+		}
+		return m.Encrypts(ctx, addr)
+	})
 }
 
 func (ms Methods) Status(ctx context.Context) management.NetworkStatus {
@@ -108,8 +123,14 @@ func (ms Methods) ForDevices(ctx context.Context, within time.Duration) manageme
 func (ms Methods) forDevices(statuses []management.NetworkMethod) management.HomeAddresses {
 	var shares, own, direct []management.NetworkAddress
 	why := ""
+	var userspace *management.NetworkProblem
 	for i, m := range ms {
 		s := statuses[i]
+		for _, n := range s.Notes {
+			if n.Code == management.TailscaleProblemUserspace && userspace == nil {
+				userspace = &n
+			}
+		}
 		if m.Direct() {
 			direct = append(direct, s.Addresses...)
 			if why == "" && s.Problem != nil {
@@ -138,6 +159,9 @@ func (ms Methods) forDevices(statuses []management.NetworkMethod) management.Hom
 	out.Reachable = len(out.Addresses) > 0
 	if !out.Reachable {
 		out.Why = cmp.Or(why, management.WhyNoAddress)
+		if out.Why == management.WhyNeedsHTTPS {
+			out.Note = userspace
+		}
 	}
 	return out
 }

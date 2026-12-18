@@ -108,7 +108,7 @@ impl Tmp {
     fn new() -> Tmp {
         let p = std::env::temp_dir().join(format!("pluxy-tx-{}", target::random_hex().unwrap()));
         std::fs::create_dir_all(&p).unwrap();
-        Tmp(std::fs::canonicalize(p).unwrap())
+        Tmp(pluxy_files::canonicalize(p).unwrap())
     }
     fn at(&self, rel: &str) -> PathBuf {
         let mut p = self.0.clone();
@@ -2968,4 +2968,65 @@ fn json_merge_keeps_a_crlf_file_crlf() {
         .unwrap()
         .replace("\r\n", "")
         .contains('\n'));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_target_shows_and_is_kept_with_no_verbatim_prefix() {
+    let t = Tmp::new();
+    let file = t.put("home/settings.json", "{}\n");
+    let verbatim = PathBuf::from(format!(r"\\?\{}", file.display()));
+    let (mem, data) = (Mem::default(), t.at("data"));
+    let tx = Transactions::new(&mem, &data);
+    for selected in [&file, &verbatim] {
+        let p = tx
+            .preview("s", &[Selection::File(selected.clone())])
+            .unwrap();
+        assert_eq!(
+            p["targets"][0]["target"],
+            json!(file),
+            "{}",
+            selected.display()
+        );
+    }
+    let p = tx.preview("s", &[Selection::File(file.clone())]).unwrap();
+    let pins = vec![Pin::from_json(&p["targets"][0]).unwrap()];
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, "{}\n").unwrap();
+    let e = tx
+        .apply("s", &pins, &values(json!({"a": 1})), &Json, &mut none)
+        .unwrap_err();
+    assert!(
+        e.message.contains(&file.display().to_string()) && !e.message.contains(r"\\?\"),
+        "{}",
+        e.message
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_state_kept_with_verbatim_targets_still_matches_its_files() {
+    let t = Tmp::new();
+    let file = t.put("home/settings.json", "{}\n");
+    let (mem, data) = (Mem::default(), t.at("data"));
+    let tx = Transactions::new(&mem, &data);
+    let p = tx.preview("s", &[Selection::File(file.clone())]).unwrap();
+    let pins = vec![Pin::from_json(&p["targets"][0]).unwrap()];
+    tx.apply("s", &pins, &values(json!({"a": 1})), &Json, &mut none)
+        .unwrap();
+    let plain = file.display().to_string();
+    let kept = std::fs::read_to_string(data.join(STATE)).unwrap();
+    let escaped = |s: &str| s.replace('\\', r"\\");
+    let old = kept.replace(&escaped(&plain), &escaped(&format!(r"\\?\{plain}")));
+    assert_ne!(old, kept);
+    std::fs::write(data.join(STATE), old).unwrap();
+    let p = tx.preview("s", &[Selection::File(file.clone())]).unwrap();
+    assert_eq!(p["applied"], json!(true));
+    let status = tx.status().unwrap();
+    assert_eq!(status["sets"]["s"]["targets"][0]["target"], json!(file));
+    assert_eq!(status["sets"]["s"]["targets"][0]["selected"], json!(file));
+    let pins = vec![Pin::from_json(&p["targets"][0]).unwrap()];
+    let o = tx.clear("s", &pins, &Json, &mut none).unwrap();
+    assert_eq!(o["outcome"], "cleared");
+    assert_eq!(read(&file).unwrap(), "{}\n");
 }

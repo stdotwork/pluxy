@@ -7,6 +7,11 @@ on:
         type: boolean
         default: false
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Run the macOS jobs on this run, whatever PLUXY_MACOS_CI says.
+        type: boolean
+        default: false
   schedule:
     - cron: '17 2 * * *'
   push:
@@ -198,17 +203,22 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./...
-      - name: Test, with no sh on PATH
+      - name: Test, with no sh on PATH, e2e after the other packages
         env:
           PLUXY_REQUIRE_PANEL: '1'
         run: |
           $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'sh.exe')) }) -join ';'
           if (Get-Command sh -ErrorAction SilentlyContinue) { throw 'sh is still on PATH' }
-          go test -count=1 -timeout 40m ./...
+          $others = go list ./... | Where-Object { $_ -ne 'github.com/stdotwork/pluxy/next/e2e' }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -count=1 -timeout 40m @others
+          $othersCode = $LASTEXITCODE
+          go test -count=1 -timeout 40m ./e2e
+          if ($othersCode) { exit $othersCode }
 
   macos:
     name: core (macos)
-    if: inputs.skip-heavy != true && vars.PLUXY_MACOS_CI == 'on'
+    if: inputs.skip-heavy != true && (vars.PLUXY_MACOS_CI == 'on' || inputs.macos)
     runs-on: ${{ github.event_name != 'pull_request' && vars.PLUXY_MACOS_CLOUD_RUNNER || 'macos-latest' }}
     timeout-minutes: 60
     steps:
@@ -245,7 +255,7 @@ jobs:
 
   macos-journey:
     name: macOS install, service and uninstall
-    if: inputs.skip-heavy != true && vars.PLUXY_MACOS_CI == 'on'
+    if: inputs.skip-heavy != true && (vars.PLUXY_MACOS_CI == 'on' || inputs.macos)
     runs-on: ${{ github.event_name != 'pull_request' && vars.PLUXY_MACOS_CLOUD_RUNNER || 'macos-latest' }}
     timeout-minutes: 30
     steps:

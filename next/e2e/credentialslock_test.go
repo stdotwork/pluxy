@@ -9,6 +9,7 @@ import (
 )
 
 func TestSecondCoreOnOneCredentialsFolderIsRefused(t *testing.T) {
+	t.Parallel()
 	c := newBrokenCredentialCore(t)
 	base, stop := c.start()
 	holder, err := os.ReadFile(filepath.Join(c.credDir, ".lock"))

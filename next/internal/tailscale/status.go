@@ -78,6 +78,8 @@ type reading struct {
 	detail       management.TailscaleDetail
 	peers        []management.TailscaleNode
 	tun          bool
+
+	devicesAtLoopback bool
 }
 
 func blank(program string) reading {
@@ -139,16 +141,17 @@ func (c CLI) read(ctx context.Context, limitSeconds int) reading {
 	got := blank(c.Program)
 	r := c.run(ctx, "status", "--json")
 	if r.timedOut || r.tooLarge || !parseStatus(r.stdout, &got) {
-		p := classify(r, "tailscale status", limitSeconds)
+		p := classify(r, "tailscale status", limitSeconds, c.Program)
 		if r.ok() {
 			p = unreadable("tailscale status")
 		}
 		return troubled(c.Program, p)
 	}
 	if got.state != management.TailscaleRunning {
-		got.problem = byState(got.state, got.detail.LoginURL)
+		got.problem = byState(got.state, got.detail.LoginURL, c.Program)
 		return got
 	}
+	got.devicesAtLoopback = !seesDevicesBehindServe(ctx, c.Program)
 	if !got.detail.MagicDNS {
 		got.problem = magicDNSOff()
 	}

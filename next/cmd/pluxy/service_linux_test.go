@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,16 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/service"
 )
+
+func statusJSON(t *testing.T, config string) (int, serviceStatus) {
+	t.Helper()
+	code, out, _ := runService(t, "service", "status", "--json", "--config", config)
+	var s serviceStatus
+	if err := json.Unmarshal([]byte(out), &s); err != nil {
+		t.Fatalf("status --json printed %q: %v", out, err)
+	}
+	return code, s
+}
 
 func TestServiceCommands(t *testing.T) {
 	config := filepath.Join(t.TempDir(), "pluxy", "config.json")

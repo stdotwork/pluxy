@@ -54,7 +54,7 @@ const t = strings("routing.rules", {
     "For a tool that does not stream, pluxy sends a blank line this often while the AI service works, so the tool does not give up. While another account could still take over from the one trying, it sends nothing, so the tool gets the real error when the last account fails within this interval. 0 sends nothing until the answer.",
   headerTimeout: "Wait for an AI service to start answering (seconds)",
   headerTimeoutAbout:
-    "Default for every account before pluxy tries another. Until you change it, requests that do not stream have no start limit. 0 turns the limit off.",
+    "Default for every account before pluxy tries another. Until you change it, a request that does not stream waits this long only while another account could still take over, so the last one can take as long as its answer needs. 0 turns the limit off.",
   idleTimeout: "Longest pause while an answer is coming in (seconds)",
   idleTimeoutAbout:
     "Default for every account. Ends a stalled answer, or tries another account if nothing has arrived yet. 0 turns the limit off.",

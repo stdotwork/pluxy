@@ -101,6 +101,7 @@ func messagesAccount(u *messagesUpstream) map[string]any {
 }
 
 func TestSecretGuardRemovesKeysFromRequests(t *testing.T) {
+	t.Parallel()
 	index := packSecretGuardRegistry(t)
 
 	t.Run("Messages and Chat requests", func(t *testing.T) {
@@ -243,6 +244,7 @@ func TestSecretGuardRemovesKeysFromRequests(t *testing.T) {
 }
 
 func TestSecretGuardRefusesRulesWithoutAFixedStartOrALimit(t *testing.T) {
+	t.Parallel()
 	packagesDir := t.TempDir()
 	index := packSecretGuardRegistry(t)
 	_, env := secretGuardCore(t, index, messagesAccount(newMessagesUpstream(t)))

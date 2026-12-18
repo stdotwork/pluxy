@@ -12,6 +12,7 @@ import (
 )
 
 func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
+	t.Parallel()
 	const model = "gemini-2.5-flash"
 	const notEmbeddable = `{"error":{"code":404,"message":"models/gemini-2.5-flash is not found for API version v1beta, or is not supported for embedContent.","status":"NOT_FOUND"}}`
 	const generated = `{"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`

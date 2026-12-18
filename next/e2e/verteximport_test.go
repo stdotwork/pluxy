@@ -163,7 +163,6 @@ func (f *fakeTokenEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 
 func startVertexImportCore(t *testing.T, accounts ...any) (base, credDir string) {
 	t.Helper()
-	t.Setenv("PLUXY_TEST_LOGIN_HOSTS", "1")
 	credDir = filepath.Join(t.TempDir(), "credentials")
 	if accounts == nil {
 		accounts = []any{}
@@ -285,6 +284,7 @@ func listedIDs(t *testing.T, base string) []string {
 }
 
 func TestVertexImport(t *testing.T) {
+	t.Parallel()
 	tok := newFakeTokenEndpoint(t)
 	base, credDir := startVertexImportCore(t)
 
@@ -355,6 +355,7 @@ func TestVertexImport(t *testing.T) {
 }
 
 func TestVertexImportErrors(t *testing.T) {
+	t.Parallel()
 	tok := newFakeTokenEndpoint(t)
 	base, _ := startVertexImportCore(t)
 	k := newImportKey(t, "import@errs.iam.gserviceaccount.example")
@@ -466,6 +467,7 @@ func TestVertexImportErrors(t *testing.T) {
 }
 
 func TestVertexImportAgain(t *testing.T) {
+	t.Parallel()
 	tok := newFakeTokenEndpoint(t)
 	base, credDir := startVertexImportCore(t)
 	const email = "import@again.iam.gserviceaccount.example"
@@ -515,6 +517,7 @@ func TestVertexImportAgain(t *testing.T) {
 }
 
 func TestVertexImportConfigAccountIsRefused(t *testing.T) {
+	t.Parallel()
 	tok := newFakeTokenEndpoint(t)
 	base, _ := startVertexImportCore(t, map[string]any{
 		"id":         "vertex-cfg",
@@ -540,6 +543,7 @@ func TestVertexImportConfigAccountIsRefused(t *testing.T) {
 }
 
 func TestVertexImportNeedsManagementKey(t *testing.T) {
+	t.Parallel()
 	tok := newFakeTokenEndpoint(t)
 	base, _ := startVertexImportCore(t)
 	k := newImportKey(t, "import@auth.iam.gserviceaccount.example")
@@ -560,6 +564,7 @@ func TestVertexImportNeedsManagementKey(t *testing.T) {
 }
 
 func TestVertexImportOtherAccountWithTheIDIsRefused(t *testing.T) {
+	t.Parallel()
 	tok := newFakeTokenEndpoint(t)
 	base, credDir := startVertexImportCore(t)
 	k := newImportKey(t, "import@demo.iam.gserviceaccount.example")
@@ -605,6 +610,7 @@ func TestVertexImportOtherAccountWithTheIDIsRefused(t *testing.T) {
 }
 
 func TestVertexImportSeveralFilesAreRefused(t *testing.T) {
+	t.Parallel()
 	tok := newFakeTokenEndpoint(t)
 	base, _ := startVertexImportCore(t)
 	k := newImportKey(t, "import@two.iam.gserviceaccount.example")
@@ -620,9 +626,9 @@ func TestVertexImportSeveralFilesAreRefused(t *testing.T) {
 }
 
 func TestVertexImportWithTwoClaimersIsRefused(t *testing.T) {
+	t.Parallel()
 	const claimer = "test/vertex-file"
 	tok := newFakeTokenEndpoint(t)
-	t.Setenv("PLUXY_TEST_LOGIN_HOSTS", "1")
 	base, _, logs := runCoreArgs(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},

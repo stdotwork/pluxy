@@ -2,6 +2,12 @@ name: Next app tools pack
 
 on:
   workflow_call:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Run the macOS jobs on this run, whatever PLUXY_MACOS_CI says.
+        type: boolean
+        default: false
   push:
     tags:
       - 'next-v*'
@@ -16,7 +22,7 @@ permissions:
   contents: read
 
 env:
-  PLATFORMS: ${{ vars.PLUXY_MACOS_CI == 'on' && 'linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64' || 'linux/amd64,linux/arm64,windows/amd64' }}
+  PLATFORMS: ${{ (vars.PLUXY_MACOS_CI == 'on' || inputs.macos) && 'linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64' || 'linux/amd64,linux/arm64,windows/amd64' }}
 
 jobs:
   build:
@@ -26,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(vars.PLUXY_MACOS_CI == 'on' && '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"macos-latest","platform":"darwin/arm64,darwin/amd64","target":"aarch64-apple-darwin,x86_64-apple-darwin","artifact":"darwin"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]' || '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]') }}
+        include: ${{ fromJSON((vars.PLUXY_MACOS_CI == 'on' || inputs.macos) && '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"macos-latest","platform":"darwin/arm64,darwin/amd64","target":"aarch64-apple-darwin,x86_64-apple-darwin","artifact":"darwin"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]' || '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]') }}
     defaults:
       run:
         shell: bash

@@ -53,6 +53,7 @@ func (c *verifyAuthFileCore) tryStart() (string, *coreLog, func(), error) {
 }
 
 func TestVerifyAuthFilePatchPreservesFieldsAcrossRestart(t *testing.T) {
+	t.Parallel()
 	c := newVerifyAuthFileCore(t)
 	base, stop := c.start()
 	deviceLogin(t, base, c.srv, "work")

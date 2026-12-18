@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/accountview"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -30,12 +31,12 @@ func runAccountShow(x *invocation) error {
 			{"LABEL", dash(a.Label)},
 			{"PUBLIC ID", dash(a.PublicID)},
 			{"EXTENSION", dash(a.Extension)},
-			{"ACCESS", accessOf(a.Kind)},
+			{"ACCESS", accountview.Access(a.Kind)},
 			{"SOURCE", accountSource(a.Source)},
 			{"DISABLED", yesNo(a.Disabled)},
 			{"HEALTH", health},
-			{"WHY", healthWhy(a.Health)},
-			{"FIX", healthFix(a.ID, a.Extension, a.Health.Action)},
+			{"WHY", accountview.HealthWhy(a.Health)},
+			{"FIX", accountview.HealthFix(a.ID, a.Extension, a.Health.Action)},
 			{"QUOTA", quotaCell(a.Quota)},
 			{"PRIORITY", strconv.Itoa(a.Priority)},
 			{"ACTIVE REQUESTS", strconv.Itoa(a.ActiveRequests)},

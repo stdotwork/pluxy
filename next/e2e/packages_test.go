@@ -25,6 +25,7 @@ import (
 const platform = runtime.GOOS + "/" + runtime.GOARCH
 
 func TestCommonAppManifestInstall(t *testing.T) {
+	t.Parallel()
 	fixtureDir := filepath.Join("..", "protocol", "testdata", "app-manifests")
 	b, err := os.ReadFile(filepath.Join(fixtureDir, "cases.json"))
 	if err != nil {
@@ -312,6 +313,7 @@ func codexRunning(s coreStatus) bool {
 }
 
 func TestInstallAndRemoveCodexWhileCoreRuns(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
 	archive := codexArchive(t, "0.1.0")
@@ -384,6 +386,7 @@ func TestInstallAndRemoveCodexWhileCoreRuns(t *testing.T) {
 }
 
 func TestInstallRefusesArchiveWithWrongDigest(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
 	archive := codexArchive(t, "0.1.0")
@@ -411,6 +414,7 @@ func TestInstallRefusesArchiveWithWrongDigest(t *testing.T) {
 }
 
 func TestBundledPackagesInstallOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
 	bundled := writeRegistry(t, codexArchive(t, "0.1.0"), "")
@@ -446,6 +450,7 @@ func TestBundledPackagesInstallOnlyWhenAsked(t *testing.T) {
 }
 
 func TestChangedPackageIsNotRun(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
 	pkgDir := filepath.Join(t.TempDir(), "packages")
@@ -494,6 +499,7 @@ func TestChangedPackageIsNotRun(t *testing.T) {
 }
 
 func TestReloadKeepsThePackageWhoseFilesChangedButNeverStartsThem(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
 	pkgDir := filepath.Join(t.TempDir(), "packages")
@@ -535,6 +541,7 @@ func TestReloadKeepsThePackageWhoseFilesChangedButNeverStartsThem(t *testing.T) 
 }
 
 func TestRegistryRepliesHideURLSecrets(t *testing.T) {
+	t.Parallel()
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
 	pkgDir := filepath.Join(t.TempDir(), "packages")

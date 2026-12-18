@@ -87,6 +87,7 @@ func (f *fakeStoredResponses) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 }
 
 func TestOpenAIStoredResponsesStayOnTheirAccount(t *testing.T) {
+	t.Parallel()
 	fake := &fakeStoredResponses{owner: map[string]string{}, polls: map[string]int{}}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)

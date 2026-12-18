@@ -100,6 +100,7 @@ func pinnedWith(t *testing.T, base, id, model string, extra map[string]string) (
 }
 
 func TestUpstreamHeadersEveryExtension(t *testing.T) {
+	t.Parallel()
 	for _, ext := range proxyExtensions {
 		t.Run(strings.TrimPrefix(ext.id, "pluxy/"), func(t *testing.T) {
 			t.Parallel()
@@ -152,6 +153,7 @@ func TestUpstreamHeadersEveryExtension(t *testing.T) {
 }
 
 func TestUpstreamHeadersCopiedFromClient(t *testing.T) {
+	t.Parallel()
 	const (
 		session = "client-session-e2e-7f3a"
 		trace   = "client-trace-e2e-2b9c"
@@ -212,6 +214,7 @@ func TestUpstreamHeadersCopiedFromClient(t *testing.T) {
 }
 
 func TestUpstreamHeadersCopiedOverWebSocket(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -239,6 +242,7 @@ func TestUpstreamHeadersCopiedOverWebSocket(t *testing.T) {
 }
 
 func TestUpstreamHeadersWebSocket(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -270,6 +274,7 @@ func TestUpstreamHeadersWebSocket(t *testing.T) {
 }
 
 func TestUpstreamHeadersLoginAndRefresh(t *testing.T) {
+	t.Parallel()
 	srv := codextest.New(t)
 	target, _ := url.Parse(srv.URL)
 	rp := httputil.NewSingleHostReverseProxy(target)
@@ -329,6 +334,7 @@ func TestUpstreamHeadersLoginAndRefresh(t *testing.T) {
 }
 
 func TestUpstreamHeadersRefusedNames(t *testing.T) {
+	t.Parallel()
 	const value = "fake-refused-value-e2e"
 	refuse := func(t *testing.T, path string, want ...string) {
 		t.Helper()
@@ -413,6 +419,7 @@ api-keys:
 }
 
 func TestUpstreamHeadersImportedAndSecret(t *testing.T) {
+	t.Parallel()
 	const (
 		claudeKey    = "gk-Cl4Wv9Xs2Tn7-11"
 		groupKey     = "gk-Gr8Jy3Pk6Hm1-22"

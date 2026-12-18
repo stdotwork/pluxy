@@ -179,6 +179,7 @@ func newHTTPProxy(t *testing.T, auth bool) *fakeProxy {
 }
 
 func TestHTTPProxyStreamsWhenBodyEndReadLate(t *testing.T) {
+	t.Parallel()
 	firstSeen := make(chan struct{})
 	lateRead := make(chan struct{})
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

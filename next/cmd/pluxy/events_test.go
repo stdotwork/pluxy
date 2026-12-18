@@ -123,6 +123,8 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 	until := time.Date(2026, 12, 1, 10, 5, 0, 0, time.UTC).Local().Format(time.DateTime)
 	resets := time.Unix(1798797600, 0).Local().Format(time.DateTime)
 	srv := eventsServer(t, eventsReady+
+		eventFrame("request.started", `{"id":"20261201100000-ab","started_at":"2026-12-01T10:00:00Z","endpoint":"/v1/chat/completions","stream":true,"model":"m","key_id":"k1","label":"Zed"}`)+
+		eventFrame("request.started", `{"id":"20261201100000-cd","started_at":"2026-12-01T10:00:00Z","endpoint":"/v1/messages","stream":false,"model":"m"}`)+
 		eventFrame("request.finished", `{"seq":0,"timestamp":"2026-12-01T10:00:00Z","endpoint":"/v1/chat/completions","stream":false,"model":"m","served_model":"m-2","account":"a","failed":false,"status":200,"latency_ms":120,"tokens":{"input_tokens":10,"output_tokens":5}}`)+
 		eventFrame("request.finished", `{"seq":0,"timestamp":"2026-12-01T10:00:00Z","endpoint":"/v1/chat/completions","stream":false,"model":"m","failed":true,"status":429,"error_code":"rate_limit","latency_ms":3,"tokens":{}}`)+
 		eventFrame("account.changed", `{"id":"a","old_state":"ok","state":"cooling","until":"2026-12-01T10:05:00Z","reason":"rate limited"}`)+
@@ -138,6 +140,8 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 	out, _, _ := runWithTerminals(srv, false, false, nil, "events")
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	want := []string{
+		"  request.started  m  Zed  /v1/chat/completions  20261201100000-ab",
+		"  request.started  m  -  /v1/messages  20261201100000-cd",
 		"  request.finished  m → m-2 a  200  120 ms  first token -  10/5 tokens  -",
 		"  request.finished  m -  rate_limit  3 ms  first token -  -/- tokens  -",
 		"  account.changed  a  ok → cooling until " + until + ": rate limited",
@@ -164,6 +168,7 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 func TestEventsEscapesTextFromCoreInTheOtherTypes(t *testing.T) {
 	q := mustJSONString(t, foreignSample)
 	srv := eventsServer(t, eventsReady+
+		eventFrame("request.started", `{"id":`+q+`,"started_at":"2026-12-01T10:00:00Z","endpoint":`+q+`,"stream":false,"model":`+q+`,"label":`+q+`}`)+
 		eventFrame("request.finished", `{"timestamp":"2026-12-01T10:00:00Z","endpoint":"/x","stream":false,"model":`+q+`,"served_model":`+mustJSONString(t, foreignSample+"x")+`,"account":`+q+`,"failed":true,"error_code":`+q+`,"latency_ms":1,"tokens":{}}`)+
 		eventFrame("account.changed", `{"id":`+q+`,"old_state":`+q+`,"state":`+q+`,"reason":`+q+`}`)+
 		eventFrame("quota.updated", `{"account":`+q+`,"fetched_at":"2026-12-01T10:00:00Z","quota":{"limits":[{"id":`+q+`}]}}`)+
@@ -175,6 +180,7 @@ func TestEventsEscapesTextFromCoreInTheOtherTypes(t *testing.T) {
 			assertNoRawControls(t, "stdout", out)
 		}
 		for _, want := range []string{
+			"{cell}  {cell}  {cell}  {cell}\n",
 			"{cell} → {cell}x {cell}  {cell}  1 ms",
 			"{cell}  {cell} → {cell}: {cell}\n",
 			"{cell}  {cell} no share reported\n",

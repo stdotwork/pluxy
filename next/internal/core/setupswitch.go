@@ -306,6 +306,10 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest, 
 	return run.rep, nil
 }
 
+func homeFollowed(home, why string) string {
+	return fmt.Sprintf("it is managed on your home %s while this pluxy is linked to it, and this device installs what the home has turned on; %s", home, why)
+}
+
 func importCounts(imp management.ImportReport) string {
 	return fmt.Sprintf("%d brought, %d set differently, %d left out", len(imp.Brought), len(imp.Changed), len(imp.NotBrought))
 }
@@ -325,12 +329,16 @@ func (c *Core) planSwitch(ctx context.Context, run *switchRun, st *switchState) 
 	offered := c.registryOffers(ctx)
 	for _, need := range imp.Needs {
 		unused := "no registry of this core offers it; " + need.Why
+		if home := c.homeOfPackage(need.Pick); home != "" {
+			p.steps = append(p.steps, &switchStep{what: "install " + need.Pick, skip: true, detail: homeFollowed(home, need.Why)})
+			continue
+		}
 		if !offered(need.Pick) {
 			p.steps = append(p.steps, &switchStep{what: "install " + need.Pick, skip: true, detail: unused})
 			continue
 		}
 		p.steps = append(p.steps, &switchStep{what: "install " + need.Pick, detail: need.Why, act: func(ctx context.Context, s *switchStep) error {
-			_, err := c.installPackage(ctx, InstallRequest{ID: need.Pick, Enable: true}, false)
+			_, err := c.installPackage(ctx, InstallRequest{ID: need.Pick, Enable: true}, true)
 			if errors.Is(err, packages.ErrNotFound) {
 				s.skip, s.detail = true, unused
 				return nil

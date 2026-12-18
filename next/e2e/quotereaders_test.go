@@ -12,6 +12,7 @@ import (
 )
 
 func TestQuotaReadersShowTheQuotaOfServicesPluxyDoesNotRoute(t *testing.T) {
+	t.Parallel()
 	srv := quotereadertest.New(t)
 	out := t.TempDir()
 	runPack(t, buildPackTool(t), out, "-extensions", "ollama-quota,zai-quota")

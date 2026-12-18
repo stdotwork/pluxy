@@ -241,6 +241,7 @@ func responseID(m map[string]any) string {
 }
 
 func TestResponsesWebSocketStaysOnOneAccount(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, true, "sk-a", "sk-b")
 
@@ -293,6 +294,7 @@ func keysOf(conns []wsUpstreamConn) []string {
 }
 
 func TestResponsesWebSocketOverHTTPCarriesTheConversation(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, false, "sk-a")
 
@@ -330,6 +332,7 @@ func TestResponsesWebSocketOverHTTPCarriesTheConversation(t *testing.T) {
 }
 
 func TestResponsesWebSocketDisconnectClosesUpstream(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	u.hold = make(chan struct{})
 	defer close(u.hold)
@@ -380,6 +383,7 @@ func copyDir(t *testing.T, dir string) string {
 }
 
 func TestResponsesWebSocketSessionAcrossReload(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	config := func(dir string) map[string]any {
 		return map[string]any{
@@ -424,6 +428,7 @@ func TestResponsesWebSocketSessionAcrossReload(t *testing.T) {
 }
 
 func TestResponsesWebSocketKeepsItsAccountWhenBusy(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := startWSCoreAccounts(t, u, true, func(i int, acct map[string]any) {
 		if i == 0 {
@@ -473,6 +478,7 @@ func TestResponsesWebSocketKeepsItsAccountWhenBusy(t *testing.T) {
 }
 
 func TestResponsesWebSocketLossFencesQueuedInput(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	u.hold = make(chan struct{})
 	base := startWSCore(t, u, true, "sk-a")
@@ -518,6 +524,7 @@ func TestResponsesWebSocketLossFencesQueuedInput(t *testing.T) {
 }
 
 func TestResponsesWebSocketAnyOriginWithClientKey(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, true, "sk-a")
 	c := dialResponses(t, base, "Origin", "https://example.test")
@@ -527,6 +534,7 @@ func TestResponsesWebSocketAnyOriginWithClientKey(t *testing.T) {
 }
 
 func TestCodexDirectRoutesAliasResponses(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, true, "sk-a")
 	paths := []string{"/v1/responses", "/backend-api/codex/responses"}
@@ -566,6 +574,7 @@ func TestCodexDirectRoutesAliasResponses(t *testing.T) {
 }
 
 func TestResponsesWebSocketTurnMovesToAnotherAccountWhenItsSocketRefuses(t *testing.T) {
+	t.Parallel()
 	u := newWSUpstream(t)
 	u.limited = map[string]int{"sk-a": 1, "sk-b": 1, "sk-c": 1}
 	base := startWSCoreAccounts(t, u, true, func(i int, acct map[string]any) {

@@ -690,6 +690,8 @@ test.describe("in a pool with accounts out", () => {
   test("the preview says where a request goes, why the others sit out, and fits narrow and wide in both themes", async ({
     page,
   }) => {
+    for (const id of ["work-max", "home-max"])
+      expect((await pool.mgmt("GET", `/accounts/${id}/quota`)).status).toBe(200);
     await openPanel(page, pool);
     await signIn(page, pool);
     await goTo(page, "Order & fallbacks");
