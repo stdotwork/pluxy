@@ -322,7 +322,10 @@ func (t *throttle) counted(r *http.Request) *gate {
 	}
 	g := t.gateFor(r)
 	if !g.proxy.IsValid() && throughUnknownLocalProxy(r) {
-		return nil
+		if !passedOnByTailscale(r) {
+			return nil
+		}
+		g = t.tailscaleGate(r)
 	}
 	return &g
 }

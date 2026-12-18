@@ -42,6 +42,8 @@ type sharedUsage struct {
 	Failed        bool         `json:"failed,omitempty"`
 	Status        int          `json:"status,omitempty"`
 	ErrorCode     string       `json:"error_code,omitempty"`
+	Error         string       `json:"error,omitempty"`
+	RetryAt       *time.Time   `json:"retry_at,omitempty"`
 	LatencyMS     int64        `json:"latency_ms"`
 	TTFTMS        *int64       `json:"ttft_ms,omitempty"`
 	Tokens        usage.Tokens `json:"tokens"`
@@ -58,7 +60,7 @@ func (c *Core) shareUsage(e usage.Event) {
 		s := sharedUsage{ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model, UpstreamModel: e.UpstreamModel,
 			ServedModel: e.ServedModel, Provider: e.Provider, AccountName: e.AccountName, AccountKind: e.AccountKind, ChainStep: e.ChainStep,
 			Why: e.Why, Attempts: e.Attempts, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Failed: e.Failed, Status: e.Status,
-			ErrorCode: e.ErrorCode, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, Tokens: e.Tokens, CostUSD: e.CostUSD, CostMissing: e.CostMissing,
+			ErrorCode: e.ErrorCode, Error: e.Error, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, Tokens: e.Tokens, CostUSD: e.CostUSD, CostMissing: e.CostMissing,
 			CostSource: e.CostSource}
 		if e.Account != "" {
 			s.Account = c.state.PublicID(e.Account)
@@ -135,7 +137,7 @@ func (s sharedUsage) event(now time.Time) (usage.Event, error) {
 		UpstreamModel: sharedText(s.UpstreamModel), ServedModel: sharedText(s.ServedModel), Provider: sharedText(s.Provider), Account: sharedText(s.Account),
 		AccountName: sharedText(s.AccountName), AccountKind: sharedText(s.AccountKind), ChainStep: s.ChainStep, Why: sharedText(s.Why),
 		Attempts: s.Attempts, KeyID: sharedText(s.KeyID), Label: sharedText(s.Label), Package: sharedText(s.Package), Failed: s.Failed,
-		Status: s.Status, ErrorCode: sharedText(s.ErrorCode), LatencyMS: s.LatencyMS, TTFTMS: s.TTFTMS, Tokens: s.Tokens, CostUSD: s.CostUSD,
+		Status: s.Status, ErrorCode: sharedText(s.ErrorCode), Error: usage.ErrorText(s.Error), RetryAt: s.RetryAt, LatencyMS: s.LatencyMS, TTFTMS: s.TTFTMS, Tokens: s.Tokens, CostUSD: s.CostUSD,
 		CostMissing: sharedText(s.CostMissing), CostSource: sharedText(s.CostSource)}, nil
 }
 

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -79,6 +80,7 @@ type Node struct {
 	plain   *http.Client
 	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	dialIP  func(ctx context.Context, network, address string) (net.Conn, error)
+	ping    time.Duration
 
 	mu         sync.Mutex
 	link       *homeLink
@@ -106,7 +108,7 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
 		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
-		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1)}
+		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), ping: pingEvery}
 	n.resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
 		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	}
@@ -630,7 +632,8 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	u := "ws" + strings.TrimPrefix(l.Address, "http") + connectPath
-	ws, resp, err := websocket.Dial(dctx, u, &websocket.DialOptions{HTTPClient: n.clientFor(l.Address),
+	client, plainTo := n.sessionClient(l.Address)
+	ws, resp, err := websocket.Dial(dctx, u, &websocket.DialOptions{HTTPClient: client,
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + l.Token}}, CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound) {
@@ -664,8 +667,8 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	n.setConnection(l, management.ConnectionOnline, "")
 	log.Printf("link: connected to %s (%s)", l.HomeName, l.Address)
 	p := &peer{ws: ws}
-	sctx, scancel := context.WithCancel(ctx)
-	defer scancel()
+	sctx, scancel := context.WithCancelCause(ctx)
+	defer scancel(nil)
 	n.mu.Lock()
 	var online func()
 	if n.link == l {
@@ -686,21 +689,29 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 		n.mu.Unlock()
 	}()
 	go func() {
-		t := time.NewTicker(pingEvery)
+		t := time.NewTicker(n.ping)
 		defer t.Stop()
 		for {
 			select {
 			case <-sctx.Done():
 				return
 			case <-t.C:
+				if a := plainTo.Load(); a != nil && !n.plainAllowed(sctx, *a) {
+					scancel(errPlainRefused)
+					return
+				}
 				if err := p.send(sctx, message{Type: msgPing}); err != nil {
-					scancel()
+					scancel(nil)
 					return
 				}
 			}
 		}
 	}()
 	err = p.serve(sctx, n.fromHome(p, l), nil)
+	if errors.Is(context.Cause(sctx), errPlainRefused) {
+		log.Printf("link: closed the connection to %s (%s): %v", l.HomeName, l.Address, errPlainRefused)
+		return true, errPlainRefused
+	}
 	if gone := (*goneError)(nil); errors.As(err, &gone) {
 		return true, err
 	}
@@ -806,7 +817,7 @@ func PlainAllowed(ctx context.Context, a netip.Addr, encrypts func(context.Conte
 
 func onHomeNetwork(a netip.Addr) bool {
 	a = a.Unmap()
-	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
+	return a.IsLoopback() || a.IsPrivate() && !tailnetV6.Contains(a) || a.IsLinkLocalUnicast()
 }
 
 var tlsClient = &http.Client{
@@ -820,6 +831,20 @@ func (n *Node) clientFor(address string) *http.Client {
 		return n.plain
 	}
 	return tlsClient
+}
+
+func (n *Node) sessionClient(address string) (*http.Client, *atomic.Pointer[netip.Addr]) {
+	var dialed atomic.Pointer[netip.Addr]
+	if !wirecase.HasScheme(address, "http") {
+		return tlsClient, &dialed
+	}
+	return newPlainClient(func(ctx context.Context, network, address string) (net.Conn, error) {
+		c, a, err := n.dialAllowed(ctx, n.plainAllowed, errPlainRefused, network, address)
+		if err == nil {
+			dialed.Store(&a)
+		}
+		return c, err
+	}), &dialed
 }
 
 func (n *Node) plainAllowed(ctx context.Context, a netip.Addr) bool {

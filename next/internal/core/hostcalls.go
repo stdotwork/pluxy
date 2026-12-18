@@ -146,8 +146,11 @@ func withoutAccountNames(ev protocol.Event) protocol.Event {
 	delete(fields, "name")
 	delete(fields, "account_name")
 	delete(fields, "device_name")
-	if ev.Type == management.EventAccountChanged {
+	switch ev.Type {
+	case management.EventAccountChanged:
 		delete(fields, "reason")
+	case management.EventRequestFinished:
+		delete(fields, "error")
 	}
 	ev.Data, _ = json.Marshal(fields)
 	return ev
@@ -476,7 +479,7 @@ func usageRecord(e usage.Event) protocol.UsageRecord {
 	return protocol.UsageRecord{Seq: e.Seq, ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model,
 		UpstreamModel: e.UpstreamModel, ServedModel: e.ServedModel, Provider: e.Provider, Account: e.Account, ChainStep: e.ChainStep, Why: e.Why,
 		Attempts: e.Attempts, Tried: e.Tried, LeftOut: e.LeftOut, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Device: e.Device, ClientIP: e.ClientIP,
-		Failed: e.Failed, Status: e.Status, ErrorCode: e.ErrorCode, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, AccountKind: e.AccountKind,
+		Failed: e.Failed, Status: e.Status, ErrorCode: e.ErrorCode, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, AccountKind: e.AccountKind,
 		Tokens: protocol.UsageTokens(e.Tokens), CostUSD: e.CostUSD, CostMissing: e.CostMissing, CostSource: e.CostSource, Price: usagePrice(e.Price)}
 }
 
@@ -776,6 +779,7 @@ func (g *generation) record(start time.Time, out protocol.Generated, e *llm.Erro
 	}
 	if e != nil {
 		rec.Failed, rec.ErrorCode, rec.Status, rec.Tokens, rec.Reported = true, route.UsageCode(e), e.Status, usage.TokensOf(e.Usage), usage.ReportedCost(e.Usage)
+		rec.Error, rec.RetryAt = usage.ErrorText(e.Message), server.RetryAt(e, e.Status, false, time.Now())
 		return rec
 	}
 	rec.Status, rec.Tokens, rec.Reported = 200, usage.TokensOf(out.Usage), usage.ReportedCost(out.Usage)

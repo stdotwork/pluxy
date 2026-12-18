@@ -63,7 +63,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `extconfig` | Extension settings: their schema and store |
 | `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |
 | `uipiece` | UI pieces as a manifest declares them: slots, sources, counters and the checks of a declaration |
-| `quotasource` | The reply of `GET /v0/quota` (`server/quota.go`), for outside tools such as T3 Code: accounts' last quota readings in T3 Code's HTTP quota source format, built from what core holds and never read from a provider; T3 Code's setup is `core/setupquotasource.go` |
+| `quotasource` | The reply of `GET /v0/quota` (`server/quota.go`), for outside tools such as T3 Code: accounts' last quota readings in T3 Code's HTTP quota source format, built from what core holds and never read from a provider; T3 Code's setup is `core/setupquotasource.go`, and its agent tools entry (`mcpServers.pluxy`) `core/setup_t3codemcp.go` |
 | `quotastore` | Accounts' quota readings on disk: the last one of each in `state/quota.json` and a history in `state/quota-history.jsonl` (30 days, 64 MiB, at most one reading per 5 minutes per account plus every change of plan, limits, reset or used-up state), written in the background |
 | `daycount` | Packages' daily counters behind their UI pieces (rule matches and refusals, hook refusals, timeouts and overloads): per local day, the last 8 days, saved to `state/counters.json` at most every 10 seconds; deleted with the package |
 | `pages` | Serves extension pages on a separate origin |
@@ -671,7 +671,10 @@ window: its webview never holds the management key, and the Rust side (`core_cal
 runs a core it installed (`cores.rs`, `managed.rs`), and then sends core's local key in place of the
 management key (`ManagementKey` in `managed.rs`), connects to one on this computer, or connects to
 a remote core over `https://`, plain `http://` over Tailscale, or a network the user marked trusted
-(`conn.rs`). A management key the user asks the app to keep for such a core goes to the system
+(`conn.rs`). Plain `http://` counts as over Tailscale only to a machine on the tailnet (a peer in
+`tailscale status --json`, read at most a second earlier, while Tailscale runs) from a computer with
+a Tailscale network interface of its own (`tailnet.rs`); any other address in Tailscale's ranges is
+a plain network's. A management key the user asks the app to keep for such a core goes to the system
 keyring (`kept_key.rs`: Secret Service, Keychain or Credential Manager); where there is none the app
 can use, it stays in the app's `connection.json`, readable by the user only, and the app says so.
 The app can also share the core it uses on this computer with the user's other devices on their

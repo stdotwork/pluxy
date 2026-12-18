@@ -332,6 +332,19 @@ func TestPlainHTTPStaysOffTheInternet(t *testing.T) {
 	if PlainAllowed(context.Background(), netip.MustParseAddr("100.100.5.5"), nil) {
 		t.Error("a tailnet address counts with no network method to encrypt it")
 	}
+	v6 := netip.MustParseAddr("fd7a:115c:a1e0::5")
+	if PlainAllowed(context.Background(), v6, nil) {
+		t.Error("a tailnet IPv6 address counts as a home network with no network method to encrypt it")
+	}
+	if PlainAllowed(context.Background(), v6, tailscale) {
+		t.Error("a tailnet IPv6 address counts as a home network when the method does not encrypt it")
+	}
+	if !PlainAllowed(context.Background(), v6, func(_ context.Context, a netip.Addr) bool { return a == v6 }) {
+		t.Error("a tailnet IPv6 address the method encrypts is refused")
+	}
+	if !PlainAllowed(context.Background(), netip.MustParseAddr("fd7a:115d::5"), nil) {
+		t.Error("a unique local address outside Tailscale's range is refused")
+	}
 	n := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
 	err := n.call(context.Background(), http.MethodGet, "http://8.8.8.8:7589"+WellKnown, "", nil, nil)
 	var he *HomeError

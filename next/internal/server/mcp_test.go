@@ -210,3 +210,25 @@ func TestAgentKeysInConfig(t *testing.T) {
 		t.Error("a label that is an agent key was taken")
 	}
 }
+
+func TestWrongAgentKeysTailscaleHandsOverAreCountedTogether(t *testing.T) {
+	fakeSocketOwner(t, false)
+	fakeTailscaleHandOver(t, true)
+	h, _ := mcpTestHandler(t)
+	for i := range lockoutProxyFailures {
+		if w := mcpRequest(h, http.MethodPost, "127.0.0.1", "pa-guess", mcpTestStatus, nil); w.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong agent key %d Tailscale handed over: %d %s, want 401", i+1, w.Code, w.Body)
+		}
+	}
+	w := mcpRequest(h, http.MethodPost, "127.0.0.1", mcpTestAgentKey, mcpTestStatus, nil)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "1800" {
+		t.Errorf("the right agent key after %d wrong ones Tailscale handed over: %d %v %s, want 429 with Retry-After 1800", lockoutProxyFailures, w.Code, w.Header(), w.Body)
+	}
+	if w := clientCall(h, "127.0.0.1", quotaTestClientKey); w.Code != http.StatusOK {
+		t.Errorf("a client key Tailscale handed over, on a count of its own: %d %s, want 200", w.Code, w.Body)
+	}
+	fakeTailscaleHandOver(t, false)
+	if w := mcpRequest(h, http.MethodPost, "127.0.0.1", mcpTestAgentKey, mcpTestStatus, nil); w.Code != http.StatusOK {
+		t.Errorf("the right agent key from this machine, not handed over: %d %s, want 200", w.Code, w.Body)
+	}
+}

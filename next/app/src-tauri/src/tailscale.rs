@@ -690,6 +690,28 @@ pub fn status_on(cli: Option<&Cli>, here: &Here) -> Status {
     guide(s, here)
 }
 
+pub fn peer_addresses(cli: Option<&Cli>) -> Vec<IpAddr> {
+    let Some(cli) = cli else {
+        return Vec::new();
+    };
+    let Ok(ran) = cli.run(&["status".into(), "--json".into()], STATUS_LIMIT) else {
+        return Vec::new();
+    };
+    if !ran.ok {
+        return Vec::new();
+    }
+    let status = parse_status(&ran.stdout);
+    if status.state != State::Running {
+        return Vec::new();
+    }
+    status
+        .peers
+        .iter()
+        .flat_map(|m| m.ips.iter())
+        .filter_map(|ip| ip.parse().ok())
+        .collect()
+}
+
 pub(crate) fn first_line(s: &str) -> String {
     let l = s
         .lines()

@@ -827,6 +827,52 @@ test("a look some machines did not answer in time says so instead of saying no h
   expect(m.text()).not.toContain("None of the");
 });
 
+test("a look that tried only https says why beside how many machines it looked at", async () => {
+  const w = world({
+    devices: standalone(),
+    nearby: found([], {
+      note: {
+        code: "https_only",
+        message:
+          "pluxy tried only https at 3 machines, not plain http, because Tailscale here runs in userspace networking, so a home that serves plain http is not found",
+        fix: "run Tailscale with its own network interface, or give the home's https:// address",
+      },
+    }),
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  const text = nearbyStatus(m.root).textContent ?? "";
+  expect(text).toContain("None of the 3 machines online runs a pluxy home this computer can reach.");
+  expect(text).toContain("because Tailscale here runs in userspace networking");
+  expect(text).toContain(
+    "To fix: run Tailscale with its own network interface, or give the home's https:// address.",
+  );
+});
+
+test("a home whose addresses need https says Tailscale's userspace networking is why when core says so", async () => {
+  const w = world({
+    devices: {
+      ...standalone(),
+      ...closedHome("needs_https"),
+      note: {
+        code: "userspace_networking",
+        message:
+          "Tailscale here runs in userspace networking: it passes the tailnet's connections on only to 127.0.0.1",
+        fix: "make core listen on 127.0.0.1 or on every address",
+      },
+      linking: { open: true, until: LATER },
+    },
+    address: "http://127.0.0.1:7589",
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain(
+    "not on a home network, so a device links to them over plain http only through a network that encrypts them",
+  );
+  expect(m.text()).toContain("Tailscale here runs in userspace networking");
+  expect(m.text()).toContain("To fix: make core listen on 127.0.0.1 or on every address.");
+  expect(m.text()).not.toContain("or a tailnet");
+});
+
 test("the Devices page opens the link form at once when its address asks for it, then drops the ask so a reload does not open it again", async () => {
   const w = world({ devices: standalone(), nearby: homesFound, hash: "#/settings/devices?link" });
   const m = await w.mount();

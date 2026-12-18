@@ -22,6 +22,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -233,9 +234,60 @@ func (c *Core) clientNow(ctx context.Context, tool, home, coreURL string) manage
 	return list[0]
 }
 
+type addonUse int
+
+const (
+	connecting addonUse = iota
+	disconnecting
+	takingAgentToolsOut
+)
+
+func (u addonUse) undoes() bool { return u != connecting }
+
+func (u addonUse) does(name string) string {
+	switch u {
+	case disconnecting:
+		return "disconnects " + name
+	case takingAgentToolsOut:
+		return "takes its agent tools out of " + name
+	}
+	return "connects " + name
+}
+
+func (u addonUse) to(name string) string {
+	switch u {
+	case disconnecting:
+		return "disconnect " + name
+	case takingAgentToolsOut:
+		return "take pluxy's agent tools out of " + name
+	}
+	return "connect " + name
+}
+
+func (u addonUse) again() string {
+	if u == disconnecting {
+		return "disconnect again"
+	}
+	return "try again"
+}
+
+func (c *Core) byHand(u addonUse, tool, name string) string {
+	if u == takingAgentToolsOut {
+		return fmt.Sprintf("take pluxy's agent tools out of %s's own files by hand", name)
+	}
+	return fmt.Sprintf("put %s back by hand", c.toolFilePath(tool))
+}
+
 func (c *Core) clientTool(ctx context.Context, tool, name, home string, install bool) (*host.AppTool, error) {
+	return c.addonProgram(ctx, tool, name, home, install, connecting)
+}
+
+func (c *Core) addonProgram(ctx context.Context, tool, name, home string, install bool, use addonUse) (*host.AppTool, error) {
 	pkg := clientPackages[tool]
 	in, ok := c.cur.Load().pkgs[pkg]
+	if !ok && use.undoes() && c.homeOfPackage(pkg) != "" {
+		return nil, c.homeAddonMissing(tool, name, pkg, use)
+	}
 	if !ok && !install {
 		return nil, errAddonNotInstalled
 	}
@@ -253,8 +305,8 @@ func (c *Core) clientTool(ctx context.Context, tool, name, home string, install 
 	}
 	switch {
 	case in.Revoked != "":
-		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s %s was revoked (%s): update it to connect %s", pkg, in.Version, in.Revoked, name)}
-	case !in.Enabled:
+		return nil, c.revokedAddon(tool, name, pkg, in, use)
+	case !in.Enabled && !use.undoes():
 		if c.homeOfPackage(pkg) != "" {
 			return nil, c.homeAddonConflict(name, pkg)
 		}
@@ -706,7 +758,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		}
 	}
 	home := userHomeDir()
-	prog, err := c.clientTool(ctx, id, client.Name, home, true)
+	prog, err := c.addonProgram(ctx, id, client.Name, home, true, disconnecting)
 	if err != nil {
 		return management.ClientConnection{}, err
 	}
@@ -792,6 +844,40 @@ func (c *Core) homeAddonConflict(name, pkg string) error {
 	}
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
 		"pluxy connects %s with its add-on %s, which is managed on your home %s while this pluxy is linked to it: %s", name, pkg, home, next)}
+}
+
+func (c *Core) homeAddonMissing(tool, name, pkg string, use addonUse) error {
+	home, on := c.homePackageState(pkg)
+	next := fmt.Sprintf("the home has it turned off, so this device does not install it: turn it on there and this device installs it, then %s, or %s", use.again(), c.byHand(use, tool, name))
+	if on {
+		next = fmt.Sprintf("the home has it turned on, so this device installs it by itself: %s once it has (pluxy ext list)", use.again())
+	}
+	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+		"pluxy %s with its add-on %s, which this device does not have and which is managed on your home %s while this pluxy is linked to it: %s", use.does(name), pkg, home, next)}
+}
+
+func (c *Core) revokedAddon(tool, name, pkg string, in packages.Installed, use addonUse) error {
+	home, onHome := c.homeEntry(pkg)
+	if home == "" {
+		return &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s %s was revoked (%s): update it to %s", pkg, in.Version, in.Revoked, use.to(name))}
+	}
+	var next string
+	switch {
+	case onHome.Version == "":
+		next = fmt.Sprintf("the home has not told this device which version it runs (a home on an older pluxy does not, nor does one that runs it as a trial), so this device cannot follow it: remove the add-on on the home (pluxy ext remove %s there), after which this device keeps its copy as its own and can update it (pluxy ext update --check looks for an update)", pkg)
+	case onHome.Version == in.Version:
+		next = fmt.Sprintf("update it on the home (pluxy ext update %s there): this device then installs the version the home runs", pkg)
+	default:
+		next = fmt.Sprintf("the home runs %s, which this device installs once a registry this device uses offers it (core's log says why it has not)", onHome.Version)
+	}
+	if in.Pinned && onHome.Version != "" {
+		next = fmt.Sprintf("this device keeps it because it is pinned here: pluxy ext unpin %s lets this device follow its home, and %s", pkg, next)
+	}
+	if use.undoes() {
+		next += ", or " + c.byHand(use, tool, name)
+	}
+	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+		"%s %s was revoked (%s), and it is managed on your home %s while this pluxy is linked to it, so this device cannot update it itself: %s", pkg, in.Version, in.Revoked, home, next)}
 }
 
 func (c *Core) removeAddon(tool string) {

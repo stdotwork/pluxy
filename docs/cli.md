@@ -250,7 +250,7 @@ computer, with the management key in `$PLUXY_MANAGEMENT_KEY`; `--config` and `--
 | `refresh_quota` | Reads one account's quota from its provider now, as `pluxy account quota <id>`; it sends no model request. Over `/mcp` it reuses a reading less than a minute old |
 | `models` | The models clients can ask for, with their provider and accounts; `provider` narrows it |
 | `route` | The accounts a request for a model would try now, in order, and why each other account that offers it is left out, as `pluxy route`; a model no account offers is an answer with `served` `false`, not an error |
-| `recent_requests` | The newest requests, newest first (`limit`, at most 50), only failed ones with `failed` `true`, and only recent ones with `since` (such as `24h`), each with its trace ID, status and error code |
+| `recent_requests` | The newest requests, newest first (`limit`, at most 50), only failed ones with `failed` `true`, and only recent ones with `since` (such as `24h`), each with its trace ID, status, error code and, for a failed one, `error` (the message the client was sent) and `retry_at` (when it was told to try again) |
 | `request_detail` | One request's log by its trace ID, as `pluxy log request`, without the request bodies (the prompts) unless `include_bodies` is `true`. Over `/mcp` it also leaves out the replies' bodies, the client's address and its headers, and has no `include_bodies` |
 | `clients` | The coding tools on core's computer, whether each is connected, and the model it starts with. Not over `/mcp` |
 | `set_client_model` | Connects a coding tool, or changes the model it starts with, as `pluxy tool connect <tool> --model <model>` |
@@ -386,7 +386,11 @@ lines and exits 3.
 
 It refuses with exit 1, changing nothing, a config whose `listen` port is `0` (a service needs a
 port that stays the same), a port another program holds (such as `pluxy serve` in a terminal), and
-a program run from Go's build cache. On Windows it also refuses a program or config path holding a
+a program run from Go's build cache. For a held port it asks the pluxy at the config's address which
+program holds it, and says so: the desktop app's own pluxy (the app starts it and keeps its
+port while it is open; the message points to the app's "Keep pluxy running when the app is closed"
+setting, or to quitting the app first), `pluxy serve`, or, when nothing answers as that config's pluxy, that it
+cannot tell. On Windows it also refuses a program or config path holding a
 `"` or a `%`, which a sign-in task cannot carry. Run again for the same config, it rewrites the unit,
 task or launch agent when the program (or, on Linux and macOS, `PATH`) changed and restarts the service; for another config
 it exits 6, since one service runs one pluxy: `pluxy service remove` it first.
@@ -802,15 +806,25 @@ Undo `pluxy switch cpa`: hand the sign-ins back to CLIProxyAPI, move pluxy to it
 
 ### `pluxy outside-tool`
 
-The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quota`, [management-api.md](management-api.md#quota-for-outside-tools)), which takes a quota key and no client key, and whether T3 Code on core's computer reads it, with any problem reading its settings. `pluxy quota-source` does the same, as `pluxy quota-source connect` and `disconnect` do what `pluxy outside-tool connect` and `disconnect` do. A tool on another computer gets this address and a key from `pluxy key quota add`; in T3 Code that is Settings, Providers, Usage providers, Add HTTP source.
+The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quota`, [management-api.md](management-api.md#quota-for-outside-tools)), which takes a quota key and no client key, and whether T3 Code on core's computer reads it, with any problem reading its settings. `pluxy quota-source` does the same, as `pluxy quota-source connect`, `agent-tools` and `disconnect` do what `pluxy outside-tool connect`, `agent-tools` and `disconnect` do. A tool on another computer gets this address and a key from `pluxy key quota add`; in T3 Code that is Settings, Providers, Usage providers, Add HTTP source.
 
 ### `pluxy outside-tool connect <tool>`
 
 Set up an outside tool on core's machine to read pluxy's quota, with a quota key made for it. Today the tool is `t3code`: core writes the source into T3 Code's `settings.json` (in `$T3CODE_HOME/userdata`, or `~/.t3/userdata`; a core that does not see your shell takes `T3CODE_HOME` from the setting `tools.env`), and T3 Code picks it up by itself. Exits 6 when T3 Code is not installed on core's computer.
 
+A first connect also adds [`pluxy mcp`](#pluxy-mcp) to T3 Code as its MCP server `pluxy` (`mcpServers.pluxy` in the same file), started as this pluxy program with `mcp --config <the config core runs on>`, so the agents T3 Code runs (Claude, Codex, OpenCode, Cursor and the ACP agents) can ask pluxy about quota, models, routes and failed requests, with no key in T3 Code's files. A session that is already open reads it when it starts again. Connecting again keeps them as they are; `--agent-tools=false` leaves them out, and `--agent-tools` puts them in. When they cannot be added the quota source is still connected, and the command says why on standard error. When core later starts from another path (the desktop app's core does after an update), it moves the entry to the program it runs now. [`pluxy outside-tool agent-tools`](#pluxy-outside-tool-agent-tools-tool-onoff) turns them off and on alone.
+
+| Flag | What it does |
+| --- | --- |
+| `--agent-tools` | also add pluxy mcp as T3 Code's MCP server (default: on for a first connect, else as it was; `--agent-tools=false` leaves it out) |
+
+### `pluxy outside-tool agent-tools <tool> on|off`
+
+Add [`pluxy mcp`](#pluxy-mcp) to T3 Code as its MCP server (`on`), or take it out again (`off`); the quota source stays as it is. The command prints the settings file it changed and, for `on`, that the agents can ask pluxy. Exits 6 when T3 Code is not installed on core's computer, when its `settings.json` is one core refuses (comments, trailing commas), or when `mcpServers.pluxy` is an entry pluxy did not add, which stays as it is.
+
 ### `pluxy outside-tool disconnect <tool>`
 
-Take pluxy out of an outside tool's quota sources and remove the quota key made for it. A source pluxy did not set up stays, and the command exits 6.
+Take pluxy out of an outside tool's quota sources and MCP servers and remove the quota key made for it. A source or server pluxy did not set up stays; when nothing of pluxy's is there to take out, the command exits 6.
 
 ### `pluxy tool list`
 
@@ -850,11 +864,11 @@ Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI also gives i
 
 ### `pluxy tool agent-tools <tool> on|off`
 
-Add [`pluxy mcp`](#pluxy-mcp) to a Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI that pluxy connected, as `pluxy tool connect` does (`on`), or take out the MCP server and the permissions it added (`off`), leaving the rest of the connection and every other setting as they are; it prints the files it changed. `on` also works for a tool that pluxy did not connect itself but whose settings point at this pluxy, such as one the desktop app's tool page connected: pluxy then keeps a record of the agent tools alone, and `off` takes them out again. A tool that does not point at this pluxy (connect it first) and any other tool exit 6 and change nothing; a word other than `on` or `off` exits 2. Start the tool again so it reads the change.
+Add [`pluxy mcp`](#pluxy-mcp) to a Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI that pluxy connected, as `pluxy tool connect` does (`on`), or take out the MCP server and the permissions it added (`off`), leaving the rest of the connection and every other setting as they are; it prints the files it changed. `off` runs the add-on even when the add-on is turned off, as `pluxy tool disconnect` does. `on` also works for a tool that pluxy did not connect itself but whose settings point at this pluxy, such as one the desktop app's tool page connected: pluxy then keeps a record of the agent tools alone, and `off` takes them out again. A tool that does not point at this pluxy (connect it first) and any other tool exit 6 and change nothing; a word other than `on` or `off` exits 2. Start the tool again so it reads the change.
 
 ### `pluxy tool disconnect <tool>`
 
-Put back a coding tool's settings as they were before pluxy tool connect, remove the client key it made and the add-on it installed. Pluxy's agent tools go with them: the MCP server and the permissions connect added are taken out, and a file connect made for them is removed. For a tool pluxy added only its agent tools to (`pluxy tool agent-tools <tool> on` on a tool connected another way, such as from the desktop app), it takes those out, says the tool's settings still point at pluxy, and leaves them for whatever made them to undo.
+Put back a coding tool's settings as they were before pluxy tool connect, remove the client key it made and the add-on it installed. It runs the add-on even when the add-on is turned off. Pluxy's agent tools go with them: the MCP server and the permissions connect added are taken out, and a file connect made for them is removed. For a tool pluxy added only its agent tools to (`pluxy tool agent-tools <tool> on` on a tool connected another way, such as from the desktop app), it takes those out, says the tool's settings still point at pluxy, and leaves them for whatever made them to undo.
 
 ### `pluxy tool test <tool>`
 
@@ -1233,6 +1247,17 @@ Tailscale cannot be reached, it exits 6 with the fix (exit 1 for `tailscale_fail
 `no_answer`, as for `share`), and core removes its route once Tailscale is back. A
 `tailscale_failed` can also come after the route was removed, when pluxy could not delete its
 record of the share; core deletes it later.
+
+Once pluxy's route is gone, core ends the link connection of each device that came through the
+share at once, so the home's `pluxy device list` shows those devices offline then: Tailscale stops
+answering the share's address but leaves a connection that is in use open. Core cannot tell
+`tailscale serve` from another proxy on this computer, so it ends every device connection that
+reaches it from this computer with forwarding headers, such as `X-Forwarded-For`; a device that comes
+through another such proxy, or another `tailscale serve` route to core, connects again within about a
+second. When the share is the route pluxy took over at its share port, one that served core exactly
+so before the share, that route stays and so do its connections; connections through any other route
+or proxy to core are ended only when pluxy removes a route of its own, and when no route was removed,
+such as when Tailscale is gone, nothing is ended. A device linked at the share's address stays offline while core is not shared.
 
 ## Routing and models
 
@@ -1630,13 +1655,24 @@ known price, and adds how many had none when only some did. Prices and how a cos
 
 ### `pluxy usage events`
 
-Recorded requests, oldest first or newest first with --before. The KEY column names the client key
+Recorded requests, oldest first, or newest first with --before or --last. `--last <n>` is the newest
+`n` events, newest first, and takes the filters: `pluxy usage events --failed true --last 1` is the
+newest failure. It is the same as `--before 0 --limit <n>`, so it cannot be combined with `--after`,
+`--before` or `--limit` (exit 2). `TRACE` is the request's trace ID, the one `pluxy log request <id>`
+takes (`-` for a request recorded before core kept it for every request). The KEY column names the client key
 a request came with as `label (id)` when it has a label, or `package <id>` for a request a package made through core.
 On a home, when the page holds requests its devices served, a `DEVICE` column names the device of
 each, and `(this pluxy)` for the home's own ([link.md](link.md#usage-a-device-sends-its-home)). `FIRST TOKEN` is
 the time to first token (`-` when the request had no output). `COST` is the request's cost, with
 `sub` after it for a subscription request priced at API prices; `no price` when core has no price for
 the model, `-` when there is nothing to price.
+
+When any event listed failed with a message, the table ends with `ERROR`, the message the client was
+sent (one line, at most 300 characters, with secrets removed), and when any event told the client when
+to try again, with `RETRY AT` before it: that time in your local time, from `Retry-After` or, when
+every account is out of quota, the time quota comes back. Both are `-` for a request that has none.
+`--json` prints core's reply as it is, where each event's `error` and `retry_at` are in
+[`GET /usage/events`](management-api.md#usage).
 
 | Flag | What it does |
 | --- | --- |
@@ -1647,6 +1683,7 @@ the model, `-` when there is nothing to price.
 | `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself. A name two devices share is refused, and the command lists their core IDs |
 | `--error-code <value>` | only requests that failed with this error code, such as rate_limit (separate several with commas) |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
+| `--last <n>` | the newest n events, newest first (1 or greater; not with --after, --before or --limit) |
 | `--limit <n>` | at most this many events (0 or greater; default: core's, 100; negative values exit 2) |
 | `--model <value>` | only this model |
 | `--provider <value>` | only this provider (extension) |

@@ -107,7 +107,11 @@ at). A machine that answers none of its requests in time, as for a few seconds a
 comes up here or there, is not taken for one without a home: it says how many machines did not
 answer, to look again in a moment. Plain `http` goes only to an address a link may use over plain `http`
 ([below](#addresses-and-transport)), so each address it finds is one the link takes: while
-Tailscale here runs in userspace networking, it tries only `https` at tailnet machines. Of a home's addresses it keeps the `https` name first, then
+Tailscale here runs in userspace networking, or does not encrypt yet, it tries only `https` at tailnet machines,
+and when it then finds no home it says so (`https_only` in `note`, with the reason and the fix: Tailscale with its own
+network interface, or an address of the home this computer reaches without Tailscale, such as an `https://` one). In
+userspace networking this computer's own connections to tailnet addresses never reach the tailnet, `https` ones included,
+so a home on the tailnet is found only from a computer whose Tailscale has its own network interface. Of a home's addresses it keeps the `https` name first, then
 the address on port 7589, then the `http` name. A home on another port, or one only reachable
 some other way, is not found: give its address. When there was nothing to look at, it says why:
 no method that sees other machines works here (such as Tailscale not installed or not running,
@@ -156,7 +160,7 @@ side sends JSON messages:
 | `{"type": "unlinked", "reason"}` | home | the device was removed, or its core id is not the one it linked with: it deletes `state/home-link.json` and is standalone again |
 | `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
 | `{"type": "keys", "client", "quota"}` | home | the home's client keys and quota keys, whole: sent when the device connects and again each time one is added, removed or renamed. Each is `{"id", "sha256", "masked", "label"}`: its ID and label as `pluxy key list` shows them on the home, its masked form, and the SHA-256 of the key in hex, never the key itself. The device keeps exactly these, as below |
-| `{"type": "settings", "format", "config", "packages"}` | home | the settings the home owns, whole: sent when the device connects and again each time one changes. `format` is `1`; a device ignores a `format` it does not know and keeps what it had. `config` is a JSON object, at most 1 MiB, in the config file's own keys: the home's `routing` section and, for each extension with model names, its `model_alias` and `excluded_models` under `extensions`. `packages` lists the packages installed on the home (at most 256), each `{"id", "enabled"}`. The device keeps exactly these, as below |
+| `{"type": "settings", "format", "config", "packages"}` | home | the settings the home owns, whole: sent when the device connects and again each time one changes. `format` is `1`; a device ignores a `format` it does not know and keeps what it had. `config` is a JSON object, at most 1 MiB, in the config file's own keys: the home's `routing` section and, for each extension with model names, its `model_alias` and `excluded_models` under `extensions`. `packages` lists the packages installed on the home (at most 256), each `{"id", "enabled", "version"}`: `version` is the version the home runs, left out for a package the home runs as a trial. The device keeps exactly these, as below, and leaves out a `version` that is not a valid version; a home that sends no `version` (an older one) is followed as before, without versions |
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 | `{"type": "usage", "seq", "records"}` | device | usage records the home has not acknowledged, oldest first: at most 200, in at most 48 KiB. They are numbered `seq`, `seq`+1, and so on, in the order the device made them ([below](#usage-a-device-sends-its-home)) |
@@ -231,7 +235,7 @@ minutes before it expires, and refuses to sign in to, edit or remove it (409 `co
 one off and on. A lent account whose ID is already one of the device's own is not used. It serves a
 lent account only with the same extension installed. A device gets the providers it is lent: when a
 lent account's extension is not installed, the device installs that package, as `pluxy ext install`
-would. The home's lease decides which provider IDs a device installs: the extension named by each
+would, at the version its home runs when the home has it ([Settings a home manages](#settings-a-home-manages)). The home's lease decides which provider IDs a device installs: the extension named by each
 lent account, and nothing else. Only packages that come with pluxy, or that come from a verified
 registry the device trusts, are installed. An unverified package is never installed by the device,
 so pluxy never installs one without a person's consent (`pluxy ext install <id>` asks for it). A
@@ -363,11 +367,11 @@ and over plain `http` only to this computer (loopback) or to an address a networ
 For Tailscale that is a machine on the tailnet, this one included, while Tailscale runs here
 with its own network interface (WireGuard encrypts it; in userspace networking this computer's
 connections to tailnet addresses do not go through Tailscale, so none counts), as Tailscale said at
-most a second earlier; an address in 100.64.0.0/10 that is not on the tailnet counts as any other
-network's. The device checks each address it dials, after resolving a name such as the MagicDNS name
-of the home's Tailscale share, so a device linked through the share on a tailnet without HTTPS
-certificates moves its sign-ins, and a name that resolves elsewhere by the time the move is sent gets
-nothing. Any other plain `http` address is refused before the move starts, with 400
+most a second earlier; an address in 100.64.0.0/10 or fd7a:115c:a1e0::/48 that is not on the
+tailnet counts as any other network's. The device checks each address it dials, after resolving a
+name such as the MagicDNS name of the home's Tailscale share, so a device linked through the share on
+a tailnet without HTTPS certificates moves its sign-ins, and a name that resolves elsewhere by the
+time the move is sent gets nothing. Any other plain `http` address is refused before the move starts, with 400
 `invalid_request`, and nothing changes: on a tailnet without HTTPS certificates, link to the home at
 its Tailscale share or tailnet address, with Tailscale running on the device on its own network
 interface, not in userspace networking; elsewhere, link to the home's `https://` address. The home gives its
@@ -448,7 +452,7 @@ only stays with the device as well.
 | `agent_keys` | device | the keys agents reach this pluxy's own tools with; a home does not share them |
 | `routing`, with `routing.chains` | home | strategy, session affinity, tries, waits, cooldowns, time limits, quota replies and fallback chains: the home's whole section replaces the device's |
 | `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | home | the home's model names, for every extension: the device's own are set aside while it is linked |
-| installed extensions, and whether each is turned on | home | the device installs and follows the home's, as below; the ones only the device has stay its own |
+| installed extensions, their versions, and whether each is turned on | home | the device installs and follows the home's, as below; the ones only the device has stay its own |
 | an account's `spend_paid_usage` and the rest of its routing fields | the account's owner | the accounts the home lends carry the home's ([Accounts a home lends](#accounts-a-home-lends)); the device's own accounts keep theirs |
 | `extensions.<id>.accounts`, `idle_stop_ms`, `drain_timeout_ms`, `restart`, `extension` | device | how this machine runs its extensions, and its own accounts |
 | `listen`, `tls`, `cors`, `trusted_proxies`, `management_key`, `management_allow_remote`, `proxy_url` | device | its network |
@@ -478,16 +482,20 @@ message that names the home: `pluxy settings set` of a `routing.` or `extensions
 which the panel's config editor uses), and a restore of a config history revision that does the same
 (`POST /config/history/{id}/restore`). The same holds for the extensions the home has: `pluxy ext
 enable`, `disable`, `remove`, `install`, `update`, `try`, `keep` and `rollback` refuse one (`pin` and
-`unpin` stay the device's own), and nothing else on the device installs, turns on, updates or removes
+`unpin` stay the device's own, but `pin <id>@<version>` of another version than the device runs is
+refused, as it installs one), and nothing else on the device installs, turns on, updates or removes
 one: `pluxy setup apply` and the first-run setup give such a pick an error that names the home,
 unless the device already has it turned on; connecting a coding tool whose add-on the home has, while
 the device lacks it or has it turned off, fails with 409 `conflict` naming the home, and
-disconnecting one leaves the add-on installed; the switch from CLIProxyAPI skips installing it and
+disconnecting one, or taking its agent tools out, runs the add-on even while it is turned off and
+leaves it installed (a device that lacks the add-on gets a 409 `conflict` naming the home, which says
+to turn it on there or to undo the change in the tool's files by hand); a revoked copy the device has is replaced by the version the home runs once the home runs one that a registry this device uses offers, so `pluxy ext update <id>` on the home is the fix, and until then the 409 `conflict` of connecting, disconnecting or taking the agent tools out says so (and, for a copy pinned on the device, to unpin it; for a home that does not send its version, to remove the add-on on the home, after which the device keeps its copy as its own and can update it); the switch from CLIProxyAPI skips installing it and
 says the device installs what the home has turned on; an old config setting that moved into such a
 package, such as `routing.ignition`, stays in the config until the home has the package turned on
 (core logs why once); and `packages.auto_update` leaves it as it is. The device still gives an
 extension that comes with pluxy the files its own pluxy comes with after pluxy is updated, and rolls
-one back that crashes right after an update. Change them on the home, and the device follows.
+one back that crashes right after an update; it then follows the home's version again as below.
+Change them on the home, and the device follows.
 `pluxy settings list` and the settings schema mark them as managed on the home (`home` in
 `GET /settings/schema`), `pluxy chain list` says so (`home` in `GET /chains`), and the panel and
 the app show those rows turned off, saying "Managed on your home" with its name. Editing the config
@@ -499,7 +507,25 @@ installs it if it is turned on at the home and the device lacks it (only a packa
 one that comes with pluxy, or one from a verified registry the device trusts, never an unverified one
 without a person's consent, logged as `link: installed the <id> extension the home has installed`,
 and tried again 10 minutes after a failure). It then turns the extension on or off to match the
-home, also when the device already runs it, each time the home's list changes. An extension the home
+home, also when the device already runs it, each time the home's list changes.
+
+The device runs the version of each extension that its home runs. It installs that version when it
+installs one of the home's extensions, and when the version it runs differs from the home's, it
+installs the home's, newer or older, logged as `link: this device now runs the <id> extension
+<version>, as the home does`. It takes that version from the source it installed the extension
+from, or else from the first of its registries that offers it, by the same rules: only a package
+pluxy vouches for, one install at a time. When none of them offers that version (for example a
+package that comes with pluxy, while the home runs another pluxy version and no registry the device
+uses has the home's), or the install fails, the device keeps the version it runs, logs why once, and
+tries again every 10 minutes, and at once when the home's version changes. For a package that comes
+with pluxy the log line says what to do: update pluxy on the device or on the home until both run the
+same version (`pluxy link status` shows the home's version, `pluxy status` this pluxy's), and the
+device then moves to the home's version by itself. A device that lacks the
+extension then installs the version its registries offer and moves to the home's once one offers
+it. A pin stays the device's own: a pinned extension keeps its version, logged once, and follows
+the home again once it is unpinned (`pluxy ext unpin <id>`). A version the device rolled back
+because it crashed right after it was installed is not installed again until the home runs another
+version. A home that sends no versions (an older one) leaves each device on the versions it runs. An extension the home
 has turned off is not installed on a device that lacks it, and the accounts the home lends of it are
 taken off the device as well. When the home removes an extension, the device turns it off and keeps
 it installed as its own: a removed extension stops running on the device, and the device can then
@@ -530,6 +556,7 @@ fields, as [management-api.md](management-api.md#usage) describes them:
 | `chain_step`, `why`, `attempts` | how routing chose the account, and how many accounts the request went to |
 | `key_id`, `label` | the client key's ID and label as `pluxy key list` shows them, never the key or its hash |
 | `failed`, `status`, `error_code` | how the request ended |
+| `error`, `retry_at` | a failed request's message and when its reply told the client to try again, as the device recorded them; the home cleans `error` again before it stores it |
 | `tokens`, `cost_usd`, `cost_missing`, `cost_source` | the token counts and the cost as the device worked it out |
 
 The home stores each record in its own usage, tagged with the device: `device` (its core id) and
@@ -588,24 +615,29 @@ and records it had not sent stay only in its own usage.
 
 A device sends its token over `https` with the usual certificate checks, or over plain `http` only
 to an address on this computer (loopback), on a home network (`10.0.0.0/8`, `172.16.0.0/12`,
-`192.168.0.0/16`, `fc00::/7`, link-local addresses), or one a network method encrypts, as a move
-does ([above](#moving-a-sign-in-to-the-home)): for Tailscale, a machine on the tailnet while
-Tailscale runs on the device with its own network interface. An address in `100.64.0.0/10` counts
-only that way: the range is also the one some internet providers use for their own address
-translation, and with Tailscale stopped or in userspace networking, traffic to a tailnet address
-leaves the device unencrypted. The device checks each address it dials, after resolving a name, on
+`192.168.0.0/16`, `fc00::/7` except Tailscale's `fd7a:115c:a1e0::/48`, link-local addresses), or
+one a network method encrypts, as a move does ([above](#moving-a-sign-in-to-the-home)): for
+Tailscale, a machine on the tailnet while Tailscale runs on the device with its own network
+interface. An address in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` counts only that way: the first
+range is also the one some internet providers use for their own address translation, and with
+Tailscale stopped or in userspace networking, traffic to a tailnet address of either range leaves
+the device unencrypted. The device checks each address it dials, after resolving a name, on
 every call and every reconnect, on a new connection each time. A plain `http` address anywhere
 else is refused before connecting, with a message to link to the home's tailnet address, with
 Tailscale running on the device on its own network interface, not in userspace networking, or else
 to give the home's `https://` address: `pluxy link` and
 [`POST /link`](management-api.md#devices-and-home-link) fail with it at once. A link request
 already waiting for the home's approval keeps asking, with the same back-off, until it is approved,
-declined or expires, since Tailscale may be back by then. A linked device whose Tailscale stops
-keeps the connection it has open until that connection fails by itself, and the token is not sent
-again on it; the device then goes `offline` with the message as `last_error` (`pluxy link status`),
-opens no new connection, and connects again once Tailscale encrypts the address again. Anything that answers at a plain `http`
-address can read the device's token, so use plain `http` only on a network you trust. Link calls go
-to the home directly, never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
+declined or expires, since Tailscale may be back by then. A linked device checks the address of
+its open plain `http` connection again every 30 seconds, when it pings the home, with a reading of
+Tailscale at most a second old. Once that address is no longer allowed (Tailscale stopped or went
+to userspace networking), it closes the connection at once and goes `offline` with the message as
+`last_error` (`pluxy link status`). So after Tailscale stops, the device keeps using that
+connection, no longer encrypted, for up to 30 seconds and the time Tailscale takes to answer, though
+it never sends its token again on it. It opens no new connection until Tailscale encrypts the
+address again, then connects again. Anything that answers at a plain `http` address can read the
+device's token, so use plain `http` only on a network you trust. Link calls go to the home directly,
+never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
 
 ### Addresses the home gives
 
@@ -616,9 +648,9 @@ computer's network interfaces (IPv6 link-local addresses are left out). A loopba
 none. Each is labelled by kind: `tailnet` (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), `home` (the
 home network ranges above, and link-local), or `other`. With plain `http`, an address a device
 would refuse is left out, not listed: only home network addresses and those a network method here
-encrypts are given (an address in `100.64.0.0/10` only while Tailscale runs here with its own
-network interface and the address is this computer's on the tailnet), and when that leaves none,
-`why` is `needs_https`.
+encrypts are given (an address in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` only while Tailscale
+runs here with its own network interface and the address is this computer's on the tailnet), and
+when that leaves none, `why` is `needs_https`.
 
 These are the `local` network method's addresses ([`GET /network`](management-api.md#network)).
 The home gives its devices every method's addresses, best first: a share through a method, then
@@ -630,7 +662,11 @@ MagicDNS name and the port, `:80` or `:8080`; the port is written out because `p
 `http://` address without one as port 7589. Then `reachable` is true even when core listens only on
 this computer. A tailnet IP address is not given for the share: Tailscale serves it only under the
 MagicDNS name. While Tailscale runs and core listens on an address the tailnet reaches, the
-computer's MagicDNS name with core's port comes next, before its tailnet IP addresses. The home
+computer's MagicDNS name with core's port comes next, before its tailnet IP addresses.
+While Tailscale runs in userspace networking, tailscaled passes the tailnet's connections to this
+computer on to `127.0.0.1` at the same port, so core listening on `127.0.0.1` is reached at those addresses too;
+core listening on any other single address is not, and when that leaves a home with no address
+but ones that need `https`, `GET /devices` carries Tailscale's `userspace_networking` note with `why`. The home
 waits at most 2 seconds for Tailscale's answer; past that it gives the other addresses. It reuses
 an answer from Tailscale for 5 seconds.
 
@@ -644,7 +680,9 @@ the `Tailscale` service is not running as LocalSystem, the Tailscale
 method's status carries the `devices_at_loopback` note
 ([management-api.md](management-api.md#network)). The share stays while
 core is stopped and after the home restarts, until `pluxy network unshare tailscale` or `pluxy
-uninstall` ([cli.md](cli.md#pluxy-network-share-method)).
+uninstall` ([cli.md](cli.md#pluxy-network-share-method)). Unsharing ends the link connections of
+the devices that came through the share at once, so the home lists them offline then
+([cli.md](cli.md#pluxy-network-unshare-method)).
 
 ## Link routes
 
@@ -669,7 +707,11 @@ under `/v0/link/` that is no call (404 `not_found`) and for a call made with ano
 A wrong secret or link token is 401 `unauthorized` and counts toward the same per-address lockout
 as a wrong management key from another machine ([management-api.md](management-api.md#where-a-call-comes-from)):
 five in a row block the address for 30 minutes, for link calls and for management calls from
-other machines alike. Unlike a management call, a link call from this machine is counted too, on
+other machines alike, and a call Tailscale passes on to `127.0.0.1` whose tailnet device core learns
+counts at that device's address ([management-api.md](management-api.md#where-a-call-comes-from)).
+Other calls that Tailscale passes on to `127.0.0.1` are the exception: their link
+tokens go on that count at `127.0.0.1`, while their management keys go on a count of 50 that all such
+calls share ([management-api.md](management-api.md#where-a-call-comes-from)), so neither blocks the other. Unlike a management call, a link call from this machine is counted too, on
 that same per-address count, and a right secret or link token does not clear it (anyone can get a
 request secret, so it must not undo wrong management keys). This machine's own management calls
 have a separate, 10-second count that link calls do not touch. A call with no token is 401 and

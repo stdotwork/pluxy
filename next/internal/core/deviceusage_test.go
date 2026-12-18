@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/link"
@@ -251,5 +252,26 @@ func TestTheUsageAPIRefusesADeviceNameTwoDevicesShare(t *testing.T) {
 		if r := manageCall(t, h, http.MethodGet, "/usage/events?device="+v, ""); r.Code != http.StatusOK {
 			t.Fatalf("device=%s = %d (%s), want 200", v, r.Code, r.Body)
 		}
+	}
+}
+
+func TestADevicesFailureDetailReachesItsHomeCleaned(t *testing.T) {
+	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
+	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices})
+	now := time.Now().UTC().Truncate(time.Second)
+	retry := now.Add(time.Hour)
+	sent := sharedUsage{Timestamp: now, Model: "m", Failed: true, Status: 429, ErrorCode: "rate_limit",
+		Error: "slow down\n" + strings.Repeat("x", 400), RetryAt: &retry}
+	if n, err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{sharedRecord(t, sent)}); err != nil || n != 1 {
+		t.Fatalf("takeDeviceUsage = %d, %v", n, err)
+	}
+	var events management.UsageEventsReply
+	r := manageCall(t, c.Management(), http.MethodGet, "/usage/events?device="+laptopID, "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &events) != nil || len(events.Events) != 1 {
+		t.Fatalf("GET /usage/events = %d (%s)", r.Code, r.Body)
+	}
+	e := events.Events[0]
+	if !strings.HasPrefix(e.Error, "slow down x") || strings.Contains(e.Error, "\n") || utf8.RuneCountInString(e.Error) != usage.MaxErrorRunes || e.RetryAt == nil || !e.RetryAt.Equal(retry) {
+		t.Errorf("home's event: error %q, retry_at %v", e.Error, e.RetryAt)
 	}
 }
