@@ -412,7 +412,7 @@ func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
 	cfg := lifecycleConfig(pkg, g, map[string]any{
-		"restart": map[string]any{"backoff_ms": 50, "max_backoff_ms": 100, "quarantine_after": 3, "stable_ms": 60000},
+		"restart": map[string]any{"backoff_ms": 50, "max_backoff_ms": 60000, "quarantine_after": 3, "stable_ms": 60000},
 	})
 	base, _, _ := runCoreArgs(t, cfg, noWatch...)
 	askOK(t, base, "plain")
