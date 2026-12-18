@@ -81,8 +81,7 @@ const t = strings("devices", {
   otherNetwork: "Other",
   local:
     "This pluxy only listens on this computer, so no other computer can reach it, and no device can link yet.",
-  localHow: "Turn on {network}, then come back here.",
-  localHowApp: "Turn on {network}, or share it on your tailnet from {sharing}. Then come back here.",
+  localHow: "Turn on {network}, or share it on your tailnet from {sharing}. Then come back here.",
   needsHttps:
     "This computer's addresses are not on a home network or a tailnet, and a device links to those only over https.",
   needsHttpsHow: "Turn on Use HTTPS in {network}, then come back here.",
@@ -94,6 +93,7 @@ const t = strings("devices", {
   network: "Network settings",
   openToOthers: "Open to other computers",
   sharing: "Sharing",
+  remoteAccess: "Remote access",
   waiting: "Waiting for you",
   waitingAbout: "Check that your device shows the same three words before you approve it.",
   request: "Link request from {name}",
@@ -411,9 +411,13 @@ function NoAddress(props: { why: NoAddressWhy; note?: NetworkNote; sharing: bool
         <Notice tone="warn">
           <p>{t("local")}</p>
           <p>
-            {rich(t(props.sharing ? "localHowApp" : "localHow"), {
+            {rich(t("localHow"), {
               network: <a href="#/settings/network">{t("openToOthers")}</a>,
-              sharing: <a href="#/settings/sharing">{t("sharing")}</a>,
+              sharing: props.sharing ? (
+                <a href="#/settings/sharing">{t("sharing")}</a>
+              ) : (
+                <a href="#/settings/remote">{t("remoteAccess")}</a>
+              ),
             })}
           </p>
         </Notice>

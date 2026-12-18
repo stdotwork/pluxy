@@ -75,6 +75,7 @@ describe("what it lists", () => {
       "Log",
       "Updates",
       "Network",
+      "Remote access",
       "Keys & access",
       "Devices",
       "Config file",
