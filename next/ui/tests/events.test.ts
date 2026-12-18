@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import { type CoreEvent, createEventHub, type EventSignal, STABLE_MS } from "../kit/events";
+import { type CoreEvent, createEventHub, type EventSignal, MAX_STREAM_TYPES, STABLE_MS } from "../kit/events";
 import type { Host } from "../kit/host";
 
 beforeEach(() => {
@@ -214,4 +214,68 @@ test("a listener that joins a live stream is told at once", () => {
     (live) => states.push(live),
   );
   expect(states).toEqual([true]);
+});
+
+test("the stream asks core only for the types its listeners want", () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host);
+  listen(hub, ["package.changed", "link.changed"]);
+  expect(opens[0]?.types).toEqual(["link.changed", "package.changed"]);
+});
+
+test("a listener that wants a type the stream lacks opens it once more with every wanted type, and all read again", async () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host);
+  const packages = listen(hub, ["package.changed"]);
+  (opens[0] as Open).on(event("ready", { id: 0 }));
+  const requests = listen(hub, ["request.started"]);
+  const links = listen(hub, ["link.changed"]);
+  expect(opens).toHaveLength(1);
+  await Promise.resolve();
+  expect(opens).toHaveLength(2);
+  expect(opens[0]?.stopped).toBe(true);
+  expect(opens[1]?.types).toEqual(["link.changed", "package.changed", "request.started"]);
+  (opens[0] as Open).on(event("package.changed", { id: 9 }));
+  (opens[1] as Open).on(event("ready", { id: 0 }));
+  expect(packages.got).toEqual([{ kind: "resync" }, { kind: "resync" }]);
+  expect(requests.got).toEqual([{ kind: "resync" }]);
+  expect(links.got).toEqual([{ kind: "resync" }]);
+});
+
+test("a listener the stream already serves, or one leaving, does not open it again", async () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host);
+  listen(hub, ["package.changed", "link.changed"]);
+  const narrower = listen(hub, ["link.changed"]);
+  narrower.off();
+  await Promise.resolve();
+  expect(opens).toHaveLength(1);
+});
+
+test("a listener with no types, or more types than one stream takes, makes the stream carry every type", async () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host);
+  listen(hub, ["package.changed"]);
+  listen(hub);
+  await Promise.resolve();
+  expect(opens[1]?.types).toEqual([]);
+
+  const other = fakeHost();
+  const many = createEventHub(other.host);
+  listen(
+    many,
+    Array.from({ length: MAX_STREAM_TYPES + 1 }, (_, i) => `t${i}`),
+  );
+  expect(other.opens[0]?.types).toEqual([]);
+});
+
+test("a stream that ended opens again with the types wanted then", () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host);
+  const packages = listen(hub, ["package.changed"]);
+  listen(hub, ["link.changed"]);
+  (opens[0] as Open).ended();
+  packages.off();
+  jest.advanceTimersByTime(1_000);
+  expect(opens.at(-1)?.types).toEqual(["link.changed"]);
 });

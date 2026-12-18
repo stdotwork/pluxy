@@ -23,6 +23,7 @@ export const NO_RETRY = new Set(["unauthorized", "unsupported"]);
 export const FIRST_RETRY_MS = 1_000;
 export const LAST_RETRY_MS = 30_000;
 export const STABLE_MS = 10_000;
+export const MAX_STREAM_TYPES = 16;
 
 interface Listener {
   types: ReadonlySet<string> | undefined;
@@ -49,6 +50,20 @@ export function createEventHub(host: Host): EventHub {
   let delay = FIRST_RETRY_MS;
   let run = 0;
   let live = false;
+  let streamTypes: readonly string[] | undefined;
+  let widen = false;
+
+  const wanted = (): string[] => {
+    const all = new Set<string>();
+    for (const l of listeners) {
+      if (!l.types) return [];
+      for (const t of l.types) all.add(t);
+    }
+    return all.size > MAX_STREAM_TYPES ? [] : [...all].sort();
+  };
+
+  const covers = (have: readonly string[], want: readonly string[]) =>
+    have.length === 0 || (want.length > 0 && want.every((t) => have.includes(t)));
 
   const setLive = (next: boolean) => {
     if (live === next) return;
@@ -71,16 +86,29 @@ export function createEventHub(host: Host): EventHub {
     stable = undefined;
     const s = stop;
     stop = undefined;
+    streamTypes = undefined;
     live = false;
     s?.();
+  };
+
+  const reopen = () => {
+    widen = false;
+    if (!stop || streamTypes === undefined || covers(streamTypes, wanted())) return;
+    run++;
+    const s = stop;
+    stop = undefined;
+    s();
+    open();
   };
 
   const open = () => {
     if (!host.events || listeners.size === 0) return;
     const mine = ++run;
     retry = undefined;
+    const types = wanted();
+    streamTypes = types;
     stop = host.events(
-      [],
+      types,
       (event) => {
         if (mine !== run) return;
         if (event.type === "ready") {
@@ -100,6 +128,7 @@ export function createEventHub(host: Host): EventHub {
         clearTimeout(stable);
         stable = undefined;
         stop = undefined;
+        streamTypes = undefined;
         setLive(false);
         if (listeners.size === 0 || (why !== undefined && NO_RETRY.has(why))) return;
         retry = setTimeout(open, delay);
@@ -116,6 +145,9 @@ export function createEventHub(host: Host): EventHub {
       if (listeners.size === 1) {
         delay = FIRST_RETRY_MS;
         open();
+      } else if (!widen && stop && streamTypes !== undefined && !covers(streamTypes, wanted())) {
+        widen = true;
+        queueMicrotask(reopen);
       }
       return () => {
         if (!listeners.delete(listener)) return;
