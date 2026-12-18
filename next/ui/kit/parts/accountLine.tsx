@@ -22,6 +22,7 @@ const t = strings("parts.accountLine", {
   paidPerUse: "Paid per use",
   fromHome: "From your home",
   moving: "Moving to your home: not refreshed until it confirms",
+  movingKey: "Moving to your home: waiting for it to confirm",
   requestsWeek: { one: "{n} request this week", other: "{n} requests this week" },
   noRequestsWeek: "No requests this week",
   notRead: "Quota not read yet",
@@ -283,7 +284,7 @@ export function AccountLine(props: {
         {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
         {a.moving && (
           <span class="al-moving" data-part="account-moving">
-            {t("moving")}
+            {t(a.kind === "api_key" ? "movingKey" : "moving")}
           </span>
         )}
         {s.fix && (

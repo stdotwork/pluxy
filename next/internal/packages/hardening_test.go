@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -328,15 +329,25 @@ func TestCancelledGitStopsItsChildren(t *testing.T) {
 	sleeper := filepath.Join(sleeperDir, testenv.Program(t, sleeperDir, "sleeper", "PACKAGESTEST_PROGRAM=sleep"))
 	fake := filepath.Join(dir, testenv.Program(t, dir, "git", "PACKAGESTEST_PROGRAM=git", "PACKAGESTEST_SLEEPER="+sleeper, "PACKAGESTEST_PIDFILE="+pidFile))
 	setFor(t, &gitProgram, fake)
-	setFor(t, &GitTimeout, 300*time.Millisecond)
 	in, _ := installer(t, "")
-	if s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceGit, URL: "https://git.example.com/acme/x.git"}}); err == nil {
-		s.Discard()
-		t.Fatal("the fake git that never finishes installed something")
+	var b []byte
+	for _, limit := range []time.Duration{300 * time.Millisecond, 2 * time.Second, 5 * time.Second} {
+		setFor(t, &GitTimeout, limit)
+		if s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceGit, URL: "https://git.example.com/acme/x.git"}}); err == nil {
+			s.Discard()
+			t.Fatal("the fake git that never finishes installed something")
+		}
+		var err error
+		if b, err = os.ReadFile(pidFile); err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		t.Logf("the clone was cancelled after %s, before the fake git started its child: trying again with longer", limit)
 	}
-	b, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
+	if b == nil {
+		t.Fatal("the fake git never started its child before the clone was cancelled")
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 	if err != nil {

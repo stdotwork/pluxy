@@ -28,7 +28,7 @@ Core's own index of its API calls is `GET /v0/management/` ([management-api.md](
 
 A command that changes the config file takes one more flag, `--if-match <hash>`: `pluxy config apply`,
 `config restore`, `key add`, `key set`, `key remove`, `key quota add`, `key quota set`,
-`key quota remove`, `chain set`, `chain remove`, `ext keys add`, `ext keys remove` and
+`key quota remove`, `key agent add`, `key agent set`, `key agent remove`, `chain set`, `chain remove`, `ext keys add`, `ext keys remove` and
 `settings set`. Core saves the change only while the config file still has that version, the `hash`
 that `pluxy config show --json` or `pluxy settings list --json` prints (`sha256:<hex>`; `*` matches any); when
 the file changed since, core refuses it, nothing is written, and the command exits 6, so an agent
@@ -247,15 +247,30 @@ computer, with the management key in `$PLUXY_MANAGEMENT_KEY`; `--config` and `--
 | --- | --- |
 | `status` | Whether anything needs the person (accounts signed out, broken, cooling or out of quota, with why, until when and the fix), and the quota left per provider and when it resets, as `pluxy glance` and `pluxy account list` |
 | `quota` | Each account's plan, health and limits, with share left and reset time; `provider` narrows it to one provider |
-| `refresh_quota` | Reads one account's quota from its provider now, as `pluxy account quota <id>`; it sends no model request |
+| `refresh_quota` | Reads one account's quota from its provider now, as `pluxy account quota <id>`; it sends no model request. Over `/mcp` it reuses a reading less than a minute old |
 | `models` | The models clients can ask for, with their provider and accounts; `provider` narrows it |
-| `route` | The accounts a request for a model would try now, in order, and why each other account that offers it is left out, as `pluxy route`; a model no account offers is an answer with `served` `false`, not an error |
+| `route` | The accounts a request for a model would try now, in order, and why each other account that offers it is left out, as `pluxy route`; a model no account offers is an answer with `served` `false`, not an error. For the calling session (below), or the one `session` names, it is `pluxy route --session`: the account the session is pinned or bound to comes first |
 | `recent_requests` | The newest requests, newest first (`limit`, at most 50), only failed ones with `failed` `true`, and only recent ones with `since` (such as `24h`), each with its trace ID, status, error code and, for a failed one, `error` (the message the client was sent) and `retry_at` (when it was told to try again) |
-| `request_detail` | One request's log by its trace ID, as `pluxy log request`, without the request bodies (the prompts) unless `include_bodies` is `true` |
-| `clients` | The coding tools on core's computer, whether each is connected, and the model it starts with |
+| `request_detail` | One request's log by its trace ID, as `pluxy log request`, without the request bodies (the prompts) unless `include_bodies` is `true`. Over `/mcp` it also leaves out the replies' bodies, the client's address and its headers, and has no `include_bodies` |
+| `clients` | The coding tools on core's computer, whether each is connected, and the model it starts with. Not over `/mcp` |
 | `set_client_model` | Connects a coding tool, or changes the model it starts with, as `pluxy tool connect <tool> --model <model>` |
+| `pin_session` | Pins the calling session (below), or the one `session` names, to the account `account` names, as [`pluxy session pin`](#pluxy-session-pin-session-account), and says how to unpin it |
+| `unpin_session` | Unpins the calling session, or the one `session` names, as [`pluxy session unpin`](#pluxy-session-unpin-session); `was_pinned` says whether it was pinned |
 
-Every tool but `set_client_model` only reads, and says so in its MCP annotations. A tool's answer is
+The calling session is the session ID the coding tool sends pluxy on its model requests, which the
+tool gives its MCP server: Codex sends it on each tool call (`_meta.sessionId`, the `Session-Id`
+header of its requests), OpenCode too (`_meta["ai.opencode/sessionID"]`, its `X-Session-Id`), and
+Claude Code starts the server with `CLAUDE_CODE_SESSION_ID` (its `X-Claude-Code-Session-Id`), which
+`pluxy mcp` reads only when the client that started it says it is Claude Code. An OpenCode subagent's
+or fork's requests carry the ID of the session it came from while its tool calls carry its own, so a
+pin made inside one covers none of its requests; pin the session it came from, which covers them. The
+Claude Code variable stays as it was when the server started: after `/clear`, Claude Code's requests
+are a new session while the server still holds the old ID, so `pin_session` says to pin the new
+conversation by calling it again after `/clear` with `session` set to the value of
+`$CLAUDE_CODE_SESSION_ID` in Claude Code's shell, which follows it. A tool that gives neither (Pi,
+Gemini CLI, Kilo CLI) needs `session`; without it `pin_session` and `unpin_session` say so.
+
+Every tool but `set_client_model`, `pin_session` and `unpin_session` only reads, and says so in its MCP annotations. A tool's answer is
 compact JSON, given both as text and as structured content; times are RFC 3339 in UTC, and
 `resets_in` is the time left when the tool answered. A command that fails is a tool error whose text
 is the command's error message. `pluxy mcp` speaks protocol revision `2026-07-28` and the revisions
@@ -263,7 +278,7 @@ before it that start with `initialize` (`2025-11-25`, `2025-06-18`, `2025-03-26`
 older clients work too.
 
 [`pluxy tool connect`](#pluxy-tool-connect-tool) adds it to Claude Code, Codex, OpenCode, Pi,
-Gemini CLI and Kilo CLI by itself, as the server `pluxy`, with every tool but `set_client_model` allowed to run
+Gemini CLI and Kilo CLI by itself, as the server `pluxy`, with every tool that only reads allowed to run
 without asking (Pi has no setting to ask, so it runs every tool);
 [`pluxy tool agent-tools`](#pluxy-tool-agent-tools-tool-onoff) turns that off and on again. To add
 it by hand, or to another tool:
@@ -275,6 +290,42 @@ codex mcp add pluxy -- pluxy mcp
 
 Other tools take the same command, `pluxy mcp`, as a stdio server in their MCP settings. An argument
 other than its flags exits 2; `pluxy mcp -h` prints its flags.
+
+#### An agent on another computer
+
+An agent on another computer, or in a sandbox that cannot run `pluxy`, reaches the same tools over
+HTTP at core's `/mcp`, with an agent key that [`pluxy key agent add`](#pluxy-key-agent-add) makes and
+prints. That key reaches the tools about accounts and requests that only read and nothing else: not
+`set_client_model`, not `clients`, not the request or reply bodies, the client addresses or the
+headers of the request log (`request_detail` takes no `include_bodies` there), and no other route of
+core; it works whatever `management_allow_remote` says ([management-api.md](management-api.md#agent-tools-over-http)).
+The address is core's as the agent's computer reaches it, such as `http://192.168.1.20:7589/mcp`;
+a new core listens on `127.0.0.1` only, and [`pluxy network`](#pluxy-network) says what to change so
+other computers reach it. Give the agent the address and the key:
+
+```bash
+claude mcp add --transport http pluxy http://192.168.1.20:7589/mcp --header "Authorization: Bearer <agent key>"
+codex mcp add pluxy --url http://192.168.1.20:7589/mcp --bearer-token-env-var MCP_AGENT_KEY
+```
+
+Codex keeps that as `[mcp_servers.pluxy]` with `url` and `bearer_token_env_var = "MCP_AGENT_KEY"` in
+its `config.toml`, and reads the key from that variable in the environment it starts in. T3 Code
+takes the server in its `settings.json` (`~/.t3/userdata/settings.json`), with the key in an
+environment variable too:
+
+```json
+{
+  "mcpServers": {
+    "pluxy": {
+      "url": "http://192.168.1.20:7589/mcp",
+      "headers": { "Authorization": "Bearer ${MCP_AGENT_KEY}" }
+    }
+  }
+}
+```
+
+Other tools take the address as a streamable HTTP server with the header `Authorization: Bearer
+<agent key>`.
 
 | Flag | What it does |
 | --- | --- |
@@ -817,7 +868,7 @@ Print what to paste into a coding tool's config to point it at core, for each to
 
 Point a coding tool on core's machine at core, in one step: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was. It works for `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo` (`grok`, `hermes-agent`, `gemini`, `kilo-cli` and `kilocode` name some of them too), installing the add-on from the packages that come with pluxy when it is not there, and picks the models the tool starts with from the ones core serves; `--model` names the first, and the command says the model the tool starts with. With no account yet, so that core serves no model, a first connect exits 6, writes nothing and says to add an account first. Connecting Claude Code again keeps the models core serves and puts a served one in place of each model core does not serve (by the same tier rule as the first connect), and says which it replaced. A `--model` core does not serve exits 6, writes nothing, and names `pluxy model list`; Claude Code also takes the aliases it resolves itself (`opus`, `sonnet`, `haiku`, `fable`, `best`, `opusplan`) and the `[1m]` suffix, and for Claude Desktop, which takes only Claude model names, a served model of another family is refused with how to give it a Claude name. Pass `--all` instead of a tool name to update every tool that is not set up for the address core answers at now (such as after changing pluxy's port), T3 Code on this computer included; it prints a line per tool and exits 0 unless one could not be updated. `pluxy tool disconnect <tool>` puts the files back and removes what connect added. Each tool's files are where the tool itself reads them, honouring its folder variable (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` for OpenCode, Crush and Kilo CLI, `PI_CODING_AGENT_DIR`, `HERMES_HOME`, `GROK_HOME`, `GEMINI_CLI_HOME` and the others in [the management API](management-api.md#connect-and-disconnect-a-coding-tool)), and the command prints the paths it changed; a core that does not see your shell is told the folders with `pluxy settings set tools.env='{"CODEX_HOME":"/path"}'`.
 
-Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI also gives it pluxy's agent tools: core adds [`pluxy mcp`](#pluxy-mcp) as the tool's MCP server `pluxy` (in Claude Code's `~/.claude.json`, in Codex's `config.toml`, in OpenCode's and Kilo's config files, in Pi's `mcp.json`, in Gemini CLI's `settings.json`, with a policy file beside it), started as this pluxy program with `mcp --config <the config core runs on>`, so the agent always reaches this core with core's local key and the tool's files hold no secret. Its read-only tools run without asking (Claude Code's `permissions.allow` in its settings file lists them; Codex approves them one by one and asks for the rest; OpenCode's and Kilo's `permission` list them and a policy file of Gemini CLI's allows them; Pi asks for nothing, so it runs every tool, `set_client_model` too); `set_client_model`, which changes a tool's settings, still asks in the others. A new connection gets them unless `--agent-tools=false` is given; connecting again keeps them as they are unless `--agent-tools` says otherwise. When they cannot be added the tool is still connected, and the command says why on standard error. When core later starts from another path (the desktop app's core does after an update), it moves the tools' entries to the program it runs now. [`pluxy tool agent-tools`](#pluxy-tool-agent-tools-tool-onoff) turns them off and on alone.
+Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI also gives it pluxy's agent tools: core adds [`pluxy mcp`](#pluxy-mcp) as the tool's MCP server `pluxy` (in Claude Code's `~/.claude.json`, in Codex's `config.toml`, in OpenCode's and Kilo's config files, in Pi's `mcp.json`, in Gemini CLI's `settings.json`, with a policy file beside it), started as this pluxy program with `mcp --config <the config core runs on>`, so the agent always reaches this core with core's local key and the tool's files hold no secret. Its read-only tools run without asking (Claude Code's `permissions.allow` in its settings file lists them; Codex approves them one by one and asks for the rest; OpenCode's and Kilo's `permission` list them and a policy file of Gemini CLI's allows them; Pi asks for nothing, so it runs every tool, `set_client_model` too); `set_client_model`, which changes a tool's settings, and `pin_session` and `unpin_session`, which change routing, still ask in the others. A new connection gets them unless `--agent-tools=false` is given; connecting again keeps them as they are unless `--agent-tools` says otherwise. When they cannot be added the tool is still connected, and the command says why on standard error. When core later starts from another path (the desktop app's core does after an update), it moves the tools' entries to the program it runs now. [`pluxy tool agent-tools`](#pluxy-tool-agent-tools-tool-onoff) turns them off and on alone.
 
 | Flag | What it does |
 | --- | --- |
@@ -934,7 +985,7 @@ Renew an account's credential now.
 
 ### `pluxy account move-to-home <id>`
 
-Move a sign-in this pluxy signed in to itself to its home: the home keeps it, refresh token included, and lends it back to this pluxy, which then deletes its own copy and never refreshes it again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused (exit 2) over plain `http` unless the address is this computer or one a network method encrypts (with Tailscale running here with its own network interface, not userspace networking, a machine on the tailnet, by its address or its MagicDNS name, so the home's Tailscale share works), and for an account whose `proxy_url` or a setting names this computer while the home is on another one. Prints the home's name and the ID it keeps the account under. When the home's pluxy answers without taking it (it has that account already, does not run its extension, no longer knows this device, or is too old to take moves), the command fails, says why, and the account stays here, refreshing again. When the move was sent but the home did not confirm it, the command fails and says the move is pending: the account stays moving, not refreshed, until the home confirms it on the next connect, and `pluxy account list` and `pluxy account show` mark it as moving. When a new sign-in cancels the move while it is on its way, the command fails and says the home took a copy, which it keeps beside this pluxy's.
+Move a sign-in or an API key this pluxy holds itself to its home: the home keeps it (a sign-in with its refresh token) and lends it back to this pluxy, which then deletes its own copy and never refreshes a sign-in again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused (exit 2) over plain `http` unless the address is this computer or one a network method encrypts (with Tailscale running here with its own network interface, not userspace networking, a machine on the tailnet, by its address or its MagicDNS name, so the home's Tailscale share works), and for an account whose `proxy_url` or a setting names this computer while the home is on another one. Prints the home's name and the ID it keeps the account under. When the home's pluxy answers without taking it (it has that account already, does not run its extension, no longer knows this device, or is too old to take moves), the command fails, says why, and the account stays here, refreshing again. When the move was sent but the home did not confirm it, the command fails and says the move is pending: the account stays moving (a sign-in is not refreshed) until the home confirms it on the next connect, and `pluxy account list` and `pluxy account show` mark it as moving. When a new sign-in cancels the move while it is on its way, the command fails and says the home took a copy, which it keeps beside this pluxy's.
 
 ### `pluxy account set <id> <name=value>...`
 
@@ -1186,11 +1237,13 @@ The share lasts until `pluxy network unshare tailscale`: Tailscale keeps serving
 and after this computer restarts, so a home stays reachable across restarts. While core is not
 running, whatever program listens on core's port then gets the requests devices send to the share,
 with their keys; [`pluxy uninstall`](#pluxy-uninstall) removes the share. The home lists
-each device that comes through the share at its tailnet address (on macOS with Tailscale's Standalone
-app or the open-source `tailscaled`, which run as root; behind the Mac App Store app, which does not,
-at `127.0.0.1`; on Windows while Tailscale runs as its `Tailscale` service as LocalSystem, as its installer sets
-it up). Where the home lists them at `127.0.0.1`, or on macOS cannot tell that Tailscale runs
-as root, or on Windows the `Tailscale` service is not running as LocalSystem, the share's output
+each device that comes through the share, and its link request, at `127.0.0.1`, not at the tailnet
+address Serve names: a device can send that header itself through a raw forward
+([link.md](link.md#addresses-the-home-gives)). It counts each device's wrong keys apart where Tailscale
+runs as root (on macOS the Standalone app or the open-source `tailscaled`, not the Mac App Store app;
+on Windows the `Tailscale` service as LocalSystem, as its installer sets it up). Where it cannot
+count them apart (behind the Mac App Store app, on macOS when it cannot tell that Tailscale runs as
+root, or on Windows when the `Tailscale` service is not running as LocalSystem), the share's output
 says so in a `note:`.
 
 When it cannot share, it prints why and `to fix:` with the command or setting on standard error.
@@ -1238,12 +1291,12 @@ such as when Tailscale is gone, nothing is ended. A device linked at the share's
 
 ### `pluxy route <model>`
 
-The accounts a request for a model would try now, in order, and why each other account is left out. Nothing is sent. The table of accounts to try shows, for each, why it sits there (`pinned`, only account, first choice, last free in its group, backup, or what its strategy does: takes turns, fills first, by weight, least busy, soonest reset), the name upstream gets when it differs from the one asked (an alias or a prefix), its tightest quota window for the model when pluxy has read one, and a note when the account is on trial after being taken out or its provider program crashed. Lines under it say when a request stops after a number of tries and when a conversation already under way stays on its account. The left-out table gives each account's reason (cooling down, usage used up, paid usage (plan limits used up while paid extra usage is available and `spend_paid_usage` is off), busy, banned, needs sign-in, turned off, quota only, excluded, renamed, needs prefix, other kind of access or other provider, not in the chain step, weight 0, not the named account), when it comes back, and the detail. Accounts that do not offer the model are counted in one line, and accounts of a provider that is turned off, not installed or not running are counted per provider. With `--session <id>` it answers for a request of that session: it says which account and upstream model the session is bound to and until when, and puts that account first when it is free (only the session's own binding counts, not its parent's). Under a package's routing strategy it shows the order the strategy gives when asked now, marked with its name, and says the strategy is asked again when the request arrives; when the strategy cannot be asked, it says the strategy picks when the request arrives and shows pluxy's own order. For a virtual model it shows the real models the package's router would try when asked now, numbered as chain steps (with `--session`, as that session's next request would get them; a router that reads the prompt sees none), its fallback model when the router gives no model an account serves or cannot be asked, and otherwise names the router, which chooses when the request arrives. With `--json` it prints the reply of `GET /route` as it is; when no account serves the model it still prints that reply (its `left_out` says why), also writes `{"error": {"code": "not_found", "message": "no account serves <model>. See pluxy model list."}}` to standard error, and exits 5.
+The accounts a request for a model would try now, in order, and why each other account is left out. Nothing is sent. The table of accounts to try shows, for each, why it sits there (`pinned`, only account, first choice, last free in its group, backup, or what its strategy does: takes turns, fills first, by weight, least busy, soonest reset), the name upstream gets when it differs from the one asked (an alias or a prefix), its tightest quota window for the model when pluxy has read one, and a note when the account is on trial after being taken out or its provider program crashed. Lines under it say when a request stops after a number of tries and when a conversation already under way stays on its account. The left-out table gives each account's reason (cooling down, usage used up, paid usage (plan limits used up while paid extra usage is available and `spend_paid_usage` is off), busy, banned, needs sign-in, turned off, quota only, excluded, renamed, needs prefix, other kind of access or other provider, not in the chain step, weight 0, not the named account), when it comes back, and the detail. Accounts that do not offer the model are counted in one line, and accounts of a provider that is turned off, not installed or not running are counted per provider. With `--session <id>` it answers for a request of that session: when the session is [pinned](#pluxy-session-pin-session-account) to an account that serves the model, it says so and until when, and that account is the only one tried, as for `--account`; when that account does not serve the model, or its provider is turned off, not installed or not running, it says the pin does not apply and why. It shows only the session's own pin: a sub-session, which sends its own ID and names a pinned session as its parent, follows the parent's pin, but `--session` with the sub-session's ID does not show that pin. Otherwise it says which account and upstream model the session is bound to and until when, and puts that account first when it is free (only the session's own binding counts, not its parent's). Under a package's routing strategy it shows the order the strategy gives when asked now, marked with its name, and says the strategy is asked again when the request arrives; when the strategy cannot be asked, it says the strategy picks when the request arrives and shows pluxy's own order. For a virtual model it shows the real models the package's router would try when asked now, numbered as chain steps (with `--session`, as that session's next request would get them; a router that reads the prompt sees none), its fallback model when the router gives no model an account serves or cannot be asked, and otherwise names the router, which chooses when the request arrives. With `--json` it prints the reply of `GET /route` as it is; when no account serves the model it still prints that reply (its `left_out` says why), also writes `{"error": {"code": "not_found", "message": "no account serves <model>. See pluxy model list."}}` to standard error, and exits 5.
 
 | Flag | What it does |
 | --- | --- |
 | `--account <value>` | answer for a request that names this account, as the `X-Pluxy-Account` header does: its ID or public ID. Every other account is left out. An unknown account ends with a not-found error |
-| `--session <id>` | answer for a request of this session: shows its binding and puts its account first when free |
+| `--session <id>` | answer for a request of this session: shows its pin or binding and puts its account first when free |
 
 ### `pluxy strategy list`
 
@@ -1264,6 +1317,31 @@ names the home, as `pluxy chain remove` does.
 ### `pluxy chain remove <name>`
 
 Remove a fallback chain: the name goes back to one provider's accounts of one kind, sign-ins or API keys.
+
+### `pluxy session pins`
+
+The sessions pinned to an account: each session, its account's name and public ID, and until when the
+pin lasts if the session sends no request.
+
+### `pluxy session pin <session> <account>`
+
+Send every request of a session to one account, its ID or public ID: the session is the ID the coding
+tool sends pluxy in a session header or body field (the ones [session affinity](config.md#routing)
+reads), such as Claude Code's `$CLAUDE_CODE_SESSION_ID`. A request of the session for a model the account
+serves goes to it alone, as if it named the account in `X-Pluxy-Account`; while the account is out of
+quota, cooling down, needs a sign-in or is turned off, the request fails, and the error names the pin
+and how to end it. A request for a model the account does not serve, such as a subagent's on another
+provider, routes as usual, and so do all the session's requests while the account's provider is
+turned off, not installed or not running. A sub-session that names the session as its parent, and is not pinned itself, follows
+its pin. Pins match the session value from any client key, so clients that send one fixed value
+for every conversation share a pin. Pinning the session again moves it. The pin ends with `pluxy session unpin`,
+when the account is removed, when core restarts, and once the session sends no request for
+`routing.session_affinity.ttl_ms` (an hour by default). An unknown account exits 5; an account that
+only shows its quota exits 6 (`conflict`).
+
+### `pluxy session unpin <session>`
+
+Route a pinned session's requests as usual again. A session that is not pinned exits 5.
 
 ### `pluxy model list`
 
@@ -1780,6 +1858,34 @@ Name a quota key, or take its name off with `label=null`. Takes `--if-match`.
 ### `pluxy key quota remove <id>`
 
 Remove a quota key: the tool that reads with it stops reading. Takes `--if-match`.
+
+### `pluxy key agent list`
+
+The agent keys, masked: keys a coding agent reaches pluxy's agent tools with over HTTP, at `/mcp`
+([An agent on another computer](#an-agent-on-another-computer)). They belong to this pluxy: a home
+does not share them with its devices.
+
+### `pluxy key agent add`
+
+Add a key that reaches pluxy's read-only agent tools over HTTP at `/mcp` and nothing else, and print
+it. Its standard error names the address to give with it.
+
+| Flag | What it does |
+| --- | --- |
+| `--if-match <hash>` | change the config only while its version is this hash (see [the flags above](#flags-every-client-command-takes)) |
+| `--label <value>` | a name for the key, such as the agent or computer that uses it |
+
+### `pluxy key agent show <id>`
+
+Print an agent key, to give it to a coding agent.
+
+### `pluxy key agent set <id> label=<name>`
+
+Name an agent key, or take its name off with `label=null`. Takes `--if-match`.
+
+### `pluxy key agent remove <id>`
+
+Remove an agent key: the agent that uses it gets 401 from then on. Takes `--if-match`.
 
 ### `pluxy key management`
 

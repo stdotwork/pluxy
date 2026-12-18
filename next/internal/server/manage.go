@@ -209,6 +209,11 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.route(w, r)
 }
 
+func (m *Management) ServeTrusted(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	m.route(w, r)
+}
+
 func (m *Management) route(w http.ResponseWriter, r *http.Request) {
 	version, _, _ := buildinfo.Get()
 	w.Header().Set(management.APIHeader, strconv.Itoa(management.APIVersion))

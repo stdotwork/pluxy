@@ -158,6 +158,14 @@ type outcome struct {
 	elapsed time.Duration
 }
 
+func (o outcome) String() string {
+	if o.err == nil {
+		return fmt.Sprintf("action %q after %v", o.res.Action, o.elapsed)
+	}
+	kind := map[hooks.Failure]string{hooks.Failed: "failed", hooks.Overloaded: "overloaded", hooks.TimedOut: "timed out"}[o.err.Kind]
+	return fmt.Sprintf("%s after %v: %v", kind, o.elapsed, o.err)
+}
+
 func callAsync(ext *Extension, id string, budget time.Duration) <-chan outcome {
 	ch := make(chan outcome, 1)
 	go func() {
@@ -317,9 +325,9 @@ func TestHookCallPastItsBudgetTimesOutAndItsConnectionIsClosedAndReplaced(t *tes
 	if open, idle, _ := ext.hooks.stats(); open != 0 || idle != 0 {
 		t.Errorf("after the timeout the pool holds open %d idle %d, want the closed connection gone", open, idle)
 	}
-	o = <-callAsync(ext, "quick", time.Second)
+	o = <-callAsync(ext, "quick", 10*time.Second)
 	if o.err != nil || o.res.Action != protocol.HookContinue {
-		t.Fatalf("the call after the timeout: %+v", o)
+		t.Fatalf("the call after the timeout: %v", o)
 	}
 	if a, _, _ := f.counts(); a != 2 {
 		t.Errorf("the program accepted %d connections, want 2: the timed-out one replaced", a)

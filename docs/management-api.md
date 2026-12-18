@@ -153,7 +153,11 @@ user runs another process, root means the process of the `Tailscale` service, wh
 runs as LocalSystem, or a process it starts from the service's own program file; any other program, LocalSystem's too, does not get
 that count. `X-Forwarded-Proto: https` from any caller makes the address in setup snippets
 `https://`, since it only upgrades the scheme.
-Such calls still do not count as from this machine.
+Such calls still do not count as from this machine, and core takes that address only for those
+counts and the log lines about them: it shows such a call at `127.0.0.1`, and a home lists a device or link request that comes
+through such a proxy at `127.0.0.1` too ([link.md](link.md#addresses-the-home-gives)). Through a raw TCP
+forward run as root (below), or a `tailscaled` in userspace networking, the caller writes that
+header itself, so it could name any address, another device's included.
 
 **Wrong keys.** Five wrong keys in a row from one other-machine client block that client for 30
 minutes: every call, with any key, is 403 `blocked` with a `Retry-After` header before its key is
@@ -261,6 +265,7 @@ as passed on, and its wrong keys go on the same count of 50.
   `PATCH /settings`, `POST /setup/apply`, `POST /setup/skip`, `POST /setup/import`, `POST /setup/switch`,
   `POST /setup/switch/back`, `PUT /chains/{name}`, `PUT /theme`,
   `POST /client-keys`, `PATCH /client-keys/{id}`, `POST /quota-keys`, `PATCH /quota-keys/{id}`,
+  `POST /agent-keys`, `PATCH /agent-keys/{id}`,
   `POST /setup/quota-source/{tool}/connect`, `POST /setup/quota-source/{tool}/agent-tools`,
   `POST /setup/quota-source/{tool}/disconnect`,
   `POST /management-key/rotate/commit` and `PATCH /accounts/{id}`. The other calls that read a JSON body ignore the fields they do not know.
@@ -400,9 +405,9 @@ another program writes the file while a change is being prepared, the change is 
 
 Two writers (two panels, a panel and a script, or anyone and a hand edit of the file) can keep from
 overwriting each other's change without seeing it. `GET /config`, `GET /settings`, `GET /client-keys`,
-`GET /quota-keys`, `GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
+`GET /quota-keys`, `GET /agent-keys`, `GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
 `"sha256:<hex>"` (`GET /config`'s is the file on disk; the others' the file as core last loaded it).
-`PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys` and `/quota-keys`,
+`PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys`, `/quota-keys` and `/agent-keys`,
 `POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, `POST`
 and `DELETE` on `/trusted-keys`, `POST /setup/apply`, `POST /setup/import` and `POST /setup/switch`
 take an `If-Match` header with one or more of those values,
@@ -477,7 +482,7 @@ JSON config, in a `config.yaml` and in an account's `settings`:
   `client_keys`). A name ending in a number or in `value`, `pem`, `der`, `data`, `raw`, `b64`,
   `base64`, `hex`, `str`, `string`, `text` or `bytes` is read without that ending (`apiKey2`,
   `api_key_value`, `privateKeyPem`). The result is a secret name when it is `apikeys`,
-  `managementkey`, `clientkeys` or `quotakeys`, or ends in `token`, `secret`, `secrets`, `password`, `passwords`,
+  `managementkey`, `clientkeys`, `quotakeys` or `agentkeys`, or ends in `token`, `secret`, `secrets`, `password`, `passwords`,
   `apikey`, `secretkey`, `privatekey`, `secretaccesskey` or `passphrase`. Below any key named `settings` (an
   account's, in any letter case) and in the `settings` of one account or package on their own, a
   name is also a secret name when it is `authorization`, `auth`, `bearer`, `cookie`, `cookies`, `key`,
@@ -641,12 +646,12 @@ optional `label`.
 On a device, `POST /client-keys/{id}/reveal`, `PATCH` and `DELETE` of a key from its home answer
 409 `conflict`, with a message that names the home; the same goes for its quota keys.
 
-A label is trimmed, one line, at most 64 characters, and never a client key or the management key
-(400 `invalid_request` otherwise). The labels are kept in the config file as `client_key_labels`,
+A label is trimmed, one line, at most 64 characters, and never a client key, a quota key, an agent
+key or the management key (400 `invalid_request` otherwise). The labels are kept in the config file as `client_key_labels`,
 keyed by the key's `id`; usage events record the label a key had at request time. `GET /config` shows
 them, since labels are not secrets. A label edited into the file by hand that is not valid (not one
-line of at most 64 characters), or that is a client key, a quota key or the management key, makes
-core refuse the file.
+line of at most 64 characters), or that is a client key, a quota key, an agent key or the management
+key, makes core refuse the file.
 
 ### Quota keys
 
@@ -667,6 +672,26 @@ labels in `client_key_labels`, by the key's `id`.
 | `POST /quota-keys/{id}/reveal` | 200 with `{"key": {...}, "value": "<the key>"}`. Core logs that the key was shown, with its ID and the caller's address, never the key. 404 `not_found` for an ID no quota key has |
 | `PATCH /quota-keys/{id}` | `{"label": "..."}` names a quota key; `""` or `null` removes the name. 200 with the key as stored. 404 for an ID no quota key has |
 | `DELETE /quota-keys/{id}` | Removes the key and its label: the tool that reads with it gets 401 from then on. 204. 404 for an ID no quota key has. The last quota key can go: a config needs none |
+
+### Agent keys
+
+An agent key reaches pluxy's agent tools over HTTP, at [`POST /mcp`](#agent-tools-over-http), and
+nothing else: every other client route answers it as a wrong client key (401, counted toward
+blocking a client as any wrong key is), and the management API answers it as a wrong management
+key. It is for a coding agent on another computer, or in a sandbox, that cannot run
+[`pluxy mcp`](cli.md#pluxy-mcp) on core's computer. Agent keys are kept in the config file as
+`agent_keys` ([config.md](config.md)), apart from client keys and quota keys; their labels are kept
+with the client keys' labels in `client_key_labels`, by the key's `id`. They belong to one pluxy: a
+home does not share them with its devices. Like the client keys and the management key, they are
+left out of the config history, and restoring a version keeps the agent keys in use now.
+
+| Call | What it does |
+| --- | --- |
+| `GET /agent-keys` | `{"keys": [{"id", "masked", "label"?}]}`, as `GET /client-keys` lists client keys |
+| `POST /agent-keys` | Adds a random agent key (`pa-` and 26 random characters). An optional body `{"label": "..."}` names it, as for a client key. 201 with `{"key": {...}, "value": "<the key>"}` |
+| `POST /agent-keys/{id}/reveal` | 200 with `{"key": {...}, "value": "<the key>"}`. Core logs that the key was shown, with its ID and the caller's address, never the key. 404 `not_found` for an ID no agent key has |
+| `PATCH /agent-keys/{id}` | `{"label": "..."}` names an agent key; `""` or `null` removes the name. 200 with the key as stored. 404 for an ID no agent key has |
+| `DELETE /agent-keys/{id}` | Removes the key and its label: the agent that uses it gets 401 from then on. 204. 404 for an ID no agent key has. The last agent key can go: a config needs none |
 
 ## Management key
 
@@ -1098,7 +1123,7 @@ entry is a command only, never a secret: the absolute path of the pluxy program 
 local key; a config whose port is `0` (core picks one at start) also gets `--url` with the address
 core answers at now, which a restart can change, as it can the address connect wrote. The tools that
 only read are allowed to run without asking; `set_client_model` is not, so the tool asks before it
-changes a tool's settings.
+changes a tool's settings, and neither are `pin_session` and `unpin_session`, which change routing.
 
 - Claude Code: the server goes in `mcpServers` of Claude Code's user file, `~/.claude.json`
   (`$CLAUDE_CONFIG_DIR/.claude.json` with that variable set, or `.config.json` in Claude Code's folder
@@ -1289,6 +1314,64 @@ changes folder with each update) it moves the entry to the program it runs now, 
 entries and logged as `migrate:`, once it knows its address if it was given port `0`. An entry switched off
 in T3 Code stays switched off, one the person removed stays removed, and one that is no longer pluxy's is left
 as it is, with the log saying so.
+
+### Agent tools over HTTP
+
+`POST /mcp` serves pluxy's agent tools, the tools of [`pluxy mcp`](cli.md#pluxy-mcp), over MCP's
+Streamable HTTP transport. It is on the client API, beside `/v1/...`, not under `/v0/management`:
+it is served to other machines like the rest of the client API, whatever `management_allow_remote`
+says. It takes only an [agent key](#agent-keys), sent as a client key is (`Authorization: Bearer
+<key>` or `x-api-key`). A missing or wrong key is 401 with `WWW-Authenticate: Bearer realm="pluxy"`
+(and `error="invalid_token"` when a key was sent) and a JSON-RPC error; a client key or a quota key
+is told that this route takes an agent key, made with `pluxy key agent add`. Wrong keys here are
+counted and blocked as wrong client keys are ([Wrong keys](#where-a-call-comes-from)), on a count of
+their own: once blocked, a call from that address is 429 with `Retry-After`. Core does not run an
+OAuth authorization server and publishes no protected resource metadata: the agent key is a bearer
+token the person gives the agent's MCP settings by hand.
+
+An agent key reaches the tools about pluxy's accounts and requests that only read: `status`,
+`quota`, `refresh_quota`, `models`, `route`, `recent_requests` and `request_detail`. It does not
+reach `set_client_model`, which changes a coding tool's settings on core's computer, nor `clients`,
+which scans core's computer for coding tools and describes them. `tools/list` leaves both out, and
+a call of one is the JSON-RPC error for an unknown tool (`-32602`).
+
+- `request_detail` leaves out what stays with a caller on core's computer. The request log of a
+  request keeps its sections and status lines, and each body (the request's, each upstream
+  request's and response's, and the reply's) is replaced by its size, such as `[48 bytes left
+  out]`; the `Client IP:` line and the `=== HEADERS ===` block are left out. It does not offer
+  `include_bodies`, and a call that sends it is a tool error.
+- `refresh_quota` asks the provider only when the account's last reading is more than a minute old
+  (it sends `max_age=60s` to `GET /accounts/{id}/quota`), so an agent calling it in a loop does not
+  reach the provider more than once a minute per account. `pluxy mcp` always asks.
+
+Core answers each tool by calling its own management routes in the same process, as the matching
+`pluxy` command would, never over the network, and only with `GET`: an agent key reaches no
+management route but its tool's, and a tool's argument is only ever one part of that route's path
+or query (an ID of `.` or `..` is refused). The routes see the call as coming from where the agent
+is, as they would see a `pluxy` command run there.
+
+- Every message is its own `POST` of one JSON-RPC request or notification, at most 1 MiB (413
+  above that). A notification, or a response, is 202 with no body. A request is answered 200 with
+  `Content-Type: application/json`, never a stream. Core keeps no session: it never sends
+  `Mcp-Session-Id` and ignores one it is sent. `GET`, `DELETE` and every other method are 405 with
+  `Allow: POST`.
+- A request with an `Origin` header, whatever it names, is 403: a web page's request always has
+  one, an MCP client sends none, and `/mcp` answers no CORS preflight. Comparing it with the `Host`
+  would not stop a page whose name was rebound to core's address, which controls both. A request
+  with no `Origin` is not a page's, but it is not made safe by that: the agent key is what guards
+  the tools.
+- A body that is not JSON is 400 with `-32700`; a batch, or any JSON that is not one object, is 400
+  with `-32600`. Errors that come before a message is read have no `id`.
+- The protocol version is the `MCP-Protocol-Version` header, or `2025-03-26` without it. A version
+  core does not speak is 400 with `-32022` and the versions it speaks in `data.supported`: the ones
+  `pluxy mcp` speaks.
+- Under `2026-07-28` the headers must match the body: `MCP-Protocol-Version` the body's `_meta`
+  `io.modelcontextprotocol/protocolVersion`, `Mcp-Method` the method, and for `tools/call`
+  `Mcp-Name` the tool's name, as it is or as `=?base64?<the name in base64>?=`. A header that is
+  missing, is sent twice, holds a character a header value may not, or does not match is 400 with
+  `-32020` (`HeaderMismatch`) and the request's `id`; so is a body that names `2026-07-28` in its
+  `_meta` while the header is missing or names an older revision. A method core does not have is 404
+  with `-32601` under `2026-07-28`, and that error with 200 under the older revisions.
 
 ### Use a sign-in found on this computer
 
@@ -1939,9 +2022,39 @@ random delay, and each read has 15 seconds. In safe mode `POST /models/refresh` 
 | `GET /chains` | `{"chains": [{"name", "steps"}]}`, sorted by name: the fallback chains. On a device whose home manages them, they are the home's, and `home` names the home ([link.md](link.md#settings-a-home-manages)) |
 | `PUT /chains/{name}` | `{"steps": [{"model": "...", "provider": "pluxy/claude", "kind": "api_key", "accounts": ["..."]}]}`: sets the chain of a model name; `provider`, `kind` and `accounts` are optional, and when more than one is given all must match. `kind` is the kind of access of an account, the `kind` `GET /accounts` shows: `oauth` for a subscription sign-in, `api_key`, or one an extension defines, such as Gemini's `service_account`; it is lowercase letters, digits and underscores. A step with `kind` and no `provider` still takes the accounts of one provider, the one its model goes to. Replies with the chain, `{"name", "steps"}`. 422 `unserved` for a step no account (or no account of that `kind`) can serve, or a step naming an account core does not know, one that only shows its quota, or one that does not serve it; 422 `refused` for a `kind` that is not lowercase letters, digits and underscores, a `provider` that is not an extension's ID (`publisher/name`), more than 8 steps, a step naming another chain, or a step that repeats another. 409 `conflict` for a `config.yaml`, which cannot hold chains, and on a device whose home manages its chains, with a message that names the home |
 | `DELETE /chains/{name}` | Removes the chain; the name goes back to the accounts of one provider, the same model. 204. 404 `not_found` when there is no such chain. 409 `conflict` on a device whose home manages its chains, with a message that names the home |
-| `GET /route?model=<name>[&account=<id>][&session=<id>]` | Says what a request for the model would do now, and sends nothing (a [thinking suffix](config.md#thinking-suffixes) on the name counts as it does on a request): `{"model", "order", "left_out"}`. `order` lists each account in the order it would be tried (`id`, `name`, `account`, `provider`, `model`); `left_out` lists each account left out, with its `name`, `state` and `until`; an account that serves the model but only shows its quota is there with `state` `quota_only`. `id` is the account's ID, which only this API shows, and `account` its public ID, which client replies use. For a model with a chain, `chain` holds its steps, each account has its `step` (from 1), and `left_out` entries name their `provider` and `model`. Under the `soonest-reset` strategy each `order` entry has `rank`: `reset` (the reset of its longest usage window that applies to the model, rounded to the hour), `window_seconds` and `full_until` when a reading gives them, `{}` when no reading is known. For a virtual model, `virtual` names its router (`<package>/<id>`), and core asks the router for a [preview](protocol.md#route-calls): what it would answer now, which changes nothing the router or core keeps. Its answer is planned as a chain: `chain` holds the real models it gave, in order, and each account has its `step`. With `session`, the router gets what it kept for that session under the same client key, as the session's next request would; a router that reads the prompt gets none. When the router fails, gives no model an account serves, or core does not ask it because its breaker is open, the plan is its fallback model as a one-step `chain`, with `fallback` `true`; without a fallback model, or when its program is older than protocol 0.55 and answers no previews, `order` and `left_out` are empty: the router chooses when a request arrives. `account` (optional) is an account's ID or public ID, the values of the `X-Pluxy-Account` header: the reply is for a request that names it, `account` in the reply repeats it, its entry is the only one in `order` with `pick` `pinned`, and every other account is left out with `reason` `not_pinned`. Each `order` entry also has `priority`; `pick`, why it sits there: `pinned`, `only` (the only account for the model or chain step), `first` (alone in the highest priority group), `only-free` (the last free account of its group), `backup` (a lower priority group, used when every account above is out or fails), `session` (the account `session` is bound to), the name of the built-in strategy that placed it among its group (`round-robin`, `fill-first`, `weighted`, `least-active`, `soonest-reset`), or the package strategy (`<package>/<id>`) that ordered the first group; `via`, how the asked name reaches `model`, when it is not the same name on a listed model (`alias`, `prefix`, `unlisted`); `check` when the account was taken out but its check is due, so the next request tries it once; `quota`, the tightest window of the last quota reading for this model (`label`, `left_percent`, `resets_at`, `read_at`); and `extension` (`state`, `until`, `why`) when its provider program cannot take requests now: a request tries it, fails fast and moves on. The reply also has `strategy`, the built-in strategy in use; `decided_by`, the package (`<package>/<id>`) whose strategy picks among the first group when the request arrives: core asks it for a preview of that group's order (or uses the order it still keeps from a request), and the entries it placed have its name as `pick`; when its program is older than protocol 0.55, fails or is held back by its breaker, `order` is what pluxy uses without it, and a request asks it again when it arrives; `affinity` when session affinity is on, so a conversation already under way stays on its account whatever the order says; `session` (optional), the session key as a client sends it in a session header or body field (normalised as for a request: trimmed, and one over 256 bytes as `sha256:<hex>`): the reply repeats it and, when session affinity holds a binding for it and the model asked (for the client key that used the session last, since the caller has none), has `bound` (`id`, `name`, `account`, `model` (the name upstream) and `expires`), and puts that account first with `pick` `session` when it is free now, as the session's next request would; only the session's own binding counts, not its parent's, its opening's or a conversation's it continues; and `tries_at_most` when `routing.max_attempts` stops a request after that many tries (`max_accounts` counts accounts per pass, and a request may pass again after a wait, so it is not a stop). Each `left_out` entry also has `reason`, `why` (the reason in plain words) and `rule` (the pattern, alias, prefix, pool, chain step or pin behind it): `cooling` (until `until`), `exhausted` (its usage window is used up until `until`), `paid_usage` (its plan limits for the model are used up while the provider offers paid extra usage, and its `spend_paid_usage` is off: held until `until`), `paused` (its provider failed several times in a row and pluxy holds back all its accounts until `until`), `busy` (at its `max_concurrency`), `banned`, `needs_login`, `disabled`, `waiting_for_home`, `quota_only`, `not_offered` (does not offer this model: most accounts of other providers), `excluded` (an `excluded_models` pattern), `alias` (`model_alias` or a `models` entry renames the model), `prefix` (the account serves its models only as `<prefix>/<model>`), `other_pool` (another provider or kind of access serves it: pluxy never mixes them by default), `not_in_step` (a chain step names other accounts, another provider, or another kind of access), `weight_zero` and `not_pinned`. `providers_off` lists accounts of a provider that is `turned_off`, `not_installed` or `not_running`, which the router never sees: `[{"provider", "state", "accounts"}]`, the accounts as IDs. 404 `not_found` when `account` names no account; an account whose provider is off is known, and its reply has an empty `order` and the provider in `providers_off`. 400 `invalid_request` without `model`, or with a `session` that holds control characters |
+| `GET /route?model=<name>[&account=<id>][&session=<id>]` | Says what a request for the model would do now, and sends nothing (a [thinking suffix](config.md#thinking-suffixes) on the name counts as it does on a request): `{"model", "order", "left_out"}`. `order` lists each account in the order it would be tried (`id`, `name`, `account`, `provider`, `model`); `left_out` lists each account left out, with its `name`, `state` and `until`; an account that serves the model but only shows its quota is there with `state` `quota_only`. `id` is the account's ID, which only this API shows, and `account` its public ID, which client replies use. For a model with a chain, `chain` holds its steps, each account has its `step` (from 1), and `left_out` entries name their `provider` and `model`. Under the `soonest-reset` strategy each `order` entry has `rank`: `reset` (the reset of its longest usage window that applies to the model, rounded to the hour), `window_seconds` and `full_until` when a reading gives them, `{}` when no reading is known. For a virtual model, `virtual` names its router (`<package>/<id>`), and core asks the router for a [preview](protocol.md#route-calls): what it would answer now, which changes nothing the router or core keeps. Its answer is planned as a chain: `chain` holds the real models it gave, in order, and each account has its `step`. With `session`, the router gets what it kept for that session under the same client key, as the session's next request would; a router that reads the prompt gets none. When the router fails, gives no model an account serves, or core does not ask it because its breaker is open, the plan is its fallback model as a one-step `chain`, with `fallback` `true`; without a fallback model, or when its program is older than protocol 0.55 and answers no previews, `order` and `left_out` are empty: the router chooses when a request arrives. `account` (optional) is an account's ID or public ID, the values of the `X-Pluxy-Account` header: the reply is for a request that names it, `account` in the reply repeats it, its entry is the only one in `order` with `pick` `pinned`, and every other account is left out with `reason` `not_pinned`. Each `order` entry also has `priority`; `pick`, why it sits there: `pinned`, `only` (the only account for the model or chain step), `first` (alone in the highest priority group), `only-free` (the last free account of its group), `backup` (a lower priority group, used when every account above is out or fails), `session` (the account `session` is bound to), the name of the built-in strategy that placed it among its group (`round-robin`, `fill-first`, `weighted`, `least-active`, `soonest-reset`), or the package strategy (`<package>/<id>`) that ordered the first group; `via`, how the asked name reaches `model`, when it is not the same name on a listed model (`alias`, `prefix`, `unlisted`); `check` when the account was taken out but its check is due, so the next request tries it once; `quota`, the tightest window of the last quota reading for this model (`label`, `left_percent`, `resets_at`, `read_at`); and `extension` (`state`, `until`, `why`) when its provider program cannot take requests now: a request tries it, fails fast and moves on. The reply also has `strategy`, the built-in strategy in use; `decided_by`, the package (`<package>/<id>`) whose strategy picks among the first group when the request arrives: core asks it for a preview of that group's order (or uses the order it still keeps from a request), and the entries it placed have its name as `pick`; when its program is older than protocol 0.55, fails or is held back by its breaker, `order` is what pluxy uses without it, and a request asks it again when it arrives; `affinity` when session affinity is on, so a conversation already under way stays on its account whatever the order says; `session` (optional), the session key as a client sends it in a session header or body field (normalised as for a request: trimmed, and one over 256 bytes as `sha256:<hex>`): the reply repeats it and, when session affinity holds a binding for it and the model asked (for the client key that used the session last, since the caller has none), has `bound` (`id`, `name`, `account`, `model` (the name upstream) and `expires`), and puts that account first with `pick` `session` when it is free now, as the session's next request would; only the session's own binding counts, not its parent's, its opening's or a conversation's it continues; `session_pin` (`id`, `name`, `account`, `expires`, `applies`) when the session is [pinned](#session-pins): when its account serves the model (`applies` `true`), the reply is as for `account` naming it, except that `account` stays empty, and when it does not (`applies` `false`), the reply is the session's usual one; only the session's own pin shows: a sub-session, which sends its own ID and names a pinned session as its parent, follows the parent's pin, but a reply for the sub-session's ID has no `session_pin`; and `tries_at_most` when `routing.max_attempts` stops a request after that many tries (`max_accounts` counts accounts per pass, and a request may pass again after a wait, so it is not a stop). Each `left_out` entry also has `reason`, `why` (the reason in plain words) and `rule` (the pattern, alias, prefix, pool, chain step or pin behind it): `cooling` (until `until`), `exhausted` (its usage window is used up until `until`), `paid_usage` (its plan limits for the model are used up while the provider offers paid extra usage, and its `spend_paid_usage` is off: held until `until`), `paused` (its provider failed several times in a row and pluxy holds back all its accounts until `until`), `busy` (at its `max_concurrency`), `banned`, `needs_login`, `disabled`, `waiting_for_home`, `quota_only`, `not_offered` (does not offer this model: most accounts of other providers), `excluded` (an `excluded_models` pattern), `alias` (`model_alias` or a `models` entry renames the model), `prefix` (the account serves its models only as `<prefix>/<model>`), `other_pool` (another provider or kind of access serves it: pluxy never mixes them by default), `not_in_step` (a chain step names other accounts, another provider, or another kind of access), `weight_zero` and `not_pinned`. `providers_off` lists accounts of a provider that is `turned_off`, `not_installed` or `not_running`, which the router never sees: `[{"provider", "state", "accounts"}]`, the accounts as IDs. 404 `not_found` when `account` names no account; an account whose provider is off is known, and its reply has an empty `order` and the provider in `providers_off`. 400 `invalid_request` without `model`, or with a `session` that holds control characters |
+| `GET /session-pins` | `{"pins": [{"session", "id", "name", "account", "expires"}]}`, sorted by session: each [pinned](#session-pins) session, its account's ID, name and public ID (`account`), and when the pin ends if the session sends no request |
+| `PUT /session-pins/{session}` | `{"account": "<ID or public ID>"}`: pins the session (a session key as a client sends it, escaped in the path, normalised as for a request) to the account, replacing its pin; the reply is the pin. 400 `invalid_request` without `account`, or for a session that is empty or holds control characters; 404 `not_found` for an unknown account; 409 `conflict` for an account that only shows its quota |
+| `DELETE /session-pins/{session}` | Unpins the session. 204. 404 `not_found` when it is not pinned |
 
 Chains are kept in the JSON config.
+
+### Session pins
+
+A pin sends every request of a session (the key [session affinity](config.md#routing) reads from
+its headers or body) for a model the pinned account serves to that account alone, as `X-Pluxy-Account`
+would. A request whose own session is not pinned takes its parent session's pin: the parent named in
+`X-Parent-Session-Id`, or Claude Code's `parent_session_id`. The account serves a model when the model
+is among its `models`, or among the models its provider listed last when it has none; a request for
+any other model, or one the account's provider cannot take, routes as usual, and so does a request
+of a virtual model whose router chose models the account does not serve. While the account serves
+the model but cannot take the request (out of quota, cooling down, needs a sign-in, turned off, only
+shows its quota, its provider program crashed), the request fails with the error a header pin gets,
+and the message ends with `; session "<session>" is pinned to account "<public ID>": unpin it with
+the agent tool unpin_session or with pluxy session unpin "<session>"`. While its provider is turned
+off, not installed or not running (`providers_off` in `GET /route`), routing does not see the
+account at all, so the session's requests route as usual until the provider is back. A Responses
+WebSocket conversation already running on another account, whose next turn cannot be sent anywhere
+else, stays on that account until it starts afresh.
+
+Pins are keyed by the session value alone, across client keys and models, so clients that send one
+fixed value for every conversation (a fixed `prompt_cache_key` or `X-Session-Affinity`) share a pin.
+Each request of the session moves the pin's end to `routing.session_affinity.ttl_ms` after it. A pin
+ends when it is removed, when its account is no longer in the config or signed in, when core
+restarts (pins are kept in memory), and once the session has been quiet for that long; at most
+10 000 are kept, and pinning one more drops one of the soonest to end. Pins work whether session
+affinity is on or off, and a pinned session's requests bind affinity to the pinned account as any
+served request does.
 
 ## Usage
 
@@ -2057,7 +2170,7 @@ How a home and its devices link is in [link.md](link.md). On the home:
 
 | Call | What it does |
 | --- | --- |
-| `GET /devices` | `{"linking", "devices", "requests", "accounts", "addresses", "reachable"}` (and `why`). `addresses` are the addresses a device can run `pluxy link` with, best first (tailnet, then home network, then other), from the [network methods](#network): a share through a method first, while the method works, then the method's own addresses before the local network's of the same kind, each `{"url", "kind"}` with `kind` `tailnet`, `home` or `other`; `reachable` is true when there is at least one, and otherwise `why` says why: `loopback` (core listens only on this computer), `needs_https` (every address of this computer is outside a home network, and no network method here encrypts it, so a device links to it only over `https`) or `no_address` (this computer has no network address, or the listen port is not known yet). With `needs_https`, `note` (`{"code", "message", "fix"}`, left out otherwise) is Tailscale's `userspace_networking` note ([`GET /network`](#network)) while Tailscale runs here in userspace networking, which says why no tailnet address of this computer is given. [link.md](link.md#addresses-the-home-gives) says how they are worked out. `linking` is `{"open", "until"}` (`until` only while open). Each device has `id` (its core id), `name`, `os`, `version`, `match` (the phrase it linked with), `linked_at`, `online`, `since` (while online: since when), `last_seen`, `address` (where it last connected from; for a device that comes through Tailscale's `tailscale serve` on the home, its tailnet address, but `127.0.0.1` on macOS with the Mac App Store app of Tailscale, which does not run as root, and on Windows when Tailscale does not run as its `Tailscale` service) and `missing_providers` (the extensions of lent accounts that the device did not run when it last reported, kept while it is offline, left out when none) and `missing_reported_at` (when it reported them; [link.md](link.md#accounts-a-home-lends)), `status` (the device's own report of its accounts and packages: `{"reported_at", "accounts", "more_accounts", "packages", "more_packages"}`, each account `{"id", "name", "label", "extension", "source", "state", "reason", "disabled"}` and each package `{"id", "version", "state", "error"}`, as [link.md](link.md#the-connection) says; kept in memory, so left out for a device that has not reported since this pluxy started), and `requests`: `{"last_hour", "today"}`, how many requests the device served in the last hour and since midnight on this pluxy's clock, from the usage records it sent ([link.md](link.md#usage-a-device-sends-its-home)). Each request waiting for an answer has `id`, `core_id`, `name`, `os`, `version`, `match`, `address` (as a device's), `replaces` (when its core id is a linked device's: that device's name, which approving it unlinks), `asked_at` and `expires_at`, oldest first. While a device is linked, `accounts` lists this pluxy's sign-ins that are turned on (not the config file's accounts), each `{"id", "lent"}`, with `why` when `lent` is false: why its devices do not get it now, such as a provider that cannot lend accounts, a sign-in that names no project or needs signing in again, or a lease the home could not make yet ([link.md](link.md#accounts-a-home-lends)); empty otherwise. 503 `unavailable` when `state/devices.json` cannot be read; so are the other calls below that change it ([link.md](link.md#the-connection)) |
+| `GET /devices` | `{"linking", "devices", "requests", "accounts", "addresses", "reachable"}` (and `why`). `addresses` are the addresses a device can run `pluxy link` with, best first (tailnet, then home network, then other), from the [network methods](#network): a share through a method first, while the method works, then the method's own addresses before the local network's of the same kind, each `{"url", "kind"}` with `kind` `tailnet`, `home` or `other`; `reachable` is true when there is at least one, and otherwise `why` says why: `loopback` (core listens only on this computer), `needs_https` (every address of this computer is outside a home network, and no network method here encrypts it, so a device links to it only over `https`) or `no_address` (this computer has no network address, or the listen port is not known yet). With `needs_https`, `note` (`{"code", "message", "fix"}`, left out otherwise) is Tailscale's `userspace_networking` note ([`GET /network`](#network)) while Tailscale runs here in userspace networking, which says why no tailnet address of this computer is given. [link.md](link.md#addresses-the-home-gives) says how they are worked out. `linking` is `{"open", "until"}` (`until` only while open). Each device has `id` (its core id), `name`, `os`, `version`, `match` (the phrase it linked with), `linked_at`, `online`, `since` (while online: since when), `last_seen`, `address` (where it last connected from: the client address [Where a call comes from](#where-a-call-comes-from) gives, so a device that comes through Tailscale's `tailscale serve` or another proxy on the home is at `127.0.0.1`, unless the proxy is in `trusted_proxies`) and `missing_providers` (the extensions of lent accounts that the device did not run when it last reported, kept while it is offline, left out when none) and `missing_reported_at` (when it reported them; [link.md](link.md#accounts-a-home-lends)), `status` (the device's own report of its accounts and packages: `{"reported_at", "accounts", "more_accounts", "packages", "more_packages"}`, each account `{"id", "name", "label", "extension", "source", "state", "reason", "disabled"}` and each package `{"id", "version", "state", "error"}`, as [link.md](link.md#the-connection) says; kept in memory, so left out for a device that has not reported since this pluxy started), and `requests`: `{"last_hour", "today"}`, how many requests the device served in the last hour and since midnight on this pluxy's clock, from the usage records it sent ([link.md](link.md#usage-a-device-sends-its-home)). Each request waiting for an answer has `id`, `core_id`, `name`, `os`, `version`, `match`, `address` (as a device's), `replaces` (when its core id is a linked device's: that device's name, which approving it unlinks), `asked_at` and `expires_at`, oldest first. While a device is linked, `accounts` lists this pluxy's sign-ins that are turned on (not the config file's accounts), each `{"id", "lent"}`, with `why` when `lent` is false: why its devices do not get it now, such as a provider that cannot lend accounts, a sign-in that names no project or needs signing in again, or a lease the home could not make yet ([link.md](link.md#accounts-a-home-lends)); empty otherwise. 503 `unavailable` when `state/devices.json` cannot be read; so are the other calls below that change it ([link.md](link.md#the-connection)) |
 | `POST /devices/linking` | `{"seconds": n}` (optional; default 600, at most 3600): take link requests until then. Replies `linking` with the same `addresses`, `reachable` and `why`. 409 `conflict` while this pluxy is linked to a home or waiting for one; 400 `invalid_request` over an hour |
 | `DELETE /devices/linking` | Stop taking link requests now; the requests still waiting are declined. Replies `linking` |
 | `POST /devices/requests/{id}/approve` | Links the device that asked: it gets its link token with its next look at the answer. `{"device": {...}}`. 404 `not_found` for no such request (or one expired), 409 `conflict` when it was already answered, or when this pluxy is linked to a home or waiting for one |
@@ -2098,8 +2211,9 @@ and no network method here encrypts it, so a device reaches it only over `https`
 network address, or the listen port is not known yet); `problem` then has that code, and for
 `loopback` the fix opens core to other computers (Settings, Network, or `pluxy settings set
 listen=0.0.0.0:<port>`). `addresses` are those [link.md](link.md#addresses-the-home-gives)
-describes. `peers` is empty. `detail` is `{"listen", "scheme"}`: the address core listens on, and
-`http` or `https`.
+describes. `peers` is empty. `detail` is `{"listen", "scheme"}`: the address core listens on, as it was
+asked for (`0.0.0.0:7589` for every IPv4 address, with the port core picked when it was asked for
+port 0), and `http` or `https`.
 
 `tailscale`: `state` is `running`, `not_installed`, `not_running` (Tailscale's service is not
 running; with Tailscale's app on a Mac, its network extension is turned off or failed to start), `no_access` (core's user may not read Tailscale: its socket is closed to that user, or
@@ -2112,8 +2226,9 @@ tailscaled` or Tailscale's sign-in page. `notes` hold `https_off` while the tail
 certificates, the `code` of a failed `tailscale serve status`, `userspace_networking` while Tailscale runs in userspace networking (no network interface of its own: this computer's own connections to tailnet addresses do not go through it, so they never reach the tailnet from here and pluxy sends no plain `http` to them; the note also says whether other machines on the tailnet reach core, which they do while core listens on `127.0.0.1` or every address, as tailscaled passes their connections on to core at `127.0.0.1`), and `devices_at_loopback` while core
 is shared on Windows while the `Tailscale` service does not run as LocalSystem, or on macOS unless
 core can tell that Tailscale runs as root, since otherwise
-core cannot tell which device comes through the share and lists each such device at `127.0.0.1` in
-[`GET /devices`](#devices-and-home-link). On macOS core tells it from the `tailscale` program it
+core cannot tell the devices that come through the share apart. Its message says their wrong keys
+share one count, and that the home lists each such device at `127.0.0.1` in
+[`GET /devices`](#devices-and-home-link), as it does wherever Tailscale runs, as root or not ([Where a call comes from](#where-a-call-comes-from)). On macOS core tells it from the `tailscale` program it
 runs: Tailscale's Standalone app (bundle id `io.tailscale.ipn.macsys`, read from the app's
 `Info.plist`, also through a link to the app) runs as root, and the Mac App Store app
 (`io.tailscale.ipn.macos`) or an app whose bundle id cannot be read does not. A separate `tailscale`

@@ -254,13 +254,6 @@ func clientFor(r *http.Request) client {
 
 func ClientIP(r *http.Request) netip.Addr { return clientFor(r).addr }
 
-func ClientIPBehindRootProxy(r *http.Request) netip.Addr {
-	if a, ok := rootProxied(r); ok {
-		return a
-	}
-	return ClientIP(r)
-}
-
 func (c client) thisMachine() bool { return c.addr.IsLoopback() || c.ownAddress }
 
 func FromThisMachine(r *http.Request) bool {

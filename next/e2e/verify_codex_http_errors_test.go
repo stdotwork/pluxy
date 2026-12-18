@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -205,13 +205,7 @@ func TestVerifyCodexHTTPErrorStatusesThroughProxy(t *testing.T) {
 func TestVerifyCodexUpstreamConnectionFailureThroughProxy(t *testing.T) {
 	t.Parallel()
 	t.Run("connection refused", func(t *testing.T) {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := l.Addr().String()
-		_ = l.Close()
-		base := startCodexErrorCore(t, "http://"+addr)
+		base := startCodexErrorCore(t, fmt.Sprintf("http://127.0.0.1:%d", freePort(t)))
 		r := postCodexCLI(t, base)
 		checkCodexErrorReply(t, "connection refused", r, http.StatusServiceUnavailable)
 		refused := "connection refused"

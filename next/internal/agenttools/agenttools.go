@@ -7,18 +7,21 @@ const Server = "pluxy"
 type Tool struct {
 	Name     string
 	ReadOnly bool
+	Remote   bool
 }
 
 var Tools = []Tool{
-	{Name: "status", ReadOnly: true},
-	{Name: "quota", ReadOnly: true},
-	{Name: "refresh_quota", ReadOnly: true},
-	{Name: "models", ReadOnly: true},
-	{Name: "route", ReadOnly: true},
-	{Name: "recent_requests", ReadOnly: true},
-	{Name: "request_detail", ReadOnly: true},
+	{Name: "status", ReadOnly: true, Remote: true},
+	{Name: "quota", ReadOnly: true, Remote: true},
+	{Name: "refresh_quota", ReadOnly: true, Remote: true},
+	{Name: "models", ReadOnly: true, Remote: true},
+	{Name: "route", ReadOnly: true, Remote: true},
+	{Name: "recent_requests", ReadOnly: true, Remote: true},
+	{Name: "request_detail", ReadOnly: true, Remote: true},
 	{Name: "clients", ReadOnly: true},
 	{Name: "set_client_model"},
+	{Name: "pin_session"},
+	{Name: "unpin_session"},
 }
 
 func ReadOnly() []string {
@@ -33,4 +36,18 @@ func ReadOnly() []string {
 
 func IsReadOnly(name string) bool {
 	return slices.Contains(ReadOnly(), name)
+}
+
+func Remote() []string {
+	var names []string
+	for _, t := range Tools {
+		if t.Remote {
+			names = append(names, t.Name)
+		}
+	}
+	return names
+}
+
+func IsRemote(name string) bool {
+	return slices.Contains(Remote(), name)
 }

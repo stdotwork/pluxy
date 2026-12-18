@@ -27,6 +27,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
+	"github.com/stdotwork/pluxy/next/internal/network"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -398,6 +399,14 @@ func (c *Core) SetListenAddr(addr string) {
 	if c.setup != nil {
 		c.setup.listening(c.setupCoreTarget())
 	}
+}
+
+func (c *Core) SetListenWanted(addr string) { c.listenWanted.Store(addr) }
+
+func (c *Core) shownListen(bound string) string {
+	wanted, _ := c.listenWanted.Load().(string)
+	shown, _ := network.DisplayListen(wanted, bound)
+	return shown
 }
 
 func (c *Core) liveImports(imports []management.SetupImport) {

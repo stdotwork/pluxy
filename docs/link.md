@@ -119,7 +119,12 @@ with that method's fix), or no other machine is online.
 
 The match phrase is how you tell your device's request from anyone else's: anyone who can reach
 the home while it takes requests can ask, and the home links nothing without a person's approval.
-The home keeps at most 16 requests waiting, at most 4 from one address. A request that carries the
+The home keeps at most 16 requests waiting, at most 4 from one address. Requests that come through a
+proxy on the home, such as its Tailscale share, all come from `127.0.0.1` (unless the proxy is listed in
+`trusted_proxies`, which then names the client), so at most 4 of them wait at once: one device that
+reaches the share can hold all 4 while linking is open, and the home cannot show which device it is.
+Decline its requests, or close linking ([`pluxy device close`](cli.md#pluxy-device-close)) and open
+it again when your device is ready. A request that carries the
 core id of a device already linked says so (`replaces` in `GET /devices`, and `pluxy device list`):
 approving it gives that core id's link to the new request and unlinks the old device.
 
@@ -280,13 +285,13 @@ on to its end.
 
 ## Moving a sign-in to the home
 
-A sign-in a device made itself stays its own. To give it to the home, run `pluxy account move-to-home
+A sign-in or an API key a device made itself stays its own. To give it to the home, run `pluxy account move-to-home
 <account>` on the device (or Move to home on the account's page in the panel). The move:
 
 1. checks that the home is online and that its address is one a move may go to (below), then marks
-   the account as moving: a moving account is not refreshed by the device, so only one copy of its
+   the account as moving: a moving sign-in is not refreshed by the device, so only one copy of its
    refresh token is ever used;
-2. sends the sign-in, refresh token included, to the home: `POST /v0/link/moves` with the device's
+2. sends the account to the home, a sign-in with its refresh token and an API key with its key: `POST /v0/link/moves` with the device's
    link token and `{"move", "account"}`, where `move` is a random ID made for this move and `account`
    is the account as the home lends one, plus its credential with the refresh token;
 3. the home keeps it as its own account, with the same ID, and answers `{"account"}`, the ID it
@@ -319,8 +324,8 @@ was sent: the home's name stops resolving, or no connection to it can be made. T
 account is this pluxy's own again and refreshes, and `move-to-home` fails with 502
 `home_unreachable`, saying nothing was sent. Any other failure after the move was sent (no answer, the connection drops, a 5xx, an answer
 that cannot be read, or a reply that names no account or another one) means the home may have taken
-the account, refresh token included, so the move is pending: `move-to-home` fails with 502
-`move_pending`, the account stays moving (no refresh, as two holders refreshing one single-use token
+the account, a sign-in's refresh token included, so the move is pending: `move-to-home` fails with 502
+`move_pending`, the account stays moving (a sign-in is not refreshed, as two holders refreshing one single-use token
 would break it) and the device finishes the move the next time it connects to that home, with the
 same `move` ID, so the home takes nothing twice. A move sent again ends only when the home's pluxy
 itself refuses it, with 409 `conflict` or 400 `invalid_request`, which it answers only after looking
@@ -328,8 +333,7 @@ for that `move` among those it took; on any other answer (401, 403, 404, 413 inc
 has ended, when the home's name no longer resolves or no connection to it can be made, or when the
 home's address is no longer one a move may go to (below), the move stays pending, as the first send may have been kept though its reply was lost. When the home took the account but the device could
 not delete its own copy, the copy stays moving the same way and goes on that next connect too. The
-account list shows a pending move as `moving` (`pluxy account list` and the panel say its refresh is
-paused until the home confirms).
+account list shows a pending move as `moving` (`pluxy account list` and the panel mark it, until the home confirms).
 
 `pluxy unlink` does not cancel a pending move: the account stays moving, unrefreshed, and the move
 finishes on the first connect if this pluxy links to that home again. These end it instead, and the
@@ -450,6 +454,7 @@ only stays with the device as well.
 | Config key | Who owns it on a device | |
 | --- | --- | --- |
 | `client_keys`, `client_key_labels`, `quota_keys` | both | the home's keys work beside the device's own ([Keys a home shares](#keys-a-home-shares)) |
+| `agent_keys` | device | the keys agents reach this pluxy's own tools with; a home does not share them |
 | `routing`, with `routing.chains` | home | strategy, session affinity, tries, waits, cooldowns, time limits, quota replies and fallback chains: the home's whole section replaces the device's |
 | `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | home | the home's model names, for every extension: the device's own are set aside while it is linked |
 | installed extensions, their versions, and whether each is turned on | home | the device installs and follows the home's, as below; the ones only the device has stay its own |
@@ -673,14 +678,17 @@ but ones that need `https`, `GET /devices` carries Tailscale's `userspace_networ
 waits at most 2 seconds for Tailscale's answer; past that it gives the other addresses. It reuses
 an answer from Tailscale for 5 seconds.
 
-A device that comes through the share reaches core from `tailscale serve` on the home. The home sees
-that Tailscale, run as root (on Windows: as its `Tailscale` service, as LocalSystem), forwards it and lists the
-device at its tailnet address. The Mac App Store
-app of Tailscale runs as the signed-in user, not root, so behind it the home lists each such device
-at `127.0.0.1` too; the Standalone app and the open-source `tailscaled` run as root. Where the home
-lists such devices at `127.0.0.1`, or on macOS cannot tell which Tailscale it is, or on Windows
-the `Tailscale` service is not running as LocalSystem, the Tailscale
-method's status carries the `devices_at_loopback` note
+A device that comes through the share reaches core from `tailscale serve` on the home, and the home
+lists it, and its link request, at `127.0.0.1`. Serve names the device in `X-Forwarded-For`, but a
+device that reaches core through a raw forward (`tailscale serve --tcp`, or Tailscale in userspace
+networking) sends that header itself, and core cannot tell those connections from Serve's, so the
+home does not show the address it names. Where Tailscale runs as root (on Windows: as its
+`Tailscale` service, as LocalSystem), the home still counts each device's wrong keys by that address
+([management-api.md](management-api.md#where-a-call-comes-from)). The Mac App Store app of
+Tailscale runs as the signed-in user, not root; the Standalone app and the open-source `tailscaled`
+run as root. Where the home cannot count them apart (behind the Mac App Store app, on macOS when it
+cannot tell which Tailscale it is, or on Windows when the `Tailscale` service is not running as
+LocalSystem), the Tailscale method's status carries the `devices_at_loopback` note
 ([management-api.md](management-api.md#network)). The share stays while
 core is stopped and after the home restarts, until `pluxy network unshare tailscale` or `pluxy
 uninstall` ([cli.md](cli.md#pluxy-network-share-method)). Unsharing ends the link connections of
@@ -705,7 +713,7 @@ under `/v0/link/` that is no call (404 `not_found`) and for a call made with ano
 | `DELETE /v0/link/requests/{id}` | the device that asked, with its secret | Withdraws the request. After an approval, before the device first connects, it also removes the device that approval linked. 204; 500 `internal` when the home cannot save its devices file |
 | `GET /v0/link/connect` | a device, with `Authorization: Bearer <link token>` | The WebSocket above |
 | `DELETE /v0/link/device` | a device, with its link token | The home forgets the device. 204 |
-| `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home already has the account ID or refresh token or does not run the account's extension, 400 `invalid_request` for a record it cannot read |
+| `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in or an API key the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home already has the account ID or refresh token or does not run the account's extension, 400 `invalid_request` for a record it cannot read |
 
 A wrong secret or link token is 401 `unauthorized` and counts toward the same per-address lockout
 as a wrong management key from another machine ([management-api.md](management-api.md#where-a-call-comes-from)):

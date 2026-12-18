@@ -1148,6 +1148,8 @@ test("the Move dialog names the refresh token for a subscription sign-in", async
   const page = await askToMove(account({ kind: "oauth" }));
   expect(moveText(page.root)).toContain("server takes this sign-in, refresh token included");
   expect(moveText(page.root)).toContain("only your home refreshes it");
+  expect(controls(page.root, "Move the sign-in")).toHaveLength(1);
+  expect(controls(page.root, "Move the API key")).toHaveLength(0);
 });
 
 test("the Move dialog names the API key, and no refresh token, for an API-key account", async () => {
@@ -1155,6 +1157,8 @@ test("the Move dialog names the API key, and no refresh token, for an API-key ac
   expect(moveText(page.root)).toContain("server takes this API key and lends it back to this pluxy");
   expect(moveText(page.root)).toContain("Your home keeps this API key");
   expect(moveText(page.root)).not.toMatch(/refresh/i);
+  expect(controls(page.root, "Move the API key")).toHaveLength(1);
+  expect(controls(page.root, "Move the sign-in")).toHaveLength(0);
 });
 
 test("the Move dialog promises no refresh token for an account of an unknown kind", async () => {
@@ -1192,7 +1196,7 @@ test("after a move the page waits for the account to come back from the home, an
   });
   await settle();
   await click(controls(page.root, "Move to home")[0] as FakeNode);
-  await click(controls(page.root, "Move the sign-in")[0] as FakeNode);
+  await click(controls(page.root, "Move the API key")[0] as FakeNode);
   await settle();
   expect(page.text()).not.toContain("This account is not in pluxy.");
   expect(page.text()).toContain("Moving to your home…");
@@ -1223,7 +1227,7 @@ test("an account that never comes back after a move is reported as not in pluxy 
   });
   await settle();
   await click(controls(page.root, "Move to home")[0] as FakeNode);
-  await click(controls(page.root, "Move the sign-in")[0] as FakeNode);
+  await click(controls(page.root, "Move the API key")[0] as FakeNode);
   await settle();
   expect(page.text()).toContain("Moving to your home…");
   await act(async () => {

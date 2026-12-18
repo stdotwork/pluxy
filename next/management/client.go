@@ -312,6 +312,8 @@ func (c *Client) Accounts(ctx context.Context) ([]Account, error) {
 
 func ChainPath(name string) string { return "/chains/" + url.PathEscape(name) }
 
+func SessionPinPath(session string) string { return "/session-pins/" + url.PathEscape(session) }
+
 func (c *Client) Packages(ctx context.Context) ([]Package, error) {
 	var v PackagesReply
 	err := c.get(ctx, "/packages", nil, &v)

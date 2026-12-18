@@ -53,9 +53,23 @@ func (d *Doc) QuotaKeys() ([]string, error) { return d.keysAt(quotaKeys) }
 func (d *Doc) AddQuotaKey(key string) error { return d.addKeyAt(quotaKeys, key) }
 
 func (d *Doc) RemoveQuotaKeys(drop func(key string) bool) (int, error) {
-	left, err := d.removeKeysAt(quotaKeys, drop)
-	if err == nil && left == 0 && d.Get(quotaKeys...) != nil {
-		d.Delete(quotaKeys...)
+	return d.removeListedKeys(quotaKeys, drop)
+}
+
+var agentKeys = []string{"agent_keys"}
+
+func (d *Doc) AgentKeys() ([]string, error) { return d.keysAt(agentKeys) }
+
+func (d *Doc) AddAgentKey(key string) error { return d.addKeyAt(agentKeys, key) }
+
+func (d *Doc) RemoveAgentKeys(drop func(key string) bool) (int, error) {
+	return d.removeListedKeys(agentKeys, drop)
+}
+
+func (d *Doc) removeListedKeys(path []string, drop func(key string) bool) (int, error) {
+	left, err := d.removeKeysAt(path, drop)
+	if err == nil && left == 0 && d.Get(path...) != nil {
+		d.Delete(path...)
 	}
 	return left, err
 }
