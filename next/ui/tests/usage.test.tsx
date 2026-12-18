@@ -24,7 +24,7 @@ import {
   usageSince,
   whyOf,
 } from "../kit/pages/activity";
-import { breakdowns } from "../kit/pages/usage";
+import { breakdowns, usageKeyName } from "../kit/pages/usage";
 import { keyName, timeTaken } from "../kit/parts";
 import { backWhen } from "../kit/parts/account";
 import { currentId, type PageDef } from "../kit/shell";
@@ -343,7 +343,7 @@ test("a failed request's trace links to its log; one that succeeded links only w
   expect(traceMode({ failed: false }, undefined)).toBe("text");
 });
 
-test("a key is shown by its label, else as Key sk…48", () => {
+test("a key is shown by its label, else as Key sk…48, and a key not on this pluxy says so", () => {
   const keys: ClientKey[] = [
     { id: "k1", masked: "sk******48", label: "Claude Code" },
     { id: "k2", masked: "sk******77" },
@@ -352,6 +352,8 @@ test("a key is shown by its label, else as Key sk…48", () => {
   expect(keyName("k2", keys)).toBe("Key sk…77");
   expect(keyName("k3", keys, "Old tool")).toBe("Old tool");
   expect(keyName(undefined, keys)).toBeUndefined();
+  expect(usageKeyName("k1", keys)).toBe("Claude Code");
+  expect(usageKeyName("3fa9c1d2e4b5a6c7d8e9f0a1", keys)).toBe("A key not on this pluxy (3fa9c1)");
 });
 
 test("filters go into the address and come back out of it", () => {
