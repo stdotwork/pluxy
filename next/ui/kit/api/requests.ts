@@ -21,5 +21,6 @@ export interface ActiveRequestsReply {
 }
 
 export const requestsApi = (host: Host) => ({
-  requestsNow: () => host.call<ActiveRequestsReply>("GET", "/requests"),
+  requestsNow: (signal?: AbortSignal) =>
+    host.call<ActiveRequestsReply>("GET", "/requests", undefined, signal && { signal }),
 });

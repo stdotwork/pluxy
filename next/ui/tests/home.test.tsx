@@ -462,7 +462,7 @@ async function mount(
     quota?: Reply<unknown>;
     packages?: unknown[];
     settings?: () => Reply<unknown>;
-    inflight?: Reply<unknown> | (() => Promise<Reply<unknown>>);
+    inflight?: Reply<unknown> | ((signal?: AbortSignal) => Promise<Reply<unknown>>);
   } = {},
 ) {
   let round = -1;
@@ -470,14 +470,21 @@ async function mount(
   const stream: { on?: (event: CoreEvent) => void } = {};
   const prefs = once.prefs ?? new Map<string, string>();
   const host = {
-    call: async (method: Method, path: string): Promise<Reply<unknown>> => {
+    call: async (
+      method: Method,
+      path: string,
+      _body?: unknown,
+      options?: { signal?: AbortSignal },
+    ): Promise<Reply<unknown>> => {
       calls.push(`${method} ${path}`);
       if (method === "GET" && path === "/accounts") round++;
       const now = rounds[Math.min(round, rounds.length - 1)];
       if (method === "GET" && path === "/accounts") return now?.accounts ?? hiccup;
       if (method === "GET" && path === "/status") return now?.status ?? hiccup;
       if (method === "GET" && path === "/requests")
-        return typeof once.inflight === "function" ? once.inflight() : (once.inflight ?? hiccup);
+        return typeof once.inflight === "function"
+          ? once.inflight(options?.signal)
+          : (once.inflight ?? hiccup);
       if (method === "GET" && path.startsWith("/usage/events")) return now?.events ?? hiccup;
       if (method === "GET" && path.startsWith("/usage")) return now?.usage ?? hiccup;
       if (/\/quota(\?|$)/.test(path)) return once.quota ?? { status: 422 };
@@ -745,6 +752,40 @@ describe("the page", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test("In flight now cancels a read of the requests that core did not answer in time", async () => {
+    jest.useFakeTimers();
+    try {
+      const signals: (AbortSignal | undefined)[] = [];
+      await mount([good], {
+        inflight: (signal) => {
+          signals.push(signal);
+          return new Promise<Reply<unknown>>(() => {});
+        },
+      });
+      expect(signals[0]?.aborted).toBe(false);
+      await act(async () => {
+        jest.advanceTimersByTime(READ_MS);
+      });
+      await settle();
+      expect(signals[0]?.aborted).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("leaving Home cancels a read of the requests that is still waiting", async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const page = await mount([good], {
+      inflight: (signal) => {
+        signals.push(signal);
+        return new Promise<Reply<unknown>>(() => {});
+      },
+    });
+    expect(signals[0]?.aborted).toBe(false);
+    await page.unmount();
+    expect(signals[0]?.aborted).toBe(true);
   });
 
   test("In flight now says nothing when the requests cannot be read, instead of claiming none", async () => {

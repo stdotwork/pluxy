@@ -151,7 +151,7 @@ export function browserHost(options?: {
         signal,
       });
     } catch {
-      options?.heard?.(false);
+      if (!signal?.aborted) options?.heard?.(false);
       return { status: 0 };
     }
     options?.heard?.(true);
@@ -278,18 +278,19 @@ export function browserHost(options?: {
     usedKey: string,
     others: Iterable<Promise<unknown>>,
     ifMatch?: string,
+    signal?: AbortSignal,
   ): Promise<Reply<T>> {
-    let reply = await send<T>(method, path, body, usedKey, ifMatch);
+    let reply = await send<T>(method, path, body, usedKey, ifMatch, signal);
     if (reply.status === 401 && key === usedKey) await rotationsSettled(others);
     if (reply.status === 401 && key && key !== usedKey) {
       usedKey = key;
-      reply = await send<T>(method, path, body, usedKey, ifMatch);
+      reply = await send<T>(method, path, body, usedKey, ifMatch, signal);
     }
     if (reply.status === 401) {
       const own = await restore(usedKey);
       if (own) {
         usedKey = own;
-        reply = await send<T>(method, path, body, usedKey, ifMatch);
+        reply = await send<T>(method, path, body, usedKey, ifMatch, signal);
       }
     }
     if (reply.status === 401) rejectedKey = usedKey;
@@ -423,7 +424,7 @@ export function browserHost(options?: {
     async call<T>(method: Method, path: string, body?: unknown, callOptions?: CallOptions) {
       if (!key) return { status: 401, error: { code: "unauthorized", message: "not signed in" } };
       if (method !== "POST" || path !== ROTATE) {
-        return call<T>(method, path, body, key, rotations, callOptions?.ifMatch);
+        return call<T>(method, path, body, key, rotations, callOptions?.ifMatch, callOptions?.signal);
       }
       const rotation = rotate<T>(key);
       rotations.add(rotation);

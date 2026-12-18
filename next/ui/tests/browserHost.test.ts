@@ -1006,3 +1006,27 @@ test("a rotated key core accepted is recovered after the check of another tab's 
   expect(first.host.signedIn()).toBe(true);
   expect(world.shared.get("pluxy.key")).toBe("K1");
 });
+
+test("a call given an abort signal stops its fetch when aborted, and that is not counted as core not answering", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", crypto.randomUUID());
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: Object.assign(new EventTarget(), {
+      localStorage: local,
+      sessionStorage: new MemoryStorage(),
+      location: { origin: "http://core.test:8400" },
+    }),
+  });
+  const heard: boolean[] = [];
+  const host = browserHost({ heard: (answered) => heard.push(answered) });
+  globalThis.fetch = ((_url, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    })) as typeof fetch;
+  const control = new AbortController();
+  const read = host.call("GET", "/requests", undefined, { signal: control.signal });
+  control.abort();
+  expect(await read).toEqual({ status: 0 });
+  expect(heard).toEqual([]);
+});
