@@ -80,7 +80,10 @@ home starts pluxy on this computer and opens Settings, Devices with Link to a ho
 The home shows its devices as a map, a timeline, cards or a list, and remembers the
 choice in that browser or app: each device online, offline (with when it was last seen) or not
 connected yet, the waiting requests, the providers a device lacks and the accounts the home lends.
-Choosing a device opens the same Remove and missing-provider details the list shows. A device does
+Choosing a device opens the same Remove and missing-provider details the list shows. Each device
+also shows what it last reported of itself, folded under one line ("Reported 2m ago: 3 accounts and
+2 packages"): its accounts, with the ones the home lends marked as such, their state, and its
+packages. It is read-only, and a home shows it only for a device that reports it. A device does
 not tell its home its requests yet, so the map keeps a place for them and shows none.
 
 ### Finding your home

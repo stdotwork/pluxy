@@ -259,6 +259,30 @@
     min-width: 0;
   }
 
+  .devices-report {
+    margin-top: calc(var(--s) * 2);
+  }
+
+  .devices-report-title {
+    margin: calc(var(--s) * 2) 0 calc(var(--s) * 1);
+    font-size: inherit;
+  }
+
+  .devices-report-list {
+    display: grid;
+    gap: calc(var(--s) * 1);
+    margin: 0;
+    padding-inline-start: calc(var(--s) * 5);
+  }
+
+  .devices-report-list li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 2);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   .devices-keys {
     margin: calc(var(--s) * 1.5) 0 0;
     padding-inline-start: calc(var(--s) * 5);

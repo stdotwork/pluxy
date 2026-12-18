@@ -5,6 +5,7 @@ import {
   DEVICES_CHANGED,
   type Device,
   type DeviceRemoved,
+  type DeviceStatus,
   type DevicesReply,
   type HomeAddress,
   LINK_CHANGED,
@@ -16,7 +17,7 @@ import {
 import { SegmentedControl, StateChip } from "../base";
 import { forgetLinkForm, linkFormAsked } from "../homeLink";
 import type { Reply } from "../host";
-import { accountHref, ProviderMark, SettingRow, StatePane } from "../parts";
+import { accountHref, ProviderMark, providerName, SettingRow, StatePane } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
@@ -120,6 +121,15 @@ const t = strings("devices", {
   replaceKeys:
     "{name} was lent keys that keep working after it is gone. Replace them where they were made, so only you hold them:",
   dismiss: "Dismiss",
+  report: "Reported {time}: {accounts} and {packages}",
+  reportAccounts: { one: "{count} account", other: "{count} accounts" },
+  reportPackages: { one: "{count} package", other: "{count} packages" },
+  reportAccountsTitle: "Accounts on this device",
+  reportPackagesTitle: "Packages on this device",
+  fromHome: "lent by this pluxy",
+  fromDevice: "its own",
+  turnedOff: "turned off",
+  reportMore: "and {count} more",
   accounts: "Accounts your devices use",
   accountsAbout: "Every account here that is turned on and that its provider lets pluxy lend.",
   noAccounts: "This pluxy has no accounts to lend yet. Add one in {accounts}.",
@@ -631,6 +641,7 @@ function DeviceRow(props: { device: Device; reload: () => void; removed: (r: Dev
             </p>
           </Notice>
         )}
+        {d.status && <DeviceReport status={d.status} />}
         {error && <Notice tone="danger">{error}</Notice>}
       </div>
       <div class="devices-actions">
@@ -639,6 +650,66 @@ function DeviceRow(props: { device: Device; reload: () => void; removed: (r: Dev
         </ConfirmButton>
       </div>
     </div>
+  );
+}
+
+function DeviceReport(props: { status: DeviceStatus }) {
+  const p = usePrivacy();
+  const s = props.status;
+  const accounts = s.accounts.length + (s.more_accounts ?? 0);
+  const packages = s.packages.length + (s.more_packages ?? 0);
+  return (
+    <details class="devices-report" data-part="device-report">
+      <summary>
+        {rich(t("report"), {
+          time: <Time value={s.reported_at} />,
+          accounts: t("reportAccounts", { count: accounts }),
+          packages: t("reportPackages", { count: packages }),
+        })}
+      </summary>
+      {s.accounts.length > 0 && (
+        <>
+          <h4 class="devices-report-title">{t("reportAccountsTitle")}</h4>
+          <ul class="devices-report-list">
+            {s.accounts.map((a) => (
+              <li key={a.id} data-part="device-report-account">
+                <span>{p.text(a.label || a.name || a.id)}</span>
+                <span class="devices-muted">
+                  {[
+                    a.extension && providerName(a.extension),
+                    t(a.source === "home" ? "fromHome" : "fromDevice"),
+                    a.disabled ? t("turnedOff") : a.reason ? `${a.state}: ${a.reason}` : a.state,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </li>
+            ))}
+            {(s.more_accounts ?? 0) > 0 && (
+              <li class="devices-muted">{t("reportMore", { count: s.more_accounts ?? 0 })}</li>
+            )}
+          </ul>
+        </>
+      )}
+      {s.packages.length > 0 && (
+        <>
+          <h4 class="devices-report-title">{t("reportPackagesTitle")}</h4>
+          <ul class="devices-report-list">
+            {s.packages.map((k) => (
+              <li key={k.id} data-part="device-report-package">
+                <code class="mono">{k.id}</code>
+                <span class="devices-muted">
+                  {[k.version, k.error ? `${k.state}: ${k.error}` : k.state].filter(Boolean).join(" · ")}
+                </span>
+              </li>
+            ))}
+            {(s.more_packages ?? 0) > 0 && (
+              <li class="devices-muted">{t("reportMore", { count: s.more_packages ?? 0 })}</li>
+            )}
+          </ul>
+        </>
+      )}
+    </details>
   );
 }
 
