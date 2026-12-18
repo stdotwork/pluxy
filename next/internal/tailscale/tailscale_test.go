@@ -64,6 +64,16 @@ func onlyReads(t *testing.T, f *tailscaletest.Fake) {
 	}
 }
 
+func TestPeersOfAStoppedNodeAreNotShownOnline(t *testing.T) {
+	st := tailscaletest.Running("home", "tail.example", true).WithPeer("laptop", "macOS", true, "100.64.0.2")
+	st.BackendState = "Stopped"
+	m, _ := fakeMethod(t, tailscaletest.State{Status: st}, "127.0.0.1:7589")
+	s, _ := status(t, m)
+	if s.State != management.TailscaleStopped || len(s.Peers) != 1 || s.Peers[0].Name != "laptop" || s.Peers[0].Online {
+		t.Fatalf("state %q peers %+v; want stopped with laptop listed and not online", s.State, s.Peers)
+	}
+}
+
 func TestStatusOfARunningNodeListsItsTailnetPeersRoutesAndAddresses(t *testing.T) {
 	st := tailscaletest.Running("home", "tail.example", true).
 		WithPeer("zed", "windows", false, "100.64.0.9").

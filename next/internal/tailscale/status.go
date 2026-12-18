@@ -122,7 +122,9 @@ func parseStatus(b []byte, into *reading) bool {
 	}
 	for _, p := range raw.Peer {
 		if p != nil && !p.mullvad() {
-			into.peers = append(into.peers, p.node())
+			n := p.node()
+			n.Online = n.Online && into.state == management.TailscaleRunning
+			into.peers = append(into.peers, n)
 		}
 	}
 	slices.SortFunc(into.peers, func(a, b management.TailscaleNode) int {
