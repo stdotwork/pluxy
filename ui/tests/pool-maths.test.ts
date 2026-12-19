@@ -68,6 +68,20 @@ describe("a pool of accounts", () => {
     expect(poolMaths(members, now).left).toBe(37);
   });
 
+  test("a pool shows zero only when every account read is out", () => {
+    const left = (usedPercent: number) =>
+      poolMaths(
+        [
+          { id: "a", usedPercent: 100 },
+          { id: "b", usedPercent: 100 },
+          { id: "c", usedPercent },
+        ],
+        now,
+      ).left;
+    expect(left(100)).toBe(0);
+    expect(left(99)).toBe(1);
+  });
+
   test("the next refill is the soonest reset's share of the pool: 70 of 300 points", () => {
     expect(poolMaths(members, now).nextRefill).toEqual({ at: now + HOUR, gain: 23 });
   });
