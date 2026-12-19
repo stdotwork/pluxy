@@ -85,6 +85,9 @@ export const configText = strings("config", {
   whatAppearance: "Appearance",
   restoreSame: "This version is what pluxy runs already, so nothing would change.",
   restoreNeedsSaved: "Save or discard your edits first.",
+  restoreUnverified:
+    "Could not verify the current version of the file. Review the changes again before restoring.",
+  restoreStale: "The file changed since you opened this revision. Review the changes again before restoring.",
   restored: "Restored.",
   restoreFailed: "Could not restore: {error}",
   byCli: "pluxy command",
