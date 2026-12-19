@@ -114,7 +114,6 @@ func (s *Store) dayFiles(f Filter) ([]string, error) {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			// A new store does not create its usage directory until it writes.
 			s.mu.Lock()
 			empty := s.seq == 0
 			s.mu.Unlock()
