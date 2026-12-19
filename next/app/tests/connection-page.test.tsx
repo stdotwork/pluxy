@@ -118,10 +118,10 @@ const choices = (m: Awaited<ReturnType<typeof mount>>) =>
 
 const pickAnswer = (m: Awaited<ReturnType<typeof mount>>, title: string) => m.click(title);
 
-test("the first launch screen is one question and three buttons, the recommended one first; nothing to type", async () => {
+test("the first launch screen is one question and three buttons, the recommended one first, with no fields", async () => {
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />);
   expect(choices(m).map((b) => b.textContent)).toEqual([
-    "On this computerMost people pick thisThe app sets pluxy up here and runs it while the app is open. Nothing to type.",
+    "On this computerMost people pick thisThe app can run its own copy of pluxy. If it has none, install pluxy separately and connect to it.",
     "On another computerpluxy already runs on a server or another computer, and this app connects to it.",
     "On this computer, as a device of my homeAnother computer of yours runs pluxy as your home and keeps the sign-ins. pluxy runs here too and uses them.",
   ]);
@@ -159,23 +159,28 @@ test("a damaged settings file shows as one quiet line above the three buttons", 
 
 test("On this computer acts at once with only the mode, shows the starting card until pluxy answers, and hands over the reply", async () => {
   let answer: (v: Connection) => void = noop;
-  const reply = view({ mode: "managed", target: "http://127.0.0.1:41000", signed_in: true });
+  const reply = running;
   const changed: Connection[] = [];
   const m = await mount(<FirstLaunch connection={view()} onChange={(c) => changed.push(c)} />, {
+    ...settings({ core_versions: versions({ bundled: { version: "0.1.0" }, selected: "0.1.0" }) }),
     connection_set: () => new Promise<Connection>((resolve) => (answer = resolve)),
   });
   await m.click("On this computer");
   expect(m.commands("connection_set")).toEqual([{ change: { mode: "managed" } }]);
   expect(m.text()).toContain("Setting up pluxy on this computer…");
-  expect(m.text()).toContain(
-    "This takes a few seconds the first time. Next, pluxy looks for your coding tools.",
-  );
+  expect(m.text()).toContain("Once pluxy starts, it looks for your coding tools.");
   expect(m.labels()).toEqual([]);
   expect(choices(m)).toEqual([]);
   expect(changed).toEqual([]);
   await act(async () => answer(reply));
   await settle();
   expect(changed).toEqual([reply]);
+  await m.show(page(need(changed[0], "no reply")));
+  expect(m.text()).toContain("Came with the app");
+  expect(m.text()).toContain("Running on this computer");
+  expect(m.labels()).toContain("Restart pluxy");
+  expect(m.labels()).not.toContain("Connect");
+  expect(m.commands("key_entry")).toEqual([]);
 });
 
 test("As a device of my home starts pluxy here like On this computer, then opens the link form instead of setup", async () => {
@@ -584,6 +589,14 @@ const cases: Case[] = [
   {
     name: "not installed, nothing to adopt",
     connection: managed({ state: "missing", detail: MISSING }),
+    heading: "The app has no pluxy program to start",
+    buttons: ["Connect to a pluxy that is already running"],
+    says: ["install pluxy separately", "pluxy serve"],
+    not: ["No core is installed yet", "Details"],
+  },
+  {
+    name: "not installed, with a release list",
+    connection: managed({ state: "missing", detail: MISSING }, { core_source: "/srv/releases.json" }),
     heading: "No pluxy is installed",
     buttons: ["Connect to a pluxy that is already running"],
     says: ["This copy of the app has no pluxy to start."],
@@ -765,25 +778,73 @@ test("Change where pluxy runs is a link to Where pluxy runs", async () => {
   expect(link && m.attr(link, "href")).toBe("#/settings/connection");
 });
 
-test("the no-connection screen shows Where pluxy runs at #/settings/connection, and not at the old #/connection", async () => {
+function notRunning(c: Connection, onChange: (c: Connection) => void = noop) {
   const themes = {
     resolved: { layout: { nav: "sidebar", tabs: "top" } },
     connect: () => () => {},
     subscribe: () => () => {},
     refresh: async () => {},
   } as unknown as ThemeState;
-  const m = await mount(null, settings());
-  const screen = (
+
+  return (
     <StartupStoreContext.Provider value={createStartupStore()}>
       <NotRunning
-        connection={managed({ state: "stopped" })}
-        onChange={noop}
+        connection={c}
+        onChange={onChange}
         themes={themes}
         brand="pluxy"
         device={<p>Add-ons body</p>}
       />
     </StartupStoreContext.Provider>
   );
+}
+
+test("a clean desktop without a bundled program explains how to install pluxy and connects to a running copy", async () => {
+  const missing = managed({ state: "missing", detail: MISSING, background: false });
+  const url = "http://127.0.0.1:7589";
+  const local = view({ mode: "local", url, target: url, signed_in: true });
+  const changed: Connection[] = [];
+  const onChange = (c: Connection) => changed.push(c);
+  const m = await mount(
+    <FirstLaunch connection={view()} onChange={onChange} />,
+    settings({
+      connection_set: missing,
+      core_versions: versions({ installed: [] }),
+      key_entry: { status: "signed_in", connection: local } satisfies KeyEntryResult,
+    }),
+  );
+  const choice = m.button("On this computer").textContent;
+  await m.click("On this computer");
+  expect(m.commands("connection_set")).toEqual([{ change: { mode: "managed" } }]);
+  expect(changed).toEqual([missing]);
+  const screen = notRunning(need(changed[0], "no reply"), onChange);
+  await m.show(screen);
+  expect(m.text()).toContain("install pluxy separately");
+  expect(m.text()).toContain("docs/install.md");
+  expect(m.text()).toContain("pluxy serve");
+  expect(m.text()).toContain("address and management key");
+  expect(choice).not.toContain("Nothing to type");
+  expect(choice).toContain("install pluxy separately");
+  const link = m.button("Connect to a pluxy that is already running");
+  location.hash = need(m.attr(link, "href"), "no connection link");
+  expect(location.hash).toBe("#/settings/connection");
+  await m.show(null);
+  await m.show(screen);
+  expect(m.labels()).toContain("Connect");
+  expect(m.text()).not.toContain("This app runs pluxy");
+  expect(m.text()).not.toContain("Switching stops");
+  expect(m.commands("core_install")).toEqual([]);
+  expect(m.commands("core_adopt")).toEqual([]);
+  expect(m.commands("key_entry")).toEqual([]);
+  await m.input("Address", url);
+  await m.submit();
+  expect(m.commands("key_entry")).toEqual([{ change: { mode: "local", url, ca_file: undefined } }]);
+  expect(changed).toEqual([missing, local]);
+});
+
+test("the no-connection screen shows Where pluxy runs at #/settings/connection, and not at the old #/connection", async () => {
+  const m = await mount(null, settings());
+  const screen = notRunning(managed({ state: "stopped" }));
   const headings = async (hash: string) => {
     await m.show(null);
     (globalThis as { location: { hash: string } }).location.hash = hash;
