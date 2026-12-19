@@ -109,6 +109,37 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   expect(new URL(page.url()).hash).toBe("#/requests?account=usage-second");
 });
 
+for (const width of [320, 375, 640]) {
+  test(`Requests filters fit and work by keyboard at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Requests");
+    await expect(rows(page)).toHaveCount(3);
+
+    const filter = page.getByRole("button", { name: "Filter", exact: true });
+    await page.getByRole("radio", { name: "All", exact: true }).press("Tab");
+    await expect(filter).toBeFocused();
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("group", { name: "Filter requests" });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    expect(await page.getByRole("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+
+    await page.keyboard.press("Tab");
+    await expect(menu.getByRole("combobox", { name: "Every provider" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const account = menu.getByRole("combobox", { name: "Every account" });
+    await expect(account).toBeFocused();
+    await expect(account).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("End");
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).first()).toContainText("usage-second");
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(filter).toBeFocused();
+  });
+}
+
 test("a row opens in the side pane to why it went where it did, and its trace links to its log", async ({
   page,
 }) => {
