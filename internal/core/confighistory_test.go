@@ -177,6 +177,41 @@ func TestConfigHistoryRecordsEveryChangeWithWhoAndRestoresOne(t *testing.T) {
 	}
 }
 
+func TestConfigHistoryRestoreChecksTheReviewedVersion(t *testing.T) {
+	h := newHistoryHarness(t)
+	save := func(days int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"usage":{"keep_days":%d}}`, days)
+		if rec := h.do(http.MethodPatch, "/settings", body, "app"); rec.Code != http.StatusOK {
+			t.Fatalf("PATCH /settings = %d (%s)", rec.Code, rec.Body)
+		}
+	}
+	save(7)
+	id := h.entries(t)[0].ID
+	save(14)
+	shown := h.version(t, id)
+	if shown.NowHash != onDiskHash(t, h.path) {
+		t.Fatal("the preview did not name the current config file")
+	}
+
+	save(30)
+	saved := onDiskHash(t, h.path)
+	target := fmt.Sprintf("/config/history/%d/restore", id)
+	rec := h.doWith(http.MethodPost, target, "", "panel", shown.NowHash)
+	if rec.Code != http.StatusPreconditionFailed || errorCodeOf(t, rec) != "conflict" {
+		t.Fatalf("restore with a stale preview = %d (%s), want 412 conflict", rec.Code, rec.Body)
+	}
+	if onDiskHash(t, h.path) != saved || h.core.Config().Usage.KeepDaysValue() != 30 {
+		t.Fatal("the refused restore changed the saved settings")
+	}
+
+	fresh := h.version(t, id)
+	rec = h.doWith(http.MethodPost, target, "", "panel", fresh.NowHash)
+	if rec.Code != http.StatusOK || h.core.Config().Usage.KeepDaysValue() != 7 {
+		t.Fatalf("restore with a fresh preview = %d (%s), want 200 and 7 days", rec.Code, rec.Body)
+	}
+}
+
 func TestConfigHistorySaysWhatChangedInPlainWords(t *testing.T) {
 	h := newHistoryHarness(t)
 	if rec := h.do(http.MethodPatch, "/settings", `{"routing":{"strategy":"fill-first"},"usage":{"keep_days":14}}`, "cli"); rec.Code != http.StatusOK {

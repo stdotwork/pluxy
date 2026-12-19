@@ -1092,6 +1092,7 @@ const REVISION = {
     format: "json",
     content: '{\n  "routing": {}\n}\n',
     now: '{\n  "routing": {"strategy": "x"}\n}\n',
+    now_hash: "preview",
   },
 };
 
@@ -1124,10 +1125,25 @@ test("the history lists who changed the file and puts an older version back afte
   expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
 
   await press(buttonIn(shown as FakeNode, "Restore"));
-  expect(w.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
-    "/config/history/2/restore",
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([
+    { method: "POST", path: "/config/history/2/restore", ifMatch: "preview" },
   ]);
   expect(root.textContent).toContain("Restored.");
+});
+
+test("a config history preview without a current file version cannot be restored", async () => {
+  const w = world((c) => {
+    if (c.path === "/config/history") return HISTORY;
+    if (c.path === "/config/history/2") {
+      return { status: 200, body: { ...REVISION.body, now_hash: undefined } };
+    }
+    return undefined;
+  });
+  const { root } = await w.config();
+  await press(buttonIn(root, "Review"));
+  expect(hasButton(root, "Restore")).toBe(false);
+  expect(root.textContent).toContain("Could not verify the current version of the file.");
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
 });
 
 const KINDS = {

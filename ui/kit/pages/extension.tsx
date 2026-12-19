@@ -1,6 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Account, CommandsReply, Package, Registry, RoutingStrategies, Status } from "../api";
+import type {
+  Account,
+  CommandsReply,
+  ExtensionStatus,
+  Package,
+  Registry,
+  RoutingStrategies,
+  Status,
+} from "../api";
 import { problem } from "../api";
 import { Button, LinkButton, StateChip } from "../base";
 import {
@@ -21,7 +29,7 @@ import { Icon, type IconName } from "../icons";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
-import { strings } from "../strings";
+import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll, when } from "../ui";
 import { RoundNotice, useRound } from "./accounts";
 import { entryHref } from "./extensions";
@@ -51,6 +59,7 @@ const t = strings("extension", {
   failedTitle: "It could not start",
   crashedTitle: "It stopped after a crash",
   quarantinedTitle: "It kept crashing, so pluxy stopped it",
+  retryAt: "pluxy will try again at {when}.",
   troubleFix: "Turn it off and on again to try once more, or remove it.",
   noRelease: "There is no version of it for this computer: {why}",
   noReleaseUnknown: "There is no version of it for this computer.",
@@ -215,10 +224,12 @@ function ExtensionView(props: { id: string }) {
       </>
     );
   }
+  const status =
+    reads.status.phase === "ready" && reads.packages.phase === "ready" ? reads.status.data : undefined;
   return (
     <>
       <RoundNotice reads={[reads.packages, reads.status]} unread={[]} ids={[]} onRetry={run} />
-      <Loaded entry={entry} status={reads.status.data} reload={reload} />
+      <Loaded entry={entry} status={status} reload={reload} />
     </>
   );
 }
@@ -475,11 +486,11 @@ function Cards(props: { id: string }) {
   );
 }
 
-function More(props: { pkg: Package; status?: Status; call: ReturnType<typeof useCall> }) {
+function More(props: { pkg: Package; copy?: ExtensionStatus; call: ReturnType<typeof useCall> }) {
   const { api } = useKit();
   const p = props.pkg;
   const priv = usePrivacy();
-  const copy = props.status?.extensions.find((x) => x.id === p.id && x.current);
+  const copy = props.copy;
   const rows: [string, ComponentChildren][] = [
     [t("versionRow"), <span class="mono">{p.version}</span>],
     [t("sourceRow"), sourceText(p.source) || p.registry],
@@ -561,8 +572,10 @@ function More(props: { pkg: Package; status?: Status; call: ReturnType<typeof us
 
 function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
   const { api, toasts } = useKit();
+  const priv = usePrivacy();
   const e = props.entry;
   const p = e.installed;
+  const copy = props.status?.extensions.find((x) => x.current && x.id === p?.id && x.version === p.version);
   const call = useCall(props.reload);
   const done = (pkg: Package, mode: Mode) => {
     props.reload();
@@ -724,6 +737,10 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
         : p?.state === "quarantined"
           ? t("quarantinedTitle")
           : undefined;
+  const retry =
+    (p?.state === "crashed" || p?.state === "quarantined") && copy?.state === p.state
+      ? when(copy.retry_at, "exact")
+      : undefined;
   const why = e.offer?.releases.find((r) => !r.runsHere)?.whyNot;
 
   return (
@@ -760,10 +777,14 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
           tone="bad"
           title={problemTitle}
           line={
-            <>
-              {p.error ? `${p.error} ` : ""}
-              {p.home ? null : t("troubleFix")}
-            </>
+            retry ? (
+              rich(t("retryAt"), { when: retry })
+            ) : (
+              <>
+                {p.error ? `${priv.text(p.error)} ` : ""}
+                {p.home ? null : t("troubleFix")}
+              </>
+            )
           }
         />
       ) : p?.trial && !p.home ? (
@@ -787,7 +808,7 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
           <SettingsForm id={e.id} />
         </section>
       )}
-      {p && <More pkg={p} status={props.status} call={call} />}
+      {p && <More pkg={p} copy={copy} call={call} />}
       {!p && (
         <LinkButton href="#/extensions" variant="ghost">
           {t("back")}

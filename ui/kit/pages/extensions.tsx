@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Package, Registry, UpdatesReply } from "../api";
+import { problem } from "../api";
 import { Button, clockText, Empty, StateChip, Tabs } from "../base";
 import { AddFromDialog } from "../extensions/addFrom";
 import {
@@ -46,6 +47,10 @@ const t = strings("extensions", {
   checkNow: "Check now",
   checking: "Checking…",
   checkFailed: "Could not check for updates: {reason}",
+  checkIncomplete: {
+    one: "Could not check {count} update source",
+    other: "Could not check {count} update sources",
+  },
   updateTo: "Update to {version}",
   tryIt: "Try",
   install: "Install",
@@ -55,6 +60,8 @@ const t = strings("extensions", {
   installedToast: "{name} is installed",
   updatedToast: "{name} is updated to {version}",
   updatedUndo: "Undo goes back to {version}.",
+  undoFailed: "Could not undo the update to {name}",
+  undone: "Undid the update to {name}",
   failed: "Could not install {name}: {reason}",
   noneRunsHere: "Not for this computer",
   noMatch: 'No extension matches "{search}".',
@@ -107,9 +114,23 @@ export function listHash(a: Address): string {
 export const entryHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
 
 function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
-  const { api, toasts } = useKit();
+  const { api, toasts, unauthorized } = useKit();
   const e = props.entry;
   const p = e.installed;
+  const undoUpdate = async (id: string) => {
+    const r = await api.rollbackPackage(id);
+    if (r.status === 401) return unauthorized();
+    const why = problem(r);
+    if (why !== undefined) {
+      toasts?.show({ kind: "note", tone: "bad", title: t("undoFailed", { name: e.title }), body: why });
+      return;
+    }
+    props.onChanged();
+    const notice = r.body?.notice;
+    if (typeof notice === "string" && notice) {
+      toasts?.show({ kind: "note", tone: "warn", title: t("undone", { name: e.title }), body: notice });
+    }
+  };
   const done = (pkg: Package, mode: Mode) => {
     props.onChanged();
     if (mode === "try") {
@@ -121,7 +142,7 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
         kind: "undo",
         title: t("updatedToast", { name: e.title, version: pkg.version }),
         body: t("updatedUndo", { version: p.version }),
-        undo: () => void api.rollbackPackage(pkg.id).then(props.onChanged),
+        undo: () => void undoUpdate(pkg.id),
       });
       return;
     }
@@ -249,24 +270,36 @@ function Group(props: {
   );
 }
 
-function UpdatesHead(props: { updates?: UpdatesReply; onChecked: () => void }) {
+function useUpdatesHead(saved: UpdatesReply | undefined, onChecked: () => void) {
   const { api } = useKit();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const at = props.updates?.checked_at;
+  const [manual, setManual] = useState<UpdatesReply>();
+  const updates =
+    manual?.checked_at && (!saved?.checked_at || Date.parse(manual.checked_at) > Date.parse(saved.checked_at))
+      ? manual
+      : saved;
+  const at = updates?.checked_at;
+  const failedSources = updates?.errors.length ?? 0;
   const check = async () => {
     setBusy(true);
     setError(undefined);
     const r = await api.checkUpdates();
     setBusy(false);
-    if (r.status !== 200) setError(r.error?.message ?? String(r.status));
-    props.onChecked();
+    if (r.status === 200) setManual(r.body);
+    else setError(r.error?.message ?? String(r.status));
+    onChecked();
   };
   return (
     <span class="ext-group-tools">
       <span class="muted" data-part="ext-checked">
         {at ? t("checked", { time: clockText(new Date(at).getTime(), Date.now()) }) : t("neverChecked")}
       </span>
+      {failedSources > 0 && (
+        <span role="status">
+          <StateChip tone="warn">{t("checkIncomplete", { count: failedSources })}</StateChip>
+        </span>
+      )}
       <Button size="small" variant="ghost" icon="refresh" busy={busy} disabled={busy} onClick={check}>
         {busy ? t("checking") : t("checkNow")}
       </Button>
@@ -362,6 +395,7 @@ export function ExtensionsPage() {
     POLL_MS,
     false,
   );
+  const updatesHead = useUpdatesHead(reads.updates.data, again);
   const registries = useLoad(api.registries);
   const status = useLoad(api.status);
   const [address, setAddress] = useAddress();
@@ -486,7 +520,7 @@ export function ExtensionsPage() {
                 entries={s.updates}
                 onChanged={changed}
                 update
-                head={<UpdatesHead updates={reads.updates.data} onChecked={() => void again()} />}
+                head={updatesHead}
               />
             )}
             {!mine ? null : s.installed.length > 0 ? (
@@ -495,11 +529,7 @@ export function ExtensionsPage() {
                 title={t("installed")}
                 entries={s.installed}
                 onChanged={changed}
-                head={
-                  s.updates.length === 0 ? (
-                    <UpdatesHead updates={reads.updates.data} onChecked={() => void again()} />
-                  ) : undefined
-                }
+                head={s.updates.length === 0 ? updatesHead : undefined}
               />
             ) : (
               !filtered && <Empty question={t("noneInstalled")} sentence={t("noneInstalledLine")} />

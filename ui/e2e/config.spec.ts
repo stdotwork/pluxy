@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
+import type { ConfigHistoryEntry } from "../kit/api/config";
 import type { CoreSettings } from "../kit/api/settings";
 import { freePort, goTo, goToId, openPanel, pageTitle, settingsModal, signIn, useCore } from "./support";
 
@@ -82,6 +83,40 @@ test("a Logging switch saves the moment it changes and is still on after a reloa
   await logEvery.uncheck();
   await expect.poll(async () => (await settings()).logs.request_log).toBe(false);
   await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+});
+
+test("config history requires a fresh review after another save", async ({ page }) => {
+  const save = async (files: number) => {
+    const r = await core.mgmt("PATCH", "/settings", { logs: { error_logs_max_files: files } });
+    expect(r.status).toBe(200);
+  };
+  await save(11);
+  const history = await core.mgmt<{ entries: ConfigHistoryEntry[] }>("GET", "/config/history");
+  const id = history.body.entries.find((e) => e.kind === "config" && e.current)?.id;
+  expect(id).toBeDefined();
+  await save(12);
+  await openPanel(page, core, "/panel/#/settings/config-file");
+  await signIn(page, core);
+  const review = page
+    .locator('[data-part="setting-row"]')
+    .filter({ hasText: `Revision ${id} ·` })
+    .getByRole("button", { name: "Review" });
+  const preview = page.getByRole("dialog", { name: `Restore revision ${id},` });
+  const restore = preview.getByRole("button", { name: "Restore" });
+  await review.click();
+  await expect(preview).toContainText(/"error_logs_max_files":\s*12/);
+  await save(13);
+  await restore.click();
+  await expect(preview).toBeHidden();
+  expect((await settings()).logs.error_logs_max_files).toBe(13);
+  await expect(page.getByRole("alert")).toContainText("Review the changes again before restoring.");
+
+  await review.click();
+  await expect(preview).toContainText(/"error_logs_max_files":\s*13/);
+  expect((await settings()).logs.error_logs_max_files).toBe(13);
+  await restore.click();
+  await expect(page.getByText("Restored.", { exact: true })).toBeVisible();
+  expect((await settings()).logs.error_logs_max_files).toBe(11);
 });
 
 test("the settings file: edit, check, review and save; a save over a newer file keeps the edits", async ({
