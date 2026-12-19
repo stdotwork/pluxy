@@ -722,7 +722,9 @@ bans.
 The native programs in `coding-tools` (coding-tool setup, session readers, usage parsers, file
 transactions) are started by the app per call over private pipes and stopped 30 seconds after the
 last call. The app never links them. The [local build](../desktop/README.md#the-local-build)
-runs on Linux x86_64, Windows x64 and macOS (Intel and Apple silicon). The
+runs on Linux x86_64 and arm64, Windows x64 and macOS (Intel and Apple silicon). On Linux,
+`make app-local` packs the app's tools and core's coding-tool add-ons for the same architecture as
+the build machine (`linux/amd64` or `linux/arm64`). The
 [release packages](install.md#the-desktop-app) target Linux amd64 and arm64.
 An add-on gets one of core's three trust tiers (`desktop/src-tauri/src/device_admission.rs`):
 verified when a publisher key the app trusts signed it (none in a plain build), "Comes with
