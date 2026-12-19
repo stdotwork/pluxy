@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -545,5 +546,97 @@ func TestARestartKeepsLiveSeqsAfterAnImportIntoTheirDays(t *testing.T) {
 	}
 	if tot := transferTotals(s, Filter{}); tot.Requests != 6 {
 		t.Errorf("totals count %d requests after a restart, want 6", tot.Requests)
+	}
+}
+
+func TestUsageExportReportsUnreadableDayDirectory(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "usage")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := openTransferStore(t, dir, nil)
+	s.Flush()
+	for _, tc := range []struct {
+		name   string
+		export func(Filter, io.Writer) error
+	}{{"jsonl", s.Export}, {"json", s.ExportJSON}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.export(Filter{}, io.Discard); err != nil {
+				t.Fatalf("export from an empty directory: %v", err)
+			}
+		})
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(root, "moved")
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Error(err)
+		}
+		if err := os.Rename(moved, dir); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		export func(Filter, io.Writer) error
+	}{{"jsonl", s.Export}, {"json", s.ExportJSON}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			var pathErr *os.PathError
+			if err := tc.export(Filter{}, &out); !errors.As(err, &pathErr) || pathErr.Path != dir {
+				t.Fatalf("export error = %v, want directory error for %s (output %q)", err, dir, out.String())
+			}
+		})
+	}
+}
+
+func TestUsageExportDistinguishesMissingDirectoryBeforeAndAfterRecording(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "usage")
+	s := openTransferStore(t, dir, nil)
+	if err := s.Export(Filter{}, io.Discard); err != nil {
+		t.Fatalf("export before any recorded usage: %v", err)
+	}
+
+	s.Add(transferEvent(transferDay(0, 8), "m1", "api", nil, 1, 1))
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	moved := dir + "-moved"
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Rename(moved, dir); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := s.Export(Filter{}, io.Discard); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("export after directory vanished: %v, want not-exist error", err)
+	}
+}
+
+func TestUsageExportRejectsDirectoryEntryThatPointsNowhere(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "usage")
+	s := openTransferStore(t, dir, nil)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "missing-target"), dir); err != nil {
+		t.Skipf("local symlink unavailable: %v", err)
+	}
+	for _, export := range []func(Filter, io.Writer) error{s.Export, s.ExportJSON} {
+		if err := export(Filter{}, io.Discard); err == nil {
+			t.Error("export hid the invalid usage directory")
+		}
 	}
 }

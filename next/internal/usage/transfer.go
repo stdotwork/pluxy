@@ -87,7 +87,11 @@ func (s *Store) export(f Filter, write func(Event) error) error {
 		return nil
 	}
 	s.Flush()
-	for _, day := range s.dayFiles(f) {
+	days, err := s.dayFiles(f)
+	if err != nil {
+		return err
+	}
+	for _, day := range days {
 		var events []Event
 		if err := readDayFile(filepath.Join(s.dir, day+daySuffix), func(e Event) {
 			if f.match(&e) {
@@ -106,10 +110,20 @@ func (s *Store) export(f Filter, write func(Event) error) error {
 	return nil
 }
 
-func (s *Store) dayFiles(f Filter) []string {
+func (s *Store) dayFiles(f Filter) ([]string, error) {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			s.mu.Lock()
+			empty := s.seq == 0
+			s.mu.Unlock()
+			if empty {
+				if _, statErr := os.Lstat(s.dir); errors.Is(statErr, os.ErrNotExist) {
+					return nil, nil
+				}
+			}
+		}
+		return nil, err
 	}
 	var days []string
 	for _, e := range entries {
@@ -126,7 +140,7 @@ func (s *Store) dayFiles(f Filter) []string {
 		}
 	}
 	slices.Sort(days)
-	return days
+	return days, nil
 }
 
 func (s *Store) Import(events []Event) (ImportResult, error) {
