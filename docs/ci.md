@@ -8,16 +8,16 @@ workflow file says exactly which jobs run and what each checks.
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
 | `ci.yml` | Every PR and every merge-queue group | Works out which folders the change touches (for a PR, the diff against its base; for a group, what it adds to the group ahead of it, or to `main` for the first group), runs the workflows below whose paths it touches as reusable workflows (`comment-check.yml` for every change that is not docs-only), or only `docs-check.yml` when every changed file is docs (see "Docs-only changes"), and runs `gate`, the one required check, which passes only when every chosen workflow passed. A change to `ci.yml` runs them all. A pull request without the `full-ci` label leaves the heavy jobs to the merge queue (see "The `full-ci` label"). Editing a PR's title or body, or adding or removing a label other than `full-ci`, starts a light run that skips them (see "PR body and review checks"). |
-| `next-ci.yml` | Through `ci.yml` touching product files, `README.md`, `AGENTS.md`, `docs/*.md` or `docs/design/*.md` (the docs `TestDocs` reads), unless the change is docs-only; daily on `main` (02:17 UTC); pushes to `main` changing `go.mod` or the workflow (see "Pushes to `main`"); `workflow_dispatch` | UI type check, lint and unit tests; panel build; `gofmt -l .`, `go build ./...`, `go vet ./...` for Linux and, cross-compiled, for Windows and macOS, `staticcheck` (`make staticcheck`: three runs, for Linux, Windows and macOS, since a finding such as an unused test helper can show in one build only) and `govulncheck` (pinned, run with `go run`; govulncheck only warns), the source lints in `internal/lint` (`make lint`), `go test -race ./...`; the panel's browser test in Chromium and the extension pages test in Chromium, Firefox and WebKit. A separate `bench` job runs `go run ./cmd/pluxy-bench -check`, which fails when pluxy's added latency or memory passes the budgets in `cmd/pluxy-bench/budget.go`, or when a core restarted with every provider installed runs any of them before a request. On Windows, without a C compiler: the panel build with no `sh` on `PATH`, `go build ./...`, `go vet ./...`, and the whole Go suite (`go test ./...`, without `-race`), with no `sh` on `PATH` and the panel required; the `e2e` package runs on its own after the other packages, as its parallel cores, run beside them, slow the other packages until their tests time out. While macOS CI is on, a `core (macos)` job runs the UI unit tests, the panel build, `go build ./...`, `go vet ./...` and `go test -race ./...` on macOS, and a `macOS install, service and uninstall` job runs `.github/scripts/macos-journey.sh`: it packs a darwin release, runs `install-check.sh` on it, then installs it for the runner's user with `install.sh`, runs it as the launch agent (killing core and the supervisor to see them come back, then stop, start and restart), adds an account against a fake upstream, sends a request, connects five coding tools, and checks that `pluxy uninstall` leaves no file, agent or process behind. It refuses to run outside GitHub Actions on macOS, as it changes the signed-in user's own folders. A pull request without `full-ci` runs `make test-quick` (`go test -short` without `-race`, leaving out `e2e`, `corpus` and `conformance`) instead of `go test -race ./...`, and skips the browser tests, `bench` and the Windows job. |
-| `next-app.yml` | Through `ci.yml` touching product files, the workflow or the apt-install action, unless the change is docs-only; daily on `main` (02:47 UTC); pushes to `main` changing a file its caches are keyed on (`go.mod`, `desktop/src-tauri/Cargo.toml` and `Cargo.lock`, `desktop/native/appimage.ts`, `desktop/package.ts`), the workflow or `.github/actions/apt-install`; `workflow_dispatch` | The desktop app: type check, lint, unit tests and build; `cargo fmt --check`, `cargo clippy`, `cargo test --locked`; format, clippy and tests of `coding-tools`. The native test on Xvfb: `native-build` builds once, shard jobs (`desktop/native/shards.ts`) run their sessions on it and upload each session's last screenshot. The `app` job passes only when the others did. A pull request without `full-ci` skips `native-build` and the shards. |
-| `next-app-platforms.yml` | Through `ci.yml` when what it builds changes (a pull request only with `full-ci`); daily on `main` (03:17 UTC); `workflow_dispatch` | The desktop app on `windows-latest`, and on `macos-latest` only while macOS CI is on (see "macOS CI"): the Rust crate's clippy and tests, and the native test sessions that run there. On macOS the `app` job also runs `make app-local`, checks the bundle (core, providers, add-ons, signature, the bundled core's version) and keeps its disk image for 7 days as the artifact `pluxy-local-build-macos-<arch>`. |
-| `next-app-tools-platforms.yml` | Through `ci.yml` touching `coding-tools/` or the app files its real-WSL tests run (a pull request only with `full-ci`); daily on `main` (03:47 UTC); `workflow_dispatch` | The app tools on `windows-latest`, and on `macos-latest` only while macOS CI is on (clippy and tests), and the `WSL 2` and `WSL 1` jobs on GitHub-hosted `windows-latest`. |
-| `next-release.yml` | Manual runs (`workflow_dispatch`), `next-v*` tags and PRs touching `Dockerfile`, `.dockerignore`, `compose.example.yaml`, `cmd/pluxy-pack/`, `cmd/pluxy/uninstall*.go`, `desktop/package.ts`, `desktop/native/appimage.ts`, `desktop/src-tauri/tauri.linux.conf.json`, `install.sh`, `.github/scripts/install-check.sh` or the workflow | [Builds and tests the release](#release-builds). Only a tag push can publish downloads and the container image. Runs outside `ci.yml`. |
-| `next-app-tools-pack.yml` | Through `ci.yml` touching the app tools' manifests or workspace, `cmd/pluxy-pack/` or the workflow (a pull request only with `full-ci`); `next-v*` tags; `workflow_dispatch` | Builds the app tools on each platform's runner (macOS only while macOS CI is on, and then packed for the darwin platforms too) and packs them with `pluxy-pack -app-tools`, keeping them as workflow artifacts and publishing nothing. |
+| `core.yml` | Through `ci.yml` touching product files, `README.md`, `AGENTS.md`, `docs/*.md` or `docs/design/*.md` (the docs `TestDocs` reads), unless the change is docs-only; daily on `main` (02:17 UTC); pushes to `main` changing `go.mod` or the workflow (see "Pushes to `main`"); `workflow_dispatch` | UI type check, lint and unit tests; panel build; `gofmt -l .`, `go build ./...`, `go vet ./...` for Linux and, cross-compiled, for Windows and macOS, `staticcheck` (`make staticcheck`: three runs, for Linux, Windows and macOS, since a finding such as an unused test helper can show in one build only) and `govulncheck` (pinned, run with `go run`; govulncheck only warns), the source lints in `internal/lint` (`make lint`), `go test -race ./...`; the panel's browser test in Chromium and the extension pages test in Chromium, Firefox and WebKit. A separate `bench` job runs `go run ./cmd/pluxy-bench -check`, which fails when pluxy's added latency or memory passes the budgets in `cmd/pluxy-bench/budget.go`, or when a core restarted with every provider installed runs any of them before a request. On Windows, without a C compiler: the panel build with no `sh` on `PATH`, `go build ./...`, `go vet ./...`, and the whole Go suite (`go test ./...`, without `-race`), with no `sh` on `PATH` and the panel required; the `e2e` package runs on its own after the other packages, as its parallel cores, run beside them, slow the other packages until their tests time out. While macOS CI is on, a `core (macos)` job runs the UI unit tests, the panel build, `go build ./...`, `go vet ./...` and `go test -race ./...` on macOS, and a `macOS install, service and uninstall` job runs `.github/scripts/macos-journey.sh`: it packs a darwin release, runs `install-check.sh` on it, then installs it for the runner's user with `install.sh`, runs it as the launch agent (killing core and the supervisor to see them come back, then stop, start and restart), adds an account against a fake upstream, sends a request, connects five coding tools, and checks that `pluxy uninstall` leaves no file, agent or process behind. It refuses to run outside GitHub Actions on macOS, as it changes the signed-in user's own folders. A pull request without `full-ci` runs `make test-quick` (`go test -short` without `-race`, leaving out `e2e`, `corpus` and `conformance`) instead of `go test -race ./...`, and skips the browser tests, `bench` and the Windows job. |
+| `desktop.yml` | Through `ci.yml` touching product files, the workflow or the apt-install action, unless the change is docs-only; daily on `main` (02:47 UTC); pushes to `main` changing a file its caches are keyed on (`go.mod`, `desktop/src-tauri/Cargo.toml` and `Cargo.lock`, `desktop/native/appimage.ts`, `desktop/package.ts`), the workflow or `.github/actions/apt-install`; `workflow_dispatch` | The desktop app: type check, lint, unit tests and build; `cargo fmt --check`, `cargo clippy`, `cargo test --locked`; format, clippy and tests of `coding-tools`. The native test on Xvfb: `native-build` builds once, shard jobs (`desktop/native/shards.ts`) run their sessions on it and upload each session's last screenshot. The `app` job passes only when the others did. A pull request without `full-ci` skips `native-build` and the shards. |
+| `desktop-platforms.yml` | Through `ci.yml` when what it builds changes (a pull request only with `full-ci`); daily on `main` (03:17 UTC); `workflow_dispatch` | The desktop app on `windows-latest`, and on `macos-latest` only while macOS CI is on (see "macOS CI"): the Rust crate's clippy and tests, and the native test sessions that run there. On macOS the `app` job also runs `make app-local`, checks the bundle (core, providers, add-ons, signature, the bundled core's version) and keeps its disk image for 7 days as the artifact `pluxy-local-build-macos-<arch>`. |
+| `coding-tools-platforms.yml` | Through `ci.yml` touching `coding-tools/` or the app files its real-WSL tests run (a pull request only with `full-ci`); daily on `main` (03:47 UTC); `workflow_dispatch` | The app tools on `windows-latest`, and on `macos-latest` only while macOS CI is on (clippy and tests), and the `WSL 2` and `WSL 1` jobs on GitHub-hosted `windows-latest`. |
+| `release.yml` | Manual runs (`workflow_dispatch`), `next-v*` tags and PRs touching `Dockerfile`, `.dockerignore`, `compose.example.yaml`, `cmd/pluxy-pack/`, `cmd/pluxy/uninstall*.go`, `desktop/package.ts`, `desktop/native/appimage.ts`, `desktop/src-tauri/tauri.linux.conf.json`, `install.sh`, `.github/scripts/install-check.sh` or the workflow | [Builds and tests the release](#release-builds). Only a tag push can publish downloads and the container image. Runs outside `ci.yml`. |
+| `coding-tools-pack.yml` | Through `ci.yml` touching the app tools' manifests or workspace, `cmd/pluxy-pack/` or the workflow (a pull request only with `full-ci`); `next-v*` tags; `workflow_dispatch` | Builds the app tools on each platform's runner (macOS only while macOS CI is on, and then packed for the darwin platforms too) and packs them with `pluxy-pack -app-tools`, keeping them as workflow artifacts and publishing nothing. |
 | `comment-check.yml` | Every PR and every merge-queue group (through `ci.yml`), except a docs-only change, whose Markdown files it does not read | Runs `make comment-check` (`go run ./cmd/pluxy-commentcheck`) at the repository root on the files the change adds or edits, in Go, Rust, TypeScript and JavaScript, CSS, shell and `.github/` workflow YAML, and fails when a comment on a line the change adds or edits is not one `AGENTS.md` allows: a licence header, a line a tool reads (`//go:build`, `//go:embed`, a shebang, `// prettier-ignore`), a version comment after a SHA-pinned `uses:` line (`# v4.4.0`, which Dependabot and `zizmor` read), a lint suppression (`//nolint`, `//lint:ignore`, `biome-ignore`, `eslint-disable`, `@ts-expect-error`, `shellcheck disable=`), a comment with a link (`http://` or `https://`) to the issue, RFC or vendor doc behind it, or a doc comment on a Go exported identifier in a package other programs import (not under `internal/`, `extensions/`, `examples/`, `tests/` or `cmd/`, and not in tests or `package main`; nothing in Rust, TypeScript or JavaScript counts, as none of it is published). Comments already in a file are never checked, and files that declare themselves generated are skipped. The check prints each file and line with the rule; run it before pushing with `make comment-check` at the repository root (`BASE=origin/main`; it includes uncommitted and untracked files). `cmd/pluxy-commentcheck/rules.go` lists every allowed form |
 | `docs-check.yml` | Through `ci.yml` when every changed file is docs, and when `ci.yml` or `docs-check.yml` changes | `go test -v` of `TestDocs` (`cmd/pluxy/docs_test.go`: every `pluxy` command, flag, `PLUXY_` variable, relative link, repository path and quick-start command the docs name exists) and of `TestManagementErrorTable` (`internal/core`: the error table in `docs/management-api.md` matches the codes core answers), the only tests that read the docs; it fails when either test did not run, so a rename cannot make it pass empty |
 | `pr-checks.yml` | Every PR (through `ci.yml`); a merge-queue group skips it | Runs the unit tests of the scripts in `.github/scripts`, then the PR body check and the review check described in "PR body and review checks" |
-| `workflow-lint.yml` | PRs and merge-queue groups (through `ci.yml`) touching `.github/`, unless the change is docs-only | `actionlint` (with the runner's `shellcheck`) and `zizmor` over `.github/`, each pinned by version; `zizmor`'s settings are in `.github/zizmor.yml`: it turns off `self-repository` (`$/` is not yet accepted by `actionlint` 1.7.12) and ignores two `cache-poisoning` findings on `setup-go` steps in `next-release.yml` and `next-app-tools-pack.yml`, which cache only when the event is a pull request, never on the tag push that publishes (the ignores name a line, so move them when those steps move) |
+| `workflow-lint.yml` | PRs and merge-queue groups (through `ci.yml`) touching `.github/`, unless the change is docs-only | `actionlint` (with the runner's `shellcheck`) and `zizmor` over `.github/`, each pinned by version; `zizmor`'s settings are in `.github/zizmor.yml`: it turns off `self-repository` (`$/` is not yet accepted by `actionlint` 1.7.12) and ignores two `cache-poisoning` findings on `setup-go` steps in `release.yml` and `coding-tools-pack.yml`, which cache only when the event is a pull request, never on the tag push that publishes (the ignores name a line, so move them when those steps move) |
 
 When you add a workflow, add a row here. A workflow that must pass before a merge to `main` runs
 through `ci.yml`: give it a `workflow_call` trigger instead of a `pull_request` one, add a path case
@@ -46,7 +46,7 @@ group ahead of it passed.
 ## Pushes to `main`
 
 The merge queue pushes to `main` exactly the commit its group tested, so a run on every push would
-test the same content a second time. `next-ci.yml` and `next-app.yml` run on `main` for two other
+test the same content a second time. `core.yml` and `desktop.yml` run on `main` for two other
 reasons only:
 
 - The caches. Pull requests and merge-queue groups restore only caches saved on `main` (a cache saved
@@ -65,9 +65,9 @@ reasons only:
 Only a pull request's run is cancelled by a newer push to the same branch; a run on `main` that has
 started finishes, because a cancelled run skips its post steps, which are what save the caches (one
 still waiting for a runner is replaced by a newer run of the same workflow on `main`). Nothing else reads
-these runs (no badge, no `workflow_run`). `next-app-platforms.yml` and
-`next-app-tools-platforms.yml` run on `main` once a day only, at 03:17 and 03:47 UTC.
-A `next-v*` tag also starts `next-app-tools-pack.yml`. That workflow checks the app tools separately and publishes nothing.
+these runs (no badge, no `workflow_run`). `desktop-platforms.yml` and
+`coding-tools-platforms.yml` run on `main` once a day only, at 03:17 and 03:47 UTC.
+A `next-v*` tag also starts `coding-tools-pack.yml`. That workflow checks the app tools separately and publishes nothing.
 
 A commit that reaches `main` without the merge queue (a repository admin can bypass the ruleset)
 gets no heavy run until the next daily run, unless it changes one of the files above: its pull
@@ -75,7 +75,7 @@ request ran only the fast checks unless it had `full-ci`. Merge through the queu
 
 ## Release builds
 
-To check the packages without pushing a tag, select **Next release** in Actions and choose
+To check the packages without pushing a tag, select **Release** in Actions and choose
 the branch under **Run workflow**. [GitHub enables manual runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 once the workflow on `main` includes `workflow_dispatch`. Manual runs and pull requests build
 and test the same targets as a tag push. They use a temporary key for the installer test and
@@ -120,9 +120,9 @@ with confirmation that `pluxy uninstall` removed everything the test installed.
 
 ## Local checks
 
-`make check` at the repository root runs the light checks `next-ci.yml` and `next-app.yml` run, from one set of
+`make check` at the repository root runs the light checks `core.yml` and `desktop.yml` run, from one set of
 commands: `go build`, `go vet` (also with `GOOS=windows` and `GOOS=darwin`), `gofmt -l`, `staticcheck` for this system, Windows and macOS (its version
-is `STATICCHECK_VERSION` in `Makefile`, which `next-ci.yml` runs through `make staticcheck`), the source lints (`make lint`:
+is `STATICCHECK_VERSION` in `Makefile`, which `core.yml` runs through `make staticcheck`), the source lints (`make lint`:
 `go test` of `internal/lint`, whose rules flag hand-written forms that have a shared helper, each
 with an allowlist of today's sites that may only shrink), the UI kit's type check, Biome
 and unit tests, the desktop app's bun side without its build, `cargo fmt --check` for the app
@@ -137,12 +137,12 @@ that did not run.
 
 ## The `full-ci` label
 
-The heavy jobs are `next-ci.yml`'s `go test -race ./...` (with `e2e`, `corpus` and `conformance`),
-browser tests, `bench` and Windows job; `next-app.yml`'s Linux native build and shards; and all of
-`next-app-platforms.yml`, `next-app-tools-platforms.yml` and `next-app-tools-pack.yml`. A pull
+The heavy jobs are `core.yml`'s `go test -race ./...` (with `e2e`, `corpus` and `conformance`),
+browser tests, `bench` and Windows job; `desktop.yml`'s Linux native build and shards; and all of
+`desktop-platforms.yml`, `coding-tools-platforms.yml` and `coding-tools-pack.yml`. A pull
 request's run without them is the build, vet (also cross-compiled for Windows), `gofmt`,
 staticcheck (also for Windows and macOS), the source lints, govulncheck, `make test-quick`, the UI kit's and the app's type check, lint and unit tests, the app's Rust
-checks (`next-app.yml`'s `checks` job), the comment check, the workflow lint, the docs check and the
+checks (`desktop.yml`'s `checks` job), the comment check, the workflow lint, the docs check and the
 PR checks.
 
 - A pull request's run leaves them out unless the pull request has the `full-ci` label.
@@ -167,7 +167,7 @@ PR checks.
 macOS CI is off. No workflow starts a macOS job on any trigger (pull requests with `full-ci`,
 merge-queue groups, the daily runs, manual runs without the `macos` input below, tags), and `gate` neither waits for nor fails over
 the missing jobs: the macOS legs are left out of each job's matrix, so Windows and Linux jobs run as
-before. `next-app-tools-pack.yml` and `next-release.yml`'s `pack` job pack for Linux and Windows only while it is off.
+before. `coding-tools-pack.yml` and `release.yml`'s `pack` job pack for Linux and Windows only while it is off.
 
 To turn it back on, set the repository variable `PLUXY_MACOS_CI` to `on` (Settings, Secrets and
 variables, Actions, Variables; or `gh variable set PLUXY_MACOS_CI --body on`). Every macOS job
@@ -175,12 +175,12 @@ returns on the next run, and deleting the variable or setting it to anything els
 again. Nothing else changes; `PLUXY_MACOS_CLOUD_RUNNER` below still picks where the macOS jobs run.
 
 To run the macOS jobs once while it stays off, start a manual run with the `macos` input set to
-`true`. `next-ci.yml`, `next-app-platforms.yml`, `next-app-tools-platforms.yml` and
-`next-app-tools-pack.yml` each take it, and run their macOS legs on that run only, beside their
+`true`. `core.yml`, `desktop-platforms.yml`, `coding-tools-platforms.yml` and
+`coding-tools-pack.yml` each take it, and run their macOS legs on that run only, beside their
 other jobs:
 
 ```bash
-for w in next-ci next-app-platforms next-app-tools-platforms next-app-tools-pack; do
+for w in core desktop-platforms coding-tools-platforms coding-tools-pack; do
   gh workflow run "$w.yml" --ref main -f macos=true
 done
 ```
@@ -194,11 +194,11 @@ holds a `runs-on` value; when it is unset, the job runs on the GitHub runner it 
 
 | Variable | Jobs it takes |
 | --- | --- |
-| `PLUXY_LINUX_RUNNER` | `next-app.yml`'s `checks` job, when `PLUXY_LINUX_CLOUD_RUNNER` is unset. Never the native shards (they need `/dev/fuse`), `native-build` or `next-ci.yml`. |
-| `PLUXY_WINDOWS_RUNNER` | The Windows leg of the `tools` job in `next-app-tools-platforms.yml` only. |
+| `PLUXY_LINUX_RUNNER` | `desktop.yml`'s `checks` job, when `PLUXY_LINUX_CLOUD_RUNNER` is unset. Never the native shards (they need `/dev/fuse`), `native-build` or `core.yml`. |
+| `PLUXY_WINDOWS_RUNNER` | The Windows leg of the `tools` job in `coding-tools-platforms.yml` only. |
 | `PLUXY_GATE_RUNNER` | `ci.yml`'s `changes` and `gate` jobs in merge-queue groups. Pull requests keep `ubuntu-latest`. |
-| `PLUXY_LINUX_CLOUD_RUNNER` | `next-app.yml`'s `checks` (before `PLUXY_LINUX_RUNNER`) and `native-build`. |
-| `PLUXY_MACOS_CLOUD_RUNNER` | Only while macOS CI is on. A bare runner profile label (no `;key=value` settings). Outside pull requests: `next-ci.yml`'s `core (macos)` and `macOS install, service and uninstall` jobs, the macOS leg of `app`, of `dialogs` and of the `native` job's `package` and `platform` shards in `next-app-platforms.yml`, the macOS `build` job in `next-app-tools-pack.yml`, the macOS `build-clients` job in `next-release.yml`, and the macOS `tools` job in `next-app-tools-platforms.yml` on daily and manual runs only. |
+| `PLUXY_LINUX_CLOUD_RUNNER` | `desktop.yml`'s `checks` (before `PLUXY_LINUX_RUNNER`) and `native-build`. |
+| `PLUXY_MACOS_CLOUD_RUNNER` | Only while macOS CI is on. A bare runner profile label (no `;key=value` settings). Outside pull requests: `core.yml`'s `core (macos)` and `macOS install, service and uninstall` jobs, the macOS leg of `app`, of `dialogs` and of the `native` job's `package` and `platform` shards in `desktop-platforms.yml`, the macOS `build` job in `coding-tools-pack.yml`, the macOS `build-clients` job in `release.yml`, and the macOS `tools` job in `coding-tools-platforms.yml` on daily and manual runs only. |
 
 Rules that hold whatever the variables say:
 
@@ -206,7 +206,7 @@ Rules that hold whatever the variables say:
   this repository (except Dependabot's) can use a runner a variable names. Pull requests from forks run on GitHub's
   runners. The check is in the workflow files, which a fork can edit, so a fork's run also needs a
   maintainer's approval; check whether it changes `.github/workflows/` before approving.
-- The native test shards and `next-app.yml`'s `app` job always run on GitHub's runners.
+- The native test shards and `desktop.yml`'s `app` job always run on GitHub's runners.
 - Every Windows job except the one above stays on GitHub's runners: the registry tests need a runner
   that reports itself GitHub-hosted, the Windows `native` and `dialogs` jobs need a signed-in
   desktop session, and the WSL jobs need GitHub's Windows runners.
@@ -217,7 +217,7 @@ Rules that hold whatever the variables say:
   (`coding-tools/execution/tests/launch_macos.rs`), as Terminal can miss a launch's Apple event
   (error -1712) on a busy runner.
 - Jobs on runners a variable names restore caches but do not save them. Namespace runners report
-  themselves self-hosted, so their Rust builds in `next-app.yml` start cold.
+  themselves self-hosted, so their Rust builds in `desktop.yml` start cold.
 - Every job that installs Ubuntu packages does so through `.github/actions/apt-install`, which
   caches them and tries other mirrors when the runner's own fail. apt checks each cached or
   downloaded package against the signed package index it just fetched, so neither the cache nor a

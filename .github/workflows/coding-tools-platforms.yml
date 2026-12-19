@@ -1,4 +1,4 @@
-name: Next app tools platforms
+name: Coding tools platforms
 
 on:
   workflow_call:
@@ -19,7 +19,7 @@ on:
 concurrency:
   # A literal name: called from ci.yml, github.workflow is the caller's name, the same for every
   # workflow it calls.
-  group: next-app-tools-platforms-${{ github.ref }}
+  group: coding-tools-platforms-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

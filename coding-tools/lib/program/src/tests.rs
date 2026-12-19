@@ -797,7 +797,7 @@ fn an_environment_that_is_not_utf8_refuses_to_start() {
 
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "runs inside a real WSL distribution (next-app-tools-platforms.yml, WSL job)"]
+#[ignore = "runs inside a real WSL distribution (coding-tools-platforms.yml, WSL job)"]
 fn wsl_real_identity_is_the_distribution_and_user_wsl_runs_this_as() {
     let expect = std::env::var("PLUXY_WSL_TEST_EXPECT").expect("PLUXY_WSL_TEST_EXPECT");
     let other = std::env::var("PLUXY_WSL_TEST_OTHER").expect("PLUXY_WSL_TEST_OTHER");

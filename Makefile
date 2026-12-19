@@ -32,7 +32,7 @@ go-check: staticcheck lint ## Go build, vet (for this system, Windows and macOS)
 		echo "These files need gofmt:"; echo "$$unformatted"; exit 1; \
 	fi
 
-staticcheck: ## Staticcheck for this system, Windows and macOS, at the version CI runs (STATICCHECK_VERSION, set here and used by next-ci.yml)
+staticcheck: ## Staticcheck for this system, Windows and macOS, at the version CI runs (STATICCHECK_VERSION, set here and used by core.yml)
 	@bin="$$(go env GOCACHE)/pluxy-staticcheck-$(STATICCHECK_VERSION)" && \
 	GOBIN="$$bin" go install honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) && \
 	status=0; \

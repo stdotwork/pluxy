@@ -67,7 +67,7 @@ export function selectShard(
   if (index !== undefined || total !== undefined) {
     if (total !== String(names.length) || index !== String(names.indexOf(shard)))
       throw new Error(
-        `shard ${shard} is job ${index} of ${total} in CI's matrix, but native/shards.ts lists ${names.length} shards with ${shard} at ${names.indexOf(shard)}: list the shards ${names.join(", ")} in that order in next-app.yml`,
+        `shard ${shard} is job ${index} of ${total} in CI's matrix, but native/shards.ts lists ${names.length} shards with ${shard} at ${names.indexOf(shard)}: list the shards ${names.join(", ")} in that order in desktop.yml`,
       );
   }
   return new Set(sessions);

@@ -3,5 +3,5 @@ rules:
     disable: true
   cache-poisoning:
     ignore:
-      - next-release.yml:258
-      - next-app-tools-pack.yml:100
+      - release.yml:258
+      - coding-tools-pack.yml:100

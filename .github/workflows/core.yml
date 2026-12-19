@@ -1,4 +1,4 @@
-name: Next CI
+name: Core and panel
 
 on:
   workflow_call:
@@ -19,12 +19,12 @@ on:
       - main
     paths:
       - 'go.mod'
-      - '.github/workflows/next-ci.yml'
+      - '.github/workflows/core.yml'
 
 concurrency:
   # A literal name: called from ci.yml, github.workflow is the caller's name, the same for every
   # workflow it calls.
-  group: next-ci-${{ github.ref }}
+  group: core-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -35,7 +35,7 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  next:
+  core:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -114,7 +114,7 @@ jobs:
           case "$version" in
             1.65.1) digest=sha256:dcf385f7a31aa1cbb0a7a0c97a539142bf70480b661f89f26a774ec1fe2edd1d ;;
             *)
-              echo "::error::no pinned digest for the Playwright image of version ${version}; add it to the case in this step of .github/workflows/next-ci.yml" >&2
+              echo "::error::no pinned digest for the Playwright image of version ${version}; add it to the case in this step of .github/workflows/core.yml" >&2
               exit 1
               ;;
           esac

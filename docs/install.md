@@ -150,7 +150,7 @@ Only install a file whose checksum matches.
 
 ## For maintainers: the release key
 
-A tag `next-vX.Y.Z` or `next-vX.Y.Z-suffix` runs `next-release.yml`, which builds the downloads above
+A tag `next-vX.Y.Z` or `next-vX.Y.Z-suffix` runs `release.yml`, which builds the downloads above
 and uploads them to that tag's release. The workflow creates releases without marking them Latest
 and marks tags with a suffix as prereleases. It signs `SHA256SUMS` with the key in the repository secret
 `PLUXY_RELEASE_SIGNING_KEY` and stops, uploading nothing, when the secret is not set or is not the key

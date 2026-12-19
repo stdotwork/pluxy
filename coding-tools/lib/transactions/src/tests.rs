@@ -2149,7 +2149,7 @@ fn wsl_home_folder() -> Tmp {
 
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "runs inside a real WSL distribution (next-app-tools-platforms.yml, WSL job)"]
+#[ignore = "runs inside a real WSL distribution (coding-tools-platforms.yml, WSL job)"]
 fn wsl_real_targets_on_a_windows_drive_are_refused() {
     let drive = PathBuf::from(std::env::var("PLUXY_WSL_TEST_DRIVE_DIR").unwrap());
     assert!(drive.join("settings.json").is_file());
@@ -2197,7 +2197,7 @@ fn wsl_real_targets_on_a_windows_drive_are_refused() {
 
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "runs inside a real WSL distribution (next-app-tools-platforms.yml, WSL job)"]
+#[ignore = "runs inside a real WSL distribution (coding-tools-platforms.yml, WSL job)"]
 fn wsl_real_the_first_write_makes_the_data_folder_and_files_are_the_users() {
     let t = wsl_home_folder();
     let target = t.put("dotfiles/settings.json", "{\"theme\": \"light\"}\n");

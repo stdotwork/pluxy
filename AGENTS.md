@@ -138,7 +138,7 @@ Workflows live in `.github/workflows/`, one set per folder, each limited to its 
 Pull requests and merge-queue groups run them through `ci.yml`, whose `gate` job is the one
 required check; otherwise each workflow's own triggers start it (a daily run on `main`, manual
 runs or tags, as its file says). `main` gets no run per merge: the merge queue already tested that
-exact commit, so `next-ci.yml` and `next-app.yml` run on a push to `main` only when it changes a
+exact commit, so `core.yml` and `desktop.yml` run on a push to `main` only when it changes a
 file their caches are keyed on (`docs/ci.md`, "Pushes to `main`").
 
 A pull request's run is the fast checks only: build, vet (also cross-compiled for Windows), `gofmt`, staticcheck (also for the Windows and macOS builds), the lints, the

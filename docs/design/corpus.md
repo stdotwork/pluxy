@@ -68,7 +68,7 @@ named in the log when a `config.yaml` sets them ([config.md](../config.md)).
 Each case file holds CLIProxyAPI's reply, recorded from live runs of the copy of CLIProxyAPI that
 this repository held until pluxy replaced it (in the case files, the field `recorded_old_core`).
 That copy is no longer in the repository, so the corpus neither builds nor runs CLIProxyAPI: it
-compares pluxy with the recordings only. That makes it fast enough for every CI run; `next-ci.yml`
+compares pluxy with the recordings only. That makes it fast enough for every CI run; `core.yml`
 runs it with the rest of the Go tests.
 
 The recordings cannot be made again, so they are never edited or regenerated: they are the lasting
