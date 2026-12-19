@@ -441,14 +441,18 @@ func TestT3CodeAgentToolsFollowTheProgramCoreRunsFrom(t *testing.T) {
 	logs := captureLog(t)
 	second := startAgentToolsCoreAt(t, first.cfg, moved)
 	waitForFile(t, first.settings, moved)
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(readFileOr(first.record), moved) && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
 	got := readFileOr(first.settings)
-	if strings.Contains(got, old) || !strings.Contains(got, `"theme": "dark"`) {
+	if !strings.Contains(got, moved) || strings.Contains(got, old) || !strings.Contains(got, `"theme": "dark"`) {
 		t.Errorf("after the move:\n%s", got)
 	}
 	if rec := readFileOr(first.record); !strings.Contains(rec, moved) || strings.Contains(rec, old) {
-		t.Errorf("record = %s", rec)
+		t.Errorf("settings = %s\nrecord = %s", got, rec)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline = time.Now().Add(10 * time.Second)
 	for !strings.Contains(logs.String(), "migrate: pluxy's agent tools in T3 Code now start "+moved) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
