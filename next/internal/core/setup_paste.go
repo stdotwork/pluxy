@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -200,19 +199,12 @@ func clientSnippetIn(snip ClientSnippet, env toolenv.Env, home, goos string) Cli
 	for i, f := range snip.Files {
 		name := filepath.Base(f.Path)
 		switch {
-		case (snip.Tool == "opencode" && name == "opencode.jsonc") || (snip.Tool == "kilo" && name == "kilo.jsonc"):
-			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-				alt := strings.TrimSuffix(name, "c")
-				if _, err := os.Stat(filepath.Join(dir, alt)); err == nil {
-					name = alt
-				}
-			}
 		case snip.Tool == "omp" && name == "models.yml":
 			name, _ = ompFile(dir, "models.json", "models.yml", "models.yaml")
 		case snip.Tool == "omp" && name == "config.yml":
 			name, _ = ompFile(dir, "settings.json", "config.yml", "config.yaml")
 		}
-		files[i] = ClientSnippetFile{Path: homePath(home, filepath.Join(dir, name)), Content: f.Content}
+		files[i] = ClientSnippetFile{Path: homePath(home, clientConfigPath(dir, name)), Content: f.Content}
 	}
 	snip.Files = files
 	if snip.Tool == "pi" {
