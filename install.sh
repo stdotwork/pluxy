@@ -17,7 +17,7 @@ usage() {
   cat <<'EOF'
 Install pluxy for your user on Linux or macOS, with no administrator rights.
 
-usage: install.sh [options]
+usage: sh install.sh [options]
 
   --version <version>   install X.Y.Z or X.Y.Z-suffix without the leading v (default: the release marked latest)
   --bin-dir <folder>    where the pluxy command is linked (default: $XDG_BIN_HOME, else ~/.local/bin)
@@ -47,7 +47,7 @@ die() {
 
 usage_error() {
   warn "$*"
-  warn "run install.sh --help for the options"
+  warn "run sh install.sh --help for the options"
   exit 2
 }
 
