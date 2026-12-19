@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -64,9 +65,15 @@ func TestTrackSendNotSent(t *testing.T) {
 		}
 	})
 	t.Run("dns lookup fails", func(t *testing.T) {
-		err, sent := trackedDo(t, &http.Client{Timeout: 10 * time.Second}, post(t, "http://login.pluxy-test.invalid/token"))
-		if err == nil {
-			t.Fatal("a .invalid name resolved")
+		lookup := &net.DNSError{Name: "login.pluxy-test.invalid", Err: "no such host", IsNotFound: true}
+		client := &http.Client{Transport: &http.Transport{
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				return nil, lookup
+			},
+		}, Timeout: 10 * time.Second}
+		err, sent := trackedDo(t, client, post(t, "http://"+lookup.Name+"/token"))
+		if !errors.Is(err, lookup) {
+			t.Fatalf("want the failed lookup, got %v", err)
 		}
 		if sent {
 			t.Errorf("a failed lookup counted as sent: %v", err)
