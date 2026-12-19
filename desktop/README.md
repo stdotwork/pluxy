@@ -150,9 +150,10 @@ setup build copies the uninstaller it makes to the path in the NSIS define
 
 ## Build and test
 
-Bun `1.4.3`, a stable Rust toolchain, Go, and on Linux the WebKitGTK 4.1 and
-libayatana-appindicator development packages. The app builds the kit from `../ui`, so install that
-first. From this folder, with a temporary HOME for the tests:
+Use Bun `1.4.3`, Go and Rust 1.90 or newer. The Rust tests on Linux need Rust 1.92 or newer.
+Linux builds also need the WebKitGTK 4.1 and libayatana-appindicator development packages.
+The app builds the kit from `../ui`, so install that first. Run these commands from this
+folder with a temporary HOME for the tests.
 
 ```bash
 (cd ../ui && bun install --frozen-lockfile)

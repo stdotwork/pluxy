@@ -4,7 +4,7 @@ members = ["aider-setup", "crush-setup", "gemini-setup", "kilo-setup", "lib/file
 
 [workspace.package]
 edition = "2021"
-rust-version = "1.89"
+rust-version = "1.90"
 publish = false
 
 [profile.release]
