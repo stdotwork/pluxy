@@ -7,14 +7,14 @@ on:
       - 'next-v*'
   pull_request:
     paths:
-      - 'next/Dockerfile'
-      - 'next/.dockerignore'
-      - 'next/compose.example.yaml'
-      - 'next/cmd/pluxy-pack/**'
-      - 'next/cmd/pluxy/uninstall*.go'
-      - 'next/app/package.ts'
-      - 'next/app/native/appimage.ts'
-      - 'next/app/src-tauri/tauri.linux.conf.json'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.example.yaml'
+      - 'cmd/pluxy-pack/**'
+      - 'cmd/pluxy/uninstall*.go'
+      - 'desktop/package.ts'
+      - 'desktop/native/appimage.ts'
+      - 'desktop/src-tauri/tauri.linux.conf.json'
       - 'install.sh'
       - '.github/scripts/install-check.sh'
       - '.github/workflows/next-release.yml'
@@ -39,14 +39,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the compose example
-        run: docker compose -f next/compose.example.yaml config --quiet
+        run: docker compose -f compose.example.yaml config --quiet
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: next
-          file: next/Dockerfile
+          context: .
+          file: Dockerfile
           load: true
           tags: pluxy-ci:test
       - name: Start it and wait for /healthz
@@ -110,8 +110,8 @@ jobs:
             echo "::error::GET /panel/ answered '$panel'"
             exit 1
           fi
-          extensions="$(find next/extensions -mindepth 2 -maxdepth 2 -name pluxy-extension.json | wc -l)"
-          clients="$(jq -s '[.[] | select(.kind == "client")] | length' next/app-tools/*/pluxy-extension.json)"
+          extensions="$(find extensions -mindepth 2 -maxdepth 2 -name pluxy-extension.json | wc -l)"
+          clients="$(jq -s '[.[] | select(.kind == "client")] | length' coding-tools/*/pluxy-extension.json)"
           expected=$((extensions + clients))
           api=http://127.0.0.1:8400/v0/management
           auth="Authorization: Bearer $MANAGEMENT_KEY"
@@ -135,7 +135,7 @@ jobs:
           set -euo pipefail
           version="$(docker run --rm pluxy-ci:test --version)"
           echo "$version"
-          expected="$(jq -r .version next/app/core-release.json)"
+          expected="$(jq -r .version desktop/core-release.json)"
           case "$version" in
             "pluxy $expected (built "*) ;;
             *) echo "::error::an image built without VERSION reports '$version', not pluxy $expected and its build time"; exit 1 ;;
@@ -174,8 +174,8 @@ jobs:
       - name: Build the image for arm64 too
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: next
-          file: next/Dockerfile
+          context: .
+          file: Dockerfile
           platforms: linux/arm64
       - name: Stop it
         if: always()
@@ -194,7 +194,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: next/app-tools
+        working-directory: coding-tools
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -257,9 +257,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: ${{ github.event_name == 'pull_request' }}
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Get the coding-tool add-ons
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -267,16 +267,15 @@ jobs:
           path: client-programs
           merge-multiple: true
       - name: Pack the extensions and coding-tool add-ons
-        working-directory: next
-        run: go run ./cmd/pluxy-pack -out dist -platforms "$PLATFORMS" -clients ../client-programs
+        run: go run ./cmd/pluxy-pack -out dist -platforms "$PLATFORMS" -clients client-programs
       - name: Check the index
-        working-directory: next/dist/bundled
+        working-directory: dist/bundled
         run: |
           set -euo pipefail
           manifests="$(find ../../extensions -mindepth 2 -maxdepth 2 -name pluxy-extension.json)"
           extensions="$(echo "$manifests" | wc -l)"
           data="$(echo "$manifests" | xargs jq -s '[.[] | select(((.programs // {}) | length) == 0 and ((.protocol // []) | length) == 0)] | length')"
-          clients="$(jq -s '[.[] | select(.kind == "client")] | length' ../../app-tools/*/pluxy-extension.json)"
+          clients="$(jq -s '[.[] | select(.kind == "client")] | length' ../../coding-tools/*/pluxy-extension.json)"
           platforms="$(echo "$PLATFORMS" | tr ',' '\n' | wc -l)"
           [ "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq $(((extensions - data + clients) * platforms + data)) ]
           jq -e --argjson n "$platforms" --argjson data "$data" --argjson total "$((extensions + clients))" \
@@ -287,7 +286,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundled
-          path: next/dist/bundled
+          path: dist/bundled
           if-no-files-found: error
 
   core-archive:
@@ -302,7 +301,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: false
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -316,27 +315,25 @@ jobs:
           path: client-programs
           merge-multiple: true
       - name: Build the web panel core embeds
-        working-directory: next
         run: go generate ./internal/panel
       - name: Pack core and its bundled packages for each platform
-        working-directory: next
         run: |
           set -euo pipefail
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             version="${GITHUB_REF_NAME#next-v}"
           else
-            version="$(jq -r .version app/core-release.json)"
+            version="$(jq -r .version desktop/core-release.json)"
           fi
           date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          buildinfo=github.com/stdotwork/pluxy/next/internal/buildinfo
-          mkdir -p ../core-archives
+          buildinfo=github.com/stdotwork/pluxy/internal/buildinfo
+          mkdir -p core-archives
           for platform in ${PLATFORMS//,/ }; do
             name="${platform%/*}-${platform#*/}"
-            go run ./cmd/pluxy-pack -out "dist-core-$name" -platforms "$platform" -clients ../client-programs \
+            go run ./cmd/pluxy-pack -out "dist-core-$name" -platforms "$platform" -clients client-programs \
               -core -core-archive "$version" -core-ldflags "-X $buildinfo.Commit=$GITHUB_SHA -X $buildinfo.Date=$date"
-            mv "dist-core-$name/pluxy-$version-$name.tar.gz" ../core-archives/
+            mv "dist-core-$name/pluxy-$version-$name.tar.gz" core-archives/
           done
-          ls -l ../core-archives
+          ls -l core-archives
       - name: Keep the core archives
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -361,7 +358,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: false
       - name: Get the core archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -419,14 +416,14 @@ jobs:
           echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
           rustc --version --verbose
       - name: Build the window
-        working-directory: next/app
+        working-directory: desktop
         run: |
           set -euo pipefail
           (cd ../ui && bun install --frozen-lockfile)
           bun install --frozen-lockfile
           bun run build
       - name: Build the AppImage, deb and rpm, and run the release gate on them
-        working-directory: next/app
+        working-directory: desktop
         run: bun package.ts linux "$GITHUB_WORKSPACE/app-bundles"
       - name: Keep the app bundles
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -460,7 +457,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -489,7 +486,7 @@ jobs:
           key="$(mktemp)"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$SIGNING_KEY" > "$key"
-          (cd next && go run ./cmd/pluxy-pack -sign-file "$GITHUB_WORKSPACE/release-assets/SHA256SUMS" -sign-key "$key")
+          go run ./cmd/pluxy-pack -sign-file "$GITHUB_WORKSPACE/release-assets/SHA256SUMS" -sign-key "$key"
           key_number() { printf '%s' "$1" | base64 -d | tail -c +3 | head -c 8 | od -An -tx1 | tr -d ' \n'; }
           embedded="$(sed -n "s/^release_public_key='\(.*\)'$/\1/p" install.sh)"
           if [ -z "$embedded" ]; then
@@ -560,8 +557,8 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: next
-          file: next/Dockerfile
+          context: .
+          file: Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

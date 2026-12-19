@@ -28,7 +28,7 @@ permissions:
 defaults:
   run:
     shell: bash
-    working-directory: next/app-tools
+    working-directory: coding-tools
 
 jobs:
   tools:
@@ -56,7 +56,7 @@ jobs:
       - name: Cache Rust dependencies and build outputs
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: next/app-tools -> target
+          workspaces: coding-tools -> target
           key: ${{ matrix.os }}
           save-if: ${{ runner.environment == 'github-hosted' && github.ref == 'refs/heads/main' }}
       - name: Clippy
@@ -123,7 +123,7 @@ jobs:
       - name: Cache Rust dependencies and build outputs
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: next/app-tools -> target
+          workspaces: coding-tools -> target
           key: wsl
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the Windows tests and the Linux programs
@@ -319,7 +319,7 @@ jobs:
         with:
           bun-version: '1.4.3'
       - name: Build the app's window
-        working-directory: next/app
+        working-directory: desktop
         run: |
           (cd ../ui && bun install --frozen-lockfile)
           bun install --frozen-lockfile
@@ -330,10 +330,10 @@ jobs:
           cargo build --locked -p claude-code
           mkdir -p /c/pluxy-wsl/claude-code
           cp target/x86_64-unknown-linux-musl/debug/claude-code target/debug/claude-code.exe /c/pluxy-wsl/claude-code/
-          cd ../app/src-tauri
+          cd ../desktop/src-tauri
           cargo test --locked --lib --no-run
       - name: Host tests against the distribution
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         env:
           PLUXY_WSL_TEST_CLAUDE_CODE: 'C:\pluxy-wsl\claude-code\claude-code'
           PLUXY_WSL_TEST_CLAUDE_CODE_WINDOWS: 'C:\pluxy-wsl\claude-code\claude-code.exe'

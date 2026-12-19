@@ -36,7 +36,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: next/app-tools
+        working-directory: coding-tools
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,9 +99,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: ${{ github.event_name == 'pull_request' }}
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Get the programs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -109,15 +109,13 @@ jobs:
           path: programs
           merge-multiple: true
       - name: Pack the app tools
-        working-directory: next
-        run: go run ./cmd/pluxy-pack -out dist -app-tools ../programs -platforms "$PLATFORMS"
+        run: go run ./cmd/pluxy-pack -out dist -app-tools programs -platforms "$PLATFORMS"
       - name: Check the archives and the index
-        working-directory: next
         run: |
           set -euo pipefail
           want=0
-          for m in app-tools/*/pluxy-extension.json; do
-            [ "$m" = app-tools/usage-fixture/pluxy-extension.json ] && continue
+          for m in coding-tools/*/pluxy-extension.json; do
+            [ "$m" = coding-tools/usage-fixture/pluxy-extension.json ] && continue
             n="$(jq --arg ps "$PLATFORMS" '($ps | split(",")) as $ps | [.app.programs | keys[] | select(. as $k | $ps | index($k))] | length' "$m")"
             want=$((want + n))
           done

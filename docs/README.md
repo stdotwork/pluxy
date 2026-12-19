@@ -4,7 +4,7 @@
 
 - [Build from source and connect a coding tool](../README.md#quick-start)
 - [Send a first request with curl](first-request.md)
-- [Build the desktop app with its own core](../next/app/README.md#the-local-build)
+- [Build the desktop app with its own core](../desktop/README.md#the-local-build)
 - [Run core with Docker Compose](config.md#containers)
 - [Install, update or remove a release](install.md)
 
@@ -25,6 +25,6 @@
 ## Build and contribute
 
 - [Build and test instructions](../AGENTS.md) and [continuous integration](ci.md)
-- [Source tree](../next/README.md) and [architecture](architecture.md), including the path of a request and the test fakes
+- [Source tree](source.md) and [architecture](architecture.md), including the path of a request and the test fakes
 - [Write an extension](extensions.md) and [look up the extension protocol](protocol.md)
 - [Product direction](design/product.md), [design decisions](design/decisions.md) and [how the comparison tests work](design/corpus.md)

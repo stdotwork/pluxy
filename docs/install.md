@@ -156,13 +156,13 @@ and marks tags with a suffix as prereleases. It signs `SHA256SUMS` with the key 
 `PLUXY_RELEASE_SIGNING_KEY` and stops, uploading nothing, when the secret is not set or is not the key
 whose public half `install.sh` holds.
 
-To make a signing key, run `go run ./cmd/pluxy-pack -keygen <path>` from `next/` with a path
+To make a signing key, run `go run ./cmd/pluxy-pack -keygen <path>` from the repository root with a path
 outside the checkout. Keep both lines of `<path>.key` in the repository secret. Copy **only
 the second line of `<path>.pub`** into both places that check a release.
 
 - Set `release_public_key` in [install.sh](../install.sh) for new installs.
-- Set `ReleaseKey` in [the updater](../next/internal/selfupdate/release.go) for `pluxy update`.
+- Set `ReleaseKey` in [the updater](../internal/selfupdate/release.go) for `pluxy update`.
 
-From `next/`, run `go test -count=1 -run '^TestReleaseKeyIsTheInstallers$' ./internal/selfupdate`
+From the repository root, run `go test -count=1 -run '^TestReleaseKeyIsTheInstallers$' ./internal/selfupdate`
 to check that the two values match. This check also passes when both are empty.
 [Rehearsing the install](ci.md#test-the-installer-locally) uses a temporary key.

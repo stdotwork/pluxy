@@ -1,11 +1,11 @@
 # The corpus: pluxy's replies against CLIProxyAPI's
 
 Someone moving from CLIProxyAPI to pluxy should not have to change the coding tools they point at
-it. The differential test corpus in `next/corpus` checks the part of that a recording can show: it
+it. The differential test corpus in `tests/corpus` checks the part of that a recording can show: it
 sends pluxy the same requests that CLIProxyAPI was once sent, and compares what pluxy does with what
 CLIProxyAPI did. The recordings are a regression reference, not the goal: where pluxy does better
 on purpose, the case says so. This page explains what the corpus compares and the bar it sets. How
-to run it and how to add a case is in [`next/corpus/README.md`](../../next/corpus/README.md).
+to run it and how to add a case is in [`tests/corpus/README.md`](../../tests/corpus/README.md).
 
 ## What a case compares
 
@@ -75,4 +75,4 @@ The recordings cannot be made again, so they are never edited or regenerated: th
 regression check. A new case reuses the recording of an existing case whose request and scripted
 upstream replies are the same. A behaviour CLIProxyAPI never had has nothing to compare with, so it
 is pinned in a Go test beside the code instead. The rules for cases are in
-[`next/corpus/README.md`](../../next/corpus/README.md#rules).
+[`tests/corpus/README.md`](../../tests/corpus/README.md#rules).

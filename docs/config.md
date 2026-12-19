@@ -2,7 +2,7 @@
 
 Core reads one config file. This page lists where that file is, every key core reads, every
 `PLUXY_` environment variable, what a reload applies, and how a CLIProxyAPI `config.yaml` is read.
-Code: the `Config` type and `ParseConfig` in `next/internal/server/config.go`.
+Code: the `Config` type and `ParseConfig` in `internal/server/config.go`.
 
 Times ending in `_ms` are milliseconds. A key with no default is unset. A key written as
 `a.b` is key `b` of object `a`.
@@ -21,7 +21,7 @@ pluxy's home is the folder that holds `config.json` and the folders core makes b
 | Windows | `%LOCALAPPDATA%\pluxy` |
 
 `PLUXY_HOME` names another folder instead; it must be an absolute path, and a relative one is an
-error. `pluxy help` prints the folder. Code: `next/internal/home`.
+error. `pluxy help` prints the folder. Code: `internal/home`.
 
 ### Which `config.json` is used
 
@@ -221,7 +221,7 @@ a restart, is in [management-api.md](management-api.md#settings).
 | `tls` | object | none | See [`tls`](#tls). |
 | `trusted_proxies` | list of strings | none | IP addresses and CIDR ranges of the proxies in front of core. |
 | `proxy_url` | string | none | Outbound proxy of every account without its own: an `http`, `https`, `socks5` or `socks5h` URL, or `direct` or `none` for no proxy. Userinfo in it is kept secret. |
-| `payload` | object | none | Rules that set, fill in or remove fields in JSON bodies sent upstream: lists `default`, `default-raw`, `override`, `override-raw`, `filter`. Code: `next/sdk/payload`. |
+| `payload` | object | none | Rules that set, fill in or remove fields in JSON bodies sent upstream: lists `default`, `default-raw`, `override`, `override-raw`, `filter`. Code: `sdk/payload`. |
 | `usage` | object | none | See [`usage`](#usage). |
 | `logs` | object | none | See [`logs`](#logs). |
 | `pprof` | object | none | See [`pprof`](#pprof). |
@@ -423,7 +423,7 @@ refuses `routing.ignition` ([management-api.md](management-api.md)).
 | `hold_ms` | `hold_seconds` |
 | `extensions`, `accounts` | `window_choices`, as the JSON text `{"extensions": ..., "accounts": ...}` (`{}` when the key had neither, so the same accounts stay in scope) |
 
-The table is `settingsMovedToPackages` in `next/internal/core/moved.go`.
+The table is `settingsMovedToPackages` in `internal/core/moved.go`.
 
 ### Extensions
 
@@ -456,7 +456,7 @@ those under `extensions` while the link lasts; its other keys stay the device's 
 An account is an entry of an extension's `accounts` list. Accounts added by sign-in are not in the
 config: they are in the credential store. Account IDs are unique across the whole config.
 `pluxy account set` changes every key below except `id`, `credential` and `endpoint`. Code:
-`Account` in `next/internal/route/account.go`.
+`Account` in `internal/route/account.go`.
 
 Model names match in any letter case: a request for `GPT-5` takes an account that serves `gpt-5`.
 The same goes for `models`, `model_alias`, `excluded_models`, `prefix`, fallback chains, virtual
@@ -797,11 +797,11 @@ config can still be checked and reloaded through the management API.
 
 A config file named `*.yaml` or `*.yml` is read with CLIProxyAPI's key names: its current layout
 (`config-version: 8`, which must be 8 when present) and its older spellings. `ParseConfig` calls
-`legacy.Translate` (`next/internal/legacy/config.go`), which rewrites the file to the JSON form
+`legacy.Translate` (`internal/legacy/config.go`), which rewrites the file to the JSON form
 described above; both forms then go through the same checks and the same reload. The status of each
 CLIProxyAPI key (supported, not supported yet, ignored) is in the tables at the top of that file;
-auth files of CLIProxyAPI's auth folder are mapped in `next/internal/legacy/auth.go`, and
-`pluxy import cpa` brings both into a running core. `next/internal/legacy/testdata/config.example.yaml`
+auth files of CLIProxyAPI's auth folder are mapped in `internal/legacy/auth.go`, and
+`pluxy import cpa` brings both into a running core. `internal/legacy/testdata/config.example.yaml`
 is a copy of CLIProxyAPI's example config.
 
 Each load logs the settings the file uses that are not supported yet, the ones ignored for good, and
@@ -877,7 +877,7 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
 
 ## Containers
 
-The image (`next/Dockerfile`) runs core as user and group 65532 and starts
+The image (`Dockerfile`) runs core as user and group 65532 and starts
 `pluxy -config /config/config.json`. It sets `PLUXY_HOME=/config` so commands you run inside
 the container find the same core. The config, credentials, packages, usage and logs live in
 `/config`. The extensions' sockets and scratch files go to `/tmp`.
@@ -887,7 +887,7 @@ On a first start with an empty `/config`, core writes a config that listens on `
 (the image sets `PLUXY_INIT_LISTEN=0.0.0.0:8400`), and serves extension pages on `0.0.0.0:8401`
 (`PLUXY_INIT_PAGES_LISTEN`).
 
-In `next/`, copy [compose.example.yaml](../next/compose.example.yaml) to `compose.yaml`.
+In the repository root, copy [compose.example.yaml](../compose.example.yaml) to `compose.yaml`.
 To build locally before the first image is published, replace the `image:` line in your copy
 with `build: .` at the same indentation. Start core and wait for the health check to pass.
 
@@ -917,5 +917,5 @@ The image's health check runs every 30 s: `wget` of `http://127.0.0.1:8400/healt
 port or `tls.enable`, override it.
 
 `pluxy --version` in an image built without the `VERSION` build argument reports the core version
-the desktop app packs (`next/app/core-release.json`) and the time of the build; the `VERSION`,
+the desktop app packs (`desktop/core-release.json`) and the time of the build; the `VERSION`,
 `COMMIT` and `DATE` build arguments set what it reports.

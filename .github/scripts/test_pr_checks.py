@@ -27,9 +27,9 @@ OLD_530_EVIDENCE = (
     "The failing run and its key lines will be added here, followed by a revert and a passing run."
 )
 
-RISKY_LIST = """next/protocol/**
-next/extensions/*/login.go
-next/internal/server/server.go
+RISKY_LIST = """protocol/**
+extensions/*/login.go
+internal/server/server.go
 !**/*_test.go
 """
 
@@ -125,7 +125,7 @@ class BodyTest(unittest.TestCase):
 
     def test_real_evidence_passes(self):
         for text in [
-            "`go test -race ./internal/cred` printed `ok  github.com/stdotwork/pluxy/next/internal/cred  1.2s`.",
+            "`go test -race ./internal/cred` printed `ok  github.com/stdotwork/pluxy/internal/cred  1.2s`.",
             "Before: the request failed with 401. After: it returns 200. The test fails on the old code with `got 401, want 200`.",
             "Reverting the fix makes `TestX` fail with `unexpected todo list`; with the fix it passes.",
         ]:
@@ -135,16 +135,25 @@ class BodyTest(unittest.TestCase):
 
 class DocsOnlyTest(unittest.TestCase):
     def test_docs_only(self):
-        self.assertTrue(pc.docs_only(["docs/ci.md", "docs/design/product.md", "README.md", "next/ui/README.md", "AGENTS.md"]))
+        self.assertTrue(pc.docs_only(["docs/ci.md", "docs/design/product.md", "README.md", "ui/README.md", "AGENTS.md"]))
+
+    def test_nested_product_readmes_are_docs(self):
+        self.assertTrue(pc.docs_only(["coding-tools/agent-usage/README.md", "protocol/testdata/app-manifests/README.md"]))
+
+    def test_new_package_readme_is_docs(self):
+        self.assertTrue(pc.docs_only(["new-package/README.md"]))
+
+    def test_readmes_outside_the_product_are_not_docs(self):
+        self.assertFalse(pc.docs_only([".github/scripts/README.md"]))
 
     def test_code_is_not_docs(self):
-        self.assertFalse(pc.docs_only(["docs/ci.md", "next/internal/cred/store.go"]))
+        self.assertFalse(pc.docs_only(["docs/ci.md", "internal/cred/store.go"]))
 
     def test_workflow_is_not_docs(self):
         self.assertFalse(pc.docs_only(["docs/ci.md", ".github/workflows/ci.yml"]))
 
     def test_markdown_that_tests_read_is_not_docs(self):
-        self.assertFalse(pc.docs_only(["next/ui/tests/terms.md"]))
+        self.assertFalse(pc.docs_only(["ui/tests/terms.md"]))
 
     def test_no_files_is_not_docs(self):
         self.assertFalse(pc.docs_only([]))
@@ -152,53 +161,53 @@ class DocsOnlyTest(unittest.TestCase):
 
 class GlobTest(unittest.TestCase):
     def test_star_stays_in_one_folder(self):
-        self.assertTrue(pc.matches("next/extensions/codex/login.go", ["next/extensions/*/login.go"]))
-        self.assertFalse(pc.matches("next/extensions/codex/sub/login.go", ["next/extensions/*/login.go"]))
+        self.assertTrue(pc.matches("extensions/codex/login.go", ["extensions/*/login.go"]))
+        self.assertFalse(pc.matches("extensions/codex/sub/login.go", ["extensions/*/login.go"]))
 
     def test_double_star_crosses_folders(self):
-        self.assertTrue(pc.matches("next/protocol/testdata/a/b.json", ["next/protocol/**"]))
+        self.assertTrue(pc.matches("protocol/testdata/a/b.json", ["protocol/**"]))
         self.assertTrue(pc.matches("a/b/x_test.go", ["**/*_test.go"]))
         self.assertTrue(pc.matches("x_test.go", ["**/*_test.go"]))
 
     def test_dot_is_literal(self):
-        self.assertFalse(pc.matches("next/internal/server/serverXgo", ["next/internal/server/server.go"]))
+        self.assertFalse(pc.matches("internal/server/serverXgo", ["internal/server/server.go"]))
 
 
 class ReviewTest(unittest.TestCase):
     def test_risky_file_without_label_fails(self):
-        lines = pc.review_problems(["next/internal/server/server.go", "README.md"], [], RISKY_LIST)
-        self.assertEqual(lines[1], "  next/internal/server/server.go")
+        lines = pc.review_problems(["internal/server/server.go", "README.md"], [], RISKY_LIST)
+        self.assertEqual(lines[1], "  internal/server/server.go")
         self.assertIn("add the 'review-passed' label", lines[-1])
         self.assertEqual(len(lines), 3)
 
     def test_label_passes(self):
-        self.assertEqual(pc.review_problems(["next/protocol/frame.go"], ["review-passed"], RISKY_LIST), [])
+        self.assertEqual(pc.review_problems(["protocol/frame.go"], ["review-passed"], RISKY_LIST), [])
 
     def test_other_label_does_not_pass(self):
-        self.assertNotEqual(pc.review_problems(["next/protocol/frame.go"], ["full-ci", "bug"], RISKY_LIST), [])
+        self.assertNotEqual(pc.review_problems(["protocol/frame.go"], ["full-ci", "bug"], RISKY_LIST), [])
 
     def test_no_risky_file_passes(self):
-        self.assertEqual(pc.review_problems(["next/internal/usage/usage.go", "docs/ci.md"], [], RISKY_LIST), [])
+        self.assertEqual(pc.review_problems(["internal/usage/usage.go", "docs/ci.md"], [], RISKY_LIST), [])
 
     def test_test_files_are_excluded(self):
-        self.assertEqual(pc.review_problems(["next/protocol/frame_test.go", "next/internal/server/server_test.go"], [], RISKY_LIST), [])
+        self.assertEqual(pc.review_problems(["protocol/frame_test.go", "internal/server/server_test.go"], [], RISKY_LIST), [])
 
     def test_test_file_beside_code_still_fails(self):
-        lines = pc.review_problems(["next/protocol/frame_test.go", "next/protocol/frame.go"], [], RISKY_LIST)
-        self.assertEqual(lines[1:-1], ["  next/protocol/frame.go"])
+        lines = pc.review_problems(["protocol/frame_test.go", "protocol/frame.go"], [], RISKY_LIST)
+        self.assertEqual(lines[1:-1], ["  protocol/frame.go"])
 
     def test_wildcard_folder(self):
-        lines = pc.review_problems(["next/extensions/xai/login.go"], [], RISKY_LIST)
-        self.assertEqual(lines[1:-1], ["  next/extensions/xai/login.go"])
+        lines = pc.review_problems(["extensions/xai/login.go"], [], RISKY_LIST)
+        self.assertEqual(lines[1:-1], ["  extensions/xai/login.go"])
 
 
 class ListTest(unittest.TestCase):
     def test_stale_pattern_is_found(self):
-        tracked = ["next/protocol/frame.go", "next/internal/server/server.go"]
-        self.assertEqual(pc.stale_patterns(RISKY_LIST, tracked), ["next/extensions/*/login.go"])
+        tracked = ["protocol/frame.go", "internal/server/server.go"]
+        self.assertEqual(pc.stale_patterns(RISKY_LIST, tracked), ["extensions/*/login.go"])
 
     def test_exclusions_are_not_required_to_match(self):
-        tracked = ["next/protocol/frame.go", "next/extensions/a/login.go", "next/internal/server/server.go"]
+        tracked = ["protocol/frame.go", "extensions/a/login.go", "internal/server/server.go"]
         self.assertEqual(pc.stale_patterns(RISKY_LIST, tracked), [])
 
     def test_shipped_list_matches_files(self):
@@ -223,42 +232,42 @@ class CommandTest(unittest.TestCase):
             )
 
     def test_body_command_fails_on_placeholder_evidence(self):
-        done = self.run_command("body", ["next/internal/cred/store.go"], PR_BODY=with_evidence(OLD_530_EVIDENCE))
+        done = self.run_command("body", ["internal/cred/store.go"], PR_BODY=with_evidence(OLD_530_EVIDENCE))
         self.assertEqual(done.returncode, 1)
         self.assertIn("will be added", done.stdout)
 
     def test_body_command_passes_a_good_body(self):
-        self.assertEqual(self.run_command("body", ["next/internal/cred/store.go"], PR_BODY=GOOD).returncode, 0)
+        self.assertEqual(self.run_command("body", ["internal/cred/store.go"], PR_BODY=GOOD).returncode, 0)
 
     def test_body_command_skips_docs_only_changes(self):
         done = self.run_command("body", ["docs/ci.md"], PR_BODY="no headings at all")
         self.assertEqual(done.returncode, 0)
 
     def test_body_command_fails_on_a_missing_body(self):
-        self.assertEqual(self.run_command("body", ["next/internal/cred/store.go"]).returncode, 1)
+        self.assertEqual(self.run_command("body", ["internal/cred/store.go"]).returncode, 1)
 
     def test_body_command_skips_a_dependabot_pr_without_a_body(self):
-        done = self.run_command("body", ["next/go.mod"], PR_AUTHOR="dependabot[bot]", PR_BODY="Bumps x from 1 to 2.")
+        done = self.run_command("body", ["go.mod"], PR_AUTHOR="dependabot[bot]", PR_BODY="Bumps x from 1 to 2.")
         self.assertEqual(done.returncode, 0)
         self.assertIn("not checked", done.stdout)
 
     def test_body_command_still_checks_other_authors(self):
         for author in ("someone", "dependabot", "dependabot[bot]-fork", "Dependabot[bot]", ""):
             with self.subTest(author=author):
-                done = self.run_command("body", ["next/go.mod"], PR_AUTHOR=author, PR_BODY="Bumps x from 1 to 2.")
+                done = self.run_command("body", ["go.mod"], PR_AUTHOR=author, PR_BODY="Bumps x from 1 to 2.")
                 self.assertEqual(done.returncode, 1)
 
     def test_review_command_still_applies_to_a_dependabot_pr(self):
-        files = ["next/protocol/frame.go"]
+        files = ["protocol/frame.go"]
         done = self.run_command("review", files, PR_AUTHOR="dependabot[bot]", PR_LABELS="[]")
         self.assertEqual(done.returncode, 1)
-        self.assertIn("next/protocol/frame.go", done.stdout)
+        self.assertIn("protocol/frame.go", done.stdout)
 
     def test_review_command_fails_without_label_and_passes_with_it(self):
-        files = ["next/protocol/frame.go"]
+        files = ["protocol/frame.go"]
         bad = self.run_command("review", files, PR_LABELS=json.dumps(["full-ci"]))
         self.assertEqual(bad.returncode, 1)
-        self.assertIn("next/protocol/frame.go", bad.stdout)
+        self.assertIn("protocol/frame.go", bad.stdout)
         self.assertEqual(self.run_command("review", files, PR_LABELS=json.dumps(["review-passed"])).returncode, 0)
 
     def test_review_command_passes_when_nothing_is_risky(self):

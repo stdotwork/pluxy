@@ -19,11 +19,10 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: true
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: The docs name only commands, flags, variables, paths and error codes that exist
-        working-directory: next
         run: |
           set -euo pipefail
           go test -count=1 -v -run '^(TestDocs|TestManagementErrorTable)$' ./cmd/pluxy ./internal/core | tee "$RUNNER_TEMP/docs-tests"

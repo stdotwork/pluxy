@@ -18,7 +18,7 @@ on:
     branches:
       - main
     paths:
-      - 'next/go.mod'
+      - 'go.mod'
       - '.github/workflows/next-ci.yml'
 
 concurrency:
@@ -34,10 +34,6 @@ env:
   CGO_ENABLED: 1
   GOTOOLCHAIN: local
 
-defaults:
-  run:
-    working-directory: next
-
 jobs:
   next:
     runs-on: ubuntu-latest
@@ -49,9 +45,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: true
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -61,16 +57,16 @@ jobs:
         with:
           bun-version: '1.4.3'
       - name: UI install
-        working-directory: next/ui
+        working-directory: ui
         run: bun install --frozen-lockfile
       - name: UI type check
-        working-directory: next/ui
+        working-directory: ui
         run: bun run check
       - name: UI lint
-        working-directory: next/ui
+        working-directory: ui
         run: bun run lint
       - name: UI unit tests
-        working-directory: next/ui
+        working-directory: ui
         run: bun run test
       - name: Build the panel core embeds
         run: go generate ./internal/panel
@@ -111,7 +107,7 @@ jobs:
         run: make test-quick
       - name: Pull the Playwright image for the browser tests
         if: inputs.skip-heavy != true
-        working-directory: next/ui
+        working-directory: ui
         timeout-minutes: 10
         run: |
           version="$(jq -r .version node_modules/@playwright/test/package.json)"
@@ -126,7 +122,7 @@ jobs:
           docker pull "$image"
           echo "PLAYWRIGHT_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Build the coding-tool add-ons for the browser tests, outside the Playwright image, which has no Rust
-        working-directory: next/app-tools
+        working-directory: coding-tools
         run: |
           programs="$RUNNER_TEMP/client-programs"
           mkdir -p "$programs/linux-amd64"
@@ -136,7 +132,7 @@ jobs:
           echo "PLUXY_CLIENT_PROGRAMS=$programs" >> "$GITHUB_ENV"
       - name: Browser tests
         if: inputs.skip-heavy != true
-        working-directory: next/ui
+        working-directory: ui
         timeout-minutes: 28
         run: |
           goroot="$(go env GOROOT)"
@@ -145,7 +141,7 @@ jobs:
           bun_dir="$(dirname "$bun")"
           mkdir -p "$gomodcache"
           if [ -e "$GITHUB_WORKSPACE/.gitmodules" ] || [ -L "$GITHUB_WORKSPACE/.gitmodules" ]; then echo "::error::a submodule's .git file would need its own read-only mount" >&2; exit 1; fi
-          dist="$GITHUB_WORKSPACE/next/internal/panel/dist"
+          dist="$GITHUB_WORKSPACE/internal/panel/dist"
           mkdir -p "$dist"
           output="$RUNNER_TEMP/playwright"
           mkdir -p "$output"
@@ -187,9 +183,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: true
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -209,11 +205,11 @@ jobs:
         run: |
           $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'sh.exe')) }) -join ';'
           if (Get-Command sh -ErrorAction SilentlyContinue) { throw 'sh is still on PATH' }
-          $others = go list ./... | Where-Object { $_ -ne 'github.com/stdotwork/pluxy/next/e2e' }
+          $others = go list ./... | Where-Object { $_ -ne 'github.com/stdotwork/pluxy/tests/e2e' }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go test -count=1 -timeout 40m @others
           $othersCode = $LASTEXITCODE
-          go test -count=1 -timeout 40m ./e2e
+          go test -count=1 -timeout 40m ./tests/e2e
           if ($othersCode) { exit $othersCode }
 
   macos:
@@ -229,18 +225,18 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: true
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.3'
       - name: UI install
-        working-directory: next/ui
+        working-directory: ui
         run: bun install --frozen-lockfile
       - name: UI unit tests
-        working-directory: next/ui
+        working-directory: ui
         run: bun run test
       - name: Build the panel core embeds
         run: go generate ./internal/panel
@@ -266,9 +262,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: true
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -296,9 +292,8 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: true
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Benchmark regression check
-        working-directory: next
         run: go run ./cmd/pluxy-bench -check

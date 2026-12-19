@@ -30,7 +30,7 @@ fail() {
   exit 1
 }
 
-(cd "$repo/next" && go build -o "$work/pluxy-pack" ./cmd/pluxy-pack)
+(cd "$repo" && go build -o "$work/pluxy-pack" ./cmd/pluxy-pack)
 "$work/pluxy-pack" -keygen "$work/release" >/dev/null
 
 sign_site() {

@@ -1,0 +1,47 @@
+package core
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/stdotwork/pluxy/internal/tailscale/tailscaletest"
+	"github.com/stdotwork/pluxy/internal/testenv"
+	"github.com/stdotwork/pluxy/protocol"
+)
+
+func cheapHash(key string) (string, error) {
+	b, err := bcrypt.GenerateFromPassword([]byte(key), bcrypt.MinCost)
+	return string(b), err
+}
+
+func TestMain(m *testing.M) {
+	tailscaletest.MainIfRunAsFake()
+	hashKey = cheapHash
+	testenv.ApplyProgramEnv()
+	if _, ok := os.LookupEnv("CORETEST_TOOL_SAYS"); ok {
+		serveToolFake()
+	}
+	switch id := os.Getenv(protocol.EnvExtensionID); {
+	case id == echoFakeID:
+		serveEchoFake()
+		return
+	case strings.HasPrefix(id, "coretest/"), id == settingsMovedToPackages[0].pkg:
+		serveSettingsFake()
+		return
+	}
+	home, err := os.MkdirTemp("", "pluxy-core-test-home-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	for k, v := range homeEnv(home) {
+		os.Setenv(k, v)
+	}
+	code := testenv.Run(m)
+	os.RemoveAll(home)
+	os.Exit(code)
+}

@@ -27,7 +27,7 @@ permissions:
 defaults:
   run:
     shell: bash
-    working-directory: next/app
+    working-directory: desktop
 
 jobs:
   app:
@@ -45,9 +45,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: true
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -65,11 +65,11 @@ jobs:
       - name: Cache Rust dependencies and build outputs
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: next/app/src-tauri -> target
+          workspaces: desktop/src-tauri -> target
           key: ${{ matrix.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: UI kit install
-        working-directory: next/ui
+        working-directory: ui
         run: bun install --frozen-lockfile
       - name: Install
         run: bun install --frozen-lockfile
@@ -77,16 +77,16 @@ jobs:
         run: bun run build
       - name: Rust format
         if: matrix.os == 'macos-latest'
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: cargo fmt --check
       - name: Clippy
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Clippy, test features
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: cargo clippy --locked --all-targets --features native-test,artifact-test-trust -- -D warnings
       - name: Rust tests
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: |
           export RUSTUP_HOME="${RUSTUP_HOME:-$(cygpath -u "${USERPROFILE:-$HOME}" 2>/dev/null || echo "$HOME")/.rustup}"
           export CARGO_HOME="${CARGO_HOME:-$(cygpath -u "${USERPROFILE:-$HOME}" 2>/dev/null || echo "$HOME")/.cargo}"
@@ -112,7 +112,7 @@ jobs:
           }' "$RUNNER_TEMP/cargo-test.log" | tee -a "$GITHUB_STEP_SUMMARY"
           cargo test --locked --features native-test --lib native_test::
       - name: Lifetime tests ran
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: |
           case "$RUNNER_OS" in
             Windows) expected=8 ;;
@@ -123,7 +123,7 @@ jobs:
           [ "$ran" -eq "$expected" ]
       - name: Detached launch outside the runner's job
         if: runner.os == 'Windows'
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         shell: pwsh
         run: |
           $exe = cargo test --locked --lib --no-run --message-format=json 2>$null |
@@ -226,7 +226,7 @@ jobs:
           sys.exit(1 if failed else 0)
           PY
       - name: Artifact signature and test trust controls
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: |
           cargo test --locked --features artifact-test-trust --test artifact_trust --test release_config
           cargo test --locked --features native-test,artifact-test-trust --test artifact_trust
@@ -235,7 +235,7 @@ jobs:
           fi
       - name: Local build
         if: runner.os == 'macOS'
-        working-directory: next
+        working-directory: .
         run: make app-local LOCAL="$RUNNER_TEMP/local-build"
       - name: Check the local build
         if: runner.os == 'macOS'
@@ -331,9 +331,9 @@ jobs:
         if: matrix.shard == 'tools' || matrix.shard == 'open' || matrix.shard == 'update'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: true
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -351,11 +351,11 @@ jobs:
       - name: Cache Rust dependencies and build outputs
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: next/app/src-tauri -> target
+          workspaces: desktop/src-tauri -> target
           key: ${{ matrix.os }}-native-${{ matrix.shard }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: UI kit install
-        working-directory: next/ui
+        working-directory: ui
         run: bun install --frozen-lockfile
       - name: Install
         run: bun install --frozen-lockfile
@@ -365,23 +365,23 @@ jobs:
         if: matrix.shard == 'package'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: true
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Test package
         if: matrix.shard == 'package' || matrix.shard == 'update'
         run: bun run package:test "$RUNNER_TEMP/test-package"
       - name: Build the app for the native test
         if: matrix.shard != 'tools' && matrix.shard != 'open'
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: cargo build --locked --features native-test
       - name: Build the app and tools for the tools sessions
         if: matrix.shard == 'tools' || matrix.shard == 'open'
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: |
           cargo build --locked --features native-test,artifact-test-trust --bin pluxy-app --example program_fixture
-          cd ../../app-tools
-          cargo build --locked -p execution --features native-test --target-dir ../app/src-tauri/target/app-tools
+          cd ../../coding-tools
+          cargo build --locked -p execution --features native-test --target-dir ../desktop/src-tauri/target/app-tools
       - name: Native test
         timeout-minutes: ${{ matrix.shard == 'tools' && 95 || 40 }}
         env:
@@ -407,9 +407,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: true
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -427,11 +427,11 @@ jobs:
       - name: Cache Rust dependencies and build outputs
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: next/app/src-tauri -> target
+          workspaces: desktop/src-tauri -> target
           key: ${{ matrix.os }}-dialogs
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: UI kit install
-        working-directory: next/ui
+        working-directory: ui
         run: bun install --frozen-lockfile
       - name: Install
         run: bun install --frozen-lockfile

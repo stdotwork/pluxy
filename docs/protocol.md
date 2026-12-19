@@ -8,8 +8,8 @@ back; a provider may also sign in to accounts and renew their credentials (see
 strategies, virtual models, UI pieces, commands, rules and themes ([Kinds](#kinds)).
 [Versioning](#versioning) lists what each minor version adds.
 
-A Go SDK (`github.com/stdotwork/pluxy/next/sdk`) implements the extension side of
-this document, and the conformance kit (`github.com/stdotwork/pluxy/next/conformance`) checks an
+A Go SDK (`github.com/stdotwork/pluxy/sdk`) implements the extension side of
+this document, and the conformance kit (`github.com/stdotwork/pluxy/conformance`) checks an
 extension against it.
 
 ## Overview
@@ -59,8 +59,8 @@ An extension ships as a folder with a manifest named `pluxy-extension.json`:
 | `version` | The package version, chosen by the publisher: 1 to 64 letters, digits, `.`, `+`, `_` and `-`, starting with a letter or digit. Core compares versions only for equality. |
 | `protocol` | Protocol versions the program speaks. Core picks one it also speaks. A version 2 manifest with no programs leaves it out. |
 | `programs` | Program to run per platform, keyed by Go's `GOOS/GOARCH`. Paths are relative to the manifest's folder and may not leave it. A version 2 manifest that only contributes data leaves it out. |
-| `ui` | Optional: pages the panel shows for the extension, with their own `version`. Core serves them on a separate origin; `next/internal/pages/pages.go` serves them and `next/ui/kit/extensions/channel.ts` defines the page channel. |
-| `config` | Optional: the schema of the extension's settings, with its own `version`; the panel draws a form from it. `next/internal/extconfig/schema.go` defines what it may hold. A program that lists `attach` gets their values over its [attach connection](#the-attach-connection). |
+| `ui` | Optional: pages the panel shows for the extension, with their own `version`. Core serves them on a separate origin; `internal/pages/pages.go` serves them and `ui/kit/extensions/channel.ts` defines the page channel. |
+| `config` | Optional: the schema of the extension's settings, with its own `version`; the panel draws a form from it. `internal/extconfig/schema.go` defines what it may hold. A program that lists `attach` gets their values over its [attach connection](#the-attach-connection). |
 | `title` | Since 0.21: the package's name for people, a few words such as `Claude`. One line, at most 80 characters. Core does not need it. `pluxy-pack` refuses to pack without it a provider extension, or an app tool that sets `summary` or `"kind": "client"`. |
 | `summary` | Since 0.21: one sentence saying what the package adds, for someone who does not know the provider. One line, at most 300 characters. `pluxy-pack` needs it as it needs `title`. |
 | `kind` | Since 0.21, optional: what the package adds. `provider` (the default for a manifest with `protocol`), or `client` for an app tool that points a coding client at core. Later versions add kinds. |
@@ -68,7 +68,7 @@ An extension ships as a folder with a manifest named `pluxy-extension.json`:
 The package version, manifest version, protocol version and the versions of `ui` and `config`
 are separate: each can change without the others.
 
-App contributions use manifest version 1 (the desktop app checks them, in `next/app/src-tauri/src`);
+App contributions use manifest version 1 (the desktop app checks them, in `desktop/src-tauri/src`);
 it changes no provider operation or frame. Core installs coding-tool add-ons (`"kind": "client"`
 with a native `app` section, programs and operations, and no `protocol`, `programs`, `ui` or `config`,
 at the top or in `app`),
@@ -467,7 +467,7 @@ Core gives every package a tier when it reads its registry, and keeps it on the 
   keys in `packages.trusted_keys` ([config.md](config.md)).
 - `bundled`: shown as "Comes with pluxy". The index is the bundled registry's (`-bundled`, or
   `bundled/index.json` beside the program) and its SHA-256 equals the digest the release build
-  stamped into the program (`-X github.com/stdotwork/pluxy/next/internal/buildinfo.BundledIndex=<hex>`).
+  stamped into the program (`-X github.com/stdotwork/pluxy/internal/buildinfo.BundledIndex=<hex>`).
   A build without the stamp, such as `go run`, or a bundled index changed since the build, gives
   `unverified`.
 - `unverified`: everything else, and every package from a git repository, a folder or a package
@@ -1732,7 +1732,7 @@ Since 0.27. The parsed request (`items`, `tools`, `origin`) repeats the content 
 and an extension that sends `native.body` upstream needs only the body. Such an extension may say
 in describe that it parses the body itself,
 and with which version of core's parsers: `native_parser`, an integer (`format.ParserVersion` in
-`next/format`, which the format packages raise whenever a parser makes something else of a body it
+`format`, which the format packages raise whenever a parser makes something else of a body it
 already read). Core sends a `generate` call's request without its parsed form, with the call's
 `native_only: true`, when all of these hold:
 
@@ -1751,9 +1751,9 @@ already read). Core sends a `generate` call's request without its parsed form, w
 Such a request has no `items`, `tools` or `origin`. Its other fields are as in any call, and they
 are core's, not the body's: `model` (which core may have renamed), `stream`, `options`, `native`,
 `drop_policy` and `caller`. On `native_only`, the extension parses `native.body` with core's
-parser for its format (the `next/format` packages; for `gemini.generate_content` with the
+parser for its format (the `format` packages; for `gemini.generate_content` with the
 request's `model` and `stream`), takes `items`, `tools` and `origin` from the result and keeps
-the call's other fields. The Go SDK does this before the handler runs (`nativeonly.Parse` in `next/protocol/nativeonly`),
+the call's other fields. The Go SDK does this before the handler runs (`nativeonly.Parse` in `protocol/nativeonly`),
 so a handler gets the same request as from a full call, except that an extension whose
 `sdk.Extension.SendsNative` lists the call's `native.format`, because it sends that body upstream as it
 came, gets no `items`, `tools` or `origin` and the SDK does not parse the body. `count_tokens` and
@@ -2729,7 +2729,7 @@ not in the map, and answers a handler's error or panic as an error (code `intern
 check asks the program for each piece the manifest says it gives, with the params of its slot, and
 checks each answer comes within the limit, in the declared shape, and passes `protocol.CheckPiece`,
 and that a piece the manifest does not declare is answered `not_found`.
-[`next/examples/pieces`](../next/examples/pieces) is a program with one `home.card` piece.
+[`examples/pieces`](../examples/pieces) is a program with one `home.card` piece.
 
 ## Hook connections
 
@@ -2963,7 +2963,7 @@ and exits 1. The SDK lists `command` and the names in describe, and answers a ca
 not have with an `unsupported` error. The conformance kit does not run the declared commands, since
 they may have effects: it checks that describe lists them, that the program answers a name it does
 not run with an error or a non-zero exit, and that it still answers after runs cancelled by closing
-the connection. `next/examples/count` is a complete package.
+the connection. `examples/count` is a complete package.
 
 ## Payload rules
 
@@ -3030,7 +3030,7 @@ or more. A call or turn that rules apply to on an older extension it fails itsel
 a refused turn does not end its session.
 
 In Go, `sdk.Upstream` applies them to each request made with the handler's context, with the
-engine in `github.com/stdotwork/pluxy/next/sdk/payload`; `sdk.WithPayloadRoot` on a request's
+engine in `github.com/stdotwork/pluxy/sdk/payload`; `sdk.WithPayloadRoot` on a request's
 context names the object that holds the request. A session handler passes the message it sends
 for a turn, made with the turn's context, to `sdk.ApplyPayload`, once, on the final message. A
 message it sends as an HTTP request through `sdk.Upstream` already gets the rules there, so it

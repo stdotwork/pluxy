@@ -1,0 +1,229 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/stdotwork/pluxy/extensions/gemini/geminitest"
+	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk"
+)
+
+func TestFixTurnsOrdersNativeFunctionResponses(t *testing.T) {
+	const (
+		user  = `{"role":"user","parts":[{"text":"Weather and time?"}]}`
+		calls = `{"role":"model","parts":[{"functionCall":{"id":"fc-a","name":"get_weather","args":{"city":"Oslo"}},"thoughtSignature":"sig"},` +
+			`{"functionCall":{"id":"fc-b","name":"get_time","args":{}}}]}`
+		noIDs = `{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":{"city":"Oslo"}},"thoughtSignature":"sig"},` +
+			`{"functionCall":{"name":"get_time","args":{}}}]}`
+	)
+	for _, c := range []struct {
+		name, model, responses, want string
+	}{
+		{"by ID", calls, `[{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}},{"functionResponse":{"id":"fc-a","name":"get_weather","response":{"c":4}}}]`,
+			`[{"functionResponse":{"id":"fc-a","name":"get_weather","response":{"c":4}}},{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}}]`},
+		{"by name", noIDs, `[{"functionResponse":{"name":"get_time","response":{"t":"12:00"}}},{"functionResponse":{"name":"get_weather","response":{"c":4}}}]`,
+			`[{"functionResponse":{"name":"get_weather","response":{"c":4}}},{"functionResponse":{"name":"get_time","response":{"t":"12:00"}}}]`},
+		{"no name takes its call's", calls, `[{"functionResponse":{"name":"","response":{"c":4}}},{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}}]`,
+			`[{"functionResponse":{"name":"get_weather","response":{"c":4}}},{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}}]`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			body := []byte(`{"contents":[` + user + "," + c.model + `,{"role":"user","parts":` + c.responses + `}]}`)
+			var got struct {
+				Contents []struct {
+					Parts json.RawMessage `json:"parts"`
+				} `json:"contents"`
+			}
+			out := fixTurns(body, false, false)
+			if err := json.Unmarshal(out, &got); err != nil || len(got.Contents) != 3 {
+				t.Fatalf("fixTurns gave %s (%v)", out, err)
+			}
+			if !jsonEqual(t, got.Contents[2].Parts, c.want) {
+				t.Errorf("responses %s, want %s", got.Contents[2].Parts, c.want)
+			}
+		})
+	}
+	body := []byte(`{"contents":[` + user + "," + calls + `,{"role":"user","parts":[{"functionResponse":{"id":"fc-a","name":"get_weather","response":{"c":4}}},{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}}]}]}`)
+	if out := fixTurns(body, false, false); string(out) != string(body) {
+		t.Errorf("an ordered body changed: %s", out)
+	}
+}
+
+func TestNativeUnansweredCallIsSentAsWritten(t *testing.T) {
+	native := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"id":"a","name":"f","args":{}}},{"functionCall":{"id":"b","name":"g","args":{}}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"id":"a","name":"f","response":{"c":4}}}]}]}`
+	body, tr, err := buildBody(llm.Request{Model: "gemini-x",
+		Native: &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(native)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := fixTurns(body, false, !tr.Passthrough); string(out) != native {
+		t.Errorf("a native body changed: %s", out)
+	}
+}
+
+func jsonEqual[A, B ~string | ~[]byte](t testing.TB, a A, b B) bool {
+	t.Helper()
+	var x, y any
+	mustUnmarshal(t, []byte(a), &x)
+	mustUnmarshal(t, []byte(b), &y)
+	return reflect.DeepEqual(x, y)
+}
+
+type recorder struct{ events []llm.Event }
+
+func (r *recorder) Send(ev llm.Event) error { r.events = append(r.events, ev); return nil }
+
+func (r *recorder) text() string {
+	var b strings.Builder
+	for _, ev := range r.events {
+		if ev.Type == llm.EventTextDelta {
+			b.WriteString(ev.Delta)
+		}
+	}
+	return b.String()
+}
+
+func (r *recorder) count(typ string) int {
+	n := 0
+	for _, ev := range r.events {
+		if ev.Type == typ {
+			n++
+		}
+	}
+	return n
+}
+
+func malformedReply(w http.ResponseWriter, stream, thoughtFirst bool, text string) {
+	thought := `{"text":"I should call get_weather.","thought":true,"thoughtSignature":"CiQbadAttempt"}`
+	finish := `{"candidates":[{"content":{"role":"model","parts":[{"text":""}]},"finishReason":"MALFORMED_FUNCTION_CALL",` +
+		`"finishMessage":"Malformed function call: print(default_api.get_weather(city=))","index":0}],` +
+		`"usageMetadata":{"promptTokenCount":11,"totalTokenCount":11},"responseId":"bad"}`
+	if !stream {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, strings.Replace(finish, `{"text":""}`, thought, 1))
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	if thoughtFirst {
+		io.WriteString(w, `data: {"candidates":[{"content":{"role":"model","parts":[`+thought+`]},"index":0}],"responseId":"bad"}`+"\n\n")
+	}
+	if text != "" {
+		t, _ := json.Marshal(text)
+		io.WriteString(w, `data: {"candidates":[{"content":{"role":"model","parts":[{"text":`+string(t)+`}]},"index":0}],"responseId":"bad"}`+"\n\n")
+	}
+	io.WriteString(w, "data: "+finish+"\n\n")
+}
+
+func TestMalformedFunctionCallGoesToTheClientUnasked(t *testing.T) {
+	native := &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(`{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]}]}`)}
+	items := []llm.Item{{Type: llm.ItemTypeMessage, Role: llm.RoleUser, Content: []llm.Part{{Type: llm.PartText, Text: "Weather in Oslo?"}}}}
+	translated := map[string]llm.Request{
+		"chat":     {Native: &llm.Native{Format: llm.FormatOpenAIChat, Body: json.RawMessage(`{}`)}, Items: items},
+		"messages": {Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(`{}`)}, Items: items},
+	}
+	for _, c := range []struct {
+		name         string
+		stream       bool
+		from         string
+		malformed    int
+		thought      bool
+		text         string
+		requests     int
+		wantText     string
+		wantThoughts int
+	}{
+		{name: "non-stream", malformed: 1, requests: 1},
+		{name: "stream", stream: true, malformed: 1, requests: 1},
+		{name: "chat stream", stream: true, from: "chat", malformed: 1, requests: 1},
+		{name: "messages", from: "messages", malformed: 1, requests: 1},
+		{name: "stream after answer text", stream: true, malformed: 1, text: "Let me check. ", requests: 1, wantText: "Let me check. "},
+		{name: "stream after a thought", stream: true, malformed: 1, thought: true, requests: 1, wantThoughts: 1},
+		{name: "chat stream after a thought", stream: true, from: "chat", malformed: 1, thought: true, requests: 1, wantThoughts: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := geminitest.New(t)
+			n := 0
+			srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
+				n++
+				if n <= c.malformed {
+					malformedReply(w, req.Stream, c.thought, c.text)
+					return
+				}
+				if req.Stream {
+					geminitest.StreamText(w, "Hel", "lo")
+					return
+				}
+				geminitest.JSONText(w, "Hello")
+			}
+			req := llm.Request{Model: "gemini-x", Stream: c.stream, Native: native}
+			if c.from != "" {
+				req = translated[c.from]
+				req.Model, req.Stream = "gemini-x", c.stream
+			}
+			call := sdk.Call{
+				Account: protocol.Account{ID: "g", Settings: settingsFor(srv, kindGemini),
+					Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.IssueKey()}},
+				Request: req,
+			}
+			rec := &recorder{}
+			err := generateTo(context.Background(), call, rec)
+			if got := len(srv.Requests()); got != c.requests {
+				t.Errorf("%d upstream requests, want %d", got, c.requests)
+			}
+			if got := rec.text(); got != c.wantText {
+				t.Errorf("client text %q, want %q", got, c.wantText)
+			}
+			if n := rec.count(llm.EventResponseStart); n > 1 {
+				t.Errorf("%d response starts, want at most 1", n)
+			}
+			if n := rec.count(llm.EventReasoningDelta); n != c.wantThoughts {
+				t.Errorf("the client got %d reasoning deltas, want %d", n, c.wantThoughts)
+			}
+			var e *llm.Error
+			if !errors.As(err, &e) || e.ProviderCode != "MALFORMED_FUNCTION_CALL" || !strings.Contains(e.Message, "MALFORMED_FUNCTION_CALL") {
+				t.Fatalf("err = %v, want an error naming MALFORMED_FUNCTION_CALL", err)
+			}
+			if rec.count(llm.EventFinish) != 0 {
+				t.Error("the client got a finish as well as the error")
+			}
+		})
+	}
+}
+
+func TestVertexNativeOrderKeepsSignatures(t *testing.T) {
+	srv := geminitest.New(t)
+	body := `{"contents":[{"role":"user","parts":[{"text":"Weather and time?"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"id":"fc-a","name":"get_weather","args":{"city":"Oslo"}},"thoughtSignature":"` + vertexSignature + `"},` +
+		`{"functionCall":{"id":"fc-b","name":"get_time","args":{}}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}},` +
+		`{"functionResponse":{"id":"fc-a","name":"get_weather","response":{"c":4}}}]}]}`
+	call := sdk.Call{
+		Account: protocol.Account{ID: "v", Settings: settingsFor(srv, kindVertexKey),
+			Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.IssueKey()}},
+		Request: llm.Request{Model: "gemini-x", Native: &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(body)}},
+	}
+	if err := generateTo(context.Background(), call, &recorder{}); err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.Requests()
+	if len(reqs) != 1 || reqs[0].Kind != "vertex-key" {
+		t.Fatalf("requests %+v, want one to Vertex", reqs)
+	}
+	want := `{"contents":[{"role":"user","parts":[{"text":"Weather and time?"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"id":"fc-a","name":"get_weather","args":{"city":"Oslo"}},"thoughtSignature":"` + vertexSignature + `"},` +
+		`{"functionCall":{"id":"fc-b","name":"get_time","args":{}}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"id":"fc-a","name":"get_weather","response":{"c":4}}},` +
+		`{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}}]}]}`
+	if !jsonEqual(t, reqs[0].Body, want) {
+		t.Errorf("Vertex got %s, want %s", reqs[0].Body, want)
+	}
+}

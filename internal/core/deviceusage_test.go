@@ -1,0 +1,286 @@
+package core
+
+import (
+	"bufio"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/internal/cred"
+	"github.com/stdotwork/pluxy/internal/link"
+	"github.com/stdotwork/pluxy/internal/usage"
+	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/protocol"
+)
+
+const laptopID = "dddddddddddddddddddddddddddddddd"
+
+func startCoreIn(t *testing.T, dir string, state map[string]string, records ...cred.Record) *Core {
+	t.Helper()
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(managementTestConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "state"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range state {
+		if err := os.WriteFile(filepath.Join(dir, "state", name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedLeaseStore(t, dir, records...)
+	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	return c
+}
+
+func publicIDs(t *testing.T, c *Core) map[string]string {
+	t.Helper()
+	rec := manageCall(t, c.Management(), http.MethodGet, "/accounts", "")
+	var reply management.AccountsReply
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
+		t.Fatalf("GET /accounts = %d (%s)", rec.Code, rec.Body)
+	}
+	out := map[string]string{}
+	for _, a := range reply.Accounts {
+		out[a.ID] = a.PublicID
+	}
+	return out
+}
+
+func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
+	const home = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	exp := time.Now().Add(time.Hour).Unix()
+	c := startCoreIn(t, t.TempDir(), map[string]string{homeLinkFile: linkJSONFor(home)},
+		cred.Record{ID: "local", Extension: "test/ext", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "local-tok", ExpiresAt: exp}})
+
+	lent, err := json.Marshal(lentAccount{ID: "work", PublicID: "acc_12345678", Extension: "test/ext",
+		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "lent-tok", ExpiresAt: exp}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.borrow(home, []json.RawMessage{lent}, nil)
+	ids := publicIDs(t, c)
+	if ids["work"] != "acc_12345678" {
+		t.Fatalf("the lent account's public ID on the device is %q, want the home's acc_12345678", ids["work"])
+	}
+	if own := ids["local"]; own == "" || own == "acc_12345678" || own != c.state.PublicID("local") {
+		t.Fatalf("the device's own account has public ID %q, want its own", own)
+	}
+
+	c.usage.Add(usage.Event{Timestamp: time.Now().UTC(), Model: "m", Account: "work", AccountName: "Work", KeyID: "k1", Label: "laptop tools",
+		ClientIP: "192.168.1.7", Tried: nil})
+	f, err := os.Open(filepath.Join(StateDir(c.opts.ConfigPath), link.HomeUsageRecords))
+	if err != nil {
+		t.Fatalf("the device kept no usage record for its home: %v", err)
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	if !sc.Scan() {
+		t.Fatal("the device's usage outbox is empty")
+	}
+	var line struct {
+		Seq    uint64         `json:"seq"`
+		Record map[string]any `json:"record"`
+	}
+	if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
+		t.Fatal(err)
+	}
+	if line.Seq != 1 || line.Record["account"] != "acc_12345678" || line.Record["account_name"] != "Work" || line.Record["label"] != "laptop tools" {
+		t.Fatalf("the record for the home is %+v, want seq 1 with the home's public ID, the account's name and the key's label", line)
+	}
+	if _, has := line.Record["client_ip"]; has {
+		t.Errorf("the record for the home carries the client's address: %+v", line.Record)
+	}
+}
+
+func waitUntilLent(t *testing.T, c *Core, public, id string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for c.lender.lentPublicIDs()[public] != id {
+		if time.Now().After(deadline) {
+			t.Fatalf("the home never lent account %s to its devices: %+v", id, c.lender.accounts())
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func sharedRecord(t *testing.T, s sharedUsage) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestAHomeStoresADevicesUsageUnderOnlyTheAccountsItLends(t *testing.T) {
+	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
+	c := startEchoCoreAfter(t, nil, func(configPath string) {
+		stateDir := StateDir(configPath)
+		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(stateDir, devicesFile), []byte(devices), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		seedLeaseStore(t, filepath.Dir(configPath),
+			cred.Record{ID: "work", Extension: echoFakeID, State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"}},
+			cred.Record{ID: "home-only", Extension: "test/ext", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k2"}})
+	}).core
+	waitUntilLent(t, c, c.state.PublicID("work"), "work")
+	if lent := c.lender.lentPublicIDs(); len(lent) != 1 {
+		t.Fatalf("the home lends %v, want only work", lent)
+	}
+	h := c.Management()
+	now := time.Now().UTC()
+	homeOnly := c.state.PublicID("home-only")
+	n, err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", Account: c.state.PublicID("work"), AccountName: "Work", LatencyMS: 5}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", Account: homeOnly, AccountName: "home's"}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", Account: "acc_0badbeef", AccountName: "laptop's own"}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", LatencyMS: -1}),
+		json.RawMessage(`[1]`),
+	})
+	if err != nil || n != 5 {
+		t.Fatalf("takeDeviceUsage = %d, %v; want all five records handled", n, err)
+	}
+	c.usage.Add(usage.Event{Timestamp: now, Model: "m"})
+
+	var events management.UsageEventsReply
+	r := manageCall(t, h, http.MethodGet, "/usage/events?device=laptop", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &events) != nil {
+		t.Fatalf("GET /usage/events?device=laptop = %d (%s)", r.Code, r.Body)
+	}
+	got := map[string]bool{}
+	for _, e := range events.Events {
+		if e.Device != laptopID || e.DeviceName != "laptop" {
+			t.Fatalf("event %+v is not tagged with the device", e)
+		}
+		got[e.Account] = true
+	}
+	if len(events.Events) != 3 || !got["work"] || !got[homeOnly] || !got["acc_0badbeef"] {
+		t.Fatalf("the device's accounts: %v (%d events), want work, the public ID of home-only as the device sent it, and acc_0badbeef", got, len(events.Events))
+	}
+
+	var own management.UsageEventsReply
+	r = manageCall(t, h, http.MethodGet, "/usage/events?device="+c.coreID, "")
+	if json.Unmarshal(r.Body.Bytes(), &own) != nil || len(own.Events) != 1 || own.Events[0].Device != "" {
+		t.Fatalf("this pluxy's own events: %s, want only the one it served", r.Body)
+	}
+
+	var sum management.UsageReply
+	r = manageCall(t, h, http.MethodGet, "/usage?by=device", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &sum) != nil {
+		t.Fatalf("GET /usage?by=device = %d (%s)", r.Code, r.Body)
+	}
+	if sum.Requests != 4 || len(sum.Breakdown) != 1 || sum.Breakdown[0].Name != laptopID || sum.Breakdown[0].Label != "laptop" || sum.Breakdown[0].Requests != 3 {
+		t.Fatalf("usage by device: %d requests, breakdown %+v; want 4, with laptop's 3", sum.Requests, sum.Breakdown)
+	}
+
+	var l management.DevicesReply
+	r = manageCall(t, h, http.MethodGet, "/devices", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &l) != nil || len(l.Devices) != 1 {
+		t.Fatalf("GET /devices = %d (%s)", r.Code, r.Body)
+	}
+	if got := l.Devices[0].Requests; got == nil || got.LastHour != 3 || got.Today != 3 {
+		t.Fatalf("the device's requests in GET /devices: %+v, want 3 in the last hour and today", got)
+	}
+}
+
+func TestADeviceRecordCannotBreakTheHomesUsage(t *testing.T) {
+	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
+	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices})
+	h := c.Management()
+	now := time.Now().UTC()
+	huge, cheap := 1e300, 5.0
+	tokens := int64(9e18)
+	n, err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", CostUSD: &huge}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", Tokens: usage.Tokens{Input: &tokens}}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", LatencyMS: 1 << 50}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", CostUSD: &cheap}),
+	})
+	if err != nil || n != 4 {
+		t.Fatalf("takeDeviceUsage = %d, %v; want all four records handled", n, err)
+	}
+
+	var sum management.UsageReply
+	r := manageCall(t, h, http.MethodGet, "/usage?by=device", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &sum) != nil {
+		t.Fatalf("GET /usage?by=device after the impossible records = %d (%s)", r.Code, r.Body)
+	}
+	if sum.Requests != 1 {
+		t.Fatalf("the usage has %d requests, want only the one valid record", sum.Requests)
+	}
+	r = manageCall(t, h, http.MethodGet, "/usage", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &sum) != nil {
+		t.Fatalf("GET /usage after the impossible records = %d (%s)", r.Code, r.Body)
+	}
+}
+
+func TestTheUsageAPIRefusesADeviceNameTwoDevicesShare(t *testing.T) {
+	const otherID = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	devices := `{"devices":[` +
+		`{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"},` +
+		`{"id":"` + otherID + `","name":"Laptop","token_sha256":"01","match":"amber-otter-pine","linked_at":"2026-12-09T00:00:00Z"}]}`
+	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices})
+	h := c.Management()
+
+	r := manageCall(t, h, http.MethodGet, "/usage/events?device=LAPTOP", "")
+	if r.Code != http.StatusBadRequest {
+		t.Fatalf("device=LAPTOP = %d (%s), want 400", r.Code, r.Body)
+	}
+	var e struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(r.Body.Bytes(), &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.Error.Code != "invalid_request" || !strings.Contains(e.Error.Message, laptopID) || !strings.Contains(e.Error.Message, otherID) {
+		t.Fatalf("error %+v, want invalid_request naming both device IDs", e.Error)
+	}
+	for _, path := range []string{"/usage?device=laptop", "/usage/export?device=laptop"} {
+		if r := manageCall(t, h, http.MethodGet, path, ""); r.Code != http.StatusBadRequest {
+			t.Fatalf("GET %s = %d (%s), want 400", path, r.Code, r.Body)
+		}
+	}
+	for _, v := range []string{laptopID, otherID, c.coreID} {
+		if r := manageCall(t, h, http.MethodGet, "/usage/events?device="+v, ""); r.Code != http.StatusOK {
+			t.Fatalf("device=%s = %d (%s), want 200", v, r.Code, r.Body)
+		}
+	}
+}
+
+func TestADevicesFailureDetailReachesItsHomeCleaned(t *testing.T) {
+	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
+	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices})
+	now := time.Now().UTC().Truncate(time.Second)
+	retry := now.Add(time.Hour)
+	sent := sharedUsage{Timestamp: now, Model: "m", Failed: true, Status: 429, ErrorCode: "rate_limit",
+		Error: "slow down\n" + strings.Repeat("x", 400), RetryAt: &retry}
+	if n, err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{sharedRecord(t, sent)}); err != nil || n != 1 {
+		t.Fatalf("takeDeviceUsage = %d, %v", n, err)
+	}
+	var events management.UsageEventsReply
+	r := manageCall(t, c.Management(), http.MethodGet, "/usage/events?device="+laptopID, "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &events) != nil || len(events.Events) != 1 {
+		t.Fatalf("GET /usage/events = %d (%s)", r.Code, r.Body)
+	}
+	e := events.Events[0]
+	if !strings.HasPrefix(e.Error, "slow down x") || strings.Contains(e.Error, "\n") || utf8.RuneCountInString(e.Error) != usage.MaxErrorRunes || e.RetryAt == nil || !e.RetryAt.Equal(retry) {
+		t.Errorf("home's event: error %q, retry_at %v", e.Error, e.RetryAt)
+	}
+}

@@ -15,7 +15,7 @@ updates:
         patterns:
           - '*'
   - package-ecosystem: gomod
-    directory: /next
+    directory: /
     schedule:
       interval: monthly
     cooldown:
@@ -28,8 +28,8 @@ updates:
           - '*'
   - package-ecosystem: cargo
     directories:
-      - /next/app/src-tauri
-      - /next/app-tools
+      - /desktop/src-tauri
+      - /coding-tools
     schedule:
       interval: monthly
     cooldown:
@@ -42,8 +42,8 @@ updates:
           - '*'
   - package-ecosystem: bun
     directories:
-      - /next/ui
-      - /next/app
+      - /ui
+      - /desktop
     schedule:
       interval: monthly
     cooldown:

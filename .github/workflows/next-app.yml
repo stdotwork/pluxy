@@ -13,11 +13,11 @@ on:
     branches:
       - main
     paths:
-      - 'next/go.mod'
-      - 'next/app/src-tauri/Cargo.toml'
-      - 'next/app/src-tauri/Cargo.lock'
-      - 'next/app/native/appimage.ts'
-      - 'next/app/package.ts'
+      - 'go.mod'
+      - 'desktop/src-tauri/Cargo.toml'
+      - 'desktop/src-tauri/Cargo.lock'
+      - 'desktop/native/appimage.ts'
+      - 'desktop/package.ts'
       - '.github/workflows/next-app.yml'
       - '.github/actions/apt-install/**'
 
@@ -32,7 +32,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: next/app
+    working-directory: desktop
 
 jobs:
   checks:
@@ -61,9 +61,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: ${{ runner.environment == 'github-hosted' }}
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -83,12 +83,12 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
-            next/app/src-tauri -> target
-            next/app-tools -> target
+            desktop/src-tauri -> target
+            coding-tools -> target
           shared-key: app
           save-if: false
       - name: UI kit install
-        working-directory: next/ui
+        working-directory: ui
         run: bun install --frozen-lockfile
       - name: Install
         run: bun install --frozen-lockfile
@@ -101,13 +101,13 @@ jobs:
       - name: Build the window
         run: bun run build
       - name: Rust format
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: cargo fmt --check
       - name: Clippy
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: cargo clippy --locked --all-targets --features native-test,artifact-test-trust -- -D warnings
       - name: Rust tests
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: |
           export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
           GOCACHE="$(go env GOCACHE)"
@@ -120,12 +120,12 @@ jobs:
           cargo test --locked
           cargo test --locked --features native-test --lib native_test::
       - name: Artifact signature and test trust controls
-        working-directory: next/app/src-tauri
+        working-directory: desktop/src-tauri
         run: |
           cargo test --locked --features artifact-test-trust --test artifact_trust --test release_config
           cargo test --locked --features native-test,artifact-test-trust --test artifact_trust
       - name: App tools format, clippy and tests
-        working-directory: next/app-tools
+        working-directory: coding-tools
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
@@ -174,12 +174,12 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
-            next/app/src-tauri -> target
-            next/app-tools -> target
+            desktop/src-tauri -> target
+            coding-tools -> target
           shared-key: app
           save-if: ${{ runner.environment == 'github-hosted' && github.ref == 'refs/heads/main' }}
       - name: UI kit install
-        working-directory: next/ui
+        working-directory: ui
         run: bun install --frozen-lockfile
       - name: Install
         run: bun install --frozen-lockfile
@@ -187,7 +187,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pluxy-app-native
-          key: app-native-pinned-${{ hashFiles('next/app/native/appimage.ts', 'next/app/package.ts') }}
+          key: app-native-pinned-${{ hashFiles('desktop/native/appimage.ts', 'desktop/package.ts') }}
       - name: Build for the native test
         timeout-minutes: 30
         env:
@@ -241,9 +241,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: ${{ runner.environment == 'github-hosted' }}
-          cache-dependency-path: next/go.mod
+          cache-dependency-path: go.mod
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -264,11 +264,11 @@ jobs:
         if: matrix.shard == 'release'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: next/app/src-tauri -> target
+          workspaces: desktop/src-tauri -> target
           shared-key: app-release
           save-if: ${{ runner.environment == 'github-hosted' && github.ref == 'refs/heads/main' }}
       - name: UI kit install
-        working-directory: next/ui
+        working-directory: ui
         run: bun install --frozen-lockfile
       - name: Install
         run: bun install --frozen-lockfile
@@ -276,7 +276,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pluxy-app-native
-          key: app-native-pinned-${{ hashFiles('next/app/native/appimage.ts', 'next/app/package.ts') }}
+          key: app-native-pinned-${{ hashFiles('desktop/native/appimage.ts', 'desktop/package.ts') }}
       - name: Download the builds
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

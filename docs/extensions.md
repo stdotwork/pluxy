@@ -40,9 +40,9 @@ GitHub release ([Ways to install a package](#ways-to-install-a-package)).
 ## Packages that come with pluxy
 
 Besides the providers, pluxy's bundled registry carries packages of its own, in
-`next/extensions/`. With `-clients <programs>` (or `-clients build` on the host platform, which
+`extensions/`. With `-clients <programs>` (or `-clients build` on the host platform, which
 `-core` enables by default), `pluxy-pack` also packs the coding-tool add-ons
-(`"kind": "client"`) from `next/app-tools/` into the bundled registry beside them; core installs
+(`"kind": "client"`) from `coding-tools/` into the bundled registry beside them; core installs
 those packages through the same pipeline, checks their app program for its platform, and does not
 start them as extension programs. Core installs none of them until you ask; setup offers the ones marked so.
 
@@ -125,7 +125,7 @@ A config's old `routing.ignition` becomes these settings ([config.md](config.md)
 Ollama Cloud and Z.ai are quota readers ([protocol.md](protocol.md)): provider programs with
 login and quota and no generation, so every account of them only shows its quota and takes no
 requests. Each reads one service pluxy does not route to, and the two share their login and quota
-flow (`next/quotereader`). Each has one login method (`api_key`) that asks for one API key, and the
+flow (`quotereader`). Each has one login method (`api_key`) that asks for one API key, and the
 login checks the key with the service's own quota call, keeps the key as the account's credential
 and the service's name as the account's label.
 
@@ -137,7 +137,7 @@ and the service's name as the account's label.
 Ollama allows 10 balance reads a minute for each user. The script reads the China hosts too, so the
 Z.ai account's `base_url` setting may be `https://open.bigmodel.cn` or `https://dev.bigmodel.cn`
 (`https://api.z.ai` by default); any other host is refused. Neither service names a plan in these
-replies, so no plan is shown. Their test fake is `next/quotereader/quotereadertest`.
+replies, so no plan is shown. Their test fake is `quotereader/quotereadertest`.
 
 ## The manifest
 
@@ -237,13 +237,13 @@ Put the manifest above in `pluxy-extension.json`. Then write the theme, `themes/
 Core needs each theme file to be one JSON object of at most 256 KiB, named with 1 to 64 characters
 from `a-z`, `0-9` and `-`, followed by `.json`. A package holds at most 32 themes. Of the fields
 inside, core reads only `name`, which it shows as the theme's name in `pluxy theme list`; the UI
-reads the rest, and `next/ui/kit/theme/contract.ts` lists the tokens a theme can set.
+reads the rest, and `ui/kit/theme/contract.ts` lists the tokens a theme can set.
 
 The theme's ID in pluxy is the package's ID and the file's name: `acme/themes/dusk`.
 
 ### 2. Pack it into a registry
 
-From the `next` folder of the pluxy checkout:
+From the repository root of the pluxy checkout:
 
 ```bash
 go run ./cmd/pluxy-pack -keygen ~/my-key
@@ -319,7 +319,7 @@ package's, core clears the selection and the default theme is used.
 ## Make a rules package
 
 Rules are patterns core looks for in requests and replies, with what to do about a match. pluxy's
-own Secret guard (`next/extensions/secret-guard/pluxy-extension.json`) is a rules package that
+own Secret guard (`extensions/secret-guard/pluxy-extension.json`) is a rules package that
 removes API keys and access tokens from requests before they leave the computer. Here is a smaller
 one that stops any request holding a private key, and tells the upstream which client sent it:
 
@@ -385,7 +385,7 @@ last message names a production database host:
 }
 ```
 
-The program is a Go module that requires `github.com/stdotwork/pluxy/next`, with a handler for each
+The program is a Go module that requires `github.com/stdotwork/pluxy`, with a handler for each
 hook:
 
 ```go
@@ -398,8 +398,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/stdotwork/pluxy/next/protocol"
-	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk"
 )
 
 func noProd(ctx context.Context, call *sdk.HookCall) (*sdk.HookResult, error) {
@@ -468,7 +468,7 @@ The phases, modes, fields and frames are in [protocol.md](protocol.md#hooks).
 A hook runs when core asks for an answer. A listener runs when something happens: core sends the
 program the events it publishes (a request ended, core read an account's quota, a setting changed),
 and the program can call core back to read accounts and quota, keep state of its own, and raise
-notifications. [`next/extensions/quota-alerts`](../next/extensions/quota-alerts), Quota alerts,
+notifications. [`extensions/quota-alerts`](../extensions/quota-alerts), Quota alerts,
 which comes with pluxy, is a listener that warns when an account's limit is running low, when it is
 used up and when it is back, and shows the accounts running low on Home. This section walks through
 its listener part.
@@ -641,7 +641,7 @@ first, cools down an account that fails and moves on to the next. A routing pack
 decision in that, and nothing else. It can add two kinds of router.
 
 **A strategy** chooses which account takes a request. Here is one that paces each account's week, so
-that the account furthest ahead of its plan is used first (`next/examples/weekly-pacing` in pluxy's
+that the account furthest ahead of its plan is used first (`examples/weekly-pacing` in pluxy's
 repository is the whole package):
 
 ```json
@@ -726,7 +726,7 @@ model for a conversation (its prompt cache belongs to that model) and switch aft
 `State` in the result comes back in the conversation's next call. `needs: ["prompt"]` sends the
 program the text of the last user message; without it the program sees nothing of what is asked.
 When the program fails, the request fails with `router_failed` and your package's name, unless the
-model declares a `fallback` model. `next/examples/auto` is a whole package.
+model declares a `fallback` model. `examples/auto` is a whole package.
 
 `pluxy ext new --kind router` writes a package with one of each to start from, and
 `conformance.Run` checks both routers' answers.
@@ -736,7 +736,7 @@ model declares a `fallback` model. `next/examples/auto` is a whole package.
 A piece is a small part of a page, such as a card on Home, that the panel and the app draw for your
 package with their own components and theme. You declare it in the manifest and say where its data
 comes from: core, for numbers core already has (your rules' and hooks' counts, quota), or your
-program. [`next/examples/pieces`](../next/examples/pieces) is a program with one card on Home:
+program. [`examples/pieces`](../examples/pieces) is a program with one card on Home:
 
 ```json
 "contributes": {
@@ -781,7 +781,7 @@ The slots, sources, shapes and their limits are in [protocol.md](protocol.md#ui-
 A commands package adds named commands that run on the computer core runs on. Each has a name, a
 one-line summary and a usage line, and your program does the work, so the same package serves a
 person and an agent: output goes to the caller as you write it, and a command never waits for an
-answer. Here is the manifest of `next/examples/count` in pluxy's repository, a package with one
+answer. Here is the manifest of `examples/count` in pluxy's repository, a package with one
 command that counts:
 
 ```json
@@ -854,7 +854,7 @@ A caller runs a command, and lists the commands of the packages that are turned 
 management API ([management-api.md](management-api.md#commands)). `conformance.Run` checks that
 describe lists the commands the manifest declares, that the program refuses a name it does not run,
 and that it still answers after runs cancelled by closing the connection; it does not run your
-commands, which may have effects, so test them yourself, as `next/examples/count/main_test.go` does.
+commands, which may have effects, so test them yourself, as `examples/count/main_test.go` does.
 
 ## Develop a package
 

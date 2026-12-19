@@ -2,21 +2,21 @@
 
 pluxy is one product in three parts: a proxy (the core) that serves OpenAI-, Gemini-, Claude-
 and Codex-compatible APIs through provider extensions, a desktop app that manages it, and a web
-panel for it. All three are in `next/`, and all new work goes there.
+panel for it. The Go module and build commands live at the repository root.
 
 ## Layout
 
 | Folder | What it is |
 | --- | --- |
-| `next/` | The product. Its Go code (the core, the SDK, the extensions and their tests) is one module, `github.com/stdotwork/pluxy/next` |
-| `next/app/` | The desktop app: the UI kit's second build, in a Tauri 2 window |
-| `next/app-tools/` | Native programs the desktop app runs on demand, and the libraries they share: a cargo workspace of its own |
-| `next/ui/` | The UI kit, and the web panel, its browser build, which core embeds |
-| `next/extensions/` | The extensions that come with pluxy: providers (one program per kind of upstream, which core starts) and others, such as quota readers and Secret guard |
-| `next/corpus/` | The differential test corpus: pluxy's replies against replies recorded from CLIProxyAPI |
-| `next/protocol/` | The extension protocol between core and extensions |
+| `cmd/` and `internal/` | Commands and the proxy engine. Core, the SDK, extensions and tests share the Go module `github.com/stdotwork/pluxy` |
+| `desktop/` | The desktop app: the UI kit's second build, in a Tauri 2 window |
+| `coding-tools/` | Native add-ons for coding tools, including the setup programs run by core and the desktop app, in one Cargo workspace |
+| `ui/` | The UI kit, and the web panel, its browser build, which core embeds |
+| `extensions/` | The extensions that come with pluxy: providers (one program per kind of upstream, which core starts) and others, such as quota readers and Secret guard |
+| `tests/corpus/` | The differential test corpus: pluxy's replies against replies recorded from CLIProxyAPI |
+| `protocol/` | The extension protocol between core and extensions |
 
-`next/README.md` describes the rest of `next/`.
+[docs/source.md](docs/source.md) describes the rest of the source tree.
 
 ## What to build
 
@@ -29,9 +29,9 @@ their UI and it disagree, change the UI to match.
 
 ## Which rules apply
 
-`next/` has no `AGENTS.md`: follow nearby code, prefer the standard library (its only other
-dependencies are `github.com/coder/websocket`, `gopkg.in/yaml.v3` and `golang.org/x/crypto`, for bcrypt
-only), and change the extension protocol only together with its spec (`docs/protocol.md`).
+Follow nearby code. Prefer the Go standard library. The only external Go dependencies
+are `github.com/coder/websocket`, `gopkg.in/yaml.v3` and `golang.org/x/crypto`, for bcrypt
+only. Change the extension protocol only together with its spec (`docs/protocol.md`).
 
 Code carries next to no comments, and here nearby code is not the guide: much of it still has
 comments this rule does not allow. Say what the code does through names, types and tests. In code
@@ -58,7 +58,7 @@ the like.
 
 Start with [`docs/architecture.md`](docs/architecture.md) to find the entry files, tests and fakes
 before searching the tree.
-`TestDocs` (`next/cmd/pluxy/docs_test.go`) reads the docs and fails when one names a `pluxy`
+`TestDocs` (`cmd/pluxy/docs_test.go`) reads the docs and fails when one names a `pluxy`
 command or flag, a `PLUXY_` variable, a relative link, a repo path or a quick-start command that
 does not exist, or when shipped code reads a `PLUXY_` variable no doc names. Change the doc, or the
 code if the doc is right; the test's allowlists may only shrink.
@@ -68,39 +68,37 @@ and what the corpus compares pluxy with in `docs/design/corpus.md`.
 
 ## Build and test
 
-Run each command from the folder named in its heading.
+Start each command at the repository root unless stated otherwise.
 
-The short way: `make` in `next/` lists targets that run these same commands (`make build`,
+Run `make` at the repository root to list targets that run these same commands (`make build`,
 `make check`, `make lint`, `make test`, `make ui`, `make app`, `make app-rust`, `make tools`; `make all` runs `check`, `ui`
 and `app`). `make build` builds core with the panel, the bundled extensions and the coding-tool
-add-ons into `next/dist` (`OUT=<folder>`). `make app-local` builds the desktop app to open and use, with core, the provider
-extensions and the coding-tool add-ons inside, into `next/app/local-build` (`next/app/README.md`, "The local build").
-`make dev` watches `next/ui`, rebuilds the panel on each edit, and serves it from a
+add-ons into `dist` (`OUT=<folder>`). `make app-local` builds the desktop app to open and use, with core, the provider
+extensions and the coding-tool add-ons inside, into `desktop/local-build` (`desktop/README.md`, "The local build").
+`make dev` watches `ui`, rebuilds the panel on each edit, and serves it from a
 demo core (`PORT=8330`). The commands below stay the reference CI mirrors. `make hooks` turns on an opt-in
 pre-commit hook that checks the formatting of staged files.
 
-### `next/`
+### Repository root
 
-Go version comes from `next/go.mod` (currently `go 1.26.12`). Besides the standard library, the
-module depends on `github.com/coder/websocket`, `gopkg.in/yaml.v3` and `golang.org/x/crypto` (its
-`bcrypt` package only).
+Use the Go version in `go.mod` for the compiler and `gofmt`.
 
 ```bash
 go build ./...
 go vet ./...
 CGO_ENABLED=0 GOOS=windows go vet ./...                    # the Windows build and its tests type-check
 CGO_ENABLED=0 GOOS=darwin go vet ./...                     # the macOS build and its tests type-check
-CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./...   # -race needs cgo; includes e2e/ and the conformance kit
-gofmt -l .                                   # must print nothing
+CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./...   # -race needs cgo; includes tests/e2e/ and the conformance kit
+gofmt -l .                                   # in a clean checkout, must print nothing
 make lint                                    # the source lints in internal/lint, with allowlists that may only shrink; CI runs them
 make staticcheck                             # staticcheck v0.8.2 for this system, Windows and macOS, not a module dependency; must print nothing
 go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...         # needs network (vuln.go.dev)
 ```
 
-The `e2e` and conformance tests build `cmd/pluxy` and the extensions with `go build`, run them on
+The `tests/e2e` and conformance tests build `cmd/pluxy` and the extensions with `go build`, run them on
 random free ports and Unix sockets in temporary folders, and stop them when done.
 
-Core embeds the web panel from `next/ui` (see `next/ui/README.md`), which is built, not kept in
+Core embeds the web panel from `ui` (see `ui/README.md`), which is built, not kept in
 git. Build it before building or testing core, or the panel's e2e tests skip
 (`PLUXY_REQUIRE_PANEL=1` makes them fail instead, as in CI). The UI needs Bun `1.4.3`:
 
@@ -110,27 +108,27 @@ cd ui && bun run check && bun run lint && bun run test   # type check, Biome, un
 cd ui && bun run test:browser    # the browser test, headless Chromium (bunx playwright install chromium once); PLUXY_ALL_BROWSERS=1 also runs Firefox and WebKit, as CI does
 ```
 
-The desktop app in `next/app` (see `next/app/README.md`) builds the kit from `next/ui`, so run
+The desktop app in `desktop` (see `desktop/README.md`) builds the kit from `ui`, so run
 `bun install` there first. It needs Rust and, on Linux, the WebKitGTK 4.1 and
 libayatana-appindicator development packages. Its tests start real cores through
-`go run ./e2e/panelcore`; run them with a temporary HOME. The native test needs `xvfb-run` and
+`go run ./tests/e2e/panelcore`; run them with a temporary HOME. The native test needs `xvfb-run` and
 `dbus-run-session`, and gives each run its own HOME, XDG folders, X server and session bus:
 
 ```bash
-cd app && bun install --frozen-lockfile && bun run check && bun run lint && bun run test && bun run build
-cd app/src-tauri && cargo fmt --check && cargo test --locked
-cd app && bun run test:native   # the real app on Xvfb, in each connection mode
+cd desktop && bun install --frozen-lockfile && bun run check && bun run lint && bun run test && bun run build
+cd desktop/src-tauri && cargo fmt --check && cargo test --locked
+cd desktop && bun run test:native   # the real app on Xvfb, in each connection mode
 ```
 
-`app-tools/` holds the native programs the desktop app runs on demand (such as the Codex session
+`coding-tools/` holds the native programs the desktop app runs on demand (such as the Codex session
 reader) and the libraries they share: a cargo workspace of its own, never linked into the app.
 The native test builds the ones it packs.
 
 ```bash
-cd app-tools && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+cd coding-tools && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
 ```
 
-`corpus/` is the differential test corpus (see `next/corpus/README.md`). It compares pluxy's
+`tests/corpus/` is the differential test corpus (see `tests/corpus/README.md`). It compares pluxy's
 replies with CLIProxyAPI's, recorded in the case files. CLIProxyAPI is not in this repository and
 the corpus cannot run or re-record it: the recorded replies are the reference.
 
@@ -170,12 +168,12 @@ Namespace limits and fork guards).
 
 - `main` is the only long-lived branch. Work on a task branch and open a PR against `main`.
 - One concern per PR. A change in behaviour goes in its own PR, and the PR title says so.
-- Commit messages and PR titles use Conventional Commits, scoped by folder: `next`, or `ci` for
-  workflows, for example `fix(next): ...` or `ci: ...`. Repo-wide docs use `docs: ...`. Work on
-  `next/app/` uses `next`.
+- Commit messages and PR titles use Conventional Commits, with `next` for product changes (including the
+  desktop app), `ci` for workflows and `docs` for repo-wide docs. Examples include `fix(next): ...`,
+  `ci: ...` and `docs: ...`.
 - Open PRs ready for review, not as drafts. The owner reviews and merges.
 - Licensing: the upstream MIT notices of CLIProxyAPI, its Management Center and EasyCLIProxyAPI,
   whose copies this repository once held, and of the Pi adapter in
-  `next/app-tools/pi-setup/adapter/`, with the files `next/` keeps or adapts from them, are in
+  `coding-tools/pi-setup/adapter/`, with the files pluxy keeps or adapts from them, are in
   `THIRD_PARTY_NOTICES.md`. The root license is not decided yet; do not
   add one.

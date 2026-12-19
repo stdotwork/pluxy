@@ -18,7 +18,7 @@ The [installation guide](docs/install.md) covers release downloads, updates and 
 ## Quick start
 
 These steps build the proxy (core) with its web panel, providers and coding-tool add-ons.
-For the desktop app with its own core, follow the [local build guide](next/app/README.md#the-local-build).
+For the desktop app with its own core, follow the [local build guide](desktop/README.md#the-local-build).
 
 ### Build and start core
 
@@ -28,7 +28,7 @@ and [Rust](https://rustup.rs) 1.89 or newer.
 
 ```bash
 git clone https://github.com/stdotwork/pluxy.git pluxy-src
-cd pluxy-src/next
+cd pluxy-src
 go generate ./internal/panel
 go run ./cmd/pluxy-pack -out ~/pluxy -core
 cd ~/pluxy
@@ -73,7 +73,7 @@ on each system.
 ## What else can I do?
 
 - [Connect or disconnect a tool](docs/cli.md#setup-and-coding-tools), [add another account](docs/cli.md#accounts) or [check usage](docs/cli.md#usage).
-- [Link several computers](docs/link.md) or connect the [desktop app](next/app/README.md) to a remote core.
+- [Link several computers](docs/link.md) or connect the [desktop app](desktop/README.md) to a remote core.
 - Use the OpenAI, Anthropic, Gemini and Codex APIs. pluxy translates requests between them.
 - [Build an extension](docs/extensions.md) to add a provider, routing strategy, request hook, command or theme.
 
@@ -86,6 +86,6 @@ pluxy began as forks of router-for-me's [CLIProxyAPI](https://github.com/router-
 core, [EasyCLIProxyAPI](https://github.com/router-for-me/EasyCLIProxyAPI) desktop app and
 [Cli-Proxy-API-Management-Center](https://github.com/router-for-me/Cli-Proxy-API-Management-Center)
 web panel, which pluxy has since replaced and which are no longer in this repository. Their MIT
-notices, the Pi adapter's in `next/app-tools/pi-setup/adapter/`, and the files `next/` keeps or
+notices, the Pi adapter's in `coding-tools/pi-setup/adapter/`, and the files pluxy keeps or
 adapts from them are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The root license is not
 decided yet.
