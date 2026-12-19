@@ -176,7 +176,7 @@ After `bun run build`, from this folder:
 
 ```bash
 bun run package:test <out-dir>          # the test package, for the native test
-bun run package:local [out-dir]         # the local build (Linux x86_64, Windows x64; default: local-build)
+bun run package:local [out-dir]         # Linux x86_64, Windows x64, macOS arm64 or x86_64 (default: local-build)
 bun run package:release [artifact...]   # the release gate: builds and checks; uploads nothing
 bun run package:linux <out-dir>         # the release AppImage, .deb and .rpm of this computer's architecture
 ```
@@ -263,6 +263,10 @@ on a disk image, to drag to Applications) and `local-build.json`. Inside the bun
 `Contents/MacOS/pluxy-app` is the app, `Contents/MacOS/pluxy` the core,
 `Contents/Resources/core/bundled` the provider extensions and client add-ons, and
 `Contents/Resources/app-tools` the coding-tool add-ons and their list.
+
+The build checks both executables with `lipo` in the app bundle and again on the disk image.
+Both must include `arm64` for an Apple silicon build or `x86_64` for an Intel build. If either
+check fails, the previous local build stays in place.
 
 The bundle is signed ad hoc, not with a Developer ID, and not notarised. The core is signed ad hoc
 as soon as it is built, before the app records its size and SHA-256. Tauri then builds the bundle

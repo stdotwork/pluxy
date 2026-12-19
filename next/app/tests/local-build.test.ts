@@ -112,7 +112,8 @@ function localBuildAt(outDir: string, record: Record<string, unknown> = {}) {
 }
 
 const mac: LocalTarget = { os: "macos", arch: "arm64" };
-const macProgram = (outDir: string) => join(outDir, "pluxy.app", "Contents", "MacOS", "pluxy-app");
+const macProgram = (outDir: string, name = "pluxy-app") =>
+  join(outDir, "pluxy.app", "Contents", "MacOS", name);
 
 function macBuildAt(outDir: string, record: Record<string, unknown> = {}) {
   const contents = join(outDir, "pluxy.app", "Contents");
@@ -870,14 +871,13 @@ describe("buildStage", () => {
   }
 
   type Call = { cmd: string; args: string[]; env?: Record<string, string>; config?: unknown };
+  type Altered = "bundle" | "disk image" | "Intel core" | "Intel app on disk image";
 
-  async function planned(
-    on?: LocalTarget,
-    targetDir?: string,
-    altered?: "bundle" | "disk image",
-    calls: Call[] = [],
-  ) {
-    const platform = on?.os === "macos" ? "darwin/arm64" : hostPlatform;
+  async function planned(on?: LocalTarget, targetDir?: string, altered?: Altered, calls: Call[] = []) {
+    const macos = on?.os === "macos";
+    const intel = macos && on.arch === "x64";
+    const macTriple = intel ? "x86_64-apple-darwin" : "aarch64-apple-darwin";
+    const platform = macos ? (intel ? "darwin/amd64" : "darwin/arm64") : hostPlatform;
     const platformDir = platform.replace("/", "-");
     const root = tempDir();
     const target = targetDir ?? join(root, "target");
@@ -887,7 +887,6 @@ describe("buildStage", () => {
     const images = new Map<string, string>();
     const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1] as string;
     const version = "0.1.0+local.0123456789ab";
-    const macos = on?.os === "macos";
     const run = async (cmd: string, args: string[], _cwd: string, env?: Record<string, string>) => {
       const config = args.includes("--config")
         ? JSON.parse(readFileSync(after(args, "--config"), "utf8"))
@@ -917,7 +916,7 @@ describe("buildStage", () => {
         mkdirSync(join(after(args, "-out"), "bundled"), { recursive: true });
         writeFileSync(join(after(args, "-out"), "bundled", "index.json"), '{"packages":{"pluxy/openai":{}}}');
       } else if (cmd === "go" && args[0] === "build") {
-        writeFileSync(after(args, "-o"), "core program");
+        writeFileSync(after(args, "-o"), altered === "Intel core" ? "Intel core program" : "core program");
       } else if (cmd === "cargo" && args.includes("--release")) {
         mkdirSync(join(target, "release"), { recursive: true });
         for (const name of args.filter((_, i) => args[i - 1] === "--bin")) {
@@ -939,7 +938,7 @@ describe("buildStage", () => {
           writeFileSync(join(contents, "MacOS", "pluxy-app"), "app program");
           const bundle = (config as { bundle: { externalBin: string[]; resources: Record<string, string> } })
             .bundle;
-          cpSync(`${bundle.externalBin[0]}-aarch64-apple-darwin`, join(contents, "MacOS", "pluxy"));
+          cpSync(`${bundle.externalBin[0]}-${macTriple}`, join(contents, "MacOS", "pluxy"));
           for (const [from, to] of Object.entries(bundle.resources)) {
             cpSync(from, join(contents, "Resources", to), { recursive: true });
           }
@@ -970,6 +969,10 @@ describe("buildStage", () => {
         appendFileSync(join(contents, "MacOS", "pluxy-app"), " sealed");
         mkdirSync(join(contents, "_CodeSignature"), { recursive: true });
         writeFileSync(join(contents, "_CodeSignature", "CodeResources"), "resources sealed");
+      } else if (cmd === "lipo") {
+        const binary = readFileSync(args[0] as string, "utf8");
+        const cpu = intel || binary.startsWith("Intel ") ? "x86_64" : "arm64";
+        if (args[1] !== "-verify_arch" || args[2] !== cpu) throw new Error("lipo exited with 1");
       } else if (cmd === "hdiutil" && args[0] === "create") {
         const dmg = args.at(-1) as string;
         const image = join(root, "images", basename(dmg));
@@ -985,11 +988,15 @@ describe("buildStage", () => {
         if (altered === "disk image") {
           appendFileSync(join(mount, "pluxy.app", "Contents", "MacOS", "pluxy"), " changed");
         }
-      } else if (cmd === "hdiutil" && args[0] === "detach") {
-        for (const name of readdirSync(args[1] as string)) {
-          rmSync(join(args[1] as string, name), { recursive: true, force: true });
-        }
+        if (altered === "Intel app on disk image") writeFileSync(macProgram(mount), "Intel app program");
       } else throw new Error(`a command the plan does not have: ${cmd} ${args.join(" ")}`);
+    };
+    const cleanup = (cmd: string, args: string[]) => {
+      expect([cmd, args[0]]).toEqual(["hdiutil", "detach"]);
+      calls.push({ cmd, args });
+      for (const name of readdirSync(args[1] as string)) {
+        rmSync(join(args[1] as string, name), { recursive: true, force: true });
+      }
     };
     const before = process.env.CARGO_TARGET_DIR;
     process.env.CARGO_TARGET_DIR = target;
@@ -1003,10 +1010,10 @@ describe("buildStage", () => {
         stage,
         version,
         program,
-        { run },
+        { run, cleanup },
         {
           prepareNsis: async () => {},
-          triple: () => (macos ? "aarch64-apple-darwin" : "x86_64-pc-windows-msvc"),
+          triple: () => (macos ? macTriple : "x86_64-pc-windows-msvc"),
           ...(on ? { target: on } : {}),
         },
       );
@@ -1123,18 +1130,51 @@ describe("buildStage", () => {
     },
   );
 
-  const plannedOnMac = (targetDir?: string, altered?: "bundle" | "disk image", calls?: Call[]) =>
+  const plannedOnMac = (targetDir?: string, altered?: Altered, calls?: Call[]) =>
     planned(mac, targetDir, altered, calls);
 
   describe("on macOS", () => {
-    test("bundles the add-ons for its platform into the app's Resources and packs core with them", async () => {
-      const { built, calls } = await plannedOnMac();
-      const appPack = calls.find((c) => c.cmd === "go" && c.args.includes("-app-tools"));
-      const corePack = calls.find((c) => c.cmd === "go" && c.args.includes("-clients"));
-      expect(appPack?.args[appPack.args.indexOf("-platforms") + 1]).toBe("darwin/arm64");
-      expect(corePack?.args[corePack.args.indexOf("-platforms") + 1]).toBe("darwin/arm64");
-      expect(built.addOns.length).toBeGreaterThan(0);
-      expect(built.addOns).not.toContain("pluxy/wsl");
+    for (const [arch, platform, cpu, suffix] of [
+      ["arm64", "darwin/arm64", "arm64", "aarch64"],
+      ["x64", "darwin/amd64", "x86_64", "x64"],
+    ] as const) {
+      test(`packs add-ons and checks the app and core for ${cpu} in both the bundle and disk image`, async () => {
+        const { stage, built, calls } = await planned({ os: "macos", arch });
+        const appPack = calls.find((c) => c.cmd === "go" && c.args.includes("-app-tools"));
+        const corePack = calls.find((c) => c.cmd === "go" && c.args.includes("-clients"));
+        expect(appPack?.args[appPack.args.indexOf("-platforms") + 1]).toBe(platform);
+        expect(corePack?.args[corePack.args.indexOf("-platforms") + 1]).toBe(platform);
+        expect(built.addOns.length).toBeGreaterThan(0);
+        expect(built.addOns).not.toContain("pluxy/wsl");
+        expect(built.dmg).toEndWith(`_${suffix}.dmg`);
+        const mount = join(stage, "work", "disk-image");
+        expect(calls.filter((c) => c.cmd === "lipo").map((c) => c.args)).toEqual(
+          [stage, mount].flatMap((dir) => [
+            [macProgram(dir), "-verify_arch", cpu],
+            [macProgram(dir, "pluxy"), "-verify_arch", cpu],
+          ]),
+        );
+      });
+    }
+
+    test("rejects an Intel core in an arm64 bundle even when the manifest matches", async () => {
+      const calls: Call[] = [];
+      await expect(plannedOnMac(undefined, "Intel core", calls)).rejects.toThrow(
+        "could not verify pluxy for arm64 in the app bundle",
+      );
+      expect(calls.some((c) => c.cmd === "hdiutil")).toBe(false);
+    });
+
+    test("detaches and rejects an arm64 disk image containing an Intel-only app", async () => {
+      const calls: Call[] = [];
+      await expect(plannedOnMac(undefined, "Intel app on disk image", calls)).rejects.toThrow(
+        "could not verify pluxy-app for arm64 in the disk image",
+      );
+      expect(calls.filter((c) => c.cmd === "hdiutil").map((c) => c.args[0])).toEqual([
+        "create",
+        "attach",
+        "detach",
+      ]);
     });
 
     test("signs the core ad hoc before recording it, has Tauri build the app unsigned, then seals the app without touching the core", async () => {
