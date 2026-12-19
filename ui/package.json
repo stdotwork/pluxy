@@ -12,13 +12,13 @@
     "verify": "bun run check && bun run lint && bun run test && bun run build"
   },
   "dependencies": {
-    "preact": "11.2.0"
+    "preact": "11.3.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
-    "@playwright/test": "1.65.1",
+    "@biomejs/biome": "2.6.11",
+    "@playwright/test": "1.66.0",
     "@types/bun": "1.4.5",
-    "preact-render-to-string": "6.8.3",
+    "preact-render-to-string": "6.8.4",
     "typescript": "7.0.2"
   }
 }
