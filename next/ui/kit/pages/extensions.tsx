@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Package, Registry, UpdatesReply } from "../api";
+import { problem } from "../api";
 import { Button, clockText, Empty, StateChip, Tabs } from "../base";
 import { AddFromDialog } from "../extensions/addFrom";
 import {
@@ -55,6 +56,8 @@ const t = strings("extensions", {
   installedToast: "{name} is installed",
   updatedToast: "{name} is updated to {version}",
   updatedUndo: "Undo goes back to {version}.",
+  undoFailed: "Could not undo the update to {name}",
+  undone: "Undid the update to {name}",
   failed: "Could not install {name}: {reason}",
   noneRunsHere: "Not for this computer",
   noMatch: 'No extension matches "{search}".',
@@ -107,9 +110,23 @@ export function listHash(a: Address): string {
 export const entryHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
 
 function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
-  const { api, toasts } = useKit();
+  const { api, toasts, unauthorized } = useKit();
   const e = props.entry;
   const p = e.installed;
+  const undoUpdate = async (id: string) => {
+    const r = await api.rollbackPackage(id);
+    if (r.status === 401) return unauthorized();
+    const why = problem(r);
+    if (why !== undefined) {
+      toasts?.show({ kind: "note", tone: "bad", title: t("undoFailed", { name: e.title }), body: why });
+      return;
+    }
+    props.onChanged();
+    const notice = r.body?.notice;
+    if (typeof notice === "string" && notice) {
+      toasts?.show({ kind: "note", tone: "warn", title: t("undone", { name: e.title }), body: notice });
+    }
+  };
   const done = (pkg: Package, mode: Mode) => {
     props.onChanged();
     if (mode === "try") {
@@ -121,7 +138,7 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
         kind: "undo",
         title: t("updatedToast", { name: e.title, version: pkg.version }),
         body: t("updatedUndo", { version: p.version }),
-        undo: () => void api.rollbackPackage(pkg.id).then(props.onChanged),
+        undo: () => void undoUpdate(pkg.id),
       });
       return;
     }
