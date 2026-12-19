@@ -145,6 +145,18 @@ the Rust tests (`make tools`, `make app-rust`), the native test, and the browser
 tool it needs is missing it still lets the commit through, and prints a warning naming each check
 that did not run.
 
+With the hook installed, use `CHECK_AGENT_SIZE=1 git commit` to also check staged
+agent-authored files. Mark paths explicitly in the staged `.gitattributes`, for example
+`notes/draft.md pluxy-agent`. Keep the marks up to date when files move or change hands.
+Unmarked files and commits without the switch keep the usual formatting checks.
+
+This check uses Python 3 and rejects a marked file over 20,000 staged bytes (about
+5,000 tokens at four bytes per token). It checks the entire staged file at its new
+path, even when only some edits are staged. It skips lockfiles, the catalogue snapshot,
+common generated paths and files with a Go generated header or `@generated` in the
+first 2,048 bytes. Mark other generated files with `linguist-generated` in
+`.gitattributes` to exclude them. Run `python3 -I .githooks/test_agent_size.py` to test the hook.
+
 ## The `full-ci` label
 
 The heavy jobs are `core.yml`'s `go test -race ./...` (with `e2e`, `corpus` and `conformance`),

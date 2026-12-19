@@ -5,7 +5,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 failed=0
 skipped=""
 staged=$(git -c core.quotePath=off diff --cached --name-only --diff-filter=ACMR)
-[ -n "$staged" ] || exit 0
+[ -n "$staged" ] || [ "${CHECK_AGENT_SIZE:-}" = 1 ] || exit 0
 
 quote() {
 	for a in "$@"; do
@@ -17,6 +17,14 @@ skip() {
 	skipped="$skipped
   - $1"
 }
+
+if [ "${CHECK_AGENT_SIZE:-}" = 1 ]; then
+	if command -v python3 >/dev/null 2>&1; then
+		python3 -I .githooks/agent_size.py || failed=1
+	else
+		skip "python3 not found: staged agent file sizes were not checked"
+	fi
+fi
 
 set --
 while IFS= read -r f; do
