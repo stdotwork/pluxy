@@ -950,7 +950,7 @@ func (s clientProbeSpec) shown(env toolenv.Env, home string) string {
 	if err != nil {
 		return s.display
 	}
-	return homePath(home, filepath.Join(folder, s.file))
+	return homePath(home, clientConfigPath(folder, s.file))
 }
 
 func (s clientProbeSpec) badFolder(env toolenv.Env, home string) bool {

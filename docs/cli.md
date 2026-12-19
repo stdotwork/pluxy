@@ -856,6 +856,12 @@ the tool, `off`, or `-` for a tool it cannot add it to) and `CONFIG` (its config
 `state` (as `GET /setup` gives it), `model` (left out when not known), `agent_tools` (`on`, `off` or
 `unsupported`) and `config`.
 
+If you run OpenCode in a VS Code terminal, check that `CONFIG` points to the [global OpenCode
+config](https://opencode.ai/docs/config/#locations) for the same user and machine. Even before the
+add-on is installed, pluxy shows `opencode.json` when only that file exists and `opencode.jsonc`
+otherwise. Kilo CLI follows the same rule for `kilo.json` and `kilo.jsonc`. If OpenCode behaves
+differently in one project, check that project's settings too. They can override the global file.
+
 ### `pluxy tool show <tool>`
 
 Print what to paste into a coding tool's config to point it at core, for each tool `pluxy tool connect` takes. A tool pluxy does not know exits 5 and names the known ones, as `pluxy tool connect`, `disconnect` and `test` exit 5 for it. A `--model` core does not serve exits 1 and names `pluxy model list`, as for `pluxy tool connect`.
