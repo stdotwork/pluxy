@@ -925,4 +925,5 @@ port or `tls.enable`, override it.
 
 `pluxy --version` in an image built without the `VERSION` build argument reports the core version
 the desktop app packs (`desktop/core-release.json`) and the time of the build; the `VERSION`,
-`COMMIT` and `DATE` build arguments set what it reports.
+`COMMIT` and `DATE` build arguments set what it reports. The separate `MODULE_VERSION` argument
+sets the Go module version for `pluxy ext new`, including the leading `v`.

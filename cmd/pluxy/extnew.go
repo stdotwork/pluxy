@@ -14,15 +14,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
 	"text/template"
-	"time"
 
 	"github.com/stdotwork/pluxy/internal/buildinfo"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/internal/selfupdate"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
@@ -227,12 +228,11 @@ func goVersion() string {
 
 func (p *newPackage) useSDK(sdk string) error {
 	if sdk == "" {
-		_, commit, date := buildinfo.Get()
-		v, ok := pseudoVersion(commit, date)
-		if !ok {
-			return usageError{"this pluxy does not know the commit it was built from, so it cannot name the SDK version to build against: pass --sdk <pluxy's checkout root>"}
+		info, _ := debug.ReadBuildInfo()
+		p.SDKVersion = sdkVersion(buildinfo.ModuleVersion, info)
+		if p.SDKVersion == "" {
+			return usageError{"this pluxy does not know its Go module version: pass --sdk <pluxy's checkout root>"}
 		}
-		p.SDKVersion = v
 		return nil
 	}
 	abs, err := filepath.Abs(sdk)
@@ -252,14 +252,17 @@ func (p *newPackage) useSDK(sdk string) error {
 	return nil
 }
 
-var commitPattern = regexp.MustCompile(`^[0-9a-f]{12,}$`)
-
-func pseudoVersion(commit, date string) (string, bool) {
-	at, err := time.Parse(time.RFC3339, date)
-	if err != nil || !commitPattern.MatchString(commit) {
-		return "", false
+func sdkVersion(v string, info *debug.BuildInfo) string {
+	if v == "" && info != nil && info.Main.Path == sdkModule {
+		v = strings.TrimSuffix(info.Main.Version, "+dirty")
 	}
-	return "v0.0.0-" + at.UTC().Format("20060102150405") + "-" + commit[:12], true
+	if !strings.HasPrefix(v, "v0.") && !strings.HasPrefix(v, "v1.") {
+		return ""
+	}
+	if !selfupdate.ReleaseVersion(v[1:]) {
+		return ""
+	}
+	return v
 }
 
 func writePackage(kind newKind, p newPackage, dir string) error {

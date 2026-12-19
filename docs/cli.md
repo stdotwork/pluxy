@@ -1497,10 +1497,10 @@ It needs no core. `--kind` says what the package adds:
 - `provider`: a Go module with `pluxy-extension.json` (programs under `bin/` for this platform and
   the other common ones, the protocol this core speaks), `main.go` (a provider on pluxy's SDK that
   answers its one model, `<name>-model`, with a fixed reply and calls no upstream) and `main_test.go`
-  (pluxy's conformance kit; `go test` runs it). Its `go.mod` requires pluxy's SDK at the commit this
-  `pluxy` was built from; with `--sdk`, or when the build does not know its commit, it builds against
-  a pluxy checkout instead (without `--sdk` it then refuses, exit 2). It then runs `go mod tidy`; when
-  that fails, it says why and how to go on, and the files stay.
+  (run `go test` for pluxy's conformance kit). Its `go.mod` requires pluxy's SDK at this build's Go
+  module version, the release tag or Go's pseudo-version for an untagged commit. Use `--sdk` to
+  build against a checkout instead. A build without a module version requires `--sdk` (exit 2 if
+  omitted). If `go mod tidy` fails, the files stay and pluxy explains how to continue.
 - `theme`: a package with one theme, `themes/<name>.json`, that installs as it is.
 - `hook`: a Go module like `provider`'s (the same `go.mod`, `--sdk` and `go mod tidy`), with
   `pluxy-extension.json` (one `request` `gate` hook, `blocked-word`, that asks only for the last message,
@@ -1524,7 +1524,7 @@ It needs no core. `--kind` says what the package adds:
 | --- | --- |
 | `--id <value>` | the package's ID, publisher/name (default: `local/` and the folder's name, in lower case) |
 | `--kind <value>` | what the package adds: `provider`, `theme`, `rules`, `hook`, `router` or `command` |
-| `--sdk <value>` | pluxy's repository root, for a provider, hook, router or command to build against instead of this build's commit |
+| `--sdk <value>` | pluxy's repository root, for a provider, hook, router or command to build against instead of this build's Go module version |
 | `--json` | print the package's ID, kind, folder and next steps as one JSON object on standard output; errors go to standard error as `{"error":{"code","message"}}` |
 
 With `--json` it prints one JSON object on standard output and nothing on standard error:

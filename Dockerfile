@@ -44,6 +44,7 @@ RUN case "$TARGETARCH" in \
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
 ARG TARGETARCH
 ARG VERSION=
+ARG MODULE_VERSION=
 ARG COMMIT=
 ARG DATE=
 # Never fetch another Go toolchain than go.mod asks for: the image has it or the build fails.
@@ -56,9 +57,10 @@ COPY --from=panel /src/internal/panel/dist internal/panel/dist
 COPY --from=clients /out /client-programs
 RUN version="${VERSION:-$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' desktop/core-release.json)}" && \
     date="${DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" && \
+    buildinfo=github.com/stdotwork/pluxy/internal/buildinfo && \
     test -n "$version" && \
     go run ./cmd/pluxy-pack -out /out -platforms "linux/${TARGETARCH}" -clients /client-programs -core \
-    -core-ldflags "-X github.com/stdotwork/pluxy/internal/buildinfo.Version=${version} -X github.com/stdotwork/pluxy/internal/buildinfo.Commit=${COMMIT} -X github.com/stdotwork/pluxy/internal/buildinfo.Date=${date}"
+    -core-ldflags "-X $buildinfo.Version=$version -X $buildinfo.ModuleVersion=$MODULE_VERSION -X $buildinfo.Commit=$COMMIT -X $buildinfo.Date=$date"
 RUN mkdir /out/config
 
 FROM alpine:${ALPINE_VERSION}

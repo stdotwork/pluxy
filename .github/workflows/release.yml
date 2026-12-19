@@ -298,6 +298,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -320,18 +321,21 @@ jobs:
       - name: Pack core and its bundled packages for each platform
         run: |
           set -euo pipefail
+          go build -buildvcs=true -o "$RUNNER_TEMP/pluxy-pack" ./cmd/pluxy-pack
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             version="${GITHUB_REF_NAME#v}"
+            module_version="$GITHUB_REF_NAME"
           else
             version="$(jq -r .version desktop/core-release.json)"
+            module_version="$(go version -m -json "$RUNNER_TEMP/pluxy-pack" | jq -er '.Main.Version | rtrimstr("+dirty") | select(startswith("v"))')"
           fi
           date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           buildinfo=github.com/stdotwork/pluxy/internal/buildinfo
           mkdir -p core-archives
           for platform in ${PLATFORMS//,/ }; do
             name="${platform%/*}-${platform#*/}"
-            go run ./cmd/pluxy-pack -out "dist-core-$name" -platforms "$platform" -clients client-programs \
-              -core -core-archive "$version" -core-ldflags "-X $buildinfo.Commit=$GITHUB_SHA -X $buildinfo.Date=$date"
+            "$RUNNER_TEMP/pluxy-pack" -out "dist-core-$name" -platforms "$platform" -clients client-programs \
+              -core -core-archive "$version" -core-ldflags "-X $buildinfo.Commit=$GITHUB_SHA -X $buildinfo.Date=$date -X $buildinfo.ModuleVersion=$module_version"
             mv "dist-core-$name/pluxy-$version-$name.tar.gz" core-archives/
           done
           ls -l core-archives
@@ -569,6 +573,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
+            MODULE_VERSION=${{ github.ref_name }}
             COMMIT=${{ github.sha }}
             DATE=${{ steps.meta.outputs.date }}
           labels: |

@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/buildinfo"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -35,15 +37,47 @@ func TestDefaultPackageIDComesFromTheFolderName(t *testing.T) {
 	}
 }
 
-func TestPseudoVersionNamesTheCommitAndItsTime(t *testing.T) {
-	v, ok := pseudoVersion("c88613930aa0b1c2d3e4f5a6b7c8d9e0f1a2b3c4", "2026-11-30T21:04:05+02:00")
-	if !ok || v != "v0.0.0-20261130190405-c88613930aa0" {
-		t.Errorf("pseudoVersion = %q %v, want v0.0.0-20261130190405-c88613930aa0", v, ok)
-	}
-	for _, c := range [][2]string{{"unknown", "2026-11-30T21:04:05Z"}, {"c88613930aa0b1c2", "unknown"}, {"c886139", "2026-11-30T21:04:05Z"}} {
-		if v, ok := pseudoVersion(c[0], c[1]); ok {
-			t.Errorf("pseudoVersion(%q, %q) = %q, want none", c[0], c[1], v)
+func TestSDKVersionUsesGoModuleMetadata(t *testing.T) {
+	const afterTag = "v0.4.2-0.20261130190405-c88613930aa0"
+	for _, c := range []struct{ stamp, main, want string }{
+		{"v0.4.1", "(devel)", "v0.4.1"},
+		{"v1.0.0-beta.2", "v0.4.1", "v1.0.0-beta.2"},
+		{afterTag, "(devel)", afterTag},
+		{"", "v0.4.1", "v0.4.1"},
+		{"", "v1.0.0-beta.2", "v1.0.0-beta.2"},
+		{"", afterTag + "+dirty", afterTag},
+		{"", "(devel)", ""},
+		{"0.4.1", "v0.4.1", ""},
+		{"v1.0.0-beta.02", "", ""},
+		{"v2.0.0", "", ""},
+	} {
+		info := &debug.BuildInfo{Main: debug.Module{Path: sdkModule, Version: c.main}}
+		if got := sdkVersion(c.stamp, info); got != c.want {
+			t.Errorf("stamp %q, main %q: got %q, want %q", c.stamp, c.main, got, c.want)
 		}
+	}
+	other := &debug.BuildInfo{Main: debug.Module{Path: "example.org/other", Version: "v1.0.0"}}
+	if sdkVersion("", nil) != "" || sdkVersion("", other) != "" {
+		t.Error("used a missing or unrelated module")
+	}
+}
+
+func TestExtNewKeepsTheSDKVersionWithoutGo(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	old, commit, date := buildinfo.ModuleVersion, buildinfo.Commit, buildinfo.Date
+	t.Cleanup(func() { buildinfo.ModuleVersion, buildinfo.Commit, buildinfo.Date = old, commit, date })
+	buildinfo.ModuleVersion = "v0.4.2-0.20261130190405-c88613930aa0"
+	buildinfo.Commit, buildinfo.Date = "c88613930aa0b1c2", "2026-12-02T10:00:00Z"
+	dir := filepath.Join(t.TempDir(), "echo")
+	out, errOut := newPackageIn(t, dir, "--kind", "command", "--json")
+	var result newResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil || len(result.Warnings) == 0 || errOut != "" {
+		t.Fatalf("expected a tidy warning: %s %s", out, errOut)
+	}
+	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	want := "require " + sdkModule + " " + buildinfo.ModuleVersion + "\n"
+	if err != nil || !strings.Contains(string(mod), want) || bytes.Contains(mod, []byte("replace")) {
+		t.Fatalf("go.mod: %s %v", mod, err)
 	}
 }
 
