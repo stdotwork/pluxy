@@ -233,7 +233,8 @@ fn a_file_just_made_is_made_private_through_its_handle() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        f.set_permissions(fs::Permissions::from_mode(0o644)).unwrap();
+        f.set_permissions(fs::Permissions::from_mode(0o644))
+            .unwrap();
     }
     assert!(!is_private(&path).unwrap());
     make_private_open(&f).unwrap();
