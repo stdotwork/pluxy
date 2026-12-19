@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -82,6 +83,51 @@ func runServiceWith(t *testing.T, env map[string]string, args ...string) (int, s
 	}
 	code := runCLIWithInput(args, strings.NewReader(""), &out, &errb, getenv, false)
 	return code, out.String(), errb.String()
+}
+
+type disabledTask struct {
+	service.Manager
+	config string
+}
+
+func (disabledTask) Check(context.Context) error { return nil }
+func (disabledTask) Where() (string, string)     { return "task", "pluxy-test" }
+
+func (disabledTask) Logs(config string) string {
+	return filepath.Join(service.LogsDir(config), service.OutputFile)
+}
+
+func (d disabledTask) ReadUnit() (service.Unit, bool, error) {
+	return service.Unit{Config: d.config, Program: "pluxy.exe"}, true, nil
+}
+
+func (disabledTask) State(context.Context) (service.State, error) {
+	return service.State{Load: "loaded", Enabled: "disabled", Active: "inactive", Sub: "dead"}, nil
+}
+
+func (disabledTask) Control(_ context.Context, verb string) error {
+	if verb != "stop" {
+		return fmt.Errorf("unexpected service %s", verb)
+	}
+	return nil
+}
+
+func TestServiceStatusForDisabledWindowsTask(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "config.json")
+	old := newService
+	t.Cleanup(func() { newService = old })
+	newService = func(func(string) string) (service.Manager, error) {
+		return disabledTask{config: config}, nil
+	}
+	code, out, errOut := runService(t, "service", "status")
+	if code != exitUnreachable || !strings.Contains(out, "disabled") || strings.Contains(out, "only when started by hand") ||
+		!strings.Contains(errOut, "Task Scheduler") || !strings.Contains(errOut, "pluxy-test") || strings.Contains(errOut, "service start starts it") {
+		t.Errorf("status exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	code, out, errOut = runService(t, "service", "stop")
+	if code != exitOK || !strings.Contains(out, "disabled") || strings.Contains(out, "starts again") {
+		t.Errorf("stop exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
 }
 
 func TestServiceInstallRefusesATakenPort(t *testing.T) {

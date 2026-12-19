@@ -239,22 +239,26 @@ func (t *Task) Remove(ctx context.Context, config string) (Removed, error) {
 }
 
 func (t *Task) Control(ctx context.Context, verb string) error {
-	u, found, err := t.ReadUnit()
+	info, found, err := t.read()
 	if err != nil {
 		return err
 	}
 	if !found {
 		return ErrNotInstalled
 	}
-	switch verb {
-	case "stop":
-		return t.stop(ctx, u)
-	case "restart":
-		if err := t.stop(ctx, u); err != nil {
+	if verb == "stop" {
+		return t.stop(ctx, info.Unit)
+	}
+	if verb != "restart" {
+		if _, running, err := ReadRunState(LogsDir(info.Unit.Config)); err != nil || running {
 			return err
 		}
-	default:
-		if _, running, err := ReadRunState(LogsDir(u.Config)); err != nil || running {
+	}
+	if !info.Enabled {
+		return fmt.Errorf("pluxy's sign-in task %s is disabled. Enable it in Task Scheduler, then run pluxy service %s again", t.Name, verb)
+	}
+	if verb == "restart" {
+		if err := t.stop(ctx, info.Unit); err != nil {
 			return err
 		}
 	}

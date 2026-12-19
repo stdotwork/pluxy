@@ -187,6 +187,46 @@ func TestTaskInstallStatusStopRemove(t *testing.T) {
 	}
 }
 
+func TestDisabledTaskKeepsRunningUntilStopped(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(fakeCoreEnv, dir)
+	f := newFakeScheduler(t)
+	task, ctx := f.task, context.Background()
+	want := Unit{Program: os.Args[0], Config: filepath.Join(dir, "config.json")}
+	if _, err := task.Install(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	before := waitState(t, task, "core running", func(s State) bool { return s.PID != 0 && s.Restarts == 1 })
+	path := filepath.Join(task.TasksDir, task.Name)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := decodeTaskText(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled := strings.Replace(text, "<Settings>", "<Settings><Enabled>false</Enabled>", 1)
+	if err := os.WriteFile(path, utf16File(disabled), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := task.Control(ctx, "restart"); err == nil || !strings.Contains(err.Error(), "Task Scheduler") {
+		t.Fatalf("restart of disabled task: %v", err)
+	}
+	if st, err := task.State(ctx); err != nil || st.PID != before.PID || st.Enabled != "disabled" {
+		t.Fatalf("after refused restart: %+v, %v", st, err)
+	}
+	if err := task.Control(ctx, "stop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := task.Control(ctx, "start"); err == nil || !strings.Contains(err.Error(), task.Name) {
+		t.Errorf("start of disabled task: %v", err)
+	}
+	if f.callCount("/Run") != 1 || f.callCount("/Create") != 1 {
+		t.Errorf("unexpected calls after installation: %v", f.calls)
+	}
+}
+
 func TestTaskInstallSaysWhatSchedulerRefused(t *testing.T) {
 	dir := t.TempDir()
 	f := newFakeScheduler(t)
