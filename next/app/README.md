@@ -126,12 +126,15 @@ entries, `bundled\` and `app-tools\` an earlier install or an update left in the
 
 ## Updating the app
 
-The app downloads a new release, checks its signature and digest, replaces itself and restarts,
-keeping the version it replaced so that it can roll back to it. It keeps that one build only, in
-`updates/kept/` of the app's data folder, and deletes any other kept build, such as the older ones earlier
-versions of the app kept, when it starts. An update replaces what a fresh
-install puts down, so core, the bundled packages and the coding-tool add-ons (`app-tools`) come
-with it:
+The [production trust settings](src-tauri/trust/production.json) have no updater key yet.
+Until one is configured, install a new [Linux release package](../../docs/install.md#the-desktop-app)
+by hand. The local build never updates itself.
+
+With an updater key configured, the app downloads a new release, checks its signature and
+digest, replaces itself and restarts. It keeps the previous build in `updates/kept/` in the
+app's data folder for rollback and deletes any older builds there at startup. An update
+replaces what a fresh install puts down. A Linux release app connects to a separately
+installed core.
 
 | Install | What an update replaces |
 | --- | --- |
@@ -176,7 +179,7 @@ After `bun run build`, from this folder:
 
 ```bash
 bun run package:test <out-dir>          # the test package, for the native test
-bun run package:local [out-dir]         # the local build (Linux x86_64, Windows x64; default: local-build)
+bun run package:local [out-dir]
 bun run package:release [artifact...]   # the release gate: builds and checks; uploads nothing
 bun run package:linux <out-dir>         # the release AppImage, .deb and .rpm of this computer's architecture
 ```
@@ -198,7 +201,8 @@ only when a file it read changes.
 ## The local build
 
 The local build is the desktop app built to open and use on this computer (Linux x86_64, Windows
-x64, or macOS on Apple silicon or Intel), with a core, the provider extensions and the coding-tool add-ons inside. It is not a release.
+x64, or macOS on Apple silicon or Intel), with a core, the provider extensions and the coding-tool
+add-ons inside. The default output folder is `local-build`.
 It builds only into a new or empty folder or an earlier local build, stamps the SHA-256 of its
 add-on list into the app (so the add-ons it carries show as "Comes with pluxy" and turn on without
 a confirmation), and prints what it built in its last lines.

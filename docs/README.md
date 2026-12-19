@@ -1,18 +1,30 @@
 # pluxy docs
 
-- [architecture.md](architecture.md): how the code is laid out today, the path of a request, and
-  where the tests and fakes are. Start here before changing code.
-- [design/product.md](design/product.md): what pluxy is meant to become.
-- [design/decisions.md](design/decisions.md): product decisions made on the way, and why.
-- [design/corpus.md](design/corpus.md): what the differential test corpus compares pluxy with.
-- [install.md](install.md): installing, updating and removing pluxy on Linux from a release.
-- [cli.md](cli.md): every `pluxy` command and flag.
-- [config.md](config.md): every config key and environment variable.
-- [management-api.md](management-api.md): every management API route.
-- [link.md](link.md): a home and its devices: linking, trust and the connection between them.
-- [protocol.md](protocol.md): the extension protocol, the contract between core and an extension.
-- [extensions.md](extensions.md): for package authors: what a package is, its manifest, and how
-  to make one.
-- [ci.md](ci.md): the CI workflows and where their jobs run.
+## Get started
 
-How to build, test and change pluxy is in [AGENTS.md](../AGENTS.md).
+- [Build from source and connect a coding tool](../README.md#quick-start)
+- [Send a first request with curl](first-request.md)
+- [Build the desktop app with its own core](../next/app/README.md#the-local-build)
+- [Run core with Docker Compose](config.md#containers)
+- [Install, update or remove a release](install.md)
+
+## Use pluxy
+
+- [Set up coding tools](cli.md#setup-and-coding-tools) and [manage accounts](cli.md#accounts)
+- [Choose models and routes](cli.md#routing-and-models)
+- [Check usage](cli.md#usage) and [look up a failed request](cli.md#logs)
+- [Link a home and its devices](link.md)
+- [Run core as a background service](cli.md#background-service)
+
+## Look up a setting or API
+
+- [Command-line reference](cli.md) lists commands, flags, examples and exit codes.
+- [Configuration reference](config.md) covers the config file and environment variables.
+- [Management API](management-api.md) lists the routes the CLI, panel and app use.
+
+## Build and contribute
+
+- [Build and test instructions](../AGENTS.md) and [continuous integration](ci.md)
+- [Source tree](../next/README.md) and [architecture](architecture.md), including the path of a request and the test fakes
+- [Write an extension](extensions.md) and [look up the extension protocol](protocol.md)
+- [Product direction](design/product.md), [design decisions](design/decisions.md) and [how the comparison tests work](design/corpus.md)

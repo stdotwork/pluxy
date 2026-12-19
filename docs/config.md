@@ -25,7 +25,7 @@ error. `pluxy help` prints the folder. Code: `next/internal/home`.
 
 ### Which `config.json` is used
 
-Without `-config` (or `--config`), every `pluxy` command uses `config.json` in pluxy's home. A
+Without `-config` (or `--config`), pluxy looks for `config.json` in pluxy's home first. A
 `config.json` in the current folder is read only when `-config config.json` names it: a file that
 merely sits in the folder you work in, such as a repository someone else controls, is never taken
 in place of your own config. When that file is a regular file (not a link) of at most 1 MiB, a JSON
@@ -36,7 +36,7 @@ object holding a key of a pluxy config, `pluxy serve` logs
 - `pluxy serve` serves it and logs `config: <path> (pluxy's home)`. When the file does not exist, it
   writes a first config (see [A first config](#a-first-config)).
 - `pluxy init` writes a first config at the same path and never replaces a file.
-- The client commands (every other command; see [cli.md](cli.md)) take core's address and
+- Client commands such as `pluxy status` take core's address and
   management key, each, from the first of: `--url` and `--key`; `PLUXY_URL` and
   `PLUXY_MANAGEMENT_KEY`; the config file. From the config file, the key is the config's own while it
   is still in clear (core has not loaded the file since), and otherwise core's local key,
@@ -47,11 +47,13 @@ object holding a key of a pluxy config, `pluxy serve` logs
   prints where each came from.
 - Nothing is moved or copied into pluxy's home. A core started with `-config` keeps its files
   beside that config.
-- The desktop app runs a core of its own, with its config at `core/config.json` in the app's data
-  folder (Linux: `~/.local/share/dev.pluxy.desktop/core/config.json`). While pluxy's home has no
-  config and that file exists, a plain `pluxy serve` writes no first config and exits 1, naming
-  `pluxy serve -config <the app's config>` and `pluxy init` as the ways on. The client commands read
-  the app core's config only when given it with `--config`.
+- When the desktop app runs its own core, it keeps `core/config.json` in the app's data folder
+  (on Linux, usually `~/.local/share/dev.pluxy.desktop/core/config.json`). If pluxy's home has
+  no config and you didn't set `PLUXY_HOME`, `--config`, `--url` or `PLUXY_URL`, client commands
+  such as `pluxy status` and `pluxy stop` use that core and say so on standard error.
+  [The CLI reference](cli.md#flags-every-client-command-takes) lists the exceptions.
+  With only the app's config present, a plain `pluxy serve` exits 1 and tells you how to
+  serve that config or create a separate one with `pluxy init`.
 
 ### A first config
 

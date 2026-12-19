@@ -19,7 +19,7 @@ Install pluxy for your user on Linux or macOS, with no administrator rights.
 
 usage: install.sh [options]
 
-  --version <X.Y.Z>     install this release (default: the release marked latest)
+  --version <version>   install X.Y.Z or X.Y.Z-suffix without next-v (default: the release marked latest)
   --bin-dir <folder>    where the pluxy command is linked (default: $XDG_BIN_HOME, else ~/.local/bin)
   --data-dir <folder>   where the program is kept, in the folder pluxy-core (default: $XDG_DATA_HOME, else ~/.local/share)
   --service             also run pluxy as a background service that starts at boot (on macOS, when you sign in)
@@ -172,7 +172,7 @@ latest_version() {
     --write-out '%{redirect_url}' "https://github.com/$repo/releases/latest") || die "could not ask GitHub which release is the latest"
   case $location in
     */releases/tag/next-v*) printf '%s\n' "${location##*/next-v}" ;;
-    *) die "no pluxy release is marked latest on GitHub yet: pass --version <X.Y.Z>" ;;
+    *) die "no pluxy release is marked latest on GitHub yet: pass --version with the part of the tag after next-v" ;;
   esac
 }
 
