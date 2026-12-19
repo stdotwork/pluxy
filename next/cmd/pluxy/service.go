@@ -160,9 +160,6 @@ func notAnswering(x *invocation, sd service.Manager, s serviceStatus) string {
 	if s.State == "inactive" {
 		return "pluxy's background service is stopped: pluxy service start starts it"
 	}
-	if x.opts.brief {
-		return "could not confirm that core is answering. Run pluxy service status for details"
-	}
 	var b strings.Builder
 	switch {
 	case s.Detail == "auto-restart":
@@ -208,13 +205,13 @@ func printBriefServiceStatus(x *invocation, s serviceStatus) error {
 	} else if !s.checked {
 		health = "health not checked"
 	}
-	starts := "manually"
+	starts := "automatic start off"
 	if s.StartsAtBoot {
-		starts = "at boot"
+		starts = "starts at boot"
 	} else if s.Enabled {
-		starts = "at sign-in"
+		starts = "starts at sign-in"
 	}
-	return x.emit("pluxy service %s | core %s | starts %s | restarts %d\n", state, health, starts, s.Restarts)
+	return x.emit("pluxy service %s | core %s | %s | restarts %d\n", state, health, starts, s.Restarts)
 }
 
 func printServiceStatus(x *invocation, s serviceStatus) error {
@@ -292,6 +289,8 @@ func runServiceStatus(x *invocation) error {
 	switch {
 	case !s.Installed:
 		return notFoundError{"pluxy's background service is not installed (pluxy service install sets it up)"}
+	case !s.Answering && x.opts.brief:
+		return serviceDownError{"could not confirm that core is answering. Run pluxy service status for details"}
 	case !s.Answering:
 		return serviceDownError{notAnswering(x, sd, s)}
 	}

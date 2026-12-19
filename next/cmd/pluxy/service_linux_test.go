@@ -35,11 +35,19 @@ func TestServiceStatusBrief(t *testing.T) {
 		t.Errorf("no answer: exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 
+	if _, err := f.Run(t.Context(), "systemctl", "--user", "disable", "--now", service.Name); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = runService(t, "service", "status", "--brief")
+	if code != exitUnreachable || !strings.Contains(out, "inactive (dead) | core health not checked | automatic start off") || strings.Contains(errOut, "pluxy service start") {
+		t.Errorf("automatic start off: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+
 	f.Fail()
 	code, out, errOut = runService(t, "service", "status", "--brief", "--json")
 	want := map[string]any{
 		"installed": true, "state": "failed", "detail": "dead", "health_checked": false, "answering": false,
-		"enabled": true, "starts_at_boot": true, "restarts": float64(0),
+		"enabled": false, "starts_at_boot": false, "restarts": float64(0),
 	}
 	if code != exitUnreachable || !maps.Equal(decodeOneObject(t, "failed service", out), want) {
 		t.Errorf("failed: exit %d, stdout %q", code, out)
