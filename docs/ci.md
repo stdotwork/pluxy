@@ -94,6 +94,10 @@ skip both publishing jobs.
   bundled packages and version. On a fresh volume it checks that `pluxy status` reaches core
   and the extension pages port answers. It then builds the arm64 image.
 
+Before tagging, check the versions. The tag sets the core and container versions. A branch
+build takes the core version from [core-release.json](../desktop/core-release.json).
+The Linux desktop packages always take their version from [tauri.conf.json](../desktop/src-tauri/tauri.conf.json).
+
 On a `vX.Y.Z` or `vX.Y.Z-suffix` tag push, all four checks must pass before `release` signs the checksums and
 uploads the [downloads](install.md), package archives and `registry.json` to GitHub. The `image`
 job waits for that upload to succeed before pushing to `ghcr.io/stdotwork/pluxy`. A tag with

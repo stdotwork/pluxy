@@ -3,9 +3,12 @@
 You can try pluxy without changing a coding tool's settings. This example sends one chat
 request through a local core to an OpenAI-compatible service. The service may charge for it.
 
-Start core as in the [quick start](../README.md#quick-start). Leave it running and open a
-second terminal in `~/pluxy`. If you [installed a release](install.md), use `pluxy` in place
-of `./pluxy` throughout.
+Use a Linux or macOS terminal on the computer running core.
+
+- **Source build.** Follow the [quick start](../README.md#build-and-start-core) through
+  `./pluxy serve`. Leave it running and open a second terminal in `~/pluxy`.
+- **[Release install](install.md).** If core isn't running yet, start it with `pluxy serve`.
+  In another terminal, use `pluxy` in place of `./pluxy` in the commands below.
 
 ## Add an account
 
@@ -39,7 +42,8 @@ panel. Only a client key belongs on this request.
 
 ## Send the request
 
-Use the address from `status` if it differs from the example. Replace `<key-id>` and
+Use the address from `status` if it differs from the example. For a listen address of
+`0.0.0.0`, use `127.0.0.1` with the same port on this computer. Replace `<key-id>` and
 `<model-id>` with the IDs you chose. Keep the quotes. The pipe passes the authorization
 header to curl without putting the client key in your shell history.
 

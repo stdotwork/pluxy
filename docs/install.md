@@ -13,7 +13,7 @@ for x86_64 (`amd64`) and aarch64 (`arm64`).
 | `pluxy-<version>-darwin-<amd64 or arm64>.tar.gz` | core for macOS, the same parts. What `install.sh` installs on a Mac. Only in releases built while macOS CI is on ([`docs/ci.md`](ci.md#macos-ci)) |
 | `pluxy-<version>-windows-amd64.tar.gz` | core for Windows on x86_64, the same parts with `pluxy.exe`: see [Core on Windows](#core-on-windows) |
 | `pluxy-app-<version>-linux-<amd64 or arm64>.AppImage`, `.deb`, `.rpm` | the desktop app, with its desktop entry and icons |
-| `SHA256SUMS` and `SHA256SUMS.sig` | the SHA-256 of each download above, and its signature |
+| `SHA256SUMS` and `SHA256SUMS.sig` | the SHA-256 of each core archive and desktop package, and the signature on that list |
 | `install.sh` | the installer |
 
 ## Install core for your user
