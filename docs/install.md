@@ -4,8 +4,8 @@ How to put pluxy on a Linux computer or a Mac from a release, with nothing to bu
 rights, and how to update and remove it; and how to run core on Windows from a release. To build pluxy from source, use the quick start in the
 [README](../README.md#quick-start).
 
-A release (`next-vX.Y.Z` on GitHub) holds these downloads for x86_64 (`amd64`) and aarch64
-(`arm64`):
+Each GitHub release has a tag like `next-vX.Y.Z` or `next-vX.Y.Z-suffix`. It holds these downloads
+for x86_64 (`amd64`) and aarch64 (`arm64`).
 
 | File | What it is |
 | --- | --- |
@@ -22,10 +22,26 @@ You need `curl`, `tar`, `sha256sum` (or `shasum`), and `minisign` or OpenSSL 3 o
 macOS comes with `curl`, `tar` and `shasum`, but its `openssl` cannot check this signature: install
 `minisign` first (`brew install minisign`).
 
+Use these commands for the stable release GitHub marks as **Latest**.
+
 ```bash
-curl -fsSL https://github.com/stdotwork/pluxy/releases/latest/download/install.sh -o install.sh
-sh install.sh
+curl -fsSL https://github.com/stdotwork/pluxy/releases/latest/download/install.sh -o install.sh &&
+  sh install.sh
 ```
+
+For a prerelease or a stable release that isn't Latest, choose its tag on the
+[Releases page](https://github.com/stdotwork/pluxy/releases). This also works when no release
+is marked Latest. Set `version` to everything after `next-v`, including any suffix. The example
+installs `next-v1.2.3-beta.1`. For `next-v1.2.3`, set `version=1.2.3` instead.
+
+```bash
+version=1.2.3-beta.1
+curl -fsSL "https://github.com/stdotwork/pluxy/releases/download/next-v${version}/install.sh" -o install.sh &&
+  sh install.sh --version "$version"
+```
+
+This downloads the installer from the same tag as the archive. Without `--version`, even a
+tagged installer asks GitHub for Latest.
 
 `install.sh` finds your architecture, downloads the archive and `SHA256SUMS` with its signature, and
 refuses to go on unless the signature is by the release key built into the script and the archive
@@ -45,7 +61,7 @@ walks through installing providers, signing in and connecting your coding tools
 
 | Option | What it does |
 | --- | --- |
-| `--version <X.Y.Z>` | install this release; by default the release GitHub marks as the latest |
+| `--version <version>` | install `X.Y.Z` or `X.Y.Z-suffix` without the `next-v` prefix. Defaults to the release GitHub marks as Latest |
 | `--bin-dir <folder>`, `--data-dir <folder>` | put the link and the program elsewhere |
 | `--service`, `--no-service` | run [`pluxy service install`](cli.md#pluxy-service-install) at the end, or never; with neither, a terminal is asked, unless the service is installed already, and anything else says no |
 | `--yes` | ask nothing |
@@ -109,8 +125,9 @@ makes ([protocol.md](protocol.md#signed-indexes)).
 
 ## For maintainers: the release key
 
-A tag `next-vX.Y.Z` runs `next-release.yml`, which builds the downloads above and uploads them to
-that tag's release. It signs `SHA256SUMS` with the key in the repository secret
+A tag `next-vX.Y.Z` or `next-vX.Y.Z-suffix` runs `next-release.yml`, which builds the downloads above
+and uploads them to that tag's release. The workflow creates releases without marking them Latest
+and marks tags with a suffix as prereleases. It signs `SHA256SUMS` with the key in the repository secret
 `PLUXY_RELEASE_SIGNING_KEY` and stops, uploading nothing, when the secret is not set or is not the key
 whose public half `install.sh` holds. To make the key, run `go run ./cmd/pluxy-pack -keygen
 <path>` in `next/`: keep `<path>.key` (its two lines) in that secret, and put the second line of
