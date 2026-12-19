@@ -288,6 +288,29 @@ func TestAUsedUpLimitThatIsBackSaysSoOnce(t *testing.T) {
 	wantNotifications(t, h.flush(), outAlpha, back)
 }
 
+func TestRetryingALowAlertAfterRestartDoesNotRepeatLimitBack(t *testing.T) {
+	h := newHarness(t)
+	h.core.Answer = func(method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
+		if method == protocol.HostNotify && len(h.core.CallsOf(method)) == 3 {
+			return nil, &llm.Error{Code: llm.CodeRateLimit, Message: "too many notifications"}
+		}
+		return h.answer(method, params)
+	}
+	ext := h.start(`{}`)
+	low := reading("alpha-1", "", fiveHour(85, window2))
+	back := backMessage(low, low.Quota.Limits[0], 15)
+	warn := message(low, low.Quota.Limits[0], levelLow, 15)
+	h.send(reading("alpha-1", "", fiveHour(100, window1)))
+	h.send(low)
+	wantNotifications(t, h.flush(), outAlpha, back, warn)
+	ext.Stop()
+
+	h.start(`{}`)
+	h.send(low)
+	h.send(low)
+	wantNotifications(t, h.flush(), outAlpha, back, warn, warn)
+}
+
 func TestNotifyBackOffKeepsTheBackNoticeQuiet(t *testing.T) {
 	h := newHarness(t)
 	h.start(`{"low_percent":20,"notify_back":false}`)
