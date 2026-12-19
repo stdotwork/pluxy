@@ -230,7 +230,9 @@ does the same.
 Prints the script that completes `pluxy` commands and flags in `bash`, `zsh`, `fish` or
 `powershell`; put it where the shell loads completions, such as
 `pluxy completion bash > /etc/bash_completion.d/pluxy`. The script asks `pluxy` for the words that fit
-the line so far, so it follows the program. Any other shell exits 2.
+the line so far, so it follows the program. It also completes command names after `pluxy help`.
+For example, type `pluxy help account li` and press Tab to get `pluxy help account list`.
+Any other shell exits 2.
 
 ### `pluxy mcp`
 

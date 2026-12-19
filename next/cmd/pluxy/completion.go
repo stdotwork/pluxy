@@ -76,27 +76,41 @@ func completions(line string) []string {
 	if len(words) > 0 && !strings.HasSuffix(line, " ") {
 		cur, words = words[len(words)-1], words[:len(words)-1]
 	}
-	var out []string
-	if strings.HasPrefix(cur, "-") {
-		out = flagCandidates(words)
-	} else {
-		out = wordCandidates(words)
-	}
+	out := completionCandidates(words, cur)
 	out = slices.DeleteFunc(out, func(s string) bool { return !strings.HasPrefix(s, cur) })
 	slices.Sort(out)
 	return slices.Compact(out)
 }
 
-func wordCandidates(prior []string) []string {
-	var out []string
-	if len(prior) == 0 {
-		out = append(out, "help", "serve", "init", "version", "completion", "mcp")
+func completionCandidates(prior []string, cur string) []string {
+	wantFlag := strings.HasPrefix(cur, "-")
+	args, asJSON := takeJSONFlag(prior)
+	if len(args) > 0 && (args[0] == "help" || isHelpFlag(prior[0])) {
+		if !wantFlag {
+			return commandCandidates(args[1:])
+		}
+		if asJSON || slices.Contains(args, "--") {
+			return nil
+		}
+		return []string{"--json"}
+	}
+	if wantFlag {
+		return flagCandidates(prior)
 	}
 	if len(prior) == 1 && prior[0] == "completion" {
 		return slices.Clone(shells)
 	}
-	if len(prior) == 1 && prior[0] == "help" {
-		prior = nil
+	out := commandCandidates(prior)
+	if len(prior) == 0 {
+		out = append(out, "help")
+	}
+	return out
+}
+
+func commandCandidates(prior []string) []string {
+	var out []string
+	if len(prior) == 0 {
+		out = append(out, "serve", "init", "version", "completion", "mcp")
 	}
 	for i := range commands {
 		names := commandNames(&commands[i])
