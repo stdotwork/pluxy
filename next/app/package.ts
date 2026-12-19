@@ -1067,6 +1067,7 @@ function emptyFolder(path: string): boolean {
 }
 
 class Stoppable {
+  readonly cleanup = run;
   stopped: NodeJS.Signals | undefined;
   private child: ChildProcess | undefined;
   private readonly onSignal = (signal: NodeJS.Signals) => {
@@ -1193,7 +1194,7 @@ export async function buildStage(
   stage: string,
   version: string,
   program: string,
-  stop: { run: Runner },
+  stop: { run: Runner; cleanup: Runner },
   hooks: {
     prepareNsis?: (work: string) => Promise<void>;
     triple?: () => string;
@@ -1259,7 +1260,21 @@ export async function buildStage(
       app,
     );
     await stop.run("codesign", ["--force", "--sign", "-", join(stage, MAC_BUNDLE)], app);
-    checkBundledCore(core.manifest, macLayout(stage), "the app bundle");
+    const cpu = target.arch === "arm64" ? "arm64" : "x86_64";
+    const checkBundle = async (dir: string, what: string) => {
+      const layout = macLayout(dir);
+      checkBundledCore(core.manifest, layout, what);
+      for (const file of [layout.program, layout.core]) {
+        try {
+          await stop.run("lipo", [file, "-verify_arch", cpu], app);
+        } catch (e) {
+          throw new Error(
+            `could not verify ${basename(file)} for ${cpu} in ${what}: ${(e as Error).message}`,
+          );
+        }
+      }
+    };
+    await checkBundle(stage, "the app bundle");
     const dmgName = `${APP_IDENTITY.productName}_${version}_${target.arch === "arm64" ? "aarch64" : "x64"}.dmg`;
     const dmgSource = join(work, "disk-image-source");
     mkdirSync(dmgSource);
@@ -1293,9 +1308,9 @@ export async function buildStage(
       app,
     );
     try {
-      checkBundledCore(core.manifest, macLayout(mount), "the disk image");
+      await checkBundle(mount, "the disk image");
     } finally {
-      await stop.run("hdiutil", ["detach", mount], app);
+      await stop.cleanup("hdiutil", ["detach", mount], app);
     }
     const kept = { version: core.version, packages: core.packages };
     rmSync(work, { recursive: true, force: true });
