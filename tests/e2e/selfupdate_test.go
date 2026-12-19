@@ -66,7 +66,7 @@ func newReleaseSite(dir string) (*releaseSite, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if r.URL.Path == "/o/pluxy/releases/latest" {
-			http.Redirect(w, r, "/o/pluxy/releases/tag/next-v"+s.latest, http.StatusFound)
+			http.Redirect(w, r, "/o/pluxy/releases/tag/v"+s.latest, http.StatusFound)
 			return
 		}
 		body, ok := s.files[r.URL.Path]
@@ -146,7 +146,7 @@ func (s *releaseSite) publish(t *testing.T, version string, archive []byte, sign
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	base := "/o/pluxy/releases/download/next-v" + version + "/"
+	base := "/o/pluxy/releases/download/v" + version + "/"
 	s.files[base+name] = archive
 	s.files[base+"SHA256SUMS"] = sums
 	s.files[base+"SHA256SUMS.sig"] = sig

@@ -31,7 +31,7 @@ var (
 )
 
 const (
-	TagPrefix       = "next-v"
+	TagPrefix       = "v"
 	SumsName        = "SHA256SUMS"
 	maxSums         = 64 << 10
 	maxSignature    = 4 << 10

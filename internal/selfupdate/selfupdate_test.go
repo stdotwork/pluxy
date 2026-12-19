@@ -156,7 +156,7 @@ func newSite(t *testing.T) *site {
 				http.NotFound(w, r)
 				return
 			}
-			http.Redirect(w, r, "/o/pluxy/releases/tag/"+TagPrefix+s.latest, http.StatusFound)
+			http.Redirect(w, r, "/o/pluxy/releases/tag/v"+s.latest, http.StatusFound)
 			return
 		}
 		body, ok := s.files[r.URL.Path]
@@ -180,7 +180,7 @@ func (s *site) client() *Client {
 }
 
 func (s *site) put(version, name string, body []byte) {
-	s.files["/o/pluxy/releases/download/"+TagPrefix+version+"/"+name] = body
+	s.files["/o/pluxy/releases/download/v"+version+"/"+name] = body
 }
 
 func (s *site) sign(t *testing.T, body []byte, name string) []byte {
@@ -429,18 +429,18 @@ func TestReleaseRefusesWhatIsNotSignedByTheReleaseKey(t *testing.T) {
 		change func(s *site)
 		want   string
 	}{
-		{"no signature", func(s *site) { delete(s.files, "/o/pluxy/releases/download/next-v1.1.0/SHA256SUMS.sig") }, "it has no SHA256SUMS.sig"},
+		{"no signature", func(s *site) { delete(s.files, "/o/pluxy/releases/download/v1.1.0/SHA256SUMS.sig") }, "it has no SHA256SUMS.sig"},
 		{"another key's signature", func(s *site) {
-			sums := s.files["/o/pluxy/releases/download/next-v1.1.0/SHA256SUMS"]
+			sums := s.files["/o/pluxy/releases/download/v1.1.0/SHA256SUMS"]
 			sig, _ := packages.Sign([]byte(other.Secret), sums, SumsName, time.Now())
 			s.put("1.1.0", SumsName+".sig", sig)
 		}, "not signed by the pluxy release key"},
 		{"checksums changed after signing", func(s *site) {
-			p := "/o/pluxy/releases/download/next-v1.1.0/SHA256SUMS"
+			p := "/o/pluxy/releases/download/v1.1.0/SHA256SUMS"
 			s.files[p] = append(s.files[p], []byte(strings.Repeat("1", 64)+"  evil\n")...)
 		}, "changed after it was signed"},
 		{"a signature of another file", func(s *site) {
-			sums := s.files["/o/pluxy/releases/download/next-v1.1.0/SHA256SUMS"]
+			sums := s.files["/o/pluxy/releases/download/v1.1.0/SHA256SUMS"]
 			s.put("1.1.0", SumsName+".sig", s.sign(t, sums, "registry.json"))
 		}, `a file named "registry.json"`},
 		{"no build for this platform", func(s *site) {
@@ -899,7 +899,11 @@ func TestLatestReadsTheReleaseTheSiteMarksLatest(t *testing.T) {
 }
 
 func TestReleaseVersionTakesOnlyVersionsCoreCanCompare(t *testing.T) {
-	for v, want := range map[string]bool{"1.0.0": true, "2.0.0-rc.1": true, "dev": false, "1.0": false, "1.0.0-..": false, "1.0.0-.a": false, "1.0.0+build": false} {
+	for v, want := range map[string]bool{
+		"1.0.0": true, "0.10.0": true, "2.0.0-rc.1": true, "1.0.0-0": true, "1.0.0-01a.build-01": true,
+		"dev": false, "1.0": false, "v1.0.0": false, "1.0.0-..": false, "1.0.0-.a": false, "1.0.0+build": false,
+		"01.0.0": false, "0.01.0": false, "1.0.01-rc": false, "1.0.0-rc.01": false, "1.0.0-00": false,
+	} {
 		if got := ReleaseVersion(v); got != want {
 			t.Errorf("ReleaseVersion(%q) = %v, want %v", v, got, want)
 		}
@@ -914,7 +918,7 @@ func TestDownloadsFromAnHTTPSSiteStayOnHTTPS(t *testing.T) {
 		{"https://github.com/stdotwork/pluxy", "https://objects.githubusercontent.com/x", true},
 		{"https://github.com/stdotwork/pluxy", "http://127.0.0.1:8317/v0/management/stop", false},
 		{"https://github.com/stdotwork/pluxy", "http://example.com/x", false},
-		{"http://127.0.0.1:9/o/pluxy", "http://127.0.0.1:9/o/pluxy/releases/tag/next-v1.0.0", true},
+		{"http://127.0.0.1:9/o/pluxy", "http://127.0.0.1:9/o/pluxy/releases/tag/v1.0.0", true},
 		{"http://127.0.0.1:9/o/pluxy", "http://example.com/x", false},
 	} {
 		c := &Client{Site: tc.site}

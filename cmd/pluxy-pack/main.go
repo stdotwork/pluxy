@@ -26,6 +26,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/packages"
+	"github.com/stdotwork/pluxy/internal/selfupdate"
 	"github.com/stdotwork/pluxy/internal/uipiece"
 )
 
@@ -194,7 +195,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		if !*coreFlag {
 			return errors.New("-core-archive needs -core")
 		}
-		if !releaseVersion.MatchString(*coreArchiveFlag) {
+		if !selfupdate.ReleaseVersion(*coreArchiveFlag) {
 			return fmt.Errorf("-core-archive %q is not a version like 1.2.3 or 1.2.3-rc.1", *coreArchiveFlag)
 		}
 	}

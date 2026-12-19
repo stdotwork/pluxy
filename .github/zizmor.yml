@@ -3,5 +3,5 @@ rules:
     disable: true
   cache-poisoning:
     ignore:
-      - release.yml:258
-      - coding-tools-pack.yml:100
+      - release.yml:259
+      - coding-tools-pack.yml:101

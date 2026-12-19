@@ -4,7 +4,7 @@ To try pluxy before the first release, [build from source](../README.md#quick-st
 When a release is available, choose the download that matches your computer. Core includes
 the web panel. The Linux desktop app connects to a core you run locally or on another computer.
 
-Each GitHub release has a tag like `next-vX.Y.Z` or `next-vX.Y.Z-suffix`. It holds these downloads
+Each GitHub release has a tag like `vX.Y.Z` or `vX.Y.Z-suffix`. It holds these downloads
 for x86_64 (`amd64`) and aarch64 (`arm64`).
 
 | File | What it is |
@@ -34,12 +34,12 @@ curl -fsSL https://github.com/stdotwork/pluxy/releases/latest/download/install.s
 
 For a prerelease or a stable release that isn't Latest, choose its tag on the
 [Releases page](https://github.com/stdotwork/pluxy/releases). This also works when no release
-is marked Latest. Set `version` to everything after `next-v`, including any suffix. The example
-installs `next-v1.2.3-beta.1`. For `next-v1.2.3`, set `version=1.2.3` instead.
+is marked Latest. Set `version` to everything after the leading `v`, including any suffix. The example
+installs `v1.2.3-beta.1`. For `v1.2.3`, set `version=1.2.3` instead.
 
 ```bash
 version=1.2.3-beta.1
-curl -fsSL "https://github.com/stdotwork/pluxy/releases/download/next-v${version}/install.sh" -o install.sh &&
+curl -fsSL "https://github.com/stdotwork/pluxy/releases/download/v${version}/install.sh" -o install.sh &&
   sh install.sh --version "$version"
 ```
 
@@ -64,7 +64,7 @@ See [guided setup](cli.md#pluxy-setup) or [send a first request with curl](first
 
 | Option | What it does |
 | --- | --- |
-| `--version <version>` | install `X.Y.Z` or `X.Y.Z-suffix` without the `next-v` prefix. Defaults to the release GitHub marks as Latest |
+| `--version <version>` | install `X.Y.Z` or `X.Y.Z-suffix` without the `v` prefix. Defaults to the release GitHub marks as Latest |
 | `--bin-dir <folder>`, `--data-dir <folder>` | put the link and the program elsewhere |
 | `--service`, `--no-service` | run [`pluxy service install`](cli.md#pluxy-service-install) at the end, or never; with neither, a terminal is asked, unless the service is installed already, and anything else says no |
 | `--yes` | ask nothing |
@@ -150,7 +150,7 @@ Only install a file whose checksum matches.
 
 ## For maintainers: the release key
 
-A tag `next-vX.Y.Z` or `next-vX.Y.Z-suffix` runs `release.yml`, which builds the downloads above
+A tag `vX.Y.Z` or `vX.Y.Z-suffix` runs `release.yml`, which builds the downloads above
 and uploads them to that tag's release. The workflow creates releases without marking them Latest
 and marks tags with a suffix as prereleases. It signs `SHA256SUMS` with the key in the repository secret
 `PLUXY_RELEASE_SIGNING_KEY` and stops, uploading nothing, when the secret is not set or is not the key

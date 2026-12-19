@@ -561,6 +561,8 @@ func TestPackCoreArchiveRefusesWhatItCannotName(t *testing.T) {
 		{[]string{"-core-archive", "1.2.3"}, "-core-archive needs -core"},
 		{[]string{"-core", "-clients", programs, "-core-archive", "1.2"}, "is not a version"},
 		{[]string{"-core", "-clients", programs, "-core-archive", "v1.2.3"}, "is not a version"},
+		{[]string{"-core", "-clients", programs, "-core-archive", "1.02.3"}, "is not a version"},
+		{[]string{"-core", "-clients", programs, "-core-archive", "1.2.3-rc.01"}, "is not a version"},
 		{[]string{"-core", "-clients", programs, "-core-archive", "../1.2.3"}, "is not a version"},
 	} {
 		if _, _, err := packed(t, root, tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {

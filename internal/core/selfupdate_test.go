@@ -125,7 +125,7 @@ func TestSelfUpdateAfterARestartOnTheOldProgramKeepsTheVersionToGoBackTo(t *test
 	var asked atomic.Int32
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked.Add(1)
-		http.Redirect(w, r, "/o/pluxy/releases/tag/next-v1.1.0", http.StatusFound)
+		http.Redirect(w, r, "/o/pluxy/releases/tag/v1.1.0", http.StatusFound)
 	}))
 	t.Cleanup(site.Close)
 	u := c.self

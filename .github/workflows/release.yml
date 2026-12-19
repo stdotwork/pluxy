@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
   push:
     tags:
-      - 'next-v*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
   pull_request:
     paths:
       - 'Dockerfile'
@@ -320,7 +321,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#next-v}"
+            version="${GITHUB_REF_NAME#v}"
           else
             version="$(jq -r .version desktop/core-release.json)"
           fi
@@ -433,8 +434,10 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/next-v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [pack, core-archive, install-check, app-linux, image-check]
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -444,12 +447,16 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Check the tag
+        id: tag
         run: |
-          version="${GITHUB_REF_NAME#next-v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::$GITHUB_REF_NAME is not next-vX.Y.Z or next-vX.Y.Z-suffix"
+          number='(0|[1-9][0-9]*)'
+          identifier="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          tag="^v${number}[.]${number}[.]$number(-$identifier([.]$identifier)*)?$"
+          if [[ ! "$GITHUB_REF_NAME" =~ $tag ]]; then
+            echo "::error::$GITHUB_REF_NAME is not vX.Y.Z or vX.Y.Z-suffix"
             exit 1
           fi
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -504,7 +511,7 @@ jobs:
           cp bundled/index.json registry.json
           if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             flags=(--latest=false)
-            if [[ "${GITHUB_REF_NAME#next-v}" == *-* ]]; then
+            if [[ "$GITHUB_REF_NAME" == *-* ]]; then
               flags+=(--prerelease)
             fi
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes "${flags[@]}"
@@ -513,7 +520,7 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" release-assets/* install.sh --clobber
 
   image:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/next-v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: release
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -523,13 +530,11 @@ jobs:
     steps:
       - name: Work out the image tags
         id: meta
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#next-v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::$GITHUB_REF_NAME is not next-vX.Y.Z or next-vX.Y.Z-suffix"
-            exit 1
-          fi
+          version="${VERSION:?missing release version}"
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           tags="$image:$version"
           if [[ "$version" != *-* ]]; then

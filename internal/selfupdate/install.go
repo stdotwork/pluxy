@@ -25,11 +25,14 @@ const (
 	stagePrefix  = ".pluxy-update-"
 )
 
-var releaseVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
+var leadingZero = regexp.MustCompile(`(^|\.)0[0-9]+(\.|$)`)
 
 func ReleaseVersion(v string) bool {
-	_, ok := host.CompareVersions(v, v)
-	return ok && releaseVersion.MatchString(v)
+	if _, ok := host.CompareVersions(v, v); !ok || strings.Contains(v, "+") {
+		return false
+	}
+	main, pre, _ := strings.Cut(v, "-")
+	return !leadingZero.MatchString(main) && !leadingZero.MatchString(pre)
 }
 
 type Kind string
