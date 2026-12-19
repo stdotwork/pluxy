@@ -57,7 +57,7 @@ func TestExtDevReloadsOnlyTheFolderItWatches(t *testing.T) {
 			"test/other":        map[string]any{"accounts": []any{map[string]any{"id": "other-1", "models": []string{"fake-model"}}}},
 		},
 	})
-	next, err := filepath.Abs("..")
+	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestExtDevReloadsOnlyTheFolderItWatches(t *testing.T) {
 	if r := runCLIInAgreeing(t, work, env, "ext", "install", testPackageID(t, "test/other", "1.0.0")); r.code != 0 {
 		t.Fatalf("installing the other package: %s", r)
 	}
-	if r := runCLIIn(t, work, env, "ext", "new", "my-provider", "--kind", "provider", "--sdk", next); r.code != 0 || !strings.Contains(r.stdout, "pluxy ext dev .") {
+	if r := runCLIIn(t, work, env, "ext", "new", "my-provider", "--kind", "provider", "--sdk", root); r.code != 0 || !strings.Contains(r.stdout, "pluxy ext dev .") {
 		t.Fatalf("ext new: %s", r)
 	}
 	folder := filepath.Join(work, "my-provider")
