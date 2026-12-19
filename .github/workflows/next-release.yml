@@ -1,6 +1,7 @@
 name: Next release
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'next-v*'
@@ -435,7 +436,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/next-v')
-    needs: [pack, core-archive, install-check, app-linux]
+    needs: [pack, core-archive, install-check, app-linux, image-check]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -447,7 +448,7 @@ jobs:
       - name: Check the tag
         run: |
           version="${GITHUB_REF_NAME#next-v}"
-          if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::$GITHUB_REF_NAME is not next-vX.Y.Z or next-vX.Y.Z-suffix"
             exit 1
           fi
@@ -515,7 +516,7 @@ jobs:
 
   image:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/next-v')
-    needs: [pack, image-check]
+    needs: release
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -527,7 +528,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#next-v}"
-          if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::$GITHUB_REF_NAME is not next-vX.Y.Z or next-vX.Y.Z-suffix"
             exit 1
           fi
