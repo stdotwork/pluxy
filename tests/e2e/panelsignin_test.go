@@ -3,7 +3,6 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"io/fs"
 	"net/http"
@@ -11,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func panelCall(t *testing.T, base, path, key, origin string, body any) (int, map[string]any) {
@@ -44,7 +42,8 @@ func panelCall(t *testing.T, base, path, key, origin string, body any) (int, map
 
 func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 	u := answeringUpstream(t)
-	base, path, logs := runCoreArgs(t, map[string]any{
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
 		"management_key": managementKeyHash,
@@ -58,6 +57,10 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 			}},
 		},
 	})
+	base, logs, stop, err := startCoreStoppable(t, filepath.Join(binDir, "pluxy"), "-config", path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	local := localKey(t, path)
 
 	newCode := func() string {
@@ -102,14 +105,7 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 		t.Fatalf("a chat request for the request log: %d", got)
 	}
 	logs.settle(t, base)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		entries, _ := os.ReadDir(filepath.Join(filepath.Dir(path), "logs"))
-		if len(entries) > 1 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	stop()
 
 	scanned := map[string]bool{}
 	for _, secret := range []string{code, right} {
@@ -120,14 +116,11 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 	if logs.contains(local) {
 		t.Errorf("core's log holds the local key")
 	}
-	err := filepath.WalkDir(filepath.Dir(path), func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(filepath.Dir(path), func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || filepath.Base(p) == "local-management-key" {
 			return err
 		}
 		b, err := os.ReadFile(p)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
