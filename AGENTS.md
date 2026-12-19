@@ -29,59 +29,38 @@ their UI and it disagree, change the UI to match.
 
 ## Which rules apply
 
-Follow nearby code. Prefer the Go standard library. The only external Go dependencies
-are `github.com/coder/websocket`, `gopkg.in/yaml.v3` and `golang.org/x/crypto`, for bcrypt
-only. Change the extension protocol only together with its spec (`docs/protocol.md`).
+Before searching the tree, use the [architecture guide](docs/architecture.md) to find entry
+files, tests and fakes. Follow nearby code except for comments.
 
-Code carries next to no comments, and here nearby code is not the guide: much of it still has
-comments this rule does not allow. Say what the code does through names, types and tests. In code
-you add or change, in any language and in workflow files, a comment may stay only when it is one of
-these:
-
-- a licence header;
-- behaviour forced by something outside pluxy that it cannot reshape (a dependency, a platform, a
-  vendor or a protocol), where the code alone does not make the reason clear;
-- a lint suppression whose rule is wrong for that line, pedantic or style-only (one that silences a
-  correctness or safety rule goes, and the code is fixed instead);
-- a doc comment that defines a public API's contract;
-- a link to an issue or RFC for a constraint the code cannot express.
-
-Anything else goes: narration, section banners, commented-out code, notes that point at a doc, and
-explanations of a workaround in pluxy's own code (change the code so it needs none). When unsure
-whether a comment fits the list, delete it. The standard this follows is the
-[no-comments skill](https://github.com/cursor/plugins/blob/main/pstack/skills/no-comments/SKILL.md)
-and its [comment-sicko agent](https://github.com/cursor/plugins/blob/main/pstack/agents/comment-sicko.md).
-
-Lines that a tool reads are not comments under this rule, and stay: `//go:build`, `//go:generate`,
-`//go:embed`, a generated file's `// Code generated ... DO NOT EDIT.` line, `// prettier-ignore` and
-the like.
-
-Start with [`docs/architecture.md`](docs/architecture.md) to find the entry files, tests and fakes
-before searching the tree.
-`TestDocs` (`cmd/pluxy/docs_test.go`) reads the docs and fails when one names a `pluxy`
-command or flag, a `PLUXY_` variable, a relative link, a repo path or a quick-start command that
-does not exist, or when shipped code reads a `PLUXY_` variable no doc names. Change the doc, or the
-code if the doc is right; the test's allowlists may only shrink.
-Confirmed plans, decisions and major tradeoffs are written up in `docs/design/`: the product
-direction in `docs/design/product.md`, the decisions made on the way in `docs/design/decisions.md`,
-and what the corpus compares pluxy with in `docs/design/corpus.md`.
+- Prefer the Go standard library. The only external Go dependencies are `github.com/coder/websocket`,
+  `gopkg.in/yaml.v3` and `golang.org/x/crypto` (bcrypt only).
+- Change the extension protocol and its [spec](docs/protocol.md) together.
+- Before editing code or workflows, read the [comment rules](docs/standards.md#comments).
+  Use names, types and tests. Keep tool directives. Only licence headers, external constraints,
+  justified lint suppressions, public API contracts and issue or RFC links can qualify.
+  When in doubt, delete the comment.
+- For docs, design decisions or changes to documented behaviour, follow the
+  [documentation rules](docs/standards.md#documentation). Fix discrepancies between docs and
+  code. The `TestDocs` allowlists may only shrink.
 
 ## Build and test
 
-Start each command at the repository root unless stated otherwise.
+Start each command at the repository root unless stated otherwise. Run `make` to list targets.
+The commands below are the reference for CI.
 
-Run `make` at the repository root to list targets that run these same commands (`make build`,
-`make check`, `make lint`, `make test`, `make ui`, `make app`, `make app-rust`, `make tools`; `make all` runs `check`, `ui`
-and `app`). `make build` builds core with the panel, the bundled extensions and the coding-tool
-add-ons into `dist` (`OUT=<folder>`). `make app-local` builds the desktop app to open and use, with core, the provider
-extensions and the coding-tool add-ons inside, into `desktop/local-build` (`desktop/README.md`, "The local build").
-`make dev` watches `ui`, rebuilds the panel on each edit, and serves it from a
-demo core (`PORT=8330`). The commands below stay the reference CI mirrors. `make hooks` turns on an opt-in
-pre-commit hook that checks the formatting of staged files.
+- `make build` puts core with the panel, bundled extensions and coding-tool add-ons in `dist`
+  (`OUT=<folder>`).
+- `make app-local` builds a [runnable desktop app](desktop/README.md#the-local-build) with core,
+  provider extensions and coding-tool add-ons in `desktop/local-build`.
+- `make dev` watches `ui`, rebuilds the panel on each edit and serves it from a demo core (`PORT=8330`).
+- Run `make check`, `make lint`, `make test`, `make ui`, `make app`, `make app-rust` or `make tools`
+  for [local checks](docs/ci.md#local-checks). `make all` runs `check`, `ui` and `app`.
+- `make hooks` enables the optional pre-commit hook that checks staged files for formatting.
 
 ### Repository root
 
-Use the Go version in `go.mod` for the compiler and `gofmt`.
+Use the Go version in `go.mod` for the compiler and `gofmt`. [Build the web panel](#web-panel)
+first so core embeds it and the panel tests run.
 
 ```bash
 go build ./...
@@ -98,9 +77,11 @@ go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...         # needs network (
 The `tests/e2e` and conformance tests build `cmd/pluxy` and the extensions with `go build`, run them on
 random free ports and Unix sockets in temporary folders, and stop them when done.
 
-Core embeds the web panel from `ui` (see `ui/README.md`), which is built, not kept in
-git. Build it before building or testing core, or the panel's e2e tests skip
-(`PLUXY_REQUIRE_PANEL=1` makes them fail instead, as in CI). The UI needs Bun `1.4.3`:
+### Web panel
+
+The [web panel](ui/README.md#build-and-test) needs Bun `1.4.3`. Git does not track the built
+panel. Without it, the panel's e2e tests skip by default and fail with `PLUXY_REQUIRE_PANEL=1`,
+as in CI. Firefox and WebKit run only the extension pages test.
 
 ```bash
 go generate ./internal/panel     # bun install and bun run build in ui/, writing internal/panel/dist
@@ -108,11 +89,13 @@ cd ui && bun run check && bun run lint && bun run test   # type check, Biome, un
 cd ui && bun run test:browser    # the browser test, headless Chromium (bunx playwright install chromium once); PLUXY_ALL_BROWSERS=1 also runs Firefox and WebKit, as CI does
 ```
 
-The desktop app in `desktop` (see `desktop/README.md`) builds the kit from `ui`, so run
-`bun install` there first. It needs Rust and, on Linux, the WebKitGTK 4.1 and
-libayatana-appindicator development packages. Its tests start real cores through
-`go run ./tests/e2e/panelcore`; run them with a temporary HOME. The native test needs `xvfb-run` and
-`dbus-run-session`, and gives each run its own HOME, XDG folders, X server and session bus:
+### Desktop app
+
+The [desktop app](desktop/README.md#build-and-test) needs Rust and, on Linux, the WebKitGTK 4.1
+and libayatana-appindicator development packages. Run `bun install` in `ui` first for the UI kit.
+Use a temporary HOME for tests because they start real cores through
+`go run ./tests/e2e/panelcore`. The native test needs `xvfb-run` and
+`dbus-run-session`, and gives each run its own HOME, XDG folders, X server and session bus.
 
 ```bash
 cd desktop && bun install --frozen-lockfile && bun run check && bun run lint && bun run test && bun run build
@@ -120,49 +103,38 @@ cd desktop/src-tauri && cargo fmt --check && cargo test --locked
 cd desktop && bun run test:native   # the real app on Xvfb, in each connection mode
 ```
 
+### Coding tools
+
 `coding-tools/` holds the native programs the desktop app runs on demand (such as the Codex session
-reader) and the libraries they share: a cargo workspace of its own, never linked into the app.
-The native test builds the ones it packs.
+reader) and the libraries they share. This Cargo workspace is never linked into the app. The native
+test builds the programs it packs.
 
 ```bash
 cd coding-tools && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
 ```
 
-`tests/corpus/` is the differential test corpus (see `tests/corpus/README.md`). It compares pluxy's
-replies with CLIProxyAPI's, recorded in the case files. CLIProxyAPI is not in this repository and
-the corpus cannot run or re-record it: the recorded replies are the reference.
+### Corpus
+
+The [differential test corpus](tests/corpus/README.md) in `tests/corpus/` compares pluxy's
+replies with CLIProxyAPI's recorded replies. The case files are the reference. The repository
+does not include CLIProxyAPI, so the corpus cannot run it or re-record its replies.
 
 ## CI
 
-Workflows live in `.github/workflows/`, one set per folder, each limited to its folder's paths.
-Pull requests and merge-queue groups run them through `ci.yml`, whose `gate` job is the one
-required check; otherwise each workflow's own triggers start it (a daily run on `main`, manual
-runs or tags, as its file says). `main` gets no run per merge: the merge queue already tested that
-exact commit, so `core.yml` and `desktop.yml` run on a push to `main` only when it changes a
-file their caches are keyed on (`docs/ci.md`, "Pushes to `main`").
+For PRs and merge-queue groups, `ci.yml` selects checks by path. Its `gate` job is the one
+required check. [Docs-only changes](docs/ci.md#docs-only-changes) run `docs-check.yml`
+and PRs still run their PR checks.
 
-A pull request's run is the fast checks only: build, vet (also cross-compiled for Windows), `gofmt`, staticcheck (also for the Windows and macOS builds), the lints, the
-comment and docs checks, the UI's and the app's type check, lint and unit tests, the app's Rust
-checks, and the Go tests without `-race`, e2e, corpus and conformance (`make test-quick`). The heavy
-jobs (the `-race` suite, browser tests, bench, the Windows core job, the Linux native shards, the
-platform workflows and the app tools pack) run in every merge-queue group whose change
-reaches them. Label a PR `full-ci` to run them on the PR too; adding the label reruns its checks.
-A manual run on the branch of a workflow that has `workflow_dispatch` also works. Label a PR whose
-change is mainly native or platform code, so failures show before it is queued; docs, core-only and
-CI PRs go without it.
+PRs normally run the fast checks, including `make test-quick` for Go. The merge queue runs
+the heavy jobs for affected components. Add [`full-ci`](docs/ci.md#the-full-ci-label) to PRs
+mainly changing native or platform code to rerun checks with those jobs before queuing.
+Leave it off docs, core-only and CI PRs. Workflows with `workflow_dispatch` can also run
+manually on a branch.
 
-A pull request or merge-queue group whose files are all docs (Markdown files in `docs/` and at
-the top of the repository, the `README.md` files `TestDocs` reads, and the PR template) runs only
-`docs-check.yml`, the Go tests that read the docs, instead of the folder workflows (a pull request
-also runs its PR checks), and lands in minutes. A change with any other file runs as before.
-
-When you add a workflow, add a row to the table in [`docs/ci.md`](docs/ci.md). A workflow that must
-pass before a merge to `main` runs through `ci.yml`: give it a `workflow_call` trigger instead of a
-`pull_request` one, add a path case and a job for it in `ci.yml`, and add the job to `gate`'s
-`needs`.
-
-See [`docs/ci.md`](docs/ci.md) for the workflow table and where jobs run (runner variables,
-Namespace limits and fork guards).
+When adding a workflow in `.github/workflows/`, add a row to the [workflow table](docs/ci.md#workflows).
+For a required check on `main`, use `workflow_call` in place of `pull_request`, add a path case
+and a job in `ci.yml`, and include the job in `gate`'s `needs`. See
+[pushes to `main`](docs/ci.md#pushes-to-main) and [where jobs run](docs/ci.md#where-jobs-run).
 
 ## How changes flow
 
