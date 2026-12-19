@@ -354,6 +354,34 @@ func TestCompletionOffersCommandsAndFlags(t *testing.T) {
 	}
 }
 
+func TestCompletionFollowsHelpTopics(t *testing.T) {
+	topics := completions("pluxy help ")
+	for _, cmd := range standaloneCommands() {
+		if !slices.Contains(topics, cmd.Command) {
+			t.Errorf("help topics lack %q", cmd.Command)
+		}
+	}
+	for line, want := range map[string][]string{
+		"pluxy help account l":          {"list", "login"},
+		"pluxy help key quota se":       {"set"},
+		"pluxy help client conn":        {"connect"},
+		"pluxy --help account li":       {"list"},
+		"pluxy --json help account li":  {"list"},
+		"pluxy help --json account li":  {"list"},
+		"pluxy help account --json li":  {"list"},
+		"pluxy help account list --":    {"--json"},
+		"pluxy help --json account --j": nil,
+		"pluxy help account -- --j":     nil,
+		"pluxy help completion ":        nil,
+		"pluxy help help":               nil,
+		"pluxy help client":             nil,
+	} {
+		if got := completions(line); !slices.Equal(got, want) {
+			t.Errorf("completions(%q) = %v, want %v", line, got, want)
+		}
+	}
+}
+
 func TestVersionCommand(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := runVersion(nil, &out, &errOut); code != exitOK || !strings.HasPrefix(out.String(), "pluxy ") {

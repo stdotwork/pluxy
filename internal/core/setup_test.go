@@ -97,6 +97,48 @@ func treeOf(t *testing.T, root string) map[string]string {
 	return out
 }
 
+func TestSetupAndPasteAgreeOnTheConfigBeforeInstallingTheAddon(t *testing.T) {
+	for _, id := range []string{"opencode", "kilo"} {
+		t.Run(id, func(t *testing.T) {
+			home := setTestHome(t)
+			xdg := t.TempDir()
+			t.Setenv("XDG_CONFIG_HOME", xdg)
+			dir := filepath.Join(xdg, id)
+			spec, _ := clientSpecByID(id)
+			snip, _ := ClientSnippetFor(id, "http://127.0.0.1:9000", "", "test-model")
+			check := func(want string) {
+				t.Helper()
+				before := treeOf(t, xdg)
+				cfg, state := inspectNoAddons(t.Context(), spec, home, "")
+				paste := clientSnippetIn(snip, toolenv.New(nil), home, runtime.GOOS)
+				if cfg != want || paste.Files[0].Path != want || state != stateNotConfigured {
+					t.Errorf("setup shows %q (%s), paste shows %q, want %q and not configured", cfg, state, paste.Files[0].Path, want)
+				}
+				if !maps.Equal(before, treeOf(t, xdg)) {
+					t.Error("looking for the config changed the files")
+				}
+			}
+
+			jsonc, plain := filepath.Join(dir, id+".jsonc"), filepath.Join(dir, id+".json")
+			check(jsonc)
+			writeTestFile(t, plain, `{"model":"example/test"}`)
+			check(plain)
+			writeTestFile(t, jsonc, `{"model":"example/other",}`)
+			check(jsonc)
+		})
+	}
+}
+
+func TestOpenCodeKeepsTheJSONCPathWhenItsLinkTargetIsMissing(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "opencode.json"), "{}")
+	link := filepath.Join(dir, "opencode.jsonc")
+	testenv.Symlink(t, "missing", link)
+	if got := clientConfigPath(dir, "opencode.jsonc"); got != link {
+		t.Errorf("config path = %q, want %q", got, link)
+	}
+}
+
 func TestOpenCodePiAndOmpAreReadThroughTheirAddOns(t *testing.T) {
 	const coreURL = connectURL
 	home := connectHome(t)
