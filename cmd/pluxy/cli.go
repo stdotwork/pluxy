@@ -232,7 +232,7 @@ var commands = []command{
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.kind, "kind", "", "what the package adds: "+strings.Join(newKindNames(), ", "))
 			fs.StringVar(&o.id, "id", "", "the package's ID, publisher/name (default: local/ and the folder's name)")
-			fs.StringVar(&o.sdk, "sdk", "", "pluxy's checkout root, for a provider, hook, router or command to build against instead of this build's commit")
+			fs.StringVar(&o.sdk, "sdk", "", "pluxy's checkout root, for a provider, hook, router or command to build against instead of this build's Go module version")
 		},
 		run: runExtNew},
 	extCommandsCommand,
