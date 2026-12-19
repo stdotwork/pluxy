@@ -6,6 +6,7 @@ import {
   type Act,
   FIRST,
   leaves,
+  needsSeparateProgram,
   paneOf,
   plainError,
   stateHeading,
@@ -194,7 +195,10 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
 
 function Where(props: { connection: Connection; onChange: (c: Connection) => void }) {
   const c = props.connection;
-  const [choice, setChoice] = useState<"here" | "there">(c.mode === "managed" ? "here" : "there");
+  const needsProgram = needsSeparateProgram(c);
+  const [choice, setChoice] = useState<"here" | "there">(
+    c.mode === "managed" && !needsProgram ? "here" : "there",
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const name = useId();
@@ -246,7 +250,7 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
             />
             <span>
               <b>{WHERE.thereTitle}</b>
-              <small>{FIRST.there.about}</small>
+              <small>{needsProgram ? WHERE.thereAbout : FIRST.there.about}</small>
             </span>
           </label>
           {choice === "there" && (

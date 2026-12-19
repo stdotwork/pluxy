@@ -7,7 +7,8 @@ export const FIRST = {
   recommended: "Most people pick this",
   here: {
     title: "On this computer",
-    about: "The app sets pluxy up here and runs it while the app is open. Nothing to type.",
+    about:
+      "The app can run its own copy of pluxy. If it has none, install pluxy separately and connect to it.",
   },
   there: {
     title: "On another computer",
@@ -22,7 +23,7 @@ export const FIRST = {
   rail: ["Where it runs", "Found", "Install", "Accounts", "Tools", "Done"],
   later: "You can change this later in Settings, under Where pluxy runs.",
   startingHeading: "Setting up pluxy on this computer…",
-  startingAbout: "This takes a few seconds the first time. Next, pluxy looks for your coding tools.",
+  startingAbout: "Once pluxy starts, it looks for your coding tools.",
   startingAboutDevice: "This takes a few seconds the first time. Next, pluxy looks for your home.",
   damaged: "The app could not read its saved settings, so it is starting fresh.",
 };
@@ -139,6 +140,11 @@ export const PANE = {
   restarting: "pluxy stopped with an error. The app is starting it again.",
   paused: "pluxy kept stopping, so the app stopped restarting it",
   missing: "No pluxy is installed",
+  needsProgram: "The app has no pluxy program to start",
+  installProgram:
+    "To run it here, install pluxy separately. Follow docs/install.md in stdotwork/pluxy on GitHub, then run “pluxy serve” in a terminal.",
+  connectProgram:
+    "If pluxy is already running here or on another computer, connect with its address and management key.",
   missingWithProgram: "There is a pluxy program at {path}. The app can copy it in and run it.",
   missingWithoutProgram: "This copy of the app has no pluxy to start.",
   signedOutHere: "Not signed in to pluxy on this computer",
@@ -205,6 +211,21 @@ export function whereLine(version?: string): string | undefined {
 
 const NO_PLUXY = "No core is installed yet";
 
+function missingProblem(c: Connection): string | undefined {
+  const detail = c.core?.detail ?? c.error;
+  return detail && !detail.startsWith(NO_PLUXY) ? detail : undefined;
+}
+
+export function needsSeparateProgram(c: Connection): boolean {
+  return (
+    c.mode === "managed" &&
+    c.core?.state === "missing" &&
+    !c.core.adopt &&
+    !c.core_source &&
+    !missingProblem(c)
+  );
+}
+
 export function paneOf(c: Connection): Pane | undefined {
   if (!c.mode) return undefined;
   if (c.keyring_pending)
@@ -226,7 +247,8 @@ function managedPane(c: Connection): Pane {
   const detail = core?.detail ?? c.error;
   if (!core || core.state === "missing") {
     const program = core?.adopt;
-    const other = detail && !detail.startsWith(NO_PLUXY) ? detail : undefined;
+    const other = missingProblem(c);
+    const needsProgram = needsSeparateProgram(c);
     return program
       ? {
           key: "missing",
@@ -241,8 +263,8 @@ function managedPane(c: Connection): Pane {
       : {
           key: "missing",
           tone: "neutral",
-          heading: PANE.missing,
-          lines: [PANE.missingWithoutProgram],
+          heading: needsProgram ? PANE.needsProgram : PANE.missing,
+          lines: needsProgram ? [PANE.installProgram, PANE.connectProgram] : [PANE.missingWithoutProgram],
           details: other,
           primary: "connect",
         };
@@ -357,6 +379,7 @@ export const WHERE = {
   now: "Now",
   where: "Where",
   thereTitle: "Connect to a pluxy that is already running",
+  thereAbout: "Enter the address of pluxy on this computer or another.",
   thisApp: "Starting pluxy",
   app: "This app",
   advanced: "Versions and advanced",
@@ -397,6 +420,7 @@ const inBackground = (c: Connection) => c.mode === "managed" && c.core?.backgrou
 export const quitStops = (c: Connection) => c.mode === "managed" && !inBackground(c);
 
 export function whoRuns(c: Connection): string | undefined {
+  if (needsSeparateProgram(c)) return undefined;
   if (inBackground(c)) return WHERE.runsInBackground;
   if (c.mode === "managed") return WHERE.runsManaged;
   if (c.mode === "local") return WHERE.runsLocal;
@@ -410,6 +434,7 @@ export function whoRuns(c: Connection): string | undefined {
 }
 
 export function leaves(c: Connection): string | undefined {
+  if (needsSeparateProgram(c)) return undefined;
   if (inBackground(c)) return WHERE.leavesBackground;
   if (c.mode === "managed") return WHERE.leavesManaged;
   const host = hostOf(c.target ?? c.url);
