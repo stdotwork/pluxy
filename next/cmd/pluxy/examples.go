@@ -466,6 +466,7 @@ var commandExamples = map[string][]example{
 	"service status": {
 		{"pluxy service status", "whether the background service is installed, running and answering"},
 		{"pluxy service status --json", "the same as JSON, for a script"},
+		{"pluxy service status --brief", "one line to copy without paths, addresses or logs"},
 	},
 	"service start": {
 		{"pluxy service start", "start the installed background service"},

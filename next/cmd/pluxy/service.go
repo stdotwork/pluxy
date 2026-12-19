@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"net"
@@ -26,7 +27,10 @@ var serviceCommands = []command{
 		run:     runServiceInstall},
 	{words: "service status", noCore: true, readOnly: true,
 		summary: "whether pluxy's background service is installed, running and answering",
-		run:     runServiceStatus},
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.BoolVar(&o.brief, "brief", false, "show only service health, restarts and when it starts, without paths, addresses or logs")
+		},
+		run: runServiceStatus},
 	{words: "service start", noCore: true, summary: "start pluxy's background service", run: serviceControl("start")},
 	{words: "service stop", noCore: true, summary: "stop pluxy's background service until the next start or boot", run: serviceControl("stop")},
 	{words: "service restart", noCore: true, summary: "restart pluxy's background service", run: serviceControl("restart")},
@@ -77,6 +81,7 @@ type serviceStatus struct {
 	Answering    bool       `json:"answering"`
 	Logs         string     `json:"logs,omitempty"`
 	kind         string
+	checked      bool
 }
 
 func readServiceStatus(x *invocation, sd service.Manager) (serviceStatus, error) {
@@ -103,7 +108,8 @@ func readServiceStatus(x *invocation, sd service.Manager) (serviceStatus, error)
 	s.StartsAtBoot = s.Enabled && sd.StartsAtBoot()
 	if t, err := findCore(where{configFlag: u.Config, getenv: configOnly(x)}); err == nil {
 		s.URL = t.url
-		s.Answering = st.Running() && answers(x.ctx, t)
+		s.checked = st.Running()
+		s.Answering = s.checked && answers(x.ctx, t)
 	}
 	return s, nil
 }
@@ -154,6 +160,9 @@ func notAnswering(x *invocation, sd service.Manager, s serviceStatus) string {
 	if s.State == "inactive" {
 		return "pluxy's background service is stopped: pluxy service start starts it"
 	}
+	if x.opts.brief {
+		return "could not confirm that core is answering. Run pluxy service status for details"
+	}
 	var b strings.Builder
 	switch {
 	case s.Detail == "auto-restart":
@@ -178,7 +187,40 @@ func indent(s string) string {
 	return "  " + strings.ReplaceAll(s, "\n", "\n  ")
 }
 
+func printBriefServiceStatus(x *invocation, s serviceStatus) error {
+	if x.json {
+		return json.NewEncoder(x.stdout).Encode(map[string]any{
+			"installed": s.Installed, "state": s.State, "detail": s.Detail,
+			"health_checked": s.checked, "answering": s.Answering,
+			"enabled": s.Enabled, "starts_at_boot": s.StartsAtBoot, "restarts": s.Restarts,
+		})
+	}
+	if !s.Installed {
+		return nil
+	}
+	state := x.cell(s.State)
+	if s.Detail != "" && s.Detail != s.State {
+		state += " (" + x.cell(s.Detail) + ")"
+	}
+	health := "health check failed"
+	if s.Answering {
+		health = "answering"
+	} else if !s.checked {
+		health = "health not checked"
+	}
+	starts := "manually"
+	if s.StartsAtBoot {
+		starts = "at boot"
+	} else if s.Enabled {
+		starts = "at sign-in"
+	}
+	return x.emit("pluxy service %s | core %s | starts %s | restarts %d\n", state, health, starts, s.Restarts)
+}
+
 func printServiceStatus(x *invocation, s serviceStatus) error {
+	if x.opts.brief {
+		return printBriefServiceStatus(x, s)
+	}
 	if x.json {
 		b, err := json.Marshal(s)
 		if err != nil {
@@ -234,11 +276,14 @@ func printServiceStatus(x *invocation, s serviceStatus) error {
 
 func runServiceStatus(x *invocation) error {
 	sd, err := openService(x)
-	if err != nil {
-		return err
+	var s serviceStatus
+	if err == nil {
+		s, err = readServiceStatus(x, sd)
 	}
-	s, err := readServiceStatus(x, sd)
 	if err != nil {
+		if x.opts.brief {
+			return errors.New("could not read the background service state. Run pluxy service status for details")
+		}
 		return err
 	}
 	if err := printServiceStatus(x, s); err != nil {
