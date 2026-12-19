@@ -30,6 +30,8 @@ fail() {
   exit 1
 }
 
+"$repo/.github/scripts/install-placement-check.sh"
+
 (cd "$repo" && go build -o "$work/pluxy-pack" ./cmd/pluxy-pack)
 "$work/pluxy-pack" -keygen "$work/release" >/dev/null
 
