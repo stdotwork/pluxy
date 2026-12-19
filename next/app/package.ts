@@ -633,23 +633,19 @@ const LOCAL = {
 const LOCAL_NAME = "pluxy (local build)";
 export const LOCAL_RECORD = "local-build.json";
 
-export type LocalTarget = { os: "linux" } | { os: "windows" } | { os: "macos"; arch: "arm64" | "x64" };
+export type LocalTarget =
+  | { os: "linux"; arch: "arm64" | "x64" }
+  | { os: "windows" }
+  | { os: "macos"; arch: "arm64" | "x64" };
 
 export function localTarget(platform: string = process.platform, cpu: string = process.arch): LocalTarget {
-  if (platform === "linux" && cpu === "x64") return { os: "linux" };
+  if (platform === "linux" && (cpu === "arm64" || cpu === "x64")) return { os: "linux", arch: cpu };
   if (platform === "win32" && cpu === "x64") return { os: "windows" };
   if (platform === "darwin" && (cpu === "arm64" || cpu === "x64")) return { os: "macos", arch: cpu };
   throw new Error(
-    `the local build is made on x86_64 Linux, x64 Windows or macOS (Apple silicon or Intel); this is ${platform} ${cpu}`,
+    `the local build is made on x86_64 or arm64 Linux, x64 Windows or macOS (Apple silicon or Intel); this is ${platform} ${cpu}`,
   );
 }
-
-const hostLayout: LocalTarget =
-  process.platform === "win32"
-    ? { os: "windows" }
-    : process.platform === "darwin"
-      ? { os: "macos", arch: process.arch === "x64" ? "x64" : "arm64" }
-      : { os: "linux" };
 
 const MAC_BUNDLE = `${APP_IDENTITY.productName}.app`;
 
@@ -740,7 +736,7 @@ async function localTools(
   work: string,
   dest: string,
   run: Runner,
-  platform: "linux/amd64" | "windows/amd64" | "darwin/arm64" | "darwin/amd64",
+  platform: "linux/amd64" | "linux/arm64" | "windows/amd64" | "darwin/arm64" | "darwin/amd64",
 ): Promise<{ packages: string[]; programs: string }> {
   const tools = join(next, "app-tools");
   const files: string[] = [];
@@ -952,7 +948,7 @@ function plain(entry: string): boolean {
 export function checkOutDir(
   outDir: string,
   proc: string | (() => ProcessEntry[]) = "/proc",
-  target: LocalTarget = hostLayout,
+  target: LocalTarget = localTarget(),
 ) {
   const windows = target.os === "windows";
   const elsewhere = windows ? "bun run package:local <folder>" : "make app-local LOCAL=<folder>";
@@ -1001,7 +997,7 @@ export function swapIn(
   stage: string,
   outDir: string,
   move: (from: string, to: string) => void = renameSync,
-  target: LocalTarget = hostLayout,
+  target: LocalTarget = localTarget(),
 ) {
   if (!present(outDir)) {
     move(stage, outDir);
@@ -1200,7 +1196,7 @@ export async function buildStage(
     target?: LocalTarget;
   } = {},
 ): Promise<BuiltStage> {
-  const target = hooks.target ?? hostLayout;
+  const target = hooks.target ?? localTarget();
   const work = join(stage, "work");
   mkdirSync(work);
   const appTarget = resolve(tauriDir, process.env.CARGO_TARGET_DIR || "target");
@@ -1408,9 +1404,14 @@ export async function buildStage(
     return { ...core, addOns: tools.packages, setup };
   }
   const lib = join(stage, "lib", LOCAL.productName);
-  const tools = await localTools(work, join(lib, "app-tools"), stop.run, "linux/amd64");
+  const platform = target.arch === "arm64" ? "linux/arm64" : "linux/amd64";
+  const tools = await localTools(work, join(lib, "app-tools"), stop.run, platform);
   const packs = join(work, "packs");
-  await stop.run("go", ["run", "./cmd/pluxy-pack", "-out", packs, "-clients", tools.programs], next);
+  await stop.run(
+    "go",
+    ["run", "./cmd/pluxy-pack", "-out", packs, "-clients", tools.programs, "-platforms", platform],
+    next,
+  );
   const cores = await signedCores(
     work,
     [version],

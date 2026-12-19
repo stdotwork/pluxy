@@ -141,8 +141,9 @@ function macBuildAt(outDir: string, record: Record<string, unknown> = {}) {
 }
 
 describe("localTarget", () => {
-  test("builds on x86_64 Linux, x64 Windows and macOS on Apple silicon or Intel", () => {
-    expect(localTarget("linux", "x64")).toEqual({ os: "linux" });
+  test("builds on x86_64 and arm64 Linux, x64 Windows and macOS on Apple silicon or Intel", () => {
+    expect(localTarget("linux", "x64")).toEqual({ os: "linux", arch: "x64" });
+    expect(localTarget("linux", "arm64")).toEqual({ os: "linux", arch: "arm64" });
     expect(localTarget("win32", "x64")).toEqual({ os: "windows" });
     expect(localTarget("darwin", "arm64")).toEqual({ os: "macos", arch: "arm64" });
     expect(localTarget("darwin", "x64")).toEqual({ os: "macos", arch: "x64" });
@@ -150,12 +151,12 @@ describe("localTarget", () => {
 
   test("refuses anything else, naming what it is", () => {
     for (const [platform, cpu] of [
-      ["linux", "arm64"],
+      ["linux", "arm"],
       ["win32", "arm64"],
       ["freebsd", "x64"],
     ] as const) {
       expect(() => localTarget(platform, cpu)).toThrow(
-        `the local build is made on x86_64 Linux, x64 Windows or macOS (Apple silicon or Intel); this is ${platform} ${cpu}`,
+        `the local build is made on x86_64 or arm64 Linux, x64 Windows or macOS (Apple silicon or Intel); this is ${platform} ${cpu}`,
       );
     }
   });
@@ -855,7 +856,7 @@ describe("checkBundledCore", () => {
 });
 
 describe("buildStage", () => {
-  const hostPlatform = windows ? "windows/amd64" : "linux/amd64";
+  const hostPlatform = windows ? "windows/amd64" : process.arch === "arm64" ? "linux/arm64" : "linux/amd64";
 
   function toolPrograms(platform = hostPlatform): string[] {
     const tools = join(app, "..", "app-tools");
@@ -877,8 +878,6 @@ describe("buildStage", () => {
     altered?: "bundle" | "disk image",
     calls: Call[] = [],
   ) {
-    const platform = on?.os === "macos" ? "darwin/arm64" : hostPlatform;
-    const platformDir = platform.replace("/", "-");
     const root = tempDir();
     const target = targetDir ?? join(root, "target");
     const stage = join(root, "stage");
@@ -892,6 +891,8 @@ describe("buildStage", () => {
       const config = args.includes("--config")
         ? JSON.parse(readFileSync(after(args, "--config"), "utf8"))
         : undefined;
+      const platform = args.includes("-platforms") ? after(args, "-platforms") : hostPlatform;
+      const platformDir = platform.replace("/", "-");
       calls.push({ cmd, args, env, config });
       if (cmd === "go" && args[0] === "run" && args.includes("-app-tools")) {
         const programs = join(after(args, "-app-tools"), platformDir);
@@ -1015,6 +1016,22 @@ describe("buildStage", () => {
       if (before === undefined) delete process.env.CARGO_TARGET_DIR;
       else process.env.CARGO_TARGET_DIR = before;
     }
+  }
+
+  for (const [cpu, platform] of [
+    ["x64", "linux/amd64"],
+    ["arm64", "linux/arm64"],
+  ] as const) {
+    onLinux(`packs app tools and core clients for ${platform}`, async () => {
+      const { stage, calls } = await planned(localTarget("linux", cpu));
+      for (const flag of ["-app-tools", "-clients"]) {
+        const args = calls.find((c) => c.cmd === "go" && c.args.includes(flag))?.args ?? [];
+        expect(args[args.indexOf("-platforms") + 1]).toBe(platform);
+      }
+      const tools = join(stage, "lib", "pluxy Local", "app-tools");
+      const index = JSON.parse(readFileSync(join(tools, "index.json"), "utf8"));
+      expect(Object.keys(index.packages["pluxy/codex-setup"].releases[0].artifacts)).toEqual([platform]);
+    });
   }
 
   test("builds every coding-tool add-on into the stage, listed as pluxy-pack lists them", async () => {
