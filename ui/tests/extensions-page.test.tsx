@@ -142,6 +142,19 @@ test("the search matches an extension's ID, publisher, summary and kind", async 
   }
 });
 
+test("Find an extension matches composed and decomposed accents in titles and summaries", async () => {
+  const theme = listed("acme/dark", { title: "Café noir", summary: "The\u0300me sombre." });
+  const w = world({ registries: [registry("official", [theme])] });
+  const m = await w.mount(<ExtensionsPage />);
+  for (const query of ["NOIR", "CAFE\u0301", "thème noir"]) {
+    await type(search(m.root), query);
+    expect(rowIds(m.root), query).toEqual([theme.id]);
+    expect(listAddress(place.hash).query).toBe(query);
+  }
+  await type(search(m.root), "cafe");
+  expect(rowIds(m.root)).toEqual([]);
+});
+
 test("kind chips filter by the kinds on offer, and Shows on by where an extension appears", async () => {
   const w = world({
     registries: [
