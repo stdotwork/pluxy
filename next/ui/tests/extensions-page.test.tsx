@@ -1,5 +1,5 @@
 import { expect, jest, test } from "bun:test";
-import type { Package } from "../kit/api";
+import type { Package, UpdatesReply } from "../kit/api";
 import { ToastStack } from "../kit/base";
 import type { Reply } from "../kit/host";
 import { ExtensionsPage, entryHref, listAddress, listHash } from "../kit/pages/extensions";
@@ -355,6 +355,74 @@ test("Check now asks core to look for updates and says when it last did; a faile
   expect(m.text()).not.toContain("Not checked for updates yet");
   await press(buttonNamed(m.root, "Check now"));
   expect(m.text()).toContain("Could not check for updates: the list did not answer");
+});
+
+test("Check now warns about a failed update source and keeps the offer from the working source", async () => {
+  const claude = pkg("pluxy/claude", { title: "Claude" });
+  const check: UpdatesReply = {
+    checked_at: "2026-12-02T09:00:00Z",
+    updates: [{ id: claude.id, installed: claude.version, version: "1.5.0", tier: "verified" }],
+    errors: ["mirror: timed out"],
+  };
+  const w = world({
+    packages: [claude],
+    registries: [registry("official", [claude.id]), registry("mirror", [])],
+    fail: ({ path }) => {
+      if (path === "/packages/updates/check") {
+        claude.update = "1.5.0";
+        return { status: 200, body: check };
+      }
+      if (path === "/packages/updates" && claude.update) return { status: 200, body: check };
+    },
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  await press(buttonNamed(m.root, "Check now"));
+  const updates = groupOf(m.root, "ext-updates");
+  expect(hasButton(updates, "Update Claude to 1.5.0")).toBe(true);
+  expect(updates.textContent).toContain("Could not check 1 update source");
+  expect(m.text()).not.toContain("Could not check for updates:");
+});
+
+test("Check now reports unavailable sources even if the follow-up read fails", async () => {
+  const check: UpdatesReply = {
+    checked_at: "2026-12-02T09:00:00Z",
+    updates: [],
+    errors: ["official: timed out", "mirror: unavailable"],
+  };
+  const w = world({
+    registries: [registry("official", []), registry("mirror", [])],
+    fail: ({ path }) => {
+      if (path === "/packages/updates/check") return { status: 200, body: check };
+      if (path === "/packages/updates" && w.sent("POST", "/packages/updates/check").length)
+        return { status: 503, error: { code: "unreachable", message: "try later" } };
+    },
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  await press(buttonNamed(m.root, "Check now"));
+  expect(groupOf(m.root, "ext-installed").textContent).toContain("Could not check 2 update sources");
+  expect(m.text()).not.toContain("Not checked for updates yet");
+  expect(m.text()).not.toContain("Could not check for updates:");
+});
+
+test("Check now clears the saved warning when all update sources are available again", async () => {
+  const check: UpdatesReply = {
+    checked_at: "2026-12-01T09:00:00Z",
+    updates: [],
+    errors: ["official: timed out", "mirror: unavailable"],
+  };
+  const w = world({
+    registries: [registry("official", []), registry("mirror", [])],
+    fail: ({ path }) => {
+      if (path === "/packages/updates" && !w.sent("POST", "/packages/updates/check").length)
+        return { status: 200, body: check };
+    },
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(hasGroup(m.root, "ext-updates")).toBe(false);
+  expect(groupOf(m.root, "ext-installed").textContent).toContain("Could not check 2 update sources");
+  await press(buttonNamed(m.root, "Check now"));
+  expect(m.text()).not.toContain("Could not check");
+  expect(m.text()).toContain("Checked for updates");
 });
 
 test("Try installs for one run and opens the extension's page; Install installs and says so", async () => {
