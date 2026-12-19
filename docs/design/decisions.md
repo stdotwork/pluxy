@@ -149,6 +149,12 @@ cloned repository is yours too. Pull request #1553. See [cli.md](../cli.md).
 
 ## Updates
 
+**Release tags.** A tag such as `v0.1.0` or `v0.1.0-rc.1` names both a pluxy release and a
+version of the Go module at the repository root. Extension authors can pin the SDK to that
+version. The installer, archive names and container tags use the version without the leading
+`v`. A future v2 of the Go module would need a [major version suffix](https://go.dev/ref/mod#major-version-suffixes)
+on its module path and on imports, such as `github.com/stdotwork/pluxy/v2/sdk`.
+
 **Self-update.** `pluxy update` installs a newer release only when its signature checks against the
 release key and its archive against the signed checksums; anything else is refused and nothing is
 installed. The old files are kept, and `pluxy update --rollback` puts them back. Core restarts in

@@ -1,0 +1,324 @@
+name: Desktop
+
+on:
+  workflow_call:
+    inputs:
+      skip-native:
+        type: boolean
+        default: false
+  workflow_dispatch:
+  schedule:
+    - cron: '47 2 * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - 'go.mod'
+      - 'desktop/src-tauri/Cargo.toml'
+      - 'desktop/src-tauri/Cargo.lock'
+      - 'desktop/native/appimage.ts'
+      - 'desktop/package.ts'
+      - '.github/workflows/desktop.yml'
+      - '.github/actions/apt-install/**'
+
+concurrency:
+  # A literal name: called from ci.yml, github.workflow is the caller's name, the same for every
+  # workflow it calls.
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: desktop
+
+jobs:
+  checks:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && vars.PLUXY_LINUX_CLOUD_RUNNER && fromJSON(vars.PLUXY_LINUX_CLOUD_RUNNER) || (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && vars.PLUXY_LINUX_RUNNER && fromJSON(vars.PLUXY_LINUX_RUNNER) || 'ubuntu-24.04' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the runner is Ubuntu 24.04
+        working-directory: .
+        run: |
+          . /etc/os-release
+          if [ "$VERSION_ID" != "24.04" ]; then
+            echo "::error::the packages and paths here are Ubuntu 24.04's; this runner is $PRETTY_NAME"
+            exit 1
+          fi
+          echo "$PRETTY_NAME"
+      - name: Install WebKitGTK, the tray library, Xvfb, D-Bus, the portals, a tray watcher, squashfs-tools and xdotool
+        uses: ./.github/actions/apt-install
+        with:
+          cache: native
+          packages: >-
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-daemon
+            xdg-desktop-portal xdg-desktop-portal-gtk ayatana-indicator-application squashfs-tools xdotool
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.mod
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.3'
+          no-cache: ${{ runner.environment != 'github-hosted' }}
+      - name: Set up Rust
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update -c rustfmt,clippy
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      - name: Cache Rust dependencies and build outputs
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            desktop/src-tauri -> target
+            coding-tools -> target
+          shared-key: app
+          save-if: false
+      - name: UI kit install
+        working-directory: ui
+        run: bun install --frozen-lockfile
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Type check
+        run: bun run check
+      - name: Lint
+        run: bun run lint
+      - name: Unit tests
+        run: bun run test
+      - name: Build the window
+        run: bun run build
+      - name: Rust format
+        working-directory: desktop/src-tauri
+        run: cargo fmt --check
+      - name: Clippy
+        working-directory: desktop/src-tauri
+        run: cargo clippy --locked --all-targets --features native-test,artifact-test-trust -- -D warnings
+      - name: Rust tests
+        working-directory: desktop/src-tauri
+        run: |
+          export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          GOCACHE="$(go env GOCACHE)"
+          GOMODCACHE="$(go env GOMODCACHE)"
+          GOPATH="$(go env GOPATH)"
+          export GOCACHE GOMODCACHE GOPATH
+          test_env="$(mktemp -d)"
+          export HOME="$test_env/home" XDG_CONFIG_HOME="$test_env/config" XDG_DATA_HOME="$test_env/data" XDG_CACHE_HOME="$test_env/cache"
+          mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+          cargo test --locked
+          cargo test --locked --features native-test --lib native_test::
+      - name: Artifact signature and test trust controls
+        working-directory: desktop/src-tauri
+        run: |
+          cargo test --locked --features artifact-test-trust --test artifact_trust --test release_config
+          cargo test --locked --features native-test,artifact-test-trust --test artifact_trust
+      - name: App tools format, clippy and tests
+        working-directory: coding-tools
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+  native-build:
+    if: inputs.skip-native != true
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && vars.PLUXY_LINUX_CLOUD_RUNNER && fromJSON(vars.PLUXY_LINUX_CLOUD_RUNNER) || 'ubuntu-24.04' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the runner is Ubuntu 24.04
+        working-directory: .
+        run: |
+          . /etc/os-release
+          if [ "$VERSION_ID" != "24.04" ]; then
+            echo "::error::the packages and paths here are Ubuntu 24.04's; this runner is $PRETTY_NAME"
+            exit 1
+          fi
+          echo "$PRETTY_NAME"
+      - name: Install WebKitGTK, the tray library, Xvfb, D-Bus, the portals, a tray watcher, squashfs-tools and xdotool
+        uses: ./.github/actions/apt-install
+        with:
+          cache: native
+          packages: >-
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-daemon
+            xdg-desktop-portal xdg-desktop-portal-gtk ayatana-indicator-application squashfs-tools xdotool
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.3'
+          no-cache: ${{ runner.environment != 'github-hosted' }}
+      - name: Set up Rust
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      - name: Cache Rust dependencies and build outputs
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            desktop/src-tauri -> target
+            coding-tools -> target
+          shared-key: app
+          save-if: ${{ runner.environment == 'github-hosted' && github.ref == 'refs/heads/main' }}
+      - name: UI kit install
+        working-directory: ui
+        run: bun install --frozen-lockfile
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Cache the pinned downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pluxy-app-native
+          key: app-native-pinned-${{ hashFiles('desktop/native/appimage.ts', 'desktop/package.ts') }}
+      - name: Build for the native test
+        timeout-minutes: 30
+        env:
+          PLUXY_APP_NATIVE_BUILD: ${{ runner.temp }}/native-build
+        run: bun run test:native
+      - name: Pack the builds
+        working-directory: .
+        run: |
+          tar -C "$RUNNER_TEMP" -I 'zstd -T0' -cf "$RUNNER_TEMP/native-build.tar.zst" native-build
+          ls -l "$RUNNER_TEMP/native-build.tar.zst"
+          du -sh "$RUNNER_TEMP/native-build"
+      - name: Upload the builds
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-build
+          path: ${{ runner.temp }}/native-build.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  native:
+    if: inputs.skip-native != true
+    needs: native-build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [usage, tools, agents, app, release]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the runner is Ubuntu 24.04
+        working-directory: .
+        run: |
+          . /etc/os-release
+          if [ "$VERSION_ID" != "24.04" ]; then
+            echo "::error::the packages and paths here are Ubuntu 24.04's; this runner is $PRETTY_NAME"
+            exit 1
+          fi
+          echo "$PRETTY_NAME"
+      - name: Install WebKitGTK, the tray library, Xvfb, D-Bus, the portals, a tray watcher, squashfs-tools, xdotool and ImageMagick
+        uses: ./.github/actions/apt-install
+        with:
+          cache: native
+          save: 'true'
+          packages: >-
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-daemon
+            xdg-desktop-portal xdg-desktop-portal-gtk ayatana-indicator-application squashfs-tools xdotool imagemagick
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.mod
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.3'
+          no-cache: ${{ runner.environment != 'github-hosted' }}
+      - name: Set up Rust
+        if: matrix.shard == 'release'
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      - name: Cache Rust dependencies and build outputs
+        if: matrix.shard == 'release'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri -> target
+          shared-key: app-release
+          save-if: ${{ runner.environment == 'github-hosted' && github.ref == 'refs/heads/main' }}
+      - name: UI kit install
+        working-directory: ui
+        run: bun install --frozen-lockfile
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Cache the pinned downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pluxy-app-native
+          key: app-native-pinned-${{ hashFiles('desktop/native/appimage.ts', 'desktop/package.ts') }}
+      - name: Download the builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-build
+          path: ${{ runner.temp }}
+      - name: Unpack the builds
+        working-directory: .
+        run: |
+          tar -C "$RUNNER_TEMP" -I zstd -xf "$RUNNER_TEMP/native-build.tar.zst"
+          rm "$RUNNER_TEMP/native-build.tar.zst"
+      - name: Native test
+        timeout-minutes: 45
+        env:
+          PLUXY_APP_NATIVE_SHARD: ${{ matrix.shard }}
+          PLUXY_APP_NATIVE_SHARD_INDEX: ${{ strategy.job-index }}
+          PLUXY_APP_NATIVE_SHARD_TOTAL: ${{ strategy.job-total }}
+          PLUXY_APP_TEST_SHOTS: ${{ runner.temp }}/native-shots
+          PLUXY_APP_NATIVE_PREBUILT: ${{ runner.temp }}/native-build
+        run: bun run test:native
+      - name: Upload the native test screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-screenshots-${{ matrix.shard }}
+          path: ${{ runner.temp }}/native-shots
+          retention-days: 7
+          if-no-files-found: ignore
+
+  app:
+    if: ${{ !cancelled() }}
+    needs: [checks, native-build, native]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        working-directory: .
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          BUILD: ${{ needs.native-build.result }}
+          NATIVE: ${{ needs.native.result }}
+          SKIP_NATIVE: ${{ inputs.skip-native == true }}
+        run: |
+          echo "checks: $CHECKS; native build: $BUILD; native shards: $NATIVE (skip-native: $SKIP_NATIVE)"
+          [ "$CHECKS" = success ] && { { [ "$BUILD" = success ] && [ "$NATIVE" = success ]; } ||
+            { [ "$SKIP_NATIVE" = true ] && [ "$BUILD" = skipped ] && [ "$NATIVE" = skipped ]; }; }

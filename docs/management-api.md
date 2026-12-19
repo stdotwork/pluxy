@@ -6,7 +6,7 @@ page is the reference for every call. The client API that coding tools use (`/v1
 and is not described here.
 
 The Go types of every request and reply, and a Go client, are in
-[`next/management/`](../next/management/README.md); core's handlers write the same types.
+[`management/`](../management/README.md); core's handlers write the same types.
 
 ## Reaching the API
 
@@ -333,14 +333,14 @@ as passed on, and its wrong keys go on the same count of 50.
 - **Compatibility.** `GET /status` has `management_api`, a number that goes up when a call changes in
   a way an older client would misread. Between such changes fields are only added. The web panel and
   the desktop app know the range of numbers they were built for (`MANAGEMENT_API` in
-  `next/ui/kit/compat.ts`, whose upper end a test keeps equal to `APIVersion`), check it against
+  `ui/kit/compat.ts`, whose upper end a test keeps equal to `APIVersion`), check it against
   `GET /status` while signed in, and show one notice naming the older side when it is outside: a
   `management_api` below the range, or none, means pluxy is older; above it means the page or app is.
   A change that raises the number needs the kit's range moved in the same change.
   Every reply that passed the key check also carries `X-Pluxy-Management-API` (the same number) and
   `X-Pluxy-Version` (core's version), so a client learns them from any call it makes anyway. The
   `pluxy` command reads them from its first reply and warns on standard error when the number is
-  outside the range it speaks (`OldestAPIVersion` to `APIVersion` in `next/management/`); the
+  outside the range it speaks (`OldestAPIVersion` to `APIVersion` in `management/`); the
   Settings > About page of the desktop app names both numbers when they differ.
 
 In the tables, `{id}` of a package is `publisher/name`, written as two path segments. A call's reply
@@ -350,7 +350,7 @@ is the JSON object named in its row; `204` means an empty reply.
 
 ### The index
 
-`GET /v0/management/` replies `{"management_api": <number>, "routes": [{"method", "path"}, ...]}`: every call this core serves, by full path (a `{id}` in a path stands for the thing's ID), sorted by path and then method. It is written from the routes core registers, so it lists exactly what that core answers. It takes the management key like every call. There is no OpenAPI document: the request and reply shapes are in this page and in the Go types of [`next/management/`](../next/management/README.md), and nothing generates them from the code.
+`GET /v0/management/` replies `{"management_api": <number>, "routes": [{"method", "path"}, ...]}`: every call this core serves, by full path (a `{id}` in a path stands for the thing's ID), sorted by path and then method. It is written from the routes core registers, so it lists exactly what that core answers. It takes the management key like every call. There is no OpenAPI document: the request and reply shapes are in this page and in the Go types of [`management/`](../management/README.md), and nothing generates them from the code.
 
 | Call | What it does |
 | --- | --- |

@@ -15,41 +15,41 @@ updates:
         patterns:
           - '*'
   - package-ecosystem: gomod
-    directory: /next
+    directory: /
     schedule:
       interval: monthly
     cooldown:
       default-days: 7
     commit-message:
-      prefix: chore(next)
+      prefix: chore(deps)
     groups:
       gomod:
         patterns:
           - '*'
   - package-ecosystem: cargo
     directories:
-      - /next/app/src-tauri
-      - /next/app-tools
+      - /desktop/src-tauri
+      - /coding-tools
     schedule:
       interval: monthly
     cooldown:
       default-days: 7
     commit-message:
-      prefix: chore(next)
+      prefix: chore(deps)
     groups:
       cargo:
         patterns:
           - '*'
   - package-ecosystem: bun
     directories:
-      - /next/ui
-      - /next/app
+      - /ui
+      - /desktop
     schedule:
       interval: monthly
     cooldown:
       default-days: 7
     commit-message:
-      prefix: chore(next)
+      prefix: chore(deps)
     groups:
       bun:
         patterns:

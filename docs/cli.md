@@ -1524,7 +1524,7 @@ It needs no core. `--kind` says what the package adds:
 | --- | --- |
 | `--id <value>` | the package's ID, publisher/name (default: `local/` and the folder's name, in lower case) |
 | `--kind <value>` | what the package adds: `provider`, `theme`, `rules`, `hook`, `router` or `command` |
-| `--sdk <value>` | pluxy's `next` folder, for a provider, hook, router or command to build against instead of this build's commit |
+| `--sdk <value>` | pluxy's repository root, for a provider, hook, router or command to build against instead of this build's commit |
 | `--json` | print the package's ID, kind, folder and next steps as one JSON object on standard output; errors go to standard error as `{"error":{"code","message"}}` |
 
 With `--json` it prints one JSON object on standard output and nothing on standard error:

@@ -1,10 +1,10 @@
 # Install pluxy from a release
 
-How to put pluxy on a Linux computer or a Mac from a release, with nothing to build and no administrator
-rights, and how to update and remove it; and how to run core on Windows from a release. To build pluxy from source, use the quick start in the
-[README](../README.md#quick-start).
+To try pluxy before the first release, [build from source](../README.md#quick-start).
+When a release is available, choose the download that matches your computer. Core includes
+the web panel. The Linux desktop app connects to a core you run locally or on another computer.
 
-Each GitHub release has a tag like `next-vX.Y.Z` or `next-vX.Y.Z-suffix`. It holds these downloads
+Each GitHub release has a tag like `vX.Y.Z` or `vX.Y.Z-suffix`. It holds these downloads
 for x86_64 (`amd64`) and aarch64 (`arm64`).
 
 | File | What it is |
@@ -13,10 +13,13 @@ for x86_64 (`amd64`) and aarch64 (`arm64`).
 | `pluxy-<version>-darwin-<amd64 or arm64>.tar.gz` | core for macOS, the same parts. What `install.sh` installs on a Mac. Only in releases built while macOS CI is on ([`docs/ci.md`](ci.md#macos-ci)) |
 | `pluxy-<version>-windows-amd64.tar.gz` | core for Windows on x86_64, the same parts with `pluxy.exe`: see [Core on Windows](#core-on-windows) |
 | `pluxy-app-<version>-linux-<amd64 or arm64>.AppImage`, `.deb`, `.rpm` | the desktop app, with its desktop entry and icons |
-| `SHA256SUMS` and `SHA256SUMS.sig` | the SHA-256 of each download above, and its signature |
+| `SHA256SUMS` and `SHA256SUMS.sig` | the SHA-256 of each core archive and desktop package, and the signature on that list |
 | `install.sh` | the installer |
 
 ## Install core for your user
+
+On Linux and macOS, the installer runs without administrator rights. On Windows,
+[unpack the archive](#core-on-windows) instead.
 
 You need `curl`, `tar`, `sha256sum` (or `shasum`), and `minisign` or OpenSSL 3 or newer to check the signature.
 macOS comes with `curl`, `tar` and `shasum`, but its `openssl` cannot check this signature: install
@@ -31,12 +34,12 @@ curl -fsSL https://github.com/stdotwork/pluxy/releases/latest/download/install.s
 
 For a prerelease or a stable release that isn't Latest, choose its tag on the
 [Releases page](https://github.com/stdotwork/pluxy/releases). This also works when no release
-is marked Latest. Set `version` to everything after `next-v`, including any suffix. The example
-installs `next-v1.2.3-beta.1`. For `next-v1.2.3`, set `version=1.2.3` instead.
+is marked Latest. Set `version` to everything after the leading `v`, including any suffix. The example
+installs `v1.2.3-beta.1`. For `v1.2.3`, set `version=1.2.3` instead.
 
 ```bash
 version=1.2.3-beta.1
-curl -fsSL "https://github.com/stdotwork/pluxy/releases/download/next-v${version}/install.sh" -o install.sh &&
+curl -fsSL "https://github.com/stdotwork/pluxy/releases/download/v${version}/install.sh" -o install.sh &&
   sh install.sh --version "$version"
 ```
 
@@ -56,12 +59,12 @@ and reports the version it was asked for, and only then puts files in place:
 It writes no other file and changes no shell startup file: when `~/.local/bin` is not on your
 `PATH` it prints the line to add. It never asks for `sudo`, and refuses to run as root unless you
 name both folders. It will not replace a `pluxy` it did not place. Then run `pluxy setup`, which
-walks through installing providers, signing in and connecting your coding tools
-([cli.md](cli.md#pluxy-setup)).
+walks through installing providers, signing in and connecting your coding tools.
+See [guided setup](cli.md#pluxy-setup) or [send a first request with curl](first-request.md).
 
 | Option | What it does |
 | --- | --- |
-| `--version <version>` | install `X.Y.Z` or `X.Y.Z-suffix` without the `next-v` prefix. Defaults to the release GitHub marks as Latest |
+| `--version <version>` | install `X.Y.Z` or `X.Y.Z-suffix` without the `v` prefix. Defaults to the release GitHub marks as Latest |
 | `--bin-dir <folder>`, `--data-dir <folder>` | put the link and the program elsewhere |
 | `--service`, `--no-service` | run [`pluxy service install`](cli.md#pluxy-service-install) at the end, or never; with neither, a terminal is asked, unless the service is installed already, and anything else says no |
 | `--yes` | ask nothing |
@@ -88,47 +91,78 @@ coding tools, extensions, service and data, it removes the link and the program 
 
 ## Core on Windows
 
-`install.sh` is for Linux. On Windows, check the archive and its signature as [Check a download by hand](#check-a-download-by-hand) shows (in PowerShell, `Get-FileHash -Algorithm SHA256 <file>` prints the SHA-256 to compare with the archive's line in `SHA256SUMS`), then unpack it
-where you want pluxy to live, for example with `tar -xf pluxy-<version>-windows-amd64.tar.gz` in a
-terminal. That gives the folder `pluxy-<version>-windows-amd64`, holding `pluxy.exe`, `bundled\` and
-the notices. Run `pluxy.exe setup` from it. `pluxy update` updates this folder in place and keeps
-the version it replaced in `previous\` there ([cli.md](cli.md#pluxy-update)); `pluxy uninstall`
-removes `previous\` and leaves the folder for you to delete. The desktop app's setup program installs
-into `%LOCALAPPDATA%\Programs\pluxy` and carries its own core, so it needs none of this.
+Download the Windows archive and [verify it](#check-a-download-by-hand). In PowerShell,
+replace `<version>` with the version in the file name.
+
+```powershell
+tar -xf "pluxy-<version>-windows-amd64.tar.gz"
+cd "pluxy-<version>-windows-amd64"
+.\pluxy.exe setup
+```
+
+Keep `pluxy.exe`, `bundled` and the notices together. [Update](cli.md#pluxy-update) replaces
+the files in this folder and keeps the old version in `previous`. [Uninstall](cli.md#pluxy-uninstall)
+removes `previous` and leaves the unpacked folder for you to delete.
 
 ## The desktop app
 
-Download the file for your system from the release and check it against `SHA256SUMS`:
+Choose a Linux package for your architecture and [verify it](#check-a-download-by-hand).
+Install the file you downloaded, using its full name in place of the example.
 
-```bash
-sha256sum --check --ignore-missing SHA256SUMS
-```
+| System | Command |
+| --- | --- |
+| Debian or Ubuntu | `sudo apt install ./pluxy-app-<version>-linux-amd64.deb` |
+| Fedora | `sudo dnf install ./pluxy-app-<version>-linux-amd64.rpm` |
+| openSUSE | `sudo zypper install ./pluxy-app-<version>-linux-amd64.rpm` |
+| Other Linux distributions | Make the AppImage executable with `chmod +x`, then run it. |
 
-- Debian and Ubuntu: `sudo apt install ./pluxy-app-<version>-linux-amd64.deb`
-- Fedora and openSUSE: `sudo dnf install ./pluxy-app-<version>-linux-amd64.rpm`
-- Any other system: make the AppImage executable (`chmod +x`) and run it.
-
-The packages install the desktop entry `pluxy` and its icons, and need WebKitGTK 4.1, GTK 3 and the
-Ayatana AppIndicator library, which the package managers fetch. The app does not carry a core: it
-connects to one on this computer (the one `install.sh` put there) or on another.
+The app needs WebKitGTK 4.1, GTK 3 and the Ayatana AppIndicator library. The package
+manager installs these dependencies for the `.deb` and `.rpm` packages. Open pluxy and
+connect to your running core. To update the app, verify and install the new package.
 
 ## Check a download by hand
 
-```bash
-sha256sum --check --ignore-missing SHA256SUMS
-minisign -V -p pluxy-release.pub -m SHA256SUMS
+Download `SHA256SUMS` and `SHA256SUMS.sig` from the same release as the archive or desktop
+package. Put all three files in one folder. You also need minisign and the release public key.
+Save these two lines as `pluxy-release.pub`. Replace the second line with the value of
+`release_public_key` from a trusted copy of `install.sh`, without the quotes.
+
+```text
+untrusted comment: pluxy release key
+<release public key>
 ```
 
-`pluxy-release.pub` holds two lines: a comment line that starts `untrusted comment:` and the key in
-`install.sh` (`release_public_key`). The signature is minisign's, by the key `pluxy-pack -keygen`
-makes ([protocol.md](protocol.md#signed-indexes)).
+In that folder, verify the signature on the checksum list first.
+
+```bash
+minisign -V -p pluxy-release.pub -m SHA256SUMS -x SHA256SUMS.sig
+```
+
+Stop if verification fails. Otherwise, check the file itself.
+
+- **Linux.** Run `sha256sum --check --ignore-missing SHA256SUMS`. Check that the exact file
+  you plan to install appears with `OK`.
+- **macOS.** Run `shasum -a 256 <file>` and compare the result with that file's line in `SHA256SUMS`.
+- **Windows.** Run `Get-FileHash -Algorithm SHA256 <file>` in PowerShell and compare the result
+  with that file's line in `SHA256SUMS`.
+
+Only install a file whose checksum matches.
 
 ## For maintainers: the release key
 
-A tag `next-vX.Y.Z` or `next-vX.Y.Z-suffix` runs `next-release.yml`, which builds the downloads above
+A tag `vX.Y.Z` or `vX.Y.Z-suffix` runs `release.yml`, which builds the downloads above
 and uploads them to that tag's release. The workflow creates releases without marking them Latest
 and marks tags with a suffix as prereleases. It signs `SHA256SUMS` with the key in the repository secret
 `PLUXY_RELEASE_SIGNING_KEY` and stops, uploading nothing, when the secret is not set or is not the key
-whose public half `install.sh` holds. To make the key, run `go run ./cmd/pluxy-pack -keygen
-<path>` in `next/`: keep `<path>.key` (its two lines) in that secret, and put the second line of
-`<path>.pub` between the quotes of `release_public_key` in `install.sh`.
+whose public half `install.sh` holds.
+
+To make a signing key, run `go run ./cmd/pluxy-pack -keygen <path>` from the repository root with a path
+outside the checkout. Keep both lines of `<path>.key` in the repository secret. Copy **only
+the second line of `<path>.pub`** into both places that check a release.
+
+- Set `release_public_key` in [install.sh](../install.sh) for new installs.
+- Set `ReleaseKey` in [the updater](../internal/selfupdate/release.go) for `pluxy update`.
+
+From the repository root, run `go test -count=1 -run '^TestReleaseKeyIsTheInstallers$' ./internal/selfupdate`
+to check that the two values match. This check also passes when both are empty.
+[Rehearsing the install](ci.md#test-the-installer-locally) uses a temporary key.
