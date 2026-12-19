@@ -1967,6 +1967,7 @@ async function main(): Promise<number> {
       "usage-omp",
       "usage-pi",
       "usage-opencode",
+      "usage-hermes",
     ].filter((t) => existsSync(join(appTools, t, "Cargo.toml")));
     if (usageTools.length > 0) {
       build(

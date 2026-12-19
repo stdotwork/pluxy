@@ -14,6 +14,7 @@ import {
 import { join } from "node:path";
 import { artifact, type Fixture, platform, writeTrustProfile } from "./admission";
 import { native, PAGE_SCRIPT, pack as packPackage, summary } from "./routing";
+import { HERMES_CANARIES, HERMES_ID, hermesExpected, hermesHome } from "./usage-hermes";
 import { OMP_CANARIES, OMP_ID, ompExpected, ompHome } from "./usage-omp";
 import { PI_CANARIES, PI_ID, piExpected, piHome } from "./usage-pi";
 
@@ -1088,7 +1089,8 @@ export function buildUsageFixtures(
   const packages: Record<string, object> = {};
   const omp = pack(root, tools, "usage-omp", join(target, "usage-omp"), publicKey, privateKey);
   const pi = pack(root, tools, "usage-pi", join(target, "usage-pi"), publicKey, privateKey);
-  for (const p of [hub, parser, peer, codex, claude, omp, pi, opencode]) {
+  const hermes = pack(root, tools, "usage-hermes", join(target, "usage-hermes"), publicKey, privateKey);
+  for (const p of [hub, parser, peer, codex, claude, omp, pi, opencode, hermes]) {
     if (p) packages[p.id] = { releases: [{ version: p.version, artifacts: { [platform()]: p.entry } }] };
   }
   writeFileSync(curated, JSON.stringify({ registry_version: 0, packages }));
@@ -1101,6 +1103,7 @@ export function buildUsageFixtures(
   const ompWrites = ompHome(home);
   const piWrites = piHome(home);
   const opencodeFiles = opencodeHome(root, home);
+  const hermesFiles = hermesHome(root, home);
   writeFileSync(
     join(root, "expect.json"),
     JSON.stringify({
@@ -1118,6 +1121,7 @@ export function buildUsageFixtures(
         [OMP_ID]: omp?.version ?? "0.1.0",
         [PI_ID]: pi?.version ?? "0.1.0",
         [OPENCODE_ID]: opencode?.version ?? "0.1.0",
+        [HERMES_ID]: hermes?.version ?? "0.1.0",
       },
       sha256: {
         [HUB_ID]: hub?.sha256 ?? null,
@@ -1128,6 +1132,7 @@ export function buildUsageFixtures(
         [OMP_ID]: omp?.sha256 ?? null,
         [PI_ID]: pi?.sha256 ?? null,
         [OPENCODE_ID]: opencode?.sha256 ?? null,
+        [HERMES_ID]: hermes?.sha256 ?? null,
       },
       bin: {
         [HUB_ID]: hub?.bin ?? "bin/agent-usage",
@@ -1138,6 +1143,7 @@ export function buildUsageFixtures(
         [OMP_ID]: omp?.bin ?? "bin/usage-omp",
         [PI_ID]: pi?.bin ?? "bin/usage-pi",
         [OPENCODE_ID]: opencode?.bin ?? "bin/usage-opencode",
+        [HERMES_ID]: hermes?.bin ?? "bin/usage-hermes",
       },
       root: usageRoot,
       writes: {
@@ -1230,12 +1236,42 @@ export function buildUsageFixtures(
         },
         reports: opencodeExpected(),
       },
+      hermes: {
+        id: HERMES_ID,
+        files: hermesFiles,
+        canaries: HERMES_CANARIES,
+        syncs: {
+          first: { listed: 2, changed: 2, read: 2, failed: 0 },
+          repeat: { listed: 2, changed: 0, read: 0, failed: 0 },
+          after: { listed: 3, changed: 1, read: 1, failed: 0 },
+        },
+        reports: hermesExpected({
+          now: NOW,
+          offsets: OFFSETS,
+          days: DAYS,
+          others: [
+            { id: CLAUDE_ID, label: "Claude Code", status: "active", total: 8555, active_days: 2 },
+            { id: CODEX_ID, label: "Codex", status: "active", total: 5930, active_days: 2 },
+            { id: OMP_ID, label: "Oh My Pi", status: "archived", total: 3645, active_days: 3 },
+            { id: PI_ID, label: "Pi", status: "archived", total: 3345, active_days: 3 },
+            { id: OPENCODE_ID, label: "OpenCode", status: "archived", total: 2335, active_days: 2 },
+            { id: PARSER_ID, label: "Fixture", status: "archived", total: 1547, active_days: 4 },
+          ],
+        }),
+      },
     }),
   );
   const nonce = writeTrustProfile(home, [curated], publicKey);
   return {
     registries: [{ name: "curated", url: curated }],
     nonce,
-    canaries: [...CODEX_CANARIES, ...CLAUDE_CANARIES, ...OMP_CANARIES, ...PI_CANARIES, ...OPENCODE_CANARIES],
+    canaries: [
+      ...CODEX_CANARIES,
+      ...CLAUDE_CANARIES,
+      ...OMP_CANARIES,
+      ...PI_CANARIES,
+      ...OPENCODE_CANARIES,
+      ...HERMES_CANARIES,
+    ],
   };
 }
