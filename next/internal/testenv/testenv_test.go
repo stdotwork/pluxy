@@ -113,6 +113,11 @@ func TestPrivateFile(t *testing.T) {
 	if err := os.WriteFile(open, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(open, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if ok, err := PrivateFile(open); ok || err != nil {
 		t.Errorf("a file anyone may read: PrivateFile = %v, %v", ok, err)
 	}

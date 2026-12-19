@@ -140,6 +140,11 @@ func TestT3MCPEntryReadsBothFormsAndRefusesWhatT3CodeWouldRefuse(t *testing.T) {
 func TestT3CodeAgentToolsConnectAndDisconnectLeaveTheFileAsItWas(t *testing.T) {
 	before := `{"theme":"dark","mcpServers":{"playwright":{"command":"npx","args":["@playwright/mcp@latest"]}},"usageLimitSources":{"other":{"kind":"http","url":"https://q.example"}}}`
 	e := startT3CodeCore(t, agentProgram, before)
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(e.settings, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if got := e.tool(t); got.AgentTools != management.AgentToolsOff || !got.Installed {
 		t.Fatalf("before: %+v", got)
 	}
