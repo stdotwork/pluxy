@@ -79,25 +79,31 @@ export function ConfigHistory(props: {
 
   const review = async (entry: ConfigHistoryEntry) => {
     setError(undefined);
+    setMessage(undefined);
     const r = await api.configRevision(entry.id);
     if (r.status === 401) return unauthorized();
-    if (r.body) setOpen(r.body);
-    else setError(t("restoreFailed", { error: problem(r) ?? "" }));
+    if (!r.body) setError(t("restoreFailed", { error: problem(r) ?? "" }));
+    else if (r.body.kind === "config" && !r.body.now_hash) setError(t("restoreUnverified"));
+    else setOpen(r.body);
   };
 
   const restore = async (version: ConfigHistoryVersion) => {
     props.setBusy(true);
     setError(undefined);
     setMessage(undefined);
-    const r = await api.restoreConfig(version.id, version.kind === "config" ? undefined : version.now_hash);
+    const r = await api.restoreConfig(version.id, version.now_hash);
     props.setBusy(false);
     if (r.status === 401) return unauthorized();
+    setOpen(undefined);
+    if (version.kind === "config" && r.status === 412) {
+      setError(t("restoreStale"));
+      reload();
+      return;
+    }
     if (r.status < 200 || r.status >= 300) {
-      setOpen(undefined);
       setError(t("restoreFailed", { error: problem(r) ?? "" }));
       return;
     }
-    setOpen(undefined);
     const notes = r.body?.notes ?? [];
     setMessage(notes.length ? t("restoredWith", { notes: notes.join("; ") }) : t("restored"));
     reload();
