@@ -876,8 +876,10 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
 ## Containers
 
 The image (`next/Dockerfile`) runs core as user and group 65532 with working folder `/config` and
-starts `pluxy -config /config/config.json`. `/config` is the one folder it writes to: the config,
-credentials, packages, usage and logs. The extensions' sockets and scratch files go to `/tmp`.
+starts `pluxy -config /config/config.json`. It sets `PLUXY_HOME=/config` so commands such as
+`docker compose exec core pluxy status` find the same config from any working folder.
+Core keeps its config, credentials, packages, usage and logs in `/config`. The extensions'
+sockets and scratch files go to `/tmp`.
 
 On a first start with an empty `/config`, core writes a config that listens on `0.0.0.0:8400` with
 `"management_allow_remote": true`, because requests from the host arrive through Docker's network
@@ -895,10 +897,13 @@ The second command makes a management key and prints it once (core keeps only it
 `/config` in the named volume `pluxy-config` and publishes both ports on this machine only. A
 panel opened at `127.0.0.1` or `localhost` loads extension pages from port 8401 of the same
 computer, so publish 8401 on the same port of the host; to open the panel by another name, or
-publish the pages on another port, set [`extension_pages.url`](#extension_pages). To keep
-the files in a folder of the host instead, mount it at `/config` and make it writable by user
-65532 (`chown -R 65532:65532 <folder>`); `credentials/` and `state/` in it are readable by 65532
-alone.
+publish the pages on another port, set [`extension_pages.url`](#extension_pages).
+
+With rootless Docker, a new named volume at `/config` inherits the image's folder ownership.
+Reuse the volume when you recreate the container. Core reads the saved config and ignores
+`PLUXY_INIT_LISTEN` and `PLUXY_INIT_PAGES_LISTEN` once that file exists. For a bind mount,
+the host folder must be writable by UID 65532 **inside the container**. Rootless Docker can
+map that UID to a different one on the host. Keep `credentials/` and `state/` private to that user.
 
 The image's health check runs every 30 s: `wget` of `http://127.0.0.1:8400/healthz`; with another
 port or `tls.enable`, override it.
