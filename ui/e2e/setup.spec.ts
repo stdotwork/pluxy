@@ -47,6 +47,22 @@ test("Control K in Setup's focused window opens no menu, there or once the perso
   await expect(page.getByRole("combobox")).toBeFocused();
 });
 
+test("retrying a failed first run puts keyboard focus on the recovered step", async ({ page }) => {
+  await page.route("**/v0/management/accounts", (route) => route.abort(), { times: 1 });
+  await openPanel(page, core);
+  await signIn(page, core);
+
+  const alert = setupFocus(page).getByRole("alert");
+  await expect(alert).toContainText("Could not read setup.");
+  await alert.getByRole("button", { name: "Try again" }).press("Enter");
+
+  await expect(page.getByRole("heading", { level: 2, name: "Here is what pluxy found" })).toBeFocused();
+  const again = page.getByRole("button", { name: "Look again" });
+  await expect(again).toBeEnabled();
+  await page.keyboard.press("Tab");
+  await expect(again).toBeFocused();
+});
+
 test("a first run opens Setup, and its steps lead from Found to Home", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
