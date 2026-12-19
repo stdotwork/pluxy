@@ -81,9 +81,20 @@ version by itself once the requests it serves have finished; the config, sign-in
 installed extensions stay as they are. `pluxy update --check` only says whether a newer pluxy is out,
 and core checks that once a day while `update.check` is on ([config.md](config.md#update)).
 
-Running `install.sh` again works too: it downloads and checks the new release, then swaps the
-program folder in one step, so a failed download or check changes nothing, and keeps no earlier
-version. If pluxy runs as a service, restart it with `pluxy service restart`.
+Running `install.sh` again works too. It downloads and checks the new release before replacing
+the program folder. A failed download or check changes nothing. A successful reinstall removes
+the copy it just replaced. If pluxy runs as a service, restart it with `pluxy service restart`.
+
+If Ctrl+C, TERM or HUP interrupts a reinstall between the two folder moves, the installer
+puts the old folder and its receipt back. Once the new folder is in place,
+the existing command link points to the new program. Run the installer again with the same
+folders to finish an interrupted install or create a missing link.
+
+If the installer cannot restore the old folder, it prints its location. A forced kill can
+also leave the old install in `.pluxy-core.XXXXXX/previous` in the data directory (the six
+characters after the dot vary). To restore it by hand, first make sure no installer is running,
+its `install.json` names your installation and there is no file, folder or link at `pluxy-core`.
+Move that `previous` folder back to `pluxy-core`. Leave other attempts alone.
 
 `pluxy uninstall` takes pluxy off the computer ([cli.md](cli.md#pluxy-uninstall)): after the
 coding tools, extensions, service and data, it removes the link and the program folder that
