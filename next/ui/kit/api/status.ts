@@ -16,6 +16,7 @@ export interface ExtensionStatus {
   restarts: number;
   crashes_in_a_row: number;
   last_error?: string;
+  retry_at?: string;
   active_requests: number;
   current: boolean;
 }

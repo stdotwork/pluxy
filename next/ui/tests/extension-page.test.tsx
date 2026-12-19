@@ -2,6 +2,7 @@ import { expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import type { Package } from "../kit/api";
 import { ExtensionPage, extensionAddress } from "../kit/pages/extension";
+import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import {
   attribute,
   buttonNamed,
@@ -581,6 +582,66 @@ test("an extension that could not start, crashed or kept crashing says so and wh
     expect(note.textContent, state).toContain("Turn it off and on again to try once more, or remove it.");
     expect(attribute(note, "data-tone")).toBe("bad");
   }
+});
+
+test("a scheduled retry shows when pluxy will try again and clears on recovery", async () => {
+  for (const state of ["crashed", "quarantined"]) {
+    const retryAt = new Date(Date.now() + 60_000).toISOString();
+    const w = world({
+      hash: CLAUDE,
+      stream: {},
+      packages: [claude({ state })],
+      copies: [copy("pluxy/claude", { state, retry_at: retryAt })],
+    });
+    const m = await w.mount(<ExtensionPage />);
+    const note = callout(m.root) as FakeNode;
+    expect(note.textContent, state).toContain("pluxy will try again at ");
+    expect(attribute(all(note, "time")[0] as FakeNode, "dateTime")).toBe(retryAt);
+    expect(note.textContent).not.toContain("Turn it off");
+
+    w.packages[0] = claude();
+    await w.emit({
+      type: "package.changed",
+      data: { id: "pluxy/claude", old_state: state, state: "active" },
+    });
+    expect(stateOf(m.root)).toBe("On");
+    expect(callout(m.root)).toBeUndefined();
+  }
+});
+
+test("without a matching scheduled retry the extension keeps its manual recovery steps", async () => {
+  const scheduled = { state: "crashed", retry_at: new Date(Date.now() + 60_000).toISOString() };
+  for (const runtime of [
+    copy("pluxy/claude", { state: "crashed" }),
+    copy("pluxy/codex", scheduled),
+    copy("pluxy/claude", { ...scheduled, current: false }),
+    copy("pluxy/claude", { ...scheduled, version: "1.3.0" }),
+    copy("pluxy/claude", { ...scheduled, state: "quarantined" }),
+    copy("pluxy/claude", { ...scheduled, retry_at: "invalid" }),
+  ]) {
+    const w = world({ hash: CLAUDE, packages: [claude({ state: "crashed" })], copies: [runtime] });
+    const m = await w.mount(<ExtensionPage />);
+    expect(callout(m.root)?.textContent).toContain("Turn it off and on again");
+    expect(m.text()).not.toContain("pluxy will try again");
+  }
+});
+
+test("a failure managed on the home respects privacy and offers no local recovery steps", async () => {
+  const error = "Could not start for reader@example.invalid";
+  const w = world({
+    hash: CLAUDE,
+    packages: [claude({ home: "Desk home", state: "crashed", error })],
+    copies: [copy("pluxy/claude", { state: "crashed", last_error: error })],
+  });
+  const m = await w.mount(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <ExtensionPage />
+    </PrivacyContext.Provider>,
+  );
+  expect(m.text()).toContain("Managed on your home Desk home");
+  expect(m.text()).toContain("It stopped after a crash");
+  expect(m.text()).not.toContain("Turn it off and on again");
+  expect(m.text()).not.toContain("reader@example.invalid");
 });
 
 test("Details has the version, where it came from, a short checksum and the running copy", async () => {
