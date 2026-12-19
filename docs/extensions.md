@@ -898,6 +898,33 @@ for one run:
 
 A trial is never written to the packages record, so a restart of core forgets it.
 
+## Update Go extension imports
+
+If your extension uses `github.com/stdotwork/pluxy/next`, change the module you require in
+`go.mod` to `github.com/stdotwork/pluxy`. Update the imports in your code and tests using the
+table below. Keep any subpackage name, so `github.com/stdotwork/pluxy/next/format/openaichat`
+becomes `github.com/stdotwork/pluxy/sdk/format/openaichat`.
+
+| Old import path | New path |
+| --- | --- |
+| `github.com/stdotwork/pluxy/next/sdk` | `github.com/stdotwork/pluxy/sdk` |
+| `github.com/stdotwork/pluxy/next/bounded` | `github.com/stdotwork/pluxy/sdk/bounded` |
+| `github.com/stdotwork/pluxy/next/conformance` | `github.com/stdotwork/pluxy/sdk/conformance` |
+| `github.com/stdotwork/pluxy/next/format` | `github.com/stdotwork/pluxy/sdk/format` |
+| `github.com/stdotwork/pluxy/next/llm` | `github.com/stdotwork/pluxy/sdk/llm` |
+| `github.com/stdotwork/pluxy/next/protocol` | `github.com/stdotwork/pluxy/sdk/protocol` |
+| `github.com/stdotwork/pluxy/next/quotereader` | `github.com/stdotwork/pluxy/sdk/quotereader` |
+| `github.com/stdotwork/pluxy/next/wirecase` | `github.com/stdotwork/pluxy/sdk/wirecase` |
+| `github.com/stdotwork/pluxy/next/management` | `github.com/stdotwork/pluxy/management` |
+| `github.com/stdotwork/pluxy/next/corpus` | `github.com/stdotwork/pluxy/tests/corpus` |
+| `github.com/stdotwork/pluxy/next/geminiembed` | `github.com/stdotwork/pluxy/internal/geminiembed` |
+| `github.com/stdotwork/pluxy/next/openaiapi` | `github.com/stdotwork/pluxy/internal/openaiapi` |
+| `github.com/stdotwork/pluxy/next/span` | `github.com/stdotwork/pluxy/internal/span` |
+
+Go prevents outside extensions from importing `geminiembed`, `openaiapi` and `span` now that
+they live under `internal/`. Replace any calls to them in your extension. The Go packages
+`errclass` and `secret` were removed with no replacement aliases.
+
 ## Ways to install a package
 
 `pluxy ext install` takes the package's source as its first argument. Every source goes through the

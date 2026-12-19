@@ -27,4 +27,5 @@
 - [Build and test instructions](../AGENTS.md) and [continuous integration](ci.md)
 - [Source tree](source.md) and [architecture](architecture.md), including the path of a request and the test fakes
 - [Write an extension](extensions.md) and [look up the extension protocol](protocol.md)
+- [Update Go extension imports](extensions.md#update-go-extension-imports)
 - [Product direction](design/product.md), [design decisions](design/decisions.md) and [how the comparison tests work](design/corpus.md)
