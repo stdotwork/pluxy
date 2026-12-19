@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/contrib"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 type skipAccount struct {

@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stdotwork/pluxy/bounded"
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/bounded"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const freeUsageCooldownMS = 24 * 60 * 60 * 1000

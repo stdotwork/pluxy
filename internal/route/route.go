@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/contrib"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
-	"github.com/stdotwork/pluxy/span"
+	"github.com/stdotwork/pluxy/internal/span"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 type Config struct {

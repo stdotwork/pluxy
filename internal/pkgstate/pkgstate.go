@@ -16,9 +16,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/private"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/bounded"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var (

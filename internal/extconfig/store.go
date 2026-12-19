@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	"github.com/stdotwork/pluxy/internal/private"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const maxFile = 4 << 20

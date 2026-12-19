@@ -3,7 +3,7 @@ package sdk
 import (
 	"os"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 // TestLoginHost returns v, a login or token endpoint an account's settings name, only when the

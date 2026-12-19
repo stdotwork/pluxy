@@ -1,4 +1,4 @@
-protocol/**
+sdk/protocol/**
 docs/protocol.md
 internal/cred/**
 internal/private/**

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func TestOnlyOpenRouterIsTrustedToReportUSD(t *testing.T) {

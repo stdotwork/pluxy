@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/conformance"
 	"github.com/stdotwork/pluxy/internal/testenv"
-	"github.com/stdotwork/pluxy/wirecase"
-	"github.com/stdotwork/pluxy/wirecase/wirecasetest"
+	"github.com/stdotwork/pluxy/sdk/conformance"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
+	"github.com/stdotwork/pluxy/sdk/wirecase/wirecasetest"
 )
 
 const ClientID = "app_EMoamEEZ73f0CkXaXp7hrann"

@@ -61,7 +61,7 @@ jobs:
           is_doc() {
             case $1 in
               docs/*.md | .github/pull_request_template.md | management/README.md | \
-                ui/README.md | desktop/README.md | protocol/README.md | tests/corpus/README.md | \
+                ui/README.md | desktop/README.md | sdk/protocol/README.md | tests/corpus/README.md | \
                 coding-tools/README.md)
                 return 0 ;;
               */*) return 1 ;;
@@ -104,7 +104,7 @@ jobs:
             case $path in .github/*) run[workflow-lint]=true ;; esac
             case $path in .github/workflows/docs-check.yml) run[docs-check]=true ;; esac
             case $path in
-              desktop/* | ui/* | protocol/testdata/app-manifests/* | go.mod | go.sum | \
+              desktop/* | ui/* | sdk/protocol/testdata/app-manifests/* | go.mod | go.sum | \
                 .github/workflows/next-app-platforms.yml | coding-tools/execution/* | \
                 coding-tools/lib/program/* | coding-tools/lib/files/* | coding-tools/Cargo.toml | \
                 coding-tools/Cargo.lock)

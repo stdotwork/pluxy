@@ -17,13 +17,13 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/stdotwork/pluxy/format"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/testenv"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/format"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestMain(m *testing.M) {

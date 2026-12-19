@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const FiveHours = 5 * 60 * 60

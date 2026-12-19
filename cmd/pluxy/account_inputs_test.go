@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestCLIAccountAddRefusesAnInputTheSignInDoesNotTake(t *testing.T) {

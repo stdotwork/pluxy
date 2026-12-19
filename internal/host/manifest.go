@@ -16,7 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/extconfig"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/routers"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const ManifestFile = "pluxy-extension.json"

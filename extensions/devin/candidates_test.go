@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/devin/devintest"
-	"github.com/stdotwork/pluxy/format/geminigenerate"
-	"github.com/stdotwork/pluxy/format/openaichat"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
+	"github.com/stdotwork/pluxy/sdk/format/openaichat"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestCandidateCountDropped(t *testing.T) {

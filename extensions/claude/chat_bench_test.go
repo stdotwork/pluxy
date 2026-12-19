@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/format/anthropicmessages"
-	"github.com/stdotwork/pluxy/format/openaichat"
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/sdk/format/openaichat"
 )
 
 func agentChatBody() []byte {

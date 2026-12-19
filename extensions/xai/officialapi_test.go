@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func withSettings(t *testing.T, srv *xaitest.Server, extra map[string]any) json.RawMessage {

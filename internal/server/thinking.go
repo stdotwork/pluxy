@@ -3,7 +3,7 @@ package server
 import (
 	"encoding/json"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func TakeThinkingSuffix(req *llm.Request) {

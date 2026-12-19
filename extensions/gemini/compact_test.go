@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/gemini/geminitest"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const compactSampleBody = `{"model":"gemini-2.5-pro","instructions":"You are a coding agent.",` +

@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/packages"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 const (

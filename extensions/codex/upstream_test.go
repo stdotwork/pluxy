@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/conformance"
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
-	"github.com/stdotwork/pluxy/format/openairesponses"
-	"github.com/stdotwork/pluxy/format/sse"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/conformance"
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
+	"github.com/stdotwork/pluxy/sdk/format/sse"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func TestServiceUnavailableIsRetrySafe(t *testing.T) {

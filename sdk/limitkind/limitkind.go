@@ -3,7 +3,7 @@ package limitkind
 import (
 	"strings"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 var shortWindowPhrases = []string{"per min", "perminute", "per_minute", "per second", "per_second"}

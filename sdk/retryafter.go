@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 // MaxRetryAfter is the longest wait RetryAfter reports: 366 days, so a yearly quota reset still

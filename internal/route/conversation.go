@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"hash/maphash"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 var printSeed = maphash.MakeSeed()

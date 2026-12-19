@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"github.com/stdotwork/pluxy/format/openairesponses"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 var removedFields = []string{"generate", "prompt_cache_retention", "safety_identifier", "stream_options", "client_metadata"}

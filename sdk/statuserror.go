@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk/limitkind"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 // StatusBody is what StatusError read from an upstream's error reply.

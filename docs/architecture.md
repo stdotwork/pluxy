@@ -14,21 +14,21 @@ folder is named.
 | `cmd/pluxy-bench` | The latency and memory benchmark; `-check` is the CI budget check |
 | `cmd/pluxy-commentcheck` | The CI check that fails a change adding a comment `AGENTS.md` does not allow (`make comment-check`) |
 | `internal/` | Core's packages (below) |
-| `llm` | The internal request and event model every format translates to and from |
-| `format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
-| `protocol` | The extension protocol's frames, and secret redaction |
+| `sdk/llm` | The request and event model that core and extensions share |
+| `sdk/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
+| `sdk/protocol` | The extension protocol's frames, and secret redaction |
 | `sdk` | The Go SDK for writing an extension |
 | `extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Ollama Cloud (`ollama-quota`) and Z.ai (`zai-quota`), quota readers that share `quotereader`, Quota history (`quota-history`), a chart piece for each account's page with no program, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
 | `management` | The management API's Go types and client |
-| `quotereader` | What the quota-reader extensions share, with a fake upstream for their tests in `quotereadertest` |
-| `wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
-| `bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
+| `sdk/quotereader` | What the quota-reader extensions share, with a fake upstream for their tests in `quotereadertest` |
+| `sdk/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
+| `sdk/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
 | `errclass` | `errclass.Class`: an error's class as data that code sets and checks, never matched in message text |
-| `openaiapi` | The forwarding of OpenAI's embeddings, audio and `openai.rest` calls that the `codex` (API keys) and `openai-compatible` extensions share: each passes its base URL, key header, client and error mapping |
-| `geminiembed` | The checks on Gemini embedContent shapes and the reply writer that the `gemini` and `openai-compatible` extensions share |
-| `span` | `span.FromMillis`: checks millisecond settings against `span.Max` (30 days) so huge or negative values do not wrap |
+| `internal/openaiapi` | The forwarding of OpenAI's embeddings, audio and `openai.rest` calls that the `codex` (API keys) and `openai-compatible` extensions share: each passes its base URL, key header, client and error mapping |
+| `internal/geminiembed` | The checks on Gemini embedContent shapes and the reply writer that the `gemini` and `openai-compatible` extensions share |
+| `internal/span` | `span.FromMillis`: checks millisecond settings against `span.Max` (30 days) so huge or negative values do not wrap |
 | `secret` | `secret.Value`: a key or token that printing and logging show as `[redacted]` and that encoding refuses |
-| `conformance` | The extension conformance kit |
+| `sdk/conformance` | The extension conformance kit |
 | `tests/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
 | `tests/e2e` | End-to-end tests that build and run core and extensions |
 | `examples` | Example extensions (`oauth`, `scripted`, `pieces`, `auto`, `weekly-pacing`, `count`) |
@@ -99,8 +99,8 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
 ## The path of one request
 
 1. `internal/server/server.go` receives the request, checks the client key, and parses the
-   body into an `llm.Request` (`llm/llm.go`) with the `ParseRequest` of the client's format in
-   `format/<format>/request.go`.
+   body into an `llm.Request` (`sdk/llm/llm.go`) with the `ParseRequest` of the client's format in
+   `sdk/format/<format>/request.go`.
    Gemini clients are served under both `/v1beta` and `/v1`; a model and its method are split at
    the last colon, a stream asked for without `alt=sse` is one JSON array as Google sends it, and
    `models.go` answers a Google client's model list in Google's shape, a page at a time, and an
@@ -140,7 +140,7 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
 2. `internal/server/route.go` hands it to `internal/route` (`Router.Generate`), which
    picks an account, tracks cooldowns and decides every retry. Extensions never retry on their own.
 3. `internal/host/managed.go` makes sure the account's extension is running and sends a call
-   frame (`protocol/protocol.go`) over a local socket.
+   frame (`sdk/protocol/protocol.go`) over a local socket.
 4. The extension (`sdk/sdk.go` calls its handler, for example in
    `extensions/openai-compatible/main.go`) sends the upstream request through `sdk.Upstream`
    (`sdk/upstream.go`), which applies the account's proxy, headers and payload rules.
@@ -155,7 +155,7 @@ came (Codex, an OpenAI-compatible account on the Responses wire) get it unchange
 the OpenAI-compatible (Chat wire), Claude, Gemini, Antigravity and xAI extensions call
 `sdk.CompactionTurn` (`sdk/compaction.go`) first: it runs the extension's own
 `/v1/responses/compact` handler on the request without the trigger and writes that reply as a
-Response whose one output item is a `compaction` item (`format/openairesponses/compaction.go`).
+Response whose one output item is a `compaction` item (`sdk/format/openairesponses/compaction.go`).
 xAI does not take the trigger on `/v1/responses`, so its handler posts the request to xAI's
 `/v1/responses/compact`, and xAI's own compaction item goes to the client as it came. The other
 handlers ask the model for a summary (Antigravity through its normal generate call, with the
@@ -272,7 +272,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - `limitkind.Of` (`sdk/limitkind`) reads an upstream error's text and says whether it is a rate
   limit, a used-up quota or neither. `sdk.StatusError`, the provider extensions and the stream
   decoders use it where the upstream names no code of its own; the decoders also map an error's
-  type and code (`format/internal/streamerror`), so a request-caused error does not cool an
+  type and code (`sdk/format/internal/streamerror`), so a request-caused error does not cool an
   endpoint. `sdk.RefusesModel` reads a 403's message the same way, so a refusal of one model rests
   that model and not the account.
 - `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
@@ -403,19 +403,22 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   the models itself instead.
 - A Codex account that signs in with an OpenAI API key also serves embeddings, speech,
   transcriptions, translations and `openai.rest` (files, uploads, batches, stored responses) the
-  way an OpenAI-compatible account does: `openaiapi` holds that forwarding, and
+  way an OpenAI-compatible account does: `internal/openaiapi` holds that forwarding, and
   both extensions call it with their own base URL, key header and error mapping
   (`extensions/codex/openaiapi.go`). A ChatGPT subscription and a Sign in with ChatGPT account
   refuse those formats with a retryable, credential-scoped `unsupported` error.
 
 ## Translation
 
-`llm/llm.go` is the internal model (`Request`, `Item`, `Part`, `Event`). Each format package in
-`format/` has `ParseRequest`, `EncodeRequest`, `NewStreamDecoder`, `NewStreamWriter` and
+Core and provider extensions share the Go code in `sdk/format/`. Start there to change how
+core parses a client request or how an extension translates it for an upstream.
+
+`sdk/llm/llm.go` defines the shared model (`Request`, `Item`, `Part`, `Event`). Each format package in
+`sdk/format/` has `ParseRequest`, `EncodeRequest`, `NewStreamDecoder`, `NewStreamWriter` and
 `NewAggregator`. A field one format cannot carry is reported as an `llm.Loss`, never dropped
 silently; `drop_policy` decides whether a loss refuses the request. URL schemes, data URLs and media
-types are matched case-insensitively through `wirecase` and `format/internal/media/media.go`. When parser
-output changes for an existing body, raise `ParserVersion` in `format/format.go`
+types are matched case-insensitively through `sdk/wirecase` and `sdk/format/internal/media/media.go`. When parser
+output changes for an existing body, raise `ParserVersion` in `sdk/format/format.go`
 (`TestParserVersion` fails until you do): an extension that parses the body itself declares the
 parser version it was built with, and core sends it the client's body only while the versions
 match. Before a request goes to an account, core reads the model's `input_modalities` from the account's
@@ -620,7 +623,7 @@ modalities, or an account that names its `models` itself, gets its images.
   cannot continue a stored response refuses a request naming `previous_response_id` in the SDK
   (`sdk.Extension.StoredResponses`, `sdk/sdk.go`) before its handler runs.
 - Logs: `internal/logfile` and `internal/server/requestlog.go`. Request logs and every
-  error path that can carry upstream text are redacted by `protocol/redact.go`; a new such path
+  error path that can carry upstream text are redacted by `sdk/protocol/redact.go`; a new such path
   needs a redaction test against `internal/secretshapes/shapes.go` and its `NeverLeaks`
   property (`internal/secretshapes/neverleaks.go`). Provider error text is also
   scrubbed of secret shapes by `internal/scrub` where it enters core (`host.normalizeEvent`)
@@ -742,7 +745,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
   from `testenv.FreePort`: outside the system's ephemeral ports, which port-0 listeners and outgoing
   connections take, and never the same one twice in a run. The panel's e2e tests skip when the panel is not built (`PLUXY_REQUIRE_PANEL=1` makes them
   fail instead).
-- `conformance`: `conformance.Run` checks an extension against the protocol (handshake,
+- `sdk/conformance`: `conformance.Run` checks an extension against the protocol (handshake,
   streaming, media, errors); `conformance.BuildExtension` builds one for it.
 - `tests/corpus`: replies compared with CLIProxyAPI's recordings ([tests/corpus/README.md](../tests/corpus/README.md)).
 - `cmd/pluxy/docs_test.go` (`TestDocs`) and `internal/core/management_errors_test.go`
@@ -782,12 +785,12 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
 | `extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
 | `extensions/meta/metatest` | Meta device-code login, key minting, and Muse Responses |
-| `quotereader/quotereadertest` | Ollama Cloud's balance and Z.ai's quota limit calls |
+| `sdk/quotereader/quotereadertest` | Ollama Cloud's balance and Z.ai's quota limit calls |
 | `extensions/xai/xaitest` | xAI Responses, images, speech and transcription, embeddings, models, billing and profile, and Grok CLI sign-in |
 | `examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
-| `format/formattest` | Loads the corpus's client requests and recorded upstream replies for format tests, and runs the split-point and fuzz checks |
+| `sdk/format/formattest` | Loads the corpus's client requests and recorded upstream replies for format tests, and runs the split-point and fuzz checks |
 | `sdk/sdktest` | A refused connection, a server that hangs up, login error checks, a server that redirects to another origin, a login session run in the test's process, and free or held loopback ports |
-| `wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends; every provider fake above serves through it |
+| `sdk/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends; every provider fake above serves through it |
 | `internal/tailscale/tailscaletest` | The `tailscale` program's `status --json`, `serve status --json`, `serve --bg` and `serve ... off` from a state file, with each failure Tailscale gives, and a log of the calls it got; a test's own binary runs as it (`New`, with `MainIfRunAsFake` in `TestMain`), and `tests/e2e/testtailscale` is it as a program |
 | `sdk/testhost.go` | A host for running an extension in a test |
 | `internal/service/servicetest` | `systemctl --user`, `loginctl` and `journalctl` for the background service, with hooks on start and stop |

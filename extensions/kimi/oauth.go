@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const clientID = "17e5f671-d194-4dfb-9706-5516cb48c098"

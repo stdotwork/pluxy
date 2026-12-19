@@ -15,7 +15,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const laptopID = "dddddddddddddddddddddddddddddddd"

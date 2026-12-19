@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func audio(ctx context.Context, call sdk.Call, out *sdk.Stream) error {

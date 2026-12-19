@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func statusError(status int, msg string, raw []byte, retryAfterHeader string) *llm.Error {

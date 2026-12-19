@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func TestVerifyStreamingImageEditJSONFromCodexBecomesSSE(t *testing.T) {

@@ -23,12 +23,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/accountview"
 	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/bounded"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var accountLoginWait = 2 * time.Second

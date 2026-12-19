@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 type listedModel struct {

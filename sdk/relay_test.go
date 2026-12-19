@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/format/openairesponses"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 type frameResult struct {

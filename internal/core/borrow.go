@@ -12,7 +12,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func (c *Core) borrow(home string, raws []json.RawMessage, keep []string) {

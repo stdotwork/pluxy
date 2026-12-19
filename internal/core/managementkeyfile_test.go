@@ -19,7 +19,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/events"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/testenv"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var hashInFile = regexp.MustCompile(`\$2a\$\d{2}\$[./A-Za-z0-9]{53}`)

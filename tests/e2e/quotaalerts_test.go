@@ -9,7 +9,7 @@ import (
 	"time"
 
 	mgmt "github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestQuotaAlertsWarnsAndFillsItsHomeCardOnceInstalled(t *testing.T) {

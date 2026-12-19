@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 type settings struct {

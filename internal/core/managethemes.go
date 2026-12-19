@@ -14,11 +14,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 const (

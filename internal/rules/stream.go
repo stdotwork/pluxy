@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/internal/contrib"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func (s *Set) ReplyEdit(_ context.Context, _ *contrib.Reply) contrib.Edit {

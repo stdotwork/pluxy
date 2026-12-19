@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 // LoginSession stands in for core in a login run in the test's own process: it keeps each

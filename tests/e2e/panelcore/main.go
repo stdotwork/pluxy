@@ -26,8 +26,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/testenv"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 const (

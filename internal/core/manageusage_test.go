@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/usage"
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func writeRawUsageDay(t testing.TB, usageDir string, day time.Time, events []usage.Event) {

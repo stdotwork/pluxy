@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func modelWindow(now time.Time, used float64, reset time.Duration, models ...string) protocol.QuotaLimit {

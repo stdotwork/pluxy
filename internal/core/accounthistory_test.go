@@ -18,7 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var accountSecrets = []string{"fake-access-token-7f3a", "fake-refresh-token-9c2e", "fake-id-token-1d4b",

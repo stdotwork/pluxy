@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	mgmt "github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/quotereader/quotereadertest"
+	"github.com/stdotwork/pluxy/sdk/quotereader/quotereadertest"
 )
 
 func TestQuotaReadersShowTheQuotaOfServicesPluxyDoesNotRoute(t *testing.T) {

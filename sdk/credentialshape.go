@@ -3,7 +3,7 @@ package sdk
 import (
 	"sync/atomic"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var credentialShape atomic.Pointer[protocol.CredentialShape]

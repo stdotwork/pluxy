@@ -18,14 +18,14 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/commands"
 	"github.com/stdotwork/pluxy/internal/hooks"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/routers"
 	"github.com/stdotwork/pluxy/internal/rules"
 	"github.com/stdotwork/pluxy/internal/uipiece"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/bounded"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const ManifestVersion = 2

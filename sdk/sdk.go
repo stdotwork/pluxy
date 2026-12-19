@@ -24,11 +24,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/stdotwork/pluxy/format"
-	"github.com/stdotwork/pluxy/format/openairesponses"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
-	"github.com/stdotwork/pluxy/protocol/nativeonly"
+	"github.com/stdotwork/pluxy/sdk/format"
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol/nativeonly"
 )
 
 type Call struct {

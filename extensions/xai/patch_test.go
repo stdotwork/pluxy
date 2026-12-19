@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/format/openairesponses"
-	"github.com/stdotwork/pluxy/format/sse"
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
+	"github.com/stdotwork/pluxy/sdk/format/sse"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const grammar = "start: patch\npatch: /.+/"

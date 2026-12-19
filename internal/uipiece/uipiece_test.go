@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func intp(n int) *int { return &n }

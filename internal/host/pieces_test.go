@@ -17,9 +17,9 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const pieceKey = "sk-hp-Ab3Cd5Ef7Gh9Ij1Kl3Mn5Op7Qr9"

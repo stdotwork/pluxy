@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func usageOnRequestReply(w http.ResponseWriter, _ *http.Request, body []byte) {

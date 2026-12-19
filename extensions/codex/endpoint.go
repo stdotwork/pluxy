@@ -9,11 +9,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/openaiapi"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/internal/openaiapi"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 type inputTokensBody interface {

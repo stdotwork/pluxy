@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 // StrategyCall is one call to a routing strategy (protocol minor version 43), as core sends it.

@@ -140,7 +140,8 @@ fn digest(b: &[u8]) -> String {
 
 #[test]
 fn shared_manifest_fixtures_agree_with_core() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../protocol/testdata/app-manifests");
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/protocol/testdata/app-manifests");
     let cases: Vec<Value> =
         serde_json::from_slice(&fs::read(dir.join("cases.json")).unwrap()).unwrap();
     assert!(cases.len() >= 10, "the shared cases were not read");

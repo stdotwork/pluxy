@@ -12,9 +12,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/legacy"
 	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 const (

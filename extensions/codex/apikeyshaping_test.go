@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/conformance"
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/conformance"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const keyedBody = `{"model":"gpt-6.1-sol","input":"hi","temperature":0.2,"top_p":0.9,"store":true,"previous_response_id":"resp_prev",` +

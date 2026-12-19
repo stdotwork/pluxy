@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/stdotwork/pluxy/format/geminigenerate"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func callsByCandidate(t *testing.T, events []llm.Event) map[int][2]string {

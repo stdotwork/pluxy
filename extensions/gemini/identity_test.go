@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/gemini/geminitest"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func loginWith(t *testing.T, srv *geminitest.Server, method string, input map[string]string) *protocol.Grant {

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func TestRemovedFieldsAreReportedAsDropped(t *testing.T) {

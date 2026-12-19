@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 // PieceCall is core's ask for one piece's data: the piece, by the id its manifest declares, and

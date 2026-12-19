@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/route"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestVideoPollAsksOnlyExtensionsThatServeIt(t *testing.T) {

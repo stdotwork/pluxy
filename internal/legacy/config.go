@@ -21,7 +21,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/proxyurl"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/upheader"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 type Result struct {

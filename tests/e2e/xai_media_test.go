@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 func xaiMediaPost(t *testing.T, base, path, contentType string, body []byte) (int, http.Header, []byte) {

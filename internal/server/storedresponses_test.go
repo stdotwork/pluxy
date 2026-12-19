@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/route"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func nobodyHeldBack(t *testing.T, state *route.State) {

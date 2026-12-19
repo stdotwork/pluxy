@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/format/anthropicmessages"
-	"github.com/stdotwork/pluxy/format/geminigenerate"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/testenv"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 type sliceStream struct {

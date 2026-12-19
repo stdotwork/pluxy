@@ -11,7 +11,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/configdoc"
 	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/route"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func movedStore(t *testing.T, c protocol.Credential) (*Management, *cred.Manager) {

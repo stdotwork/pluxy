@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestAProgramThatReadsQuotaButDoesNotGenerateIsAQuotaReader(t *testing.T) {

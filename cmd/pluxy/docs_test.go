@@ -24,7 +24,7 @@ func TestDocs(t *testing.T) {
 
 var docFiles = []string{
 	"README.md", "AGENTS.md", "management/README.md", "ui/README.md", "desktop/README.md",
-	"protocol/README.md", "tests/corpus/README.md", "coding-tools/README.md",
+	"sdk/protocol/README.md", "tests/corpus/README.md", "coding-tools/README.md",
 }
 
 type docLine struct {

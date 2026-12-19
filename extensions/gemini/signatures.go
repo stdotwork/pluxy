@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/stdotwork/pluxy/format/geminigenerate"
+	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 )
 
 type signatureHost int

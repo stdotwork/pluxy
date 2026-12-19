@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/claude/claudetest"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const searchHistory = `{"model":"claude-opus-4-6","max_tokens":10,"messages":[{"role":"user","content":"find it"},{"role":"assistant","content":[` +

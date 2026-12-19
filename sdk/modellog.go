@@ -8,7 +8,7 @@ import (
 	"net"
 	"sync"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const BuiltinModelList = "serving the built-in list"

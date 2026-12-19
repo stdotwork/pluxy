@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/internal/scrub"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const (

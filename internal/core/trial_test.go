@@ -15,7 +15,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func trialCore(t *testing.T, dir string) *Core {

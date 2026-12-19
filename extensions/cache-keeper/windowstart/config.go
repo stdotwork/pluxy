@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 type Config struct {

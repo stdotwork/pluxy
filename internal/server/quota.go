@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/stdotwork/pluxy/internal/quotasource"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const QuotaPath = "/v0/quota"

@@ -19,7 +19,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/service"
 	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func (f *fakeWalk) yes(args ...string) (setupReport, string, string, int) {

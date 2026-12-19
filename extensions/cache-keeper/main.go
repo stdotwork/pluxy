@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const (

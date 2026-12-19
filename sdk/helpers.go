@@ -5,7 +5,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 // DecodeSettings reads an account's settings JSON into into. Empty settings and null leave it

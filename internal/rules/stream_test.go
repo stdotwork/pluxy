@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/internal/contrib"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const keyPattern = `sk-[A-Za-z0-9]{8,16}`

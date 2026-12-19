@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
-	"github.com/stdotwork/pluxy/quotereader"
-	"github.com/stdotwork/pluxy/quotereader/quotereadertest"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/quotereader"
+	"github.com/stdotwork/pluxy/sdk/quotereader/quotereadertest"
 )
 
 func loginCall(srv *quotereadertest.Server, method, key string) sdk.LoginCall {

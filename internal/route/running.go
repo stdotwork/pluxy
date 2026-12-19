@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 type HoldFunc func(ctx context.Context, extension string) (context.Context, func(), bool)

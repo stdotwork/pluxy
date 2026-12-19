@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/format/openaichat"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/openaichat"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const defaultVideoModel = "grok-imagine-video"

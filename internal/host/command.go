@@ -15,8 +15,8 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/commands"
 	"github.com/stdotwork/pluxy/internal/scrub"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func ServesCommands(info protocol.Info) bool {

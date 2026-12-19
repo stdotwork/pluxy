@@ -22,7 +22,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/contrib"
 	"github.com/stdotwork/pluxy/internal/uipiece"
 	"github.com/stdotwork/pluxy/internal/upheader"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const (

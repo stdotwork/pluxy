@@ -13,7 +13,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func listenerProvider(t *testing.T) map[string]any {

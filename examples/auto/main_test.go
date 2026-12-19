@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var defaults = settings{strong: "strong-m", fast: "fast-m", longPrompt: 100}

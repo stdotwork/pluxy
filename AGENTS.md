@@ -14,7 +14,7 @@ panel for it. The Go module and build commands live at the repository root.
 | `ui/` | The UI kit, and the web panel, its browser build, which core embeds |
 | `extensions/` | The extensions that come with pluxy: providers (one program per kind of upstream, which core starts) and others, such as quota readers and Secret guard |
 | `tests/corpus/` | The differential test corpus: pluxy's replies against replies recorded from CLIProxyAPI |
-| `protocol/` | The extension protocol between core and extensions |
+| `sdk/` | The Go extension SDK, including the protocol in `sdk/protocol/` and the conformance kit in `sdk/conformance/` |
 
 [docs/source.md](docs/source.md) describes the rest of the source tree.
 

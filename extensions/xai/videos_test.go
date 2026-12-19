@@ -12,12 +12,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/conformance"
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/conformance"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 func videoCall(t *testing.T, ext *host.Extension, account protocol.Account, req llm.Request) (string, *llm.Error) {

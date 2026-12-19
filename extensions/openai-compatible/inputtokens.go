@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/openaiapi"
+	"github.com/stdotwork/pluxy/internal/openaiapi"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func inputTokens(ctx context.Context, call sdk.Call, out bodySender) error {

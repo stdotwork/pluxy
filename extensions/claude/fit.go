@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"strconv"
 
-	"github.com/stdotwork/pluxy/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/internal/jsonscan"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func clampMaxTokens(body []byte, model string, listed map[string]int) ([]byte, []llm.Loss, error) {

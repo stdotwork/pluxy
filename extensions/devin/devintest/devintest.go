@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/testenv"
-	"github.com/stdotwork/pluxy/wirecase"
-	"github.com/stdotwork/pluxy/wirecase/wirecasetest"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
+	"github.com/stdotwork/pluxy/sdk/wirecase/wirecasetest"
 )
 
 const ChatPath = "/exa.api_server_pb.ApiServerService/GetChatMessage"

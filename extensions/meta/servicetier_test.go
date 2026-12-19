@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stdotwork/pluxy/format/openaichat"
+	"github.com/stdotwork/pluxy/sdk/format/openaichat"
 )
 
 func TestServiceTierAndVerbosityNotSent(t *testing.T) {

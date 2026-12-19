@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 // CallbackInput names the prompt input that takes the address the person's browser ended on.

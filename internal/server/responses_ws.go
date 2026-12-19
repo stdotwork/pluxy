@@ -14,13 +14,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
-	"github.com/stdotwork/pluxy/format/openaichat"
-	"github.com/stdotwork/pluxy/format/openairesponses"
 	"github.com/stdotwork/pluxy/internal/contrib"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/route"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/format/openaichat"
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 type Session interface {

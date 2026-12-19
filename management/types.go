@@ -13,9 +13,9 @@ import (
 	"github.com/stdotwork/pluxy/internal/routers"
 	"github.com/stdotwork/pluxy/internal/rules"
 	"github.com/stdotwork/pluxy/internal/usage"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/payload"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const Prefix = "/v0/management"

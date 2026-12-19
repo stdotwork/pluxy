@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 type fakeAccountCore struct {

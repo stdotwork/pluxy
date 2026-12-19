@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/stdotwork/pluxy/conformance"
+	"github.com/stdotwork/pluxy/sdk/conformance"
 )
 
 func TestConformance(t *testing.T) {

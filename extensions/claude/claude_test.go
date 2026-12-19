@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/wirecase/wirecasetest"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/wirecase/wirecasetest"
 )
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }

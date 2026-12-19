@@ -7,7 +7,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/agenttools"
 	"github.com/stdotwork/pluxy/internal/mcpserver"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const MCPPath = "/mcp"

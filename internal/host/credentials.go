@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func (e *Extension) Login(ctx context.Context, account protocol.Account, login protocol.Login) *LoginCall {

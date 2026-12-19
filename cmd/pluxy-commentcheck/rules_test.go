@@ -65,7 +65,7 @@ var allowCases = []allowCase{
 	{"go doc on method of exported type", "sdk/x/x.go", "package x\n\ntype T struct{}\n\n// M does a thing.\nfunc (t *T) M() {}\n", []string{"go-doc"}},
 	{"go doc on exported field", "sdk/x/x.go", "package x\n\ntype T struct {\n\t// A is a thing.\n\tA int\n}\n", []string{"go-doc"}},
 	{"go doc on grouped constant", "sdk/x/x.go", "package x\n\nconst (\n\t// A is a thing.\n\tA = 1\n)\n", []string{"go-doc"}},
-	{"go doc in the conformance kit", "conformance/x.go", "package conformance\n\n// F does a thing.\nfunc F() {}\n", []string{"go-doc"}},
+	{"go doc in the conformance kit", "sdk/conformance/x.go", "package conformance\n\n// F does a thing.\nfunc F() {}\n", []string{"go-doc"}},
 	{"go doc on interface method", "sdk/x/x.go", "package x\n\ntype I interface {\n\t// M does a thing.\n\tM()\n}\n", []string{"go-doc"}},
 }
 

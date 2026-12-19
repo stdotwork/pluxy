@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/bounded"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 func asLLMError(err error) *llm.Error {

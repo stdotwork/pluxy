@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 func TestOpenAIRESTReplyCarriesTheUpstreamsStatusAndContentDisposition(t *testing.T) {

@@ -27,7 +27,7 @@ OLD_530_EVIDENCE = (
     "The failing run and its key lines will be added here, followed by a revert and a passing run."
 )
 
-RISKY_LIST = """protocol/**
+RISKY_LIST = """sdk/protocol/**
 extensions/*/login.go
 internal/server/server.go
 !**/*_test.go
@@ -138,7 +138,7 @@ class DocsOnlyTest(unittest.TestCase):
         self.assertTrue(pc.docs_only(["docs/ci.md", "docs/design/product.md", "README.md", "ui/README.md", "AGENTS.md"]))
 
     def test_nested_product_readmes_are_docs(self):
-        self.assertTrue(pc.docs_only(["coding-tools/agent-usage/README.md", "protocol/testdata/app-manifests/README.md"]))
+        self.assertTrue(pc.docs_only(["coding-tools/agent-usage/README.md", "sdk/protocol/testdata/app-manifests/README.md"]))
 
     def test_new_package_readme_is_docs(self):
         self.assertTrue(pc.docs_only(["new-package/README.md"]))
@@ -165,7 +165,7 @@ class GlobTest(unittest.TestCase):
         self.assertFalse(pc.matches("extensions/codex/sub/login.go", ["extensions/*/login.go"]))
 
     def test_double_star_crosses_folders(self):
-        self.assertTrue(pc.matches("protocol/testdata/a/b.json", ["protocol/**"]))
+        self.assertTrue(pc.matches("sdk/protocol/testdata/a/b.json", ["sdk/protocol/**"]))
         self.assertTrue(pc.matches("a/b/x_test.go", ["**/*_test.go"]))
         self.assertTrue(pc.matches("x_test.go", ["**/*_test.go"]))
 
@@ -181,20 +181,20 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(len(lines), 3)
 
     def test_label_passes(self):
-        self.assertEqual(pc.review_problems(["protocol/frame.go"], ["review-passed"], RISKY_LIST), [])
+        self.assertEqual(pc.review_problems(["sdk/protocol/frame.go"], ["review-passed"], RISKY_LIST), [])
 
     def test_other_label_does_not_pass(self):
-        self.assertNotEqual(pc.review_problems(["protocol/frame.go"], ["full-ci", "bug"], RISKY_LIST), [])
+        self.assertNotEqual(pc.review_problems(["sdk/protocol/frame.go"], ["full-ci", "bug"], RISKY_LIST), [])
 
     def test_no_risky_file_passes(self):
         self.assertEqual(pc.review_problems(["internal/usage/usage.go", "docs/ci.md"], [], RISKY_LIST), [])
 
     def test_test_files_are_excluded(self):
-        self.assertEqual(pc.review_problems(["protocol/frame_test.go", "internal/server/server_test.go"], [], RISKY_LIST), [])
+        self.assertEqual(pc.review_problems(["sdk/protocol/frame_test.go", "internal/server/server_test.go"], [], RISKY_LIST), [])
 
     def test_test_file_beside_code_still_fails(self):
-        lines = pc.review_problems(["protocol/frame_test.go", "protocol/frame.go"], [], RISKY_LIST)
-        self.assertEqual(lines[1:-1], ["  protocol/frame.go"])
+        lines = pc.review_problems(["sdk/protocol/frame_test.go", "sdk/protocol/frame.go"], [], RISKY_LIST)
+        self.assertEqual(lines[1:-1], ["  sdk/protocol/frame.go"])
 
     def test_wildcard_folder(self):
         lines = pc.review_problems(["extensions/xai/login.go"], [], RISKY_LIST)
@@ -203,11 +203,11 @@ class ReviewTest(unittest.TestCase):
 
 class ListTest(unittest.TestCase):
     def test_stale_pattern_is_found(self):
-        tracked = ["protocol/frame.go", "internal/server/server.go"]
+        tracked = ["sdk/protocol/frame.go", "internal/server/server.go"]
         self.assertEqual(pc.stale_patterns(RISKY_LIST, tracked), ["extensions/*/login.go"])
 
     def test_exclusions_are_not_required_to_match(self):
-        tracked = ["protocol/frame.go", "extensions/a/login.go", "internal/server/server.go"]
+        tracked = ["sdk/protocol/frame.go", "extensions/a/login.go", "internal/server/server.go"]
         self.assertEqual(pc.stale_patterns(RISKY_LIST, tracked), [])
 
     def test_shipped_list_matches_files(self):
@@ -258,16 +258,16 @@ class CommandTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 1)
 
     def test_review_command_still_applies_to_a_dependabot_pr(self):
-        files = ["protocol/frame.go"]
+        files = ["sdk/protocol/frame.go"]
         done = self.run_command("review", files, PR_AUTHOR="dependabot[bot]", PR_LABELS="[]")
         self.assertEqual(done.returncode, 1)
-        self.assertIn("protocol/frame.go", done.stdout)
+        self.assertIn("sdk/protocol/frame.go", done.stdout)
 
     def test_review_command_fails_without_label_and_passes_with_it(self):
-        files = ["protocol/frame.go"]
+        files = ["sdk/protocol/frame.go"]
         bad = self.run_command("review", files, PR_LABELS=json.dumps(["full-ci"]))
         self.assertEqual(bad.returncode, 1)
-        self.assertIn("protocol/frame.go", bad.stdout)
+        self.assertIn("sdk/protocol/frame.go", bad.stdout)
         self.assertEqual(self.run_command("review", files, PR_LABELS=json.dumps(["review-passed"])).returncode, 0)
 
     def test_review_command_passes_when_nothing_is_risky(self):

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func lastError(t *testing.T, evs []llm.Event) *llm.Error {

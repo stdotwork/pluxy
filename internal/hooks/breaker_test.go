@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/breaker"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func failN(t *testing.T, p *Package, clk *clock, n int, gap time.Duration) {

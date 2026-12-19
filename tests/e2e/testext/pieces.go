@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const piecesPackageID = "test/pieces"

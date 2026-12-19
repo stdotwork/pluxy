@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
-	"github.com/stdotwork/pluxy/quotereader"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/quotereader"
 )
 
 const (

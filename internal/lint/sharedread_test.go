@@ -11,7 +11,7 @@ func init() {
 		name: "sharedread",
 		fix:  "on Windows a file opened with os.Open or os.ReadFile stops core replacing it, and opening it while core replaces it fails: use private.Open or private.ReadFile (internal/private)",
 		exempt: []string{
-			"internal/private", "cmd/pluxy-bench", "cmd/pluxy-pack", "cmd/pluxy-commentcheck", "tests/e2e", "tests/corpus", "conformance",
+			"internal/private", "cmd/pluxy-bench", "cmd/pluxy-pack", "cmd/pluxy-commentcheck", "tests/e2e", "tests/corpus", "sdk/conformance",
 		},
 		minFiles: 300,
 		find:     unsharedReads,

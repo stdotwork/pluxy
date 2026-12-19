@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/cred"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestAConfigAccountHidesTheStoredAccountItHolds(t *testing.T) {

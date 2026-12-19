@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/testenv"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const pkg = "acme/quota-alerts"

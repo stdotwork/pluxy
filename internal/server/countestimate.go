@@ -2,7 +2,7 @@ package server
 
 import (
 	"github.com/stdotwork/pluxy/internal/tokenest"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func estimateInputTokens(req llm.Request) int64 {

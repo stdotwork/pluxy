@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 type upstreamLog struct {

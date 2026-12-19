@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 const (

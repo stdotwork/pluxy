@@ -125,7 +125,7 @@ A config's old `routing.ignition` becomes these settings ([config.md](config.md)
 Ollama Cloud and Z.ai are quota readers ([protocol.md](protocol.md)): provider programs with
 login and quota and no generation, so every account of them only shows its quota and takes no
 requests. Each reads one service pluxy does not route to, and the two share their login and quota
-flow (`quotereader`). Each has one login method (`api_key`) that asks for one API key, and the
+flow (`sdk/quotereader`). Each has one login method (`api_key`) that asks for one API key, and the
 login checks the key with the service's own quota call, keeps the key as the account's credential
 and the service's name as the account's label.
 
@@ -137,7 +137,7 @@ and the service's name as the account's label.
 Ollama allows 10 balance reads a minute for each user. The script reads the China hosts too, so the
 Z.ai account's `base_url` setting may be `https://open.bigmodel.cn` or `https://dev.bigmodel.cn`
 (`https://api.z.ai` by default); any other host is refused. Neither service names a plan in these
-replies, so no plan is shown. Their test fake is `quotereader/quotereadertest`.
+replies, so no plan is shown. Their test fake is `sdk/quotereader/quotereadertest`.
 
 ## The manifest
 
@@ -398,8 +398,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func noProd(ctx context.Context, call *sdk.HookCall) (*sdk.HookResult, error) {

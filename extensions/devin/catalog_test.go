@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestListModels(t *testing.T) {

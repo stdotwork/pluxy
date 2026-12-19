@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 	"github.com/stdotwork/pluxy/sdk/sdktest"
 )
 

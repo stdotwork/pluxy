@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stdotwork/pluxy/format/geminigenerate"
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 type streamDecoder struct {

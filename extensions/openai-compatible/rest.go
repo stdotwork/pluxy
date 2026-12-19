@@ -5,10 +5,10 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/openaiapi"
-	"github.com/stdotwork/pluxy/protocol/nativeonly"
+	"github.com/stdotwork/pluxy/internal/openaiapi"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol/nativeonly"
 )
 
 func openAIREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {

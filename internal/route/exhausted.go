@@ -3,7 +3,7 @@ package route
 import (
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func (c *call) exhausted(e *llm.Error) *llm.Exhausted {

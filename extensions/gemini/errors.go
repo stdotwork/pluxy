@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/bounded"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func replyError(ctx context.Context, resp *http.Response, model, token string) *llm.Error {

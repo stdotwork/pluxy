@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/openaiapi"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/internal/openaiapi"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 type bodyRecorder struct {

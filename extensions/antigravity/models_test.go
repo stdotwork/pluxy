@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/antigravity/agtest"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const modelsPath = "/v1internal:fetchAvailableModels"

@@ -59,7 +59,7 @@ removed when the new core in pluxy replaced it. pluxy keeps from it:
   `TestExtractUpstreamErrorSummary_AuthPackageDirectSanitization` in
   `sdk/cliproxy/auth/conductor_selection_cooldown_test.go`;
 - adapted: the Codex `apply_patch` parameter schema and instruction text in
-  `extensions/xai/patch.go` and `format/internal/clienttools/clienttools.go` are the
+  `extensions/xai/patch.go` and `sdk/format/internal/clienttools/clienttools.go` are the
   constants of `internal/client/codex/apply-patch/tool.go` byte for byte, and the description each
   builds follows that file's `Description`;
 - adapted: the table of old and v8 config key paths (`moves`) in `internal/legacy/config.go`,
@@ -68,12 +68,12 @@ removed when the new core in pluxy replaced it. pluxy keeps from it:
   `normalizeCodexOutputBudgetDoc` in `internal/runtime/executor/codex_executor_request.go`, and the
   prompt cache key from a Claude Code session and agent follows `ClaudeCodePromptCache` in
   `internal/runtime/executor/helps/claude_code_session.go`; both are written afresh, with no code copied;
-- follows: the tool call pairing in `format/anthropicmessages/turns.go` (`pairToolCalls`,
+- follows: the tool call pairing in `sdk/format/anthropicmessages/turns.go` (`pairToolCalls`,
   `pairRun`), from `repairClaudeToolPairing` in
   `internal/translator/claude/openai/responses/claude_openai-responses_request.go`: a tool call
   with no result gets an error result, a result that answers no call is sent as text, and results go
   first in their user turn. The error result's text is copied;
-- adapted: the audio format and MIME type table of `format/internal/audioinput/audioinput.go`,
+- adapted: the audio format and MIME type table of `sdk/format/internal/audioinput/audioinput.go`,
   from `openAIInputAudioMimeType` in
   `internal/translator/gemini/openai/chat-completions/gemini_openai_request.go`, and its inline
   audio data URL, which that translator builds in `geminiInlineDataPart`;
@@ -483,11 +483,11 @@ limitations under the License.
 LiteLLM, from <https://github.com/BerriAI/litellm> (commit
 `6245f94734938b0cfc25d208064a01806518040d`). pluxy keeps from it:
 
-- adapted: in `format/internal/clienttools/clienttools.go`, the handling of a tool_search the
+- adapted: in `sdk/format/internal/clienttools/clienttools.go`, the handling of a tool_search the
   client runs follows `litellm/responses/litellm_completion_transformation/client_tool_search.py`:
   deferred tools stay off the request until a search output loads them, and the two sentences of
   `searchOutput` are that file's `_search_output_text`.
-- adapted: in `llm/overflow.go`, the list of upstream messages that say a prompt does not fit
+- adapted: in `sdk/llm/overflow.go`, the list of upstream messages that say a prompt does not fit
   the model's context window, and the checks beside it, follow
   `is_error_str_context_window_exceeded` in `litellm/litellm_core_utils/exception_mapping_utils.py`,
   except the phrase `input context is too long`, which comes from Google's Gemini API error table.

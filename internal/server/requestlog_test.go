@@ -17,7 +17,7 @@ import (
 	"unicode"
 
 	"github.com/stdotwork/pluxy/internal/upheader"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestCaptureKeepsHeadAndTail(t *testing.T) {

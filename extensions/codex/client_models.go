@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 //go:embed client_models.json

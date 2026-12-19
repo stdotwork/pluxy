@@ -1,6 +1,6 @@
 package sdk
 
-import "github.com/stdotwork/pluxy/llm"
+import "github.com/stdotwork/pluxy/sdk/llm"
 
 const NoPlanQuotaMessage = "an API key has no plan usage to report"
 

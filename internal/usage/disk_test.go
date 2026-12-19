@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func intPtr(n int) *int { return &n }

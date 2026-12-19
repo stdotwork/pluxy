@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func fitServiceTier(m map[string]any, req llm.Request, tr *llm.Translation) {

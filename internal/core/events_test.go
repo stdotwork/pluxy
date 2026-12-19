@@ -14,7 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/events"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func awaitEvent[T any](t *testing.T, sub *events.Subscription, typ string) (T, management.Event) {

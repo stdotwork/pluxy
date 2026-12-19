@@ -13,7 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/accountview"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func runAccountList(x *invocation) error {

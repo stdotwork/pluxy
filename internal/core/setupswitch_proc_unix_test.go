@@ -20,7 +20,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/cpa"
 	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func (l *fakeListeners) closedAddrs() []string {

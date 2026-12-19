@@ -11,10 +11,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/wirecase/wirecasetest"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/wirecase/wirecasetest"
 )
 
 func refusesKeyHeaders(t *testing.T, status int, seen *atomic.Int32) *httptest.Server {

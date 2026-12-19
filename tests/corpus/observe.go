@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const ClientKey = "corpus-client-key"

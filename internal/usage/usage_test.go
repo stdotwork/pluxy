@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func i64(n int64) *int64 { return &n }

@@ -26,7 +26,7 @@ const platform = runtime.GOOS + "/" + runtime.GOARCH
 
 func TestCommonAppManifestInstall(t *testing.T) {
 	t.Parallel()
-	fixtureDir := filepath.Join("..", "..", "protocol", "testdata", "app-manifests")
+	fixtureDir := filepath.Join("..", "..", "sdk", "protocol", "testdata", "app-manifests")
 	b, err := os.ReadFile(filepath.Join(fixtureDir, "cases.json"))
 	if err != nil {
 		t.Fatal(err)

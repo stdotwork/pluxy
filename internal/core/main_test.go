@@ -10,7 +10,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/tailscale/tailscaletest"
 	"github.com/stdotwork/pluxy/internal/testenv"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func cheapHash(key string) (string, error) {

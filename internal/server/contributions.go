@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/stdotwork/pluxy/internal/contrib"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func (g *Generation) bodyPhase(r *http.Request, entry contrib.Entry, format string, body []byte) (*http.Request, []byte, *llm.Error) {

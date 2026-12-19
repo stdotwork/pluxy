@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/route"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func geminiGeneration(t *testing.T, state *route.State, up *geminiRESTUpstream, endpoint route.AttemptFunc, accounts ...route.Account) *Generation {

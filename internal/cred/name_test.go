@@ -3,7 +3,7 @@ package cred
 import (
 	"testing"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestNameIsWhatAPersonRecognises(t *testing.T) {

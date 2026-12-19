@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 	"github.com/stdotwork/pluxy/sdk/limitkind"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func replyError(resp *http.Response, model string) *llm.Error {

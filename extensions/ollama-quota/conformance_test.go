@@ -3,9 +3,9 @@ package main
 import (
 	"testing"
 
-	"github.com/stdotwork/pluxy/conformance"
-	"github.com/stdotwork/pluxy/protocol"
-	"github.com/stdotwork/pluxy/quotereader/quotereadertest"
+	"github.com/stdotwork/pluxy/sdk/conformance"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/quotereader/quotereadertest"
 )
 
 func TestConformance(t *testing.T) {

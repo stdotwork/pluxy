@@ -3,7 +3,7 @@ package route
 import (
 	"slices"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func (a *Account) hasPool() bool {

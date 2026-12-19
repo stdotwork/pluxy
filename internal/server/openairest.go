@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/contrib"
 	"github.com/stdotwork/pluxy/internal/resources"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/bounded"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 type restRoute struct {

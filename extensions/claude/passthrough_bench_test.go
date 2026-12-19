@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/format/anthropicmessages"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func bigClaudeBody(turns int) []byte {

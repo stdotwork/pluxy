@@ -2,15 +2,15 @@ package main
 
 import (
 	"encoding/json"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/format/openaichat"
-	"github.com/stdotwork/pluxy/format/openairesponses"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/openaichat"
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func chatRequest(t *testing.T, body string) llm.Request {

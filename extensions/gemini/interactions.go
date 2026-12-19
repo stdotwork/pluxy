@@ -9,11 +9,11 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/stdotwork/pluxy/format/sse"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/format/sse"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const defaultAPIRevision = "2026-05-20"

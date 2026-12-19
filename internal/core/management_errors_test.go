@@ -16,7 +16,7 @@ import (
 
 const (
 	managementReadme = "../../docs/management-api.md"
-	llmPackageDir    = "../../llm"
+	llmPackageDir    = "../../sdk/llm"
 )
 
 func TestManagementErrorTable(t *testing.T) {

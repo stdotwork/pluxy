@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/secretshapes"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestAccountSecrets(t *testing.T) {

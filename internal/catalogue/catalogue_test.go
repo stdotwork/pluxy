@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/usage"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var (

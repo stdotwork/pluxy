@@ -12,19 +12,19 @@ module, `github.com/stdotwork/pluxy`. See the [documentation index](README.md).
 | `cmd/pluxy-pack` | Builds extension release archives and the bundled registry index; `-core` also builds core stamped with that index and the coding-tool add-ons (`-core-archive` packs it as a release archive), `-sign-file` signs a file, `-clients` packs the coding-tool add-ons into `bundled/`, and `-app-tools` packs the desktop app's native tools. |
 | `cmd/pluxy-bench` | Measures the time and memory pluxy adds between a client and a mock upstream. |
 | `cmd/pluxy-commentcheck` | Fails a change that adds a comment `AGENTS.md` does not allow (`make comment-check`; CI runs it as `comment-check.yml`). |
-| `protocol/` | Extension protocol wire types and framing ([spec](protocol.md)). |
-| `llm/`, `format/` | The internal request and streamed-reply model, and the client and upstream formats built on it. |
-| `sdk/`, `conformance/` | Go SDK for extensions, and the conformance kit their tests run. |
+| `sdk/protocol/` | Extension protocol wire types and framing ([spec](protocol.md)). |
+| `sdk/llm/`, `sdk/format/` | The shared request and streamed-reply model, and the client and upstream formats built on it. |
+| `sdk/`, `sdk/conformance/` | Go SDK for extensions, and the conformance kit their tests run. |
 | `extensions/` | The extensions that come with pluxy: one folder per provider, each with a `*test` package faking its upstream, and the other packages beside them ([architecture](architecture.md#folders) lists them). |
 | `examples/` | Example extensions. |
 | `management/` | Management API types and client ([API](management-api.md)). |
-| `quotereader/` | What the quota-reader extensions share, and their test kit (`quotereadertest`). |
-| `wirecase/` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names. |
-| `bounded/` | `bounded.ReadAll`, which reads a body up to a limit and reports a larger one. |
+| `sdk/quotereader/` | What the quota-reader extensions share, and their test kit (`quotereadertest`). |
+| `sdk/wirecase/` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names. |
+| `sdk/bounded/` | `bounded.ReadAll`, which reads a body up to a limit and reports a larger one. |
 | `errclass/` | `errclass.Class`, an error's class carried as data rather than in its message. |
-| `openaiapi/` | The forwarding code shared by Codex API-key accounts and OpenAI-compatible providers. |
-| `geminiembed/` | The checks on Gemini embedContent shapes and the reply writer that the `gemini` and `openai-compatible` extensions share. |
-| `span/` | `span.FromMillis`, which checks a millisecond setting against `span.Max` (30 days) so a huge or negative value is refused, not wrapped. |
+| `internal/openaiapi/` | The forwarding code shared by Codex API-key accounts and OpenAI-compatible providers. |
+| `internal/geminiembed/` | The checks on Gemini embedContent shapes and the reply writer that the `gemini` and `openai-compatible` extensions share. |
+| `internal/span/` | `span.FromMillis`, which checks a millisecond setting against `span.Max` (30 days) so a huge or negative value is refused, not wrapped. |
 | `secret/` | `secret.Value`, a key or token that never prints, logs or encodes as itself. |
 | `internal/` | Core's packages ([architecture](architecture.md#core) describes each). |
 | `ui/` | The UI kit and the web panel's browser build ([README](../ui/README.md)). |

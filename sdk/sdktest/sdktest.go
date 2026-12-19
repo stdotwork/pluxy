@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func WantError(t testing.TB, err error, code string, retryable bool) {

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/breaker"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestStatusCountsEachOutcomeOfAGate(t *testing.T) {

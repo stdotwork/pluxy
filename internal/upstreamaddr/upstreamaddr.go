@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/internal/casefold"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 func Folded(name string) string {

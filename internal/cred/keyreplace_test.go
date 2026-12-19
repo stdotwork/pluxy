@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/route"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestSetAccountWithSeesTheCurrentRecordAndAnnouncesANewKey(t *testing.T) {

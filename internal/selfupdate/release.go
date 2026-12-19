@@ -19,10 +19,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/internal/untar"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 var (

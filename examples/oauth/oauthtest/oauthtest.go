@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/conformance"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/conformance"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const (

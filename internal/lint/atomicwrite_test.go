@@ -11,7 +11,7 @@ func init() {
 		name: "atomicwrite",
 		fix:  "a file written in place or by a hand-made temporary file and rename can be lost or cut short: use private.Write or private.WritePath (internal/private)",
 		exempt: []string{
-			"internal/private", "cmd/pluxy-bench", "cmd/pluxy-pack", "cmd/pluxy-commentcheck", "tests/e2e", "tests/corpus", "conformance",
+			"internal/private", "cmd/pluxy-bench", "cmd/pluxy-pack", "cmd/pluxy-commentcheck", "tests/e2e", "tests/corpus", "sdk/conformance",
 		},
 		minFiles: 300,
 		find:     handWrittenWrites,

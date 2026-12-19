@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 var now = time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)

@@ -27,8 +27,8 @@ import (
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/usage"
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 var errWriteConfig = errors.New("writing the config file")

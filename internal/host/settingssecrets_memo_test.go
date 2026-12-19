@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestSettingsSecretsAreReadOncePerSettingsValue(t *testing.T) {

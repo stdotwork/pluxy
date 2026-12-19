@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/antigravity/agtest"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/wirecase/wirecasetest"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/wirecase/wirecasetest"
 )
 
 func wantError(t *testing.T, err error, code string, retryable bool) {

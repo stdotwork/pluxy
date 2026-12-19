@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/route"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func TestLoginWithoutIDGetsAFreshID(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/stdotwork/pluxy/management"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 type invocation struct {

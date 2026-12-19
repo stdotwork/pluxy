@@ -32,7 +32,7 @@ function isCase(v: unknown): v is Case {
 }
 
 const read: unknown = JSON.parse(
-  readFileSync(join(import.meta.dir, "../../protocol/testdata/pieces.json"), "utf8"),
+  readFileSync(join(import.meta.dir, "../../sdk/protocol/testdata/pieces.json"), "utf8"),
 );
 const cases = Array.isArray(read) ? read.filter(isCase) : [];
 

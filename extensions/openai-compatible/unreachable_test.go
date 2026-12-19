@@ -8,7 +8,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func TestLoginToAnAddressNothingAnswersSaysSoPlainly(t *testing.T) {

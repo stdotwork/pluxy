@@ -7,8 +7,8 @@ import (
 	"os"
 	"slices"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/host"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 const maxGateManifest = 1 << 20

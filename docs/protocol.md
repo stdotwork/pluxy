@@ -8,8 +8,8 @@ back; a provider may also sign in to accounts and renew their credentials (see
 strategies, virtual models, UI pieces, commands, rules and themes ([Kinds](#kinds)).
 [Versioning](#versioning) lists what each minor version adds.
 
-A Go SDK (`github.com/stdotwork/pluxy/sdk`) implements the extension side of
-this document, and the conformance kit (`github.com/stdotwork/pluxy/conformance`) checks an
+The [Go SDK](../sdk) (`github.com/stdotwork/pluxy/sdk`) implements the extension side of
+this document, and the conformance kit (`github.com/stdotwork/pluxy/sdk/conformance`) checks an
 extension against it.
 
 ## Overview
@@ -1753,7 +1753,7 @@ are core's, not the body's: `model` (which core may have renamed), `stream`, `op
 `drop_policy` and `caller`. On `native_only`, the extension parses `native.body` with core's
 parser for its format (the `format` packages; for `gemini.generate_content` with the
 request's `model` and `stream`), takes `items`, `tools` and `origin` from the result and keeps
-the call's other fields. The Go SDK does this before the handler runs (`nativeonly.Parse` in `protocol/nativeonly`),
+the call's other fields. The Go SDK does this before the handler runs (`nativeonly.Parse` in `sdk/protocol/nativeonly`),
 so a handler gets the same request as from a full call, except that an extension whose
 `sdk.Extension.SendsNative` lists the call's `native.format`, because it sends that body upstream as it
 came, gets no `items`, `tools` or `origin` and the SDK does not parse the body. `count_tokens` and

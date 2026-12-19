@@ -10,7 +10,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/usage"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func meterFor(t *testing.T) (*meter, *usage.Store) {

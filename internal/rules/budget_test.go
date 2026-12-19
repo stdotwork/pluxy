@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const slowMatch = `sk-[0-9]{0,120}[0-9]{0,120}x`

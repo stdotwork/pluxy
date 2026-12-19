@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/gemini/geminitest"
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func TestTokenEndpointErrorTextIsBounded(t *testing.T) {

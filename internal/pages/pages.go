@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/mediatype"
 	"github.com/stdotwork/pluxy/internal/thismachine"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 var hostHeader = regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]{1,255}$`)

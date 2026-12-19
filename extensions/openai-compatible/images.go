@@ -13,10 +13,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/openaiapi"
+	"github.com/stdotwork/pluxy/internal/openaiapi"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {

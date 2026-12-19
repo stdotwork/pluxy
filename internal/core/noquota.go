@@ -3,7 +3,7 @@ package core
 import (
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const noQuotaHeld = 15 * time.Minute

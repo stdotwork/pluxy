@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestAuditRequestLogBodyUncapped(t *testing.T) {

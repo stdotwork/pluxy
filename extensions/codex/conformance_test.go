@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/stdotwork/pluxy/conformance"
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/conformance"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestConformance(t *testing.T) {

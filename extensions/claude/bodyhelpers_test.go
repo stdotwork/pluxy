@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/stdotwork/pluxy/format/anthropicmessages"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func buildBody(req llm.Request) ([]byte, *llm.Translation, error) {

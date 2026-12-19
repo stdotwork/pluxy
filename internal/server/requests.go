@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/route"
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 type Requests struct {

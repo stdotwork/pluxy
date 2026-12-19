@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stdotwork/pluxy/format/sse"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/sse"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 // EventSender is where RelayStream writes the events it decodes: a *Stream, or a wrapper of one.

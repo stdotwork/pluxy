@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func proceed(context.Context, *sdk.HookCall) (*sdk.HookResult, error) { return sdk.Continue(), nil }

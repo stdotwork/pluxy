@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/extensions/devin/devintest"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func checkSequence(t *testing.T, rec *recorder) {

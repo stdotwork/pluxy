@@ -23,14 +23,14 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/casefold"
 	"github.com/stdotwork/pluxy/internal/legacy"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/proxyurl"
 	"github.com/stdotwork/pluxy/internal/upheader"
 	"github.com/stdotwork/pluxy/internal/upstreamaddr"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/bounded"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const PlaceholderPrefix = "pluxy-redacted-"

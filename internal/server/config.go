@@ -31,7 +31,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/internal/upheader"
 	"github.com/stdotwork/pluxy/internal/usage"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/payload"
 )
 

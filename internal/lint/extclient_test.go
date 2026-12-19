@@ -46,7 +46,7 @@ func ownClientsAndRelays(f *source) []ast.Node {
 				}
 			}
 		case *ast.CallExpr:
-			if pkg, fn, _ := f.call(n); pkg == "github.com/stdotwork/pluxy/format/sse" && fn == "NewReader" {
+			if pkg, fn, _ := f.call(n); pkg == "github.com/stdotwork/pluxy/sdk/format/sse" && fn == "NewReader" {
 				out = append(out, n)
 			}
 		}
@@ -60,7 +60,7 @@ func TestExtclientRuleFindsOwnClientsAndRelays(t *testing.T) {
 	code := `package x
 import (
 	"net/http"
-	"github.com/stdotwork/pluxy/format/sse"
+	"github.com/stdotwork/pluxy/sdk/format/sse"
 	"github.com/stdotwork/pluxy/sdk"
 )
 var a = &http.Client{CheckRedirect: sameOrigin}

@@ -18,7 +18,7 @@ func init() {
 	rules = append(rules, rule{
 		name:     "wirecase",
 		fix:      "media types, auth schemes and URL schemes are case-insensitive: use a function from wirecase",
-		exempt:   []string{"wirecase"},
+		exempt:   []string{"sdk/wirecase"},
 		minFiles: 300,
 		find:     rawWireComparisons,
 	})
@@ -27,7 +27,7 @@ func init() {
 func lowered(f *source, e ast.Expr) bool {
 	pkg, fn, _ := f.call(e)
 	return pkg == "strings" && fn == "ToLower" || pkg == "github.com/stdotwork/pluxy/internal/casefold" ||
-		pkg == "github.com/stdotwork/pluxy/wirecase" && fn == "MediaType"
+		pkg == "github.com/stdotwork/pluxy/sdk/wirecase" && fn == "MediaType"
 }
 
 func rawWireComparisons(f *source) []ast.Node {

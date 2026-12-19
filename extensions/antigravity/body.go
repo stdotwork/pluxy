@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/format/geminigenerate"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 type builtBody struct {

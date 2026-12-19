@@ -9,8 +9,8 @@ import (
 func init() {
 	rules = append(rules, rule{
 		name:     "boundedread",
-		fix:      "io.ReadAll of an io.LimitReader cuts a larger body short without a word: use bounded.ReadAll (bounded), which reports it",
-		exempt:   []string{"bounded"},
+		fix:      "io.ReadAll of an io.LimitReader cuts a larger body short without a word: use bounded.ReadAll (sdk/bounded), which reports it",
+		exempt:   []string{"sdk/bounded"},
 		minFiles: 300,
 		find:     limitedReadAlls,
 	})

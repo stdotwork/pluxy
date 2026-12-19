@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func wantExhausted(t *testing.T, e *llm.Error, now time.Time, wait time.Duration, stop bool) {

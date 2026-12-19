@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/quotastore"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const historyManifest = `{"manifest_version": 2, "id": "acme/history", "version": "1.0.0", "title": "Acme history", "summary": "Shows history.",

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const grokUserAgent = "grok-pager/1.0.46 grok-shell/1.0.46 (linux; x86_64)"

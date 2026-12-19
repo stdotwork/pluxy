@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/examples/oauth/oauthtest"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func closedPort(t *testing.T) string {

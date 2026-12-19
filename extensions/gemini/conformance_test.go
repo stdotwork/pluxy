@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/conformance"
 	"github.com/stdotwork/pluxy/extensions/gemini/geminitest"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/conformance"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const (

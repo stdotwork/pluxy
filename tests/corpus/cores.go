@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 type Core struct {

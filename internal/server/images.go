@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stdotwork/pluxy/format/openairesponses"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const defaultImageModel = "gpt-image-2"

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/usage"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func TestNoMeterRunsWhenUsageIsOffAndNoOneListens(t *testing.T) {

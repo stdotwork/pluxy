@@ -15,9 +15,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stdotwork/pluxy/llm"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/wirecase"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 // 20 MB total request size limit for inline audio data: https://ai.google.dev/gemini-api/docs/audio#inline-audio

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func quotaRun(t *testing.T, handler func(context.Context, Call, *Stream) error) []llm.Event {

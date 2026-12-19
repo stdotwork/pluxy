@@ -15,7 +15,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/packages"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestDefaultPackageIDComesFromTheFolderName(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var loc = time.FixedZone("test", 2*60*60)

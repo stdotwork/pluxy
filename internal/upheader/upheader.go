@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var refused = []string{"Host", "Content-Length", "Transfer-Encoding", "Connection"}

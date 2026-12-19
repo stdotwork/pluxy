@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func quotaOf(t *testing.T, srv *xaitest.Server, c *protocol.Credential) (*protocol.Quota, error) {

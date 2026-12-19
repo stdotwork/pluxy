@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/nostart"
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func hasProgram(g *Managed) bool { return g.Status().PID != 0 }

@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func modelIDs(list *protocol.ModelList) []string {

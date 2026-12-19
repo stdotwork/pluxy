@@ -3,7 +3,7 @@ package sdk
 import (
 	"testing"
 
-	"github.com/stdotwork/pluxy/protocol"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestALoginEndSentBeforeCoreClosedReachesTheHooks(t *testing.T) {

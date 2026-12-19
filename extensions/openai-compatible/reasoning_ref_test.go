@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/format/anthropicmessages"
-	"github.com/stdotwork/pluxy/format/geminigenerate"
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 var refLadder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}

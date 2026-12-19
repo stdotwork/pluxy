@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/stdotwork/pluxy/llm"
-	"github.com/stdotwork/pluxy/openaiapi"
+	"github.com/stdotwork/pluxy/internal/openaiapi"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func openAIAPI(ctx context.Context, call sdk.Call, out openaiapi.BodyOut) error {

@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
-	"github.com/stdotwork/pluxy/protocol"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const vertexFilePackageID = "test/vertex-file"

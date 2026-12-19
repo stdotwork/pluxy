@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stdotwork/pluxy/llm"
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 const toolResultPartsMinor = 25

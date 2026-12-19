@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"github.com/stdotwork/pluxy/format/geminigenerate"
+	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 )
 
 const emptyUserTurn = `{"role":"user","parts":[{"text":""}]}`

@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 var maxReply int64 = 64 << 20

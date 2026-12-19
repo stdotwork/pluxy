@@ -19,11 +19,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stdotwork/pluxy/bounded"
 	"github.com/stdotwork/pluxy/internal/core"
 	"github.com/stdotwork/pluxy/internal/home"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 type target struct {
