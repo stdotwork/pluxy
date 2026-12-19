@@ -1,0 +1,784 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/internal/manage/respond"
+	"github.com/stdotwork/pluxy/internal/thismachine"
+	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/bounded"
+)
+
+var linkWait = time.Second
+
+func init() {
+	commands = append(commands, deviceCommands()...)
+	commandExamples["device list"] = []example{{"pluxy device list", "the linked devices, online or not, and the link requests waiting"}}
+	commandExamples["device add"] = []example{
+		{"pluxy device add", "take link requests for 10 minutes"},
+		{"pluxy device add --for 30m", "take them for 30 minutes"},
+	}
+	commandExamples["device close"] = []example{{"pluxy device close", "stop taking link requests before the time is up"}}
+	commandExamples["device approve"] = []example{{"pluxy device approve amber-otter-maple", "link the device that shows this match phrase"}}
+	commandExamples["device decline"] = []example{{"pluxy device decline amber-otter-maple", "turn the request with this match phrase down"}}
+	commandExamples["device show"] = []example{{"pluxy device show laptop", "the accounts and packages of the device named laptop, and their state"}}
+	commandExamples["device remove"] = []example{{"pluxy device remove laptop", "unlink the device named laptop"}}
+	commandExamples["link"] = []example{
+		{"pluxy link", "look for homes on the machines your networks see, such as your tailnet, and offer to link to one"},
+		{"pluxy link http://192.168.1.20:7589", "ask the pluxy at that address to be this computer's home, and wait for the answer"},
+		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 7589, print the request as JSON and stop"},
+	}
+	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
+	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
+	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy the home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
+	for _, words := range []string{"device approve", "device decline", "device show", "device remove"} {
+		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
+	}
+}
+
+func deviceCommands() []command {
+	return []command{
+		{words: "device list", aliases: []string{"devices"}, routes: []string{"GET /devices"}, summary: "the devices linked to this pluxy, its home, and the link requests waiting for an answer",
+			run: runDevices},
+		{words: "device add", aliases: []string{"devices add"}, routes: []string{"POST /devices/linking"},
+			summary: "let devices ask to link to this pluxy for a while (10 minutes unless --for says otherwise); on the device, run pluxy link with this pluxy's address, then approve its match phrase here",
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.DurationVar(&o.linkFor, "for", 0, "how long link requests are taken, such as 30m (default 10m, at most 1h)")
+			},
+			run: runDevicesAdd},
+		{words: "device close", aliases: []string{"devices close"}, routes: []string{"DELETE /devices/linking"}, summary: "stop taking link requests now, and decline those still waiting",
+			run: func(x *invocation) error {
+				var l management.Linking
+				return x.call(http.MethodDelete, "/devices/linking", nil, nil, &l, func() { x.printf("link requests are closed\n") })
+			}},
+		{words: "device approve", aliases: []string{"devices approve"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/approve"},
+			summary: "approve a link request, named by the match phrase the device shows (or its name or request ID): the device links to this pluxy",
+			run:     func(x *invocation) error { return runAnswer(x, "approve") }},
+		{words: "device decline", aliases: []string{"devices decline"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/decline"},
+			summary: "decline a link request, named by its match phrase (or the device's name or the request ID)",
+			run:     func(x *invocation) error { return runAnswer(x, "decline") }},
+		{words: "device show", aliases: []string{"devices show"}, args: []string{"device"}, routes: []string{"GET /devices"},
+			summary: "a linked device, named by its name or ID: its own accounts and packages and their state, as it last reported them",
+			run:     runDeviceShow},
+		{words: "device remove", aliases: []string{"devices remove"}, args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
+			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
+			run:     runDevicesRemove},
+		{words: "link", args: []string{"home"}, optional: true, routes: []string{"GET /link/homes", "POST /link", "GET /link", "DELETE /link"},
+			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on the home, then waits until it is answered",
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.StringVar(&o.linkName, "name", "", "the name the home shows for this computer (default: its host name)")
+				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on the home; pluxy link status shows the result")
+			},
+			run: runLink},
+		{words: "link status", routes: []string{"GET /link"}, summary: "whether this pluxy is linked to a home, and its connection to it",
+			run: func(x *invocation) error {
+				var s management.LinkStatus
+				return x.call(http.MethodGet, "/link", nil, nil, &s, func() { printLinkStatus(x, s) })
+			}},
+		{words: "home take-over", args: []string{"backup"}, routes: []string{"POST /home/take-over"},
+			summary: "make this pluxy the home after its old home is gone for good: unlink from the old home, and take the sign-ins in the backup folder (a copy of the old home's credentials folder) as this pluxy's own; then other devices run pluxy unlink and pluxy link to this pluxy",
+			run:     runHomeTakeOver},
+		{words: "unlink", routes: []string{"DELETE /link"}, summary: "unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it can be reached",
+			run: func(x *invocation) error {
+				var r management.UnlinkReply
+				return x.call(http.MethodDelete, "/link", nil, nil, &r, func() {
+					if r.Ended == nil || r.Ended.Home == nil {
+						x.printf("this pluxy is not linked to a home\n")
+						return
+					}
+					x.printf("unlinked from %s\n", x.cell(r.Ended.Home.Name))
+					if !r.HomeTold {
+						x.eprintf("the home could not be reached, so it still lists this computer: remove it there with pluxy device remove %s\n", x.errCell(r.Name))
+					}
+				})
+			}},
+	}
+}
+
+func runDevices(x *invocation) error {
+	var r management.DevicesReply
+	return x.call(http.MethodGet, "/devices", nil, nil, &r, func() {
+		if r.Linking.Open && r.Linking.Until != nil {
+			x.printf("link requests are taken until %s\n", r.Linking.Until.Local().Format(time.DateTime))
+		}
+		if len(r.Devices) == 0 && len(r.Requests) == 0 {
+			x.printf("no devices are linked to this pluxy; pluxy device add lets one ask\n")
+			return
+		}
+		if len(r.Devices) > 0 {
+			rows := [][]string{{"NAME", "STATE", "VERSION", "OS", "LAST SEEN", "ADDRESS", "LAST HOUR", "TODAY", "MISSING PROVIDERS", "ID"}}
+			for _, d := range r.Devices {
+				hour, today := "-", "-"
+				if d.Requests != nil {
+					hour, today = strconv.FormatInt(d.Requests.LastHour, 10), strconv.FormatInt(d.Requests.Today, 10)
+				}
+				state, seen := "offline", "-"
+				if d.Online {
+					state = "online"
+				}
+				if d.LastSeen != nil {
+					seen = d.LastSeen.Local().Format(time.DateTime)
+				}
+				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
+			}
+			x.table(rows)
+		}
+		if len(r.Requests) > 0 {
+			if len(r.Devices) > 0 {
+				x.printf("\n")
+			}
+			x.printf("waiting for an answer (pluxy device approve <match>):\n")
+			rows := [][]string{{"MATCH", "NAME", "OS", "FROM", "ASKED", "REPLACES"}}
+			for _, q := range r.Requests {
+				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(osName(q.OS))), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces))})
+			}
+			x.table(rows)
+		}
+		if len(r.Accounts) > 0 && len(r.Devices) > 0 {
+			x.printf("\naccounts lent to the devices:\n")
+			rows := [][]string{{"ACCOUNT", "LENT", "WHY NOT"}}
+			for _, a := range r.Accounts {
+				lent := "no"
+				if a.Lent {
+					lent = "yes"
+				}
+				rows = append(rows, []string{x.cell(a.ID), lent, dash(x.cell(a.Why))})
+			}
+			x.table(rows)
+		}
+	})
+}
+
+func runDevicesAdd(x *invocation) error {
+	if x.opts.linkFor < 0 {
+		return usageError{"--for must be a positive duration, such as 10m"}
+	}
+	var l management.LinkingReply
+	return x.call(http.MethodPost, "/devices/linking", nil, management.OpenLinkingRequest{Seconds: int(x.opts.linkFor / time.Second)}, &l, func() {
+		if l.Until != nil {
+			x.printf("devices may ask to link to this pluxy until %s\n", l.Until.Local().Format(time.DateTime))
+		}
+		switch {
+		case l.Reachable:
+			x.printf("on the device, run: pluxy link %s (%s)\n", l.Addresses[0].URL, addressKindName(l.Addresses[0].Kind))
+			for _, a := range l.Addresses[1:] {
+				x.printf("or, at another address of this computer: pluxy link %s (%s)\n", a.URL, addressKindName(a.Kind))
+			}
+		case l.Why != "":
+			x.eprintf("warning: %s\n", noAddressWarning(l.Why, l.Note))
+			if l.Note != nil && l.Note.Fix != "" {
+				x.eprintf("to fix: %s\n", x.errCell(l.Note.Fix))
+			}
+			x.eprintf("to open this pluxy to other computers, run: pluxy settings set listen=0.0.0.0:%s (it says when pluxy restart is needed); or share it on your tailnet: pluxy network share tailscale (pluxy network shows each way in)\n", listenPort(x.target.url))
+		default:
+			x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
+		}
+		x.printf("then approve the match phrase it shows: pluxy device approve <match>\n")
+	})
+}
+
+func addressKindName(kind string) string {
+	switch kind {
+	case management.AddressTailnet:
+		return "tailnet"
+	case management.AddressHome:
+		return "home network"
+	}
+	return "other network"
+}
+
+func noAddressWarning(why string, note *management.NetworkProblem) string {
+	switch why {
+	case management.WhyLoopback:
+		return "this pluxy listens only on this computer, so no other computer can reach it, and no device can link"
+	case management.WhyNeedsHTTPS:
+		if note != nil {
+			return "this pluxy's addresses are on no home network, so a device links to them over plain http only through a network that encrypts them. " + note.Message
+		}
+		return "this pluxy's addresses are on no home network or tailnet, and a device links to those over plain http only when they are: serve https (Settings, Network, Use HTTPS in the panel) so the addresses are https ones"
+	}
+	return "this computer has no network address a device could reach this pluxy at, so no device can link"
+}
+
+func listenPort(core string) string {
+	if u, err := url.Parse(core); err == nil && u.Port() != "" {
+		return u.Port()
+	}
+	return "7589"
+}
+
+func homeAddressHint(core string) string {
+	u, err := url.Parse(core)
+	if err != nil || u.Host == "" {
+		return "<this computer's address>"
+	}
+	host := u.Hostname()
+	if ip, err := netip.ParseAddr(host); thismachine.IsLoopback(host) || err == nil && ip.IsUnspecified() {
+		host = "<this computer's address>"
+	}
+	port := u.Port()
+	if port == "" {
+		return u.Scheme + "://" + host
+	}
+	return u.Scheme + "://" + host + ":" + port
+}
+
+func runAnswer(x *invocation, verb string) error {
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return err
+	}
+	key := strings.TrimSpace(x.args[0])
+	var found []management.LinkRequest
+	for _, q := range r.Requests {
+		if q.Match == key || q.ID == key {
+			found = []management.LinkRequest{q}
+			break
+		}
+		if q.Name == key {
+			found = append(found, q)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return notFoundError{fmt.Sprintf("no link request %q is waiting; pluxy device list shows them", key)}
+	case 1:
+	default:
+		return usageError{fmt.Sprintf("%d link requests come from devices named %q: name one by its match phrase", len(found), key)}
+	}
+	q := found[0]
+	if verb == "decline" {
+		return x.call(http.MethodPost, management.LinkRequestPath(q.ID, verb), nil, nil, nil, func() {
+			x.printf("declined the link request of %s (%s)\n", x.cell(q.Name), q.Match)
+		})
+	}
+	var d management.DeviceReply
+	return x.call(http.MethodPost, management.LinkRequestPath(q.ID, verb), nil, nil, &d, func() {
+		x.printf("%s is linked to this pluxy (match %s)\n", x.cell(d.Device.Name), d.Device.Match)
+		if q.Replaces != "" {
+			x.printf("it took the place of %s, which is unlinked\n", x.cell(q.Replaces))
+		}
+	})
+}
+
+func runDevicesRemove(x *invocation) error {
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return err
+	}
+	found, err := findDevice(r, x.args[0])
+	if err != nil {
+		return err
+	}
+	var d management.DeviceRemoved
+	return x.call(http.MethodDelete, management.DevicePath(found.ID), nil, nil, &d, func() {
+		x.printf("unlinked %s\n", x.cell(d.Device.Name))
+		if len(d.Keys) == 0 {
+			return
+		}
+		x.printf("it was lent these accounts, whose keys keep working on it until they are replaced:\n")
+		for _, k := range d.Keys {
+			x.printf("  %s  %s (%s): %s\n", x.cell(k.ID), x.cell(k.Name), x.cell(k.Extension), x.cell(k.Why))
+		}
+		x.printf("replace each key at its provider, then in pluxy: pluxy account set <id> api_key=- (or pluxy account login <id> for a sign-in)\n")
+	})
+}
+
+func findDevice(r management.DevicesReply, key string) (management.Device, error) {
+	key = strings.TrimSpace(key)
+	var found []management.Device
+	for _, d := range r.Devices {
+		if d.ID == key {
+			return d, nil
+		}
+		if d.Name == key {
+			found = append(found, d)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return management.Device{}, notFoundError{fmt.Sprintf("no device %q is linked to this pluxy; pluxy device list shows them", key)}
+	case 1:
+		return found[0], nil
+	}
+	return management.Device{}, usageError{fmt.Sprintf("%d devices are named %q: name one by its ID", len(found), key)}
+}
+
+func runDeviceShow(x *invocation) error {
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return err
+	}
+	d, err := findDevice(r, x.args[0])
+	if err != nil {
+		return err
+	}
+	if x.json {
+		b, err := json.Marshal(d)
+		if err != nil {
+			return err
+		}
+		return x.emit("%s\n", b)
+	}
+	state := "offline"
+	if d.Online {
+		state = "online"
+	}
+	x.printf("%s (%s), %s, pluxy %s on %s\n", x.cell(d.Name), d.ID, state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))))
+	s := d.Status
+	if s == nil {
+		x.printf("it has not reported its accounts and packages since this pluxy started: a device reports them each time it connects, unless its pluxy is older than this one\n")
+		return nil
+	}
+	x.printf("as it reported at %s:\n", s.ReportedAt.Local().Format(time.DateTime))
+	if len(s.Accounts) == 0 && s.MoreAccounts == 0 {
+		x.printf("\nno accounts\n")
+	} else {
+		x.printf("\n")
+		rows := [][]string{{"ACCOUNT", "NAME", "PROVIDER", "FROM", "STATE", "WHY"}}
+		for _, a := range s.Accounts {
+			st := a.State
+			if a.Disabled {
+				st += " (turned off)"
+			}
+			from := "this device"
+			if a.Source == "home" {
+				from = "the home"
+			}
+			rows = append(rows, []string{x.cell(a.ID), x.cell(a.Name), dash(x.cell(a.Extension)), from, x.cell(st), dash(x.cell(a.Reason))})
+		}
+		x.table(rows)
+		if s.MoreAccounts > 0 {
+			x.printf("and %d more accounts it did not send\n", s.MoreAccounts)
+		}
+	}
+	if len(s.Packages) == 0 && s.MorePackages == 0 {
+		x.printf("\nno packages\n")
+		return nil
+	}
+	x.printf("\n")
+	rows := [][]string{{"PACKAGE", "VERSION", "STATE", "ERROR"}}
+	for _, p := range s.Packages {
+		rows = append(rows, []string{x.cell(p.ID), dash(x.cell(p.Version)), x.cell(p.State), dash(x.cell(p.Error))})
+	}
+	x.table(rows)
+	if s.MorePackages > 0 {
+		x.printf("and %d more packages it did not send\n", s.MorePackages)
+	}
+	return nil
+}
+
+func runLink(x *invocation) error {
+	if len(x.args) > 0 && strings.TrimSpace(x.args[0]) != "" {
+		return linkTo(x, x.args[0])
+	}
+	if !x.prompts() {
+		return listHomes(x)
+	}
+	address, err := chooseHome(x, lineAsker(x))
+	if err != nil || address == "" {
+		return err
+	}
+	return linkTo(x, address)
+}
+
+func lineAsker(x *invocation) func(string) (string, error) {
+	r := bufio.NewReader(x.stdin)
+	return func(prompt string) (string, error) {
+		x.eprintf("%s", prompt)
+		line, err := r.ReadString('\n')
+		if err != nil && line == "" {
+			x.eprintf("\n")
+			return "", errors.New("standard input ended, so nothing was linked")
+		}
+		return strings.TrimSpace(line), nil
+	}
+}
+
+func findHomes(x *invocation) (management.HomesNearby, []byte, error) {
+	x.eprintf("looking for pluxy homes on the machines your networks see…\n")
+	var h management.HomesNearby
+	body, err := x.client.Call(x.ctx, http.MethodGet, "/link/homes", nil, nil, &h)
+	return h, body, err
+}
+
+func listHomes(x *invocation) error {
+	h, body, err := findHomes(x)
+	if err != nil {
+		return err
+	}
+	if x.json {
+		return x.writeBody(body)
+	}
+	if len(h.Homes) > 0 {
+		rows := [][]string{{"NAME", "MACHINE", "ADDRESS", "LINK REQUESTS", "FOUND THROUGH"}}
+		for _, home := range h.Homes {
+			rows = append(rows, []string{x.cell(home.Name), x.cell(home.Machine), home.Address, linkRequestsWord(home.Link), x.cell(home.MethodLabel)})
+		}
+		x.table(rows)
+	}
+	for _, line := range duplicateHomes(x, h.Homes) {
+		x.eprintf("%s\n", line)
+	}
+	sayHomesFound(x, h)
+	if len(h.Homes) > 0 {
+		x.eprintf("to link to one, run: pluxy link <address>\n")
+	}
+	return nil
+}
+
+func linkRequestsWord(l string) string {
+	if l == management.LinkOpen {
+		return "taken"
+	}
+	return "not taken now"
+}
+
+func sayHomesFound(x *invocation, h management.HomesNearby) {
+	if h.Note != nil && h.Note.Code != management.HomesHTTPSOnly {
+		sayHomesNote(x, *h.Note)
+		return
+	}
+	stopped := h.Checked < h.Online
+	switch {
+	case stopped && len(h.Homes) == 0:
+		x.eprintf("found no pluxy home on the %s pluxy looked at, of the %d online, and stopped there: to reach another one, give its address\n", countOf(h.Checked, "machine", "machines"), h.Online)
+	case stopped:
+		x.eprintf("pluxy looked at %d of the %d machines online and stopped there: to reach another one, give its address\n", h.Checked, h.Online)
+	case h.Unanswered == 0 && len(h.Homes) == 0:
+		x.eprintf("found no pluxy home on the %s online\n", countOf(h.Online, "other machine", "other machines"))
+	}
+	if h.Unanswered > 0 {
+		x.eprintf("%s, so pluxy cannot tell whether a home runs there: try again in a moment, or give your home's address\n", unansweredMachines(h))
+	}
+	if h.Note != nil {
+		sayHomesNote(x, *h.Note)
+	}
+}
+
+func sayHomesNote(x *invocation, n management.NetworkProblem) {
+	x.eprintf("%s\n", x.errCell(n.Message))
+	if n.Fix != "" {
+		x.eprintf("to fix: %s\n", x.errCell(n.Fix))
+	}
+}
+
+func unansweredMachines(h management.HomesNearby) string {
+	switch {
+	case h.Online == 1:
+		return "the one machine online did not answer in time"
+	case h.Unanswered == h.Online:
+		return fmt.Sprintf("none of the %d machines online answered in time", h.Online)
+	}
+	return fmt.Sprintf("%s of the %d online did not answer in time", countOf(h.Unanswered, "machine", "machines"), h.Online)
+}
+
+func duplicateHomes(x *invocation, homes []management.HomeNearby) []string {
+	machines := map[string][]string{}
+	var order []string
+	for _, h := range homes {
+		if !h.DuplicateID {
+			continue
+		}
+		if _, ok := machines[h.CoreID]; !ok {
+			order = append(order, h.CoreID)
+		}
+		machines[h.CoreID] = append(machines[h.CoreID], x.errCell(h.Machine))
+	}
+	var out []string
+	for _, id := range order {
+		out = append(out, joinNames(machines[id])+" claim to be the same home: only one can be, so check which is yours before you link")
+	}
+	return out
+}
+
+func homeLine(x *invocation, h management.HomeNearby) string {
+	line := x.errCell(h.Name)
+	if h.Machine != "" && h.Machine != h.Name {
+		line += " on " + x.errCell(h.Machine)
+	}
+	line += " at " + h.Address + ", found through " + x.errCell(h.MethodLabel)
+	if h.Link != management.LinkOpen {
+		line += ", not taking link requests now"
+	}
+	if h.DuplicateID {
+		line += " (another machine claims to be this same home: check which is yours)"
+	}
+	return line
+}
+
+func chooseHome(x *invocation, ask func(string) (string, error)) (string, error) {
+	h, _, err := findHomes(x)
+	if err != nil {
+		return "", err
+	}
+	var open, closed []management.HomeNearby
+	for _, home := range h.Homes {
+		if home.Link == management.LinkOpen {
+			open = append(open, home)
+		} else {
+			closed = append(closed, home)
+		}
+	}
+	if len(h.Homes) == 0 {
+		sayHomesFound(x, h)
+		return "", notFoundError{"found no home to link to: give its address, as in pluxy link http://192.168.1.20:7589"}
+	}
+	for i, home := range open {
+		prefix := "  "
+		if len(open) > 1 {
+			prefix = fmt.Sprintf("  %d. ", i+1)
+		}
+		x.eprintf("%s%s\n", prefix, homeLine(x, home))
+	}
+	for _, home := range closed {
+		x.eprintf("  %s\n", homeLine(x, home))
+	}
+	sayHomesFound(x, h)
+	switch len(open) {
+	case 0:
+		return "", &management.APIError{Status: http.StatusConflict, Code: "link_closed",
+			Message: "no home found takes link requests now: run pluxy device add on your home, then pluxy link here again"}
+	case 1:
+		for {
+			a, err := ask(fmt.Sprintf("Link to %s? [Y/n]: ", x.errCell(open[0].Name)))
+			if err != nil {
+				return "", err
+			}
+			switch strings.ToLower(a) {
+			case "", "y", "yes":
+				return open[0].Address, nil
+			case "n", "no":
+				x.eprintf("nothing linked\n")
+				return "", nil
+			}
+			x.eprintf("Answer y or n.\n")
+		}
+	}
+	for {
+		a, err := ask(fmt.Sprintf("Which home? [1-%d]: ", len(open)))
+		if err != nil {
+			return "", err
+		}
+		if n, err := strconv.Atoi(a); err == nil && n >= 1 && n <= len(open) {
+			return open[n-1].Address, nil
+		}
+		x.eprintf("Answer a number from 1 to %d.\n", len(open))
+	}
+}
+
+func linkTo(x *invocation, address string) error {
+	var s management.LinkStatus
+	body, err := x.client.Call(x.ctx, http.MethodPost, "/link", nil, management.LinkToHomeRequest{Address: address, Name: x.opts.linkName}, &s)
+	if err != nil {
+		return err
+	}
+	home := "the home"
+	if s.Home != nil {
+		home = fmt.Sprintf("%s (%s)", x.errCell(s.Home.Name), s.Home.Address)
+	}
+	x.eprintf("asked %s to link this pluxy\n", home)
+	x.eprintf("match phrase: %s\n", s.Match)
+	x.eprintf("on the home, check that it shows the same phrase, then run: pluxy device approve %s\n", s.Match)
+	if x.opts.noWait {
+		if x.json {
+			if err := x.writeBody(body); err != nil {
+				return err
+			}
+		}
+		return waitingError{"waiting for the home to answer the link request: pluxy link status shows the result"}
+	}
+	for s.State == management.LinkWaiting {
+		select {
+		case <-x.ctx.Done():
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, _ = x.client.Call(ctx, http.MethodDelete, "/link", nil, nil, nil)
+			return errors.New("stopped waiting: the link request was withdrawn")
+		case <-time.After(linkWait):
+		}
+		if body, err = x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, &s); err != nil && x.ctx.Err() == nil {
+			return err
+		}
+	}
+	if s.State != management.LinkLinked {
+		msg := "the link request ended"
+		if s.Ended != nil && s.Ended.Message != "" {
+			msg = s.Ended.Message
+		}
+		if s.Ended != nil && s.Ended.Why == management.EndedDeclined {
+			return &management.APIError{Status: http.StatusConflict, Code: "refused", Message: msg}
+		}
+		return errors.New(msg)
+	}
+	if x.json {
+		return x.writeBody(body)
+	}
+	x.printf("linked to your home, %s\n", x.cell(s.Home.Name))
+	return nil
+}
+
+func printLinkStatus(x *invocation, s management.LinkStatus) {
+	switch s.State {
+	case management.LinkLinked:
+		x.printf("linked to your home, %s (%s)\n", x.cell(s.Home.Name), s.Home.Address)
+		line := "connection: " + s.Connection
+		if s.Since != nil {
+			line += " since " + s.Since.Local().Format(time.DateTime)
+		}
+		x.printf("%s\n", line)
+		if s.Home.Version != "" {
+			x.printf("home version: %s\n", x.cell(s.Home.Version))
+		}
+		if s.LastError != "" && s.Connection != management.ConnectionOnline {
+			x.printf("last error: %s\n", x.cell(s.LastError))
+		}
+		if s.LinkedAt != nil {
+			x.printf("linked: %s, match %s\n", s.LinkedAt.Local().Format(time.DateTime), s.Match)
+		}
+	case management.LinkWaiting:
+		x.printf("waiting for %s (%s) to approve: match phrase %s\n", x.cell(s.Home.Name), s.Home.Address, s.Match)
+		if s.ExpiresAt != nil {
+			x.printf("the request expires at %s\n", s.ExpiresAt.Local().Format(time.DateTime))
+		}
+	default:
+		x.printf("not linked to a home\n")
+		if e := s.Ended; e != nil {
+			home := "the home"
+			if e.Home != nil && e.Home.Name != "" {
+				home = x.cell(e.Home.Name)
+			}
+			switch e.Why {
+			case management.EndedUnlinkedByHome:
+				x.printf("unlinked by home %s at %s\n", home, e.At.Local().Format(time.DateTime))
+			case management.EndedUnlinked:
+				x.printf("unlinked here from %s at %s\n", home, e.At.Local().Format(time.DateTime))
+			case management.EndedDeclined:
+				x.printf("%s declined the link request at %s\n", home, e.At.Local().Format(time.DateTime))
+			default:
+				x.printf("linking to %s ended at %s: %s\n", home, e.At.Local().Format(time.DateTime), x.cell(e.Message))
+			}
+		}
+	}
+	x.printf("this pluxy: %s, core id %s\n", x.cell(s.Name), s.CoreID)
+}
+
+func runHomeTakeOver(x *invocation) error {
+	accounts, err := readBackupAccounts(x.args[0])
+	if err != nil {
+		return err
+	}
+	var r management.TakeOverReply
+	return x.call(http.MethodPost, "/home/take-over", nil, management.TakeOverRequest{Accounts: accounts}, &r, func() {
+		if r.Unlinked {
+			if r.HomeTold {
+				x.printf("unlinked from the old home\n")
+			} else {
+				x.printf("unlinked from the old home, which could not be told\n")
+			}
+		}
+		x.printf("this pluxy is now a home, with %d sign-ins: %s\n", len(r.Accounts), strings.Join(r.Accounts, ", "))
+		if len(r.MovesCancelled) > 0 {
+			x.printf("moves to the old home cancelled, as the backup does not hold them: %s; this pluxy keeps and refreshes them\n", strings.Join(r.MovesCancelled, ", "))
+		}
+		x.printf("other devices: run pluxy unlink, then pluxy link to this pluxy's address\n")
+	})
+}
+
+func readBackupAccounts(dir string) ([]json.RawMessage, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("the backup folder cannot be read: %w", err)
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return nil, fmt.Errorf("the backup folder cannot be read: %w", err)
+	}
+	tooLarge := fmt.Errorf("the account records in %s total more than %d bytes, the most pluxy takes in one request: check that this is a copy of the home's credentials folder", dir, respond.MaxBody)
+	var out []json.RawMessage
+	left := int64(respond.MaxBody)
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !strings.EqualFold(filepath.Ext(e.Name()), ".json") {
+			continue
+		}
+		b, err := readBackupFile(root, e.Name(), left)
+		if errors.Is(err, bounded.ErrTooLarge) {
+			return nil, tooLarge
+		}
+		if err != nil {
+			return nil, err
+		}
+		if b == nil {
+			continue
+		}
+		left -= int64(len(b))
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(b, &obj); err != nil {
+			return nil, fmt.Errorf("%s is not an account record: %v", e.Name(), err)
+		}
+		out = append(out, json.RawMessage(b))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no account records (.json files) in %s", dir)
+	}
+	body, err := json.Marshal(management.TakeOverRequest{Accounts: out})
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > respond.MaxBody {
+		return nil, tooLarge
+	}
+	return out, nil
+}
+
+func readBackupFile(root *os.Root, name string, most int64) ([]byte, error) {
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, nil
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
+		return nil, fmt.Errorf("%s changed while it was read: run the command again", name)
+	}
+	return bounded.ReadAll(f, most)
+}
+
+func osName(os string) string {
+	switch os {
+	case "linux":
+		return "Linux"
+	case "darwin":
+		return "macOS"
+	case "windows":
+		return "Windows"
+	case "freebsd":
+		return "FreeBSD"
+	}
+	return os
+}

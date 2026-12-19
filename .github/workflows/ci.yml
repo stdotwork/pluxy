@@ -20,13 +20,13 @@ jobs:
     if: ${{ !(github.event_name == 'pull_request' && (github.event.action == 'edited' && !github.event.changes.base || github.event.action == 'unlabeled' || github.event.action == 'labeled' && github.event.label.name != 'full-ci')) }}
     runs-on: ${{ github.event_name == 'merge_group' && vars.PLUXY_GATE_RUNNER && fromJSON(vars.PLUXY_GATE_RUNNER) || 'ubuntu-latest' }}
     outputs:
-      next-ci: ${{ steps.paths.outputs.next-ci }}
-      next-app: ${{ steps.paths.outputs.next-app }}
-      next-app-platforms: ${{ steps.paths.outputs.next-app-platforms || steps.go-packages.outputs.next-app-platforms }}
-      next-app-platforms-native: ${{ (steps.paths.outputs.next-app-platforms-native == 'true' || steps.go-packages.outputs.next-app-platforms == 'true') && 'true' || 'false' }}
-      next-app-tools-platforms: ${{ steps.paths.outputs.next-app-tools-platforms }}
-      next-app-tools-wsl: ${{ steps.paths.outputs.next-app-tools-wsl }}
-      next-app-tools-pack: ${{ steps.paths.outputs.next-app-tools-pack }}
+      core: ${{ steps.paths.outputs.core }}
+      desktop: ${{ steps.paths.outputs.desktop }}
+      desktop-platforms: ${{ steps.paths.outputs.desktop-platforms || steps.go-packages.outputs.desktop-platforms }}
+      desktop-platforms-native: ${{ (steps.paths.outputs.desktop-platforms-native == 'true' || steps.go-packages.outputs.desktop-platforms == 'true') && 'true' || 'false' }}
+      coding-tools-platforms: ${{ steps.paths.outputs.coding-tools-platforms }}
+      coding-tools-wsl: ${{ steps.paths.outputs.coding-tools-wsl }}
+      coding-tools-pack: ${{ steps.paths.outputs.coding-tools-pack }}
       comment-check: ${{ steps.paths.outputs.comment-check }}
       workflow-lint: ${{ steps.paths.outputs.workflow-lint }}
       docs-check: ${{ steps.paths.outputs.docs-check }}
@@ -60,17 +60,26 @@ jobs:
           echo "$changed changed files"
           is_doc() {
             case $1 in
-              docs/*.md | .github/pull_request_template.md | next/README.md | next/management/README.md | \
-                next/ui/README.md | next/app/README.md | next/protocol/README.md | next/corpus/README.md | \
-                next/app-tools/README.md)
+              docs/*.md | .github/pull_request_template.md | management/README.md | \
+                ui/README.md | desktop/README.md | sdk/protocol/README.md | tests/corpus/README.md | \
+                coding-tools/README.md)
                 return 0 ;;
               */*) return 1 ;;
               *.md) return 0 ;;
             esac
             return 1
           }
+          is_product() {
+            case $1 in
+              .dockerignore | .gitignore | docs/source.md) return 0 ;;
+              .* | docs/* | install.sh) return 1 ;;
+              */*) return 0 ;;
+              *.md) return 1 ;;
+            esac
+            return 0
+          }
           declare -A run=()
-          for w in next-ci next-app next-app-platforms next-app-tools-platforms next-app-tools-wsl next-app-tools-pack docs-check; do run[$w]=false; done
+          for w in core desktop desktop-platforms coding-tools-platforms coding-tools-wsl coding-tools-pack docs-check; do run[$w]=false; done
           run[comment-check]=true
           run[workflow-lint]=false
           native=false
@@ -81,83 +90,89 @@ jobs:
               .github/workflows/ci.yml) for w in "${!run[@]}"; do run[$w]=true; done ;;
             esac
             case $path in
-              next/app/* | next/ui/* | next/go.mod | next/go.sum | .github/workflows/next-app-platforms.yml | \
-                .github/workflows/ci.yml | next/app-tools/execution/* | next/app-tools/lib/program/* | \
-                next/app-tools/lib/files/* | next/app-tools/Cargo.toml | next/app-tools/Cargo.lock)
+              desktop/* | ui/* | go.mod | go.sum | .github/workflows/desktop-platforms.yml | \
+                .github/workflows/ci.yml | coding-tools/execution/* | coding-tools/lib/program/* | \
+                coding-tools/lib/files/* | coding-tools/Cargo.toml | coding-tools/Cargo.lock)
                 native=true ;;
             esac
-            case $path in next/* | .github/workflows/next-ci.yml | README.md | AGENTS.md | docs/*.md) run[next-ci]=true ;; esac
-            case $path in next/* | .github/workflows/next-app.yml | .github/actions/apt-install/*) run[next-app]=true ;; esac
+            if is_product "$path"; then
+              run[core]=true
+              run[desktop]=true
+            fi
+            case $path in .github/workflows/core.yml | README.md | AGENTS.md | docs/*.md) run[core]=true ;; esac
+            case $path in .github/workflows/desktop.yml | .github/actions/apt-install/*) run[desktop]=true ;; esac
             case $path in .github/*) run[workflow-lint]=true ;; esac
             case $path in .github/workflows/docs-check.yml) run[docs-check]=true ;; esac
             case $path in
-              next/app/* | next/ui/* | next/protocol/testdata/app-manifests/* | next/go.mod | next/go.sum | \
-                .github/workflows/next-app-platforms.yml | next/app-tools/execution/* | \
-                next/app-tools/lib/program/* | next/app-tools/lib/files/* | next/app-tools/Cargo.toml | \
-                next/app-tools/Cargo.lock)
-                run[next-app-platforms]=true ;;
-              next/*) printf '%s\0' "$path" >> "$RUNNER_TEMP/next-other" ;;
+              desktop/* | ui/* | sdk/protocol/testdata/app-manifests/* | go.mod | go.sum | \
+                .github/workflows/desktop-platforms.yml | coding-tools/execution/* | \
+                coding-tools/lib/program/* | coding-tools/lib/files/* | coding-tools/Cargo.toml | \
+                coding-tools/Cargo.lock)
+                run[desktop-platforms]=true ;;
+              *)
+                if is_product "$path"; then
+                  printf '%s\0' "$path" >> "$RUNNER_TEMP/platform-candidates"
+                fi ;;
             esac
             case $path in
-              next/app-tools/* | next/app/src-tauri/src/environments*.rs | next/app/src-tauri/src/*wsl* | \
-                next/app/src-tauri/src/program.rs | next/app/src-tauri/src/program_tests.rs | \
-                next/app/src-tauri/src/spawn.rs | next/app/src-tauri/src/vault.rs | \
-                next/app/src-tauri/src/vault_windows.rs | next/app/src-tauri/src/owned/mod.rs | \
-                next/app/src-tauri/src/owned/windows.rs | next/app/src-tauri/src/managed.rs | \
-                next/app/src-tauri/src/private_windows.rs | .github/workflows/next-app-tools-platforms.yml)
-                run[next-app-tools-platforms]=true ;;
+              coding-tools/* | desktop/src-tauri/src/environments*.rs | desktop/src-tauri/src/*wsl* | \
+                desktop/src-tauri/src/program.rs | desktop/src-tauri/src/program_tests.rs | \
+                desktop/src-tauri/src/spawn.rs | desktop/src-tauri/src/vault.rs | \
+                desktop/src-tauri/src/vault_windows.rs | desktop/src-tauri/src/owned/mod.rs | \
+                desktop/src-tauri/src/owned/windows.rs | desktop/src-tauri/src/managed.rs | \
+                desktop/src-tauri/src/private_windows.rs | .github/workflows/coding-tools-platforms.yml)
+                run[coding-tools-platforms]=true ;;
             esac
             case $path in
-              next/app-tools/wsl/* | next/app-tools/lib/program/* | next/app-tools/lib/transactions/* | next/app-tools/lib/files/* | next/app-tools/Cargo.toml | next/app-tools/Cargo.lock | next/app-tools/claude-code/* | next/app-tools/lib/secret/* | next/app-tools/lib/setup/* | next/app/src-tauri/src/environments*.rs | next/app/src-tauri/src/*wsl* | \
-                next/app/src-tauri/src/program.rs | next/app/src-tauri/src/program_tests.rs | \
-                next/app/src-tauri/src/spawn.rs | next/app/src-tauri/src/vault.rs | \
-                next/app/src-tauri/src/vault_windows.rs | next/app/src-tauri/src/owned/mod.rs | \
-                next/app/src-tauri/src/owned/windows.rs | next/app/src-tauri/src/managed.rs | \
-                next/app/src-tauri/src/private_windows.rs | .github/workflows/next-app-tools-platforms.yml)
-                run[next-app-tools-wsl]=true ;;
+              coding-tools/wsl/* | coding-tools/lib/program/* | coding-tools/lib/transactions/* | coding-tools/lib/files/* | coding-tools/Cargo.toml | coding-tools/Cargo.lock | coding-tools/claude-code/* | coding-tools/lib/secret/* | coding-tools/lib/setup/* | desktop/src-tauri/src/environments*.rs | desktop/src-tauri/src/*wsl* | \
+                desktop/src-tauri/src/program.rs | desktop/src-tauri/src/program_tests.rs | \
+                desktop/src-tauri/src/spawn.rs | desktop/src-tauri/src/vault.rs | \
+                desktop/src-tauri/src/vault_windows.rs | desktop/src-tauri/src/owned/mod.rs | \
+                desktop/src-tauri/src/owned/windows.rs | desktop/src-tauri/src/managed.rs | \
+                desktop/src-tauri/src/private_windows.rs | .github/workflows/coding-tools-platforms.yml)
+                run[coding-tools-wsl]=true ;;
             esac
             case $path in
-              next/app-tools/*/pluxy-extension.json | next/app-tools/Cargo.toml | next/app-tools/*/Cargo.toml | next/app-tools/Cargo.lock | next/cmd/pluxy-pack/* | .github/workflows/next-app-tools-pack.yml)
-                run[next-app-tools-pack]=true ;;
+              coding-tools/*/pluxy-extension.json | coding-tools/Cargo.toml | coding-tools/*/Cargo.toml | coding-tools/Cargo.lock | cmd/pluxy-pack/* | .github/workflows/coding-tools-pack.yml)
+                run[coding-tools-pack]=true ;;
             esac
           done < "$RUNNER_TEMP/changed"
           if [ "$docs_only" = true ] && [ "$changed" -gt 0 ]; then
             for w in "${!run[@]}"; do run[$w]=false; done
             run[docs-check]=true
             native=false
-            rm -f "$RUNNER_TEMP/next-other"
+            rm -f "$RUNNER_TEMP/platform-candidates"
             echo "only docs changed: the docs check runs instead of the workflows"
           fi
           if [ "$FULL" != true ]; then
-            run[next-app-platforms]=false
-            run[next-app-tools-platforms]=false
-            run[next-app-tools-wsl]=false
-            run[next-app-tools-pack]=false
+            run[desktop-platforms]=false
+            run[coding-tools-platforms]=false
+            run[coding-tools-wsl]=false
+            run[coding-tools-pack]=false
             native=false
             echo "heavy jobs left to the merge queue (no full-ci label)"
           fi
           echo "full=$FULL" | tee -a "$GITHUB_OUTPUT"
-          if [ "$FULL" = true ] && [ "${run[next-app-platforms]}" = false ] && [ -s "$RUNNER_TEMP/next-other" ]; then
-            unset 'run[next-app-platforms]'
-            echo "next-app-platforms: left to the go-packages step"
+          if [ "$FULL" = true ] && [ "${run[desktop-platforms]}" = false ] && [ -s "$RUNNER_TEMP/platform-candidates" ]; then
+            unset 'run[desktop-platforms]'
+            echo "desktop-platforms: left to the go-packages step"
           fi
           for w in "${!run[@]}"; do
             echo "$w=${run[$w]}" | tee -a "$GITHUB_OUTPUT"
           done
-          echo "next-app-platforms-native=$native" | tee -a "$GITHUB_OUTPUT"
-      - name: Check out next/
-        if: steps.paths.outputs.next-app-platforms == ''
-        run: git sparse-checkout add next
+          echo "desktop-platforms-native=$native" | tee -a "$GITHUB_OUTPUT"
+      - name: Check out the source tree
+        if: steps.paths.outputs.desktop-platforms == ''
+        run: git sparse-checkout disable
       - name: Set up Go
-        if: steps.paths.outputs.next-app-platforms == ''
+        if: steps.paths.outputs.desktop-platforms == ''
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: next/go.mod
+          go-version-file: go.mod
           cache: false
       - name: Work out whether the platform jobs build a changed file
         id: go-packages
-        if: steps.paths.outputs.next-app-platforms == ''
-        working-directory: next
+        if: steps.paths.outputs.desktop-platforms == ''
         run: |
           set -euo pipefail
           for os in linux windows darwin; do
@@ -165,14 +180,14 @@ jobs:
               for cgo in 0 1; do
                 GOOS=$os GOARCH=$arch CGO_ENABLED=$cgo go list -deps \
                   -f '{{if and .Module .Module.Main}}{{.Dir}}{{end}}' \
-                  ./e2e/panelcore ./e2e/testext ./cmd/pluxy
+                  ./tests/e2e/panelcore ./tests/e2e/testext ./cmd/pluxy
               done
             done
           done | sort -u > "$RUNNER_TEMP/dirs"
           while IFS= read -r dir; do
             case $dir in
-              "$PWD") echo next ;;
-              "$PWD"/*) echo "next/${dir#"$PWD"/}" ;;
+              "$PWD") echo . ;;
+              "$PWD"/*) echo "${dir#"$PWD"/}" ;;
             esac
           done < "$RUNNER_TEMP/dirs" > "$RUNNER_TEMP/prefixes"
           echo "$(wc -l < "$RUNNER_TEMP/prefixes") package folders"
@@ -180,48 +195,54 @@ jobs:
           while IFS= read -r -d '' path; do
             case $path in *_test.go) continue ;; esac
             while IFS= read -r dir; do
-              case $path in "$dir"/*) hit=true; echo "$path is in $dir"; break 2 ;; esac
+              case $dir in
+                .) [[ "$path" != */* ]] || continue ;;
+                *) [[ "$path" = "$dir"/* ]] || continue ;;
+              esac
+              hit=true
+              echo "$path is in $dir"
+              break 2
             done < "$RUNNER_TEMP/prefixes"
-          done < "$RUNNER_TEMP/next-other"
-          echo "next-app-platforms=$hit" | tee -a "$GITHUB_OUTPUT"
+          done < "$RUNNER_TEMP/platform-candidates"
+          echo "desktop-platforms=$hit" | tee -a "$GITHUB_OUTPUT"
 
-  next-ci:
-    name: Next CI
+  core:
+    name: Core and panel
     needs: changes
-    if: needs.changes.outputs.next-ci == 'true'
-    uses: ./.github/workflows/next-ci.yml
+    if: needs.changes.outputs.core == 'true'
+    uses: ./.github/workflows/core.yml
     with:
       skip-heavy: ${{ needs.changes.outputs.full == 'false' }}
 
-  next-app:
-    name: Next app
+  desktop:
+    name: Desktop
     needs: changes
-    if: needs.changes.outputs.next-app == 'true'
-    uses: ./.github/workflows/next-app.yml
+    if: needs.changes.outputs.desktop == 'true'
+    uses: ./.github/workflows/desktop.yml
     with:
       skip-native: ${{ needs.changes.outputs.full == 'false' }}
 
-  next-app-platforms:
-    name: Next app platforms
+  desktop-platforms:
+    name: Desktop platforms
     needs: changes
-    if: needs.changes.outputs.next-app-platforms == 'true'
-    uses: ./.github/workflows/next-app-platforms.yml
+    if: needs.changes.outputs.desktop-platforms == 'true'
+    uses: ./.github/workflows/desktop-platforms.yml
     with:
-      skip-native: ${{ needs.changes.outputs.next-app-platforms-native != 'true' }}
+      skip-native: ${{ needs.changes.outputs.desktop-platforms-native != 'true' }}
 
-  next-app-tools-platforms:
-    name: Next app tools platforms
+  coding-tools-platforms:
+    name: Coding tools platforms
     needs: changes
-    if: needs.changes.outputs.next-app-tools-platforms == 'true'
-    uses: ./.github/workflows/next-app-tools-platforms.yml
+    if: needs.changes.outputs.coding-tools-platforms == 'true'
+    uses: ./.github/workflows/coding-tools-platforms.yml
     with:
-      wsl: ${{ needs.changes.outputs.next-app-tools-wsl == 'true' }}
+      wsl: ${{ needs.changes.outputs.coding-tools-wsl == 'true' }}
 
-  next-app-tools-pack:
-    name: Next app tools pack
+  coding-tools-pack:
+    name: Coding tools pack
     needs: changes
-    if: needs.changes.outputs.next-app-tools-pack == 'true'
-    uses: ./.github/workflows/next-app-tools-pack.yml
+    if: needs.changes.outputs.coding-tools-pack == 'true'
+    uses: ./.github/workflows/coding-tools-pack.yml
 
   pr-checks:
     name: PR checks
@@ -273,11 +294,11 @@ jobs:
       - changes
       - pr-checks
       - last-full-run
-      - next-ci
-      - next-app
-      - next-app-platforms
-      - next-app-tools-platforms
-      - next-app-tools-pack
+      - core
+      - desktop
+      - desktop-platforms
+      - coding-tools-platforms
+      - coding-tools-pack
       - comment-check
       - workflow-lint
       - docs-check

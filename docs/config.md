@@ -2,7 +2,7 @@
 
 Core reads one config file. This page lists where that file is, every key core reads, every
 `PLUXY_` environment variable, what a reload applies, and how a CLIProxyAPI `config.yaml` is read.
-Code: the `Config` type and `ParseConfig` in `next/internal/server/config.go`.
+Code: the `Config` type and `ParseConfig` in `internal/server/config.go`.
 
 Times ending in `_ms` are milliseconds. A key with no default is unset. A key written as
 `a.b` is key `b` of object `a`.
@@ -21,11 +21,11 @@ pluxy's home is the folder that holds `config.json` and the folders core makes b
 | Windows | `%LOCALAPPDATA%\pluxy` |
 
 `PLUXY_HOME` names another folder instead; it must be an absolute path, and a relative one is an
-error. `pluxy help` prints the folder. Code: `next/internal/home`.
+error. `pluxy help` prints the folder. Code: `internal/home`.
 
 ### Which `config.json` is used
 
-Without `-config` (or `--config`), every `pluxy` command uses `config.json` in pluxy's home. A
+Without `-config` (or `--config`), pluxy looks for `config.json` in pluxy's home first. A
 `config.json` in the current folder is read only when `-config config.json` names it: a file that
 merely sits in the folder you work in, such as a repository someone else controls, is never taken
 in place of your own config. When that file is a regular file (not a link) of at most 1 MiB, a JSON
@@ -36,7 +36,7 @@ object holding a key of a pluxy config, `pluxy serve` logs
 - `pluxy serve` serves it and logs `config: <path> (pluxy's home)`. When the file does not exist, it
   writes a first config (see [A first config](#a-first-config)).
 - `pluxy init` writes a first config at the same path and never replaces a file.
-- The client commands (every other command; see [cli.md](cli.md)) take core's address and
+- Client commands such as `pluxy status` take core's address and
   management key, each, from the first of: `--url` and `--key`; `PLUXY_URL` and
   `PLUXY_MANAGEMENT_KEY`; the config file. From the config file, the key is the config's own while it
   is still in clear (core has not loaded the file since), and otherwise core's local key,
@@ -47,11 +47,13 @@ object holding a key of a pluxy config, `pluxy serve` logs
   prints where each came from.
 - Nothing is moved or copied into pluxy's home. A core started with `-config` keeps its files
   beside that config.
-- The desktop app runs a core of its own, with its config at `core/config.json` in the app's data
-  folder (Linux: `~/.local/share/dev.pluxy.desktop/core/config.json`). While pluxy's home has no
-  config and that file exists, a plain `pluxy serve` writes no first config and exits 1, naming
-  `pluxy serve -config <the app's config>` and `pluxy init` as the ways on. The client commands read
-  the app core's config only when given it with `--config`.
+- When the desktop app runs its own core, it keeps `core/config.json` in the app's data folder
+  (on Linux, usually `~/.local/share/dev.pluxy.desktop/core/config.json`). If pluxy's home has
+  no config and you didn't set `PLUXY_HOME`, `--config`, `--url` or `PLUXY_URL`, client commands
+  such as `pluxy status` and `pluxy stop` use that core and say so on standard error.
+  [The CLI reference](cli.md#flags-every-client-command-takes) lists the exceptions.
+  With only the app's config present, a plain `pluxy serve` exits 1 and tells you how to
+  serve that config or create a separate one with `pluxy init`.
 
 ### A first config
 
@@ -219,7 +221,7 @@ a restart, is in [management-api.md](management-api.md#settings).
 | `tls` | object | none | See [`tls`](#tls). |
 | `trusted_proxies` | list of strings | none | IP addresses and CIDR ranges of the proxies in front of core. |
 | `proxy_url` | string | none | Outbound proxy of every account without its own: an `http`, `https`, `socks5` or `socks5h` URL, or `direct` or `none` for no proxy. Userinfo in it is kept secret. |
-| `payload` | object | none | Rules that set, fill in or remove fields in JSON bodies sent upstream: lists `default`, `default-raw`, `override`, `override-raw`, `filter`. Code: `next/sdk/payload`. |
+| `payload` | object | none | Rules that set, fill in or remove fields in JSON bodies sent upstream: lists `default`, `default-raw`, `override`, `override-raw`, `filter`. Code: `sdk/payload`. |
 | `usage` | object | none | See [`usage`](#usage). |
 | `logs` | object | none | See [`logs`](#logs). |
 | `pprof` | object | none | See [`pprof`](#pprof). |
@@ -421,7 +423,7 @@ refuses `routing.ignition` ([management-api.md](management-api.md)).
 | `hold_ms` | `hold_seconds` |
 | `extensions`, `accounts` | `window_choices`, as the JSON text `{"extensions": ..., "accounts": ...}` (`{}` when the key had neither, so the same accounts stay in scope) |
 
-The table is `settingsMovedToPackages` in `next/internal/core/moved.go`.
+The table is `settingsMovedToPackages` in `internal/core/moved.go`.
 
 ### Extensions
 
@@ -454,7 +456,7 @@ those under `extensions` while the link lasts; its other keys stay the device's 
 An account is an entry of an extension's `accounts` list. Accounts added by sign-in are not in the
 config: they are in the credential store. Account IDs are unique across the whole config.
 `pluxy account set` changes every key below except `id`, `credential` and `endpoint`. Code:
-`Account` in `next/internal/route/account.go`.
+`Account` in `internal/route/account.go`.
 
 Model names match in any letter case: a request for `GPT-5` takes an account that serves `gpt-5`.
 The same goes for `models`, `model_alias`, `excluded_models`, `prefix`, fallback chains, virtual
@@ -795,11 +797,11 @@ config can still be checked and reloaded through the management API.
 
 A config file named `*.yaml` or `*.yml` is read with CLIProxyAPI's key names: its current layout
 (`config-version: 8`, which must be 8 when present) and its older spellings. `ParseConfig` calls
-`legacy.Translate` (`next/internal/legacy/config.go`), which rewrites the file to the JSON form
+`legacy.Translate` (`internal/legacy/config.go`), which rewrites the file to the JSON form
 described above; both forms then go through the same checks and the same reload. The status of each
 CLIProxyAPI key (supported, not supported yet, ignored) is in the tables at the top of that file;
-auth files of CLIProxyAPI's auth folder are mapped in `next/internal/legacy/auth.go`, and
-`pluxy import cpa` brings both into a running core. `next/internal/legacy/testdata/config.example.yaml`
+auth files of CLIProxyAPI's auth folder are mapped in `internal/legacy/auth.go`, and
+`pluxy import cpa` brings both into a running core. `internal/legacy/testdata/config.example.yaml`
 is a copy of CLIProxyAPI's example config.
 
 Each load logs the settings the file uses that are not supported yet, the ones ignored for good, and
@@ -875,34 +877,52 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
 
 ## Containers
 
-The image (`next/Dockerfile`) runs core as user and group 65532 with working folder `/config` and
-starts `pluxy -config /config/config.json`. `/config` is the one folder it writes to: the config,
-credentials, packages, usage and logs. The extensions' sockets and scratch files go to `/tmp`.
+The image (`Dockerfile`) runs core as user and group 65532 and starts
+`pluxy -config /config/config.json`. It sets `PLUXY_HOME=/config` so commands such as
+`docker compose exec core pluxy status` find the same config from any working folder.
+Core keeps its config, credentials, packages, usage and logs in `/config`. The extensions'
+sockets and scratch files go to `/tmp`.
 
 On a first start with an empty `/config`, core writes a config that listens on `0.0.0.0:8400` with
 `"management_allow_remote": true`, because requests from the host arrive through Docker's network
 (the image sets `PLUXY_INIT_LISTEN=0.0.0.0:8400`), and serves extension pages on `0.0.0.0:8401`
-(`PLUXY_INIT_PAGES_LISTEN`). With `next/compose.example.yaml` copied to
-`compose.yaml`, in `next/`:
+(`PLUXY_INIT_PAGES_LISTEN`).
+
+In the repository root, copy [compose.example.yaml](../compose.example.yaml) to `compose.yaml`.
+To build locally before the first image is published, replace the `image:` line in your copy
+with `build: .` at the same indentation. Start core and wait for the health check to pass.
 
 ```bash
-docker compose up -d
+docker compose up -d --wait
+docker compose exec core pluxy status
+```
+
+For the first sign-in, make a management key and save it when it appears. Running this
+command again replaces the key, so anyone using the old one must sign in again.
+
+```bash
 docker compose exec core pluxy key rotate-management --yes --show-key
 ```
 
-The second command makes a management key and prints it once (core keeps only its hash); the panel is at `http://127.0.0.1:8400/panel/`, and
-`docker compose exec core pluxy <command>` runs any other command against it. The example keeps
+Open `http://127.0.0.1:8400/panel/` and sign in with that key. Use
+`docker compose exec core pluxy <command>` to run other commands. The example keeps
 `/config` in the named volume `pluxy-config` and publishes both ports on this machine only. A
 panel opened at `127.0.0.1` or `localhost` loads extension pages from port 8401 of the same
-computer, so publish 8401 on the same port of the host; to open the panel by another name, or
-publish the pages on another port, set [`extension_pages.url`](#extension_pages). To keep
-the files in a folder of the host instead, mount it at `/config` and make it writable by user
-65532 (`chown -R 65532:65532 <folder>`); `credentials/` and `state/` in it are readable by 65532
-alone.
+computer, so publish 8401 on the same port of the host. To open the panel by another name or
+publish the pages on another port, set [`extension_pages.url`](#extension_pages).
+
+With rootless Docker, a new named volume at `/config` inherits the folder's ownership from the
+image. Reuse that volume when you recreate the container. Once `/config/config.json` exists,
+core reads the saved settings and ignores `PLUXY_INIT_LISTEN` and `PLUXY_INIT_PAGES_LISTEN`.
+
+For a bind mount, make the host folder writable by the user that runs core inside the
+container (UID and GID 65532). Rootless Docker can map those IDs to different ones on the
+host. Use the mapped host IDs when setting ownership, and keep `credentials/` and `state/`
+private to that user.
 
 The image's health check runs every 30 s: `wget` of `http://127.0.0.1:8400/healthz`; with another
 port or `tls.enable`, override it.
 
 `pluxy --version` in an image built without the `VERSION` build argument reports the core version
-the desktop app packs (`next/app/core-release.json`) and the time of the build; the `VERSION`,
+the desktop app packs (`desktop/core-release.json`) and the time of the build; the `VERSION`,
 `COMMIT` and `DATE` build arguments set what it reports.

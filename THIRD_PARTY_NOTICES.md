@@ -1,7 +1,7 @@
 # Third-party notices
 
 This repository once held, or still holds, code from the upstream projects below. Their licence
-notices are kept here, each with the full text of the licence it came with. Where `next/` keeps a
+notices are kept here, each with the full text of the licence it came with. Where pluxy keeps a
 file from a project, or adapts one, its section names the file and says how close the copy is:
 *copied* is the same text; *adapted* is the same logic, structure or constants, changed in places or
 moved to another file or language; *follows* is the same rules or behaviour written afresh.
@@ -10,7 +10,7 @@ moved to another file or language; *follows* is the same rules or behaviour writ
 
 The web panel formerly in `extensions/panel/`, from
 <https://github.com/router-for-me/Cli-Proxy-API-Management-Center>. It was removed when the web
-panel in `next/ui` replaced it. `next/` keeps no code from it. Licence text, as it was in
+panel in `ui` replaced it. pluxy keeps no code from it. Licence text, as it was in
 `extensions/panel/LICENSE`:
 
 ~~~text
@@ -40,47 +40,47 @@ SOFTWARE.
 ## router-for-me/CLIProxyAPI
 
 The proxy core formerly in `core/`, from <https://github.com/router-for-me/CLIProxyAPI>. It was
-removed when the new core in `next/` replaced it. `next/` keeps from it:
+removed when the new core in pluxy replaced it. pluxy keeps from it:
 
-- copied: `next/internal/legacy/testdata/config.example.yaml` (from `config.example.yaml`) and
-  `next/extensions/codex/client_models.json` (from `internal/registry/models/codex_client_models.json`),
+- copied: `internal/legacy/testdata/config.example.yaml` (from `config.example.yaml`) and
+  `extensions/codex/client_models.json` (from `internal/registry/models/codex_client_models.json`),
   both byte for byte;
 - adapted: the model lists of the antigravity, claude, codex, devin, gemini, kimi, meta and xai
   extensions, made from its model catalog in `internal/registry/` (`models.json` and
   `devin_models.json`);
-- adapted: in `next/internal/scrub/scrub.go`, the patterns for a user and password in a URL, secret
+- adapted: in `internal/scrub/scrub.go`, the patterns for a user and password in a URL, secret
   query parameters, cookie and authorization lines, bearer and basic values and `sk-` and `ghp_`
   keys, from the regular expressions of `sdk/cliproxy/auth/selector.go`, changed and extended; the
-  256-character cut of an upstream error summary in `next/internal/route/sanitize.go` follows the
+  256-character cut of an upstream error summary in `internal/route/sanitize.go` follows the
   same file;
-- adapted: inputs of test cases in `next/internal/scrub/scrub_test.go`, with expected results of
+- adapted: inputs of test cases in `internal/scrub/scrub_test.go`, with expected results of
   their own, from `TestExtractUpstreamErrorSummary_SanitizationAndTruncation` in
   `sdk/api/handlers/handlers_error_response_test.go` and
   `TestExtractUpstreamErrorSummary_AuthPackageDirectSanitization` in
   `sdk/cliproxy/auth/conductor_selection_cooldown_test.go`;
 - adapted: the Codex `apply_patch` parameter schema and instruction text in
-  `next/extensions/xai/patch.go` and `next/format/internal/clienttools/clienttools.go` are the
+  `extensions/xai/patch.go` and `sdk/format/internal/clienttools/clienttools.go` are the
   constants of `internal/client/codex/apply-patch/tool.go` byte for byte, and the description each
   builds follows that file's `Description`;
-- adapted: the table of old and v8 config key paths (`moves`) in `next/internal/legacy/config.go`,
+- adapted: the table of old and v8 config key paths (`moves`) in `internal/legacy/config.go`,
   written out from `internal/config/config_v8.go`;
-- follows: in `next/extensions/codex/request.go`, the raising of a small output budget to 16 follows
+- follows: in `extensions/codex/request.go`, the raising of a small output budget to 16 follows
   `normalizeCodexOutputBudgetDoc` in `internal/runtime/executor/codex_executor_request.go`, and the
   prompt cache key from a Claude Code session and agent follows `ClaudeCodePromptCache` in
   `internal/runtime/executor/helps/claude_code_session.go`; both are written afresh, with no code copied;
-- follows: the tool call pairing in `next/format/anthropicmessages/turns.go` (`pairToolCalls`,
+- follows: the tool call pairing in `sdk/format/anthropicmessages/turns.go` (`pairToolCalls`,
   `pairRun`), from `repairClaudeToolPairing` in
   `internal/translator/claude/openai/responses/claude_openai-responses_request.go`: a tool call
   with no result gets an error result, a result that answers no call is sent as text, and results go
   first in their user turn. The error result's text is copied;
-- adapted: the audio format and MIME type table of `next/format/internal/audioinput/audioinput.go`,
+- adapted: the audio format and MIME type table of `sdk/format/internal/audioinput/audioinput.go`,
   from `openAIInputAudioMimeType` in
   `internal/translator/gemini/openai/chat-completions/gemini_openai_request.go`, and its inline
   audio data URL, which that translator builds in `geminiInlineDataPart`;
 - follows: the reading of a Responses `input_audio` part in either spelling (flat `data` and
   `format`, or inside `input_audio`), from `responsesInputAudioToChatPart` in
   `internal/translator/openai/openai/responses/openai_openai-responses_request.go`;
-- the replies recorded in the cases of `next/corpus/` are what this core answered, and a few of
+- the replies recorded in the cases of `tests/corpus/` are what this core answered, and a few of
   them hold model lists from its catalog.
 
 Licence text, as it was in `core/LICENSE`:
@@ -113,28 +113,28 @@ SOFTWARE.
 ## router-for-me/EasyCLIProxyAPI
 
 The desktop app formerly in this repository, from <https://github.com/router-for-me/EasyCLIProxyAPI>.
-It was removed when the desktop app in `next/app` replaced it. `next/` keeps from it, all in Rust or
+It was removed when the desktop app in `desktop` replaced it. pluxy keeps from it, all in Rust or
 TypeScript as the original:
 
-- adapted: the session listing in `next/app-tools/codex-sessions/src/reader.rs`, from
+- adapted: the session listing in `coding-tools/codex-sessions/src/reader.rs`, from
   `src-tauri/src/codex_sessions.rs`: database discovery, the queries on the `threads` and
   `automation_runs` tables, merging, the rollout and `session_index.jsonl` listing and the thread ID
   rules, with names changed. Its message text readers (`content_text`, `reasoning_text`, `is_tool`) are
   adapted from `src-tauri/src/codex_sessions/context.rs`. The read-only opener, the size limits, the
   detail paging, export and open are new;
-- adapted: four tests of `next/app-tools/codex-sessions/src/reader_tests.rs` (the ones whose names
+- adapted: four tests of `coding-tools/codex-sessions/src/reader_tests.rs` (the ones whose names
   start `list_` or `listing_`), from the tests of `src-tauri/src/codex_sessions.rs`;
 - adapted: `maskEmail`, `maskOpaque`, `maskIdentifier`, `identityVariants` and `escapeRegExp` in
-  `next/ui/kit/privacy.ts`, from `src/services/privacyMask.ts`, with one more name form in
+  `ui/kit/privacy.ts`, from `src/services/privacyMask.ts`, with one more name form in
   `identityVariants` and a different URL credential pattern. The rest of the file is new;
 - adapted: `counts`, `first`, `count`, `model_name`, `clean_model` and `timestamp` in
-  `next/app-tools/lib/usage/src/fields.rs`, from `sample_from_map`, `first_counter`, `as_counter`,
+  `coding-tools/lib/usage/src/fields.rs`, from `sample_from_map`, `first_counter`, `as_counter`,
   `string_field`, `sanitize_model_name` and `extract_local_timestamp` in `src-tauri/src/agent_usage.rs`:
   the same field names and rules, without the `chrono` dependency;
-- adapted: `event` in `next/app-tools/usage-codex/src/rollout.rs`, from `extract_codex_usage` in
+- adapted: `event` in `coding-tools/usage-codex/src/rollout.rs`, from `extract_codex_usage` in
   `src-tauri/src/agent_usage.rs`.
 
-Other app tools in `next/app-tools/` follow the old app's rules for the files of the agents they set up
+Other app tools in `coding-tools/` follow the old app's rules for the files of the agents they set up
 or read (for example `usage-claude`, `lib/pi-sessions` and `claude-desktop`): the rules are the
 original's, the code is written afresh.
 
@@ -168,12 +168,12 @@ SOFTWARE.
 
 The CLIProxyAPI provider extension for Pi, from
 <https://github.com/router-for-me/pi-cliproxyapi-provider> (npm `@router-for-me/pi-cliproxyapi-provider`),
-version 1.4.25. `next/app-tools/pi-setup/adapter/` holds a reviewed and patched copy of it, with its
+version 1.4.25. `coding-tools/pi-setup/adapter/` holds a reviewed and patched copy of it, with its
 own `LICENSE` and `package.json`, which `pluxy/pi-setup` writes into a Pi agent folder as a local Pi
 package. The old desktop app installed the original from npm; this repository carries the copy
 instead. The copy goes by pluxy's names: the package `pluxy-pi-provider`, the provider `pluxy`,
 the files `pluxy.json` and `pluxy-models.json`, the command `/pluxy-refresh` and the `PLUXY_PI_*`
-variables. Licence text, as it is in `next/app-tools/pi-setup/adapter/LICENSE`:
+variables. Licence text, as it is in `coding-tools/pi-setup/adapter/LICENSE`:
 
 ~~~text
 MIT License
@@ -202,31 +202,31 @@ SOFTWARE.
 ## pingdotgg/t3code
 
 The AI coding workspace app T3 Code, from <https://github.com/pingdotgg/t3code>, at commit
-`2a411317d9b7341547e5acb3e9bceb7e6195c5a2`. `next/ui` loads T3 Code theme files unchanged using
+`2a411317d9b7341547e5acb3e9bceb7e6195c5a2`. `ui` loads T3 Code theme files unchanged using
 constants and palette logic from it:
 
 - copied: the 61 color role names (`T3_COLOR_ROLES`) and the 61 CSS custom property names
-  (`APP_THEME_VARIABLES`) in `next/ui/kit/theme/t3.ts`, from `packages/shared/src/themePalettes.ts`
+  (`APP_THEME_VARIABLES`) in `ui/kit/theme/t3.ts`, from `packages/shared/src/themePalettes.ts`
   and `apps/web/src/themePalette.ts`; and the example theme in
-  `next/ui/tests/fixtures/t3-docs-nightfall.json`, from `docs/user/appearance.md`;
-- adapted: `themeIdFromName` and `T3_ID_PATTERN` in `next/ui/kit/theme/t3.ts`, and
-  `createVividThemeColors` with its color and contrast helpers in `next/ui/kit/theme/t3palette.ts`,
+  `ui/tests/fixtures/t3-docs-nightfall.json`, from `docs/user/appearance.md`;
+- adapted: `themeIdFromName` and `T3_ID_PATTERN` in `ui/kit/theme/t3.ts`, and
+  `createVividThemeColors` with its color and contrast helpers in `ui/kit/theme/t3palette.ts`,
   from `apps/web/src/themePalette.ts` (replacing the `culori` dependency with a local parser for
   hex, `rgb()`/`rgba()` and `oklch()`, and omitting `getDefaultThemeColors`); and
-  `next/ui/tests/fixtures/t3-grove-exported.json` from `GROVE_THEME` in
+  `ui/tests/fixtures/t3-grove-exported.json` from `GROVE_THEME` in
   `packages/shared/src/themePalettes.ts`;
 - follows: the T3 Code theme file dialect and seed/variant rules in
-  `next/ui/kit/theme/validate.ts`, following `parseThemeFile` in `apps/web/src/themePalette.ts`
+  `ui/kit/theme/validate.ts`, following `parseThemeFile` in `apps/web/src/themePalette.ts`
   under pluxy's refusal and warning contract.
 
-From commit `9ba28790648466118cb9039516172d8586232f15`, so that `next/ui` imports VS Code color
+From commit `9ba28790648466118cb9039516172d8586232f15`, so that `ui` imports VS Code color
 themes as T3 Code does:
 
-- adapted: `next/ui/kit/theme/vscode.ts` from `apps/web/src/vscodeThemeImport.ts` (the mapping of
+- adapted: `ui/kit/theme/vscode.ts` from `apps/web/src/vscodeThemeImport.ts` (the mapping of
   workbench colors to the 61 roles, name and appearance rules and the pairing of light and dark
   themes; without syntax colors and `jsonc-parser`), with the `accent` and `input` colors of its
   standard themes from `packages/shared/src/themePalettes.ts`;
-- adapted: `readableThemeColorOn` and `themeColorToHex` in `next/ui/kit/theme/t3palette.ts`, from
+- adapted: `readableThemeColorOn` and `themeColorToHex` in `ui/kit/theme/t3palette.ts`, from
   `apps/web/src/themePalette.ts`.
 
 Licence text, as it is in `LICENSE`:
@@ -258,10 +258,10 @@ SOFTWARE.
 ## openai/codex
 
 The Codex CLI, from <https://github.com/openai/codex> (commit
-`39c29c3bb620f91e84a3bb266bb496dfb697c101`). `next/` keeps from it:
+`39c29c3bb620f91e84a3bb266bb496dfb697c101`). pluxy keeps from it:
 
 - copied: `codexSummarizationPrompt` and `codexSummaryPrefix` in
-  `next/extensions/gemini/compact.go` and `next/extensions/openai-compatible/compact.go`, from
+  `extensions/gemini/compact.go` and `extensions/openai-compatible/compact.go`, from
   `codex-rs/prompts/templates/compact/prompt.md` and
   `codex-rs/prompts/templates/compact/summary_prefix.md`.
 
@@ -481,13 +481,13 @@ limitations under the License.
 ## BerriAI/litellm
 
 LiteLLM, from <https://github.com/BerriAI/litellm> (commit
-`6245f94734938b0cfc25d208064a01806518040d`). `next/` keeps from it:
+`6245f94734938b0cfc25d208064a01806518040d`). pluxy keeps from it:
 
-- adapted: in `next/format/internal/clienttools/clienttools.go`, the handling of a tool_search the
+- adapted: in `sdk/format/internal/clienttools/clienttools.go`, the handling of a tool_search the
   client runs follows `litellm/responses/litellm_completion_transformation/client_tool_search.py`:
   deferred tools stay off the request until a search output loads them, and the two sentences of
   `searchOutput` are that file's `_search_output_text`.
-- adapted: in `next/llm/overflow.go`, the list of upstream messages that say a prompt does not fit
+- adapted: in `sdk/llm/overflow.go`, the list of upstream messages that say a prompt does not fit
   the model's context window, and the checks beside it, follow
   `is_error_str_context_window_exceeded` in `litellm/litellm_core_utils/exception_mapping_utils.py`,
   except the phrase `input context is too long`, which comes from Google's Gemini API error table.
@@ -521,7 +521,7 @@ SOFTWARE.
 ## cheaper-inference/OmniRoute
 
 The AI gateway at <https://github.com/cheaper-inference/OmniRoute> (formerly
-`diegosouzapw/OmniRoute`). `next/internal/server/keepalive.go`
+`diegosouzapw/OmniRoute`). `internal/server/keepalive.go`
 *follows* the rule of its `open-sse/utils/sseHeartbeat.ts` for where a keep-alive may go in a
 stream (the framing tracker: only between events, judged on line ends alone). Licence text, as it
 is in the project's `LICENSE`:
@@ -552,8 +552,8 @@ SOFTWARE.
 
 ## anomalyco/models.dev
 
-The model catalogue data in `next/internal/catalogue/snapshot.json`, generated by
-`next/internal/catalogue/gen.go` from <https://models.dev/api.json>
+The model catalogue data in `internal/catalogue/snapshot.json`, generated by
+`internal/catalogue/gen.go` from <https://models.dev/api.json>
 (<https://github.com/anomalyco/models.dev>). `snapshot.json` keeps a filtered snapshot of the four
 providers' model token limits and capabilities and refreshes it daily into `state/catalogue.json`.
 Licence text, from `LICENSE` in `anomalyco/models.dev`:
@@ -585,7 +585,7 @@ SOFTWARE.
 ## rsms/inter
 
 The typeface Inter, from <https://github.com/rsms/inter>, the default theme's body face
-(`font.body`). `next/ui/kit/fonts/` holds one of its font files,
+(`font.body`). `ui/kit/fonts/` holds one of its font files,
 `inter-latin-wght-normal.woff2`: the Latin subset of Inter's variable font (weights 100 to 900, normal
 style), copied byte for byte from the Fontsource package `@fontsource-variable/inter` 5.3.0
 (<https://fontsource.org>), its `files/inter-latin-wght-normal.woff2`. The font's own name table gives
@@ -691,7 +691,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## lobehub/lobe-icons
 
-The provider marks in `next/ui/kit/parts/providerMark.tsx` (Claude, Codex, Gemini, xAI, Kimi and
+The provider marks in `ui/kit/parts/providerMark.tsx` (Claude, Codex, Gemini, xAI, Kimi and
 OpenAI) are *copied* from the SVG path data of `@lobehub/icons-static-svg` 1.106.0, from
 <https://github.com/lobehub/lobe-icons>: the same paths, drawn in a brand colour or the text colour in place of the
 files' gradients. The marks are their owners' trademarks; the licence below covers the drawings.

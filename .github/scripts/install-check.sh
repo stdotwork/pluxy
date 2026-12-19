@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-archives=${1:?usage: install-check.sh <folder holding pluxy-<version>-<linux or darwin>-<amd64 or arm64>.tar.gz>}
+archives=${1:?usage: install-check.sh <folder holding pluxy-<version>-<linux or darwin>-<amd64 or arm64>.tar.gz> | --recipes}
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
 case $(uname -s) in
@@ -14,11 +14,6 @@ case $(uname -m) in
   aarch64 | arm64) arch=arm64 ;;
   *) echo "no pluxy build for $(uname -m)" >&2; exit 1 ;;
 esac
-archive=$(find "$archives" -maxdepth 1 -name "pluxy-*-$os-$arch.tar.gz" | head -n 1)
-[ -f "$archive" ] || { echo "no pluxy-*-$os-$arch.tar.gz in $archives" >&2; exit 1; }
-name=$(basename "$archive")
-version=${name#pluxy-}
-version=${version%-"$os"-"$arch".tar.gz}
 
 work=$(mktemp -d)
 server=''
@@ -35,15 +30,106 @@ fail() {
   exit 1
 }
 
-(cd "$repo/next" && go build -o "$work/pluxy-pack" ./cmd/pluxy-pack)
+(cd "$repo" && go build -o "$work/pluxy-pack" ./cmd/pluxy-pack)
 "$work/pluxy-pack" -keygen "$work/release" >/dev/null
-"$work/pluxy-pack" -keygen "$work/other" >/dev/null
 
 sign_site() {
-  site=$1
+  local site=$1
   (cd "$site" && shasum -a 256 -- pluxy-*.tar.gz > SHA256SUMS)
   "$work/pluxy-pack" -sign-file "$site/SHA256SUMS" -sign-key "$work/release.key" >/dev/null
 }
+
+recipe_release() {
+  local site=$work/releases/download/v$1 top=pluxy-$1-$os-$arch
+  mkdir -p "$site/$top/bundled"
+  printf '#!/bin/sh\necho "pluxy %s"\n' "$1" >"$site/$top/pluxy"
+  chmod +x "$site/$top/pluxy"
+  echo '{}' >"$site/$top/bundled/index.json"
+  tar -czf "$site/$top.tar.gz" -C "$site" "$top"
+  sign_site "$site"
+  sed "s|^release_public_key=.*|release_public_key='$(sed -n 2p "$work/release.pub")'|" "$repo/install.sh" >"$site/install.sh"
+}
+
+check_recipe() {
+  local label=$1 expected=$2 latest=$3 home=$work/$1 tag=download/v$2 recipe actual
+  recipe=$(awk -v label="$label" '
+    /^```bash$/ { block = ""; reading = 1; next }
+    /^```$/ && reading {
+      reading = 0
+      if (block ~ /sh install\.sh/) {
+        if (block ~ /--version/) pinned = block
+        else latest = block
+      }
+    }
+    reading { block = block $0 ORS }
+    END { printf "%s", label == "Latest" || !pinned ? latest : pinned }
+  ' "$repo/docs/install.md")
+  [ -n "$recipe" ] || fail "no install recipe in docs/install.md"
+  recipe=${recipe/version=1.2.3-beta.1/version=$expected}
+  mkdir "$home"
+  (cd "$home" && env -i HOME="$home" TMPDIR="$home" PATH="$work/bin:$PATH" RELEASES="$work/releases" LATEST="$latest" \
+    bash -eu -c "$recipe --no-service --bin-dir bin --data-dir share") >"$home/output"
+  actual=$(jq -r .version "$home/share/pluxy-core/install.json")
+  [ "$actual" = "$expected" ] || fail "$label recipe installed $actual, wanted $expected"
+  {
+    if [ "$label" = Latest ]; then
+      echo latest/download/install.sh
+      echo latest
+    else
+      echo "$tag/install.sh"
+    fi
+    echo "$tag/SHA256SUMS"
+    echo "$tag/SHA256SUMS.sig"
+    echo "$tag/pluxy-$expected-$os-$arch.tar.gz"
+  } | diff -u - "$home/requests" || fail "wrong downloads for $label"
+  echo "$label recipe installed $actual"
+}
+
+mkdir "$work/bin"
+cat >"$work/bin/curl" <<'EOF'
+#!/bin/sh
+set -eu
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    -o | --output) shift; out=$1 ;;
+    https://github.com/stdotwork/pluxy/releases/*) path=${1#*/releases/} ;;
+  esac
+  shift
+done
+echo "$path" >>"$HOME/requests"
+case $path in
+  latest) echo "https://github.com/stdotwork/pluxy/releases/tag/v${LATEST:?}" ;;
+  latest/download/install.sh) cp "$RELEASES/download/v${LATEST:?}/install.sh" "$out" ;;
+  download/v*) cp "$RELEASES/$path" "$out" ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$work/bin/curl"
+recipe_release 1.2.2
+recipe_release 1.2.3-beta.1
+recipe_release 1.2.3
+check_recipe Latest 1.2.2 1.2.2
+check_recipe beta 1.2.3-beta.1 1.2.2
+check_recipe unpromoted 1.2.3 1.2.2
+check_recipe no-latest 1.2.3-beta.1 ''
+mkdir "$work/invalid"
+for invalid in v1.2.3 0.01.0 1.2.3-rc.01 1.2.3-rc..1; do
+  if env -i HOME="$work/invalid" PATH="$work/bin:$PATH" sh "$repo/install.sh" \
+    --version "$invalid" --public-key "$work/release.pub" --no-service --bin-dir "$work/invalid/bin" \
+    --data-dir "$work/invalid/share" >"$work/version.out" 2>&1; then
+    fail "install.sh accepted version $invalid"
+  fi
+  grep -q 'is not a version' "$work/version.out" || fail "wrong refusal for $invalid"
+  [ ! -e "$work/invalid/requests" ] || fail "install.sh requested a download for $invalid"
+done
+if [ "$archives" = --recipes ]; then exit 0; fi
+
+archive=$(find "$archives" -maxdepth 1 -name "pluxy-*-$os-$arch.tar.gz" | head -n 1)
+[ -f "$archive" ] || { echo "no pluxy-*-$os-$arch.tar.gz in $archives" >&2; exit 1; }
+name=$(basename "$archive")
+version=${name#pluxy-}
+version=${version%-"$os"-"$arch".tar.gz}
+"$work/pluxy-pack" -keygen "$work/other" >/dev/null
 
 mkdir -p "$work/sites/good" "$work/sites/tampered-archive" "$work/sites/tampered-sums" "$work/sites/unsigned"
 cp "$archive" "$work/sites/good/"

@@ -38,7 +38,7 @@ if [ $# -gt 0 ]; then
 	fi
 fi
 
-for dir in next/ui next/app; do
+for dir in ui desktop; do
 	set --
 	while IFS= read -r f; do
 		case $f in
@@ -62,7 +62,7 @@ EOF
 	fi
 done
 
-for dir in next/app/src-tauri next/app-tools; do
+for dir in desktop/src-tauri coding-tools; do
 	has=0
 	while IFS= read -r f; do
 		case $f in "$dir"/*.rs) has=1 ;; esac
