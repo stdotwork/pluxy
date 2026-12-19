@@ -239,7 +239,7 @@ func errorCode(err error) (code, msg string) {
 		code = "not_found"
 	case errors.As(err, &we):
 		code = "waiting"
-	case management.IsUnreachable(err):
+	case management.IsUnreachable(err), errors.As(err, new(serviceDownError)):
 		code = "unreachable"
 	}
 	return code, msg

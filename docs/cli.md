@@ -379,9 +379,9 @@ pluxy can run as your own user's background service, with no administrator right
   program that installed it. As on Windows, starting at boot would need an administrator, so pluxy
   does not offer it.
 
-These commands work on this computer's own pluxy, found through its config file, so they take only
-`--config` and `--json`. With `--json` each prints the service's state as the object
-`pluxy service status --json` prints.
+These commands work on this computer's own pluxy, found through its config file. They take
+`--config` and `--json`, and `status` also takes `--brief`. With `--json` each prints the service's
+state as the object `pluxy service status --json` prints.
 
 ### `pluxy service install`
 
@@ -418,6 +418,17 @@ config, program, unit file, sign-in task or launch agent, and where its logs are
 pluxy.service` on Linux; on macOS and Windows `logs/service.log` beside the config, core's output with the
 time of each line, cut to its last megabyte when it passes 8 MB). It exits 0 when core answers, 3 when the service is
 installed but core does not answer (with its last log lines), and 5 when no service is installed.
+
+If the desktop app cannot reach a remote core running as a service, run
+`pluxy service status --brief` on the server. The check tells you whether core answers there.
+It does not test the connection from the desktop. The short report leaves out paths, addresses,
+process IDs and log lines, even when core is down. Run `pluxy service status` on the server for
+the full details. Both forms use the same exit codes.
+
+`pluxy service status --brief --json` prints only `installed`, `state`, `detail`, `enabled`,
+`starts_at_boot`, `restarts`, `health_checked` and `answering`. When the service manager
+reports `active`, `activating` or `reloading` and pluxy can determine core's address, `health_checked` is true.
+Otherwise the check is skipped and both `health_checked` and `answering` are false.
 
 | `--json` field | What it holds |
 | --- | --- |

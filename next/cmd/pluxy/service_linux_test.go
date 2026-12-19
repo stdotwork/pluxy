@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,68 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/service"
 )
+
+func TestServiceStatusBrief(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "pluxy", "config.json")
+	f := fakeService(t, config)
+	code, out, errOut := runService(t, "service", "status", "--brief", "--json")
+	if code != exitNotFound || !strings.Contains(errOut, `"code":"not_found"`) ||
+		decodeOneObject(t, "before install", out)["state"] != "not-installed" || strings.Contains(out, f.UnitDir) {
+		t.Fatalf("before install: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if code, _, errOut := runServiceWith(t, map[string]string{initPortEnv: "0"}, "service", "install", "--config", config); code != exitOK {
+		t.Fatalf("install: exit %d, %s", code, errOut)
+	}
+	code, out, errOut = runService(t, "service", "status", "--brief")
+	if code != exitOK || errOut != "" || out != "pluxy service active (running) | core answering | starts at boot | restarts 0\n" {
+		t.Errorf("running: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+
+	f.OnStop()
+	code, out, errOut = runService(t, "service", "status", "--brief")
+	if code != exitUnreachable || !strings.Contains(out, "active (running) | core health check failed") || strings.Contains(out+errOut, "127.0.0.1") {
+		t.Errorf("no answer: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+
+	if _, err := f.Run(t.Context(), "systemctl", "--user", "disable", "--now", service.Name); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = runService(t, "service", "status", "--brief")
+	if code != exitUnreachable || !strings.Contains(out, "inactive (dead) | core health not checked | automatic start off") || strings.Contains(errOut, "pluxy service start") {
+		t.Errorf("automatic start off: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+
+	f.Fail()
+	code, out, errOut = runService(t, "service", "status", "--brief", "--json")
+	want := map[string]any{
+		"installed": true, "state": "failed", "detail": "dead", "health_checked": false, "answering": false,
+		"enabled": false, "starts_at_boot": false, "restarts": float64(0),
+	}
+	if code != exitUnreachable || !maps.Equal(decodeOneObject(t, "failed service", out), want) {
+		t.Errorf("failed: exit %d, stdout %q", code, out)
+	}
+	if !strings.Contains(errOut, `"code":"unreachable"`) || !strings.Contains(errOut, "pluxy service status") ||
+		strings.Contains(errOut, config) || strings.Contains(errOut, "core said") {
+		t.Errorf("failed: stderr %q", errOut)
+	}
+	for _, call := range f.Calls() {
+		if strings.HasPrefix(call, "journalctl ") {
+			t.Errorf("brief status read the journal: %s", call)
+		}
+	}
+
+	code, out, errOut = runService(t, "service", "status", "--json")
+	if code != exitUnreachable || decodeOneObject(t, "full status", out)["config"] != config ||
+		!strings.Contains(errOut, `"code":"unreachable"`) || !strings.Contains(errOut, "core said") {
+		t.Errorf("full status: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+
+	f.NoManager = true
+	code, out, errOut = runService(t, "service", "status", "--brief")
+	if code != exitFailed || out != "" || strings.Contains(errOut, f.User) || !strings.Contains(errOut, "pluxy service status") {
+		t.Errorf("no user manager: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
 
 func statusJSON(t *testing.T, config string) (int, serviceStatus) {
 	t.Helper()
