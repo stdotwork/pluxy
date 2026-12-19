@@ -30,7 +30,7 @@ fail() {
   exit 1
 }
 
-(cd "$repo/next" && go build -o "$work/pluxy-pack" ./cmd/pluxy-pack)
+(cd "$repo" && go build -o "$work/pluxy-pack" ./cmd/pluxy-pack)
 "$work/pluxy-pack" -keygen "$work/release" >/dev/null
 
 sign_site() {
@@ -40,7 +40,7 @@ sign_site() {
 }
 
 recipe_release() {
-  local site=$work/releases/download/next-v$1 top=pluxy-$1-$os-$arch
+  local site=$work/releases/download/v$1 top=pluxy-$1-$os-$arch
   mkdir -p "$site/$top/bundled"
   printf '#!/bin/sh\necho "pluxy %s"\n' "$1" >"$site/$top/pluxy"
   chmod +x "$site/$top/pluxy"
@@ -51,7 +51,7 @@ recipe_release() {
 }
 
 check_recipe() {
-  local label=$1 expected=$2 latest=$3 home=$work/$1 tag=download/next-v$2 recipe actual
+  local label=$1 expected=$2 latest=$3 home=$work/$1 tag=download/v$2 recipe actual
   recipe=$(awk -v label="$label" '
     /^```bash$/ { block = ""; reading = 1; next }
     /^```$/ && reading {
@@ -98,9 +98,9 @@ while [ "$#" -gt 0 ]; do
 done
 echo "$path" >>"$HOME/requests"
 case $path in
-  latest) echo "https://github.com/stdotwork/pluxy/releases/tag/next-v${LATEST:?}" ;;
-  latest/download/install.sh) cp "$RELEASES/download/next-v${LATEST:?}/install.sh" "$out" ;;
-  download/next-v*) cp "$RELEASES/$path" "$out" ;;
+  latest) echo "https://github.com/stdotwork/pluxy/releases/tag/v${LATEST:?}" ;;
+  latest/download/install.sh) cp "$RELEASES/download/v${LATEST:?}/install.sh" "$out" ;;
+  download/v*) cp "$RELEASES/$path" "$out" ;;
   *) exit 1 ;;
 esac
 EOF
@@ -112,6 +112,16 @@ check_recipe Latest 1.2.2 1.2.2
 check_recipe beta 1.2.3-beta.1 1.2.2
 check_recipe unpromoted 1.2.3 1.2.2
 check_recipe no-latest 1.2.3-beta.1 ''
+mkdir "$work/invalid"
+for invalid in v1.2.3 0.01.0 1.2.3-rc.01 1.2.3-rc..1; do
+  if env -i HOME="$work/invalid" PATH="$work/bin:$PATH" sh "$repo/install.sh" \
+    --version "$invalid" --public-key "$work/release.pub" --no-service --bin-dir "$work/invalid/bin" \
+    --data-dir "$work/invalid/share" >"$work/version.out" 2>&1; then
+    fail "install.sh accepted version $invalid"
+  fi
+  grep -q 'is not a version' "$work/version.out" || fail "wrong refusal for $invalid"
+  [ ! -e "$work/invalid/requests" ] || fail "install.sh requested a download for $invalid"
+done
 if [ "$archives" = --recipes ]; then exit 0; fi
 
 archive=$(find "$archives" -maxdepth 1 -name "pluxy-*-$os-$arch.tar.gz" | head -n 1)

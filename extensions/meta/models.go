@@ -1,0 +1,21 @@
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+
+	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+)
+
+//go:embed models.json
+var modelsJSON []byte
+
+func models(_ context.Context, _ sdk.ModelsCall) (*protocol.ModelList, error) {
+	var list protocol.ModelList
+	if err := json.Unmarshal(modelsJSON, &list); err != nil {
+		return nil, err
+	}
+	return &list, nil
+}

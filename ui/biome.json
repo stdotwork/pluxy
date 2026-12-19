@@ -1,0 +1,103 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": ["**", "!node_modules", "!brand", "!test-results", "!playwright-report", "!**/*.md"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 110
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        "noDescendingSpecificity": "off",
+        "noNonNullAssertion": "error"
+      },
+      "suspicious": {
+        "noExplicitAny": "error"
+      },
+      "correctness": {
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error",
+        "noUnusedFunctionParameters": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["kit/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/panel",
+                      "**/panel/**",
+                      "**/e2e",
+                      "**/e2e/**",
+                      "**/tests",
+                      "**/tests/**",
+                      "**/desktop",
+                      "**/desktop/**"
+                    ],
+                    "message": "Keep ui/kit independent of ui/panel, ui/e2e, ui/tests and desktop. Move code the panel and desktop app share into ui/kit and import it from there."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["panel/**", "extension-pages/**", "build.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/desktop", "**/desktop/**"],
+                    "message": "Keep ui independent of desktop so the UI kit and panel build on their own. Put shared code in ui/kit."
+                  },
+                  {
+                    "group": ["**/e2e", "**/e2e/**", "**/tests", "**/tests/**"],
+                    "message": "Product code must not import from a tests or e2e folder. Keep test helpers in their test folders. Put code shared by the panel and desktop app in ui/kit."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["tests/**", "e2e/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/desktop", "**/desktop/**"],
+                    "message": "Keep ui independent of desktop so the UI kit and panel build on their own. Put shared code in ui/kit."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

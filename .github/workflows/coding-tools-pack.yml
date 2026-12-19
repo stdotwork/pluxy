@@ -1,0 +1,126 @@
+name: Coding tools pack
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Run the macOS jobs on this run, whatever PLUXY_MACOS_CI says.
+        type: boolean
+        default: false
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+
+concurrency:
+  # A literal name: called from ci.yml, github.workflow is the caller's name, the same for every
+  # workflow it calls.
+  group: coding-tools-pack-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  PLATFORMS: ${{ (vars.PLUXY_MACOS_CI == 'on' || inputs.macos) && 'linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64' || 'linux/amd64,linux/arm64,windows/amd64' }}
+
+jobs:
+  build:
+    name: build (${{ matrix.platform }})
+    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name != 'pull_request' && vars.PLUXY_MACOS_CLOUD_RUNNER || matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((vars.PLUXY_MACOS_CI == 'on' || inputs.macos) && '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"macos-latest","platform":"darwin/arm64,darwin/amd64","target":"aarch64-apple-darwin,x86_64-apple-darwin","artifact":"darwin"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]' || '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]') }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: coding-tools
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          RUSTUP_PERMIT_COPY_RENAME: 1
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update -t "$RUST_TARGET"
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      - name: Build the programs this platform's manifests name
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          IFS=, read -ra platforms <<<"$PLATFORM"
+          IFS=, read -ra targets <<<"$TARGET"
+          [ "${#platforms[@]}" -eq "${#targets[@]}" ]
+          for i in "${!platforms[@]}"; do
+            platform="${platforms[$i]}"
+            target="${targets[$i]}"
+            out="$GITHUB_WORKSPACE/programs/${platform/\//-}"
+            mkdir -p "$out"
+            programs=()
+            for m in */pluxy-extension.json; do
+              [ "${m%%/*}" = usage-fixture ] && continue
+              program="$(jq -r --arg p "$platform" '.app.programs[$p] // empty' "$m")"
+              if [ -n "$program" ]; then programs+=("$(basename "$program")"); fi
+            done
+            [ "${#programs[@]}" -gt 0 ]
+            bins=()
+            for p in "${programs[@]}"; do bins+=(--bin "${p%.exe}"); done
+            cargo build --release --locked --target "$target" "${bins[@]}"
+            for p in "${programs[@]}"; do cp "target/$target/release/$p" "$out/$p"; done
+            ls -l "$out"
+          done
+      - name: Keep the programs for the pack
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs-${{ matrix.artifact || matrix.target }}
+          path: programs
+          if-no-files-found: error
+
+  pack:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: ${{ github.event_name == 'pull_request' }}
+          cache-dependency-path: go.mod
+      - name: Get the programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: programs-*
+          path: programs
+          merge-multiple: true
+      - name: Pack the app tools
+        run: go run ./cmd/pluxy-pack -out dist -app-tools programs -platforms "$PLATFORMS"
+      - name: Check the archives and the index
+        run: |
+          set -euo pipefail
+          want=0
+          for m in coding-tools/*/pluxy-extension.json; do
+            [ "$m" = coding-tools/usage-fixture/pluxy-extension.json ] && continue
+            n="$(jq --arg ps "$PLATFORMS" '($ps | split(",")) as $ps | [.app.programs | keys[] | select(. as $k | $ps | index($k))] | length' "$m")"
+            want=$((want + n))
+          done
+          got="$(find dist/app-tools -maxdepth 1 -name '*.tar.gz' | wc -l)"
+          echo "App tool archives: $got, one for each tool and platform its manifest names: $want" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$got" -eq "$want" ]
+          jq -e --argjson n "$want" '[.packages[].releases[].artifacts | length] | add == $n' dist/app-tools/index.json > /dev/null

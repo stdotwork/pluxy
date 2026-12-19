@@ -30,7 +30,7 @@ security list-keychains || true
 
 step "build the darwin archive with its add-ons"
 archives=$work/archives
-(cd "$repo/next" && go generate ./internal/panel >/dev/null && go run ./cmd/pluxy-pack -out "$work/dist" -platforms "darwin/$(go env GOARCH)" -core -core-archive 0.0.1)
+(cd "$repo" && go generate ./internal/panel >/dev/null && go run ./cmd/pluxy-pack -out "$work/dist" -platforms "darwin/$(go env GOARCH)" -core -core-archive 0.0.1)
 mkdir -p "$archives"
 mv "$work"/dist/pluxy-0.0.1-darwin-*.tar.gz "$archives/"
 ls -l "$archives"
@@ -41,7 +41,7 @@ step "install.sh, update and uninstall in a throwaway home (install-check.sh)"
 bash "$repo/.github/scripts/install-check.sh" "$archives"
 
 step "install for this user with install.sh"
-(cd "$repo/next" && go build -o "$work/pluxy-pack" ./cmd/pluxy-pack)
+(cd "$repo" && go build -o "$work/pluxy-pack" ./cmd/pluxy-pack)
 "$work/pluxy-pack" -keygen "$work/release" >/dev/null
 site=$work/site
 mkdir -p "$site"
@@ -113,7 +113,7 @@ pluxy service start
 for _ in $(seq 1 100); do curl -fsS -o /dev/null "http://$listen/healthz" 2>/dev/null && break; sleep 0.2; done
 
 step "a fake upstream, a provider, an account, requests"
-(sleep 3600 | (cd "$repo/next" && go run ./e2e/panelcore) >"$work/upstream.json" 2>"$work/upstream.err") &
+(sleep 3600 | (cd "$repo" && go run ./tests/e2e/panelcore) >"$work/upstream.json" 2>"$work/upstream.err") &
 upstream=$!
 for _ in $(seq 1 600); do [ -s "$work/upstream.json" ] && break; sleep 0.5; done
 up_base=$(head -n 1 "$work/upstream.json" | jq -r .base)

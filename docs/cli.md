@@ -230,7 +230,9 @@ does the same.
 Prints the script that completes `pluxy` commands and flags in `bash`, `zsh`, `fish` or
 `powershell`; put it where the shell loads completions, such as
 `pluxy completion bash > /etc/bash_completion.d/pluxy`. The script asks `pluxy` for the words that fit
-the line so far, so it follows the program. Any other shell exits 2.
+the line so far, so it follows the program. It also completes command names after `pluxy help`.
+For example, type `pluxy help account li` and press Tab to get `pluxy help account list`.
+Any other shell exits 2.
 
 ### `pluxy mcp`
 
@@ -855,6 +857,12 @@ the tool, `off`, or `-` for a tool it cannot add it to) and `CONFIG` (its config
 `{"clients": [...]}`, each tool with `id`, `name`, `found`, `connected`, `connected_by_pluxy`,
 `state` (as `GET /setup` gives it), `model` (left out when not known), `agent_tools` (`on`, `off` or
 `unsupported`) and `config`.
+
+If you run OpenCode in a VS Code terminal, check that `CONFIG` points to the [global OpenCode
+config](https://opencode.ai/docs/config/#locations) for the same user and machine. Even before the
+add-on is installed, pluxy shows `opencode.json` when only that file exists and `opencode.jsonc`
+otherwise. Kilo CLI follows the same rule for `kilo.json` and `kilo.jsonc`. If OpenCode behaves
+differently in one project, check that project's settings too. They can override the global file.
 
 ### `pluxy tool show <tool>`
 
@@ -1516,7 +1524,7 @@ It needs no core. `--kind` says what the package adds:
 | --- | --- |
 | `--id <value>` | the package's ID, publisher/name (default: `local/` and the folder's name, in lower case) |
 | `--kind <value>` | what the package adds: `provider`, `theme`, `rules`, `hook`, `router` or `command` |
-| `--sdk <value>` | pluxy's `next` folder, for a provider, hook, router or command to build against instead of this build's commit |
+| `--sdk <value>` | pluxy's repository root, for a provider, hook, router or command to build against instead of this build's commit |
 | `--json` | print the package's ID, kind, folder and next steps as one JSON object on standard output; errors go to standard error as `{"error":{"code","message"}}` |
 
 With `--json` it prints one JSON object on standard output and nothing on standard error:
