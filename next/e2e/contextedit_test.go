@@ -21,13 +21,7 @@ func TestTranslatedContextEditingClearsOldToolResults(t *testing.T) {
 	over := contextEditBody(1, false, old, "OLD-TOOL-RESULT-two", "OLD-TOOL-RESULT-three", kept)
 	under := contextEditBody(0, true, old, kept)
 
-	var mu sync.Mutex
-	var seen []string
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		seen = append(seen, string(body))
-		mu.Unlock()
+	baseURL, takeBody := contextEditUpstream(t, "/v1/chat/completions", func(w http.ResponseWriter, r *http.Request, body []byte) {
 		if strings.Contains(r.Header.Get("Accept"), "text/event-stream") || strings.Contains(string(body), `"stream":true`) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			io.WriteString(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":null}]}\n\n")
@@ -37,8 +31,7 @@ func TestTranslatedContextEditingClearsOldToolResults(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":"gpt-test","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":1,"total_tokens":21}}`)
-	}))
-	t.Cleanup(up.Close)
+	})
 
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -49,7 +42,7 @@ func TestTranslatedContextEditingClearsOldToolResults(t *testing.T) {
 			"accounts": []any{map[string]any{
 				"id":         "translated-1",
 				"models":     []string{"gpt-test"},
-				"settings":   map[string]any{"base_url": up.URL + "/v1"},
+				"settings":   map[string]any{"base_url": baseURL},
 				"credential": map[string]any{"kind": "api_key", "api_key": upstreamKey},
 			}},
 		},
@@ -57,7 +50,7 @@ func TestTranslatedContextEditingClearsOldToolResults(t *testing.T) {
 
 	t.Run("over the trigger", func(t *testing.T) {
 		status, client := postMessages(t, base, over, false)
-		upstream := lastSeen(&mu, &seen)
+		upstream := takeBody()
 		if status != http.StatusOK {
 			t.Fatalf("status %d %s", status, client)
 		}
@@ -71,7 +64,7 @@ func TestTranslatedContextEditingClearsOldToolResults(t *testing.T) {
 	})
 	t.Run("under the trigger", func(t *testing.T) {
 		status, client := postMessages(t, base, under, false)
-		upstream := lastSeen(&mu, &seen)
+		upstream := takeBody()
 		if status != http.StatusOK {
 			t.Fatalf("status %d %s", status, client)
 		}
@@ -84,7 +77,7 @@ func TestTranslatedContextEditingClearsOldToolResults(t *testing.T) {
 	})
 	t.Run("stream", func(t *testing.T) {
 		status, client := postMessages(t, base, over, true)
-		upstream := lastSeen(&mu, &seen)
+		upstream := takeBody()
 		if status != http.StatusOK {
 			t.Fatalf("status %d %s", status, client)
 		}
@@ -105,14 +98,10 @@ func TestMessagesWireReportsTheEditsThatRan(t *testing.T) {
 	t.Parallel()
 	const old = "OLD-TOOL-RESULT-messages-wire-should-be-cleared"
 	const kept = "KEPT-TOOL-RESULT-messages-wire"
-	var got string
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		got = string(body)
+	baseURL, takeBody := contextEditUpstream(t, "/v1/messages", func(w http.ResponseWriter, r *http.Request, body []byte) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"gpt-test","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":3,"output_tokens":1}}`)
-	}))
-	t.Cleanup(up.Close)
+	})
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
@@ -123,7 +112,7 @@ func TestMessagesWireReportsTheEditsThatRan(t *testing.T) {
 				"id":     "translated-messages",
 				"models": []string{"gpt-test"},
 				"settings": map[string]any{
-					"base_url": up.URL + "/v1",
+					"base_url": baseURL,
 					"wire_api": "messages",
 				},
 				"credential": map[string]any{"kind": "api_key", "api_key": upstreamKey},
@@ -134,6 +123,7 @@ func TestMessagesWireReportsTheEditsThatRan(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status %d %s", status, client)
 	}
+	got := takeBody()
 	if strings.Contains(got, old) || !strings.Contains(got, kept) || !strings.Contains(got, "[tool result removed]") {
 		t.Fatalf("upstream = %s, want the older result cleared", got)
 	}
@@ -182,13 +172,35 @@ func postMessages(t *testing.T, base, body string, stream bool) (int, string) {
 	return resp.StatusCode, string(raw)
 }
 
-func lastSeen(mu *sync.Mutex, seen *[]string) string {
-	mu.Lock()
-	defer mu.Unlock()
-	if len(*seen) == 0 {
-		return ""
+func contextEditUpstream(t *testing.T, path string, reply func(http.ResponseWriter, *http.Request, []byte)) (string, func() string) {
+	t.Helper()
+	var mu sync.Mutex
+	var seen string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"object":"list","data":[{"id":"gpt-test","object":"model"}]}`)
+	})
+	mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		mu.Lock()
+		seen = string(body)
+		mu.Unlock()
+		reply(w, r, body)
+	})
+	up := httptest.NewServer(mux)
+	t.Cleanup(up.Close)
+	return up.URL + "/v1", func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		got := seen
+		seen = ""
+		return got
 	}
-	return (*seen)[len(*seen)-1]
 }
 
 func appliedEdits(t *testing.T, client string) (int, int64) {
