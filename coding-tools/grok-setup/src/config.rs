@@ -1,5 +1,6 @@
 use pluxy_program::Error;
 use pluxy_secret::Secret;
+use pluxy_transactions::sha256_of;
 use pluxy_transactions::toml::toml_edit::{DocumentMut, Item, Table};
 use pluxy_transactions::toml::{self, set, table_mut};
 use serde_json::{json, Value as Json};
@@ -129,7 +130,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
         .as_deref()
         .and_then(|d| ours.iter().find(|(k, _)| *k == d));
     let pointed = chosen.and_then(|(_, t)| s(t, "base_url"));
-    let key_set = chosen.and_then(|(_, t)| s(t, "api_key")).is_some();
+    let key = chosen.and_then(|(_, t)| s(t, "api_key"));
     let whole = |t: &Table| {
         s(t, "model").is_some()
             && s(t, "api_backend").as_deref() == Some(BACKEND)
@@ -150,7 +151,8 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
     Ok(json!({
         "state": state,
         "base_url": pointed,
-        "key_set": key_set,
+        "key_set": key.is_some(),
+        "key_sha256": sha256_of(key.as_deref().map(str::as_bytes)),
         "default": default,
         "model": chosen.map(|(k, t)| model_of(k, t)),
         "models": ours.iter().map(|(k, t)| json!({

@@ -888,12 +888,19 @@ Put back a coding tool's settings as they were before pluxy tool connect, remove
 
 ### `pluxy tool test <tool>`
 
-Send one small request through core the way a connected coding tool would. Prints the model that answered, the latency, the account and the reply text; exits 1 when the test request fails.
+Checks the tool's saved settings on core's computer. The API address must point at this pluxy,
+the client key must be one pluxy holds and pluxy must serve the tool's starting model. If a
+setting no longer matches, the command exits 1 without sending a request, names the problem and
+shows how to reconnect with `pluxy tool connect <tool>`.
+
+With either flag below, the command tests the requested key or model directly through pluxy and
+skips the connection check. With or without flags, a successful request prints the model that
+answered, the latency, the account and the reply text. A failed request exits 1.
 
 | Flag | What it does |
 | --- | --- |
-| `--key-id <value>` | client key ID from pluxy key list to send |
-| `--model <value>` | the model to ask (default: the tool's configured model, else the best match) |
+| `--key-id <value>` | Use a client key from `pluxy key list` even without a saved connection. Without `--model`, ask the tool's saved model or, if none is available, the best match. |
+| `--model <value>` | Ask this model, even if pluxy does not list it. Without `--key-id`, the tool's saved client key must still match a key pluxy holds. |
 
 ## Accounts
 

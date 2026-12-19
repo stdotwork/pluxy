@@ -7,7 +7,9 @@ use pluxy_secret::Secret;
 use pluxy_setup::{
     check_base_url, check_key_with, make_folder, pinned_read, require_folder, targets, Base,
 };
-use pluxy_transactions::{backup_call, data_dir, Merge, Pin, Selection, Target, Transactions};
+use pluxy_transactions::{
+    backup_call, data_dir, sha256_of, Merge, Pin, Selection, Target, Transactions,
+};
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -75,7 +77,7 @@ fn settings_of(
     let read = || -> Result<Value, Error> {
         env::check(env_file)?;
         let url = env::get(env_file, env::BASE_URL)?;
-        let key_set = env::get(env_file, env::API_KEY)?.is_some_and(|k| !k.is_empty());
+        let key = env::get(env_file, env::API_KEY)?.filter(|k| !k.is_empty());
         let model = env::get(env_file, env::MODEL)?.filter(|m| !m.is_empty());
         let auth = settings::auth_type(settings_file)?;
         let url_ok = match (url.as_deref(), base_url) {
@@ -86,7 +88,7 @@ fn settings_of(
         let state = if url.is_none() {
             "not-configured"
         } else if url_ok
-            && key_set
+            && key.is_some()
             && model.is_some()
             && auth.as_deref() == Some(settings::AUTH_TYPE)
         {
@@ -97,7 +99,8 @@ fn settings_of(
         Ok(json!({
             "state": state,
             "base_url": url,
-            "key_set": key_set,
+            "key_set": key.is_some(),
+            "key_sha256": sha256_of(key.as_deref().map(str::as_bytes)),
             "model": model,
             "auth_type": auth,
         }))

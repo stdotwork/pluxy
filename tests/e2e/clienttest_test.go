@@ -48,7 +48,8 @@ func TestClientTestCLI(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("pluxy tool connect claude-code --model claude-sonnet-5-5: %s", r)
 	}
-	b, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	path := filepath.Join(home, ".claude", "settings.json")
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,5 +98,52 @@ func TestClientTestCLI(t *testing.T) {
 	}
 	if !strings.Contains(r.stderr, "Claude Code: the test request failed (") {
 		t.Errorf("failed test stderr = %q", r.stderr)
+	}
+
+	for _, tc := range []struct{ name, field, value, want string }{
+		{"changed address", "ANTHROPIC_BASE_URL", srv.URL, "address"},
+		{"changed key", "ANTHROPIC_AUTH_TOKEN", toolKey + "-changed", "key"},
+		{"missing key", "ANTHROPIC_AUTH_TOKEN", "", "key"},
+		{"changed model", "model", "no-such-model", "model"},
+		{"missing model", "model", "", "model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var saved map[string]any
+			if err := json.Unmarshal(b, &saved); err != nil {
+				t.Fatal(err)
+			}
+			if tc.field == "model" {
+				saved[tc.field] = tc.value
+			} else {
+				saved["env"].(map[string]any)[tc.field] = tc.value
+			}
+			edited, err := json.Marshal(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, edited, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			before := len(srv.ChatTokens())
+			r := runCLI(t, cliEnv, "tool", "test", "claude-code")
+			if strings.Contains(r.stdout+r.stderr, toolKey) {
+				t.Fatal("test printed the client key")
+			}
+			if r.code != 1 || r.stdout != "" || !strings.Contains(r.stderr, tc.want) || !strings.Contains(r.stderr, "pluxy tool connect claude-code") {
+				t.Errorf("want exit 1, %s error and reconnect command, got %s", tc.want, r)
+			}
+			if got := len(srv.ChatTokens()) - before; got != 0 {
+				t.Errorf("requests with mismatched settings = %d, want 0", got)
+			}
+
+			flag, value := "--key-id", reply.Result.KeyID
+			if tc.field == "model" {
+				flag, value = "--model", reply.Result.Model
+			}
+			probe := runCLI(t, cliEnv, "tool", "test", "claude-code", flag, value)
+			if probe.code != 0 || !strings.Contains(probe.stdout, "claude-sonnet-5-5 answered") {
+				t.Errorf("diagnostic with %s: %s", flag, probe)
+			}
+		})
 	}
 }

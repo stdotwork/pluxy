@@ -121,59 +121,80 @@ func (r *toolTestRecorder) Write(p []byte) (int, error) {
 	return r.body.Write(p)
 }
 
+func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, model string) (string, string, error) {
+	id := spec.id
+	keys := c.Config().ClientKeys
+	if keyID != "" {
+		i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == keyID })
+		if i < 0 {
+			return "", "", &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", keyID)}
+		}
+		if model == "" {
+			_, read, _ := c.readTool(ctx, id, spec.name, userHomeDir())
+			model = checkedFileModel(read.fileModel(id))
+		}
+		if model == "" {
+			model, _, _ = c.clientModel(ctx, id, "")
+		}
+		if model == "" {
+			return "", "", &editError{http.StatusUnprocessableEntity, "invalid_request",
+				"no model to test with: pass model or add an account that serves one"}
+		}
+		return keys[i], model, nil
+	}
+
+	_, read, err := c.readTool(ctx, id, spec.name, userHomeDir())
+	if errors.Is(err, errAddonNotInstalled) {
+		return "", "", &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+			"%s needs the %s add-on to check its settings. Run pluxy tool connect %s or give key_id", spec.name, clientPackages[id], id)}
+	}
+	if err != nil {
+		return "", "", fileError(err)
+	}
+	mismatch := func(why string) error {
+		return &editError{http.StatusUnprocessableEntity, "invalid_request",
+			fmt.Sprintf("%s: %s. Run pluxy tool connect %s", spec.name, why, id)}
+	}
+	if read.State == stateRefused {
+		return "", "", mismatch("pluxy could not read the saved settings")
+	}
+	if model == "" && !pointsAtCore(id, read.BaseURL, coreAddress(c.setupCoreTarget())) {
+		return "", "", mismatch("the saved API address does not point at this pluxy")
+	}
+	if read.KeySHA256 == "" {
+		return "", "", mismatch("pluxy could not find a saved client key")
+	}
+	i := slices.IndexFunc(keys, func(k string) bool { return keySHA256(k) == read.KeySHA256 })
+	if i < 0 {
+		return "", "", mismatch("the saved client key does not match any key on this pluxy")
+	}
+	if model != "" {
+		return keys[i], model, nil
+	}
+	model = checkedFileModel(read.fileModel(id))
+	if model == "" {
+		return "", "", mismatch("the saved model is missing or invalid")
+	}
+	if !slices.Contains(modelIDs(usableModels(id, c.ServedModels(ctx))), model) {
+		return "", "", mismatch("pluxy does not serve the saved model for this tool")
+	}
+	if read.State != stateConfigured {
+		return "", "", mismatch("the saved settings do not select this pluxy")
+	}
+	return keys[i], model, nil
+}
+
 func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (management.ClientTestResult, error) {
 	id, spec, err := resolveTestTool(tool)
 	if err != nil {
 		return management.ClientTestResult{}, err
 	}
 
-	_, read, readErr := c.readTool(ctx, id, spec.name, userHomeDir())
-	if errors.Is(readErr, errAddonNotInstalled) {
-		readErr = &editError{http.StatusConflict, "conflict", fmt.Sprintf(
-			"pluxy reads what %s sends through its add-on %s, which is not installed: connect %s first, or give key_id", spec.name, clientPackages[id], id)}
-	}
-	if readErr != nil && keyID == "" {
-		return management.ClientTestResult{}, fileError(readErr)
-	}
-
-	keys := c.Config().ClientKeys
-	var key string
-	switch {
-	case keyID != "":
-		i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == keyID })
-		if i < 0 {
-			return management.ClientTestResult{}, &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", keyID)}
-		}
-		key = keys[i]
-	default:
-		if read.KeySHA256 != "" {
-			if i := slices.IndexFunc(keys, func(k string) bool { return keySHA256(k) == read.KeySHA256 }); i >= 0 {
-				key = keys[i]
-			}
-		}
-		if rec, err := c.setup.record(id); key == "" && err == nil && rec != nil && rec.KeyID != "" {
-			if i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == rec.KeyID }); i >= 0 {
-				key = keys[i]
-			}
-		}
-		if key == "" {
-			return management.ClientTestResult{}, &editError{http.StatusUnprocessableEntity, "invalid_request",
-				fmt.Sprintf("%s's settings hold no key pluxy knows; connect it first", spec.name)}
-		}
+	key, model, err := c.toolTestInputs(ctx, spec, keyID, model)
+	if err != nil {
+		return management.ClientTestResult{}, err
 	}
 	kv := c.keyView(key)
-
-	if model == "" {
-		model = checkedFileModel(read.fileModel(id))
-	}
-	if model == "" {
-		model, _, _ = c.clientModel(ctx, id, "")
-	}
-	if model == "" {
-		return management.ClientTestResult{}, &editError{http.StatusUnprocessableEntity, "invalid_request",
-			"no model to test with: pass model or add an account that serves one"}
-	}
-
 	api, endpoint, payload, err := toolTestRequestSpec(id, model)
 	if err != nil {
 		return management.ClientTestResult{}, err

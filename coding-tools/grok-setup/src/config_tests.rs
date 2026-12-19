@@ -122,13 +122,14 @@ fn read_back_shows_the_state_and_never_the_key() {
     let none = read_back(Some(ORIGINAL.as_bytes()), None).unwrap();
     assert_eq!(
         none,
-        json!({"state": "not-configured", "base_url": null, "key_set": false,
+        json!({"state": "not-configured", "base_url": null, "key_set": false, "key_sha256": null,
             "default": "grok-4.6", "model": null, "models": [], "legacy": 0})
     );
     let r = read_back(Some(APPLIED.as_bytes()), Some("http://127.0.0.1:41999")).unwrap();
     assert_eq!(
         r,
         json!({"state": "configured", "base_url": "http://127.0.0.1:41999/v1", "key_set": true,
+            "key_sha256": "ad44dc8e51cfbfa55e81ddbb626b466241069045066846e7e4cd096131505290",
             "default": "pluxy/gpt-6.1-sol", "model": "gpt-6.1-sol",
             "models": [
                 {"model": "gpt-6.1-sol", "name": "GPT-6.1 Sol", "context_window": 400000, "reasoning_efforts": ["low", "high"]},

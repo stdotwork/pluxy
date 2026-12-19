@@ -1413,21 +1413,24 @@ settings file, so the client key never leaves core.
   `omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush`, `kilo`) or an alias `GET /setup/clients/{tool}/paste`
   takes, in any letter case. Unknown tool: 404 `not_found`.
 - Optional JSON body: `{"key_id": "<client key id>", "model": "<model name>"}`.
+- **Saved connection.** With neither field set, core checks the tool's current settings through its
+  add-on. The tool must be [configured](#setup) for core's current address, use a client key core
+  holds and start on a chat model core serves for that tool. A mismatch returns 422 `invalid_request`
+  with the problem and the command to reconnect. Core sends no client request. Giving either field
+  tests a key or model directly, without requiring a configured connection.
 - **Key.** When `key_id` is given, core uses that client key (404 `not_found` when core holds no
-  key with that ID). Otherwise core asks the tool's add-on which key the settings file holds (the
-  add-on answers with a hash of it, never the key) and requires it to be a client key core holds,
-  else takes the key a `connect` of the tool made; 409 `conflict` when the add-on is not installed,
-  422 `refused` for a file it refuses. When no key is found or the file's key is not one core holds:
-  422 `invalid_request`.
+  key with that ID). Otherwise the add-on returns a hash of the saved key. Core requires a match
+  with a current client key, even when `model` is given (422 `invalid_request` for a missing or
+  unknown key, 409 `conflict` for a missing add-on, 422 `refused` for a file it refuses).
 - **Model.** When `model` is given, core checks its form as `paste` does (400 `invalid_request` when
   invalid); a model core does not serve is still sent, and the result reports the 404. Otherwise core reads the model from the tool's settings file through its add-on (Claude Code:
   `model`; its names `opus` and `best`, `sonnet` and `opusplan`, `haiku`, and `fable`, in any letter
   case, become `ANTHROPIC_DEFAULT_OPUS_MODEL`, `_SONNET_`, `_HAIKU_` or `_FABLE_` when that is set,
   and give no model when it is not; a trailing `[1m]` is dropped, as Claude Code does. Claude
   Desktop: the first model of its gateway profile, by the name it sends. Codex and the others:
-  `model`.) Else core
-  picks the best match as `GET /setup/clients/{tool}/paste` does. When no model can be chosen: 422
-  `invalid_request`.
+  `model`.) Only a request with `key_id` can fall back to the best match as
+  `GET /setup/clients/{tool}/paste` does when the file gives no usable model. When no model can
+  be chosen, core returns 422 `invalid_request`.
 - **Request.** `claude-code` and `claude-desktop` call `POST /v1/messages` (`api`: `messages`);
   `codex`, `pi`, `omp` and `grok-build`, which speak the Responses API, call `POST /v1/responses`
   (`api`: `responses`); `gemini-cli` calls `POST /v1beta/models/{model}:generateContent` (`api`:

@@ -220,32 +220,90 @@ func TestToolTestUsesTheModelClaudeCodeSends(t *testing.T) {
 	}
 }
 
-func TestToolTestAfterConnectingEveryOtherTool(t *testing.T) {
+func TestToolTestChecksSavedConnectionForEveryTool(t *testing.T) {
+	home := connectHome(t)
+	r := startEchoCore(t, func(doc map[string]any) {
+		doc["listen"] = "127.0.0.1:41999"
+		ext := doc["extension"].(map[string]any)
+		accounts := ext["accounts"].([]any)
+		accounts[0].(map[string]any)["models"] = []string{"claude-sonnet-5-5", "gpt-6.1-codex"}
+	})
+	h := r.core.Management()
+	var crates []string
 	for _, tc := range connectCases {
-		t.Run(tc.tool, func(t *testing.T) {
-			connectHome(t)
-			r := startEchoCore(t, func(doc map[string]any) {
-				doc["listen"] = "127.0.0.1:8317"
-				ext := doc["extension"].(map[string]any)
-				accounts := ext["accounts"].([]any)
-				accounts[0].(map[string]any)["models"] = []string{"claude-sonnet-5-5", "gpt-6.1-codex"}
-			})
-			h := r.core.Management()
-			installClientTools(t, h, tc.crate)
-			connected := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/connect", "")
-			var conn management.ClientConnection
-			if err := json.Unmarshal(connected.Body.Bytes(), &conn); connected.Code != http.StatusOK || err != nil || conn.Key == nil {
-				t.Fatalf("connect %s = %d %s", tc.tool, connected.Code, connected.Body)
+		crates = append(crates, tc.crate)
+	}
+	installClientTools(t, h, crates...)
+	for _, tool := range ClientSnippetTools {
+		t.Run(tool, func(t *testing.T) {
+			code, conn, body := connectCall(t, h, "connect", tool)
+			if code != http.StatusOK || conn.Key == nil {
+				t.Fatalf("connect %s = %d %s", tool, code, body)
 			}
-			rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/test", "")
+			path := "/setup/clients/" + tool + "/test"
+			rec := manageCall(t, h, http.MethodPost, path, "")
 			var reply management.ClientTestReply
 			if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil {
-				t.Fatalf("test %s = %d %s", tc.tool, rec.Code, rec.Body)
+				t.Fatalf("test %s = %d %s", tool, rec.Code, rec.Body)
 			}
 			if !reply.Result.OK || reply.Result.KeyID != conn.Key.ID || reply.Result.Model != conn.Model {
-				t.Errorf("test result = %+v, want the connected key %s and model %q", reply.Result, conn.Key.ID, conn.Model)
+				t.Fatalf("test result = %+v, want the connected key %s and model %q", reply.Result, conn.Key.ID, conn.Model)
+			}
+
+			keys := r.core.Config().ClientKeys
+			i := slices.IndexFunc(keys, func(k string) bool { return r.core.keyID(k) == conn.Key.ID })
+			if i < 0 {
+				t.Fatal("connect returned an unknown key ID")
+			}
+			key := keys[i]
+			for _, tc := range []struct{ field, from, to string }{
+				{"address", "127.0.0.1:41999", "127.0.0.1:42999"},
+				{"key", key, key + "-changed"},
+				{"model", conn.Model, "claude-sonnet-never-served"},
+			} {
+				t.Run(tc.field, func(t *testing.T) {
+					changeToolSetting(t, home, conn.Files, tc.from, tc.to)
+					before := len(r.upstreamRequests())
+					rec := manageCall(t, h, http.MethodPost, path, "")
+					if rec.Code != http.StatusUnprocessableEntity {
+						t.Fatalf("changed %s: got %d, want 422", tc.field, rec.Code)
+					}
+					msg := errorMessageOf(t, rec)
+					if !strings.Contains(msg, tc.field) || !strings.Contains(msg, "pluxy tool connect "+tool) || strings.Contains(msg, key) {
+						t.Errorf("expected a %s error and reconnect command without the key value", tc.field)
+					}
+					if len(r.upstreamRequests()) != before {
+						t.Error("sent a request with mismatched settings")
+					}
+				})
 			}
 		})
+	}
+}
+
+func changeToolSetting(t *testing.T, home string, files []management.ClientConnectionFile, from, to string) {
+	t.Helper()
+	changed := false
+	for _, file := range files {
+		name := shownPathOnDisk(home, file.Path)
+		if rel, err := filepath.Rel(home, name); err != nil || !filepath.IsLocal(rel) {
+			t.Fatalf("file outside test home: %s", name)
+		}
+		b, err := os.ReadFile(name)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), from) {
+			writeTestFile(t, name, strings.ReplaceAll(string(b), from, to))
+			t.Cleanup(func() { writeTestFile(t, name, string(b)) })
+			changed = true
+		}
+	}
+	if !changed {
+		t.Fatal("could not find the setting in the files connect wrote")
 	}
 }
 

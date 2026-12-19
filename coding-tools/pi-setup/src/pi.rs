@@ -1,6 +1,6 @@
 use pluxy_program::Error;
 use pluxy_secret::Secret;
-use pluxy_transactions::{merge_value, Json, Merge};
+use pluxy_transactions::{merge_value, sha256_of, Json, Merge};
 use serde_json::{json, Map, Value};
 
 pub const FOLDER: &str = "pluxy-provider";
@@ -194,10 +194,10 @@ pub fn read_back(
     let old_names = packages.is_some_and(|p| p.iter().any(|e| names(e, OLD_FOLDER)));
     let legacy = packages.is_some_and(|p| p.iter().any(is_legacy));
     let file_url = c.get("baseUrl").and_then(Value::as_str);
-    let key_set = c
+    let key = c
         .get("apiKey")
         .and_then(Value::as_str)
-        .is_some_and(|k| !k.is_empty());
+        .filter(|k| !k.is_empty());
     let default_provider = st.get("defaultProvider").and_then(Value::as_str);
     let model = st.get("defaultModel").and_then(Value::as_str);
     let url_ok = match (file_url, base_url) {
@@ -211,7 +211,7 @@ pub fn read_back(
         "not-configured"
     } else if adapter_ready
         && url_ok
-        && key_set
+        && key.is_some()
         && default_provider == Some(provider.as_str())
         && model.is_some_and(|m| !m.is_empty())
     {
@@ -222,7 +222,8 @@ pub fn read_back(
     Ok(json!({
         "state": state,
         "base_url": file_url,
-        "key_set": key_set,
+        "key_set": key.is_some(),
+        "key_sha256": sha256_of(key.map(str::as_bytes)),
         "provider": provider,
         "default_provider": default_provider,
         "model": model,

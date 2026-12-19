@@ -251,11 +251,11 @@ func setupCommands() []command {
 			aliases:  []string{"client test"},
 			args:     []string{"tool"},
 			routes:   []string{"POST /setup/clients/{id}/test"},
-			summary:  "send one small request through core the way a connected coding tool would",
+			summary:  "check a coding tool's saved connection and send one small request through pluxy",
 			readOnly: true,
 			flags: func(fs *flag.FlagSet, o *opts) {
-				fs.StringVar(&o.model, "model", "", "the model to ask (default: the tool's configured model, else the best match)")
-				fs.StringVar(&o.keyID, "key-id", "", "client key ID from pluxy key list to send")
+				fs.StringVar(&o.model, "model", "", "test this model instead of checking the saved connection")
+				fs.StringVar(&o.keyID, "key-id", "", "test this client key from pluxy key list even without a saved connection")
 			},
 			run: runClientTest,
 		},

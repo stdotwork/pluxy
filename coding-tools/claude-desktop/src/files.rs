@@ -1,7 +1,7 @@
 use pluxy_program::Error;
 use pluxy_secret::Secret;
 use pluxy_setup::{check_base_url, check_key};
-use pluxy_transactions::{merge_value, Json, Merge};
+use pluxy_transactions::{merge_value, sha256_of, Json, Merge};
 use serde_json::{json, Map, Value};
 
 pub const PROFILE_ID: &str = "00000000-0000-4000-8000-000000831700";
@@ -335,7 +335,7 @@ pub fn read_back(
     let p = parse(File::Profile, profile)?;
     let m = parse(File::Meta, meta)?;
     let text = |k: &str| p.get(k).and_then(Value::as_str);
-    let key_set = text(KEY).is_some_and(|k| !k.is_empty());
+    let key = text(KEY).filter(|k| !k.is_empty());
     let rows: Vec<Value> = p
         .get("inferenceModels")
         .and_then(Value::as_array)
@@ -363,7 +363,7 @@ pub fn read_back(
         None => "not-configured",
         Some(b)
             if applied
-                && key_set
+                && key.is_some()
                 && text("inferenceProvider") == Some("gateway")
                 && text("inferenceCredentialKind").is_none_or(|k| k == "static")
                 && text("inferenceGatewayAuthScheme").is_none_or(|k| k == "bearer")
@@ -380,7 +380,8 @@ pub fn read_back(
     Ok(json!({
         "state": state,
         "base_url": text("inferenceGatewayBaseUrl"),
-        "key_set": key_set,
+        "key_set": key.is_some(),
+        "key_sha256": sha256_of(key.map(str::as_bytes)),
         "deployment_mode": d.get("deploymentMode").and_then(Value::as_str),
         "applied_id": m.get("appliedId").and_then(Value::as_str),
         "hybrid_pointer": m.contains_key("hybridPointer"),

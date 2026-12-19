@@ -1,6 +1,7 @@
 use crate::YAML;
 use pluxy_program::Error;
 use pluxy_secret::Secret;
+use pluxy_transactions::sha256_of;
 use serde_json::{json, Map, Value};
 
 pub const PROVIDER: &str = "pluxy";
@@ -301,7 +302,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
             .is_some_and(|ps| ps.contains_key(LEGACY_PROVIDER));
     let s = |k: &str| p.and_then(|p| p.get(k)).and_then(Value::as_str);
     let api = s("api");
-    let key_set = s("api_key").is_some_and(|k| !k.is_empty());
+    let key = s("api_key").filter(|k| !k.is_empty());
     let ours = selected.is_some_and(selects_pluxy);
     let model = default.filter(|m| ours && !m.is_empty());
     let base_ok = match (api, base_url) {
@@ -315,7 +316,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
             .is_some_and(|e| e != &json!(true));
     let state = if p.is_none() && !ours {
         "not-configured"
-    } else if base_ok && key_set && !overridden && model.is_some() {
+    } else if base_ok && key.is_some() && !overridden && model.is_some() {
         "configured"
     } else {
         "needs-update"
@@ -323,7 +324,8 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     Ok(json!({
         "state": state,
         "base_url": api,
-        "key_set": key_set,
+        "key_set": key.is_some(),
+        "key_sha256": sha256_of(key.map(str::as_bytes)),
         "provider": selected,
         "model": model,
         "legacy": legacy,
