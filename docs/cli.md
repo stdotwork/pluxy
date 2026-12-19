@@ -434,7 +434,11 @@ installed but core does not answer (with its last log lines), and 5 when no serv
 
 Start, stop or restart the installed service; start and restart wait until core answers. Stopping
 asks core to finish its requests and stop, and ends it after 30 seconds if it has not. A stopped
-service starts again at the next boot or sign-in. With no service installed they exit 5.
+service normally starts again at the next boot or sign-in. With no service installed they exit 5.
+
+On Windows, if the sign-in task is disabled, you can still stop the service. A restart leaves a
+running service alone. To start or restart it, enable the task named by `pluxy service status` in
+Task Scheduler and try again.
 
 ### `pluxy service run`
 

@@ -150,8 +150,15 @@ func waitAnswering(x *invocation, sd service.Manager) (serviceStatus, error) {
 	}
 }
 
+func (s serviceStatus) taskDisabled() bool {
+	return s.Installed && s.kind == "task" && !s.Enabled
+}
+
 func notAnswering(x *invocation, sd service.Manager, s serviceStatus) string {
 	if s.State == "inactive" {
+		if s.taskDisabled() {
+			return fmt.Sprintf("pluxy's sign-in task %s is disabled. Enable it in Task Scheduler, then run pluxy service start", s.Unit)
+		}
 		return "pluxy's background service is stopped: pluxy service start starts it"
 	}
 	var b strings.Builder
@@ -170,7 +177,11 @@ func notAnswering(x *invocation, sd service.Manager, s serviceStatus) string {
 	} else {
 		b.WriteString(". ")
 	}
-	fmt.Fprintf(&b, "See %s; after fixing it run pluxy service restart", sd.Logs(s.Config))
+	if s.taskDisabled() {
+		fmt.Fprintf(&b, "See %s. Enable %s in Task Scheduler before running pluxy service restart", sd.Logs(s.Config), s.Unit)
+	} else {
+		fmt.Fprintf(&b, "See %s; after fixing it run pluxy service restart", sd.Logs(s.Config))
+	}
 	return b.String()
 }
 
@@ -212,6 +223,8 @@ func printServiceStatus(x *invocation, s serviceStatus) error {
 	}
 	starts := "only when started by hand (pluxy service start)"
 	switch {
+	case s.taskDisabled():
+		starts = "disabled in Task Scheduler"
 	case s.StartsAtBoot && kept:
 		starts = "at boot, and again if it stops"
 	case s.StartsAtBoot:
@@ -462,7 +475,11 @@ func serviceControl(verb string) func(x *invocation) error {
 			if x.json {
 				return printServiceStatus(x, s)
 			}
-			x.printf("pluxy's background service is stopped. It starts again at the next boot or sign-in, or with pluxy service start.\n")
+			if s.taskDisabled() {
+				x.printf("pluxy's background service is stopped. Its sign-in task is disabled in Task Scheduler.\n")
+			} else {
+				x.printf("pluxy's background service is stopped. It starts again at the next boot or sign-in, or with pluxy service start.\n")
+			}
 			return nil
 		}
 		s, err := waitAnswering(x, sd)
