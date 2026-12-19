@@ -176,7 +176,7 @@ After `bun run build`, from this folder:
 
 ```bash
 bun run package:test <out-dir>          # the test package, for the native test
-bun run package:local [out-dir]         # the local build (Linux x86_64, Windows x64; default: local-build)
+bun run package:local [out-dir]         # the local build (default: local-build)
 bun run package:release [artifact...]   # the release gate: builds and checks; uploads nothing
 bun run package:linux <out-dir>         # the release AppImage, .deb and .rpm of this computer's architecture
 ```
@@ -197,13 +197,14 @@ only when a file it read changes.
 
 ## The local build
 
-The local build is the desktop app built to open and use on this computer (Linux x86_64, Windows
-x64, or macOS on Apple silicon or Intel), with a core, the provider extensions and the coding-tool add-ons inside. It is not a release.
+The local build is the desktop app built to open and use on this computer (Linux x86_64 or arm64,
+Windows x64, or macOS on Apple silicon or Intel), with a core, the provider extensions and the
+coding-tool add-ons inside. It is not a release.
 It builds only into a new or empty folder or an earlier local build, stamps the SHA-256 of its
 add-on list into the app (so the add-ons it carries show as "Comes with pluxy" and turn on without
 a confirmation), and prints what it built in its last lines.
 
-### Linux x86_64
+### Linux x86_64 and arm64
 
 Needs Go, Bun `1.4.3`, Rust, and the WebKitGTK 4.1 and libayatana-appindicator development
 packages. From `next/`:
