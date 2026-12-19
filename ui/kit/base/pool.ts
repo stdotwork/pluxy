@@ -62,7 +62,8 @@ export function poolMaths(members: readonly PoolInput[], now: number): PoolMaths
   const known = segments.filter((s) => s.left !== undefined);
   const maths: PoolMaths = { segments };
   if (known.length === 0) return maths;
-  maths.left = Math.round(known.reduce((sum, s) => sum + (s.left ?? 0), 0) / known.length);
+  const mean = known.reduce((sum, s) => sum + (s.left ?? 0), 0) / known.length;
+  maths.left = mean === 0 ? 0 : Math.max(1, Math.round(mean));
 
   const timed = members.flatMap((m) => {
     const elapsed = elapsedShare(m, now);
