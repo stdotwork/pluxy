@@ -642,11 +642,7 @@ func clientAddOns(root string) ([]packedPackage, error) {
 			return nil, nil
 		}
 	}
-	cache := filepath.Join(goCache(), "pluxy-panelcore-clients")
-	if err := os.MkdirAll(cache, 0o755); err != nil {
-		return nil, err
-	}
-	scratch, err := os.MkdirTemp(cache, ".stage-")
+	scratch, err := os.MkdirTemp("", "pluxy-panelcore-clients-")
 	if err != nil {
 		return nil, err
 	}
@@ -660,9 +656,18 @@ func clientAddOns(root string) ([]packedPackage, error) {
 	if err != nil {
 		return nil, err
 	}
+	cache := filepath.Join(goCache(), "pluxy-panelcore-clients")
 	out := filepath.Join(cache, key)
 	if _, err := os.Stat(filepath.Join(out, "bundled", "index.json")); err != nil {
-		packed := filepath.Join(scratch, "packed")
+		if err := os.MkdirAll(cache, 0o755); err != nil {
+			return nil, err
+		}
+		stage, err := os.MkdirTemp(cache, ".stage-")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(stage)
+		packed := filepath.Join(stage, "packed")
 		if err := runPack(root, scratch, packed, []string{"-extensions", "secret-guard", "-clients", programs}); err != nil {
 			return nil, err
 		}
