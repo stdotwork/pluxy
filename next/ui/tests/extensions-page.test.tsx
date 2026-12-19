@@ -1,5 +1,7 @@
 import { expect, jest, test } from "bun:test";
 import type { Package } from "../kit/api";
+import { ToastStack } from "../kit/base";
+import type { Reply } from "../kit/host";
 import { ExtensionsPage, entryHref, listAddress, listHash } from "../kit/pages/extensions";
 import {
   attribute,
@@ -279,6 +281,62 @@ test("an extension with an update is in Updates with Update to X, and also still
     body: "Undo goes back to 1.4.0.",
   });
   expect(w.changed()).toBeGreaterThan(0);
+});
+
+async function undoUpdate(reply?: Reply<unknown>) {
+  const path = "/packages/pluxy/claude/rollback";
+  const w = world({
+    packages: [pkg("pluxy/claude", { title: "Claude", update: "1.5.0" })],
+    registries: [],
+    fail: (c) => (c.path === path ? reply : undefined),
+  });
+  const m = await w.mount(
+    <>
+      <ExtensionsPage />
+      <ToastStack store={w.toasts} />
+    </>,
+  );
+  await press(buttonNamed(m.root, "Update Claude to 1.5.0"));
+  expect(hasGroup(m.root, "ext-updates")).toBe(false);
+  const changes = w.changed();
+  await press(buttonNamed(m.root, "Undo"));
+  expect(w.sent("POST", path)).toHaveLength(1);
+  return { w, changes, toasts: withPart(m.root, "toast") };
+}
+
+test("list Undo shows why the update could not be undone after the Updates row disappears", async () => {
+  const { w, toasts } = await undoUpdate({
+    status: 409,
+    error: { code: "conflict", message: "The previous version is no longer available." },
+  });
+  expect(toasts[0]?.textContent ?? "").toContain("The previous version is no longer available.");
+  expect(toasts[0]?.textContent ?? "").toContain("Could not undo the update to Claude");
+  expect(attribute(toasts[0] as FakeNode, "role")).toBe("alert");
+  expect(w.packages[0]?.version).toBe("1.5.0");
+});
+
+test("list Undo shows a warning when going back succeeds with a notice", async () => {
+  const notice = "The earlier version's index could not be read.";
+  const { w, changes, toasts } = await undoUpdate({
+    status: 200,
+    body: { package: pkg("pluxy/claude"), notice },
+  });
+  expect(toasts[0]?.textContent ?? "").toContain(notice);
+  expect(attribute(toasts[0] as FakeNode, "data-tone")).toBe("warn");
+  expect(w.changed()).toBe(changes + 1);
+});
+
+test("list Undo quietly refreshes after going back without a notice", async () => {
+  const { w, changes, toasts } = await undoUpdate();
+  expect(w.packages[0]?.version).toBe("1.4.0");
+  expect(w.changed()).toBe(changes + 1);
+  expect(toasts).toHaveLength(0);
+});
+
+test("list Undo asks for sign-in again on a 401", async () => {
+  const { w, toasts } = await undoUpdate({ status: 401 });
+  expect(w.signedOut()).toBe(1);
+  expect(toasts).toHaveLength(0);
 });
 
 test("Check now asks core to look for updates and says when it last did; a failed check says why", async () => {
