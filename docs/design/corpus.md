@@ -67,9 +67,10 @@ named in the log when a `config.yaml` sets them ([config.md](../config.md)).
 
 Each case file holds CLIProxyAPI's reply, recorded from live runs of the copy of CLIProxyAPI that
 this repository held until pluxy replaced it (in the case files, the field `recorded_old_core`).
-That copy is no longer in the repository, so the corpus neither builds nor runs CLIProxyAPI: it
-compares pluxy with the recordings only. That makes it fast enough for every CI run; `next-ci.yml`
-runs it with the rest of the Go tests.
+The corpus compares pluxy with those recordings. It never builds or runs CLIProxyAPI.
+The [full Go suite](../ci.md) in `next-ci.yml` runs the corpus. The quick suite on a typical
+pull request skips it. For a change to the corpus or a translation, run `go test -count=1 ./corpus`
+from `next/` or use the `full-ci` label on a pull request that runs `next-ci.yml`.
 
 The recordings cannot be made again, so they are never edited or regenerated: they are the lasting
 regression check. A new case reuses the recording of an existing case whose request and scripted
