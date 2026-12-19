@@ -567,6 +567,9 @@ func TestUsageExportReportsUnreadableDayDirectory(t *testing.T) {
 			}
 		})
 	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
 	moved := filepath.Join(root, "moved")
 	if err := os.Rename(dir, moved); err != nil {
 		t.Fatal(err)
@@ -604,7 +607,9 @@ func TestUsageExportDistinguishesMissingDirectoryBeforeAndAfterRecording(t *test
 	}
 
 	s.Add(transferEvent(transferDay(0, 8), "m1", "api", nil, 1, 1))
-	s.Flush()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
 	moved := dir + "-moved"
 	if err := os.Rename(dir, moved); err != nil {
 		t.Fatal(err)
@@ -616,5 +621,22 @@ func TestUsageExportDistinguishesMissingDirectoryBeforeAndAfterRecording(t *test
 	})
 	if err := s.Export(Filter{}, io.Discard); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("export after directory vanished: %v, want not-exist error", err)
+	}
+}
+
+func TestUsageExportRejectsDirectoryEntryThatPointsNowhere(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "usage")
+	s := openTransferStore(t, dir, nil)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "missing-target"), dir); err != nil {
+		t.Skipf("local symlink unavailable: %v", err)
+	}
+	for _, export := range []func(Filter, io.Writer) error{s.Export, s.ExportJSON} {
+		if err := export(Filter{}, io.Discard); err == nil {
+			t.Error("export hid the invalid usage directory")
+		}
 	}
 }

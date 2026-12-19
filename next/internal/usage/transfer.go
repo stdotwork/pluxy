@@ -118,7 +118,9 @@ func (s *Store) dayFiles(f Filter) ([]string, error) {
 			empty := s.seq == 0
 			s.mu.Unlock()
 			if empty {
-				return nil, nil
+				if _, statErr := os.Lstat(s.dir); errors.Is(statErr, os.ErrNotExist) {
+					return nil, nil
+				}
 			}
 		}
 		return nil, err
