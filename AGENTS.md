@@ -168,9 +168,10 @@ Namespace limits and fork guards).
 
 - `main` is the only long-lived branch. Work on a task branch and open a PR against `main`.
 - One concern per PR. A change in behaviour goes in its own PR, and the PR title says so.
-- Commit messages and PR titles use Conventional Commits, with `next` for product changes (including the
-  desktop app), `ci` for workflows and `docs` for repo-wide docs. Examples include `fix(next): ...`,
-  `ci: ...` and `docs: ...`.
+- Use Conventional Commits for commit messages and PR titles. Scope product changes to the
+  component they affect, for example `fix(core)`, `feat(desktop)`, `fix(ui)`, `feat(extensions)`
+  or `fix(sdk)`. Omit the scope when a change spans components. Use `ci: ...` for workflows
+  and `docs: ...` for repo-wide documentation.
 - Open PRs ready for review, not as drafts. The owner reviews and merges.
 - Licensing: the upstream MIT notices of CLIProxyAPI, its Management Center and EasyCLIProxyAPI,
   whose copies this repository once held, and of the Pi adapter in

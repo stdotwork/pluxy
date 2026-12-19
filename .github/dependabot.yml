@@ -21,7 +21,7 @@ updates:
     cooldown:
       default-days: 7
     commit-message:
-      prefix: chore(next)
+      prefix: chore(deps)
     groups:
       gomod:
         patterns:
@@ -35,7 +35,7 @@ updates:
     cooldown:
       default-days: 7
     commit-message:
-      prefix: chore(next)
+      prefix: chore(deps)
     groups:
       cargo:
         patterns:
@@ -49,7 +49,7 @@ updates:
     cooldown:
       default-days: 7
     commit-message:
-      prefix: chore(next)
+      prefix: chore(deps)
     groups:
       bun:
         patterns:
