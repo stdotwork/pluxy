@@ -15,6 +15,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--s) * 2) calc(var(--s) * 2);
+    container-type: inline-size;
   }
 
   .activity-filters .choices > .label,
@@ -31,6 +32,7 @@
     position: relative;
     display: inline-flex;
     align-items: center;
+    width: min(15rem, 100%);
     color: var(--px-color-text-muted);
   }
 
@@ -41,7 +43,6 @@
   }
 
   .activity-find input {
-    width: 15rem;
     padding-inline-start: calc(var(--s) * 8);
   }
 
@@ -99,6 +100,21 @@
 
   .filter-panel select {
     width: 100%;
+    min-width: 0;
+  }
+
+  @container (max-width: 46em) {
+    .filter-menu {
+      display: contents;
+    }
+
+    .filter-panel {
+      position: static;
+      flex-basis: 100%;
+      grid-template-columns: repeat(auto-fit, minmax(min(16em, 100%), 1fr));
+      min-width: 0;
+      box-shadow: none;
+    }
   }
 
   .filter-chip {
