@@ -12,8 +12,7 @@ var textMatchers = []string{"Contains", "HasPrefix", "HasSuffix", "Index", "Last
 func init() {
 	rules = append(rules, rule{
 		name:     "errtext",
-		fix:      "an error's class is matched in its message text, which any rewording breaks: give the error a class (errclass) or a code, and check that",
-		exempt:   []string{"errclass"},
+		fix:      "an error's class is matched in its message text, which any rewording breaks: check a sentinel with errors.Is, a type with errors.As, or an error code",
 		allowed:  errtextAllowed,
 		minFiles: 300,
 		find:     errorTextMatches,

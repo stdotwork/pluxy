@@ -21,11 +21,9 @@ module, `github.com/stdotwork/pluxy`. See the [documentation index](README.md).
 | `sdk/quotereader/` | What the quota-reader extensions share, and their test kit (`quotereadertest`). |
 | `sdk/wirecase/` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names. |
 | `sdk/bounded/` | `bounded.ReadAll`, which reads a body up to a limit and reports a larger one. |
-| `errclass/` | `errclass.Class`, an error's class carried as data rather than in its message. |
 | `internal/openaiapi/` | The forwarding code shared by Codex API-key accounts and OpenAI-compatible providers. |
 | `internal/geminiembed/` | The checks on Gemini embedContent shapes and the reply writer that the `gemini` and `openai-compatible` extensions share. |
 | `internal/span/` | `span.FromMillis`, which checks a millisecond setting against `span.Max` (30 days) so a huge or negative value is refused, not wrapped. |
-| `secret/` | `secret.Value`, a key or token that never prints, logs or encodes as itself. |
 | `internal/` | Core's packages ([architecture](architecture.md#core) describes each). |
 | `ui/` | The UI kit and the web panel's browser build ([README](../ui/README.md)). |
 | `desktop/` | The desktop app, in a Tauri 2 window ([README](../desktop/README.md)). |

@@ -23,11 +23,9 @@ folder is named.
 | `sdk/quotereader` | What the quota-reader extensions share, with a fake upstream for their tests in `quotereadertest` |
 | `sdk/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `sdk/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
-| `errclass` | `errclass.Class`: an error's class as data that code sets and checks, never matched in message text |
 | `internal/openaiapi` | The forwarding of OpenAI's embeddings, audio and `openai.rest` calls that the `codex` (API keys) and `openai-compatible` extensions share: each passes its base URL, key header, client and error mapping |
 | `internal/geminiembed` | The checks on Gemini embedContent shapes and the reply writer that the `gemini` and `openai-compatible` extensions share |
 | `internal/span` | `span.FromMillis`: checks millisecond settings against `span.Max` (30 days) so huge or negative values do not wrap |
-| `secret` | `secret.Value`: a key or token that printing and logging show as `[redacted]` and that encoding refuses |
 | `sdk/conformance` | The extension conformance kit |
 | `tests/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
 | `tests/e2e` | End-to-end tests that build and run core and extensions |
