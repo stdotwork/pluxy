@@ -12,6 +12,11 @@ app-tools/target
 internal/panel/dist/*
 !internal/panel/dist/.gitkeep
 pluxy
+pluxy-bench
+pluxy-commentcheck
+pluxy-pack
+compose.yaml
+dist-core-*
 extensions/openai-compatible/openai-compatible
 extensions/codex/codex
 extensions/claude/claude

@@ -1,6 +1,10 @@
-# Programs built in place by the README instructions
-/pluxy
+/compose.yaml
 /dist
+/dist-core-*/
+/pluxy
+/pluxy-bench
+/pluxy-commentcheck
+/pluxy-pack
 /extensions/openai-compatible/openai-compatible
 /extensions/codex/codex
 /extensions/claude/claude
