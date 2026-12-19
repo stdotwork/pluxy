@@ -877,23 +877,34 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
 
 ## Containers
 
-The image (`next/Dockerfile`) runs core as user and group 65532 with working folder `/config` and
-starts `pluxy -config /config/config.json`. `/config` is the one folder it writes to: the config,
-credentials, packages, usage and logs. The extensions' sockets and scratch files go to `/tmp`.
+The image (`next/Dockerfile`) runs core as user and group 65532 and starts
+`pluxy -config /config/config.json`. It sets `PLUXY_HOME=/config` so commands you run inside
+the container find the same core. The config, credentials, packages, usage and logs live in
+`/config`. The extensions' sockets and scratch files go to `/tmp`.
 
 On a first start with an empty `/config`, core writes a config that listens on `0.0.0.0:8400` with
 `"management_allow_remote": true`, because requests from the host arrive through Docker's network
 (the image sets `PLUXY_INIT_LISTEN=0.0.0.0:8400`), and serves extension pages on `0.0.0.0:8401`
-(`PLUXY_INIT_PAGES_LISTEN`). With `next/compose.example.yaml` copied to
-`compose.yaml`, in `next/`:
+(`PLUXY_INIT_PAGES_LISTEN`).
+
+In `next/`, copy [compose.example.yaml](../next/compose.example.yaml) to `compose.yaml`.
+To build locally before the first image is published, replace the `image:` line in your copy
+with `build: .` at the same indentation. Start core and wait for the health check to pass.
 
 ```bash
-docker compose up -d
+docker compose up -d --wait
+docker compose exec core pluxy status
+```
+
+For the first sign-in, make a management key and save it when it appears. Running this
+command again replaces the key, so anyone using the old one must sign in again.
+
+```bash
 docker compose exec core pluxy key rotate-management --yes --show-key
 ```
 
-The second command makes a management key and prints it once (core keeps only its hash); the panel is at `http://127.0.0.1:8400/panel/`, and
-`docker compose exec core pluxy <command>` runs any other command against it. The example keeps
+Open `http://127.0.0.1:8400/panel/` and sign in with that key. Use
+`docker compose exec core pluxy <command>` to run other commands. The example keeps
 `/config` in the named volume `pluxy-config` and publishes both ports on this machine only. A
 panel opened at `127.0.0.1` or `localhost` loads extension pages from port 8401 of the same
 computer, so publish 8401 on the same port of the host; to open the panel by another name, or

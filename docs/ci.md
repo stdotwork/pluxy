@@ -91,7 +91,8 @@ skip both publishing jobs.
   It checks the build inside the `.deb` and runs the [release checks](../next/app/README.md#packages)
   on the AppImage.
 - **Container.** `image-check` builds and runs the amd64 image. It checks health, the panel,
-  bundled packages, version and extension pages on a fresh volume, then builds the arm64 image.
+  bundled packages and version. On a fresh volume it checks that `pluxy status` reaches core
+  and the extension pages port answers. It then builds the arm64 image.
 
 On a `next-v*` tag push, all four checks must pass before `release` signs the checksums and
 uploads the [downloads](install.md), package archives and `registry.json` to GitHub. The `image`

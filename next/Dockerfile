@@ -82,7 +82,8 @@ COPY --from=build --chown=65532:65532 /out/config /config
 VOLUME /config
 WORKDIR /config
 USER 65532:65532
-ENV PLUXY_INIT_LISTEN=0.0.0.0:8400 \
+ENV PLUXY_HOME=/config \
+    PLUXY_INIT_LISTEN=0.0.0.0:8400 \
     PLUXY_INIT_PAGES_LISTEN=0.0.0.0:8401 \
     container=oci \
     PATH=/opt/pluxy:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

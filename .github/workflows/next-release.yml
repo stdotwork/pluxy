@@ -160,6 +160,7 @@ jobs:
             exit 1
           fi
           docker exec pluxy-first cat /config/config.json | jq -e '.listen == "0.0.0.0:8400" and .extension_pages.listen == "0.0.0.0:8401"' > /dev/null
+          docker exec pluxy-first pluxy status > /dev/null
           pages="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:18401/ || true)"
           if [ "$pages" = 000 ]; then
             echo "::error::nothing answers on the published extension pages port"
