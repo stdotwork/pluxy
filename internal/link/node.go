@@ -648,7 +648,7 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 			return false, errPlainRefused
 		}
 		if errors.Is(err, syscall.ECONNREFUSED) {
-			return false, errors.New("the connection to your home was refused. Check that pluxy is running there.")
+			return false, errors.New("the connection to your home was refused. Check that pluxy is running there")
 		}
 		return false, homeUnreachable(err)
 	}
