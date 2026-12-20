@@ -10,8 +10,10 @@ const t = strings("nav", {
   "place.tools": "Tools",
   "place.extensions": "Extensions",
   settings: "Settings",
-  "group.core": "pluxy",
+  "group.top": "General",
+  "group.core": "Proxy",
   "group.connections": "Connections",
+  "group.bottom": "Advanced",
   "section.general": "General",
   "section.themes": "Appearance",
   "section.routing": "Routing",
@@ -63,11 +65,7 @@ export const extensionPagesLabel = (): string => t("extensionPages");
 export const SETTINGS_GROUPS = ["top", "core", "connections", "bottom"] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
-export function groupLabel(group: SettingsGroup): string | undefined {
-  if (group === "core") return t("group.core");
-  if (group === "connections") return t("group.connections");
-  return undefined;
-}
+export const groupLabel = (group: SettingsGroup): string => t(`group.${group}`);
 
 const SECTION_IDS = [
   "general",

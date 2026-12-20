@@ -49,11 +49,13 @@ test("Settings opens as a modal on General, with its sections in four groups, an
     })),
   );
   expect(groups).toEqual([
-    { label: "", links: ["General", "Appearance"] },
-    { label: "pluxy", links: ["Routing", "Models", "Logs & history", "Updates"] },
+    { label: "General", links: ["General", "Appearance"] },
+    { label: "Proxy", links: ["Routing", "Models", "Logs & history", "Updates"] },
     { label: "Connections", links: ["Network", "Remote access", "Keys & access", "Devices"] },
-    { label: "", links: ["Config file", "About"] },
+    { label: "Advanced", links: ["Config file", "About"] },
   ]);
+  for (const group of ["General", "Proxy", "Connections", "Advanced"])
+    await expect(modal.getByRole("list", { name: group, exact: true })).toBeVisible();
   await expect(modal.getByRole("link", { name: "General", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
@@ -68,6 +70,28 @@ test("Settings opens as a modal on General, with its sections in four groups, an
   await expect(modal).toHaveCount(0);
   await expect(page).toHaveURL(/#\/usage$/);
   await expect(page.getByRole("heading", { level: 1, name: "Usage" })).toBeVisible();
+});
+
+test("Tab and Shift+Tab go round inside Settings and never reach the page behind it", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "About");
+  const modal = settingsModal(page);
+  const stops = await modal.evaluate((box) => box.querySelectorAll("a[href], button:not(:disabled)").length);
+  for (const key of ["Tab", "Shift+Tab"]) {
+    const seen: string[] = [];
+    for (let i = 0; i < stops + 4; i++) {
+      await page.keyboard.press(key);
+      seen.push(
+        await page.evaluate(() => {
+          const el = document.activeElement;
+          const box = document.querySelector('[data-part="settings"]');
+          return el && box?.contains(el) ? "inside" : (el?.tagName ?? "none");
+        }),
+      );
+    }
+    expect(seen.filter((where) => where !== "inside")).toEqual([]);
+  }
 });
 
 test("Settings search finds a row by a word a CLIProxyAPI user knows, opens its section and points at it", async ({

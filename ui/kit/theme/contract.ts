@@ -910,6 +910,11 @@ export const PARTS = [
   "group",
   "group-row",
   "skeleton",
+  "header-more",
+  "tabbar",
+  "tabbar-more",
+  "nav-sheet",
+  "nav-sheet-backdrop",
 ] as const;
 
 export const SLOTS = ["button", "input", "switch", "select-trigger", "dialog-popup", "sidebar"] as const;

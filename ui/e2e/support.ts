@@ -134,6 +134,18 @@ export function useCore(
 
 export const nav = (page: Page) => page.getByRole("navigation", { name: "Main" });
 
+export async function openNavFor(page: Page, link: Locator) {
+  if (await link.isVisible()) return;
+  const more = page.locator('[data-part="tabbar-more"]');
+  if (await more.isVisible()) await more.click();
+}
+
+export async function mainLink(page: Page, name: string) {
+  const link = nav(page).getByRole("link", { name, exact: true });
+  await openNavFor(page, link);
+  return link;
+}
+
 export async function openPanel(page: Page, core: Core, path = "/panel/") {
   await page.goto(core.base + path);
 }
@@ -212,8 +224,7 @@ export async function chooseSettingsSection(page: Page, section: string) {
 
 export async function openSettings(page: Page, section: string, view?: string) {
   const modal = settingsModal(page);
-  if (!new URL(page.url()).hash.startsWith("#/settings/"))
-    await nav(page).getByRole("link", { name: "Settings", exact: true }).click();
+  if (!new URL(page.url()).hash.startsWith("#/settings/")) await (await mainLink(page, "Settings")).click();
   await expect(modal).toBeVisible();
   await chooseSettingsSection(page, section);
   await expect(modal.getByRole("heading", { level: 1 })).toHaveText(section);
@@ -238,10 +249,10 @@ export async function goTo(page: Page, name: string) {
   if ("section" in where) return openSettings(page, where.section, where.view);
   await closeSettings(page);
   if ("place" in where) {
-    await nav(page).getByRole("link", { name: where.place, exact: true }).click();
+    await (await mainLink(page, where.place)).click();
     await expect(page.getByRole("heading", { level: 1, name: where.place })).toBeVisible();
   } else if ("link" in where) {
-    await nav(page).getByRole("link", { name: "Accounts", exact: true }).click();
+    await (await mainLink(page, "Accounts")).click();
     await page.locator('[data-part="header-actions"]').getByRole("link", { name: where.link }).click();
     await expect(page.getByRole("heading", { level: 1, name: where.link })).toBeVisible();
   } else if ("flow" in where) {
@@ -249,10 +260,11 @@ export async function goTo(page: Page, name: string) {
     await settingsModal(page).getByRole("button", { name: "Run setup", exact: true }).click();
     await expect(page.locator('[data-part="flow-frame"], [data-part="setup-focus"]')).toBeVisible();
   } else {
-    await nav(page)
+    const link = nav(page)
       .getByRole("group", { name: "From extensions" })
-      .getByRole("link", { name: where.extension, exact: true })
-      .click();
+      .getByRole("link", { name: where.extension, exact: true });
+    await openNavFor(page, link);
+    await link.click();
     await expect(page.getByRole("heading", { level: 1, name: where.extension })).toBeVisible();
   }
 }

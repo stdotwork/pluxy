@@ -228,6 +228,24 @@ export function CommandMenu(props: CommandMenuProps) {
   const flat = [...groups.flatMap((g) => g.items), ...(retry ? [retry] : [])];
   const at = Math.min(active, Math.max(0, flat.length - 1));
 
+  const [more, setMore] = useState(false);
+  const readMore = () => {
+    const el = list.current;
+    if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+  };
+  useLayoutEffect(readMore);
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    el.addEventListener("scroll", readMore, { passive: true });
+    const sized = typeof ResizeObserver === "function" ? new ResizeObserver(readMore) : undefined;
+    sized?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", readMore);
+      sized?.disconnect();
+    };
+  }, []);
+
   useEffect(() => {
     if (!byKeyboard.current) return;
     byKeyboard.current = false;
@@ -379,6 +397,7 @@ export function CommandMenu(props: CommandMenuProps) {
           id={`${id}-list`}
           role="listbox"
           aria-label={t("results")}
+          data-more={more ? "" : undefined}
           ref={list}
         >
           {groups.map(shown)}

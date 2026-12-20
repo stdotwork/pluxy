@@ -364,35 +364,58 @@ test("the Appearance page says what is still true, and what to do about a file i
   ]);
 });
 
-test("a narrow window shows the sidebar as a rail of icons, whatever the theme says, and every entry keeps its name", async ({
+test("a narrow window shows the sidebar as a rail of icons and a phone a tab bar with the rest under More, whatever the theme says, and every entry keeps its name", async ({
   page,
 }) => {
   await open(page);
   await signIn(page, core);
   const frame = page.locator('[data-part="shell"]');
   await expect(frame).toHaveAttribute("data-frame", "sidebar");
+  const entries = [
+    ["Home", "H"],
+    ["Accounts", "A"],
+    ["Usage", "U"],
+    ["Requests", "R"],
+    ["Tools", "T"],
+    ["Extensions", "E"],
+    ["Settings", "S"],
+  ];
 
-  for (const width of [700, 500]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect(frame).toHaveAttribute("data-frame", "rail");
-    await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
-    const rail = await nav(page).boundingBox();
-    expect(rail && rail.width < 80 && rail.height > 700).toBe(true);
-    for (const [name, key] of [
-      ["Home", "H"],
-      ["Accounts", "A"],
-      ["Usage", "U"],
-      ["Requests", "R"],
-      ["Tools", "T"],
-      ["Extensions", "E"],
-      ["Settings", "S"],
-    ]) {
-      const entry = nav(page).getByRole("link", { name, exact: true });
-      await expect(entry).toBeVisible();
-      await expect(entry).toHaveAttribute("title", `${name} · G then ${key}`);
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect(frame).toHaveAttribute("data-frame", "rail");
+  await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
+  const rail = await nav(page).boundingBox();
+  expect(rail && rail.width < 80 && rail.height > 700).toBe(true);
+  for (const [name, key] of entries) {
+    const entry = nav(page).getByRole("link", { name, exact: true });
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveAttribute("title", `${name} · G then ${key}`);
   }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
+  await page.setViewportSize({ width: 500, height: 800 });
+  await expect(frame).toHaveAttribute("data-frame", "phone");
+  await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
+  const bar = await nav(page).boundingBox();
+  expect(bar && bar.width === 500 && bar.y + bar.height === 800 && bar.height >= 56).toBe(true);
+  await expect(nav(page).getByRole("link")).toHaveText(["Home", "Accounts", "Requests", "Tools"]);
+  const more = nav(page).getByRole("button", { name: "More", exact: true });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  const sheet = page.getByRole("dialog", { name: "Menu" });
+  await expect(sheet).toBeVisible();
+  await expect(more).toHaveCount(0);
+  for (const [name, key] of entries) {
+    const entry = sheet.getByRole("link", { name, exact: true });
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveAttribute("title", `G then ${key}`);
+  }
+  await expect(sheet.getByRole("link", { name: "Home", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(nav(page).getByRole("button", { name: "More", exact: true })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
   await goTo(page, "About");
   await expect(page).toHaveURL(/#\/settings\/about$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);

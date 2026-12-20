@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { useHeadSlot, useMedia } from "./appFrame";
+import { FrameContext, frameFreshness, useFrameSlot, useHeadSlot, useMedia, useTabTrap } from "./appFrame";
 import { Tabs } from "./base";
 import { type Command, rank } from "./commands";
 import { HostedContext } from "./hosted";
@@ -93,9 +93,12 @@ export function SettingsModal(props: {
   const [active, setActive] = useState(0);
   const [target, setTarget] = useState<{ title: string; n: number }>();
   const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   const body = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   const slot = useHeadSlot();
+  const framed = useFrameSlot();
+  const freshness = frameFreshness(framed.frame);
 
   const results = findSettings(query, props.commands);
   const at = Math.min(active, Math.max(0, results.length - 1));
@@ -207,15 +210,12 @@ export function SettingsModal(props: {
       {SETTINGS_GROUPS.map((group) => {
         const list = nav.sections.filter((s) => s.group === group);
         if (list.length === 0) return null;
-        const label = groupLabel(group);
         return (
           <div class="sm-group" key={group} data-group={group}>
-            {label && (
-              <h2 class="sm-group-label" id={`${id}-${group}`}>
-                {label}
-              </h2>
-            )}
-            <ul class="sm-list" aria-labelledby={label ? `${id}-${group}` : undefined}>
+            <h2 class="sm-group-label" id={`${id}-${group}`}>
+              {groupLabel(group)}
+            </h2>
+            <ul class="sm-list" aria-labelledby={`${id}-${group}`}>
               {list.map((s) => (
                 <li key={s.id}>
                   <a
@@ -331,6 +331,11 @@ export function SettingsModal(props: {
                 }}
               />
             )}
+            {freshness !== undefined && (
+              <span class="b-header-freshness" data-part="freshness" aria-live="polite">
+                {freshness}
+              </span>
+            )}
             <div class="sm-actions" data-part="header-actions">
               <slot.Actions />
             </div>
@@ -339,7 +344,11 @@ export function SettingsModal(props: {
           </header>
           <div class="sm-body" ref={body} data-pane data-section={section.id}>
             <HeadContext.Provider value={slot.head}>
-              <HostedContext.Provider value={{ query: route.query }}>{props.children}</HostedContext.Provider>
+              <FrameContext.Provider value={framed.slot}>
+                <HostedContext.Provider value={{ query: route.query }}>
+                  {props.children}
+                </HostedContext.Provider>
+              </FrameContext.Provider>
             </HeadContext.Provider>
             {props.extra}
           </div>

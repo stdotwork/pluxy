@@ -298,8 +298,23 @@ export function needsYouBadge(count: number | undefined): Record<string, NavBadg
   return { accounts: { count, tone: "attention", label: t("needsYou", { count }) } };
 }
 
-function widthOf(route: Route): PageWidth {
-  return route.kind === "under" ? "reading" : "wide";
+const READING_PLACES: ReadonlySet<string> = new Set(["tools"]);
+
+export function widthOf(route: Route): PageWidth {
+  switch (route.kind) {
+    case "under":
+    case "flow":
+      return "reading";
+    case "place":
+      return READING_PLACES.has(route.place.place) ? "reading" : "wide";
+    case "extension":
+    case "settings":
+      return "wide";
+    default: {
+      const _exhaustive: never = route;
+      return _exhaustive;
+    }
+  }
 }
 
 function extensionLinks(nav: Nav, current?: string): NavLink[] {
