@@ -3,7 +3,6 @@
     --aa-hairline: color-mix(in srgb, var(--px-color-border) 60%, transparent);
     --aa-inset: calc(var(--s) * 4);
     gap: calc(var(--s) * 3);
-    max-width: min(100%, 760px);
   }
 
   .add-account > p {
