@@ -35,7 +35,11 @@ async function mount(models: Reply<unknown>, editable = (_: string) => true) {
 }
 
 const href = (node: FakeNode) => node.attributes.find((a) => a.name === "href")?.value;
-const links = (root: FakeNode) => all(root, "a").map((a) => [a.textContent, href(a)]);
+const links = (root: FakeNode) =>
+  all(root, "a").map((a) => [
+    a.attributes.find((attr) => attr.name === "aria-label")?.value ?? a.textContent,
+    href(a),
+  ]);
 
 test("the models are grouped by the accounts that serve them, in the order accounts first appear", () => {
   expect(modelsByAccount([model("m1", ["a", "b"]), model("m2", ["b"]), model("m3", ["c", "a"])])).toEqual([
@@ -56,8 +60,11 @@ test("it lists each account's models and says both fixes, with a link per accoun
     body: { models: [model("fake-gpt-1", ["a", "b"]), model("fake-gpt-mini", ["a"])] },
   });
   expect(m.text()).toContain("These accounts serve:");
-  expect(m.text()).toContain("name of a: fake-gpt-1, fake-gpt-mini");
-  expect(m.text()).toContain("name of b: fake-gpt-1");
+  expect(all(m.root, "li").map((item) => all(item, "span").map((part) => part.textContent))).toEqual([
+    ["name of a", "fake-gpt-1, fake-gpt-mini"],
+    ["name of b", "fake-gpt-1"],
+  ]);
+  expect(all(m.root, "a").map((link) => link.textContent)).toEqual(["Add an alias", "Add an alias", "Tools"]);
   expect(m.text()).toContain("set the tool's model to one of these (Tools has the text for each tool)");
   expect(m.text()).toContain("an alias makes claude-opus-5-5 go to one of that account's models.");
   expect(links(m.root)).toEqual([

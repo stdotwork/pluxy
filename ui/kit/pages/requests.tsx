@@ -501,7 +501,7 @@ export function RequestsPage() {
         <MasterDetail
           list={
             <div class="activity-list">
-              {subscriptionCosts && <p class="req-cost-note">{t("costNote")}</p>}
+              {subscriptionCosts && <p class="req-cost-note req-subscription-note">{t("costNote")}</p>}
               {table(matching)}
               {search.trim() !== "" && shown.more && (
                 <p class="req-cost-note">{t("searchLoaded", { count: shown.rows.length })}</p>
