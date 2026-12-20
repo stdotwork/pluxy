@@ -4,11 +4,18 @@ import {
   Button,
   Dialog,
   Empty,
+  Group,
+  GroupLabel,
+  GroupRow,
   PageHeader,
   PlanPill,
   type PoolMember,
   ProviderPlanPill,
+  Search,
   SegmentedControl,
+  Select,
+  Skeleton,
+  SkeletonRows,
   StateChip,
   Tabs,
   type Timers,
@@ -16,6 +23,7 @@ import {
   Toasts,
   WindowMeter,
 } from "../../kit/base";
+import { Badge, Choices, ConfirmButton, Notice, Button as OldButton, Switch } from "../../kit/ui";
 
 const now = Date.now();
 const MIN = 60_000;
@@ -84,6 +92,7 @@ const gemini: PoolMember[] = [
 ];
 
 const LADDER = [
+  { name: "Max 20x", step: "500" },
   { name: "Ultra", step: "200" },
   { name: "API", step: "api" },
   { name: "Max", step: "100" },
@@ -127,6 +136,13 @@ function Base() {
   const [tab, setTab] = useState<"tool" | "account" | "model" | "key">("tool");
   const [range, setRange] = useState<"24h" | "7d" | "30d" | "90d">("7d");
   const [dialog, setDialog] = useState(false);
+  const [sort, setSort] = useState<"order" | "name" | "needs">("order");
+  const [model, setModel] = useState("claude-sonnet-4-5");
+  const [query, setQuery] = useState("");
+  const [filled, setFilled] = useState("work");
+  const [on, setOn] = useState(true);
+  const [off, setOff] = useState(false);
+  const [look, setLook] = useState<"list" | "cards">("list");
   return (
     <div class="sb">
       <PageHeader
@@ -303,8 +319,150 @@ function Base() {
           </div>
         </Section>
 
+        <Section title="Inputs and pickers">
+          <div class="sb-line">
+            <Select
+              label="Sort"
+              prefix="Sort"
+              size="small"
+              value={sort}
+              onChange={setSort}
+              options={[
+                { value: "order", label: "Order pluxy uses" },
+                { value: "name", label: "Name" },
+                { value: "needs", label: "Needs you first" },
+              ]}
+            />
+            <Select
+              label="Model"
+              value={model}
+              onChange={setModel}
+              width="240px"
+              options={[
+                { value: "claude-opus-4-1", label: "claude-opus-4-1", hint: "Max" },
+                { value: "claude-sonnet-4-5", label: "claude-sonnet-4-5", hint: "Pro" },
+                { value: "claude-haiku-4-5", label: "claude-haiku-4-5" },
+                { value: "gone", label: "claude-2", disabled: true },
+              ]}
+            />
+            <Select
+              label="Provider"
+              size="small"
+              disabled
+              value="claude"
+              onChange={() => {}}
+              options={[{ value: "claude", label: "Claude" }]}
+            />
+          </div>
+          <div class="sb-line">
+            <Search label="Find an account" value={query} onInput={setQuery} width="220px" />
+            <Search label="Find a request" value={filled} onInput={setFilled} width="220px" />
+          </div>
+          <div class="sb-line sb-fields">
+            <label class="field">
+              <span class="label">Label</span>
+              <input type="text" placeholder="Work laptop" />
+            </label>
+            <label class="field">
+              <span class="label">API key</span>
+              <input type="password" value="sk-ant-api03-specimen" aria-invalid="true" />
+            </label>
+            <label class="field">
+              <span class="label">Port</span>
+              <input type="number" value="8317" disabled />
+            </label>
+          </div>
+          <div class="sb-line">
+            <label class="check">
+              <input type="checkbox" checked /> Keep a backup
+            </label>
+            <label class="check">
+              <input type="checkbox" /> Send usage
+            </label>
+            <kbd>Ctrl</kbd>
+            <kbd>K</kbd>
+          </div>
+          <div class="sb-line">
+            <Switch label="Record requests" hint="Kept for 7 days" checked={on} onChange={setOn} />
+            <Switch label="Share with this network" checked={off} onChange={setOff} />
+          </div>
+          <Choices
+            label="View"
+            value={look}
+            onChange={setLook}
+            choices={[
+              { value: "list", label: "List" },
+              { value: "cards", label: "Cards", note: "beta" },
+            ]}
+          />
+        </Section>
+
+        <Section title="Grouped cards" wide>
+          <div class="sb-stack">
+            <GroupLabel meta="3">Claude</GroupLabel>
+            <Group label="Claude accounts">
+              <GroupRow
+                title="work@example.com"
+                sub="Serving · 5-hour 78% left"
+                lead={<StateChip tone="good">Serving</StateChip>}
+                end={
+                  <>
+                    <PlanPill name="Max 20x" step="500" />
+                    <span class="b-group-meta">2 min ago</span>
+                  </>
+                }
+              />
+              <GroupRow
+                current
+                title="home@example.com"
+                sub="Limit used up · back in 48 min"
+                lead={<StateChip tone="warn">Cooling down</StateChip>}
+                end={<PlanPill name="Max" step="100" />}
+              />
+              <GroupRow
+                title="old@example.com"
+                sub="Sign in again to keep using it"
+                lead={<StateChip tone="bad">Needs sign-in</StateChip>}
+                end={<Button size="small">Sign in</Button>}
+              />
+            </Group>
+            <GroupLabel>Loading</GroupLabel>
+            <div class="sb-grid">
+              <SkeletonRows rows={3} label="Loading accounts" />
+              <div class="sb-stack">
+                <Skeleton width="40%" height="14px" shape="line" />
+                <Skeleton width="70%" height="12px" shape="line" />
+                <Skeleton height="72px" shape="card" />
+              </div>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Older controls">
+          <div class="sb-line">
+            <OldButton variant="primary">Save</OldButton>
+            <OldButton>Cancel</OldButton>
+            <OldButton variant="ghost">Skip</OldButton>
+            <OldButton variant="danger">Delete key</OldButton>
+            <OldButton disabled>Disabled</OldButton>
+            <ConfirmButton onConfirm={() => {}}>Remove</ConfirmButton>
+          </div>
+          <div class="sb-line">
+            <Badge tone="ok">Running</Badge>
+            <Badge tone="warn">Slow</Badge>
+            <Badge tone="danger">Failed</Badge>
+            <Badge tone="info">New</Badge>
+            <Badge tone="update">Update</Badge>
+            <Badge tone="muted">Off</Badge>
+          </div>
+          <Notice tone="warn">Claude Max 2 is out of quota until 14:20.</Notice>
+          <Notice tone="danger">Could not save the settings file.</Notice>
+          <Notice tone="info">pluxy keeps a backup before it changes a file.</Notice>
+        </Section>
+
         <Section title="Empty">
           <Empty
+            icon="accounts"
             question="Which account should pluxy use first?"
             sentence="Add an account to start pooling."
             actions={

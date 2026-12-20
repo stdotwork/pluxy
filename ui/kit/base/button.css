@@ -29,9 +29,9 @@
 
   .b-button[data-size="small"] {
     --b-button-h: var(--px-size-control);
-    gap: var(--b-s);
+    gap: calc(var(--b-s) * 1.5);
     padding: 0 calc(var(--b-s) * 2.5 - 1px);
-    font-size: var(--px-font-size-small);
+    font-size: calc(var(--px-font-size) - 1px);
   }
 
   .b-button[data-size="large"] {
@@ -50,7 +50,7 @@
 
   .b-button:disabled {
     cursor: not-allowed;
-    opacity: 0.64;
+    opacity: 0.5;
   }
 
   .b-button[aria-busy] {
@@ -66,7 +66,7 @@
     border-color: var(--px-color-message-action);
     background: var(--px-color-message-action);
     color: var(--px-color-message-action-foreground);
-    box-shadow: var(--px-shadow-control-highlight);
+    box-shadow: var(--px-shadow-primary);
   }
 
   .b-button[data-variant="primary"]:hover:not(:disabled) {
@@ -79,15 +79,24 @@
   }
 
   .b-button[data-variant="secondary"] {
-    border-color: var(--px-color-border);
+    border-color: var(--px-color-input-border);
     background: var(--px-color-secondary);
     color: var(--px-color-secondary-foreground);
-    box-shadow: var(--px-shadow-control);
+    box-shadow: var(--px-shadow-control-edge);
+  }
+
+  .b-button[data-variant="secondary"] [data-part="icon"] {
+    color: var(--px-color-icon-muted);
   }
 
   .b-button[data-variant="secondary"]:hover:not(:disabled),
   .b-button[data-variant="secondary"][aria-pressed="true"] {
-    background: color-mix(in srgb, var(--px-color-text) 5%, var(--px-color-secondary));
+    background: linear-gradient(var(--px-color-row-hover), var(--px-color-row-hover))
+      var(--px-color-secondary);
+  }
+
+  .b-button[data-variant="secondary"]:hover:not(:disabled) [data-part="icon"] {
+    color: var(--px-color-text);
   }
 
   .b-button[data-variant="ghost"] {
@@ -97,24 +106,34 @@
 
   .b-button[data-variant="ghost"] [data-part="icon"] {
     color: var(--px-color-icon-muted);
+    transition: color var(--b-t);
   }
 
   .b-button[data-variant="ghost"]:hover:not(:disabled),
   .b-button[data-variant="ghost"][aria-pressed="true"] {
-    background: var(--px-color-selected);
-    color: var(--px-color-selected-text);
+    background: var(--px-color-row-hover);
+    color: var(--px-color-text);
+  }
+
+  .b-button[data-variant="ghost"][aria-pressed="true"] {
+    background: var(--px-color-row-selected);
+  }
+
+  .b-button[data-variant="ghost"]:is(:hover, [aria-pressed="true"]):not(:disabled) [data-part="icon"] {
+    color: var(--px-color-text);
   }
 
   .b-button[data-variant="danger"] {
-    border-color: var(--px-color-border);
+    border-color: var(--px-color-input-border);
     background: var(--px-color-secondary);
     color: var(--px-tone-bad-text);
-    box-shadow: var(--px-shadow-control);
+    box-shadow: var(--px-shadow-control-edge);
   }
 
   .b-button[data-variant="danger"]:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--px-tone-bad) 40%, var(--px-color-border));
-    background: var(--px-tone-bad-surface);
+    border-color: color-mix(in srgb, var(--px-tone-bad) 36%, var(--px-color-input-border));
+    background: linear-gradient(var(--px-tone-bad-surface), var(--px-tone-bad-surface))
+      var(--px-color-secondary);
   }
 
   .b-button-text {

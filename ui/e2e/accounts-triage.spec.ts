@@ -58,15 +58,24 @@ test("Home's needs list opens Accounts on those that need you; the facts line fi
     .poll(() => factsShown(page))
     .toBe("8 accounts across 1 AI service · 5 need you · 2 serving · 1 turned off");
 
-  const sort = page.getByLabel("Sort", { exact: true });
-  await expect(sort).toHaveValue("order");
-  await sort.selectOption({ label: "Needs you first" });
+  const sort = page.getByRole("combobox", { name: "Sort", exact: true });
+  await expect(sort).toHaveText(/Order pluxy uses/);
+  await sort.click();
+  await page.getByRole("option", { name: "Needs you first" }).click();
+  await expect(sort).toHaveText(/Needs you first/);
   await expect(rows(page)).toHaveText(["out-1", "out-2", "out-3", "out-4", "out-5", "ok-b", "ok-a", "off-1"]);
-  await sort.selectOption({ label: "Name" });
+  await sort.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("listbox", { name: "Sort" })).toBeVisible();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listbox", { name: "Sort" })).toHaveCount(0);
+  await expect(sort).toHaveText(/Name/);
   await expect(rows(page)).toHaveText(["off-1", "ok-a", "ok-b", "out-1", "out-2", "out-3", "out-4", "out-5"]);
   await expect(page).toHaveURL(/#\/accounts\?sort=name$/);
   await page.reload();
-  await expect(page.getByLabel("Sort", { exact: true })).toHaveValue("name");
+  await expect(page.getByRole("combobox", { name: "Sort", exact: true })).toHaveText(/Name/);
 });
 
 test("Select works in Cards, and the choice carries over to List", async ({ page }) => {

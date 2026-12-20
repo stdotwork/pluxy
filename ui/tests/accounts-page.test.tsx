@@ -844,22 +844,27 @@ test("Sort orders each group by name or puts what needs you first, and the addre
       account("c-out", { state: "reauth_required" }),
     ),
   ]);
-  const sort = all(page.root, "select")[0];
+  const attr = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
+  const sort = all(page.root, "button").find((b) => attr(b, "role") === "combobox");
   if (!sort) throw new Error("no Sort");
-  const pick = async (value: string) => {
-    sort.value = value;
-    await act(async () => {
-      sort.dispatchEvent(new Event("change"));
-    });
-    await settle();
+  expect(attr(sort, "aria-label")).toBe("Sort");
+  const pick = async (label: string) => {
+    await click(sort);
+    expect(attr(sort, "aria-expanded")).toBe("true");
+    const option = all(page.root, "div").find((d) => attr(d, "role") === "option" && d.textContent === label);
+    if (!option) throw new Error(`no option ${label}`);
+    await click(option);
+    expect(attr(sort, "aria-expanded")).toBe("false");
+    expect(sort.textContent).toContain(label);
   };
+  expect(sort.textContent).toContain("Order pluxy uses");
   expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
-  await pick("name");
+  await pick("Name");
   expect(rowNames(page.root)).toEqual(["a-off", "b-first", "c-out"]);
   expect(place.replaced.at(-1)).toBe("#/accounts?sort=name");
-  await pick("needs");
+  await pick("Needs you first");
   expect(rowNames(page.root)).toEqual(["c-out", "b-first", "a-off"]);
-  await pick("order");
+  await pick("Order pluxy uses");
   expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
   expect(place.replaced.at(-1)).toBe("#/accounts");
 });

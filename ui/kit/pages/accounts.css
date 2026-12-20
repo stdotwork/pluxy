@@ -68,15 +68,6 @@
     color: color-mix(in srgb, var(--px-tone-bad) 75%, var(--px-color-text));
   }
 
-  .accounts-sort {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(var(--b-s) * 2);
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    white-space: nowrap;
-  }
-
   .accounts-tools {
     display: flex;
     flex-wrap: wrap;

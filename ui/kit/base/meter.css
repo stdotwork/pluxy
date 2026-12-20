@@ -14,9 +14,10 @@
   .b-meter {
     --b-colour: var(--px-quota-fallback);
     padding: calc(var(--b-s) * 4);
-    border: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-card-border) 60%, transparent);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--px-shape-radius-card);
-    background: color-mix(in srgb, var(--px-color-card) 40%, transparent);
+    background: var(--px-color-card);
+    box-shadow: var(--px-shadow-card);
     container-type: inline-size;
   }
 
@@ -41,7 +42,8 @@
   }
 
   .b-meter-label {
-    font-size: var(--px-font-size);
+    color: var(--px-color-text-muted);
+    font-size: calc(var(--px-font-size) - 1px);
     font-weight: var(--px-font-weight-medium);
   }
 
@@ -56,7 +58,7 @@
     font-size: var(--px-font-size-display);
     font-weight: var(--px-font-weight-strong);
     line-height: 1.1;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
   }
 
   .b-meter-left {
@@ -102,7 +104,7 @@
   }
 
   .b-bar > .b-bar-clip {
-    inset: 6px 0;
+    inset: 8px 0;
     border-radius: var(--px-shape-radius-pill);
   }
 
@@ -136,6 +138,7 @@
     position: absolute;
     inset-block: 0;
     right: 0;
+    background-color: color-mix(in srgb, var(--b-colour) var(--px-quota-refill-strength), transparent);
     background-image: repeating-linear-gradient(
       135deg,
       transparent 0 1px,
@@ -179,10 +182,10 @@
   .b-segment-bar {
     display: flex;
     flex-direction: column;
-    gap: var(--b-s);
+    gap: calc(var(--b-s) * 1.5);
     min-width: 0;
     margin: 0;
-    padding: 2px 0;
+    padding: 2px 0 4px;
     border: 0;
     border-radius: calc(var(--px-shape-radius) * 0.75);
     background: transparent;
@@ -194,8 +197,8 @@
 
   .b-segment-track {
     position: relative;
-    height: 10px;
-    border-radius: inherit;
+    height: 8px;
+    border-radius: var(--px-shape-radius-pill);
   }
 
   .b-segment-track .b-bar-tick {
@@ -224,7 +227,8 @@
   }
 
   .b-segment-bar[aria-expanded="true"] .b-segment-track {
-    outline: var(--px-shape-border) solid var(--px-color-border);
+    outline: var(--px-shape-border) solid var(--px-color-input-border);
+    outline-offset: 2px;
   }
 
   .b-segment-bar:focus-visible {
@@ -243,6 +247,10 @@
     font-weight: var(--px-font-weight-medium);
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+
+  .b-segment-name {
+    color: var(--px-color-text-muted);
   }
 
   .b-segment-left {

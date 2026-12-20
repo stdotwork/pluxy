@@ -46,6 +46,10 @@
     gap: 8px;
   }
 
+  .sb-fields > .field {
+    flex: 1 1 180px;
+  }
+
   .sb-narrow {
     max-width: 420px;
   }

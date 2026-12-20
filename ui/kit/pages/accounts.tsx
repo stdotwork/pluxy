@@ -1,7 +1,7 @@
 import { type ComponentChildren, Fragment } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions } from "../api";
-import { Button, Empty, LinkButton, PlanPill, SegmentedControl, StateChip } from "../base";
+import { Button, Empty, LinkButton, PlanPill, SegmentedControl, Select, StateChip } from "../base";
 import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
@@ -39,7 +39,6 @@ import {
   type Fact,
   factsLine,
   firstNeeding,
-  isSort,
   type Line,
   linesOf,
   type PoolGroup,
@@ -829,22 +828,18 @@ export function AccountsPage() {
               </label>
             )}
             {list.length >= 2 && (
-              <label class="accounts-sort">
-                <span aria-hidden="true">{t("sortBy")}</span>
-                <select
-                  data-slot="select-trigger"
-                  aria-label={t("sortBy")}
-                  value={address.sort}
-                  onChange={(e) => {
-                    const sort = e.currentTarget.value;
-                    if (isSort(sort)) setAddress({ ...address, sort });
-                  }}
-                >
-                  <option value="order">{t("sortOrder")}</option>
-                  <option value="name">{t("sortName")}</option>
-                  <option value="needs">{t("sortNeeds")}</option>
-                </select>
-              </label>
+              <Select
+                label={t("sortBy")}
+                prefix={t("sortBy")}
+                size="small"
+                value={address.sort}
+                onChange={(sort) => setAddress({ ...address, sort })}
+                options={[
+                  { value: "order", label: t("sortOrder") },
+                  { value: "name", label: t("sortName") },
+                  { value: "needs", label: t("sortNeeds") },
+                ]}
+              />
             )}
             {list.length >= 2 && !selecting && (
               <Button variant="ghost" size="small" onClick={() => setSelecting(true)}>

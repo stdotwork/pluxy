@@ -191,7 +191,7 @@ describe("export", () => {
     const file = exportTheme(read(builtIns.find((b) => b.id === "pluxy/default")));
     expectSameColour(file.colors.canvas, "#fcfcfc");
     expectSameColour(file.colors.text, "#18181b");
-    expectSameColour(file.variants?.dark?.canvas, "#111113");
+    expectSameColour(file.variants?.dark?.canvas, "#0b0b0d");
     expectSameColour(file.colors.muted, "rgb(24 24 27 / 0.07)");
   });
 

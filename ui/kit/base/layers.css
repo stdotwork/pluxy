@@ -45,6 +45,8 @@
   }
 
   .b-dialog[open] {
+    display: flex;
+    flex-direction: column;
     animation: b-dialog-in var(--px-motion-duration-slow) var(--px-motion-easing-drawer) both;
   }
 
@@ -65,7 +67,9 @@
     display: flex;
     flex-direction: column;
     gap: calc(var(--b-s) * 3);
-    padding: calc(var(--b-s) * 5);
+    min-height: 0;
+    padding: calc(var(--b-s) * 6);
+    overflow-y: auto;
   }
 
   .b-dialog-head {
@@ -80,6 +84,7 @@
     font-size: calc(var(--px-font-size) + 4px);
     font-weight: var(--px-font-weight-strong);
     line-height: 1.3;
+    letter-spacing: -0.015em;
   }
 
   .b-dialog-description {
@@ -110,7 +115,7 @@
 
   .b-dialog-close:hover,
   .b-toast-dismiss:hover {
-    background: var(--px-color-selected);
+    background: var(--px-color-row-hover);
     color: var(--px-color-text);
   }
 
@@ -119,7 +124,9 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: calc(var(--b-s) * 2);
-    margin-top: calc(var(--b-s) * 2);
+    padding: calc(var(--b-s) * 3.5) calc(var(--b-s) * 6);
+    border-top: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 70%, transparent);
+    background: color-mix(in srgb, var(--px-color-text) 2.5%, transparent);
   }
 
   .b-toast-stack {
@@ -143,11 +150,11 @@
     --b-mark: var(--px-tone-info);
     display: flex;
     align-items: flex-start;
-    gap: calc(var(--b-s) * 2.5);
-    padding: calc(var(--b-s) * 3);
-    border-radius: var(--px-shape-radius);
+    gap: calc(var(--b-s) * 3);
+    padding: calc(var(--b-s) * 3) calc(var(--b-s) * 3) calc(var(--b-s) * 3) calc(var(--b-s) * 3.5);
+    border-radius: var(--px-shape-radius-card);
     color: var(--px-color-text);
-    box-shadow: var(--px-shadow-overlay);
+    box-shadow: var(--px-shadow-toast);
     pointer-events: auto;
     animation: b-toast-in var(--px-motion-duration-slow) var(--px-motion-easing-drawer) both;
   }
@@ -175,9 +182,10 @@
     width: 8px;
     height: 8px;
     flex: none;
-    margin-top: 5px;
+    margin: 6px 2px 0;
     border-radius: 50%;
     background: var(--b-mark);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--b-mark) 18%, transparent);
   }
 
   .b-toast-text {
@@ -228,9 +236,10 @@
   .b-toast-undo {
     height: 28px;
     padding: 0 calc(var(--b-s) * 2.5);
-    border: var(--px-shape-border) solid var(--px-color-border);
+    border: var(--px-shape-border) solid var(--px-color-input-border);
     border-radius: var(--px-shape-radius);
     background: var(--px-color-secondary);
+    box-shadow: var(--px-shadow-control-edge);
     color: var(--px-color-secondary-foreground);
     font: inherit;
     font-size: var(--px-font-size-small);
@@ -239,6 +248,7 @@
   }
 
   .b-toast-undo:hover {
-    background: color-mix(in srgb, var(--px-color-text) 5%, var(--px-color-secondary));
+    background: linear-gradient(var(--px-color-row-hover), var(--px-color-row-hover))
+      var(--px-color-secondary);
   }
 }

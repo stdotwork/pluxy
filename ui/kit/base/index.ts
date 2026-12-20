@@ -2,6 +2,7 @@ export { clockText } from "../time";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant, LinkButton } from "./button";
 export { Dialog } from "./dialog";
 export { Empty } from "./empty";
+export { Group, GroupLabel, GroupRow } from "./group";
 export { PageHeader } from "./header";
 export type { Timers } from "./loading";
 export { type MemberWindow, type MeterSource, PooledBar, type PoolMember, WindowMeter } from "./meter";
@@ -17,6 +18,9 @@ export {
   segmentOf,
 } from "./pool";
 export { Popover, place, useHoverOpen } from "./popover";
+export { Search } from "./search";
+export { placeList, Select, type SelectOption, type SelectSize } from "./select";
+export { Skeleton, SkeletonRows, type SkeletonShape } from "./skeleton";
 export { type Choice, SegmentedControl, Tabs } from "./tabs";
 export {
   isTierStep,

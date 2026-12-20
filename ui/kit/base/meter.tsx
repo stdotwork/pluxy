@@ -11,7 +11,7 @@ const t = strings("base.meter", {
   left: "left",
   aheadOfPace: "Running out fast",
   aheadOfPaceWhy: "If you keep using quota at this rate it runs out before it resets.",
-  refill: "Stripes show what comes back at reset.",
+  refill: "The lighter part shows what comes back at reset.",
   pace: "The line shows how much would be left at an even pace.",
   leftAcross: "left across {count} accounts",
   leftAcrossOf: "left across {count} of {total} accounts",

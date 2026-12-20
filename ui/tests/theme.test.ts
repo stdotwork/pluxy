@@ -792,7 +792,7 @@ describe("T3 Code themes", () => {
 describe("plan badge looks", () => {
   const choose = (c: Partial<Choices>): Choices => ({ ...DEFAULT_CHOICES, ...c });
   const accentBg =
-    "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 24%, transparent), color-mix(in srgb, var(--px-tier-hue) 11%, transparent))";
+    "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 26%, transparent), color-mix(in srgb, var(--px-tier-hue) 9%, transparent) 55%, color-mix(in srgb, var(--px-tier-hue) 20%, transparent))";
   const metalBg =
     "linear-gradient(135deg, color-mix(in srgb, #b8860b 26%, transparent), color-mix(in srgb, #b8860b 10%, transparent))";
   const metalSecondBg =
@@ -831,7 +831,7 @@ describe("plan badge looks", () => {
     const tokens = tokensOf(ownBg, { plans: "accent" });
     expect(tokens["tier.look"]).toBe("accent");
     expect(tokens["tier.500.bg"]).toBe(accentBg);
-    expect(tokens["tier.100.border"]).toBe("color-mix(in srgb, var(--px-tier-hue) 28%, transparent)");
+    expect(tokens["tier.100.border"]).toBe("color-mix(in srgb, var(--px-tier-hue) 34%, transparent)");
   });
 
   test("dark uses the look's dark values, for the theme's look and the person's pick", () => {

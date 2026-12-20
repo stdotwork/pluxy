@@ -258,7 +258,7 @@ test("each theme in the gallery has a miniature of pluxy's frame in its own colo
   const [def, terminal, flat] = previews as [FakeNode, FakeNode, FakeNode];
   const [light, dark] = halves(def).map(cssOf);
   expect(light).toContain("--px-color-bg:#fcfcfc;");
-  expect(dark).toContain("--px-color-bg:#111113;");
+  expect(dark).toContain("--px-color-bg:#0b0b0d;");
   expect(withClass(def, "mini-half").map((h) => attribute(h, "data-half"))).toEqual(["light", "dark"]);
   expect(withClass(terminal, "mini-half").map((h) => attribute(h, "data-half"))).toEqual(["dark"]);
   const [flatLight] = halves(flat) as [FakeNode];
