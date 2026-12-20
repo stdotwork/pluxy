@@ -593,7 +593,7 @@ test("a narrow Requests list keeps the detour chip visible and shrinks the accou
       },
     }),
   );
-  await page.setViewportSize({ width: 560, height: 800 });
+  await page.setViewportSize({ width: 550, height: 800 });
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/requests`);
