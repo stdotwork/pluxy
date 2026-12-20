@@ -2,13 +2,14 @@ import { useState } from "preact/hooks";
 import { runningExtensions } from "../api";
 import type { Host, Reply } from "../host";
 import { Icon } from "../icons";
-import { tryAgainWord } from "../parts";
+import { tryAgainWord, useShownAfter } from "../parts";
 import { strings } from "../strings";
-import { Button, useKit, useLoad } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, Button, useKit, useLoad } from "../ui";
 import { connectedTools, type SetupFacts, type StepId, stepDone, stepsFor } from "./setup.helpers";
 
 const t = strings("setupLater", {
   title: "Finish setting up pluxy",
+  checking: "Checking setup progress…",
   failed: "Could not check setup progress.",
   left: { one: "{count} step left.", other: "{count} steps left." },
   "step.switch": "Switch from CLIProxyAPI",
@@ -50,10 +51,20 @@ export function stepsLeft(facts: SetupFacts): { step: LaterStep; done: boolean }
 const unreachable = (): Reply<never> => ({ status: 0 });
 
 export function SetupLaterCard() {
-  const { host, api } = useKit();
+  const { host } = useKit();
   const [pending, setPending] = useState(() => laterPending(host));
+  if (!pending) return null;
+  const hide = () => {
+    forgetLater(host);
+    setPending(false);
+  };
+  return <SetupProgress onHide={hide} />;
+}
+
+function SetupProgress(props: { onHide: () => void }) {
+  const { api } = useKit();
+  const showLoading = useShownAfter(BUSY_SHOWS_AFTER_MS);
   const progress = useLoad(async () => {
-    if (!pending) return { status: 204 };
     const [setup, accounts, status, packages] = await Promise.all([
       api.setup().catch(unreachable),
       api.accounts().catch(unreachable),
@@ -79,16 +90,17 @@ export function SetupLaterCard() {
       }),
     };
   });
-  if (!pending || progress.phase === "loading") return null;
+  if (progress.phase === "loading" && !showLoading) return null;
   const steps = progress.data;
   const left = steps?.filter((s) => !s.done).length;
   if (left === 0) return null;
+  const message = progress.loading ? t("checking") : t("failed");
   return (
     <section class="card setup-later-card" data-part="setup-later" aria-labelledby="setup-later-title">
       <div class="setup-later-text">
         <h2 id="setup-later-title">{t("title")}</h2>
         <p class="muted" role="status">
-          {left === undefined ? t("failed") : t("left", { count: left })}
+          {left === undefined ? message : t("left", { count: left })}
         </p>
       </div>
       {steps && (
@@ -105,7 +117,7 @@ export function SetupLaterCard() {
         </ol>
       )}
       <div class="actions setup-later-actions">
-        {!steps && (
+        {!steps && progress.phase !== "loading" && (
           <Button busy={progress.loading} onClick={progress.reload}>
             {tryAgainWord()}
           </Button>
@@ -113,13 +125,7 @@ export function SetupLaterCard() {
         <a class="btn" data-part="button" data-variant="quiet" href="#/setup">
           {t("resume")}
         </a>
-        <Button
-          variant="ghost"
-          onClick={() => {
-            forgetLater(host);
-            setPending(false);
-          }}
-        >
+        <Button variant="ghost" onClick={props.onHide}>
           {t("hide")}
         </Button>
       </div>
