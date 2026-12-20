@@ -836,6 +836,7 @@ export const PARTS = [
   "paste-redirect",
   "account-added",
   "account-row",
+  "account-state-mark",
   "request-row",
   "setting-row",
   "tool-row",

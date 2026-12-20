@@ -5,6 +5,7 @@ import type { PoolMember } from "../base/meter";
 import type { PlanLook } from "../base/tiers";
 import { resetText } from "../base/when";
 import { Icon } from "../icons";
+import { useThresholds } from "../meter";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { clockText } from "../time";
@@ -25,7 +26,8 @@ const t = strings("parts.accountLine", {
   movingKey: "Moving to your home: waiting for it to confirm",
   requestsWeek: { one: "{n} request this week", other: "{n} requests this week" },
   noRequestsWeek: "No requests this week",
-  notRead: "Quota not read yet",
+  notRead: "Not read",
+  notReadYet: "Quota not read yet",
   reading: "Reading quota…",
   fixFor: "{fix}: {name}",
 });
@@ -125,23 +127,60 @@ export function FixButton(props: {
   );
 }
 
+export function StatusMark(props: { group: AccountStatus["group"] }) {
+  const tone = statusTone(props.group);
+  return (
+    <span
+      class="al-mark"
+      data-part="account-state-mark"
+      data-tone={tone}
+      data-group={props.group}
+      aria-hidden="true"
+    >
+      {props.group === "waiting" ? (
+        <Icon name="clock" size={14} />
+      ) : props.group === "needs" ? (
+        <Icon name="alert" size={14} />
+      ) : (
+        <span class="al-mark-dot" />
+      )}
+    </span>
+  );
+}
+
 export function MiniWindow(props: { label: string; member?: PoolMember; now: number }) {
   const m = props.member;
+  const thresholds = useThresholds();
   const left = m?.usedPercent === undefined ? undefined : Math.round(100 - m.usedPercent);
   const at = m?.resetsAt !== undefined && m.resetsAt > props.now ? m.resetsAt : undefined;
+  const level =
+    left === undefined ? undefined : left <= 0 ? "out" : left < thresholds.low ? "low" : undefined;
   return (
     <span
       class="al-window"
       data-part="account-window"
+      data-level={level}
       data-low={left !== undefined && left <= 20 ? "" : undefined}
+      data-unread={left === undefined ? "" : undefined}
     >
       <span class="al-window-label">{props.label}</span>
-      <span class="al-window-track" aria-hidden="true">
-        {left !== undefined && left > 0 && <span class="al-window-fill" style={{ width: `${left}%` }} />}
-      </span>
+      {left === undefined ? (
+        <span class="al-window-track" data-empty="">
+          {t("notRead")}
+        </span>
+      ) : (
+        <span class="al-window-track" aria-hidden="true">
+          {left > 0 && <span class="al-window-fill" style={{ width: `${left}%` }} />}
+        </span>
+      )}
       <span class="al-window-left num">
-        {left === undefined ? "—" : `${left}%`}
-        {left !== undefined && <span class="sr-only"> {t("left")}</span>}
+        {left !== undefined && (
+          <>
+            {left}
+            <span class="al-window-unit">%</span>
+            <span class="sr-only"> {t("left")}</span>
+          </>
+        )}
       </span>
       <span
         class="al-window-reset"
@@ -149,7 +188,7 @@ export function MiniWindow(props: { label: string; member?: PoolMember; now: num
       >
         {at !== undefined && (
           <>
-            <Icon name="refresh" size={11} />
+            <Icon name="refresh" size={12} />
             <span class="sr-only">{t("resets")} </span>
             {clockText(at, props.now)}
           </>
@@ -192,7 +231,7 @@ export function plainLine(input: { requests?: number; key: boolean; windows: Win
         : t("requestsWeek", { count: requests, n: requests.toLocaleString() });
   if (input.key) return [t("paidPerUse"), used].filter(Boolean).join(" · ");
   if (input.windows === "reading") return t("reading");
-  return used ?? t("notRead");
+  return used ?? t("notReadYet");
 }
 
 export interface LineSelect {
@@ -221,15 +260,18 @@ export function AccountLine(props: {
   const ids = [...accountIdentities(a), a.id];
   const quiet = (s.kind === "serving" || s.kind === "kept_aside") && !s.sentence;
   const hasReading = props.windows.some((w) => w.member?.usedPercent !== undefined);
-  const waitingBars = s.group === "waiting" && hasReading;
-  const bars = (quiet || s.kind === "quota_only") && props.windows.length > 0;
-  const plain = quiet && props.windows.length === 0;
+  const waitingBars = s.group === "waiting" && hasReading && props.windows.length > 0;
+  const bars = ((quiet || s.kind === "quota_only") && props.windows.length > 0) || waitingBars;
+  const plain = (quiet || s.kind === "quota_only") && props.windows.length === 0;
+  const noted = !quiet && s.kind !== "quota_only";
   return (
     <li
       class="al-row"
       data-part="account-row"
       data-group={s.group}
       data-status={s.kind}
+      data-bars={bars ? "" : undefined}
+      data-noted={noted ? "" : undefined}
       data-selected={props.select?.checked ? "" : undefined}
       style={{ "--b-colour": providerColour(a.extension) }}
     >
@@ -247,50 +289,54 @@ export function AccountLine(props: {
         </label>
       )}
       <span class="al-who">
-        <span class="al-dot" data-tone={statusTone(s.group)} aria-hidden="true" />
+        <StatusMark group={s.group} />
         <a class="al-name" href={href} title={props.name}>
           {props.name}
         </a>
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
-        {s.kind === "quota_only" && bars && <StateChip tone="muted">{s.word}</StateChip>}
+        {s.kind === "quota_only" && <StateChip tone="muted">{s.word}</StateChip>}
+        {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
       </span>
-      <span class="al-body">
-        {bars ? (
+      {bars ? (
+        <span class="al-body">
           <span class="al-windows">
-            {s.kind !== "quota_only" && <span class="sr-only">{s.word}. </span>}
+            {!noted && s.kind !== "quota_only" && <span class="sr-only">{s.word}. </span>}
             {props.windows.map((w) => (
               <MiniWindow key={w.seconds} label={w.label} member={w.member} now={props.now} />
             ))}
           </span>
-        ) : plain ? (
-          <span class="al-plain">
-            <span class="sr-only">{s.word}. </span>
-            {plainLine({ requests: props.requests, key: a.kind === "api_key", windows: props.windowsState })}
+        </span>
+      ) : (
+        plain && (
+          <span class="al-body">
+            <span class="al-plain">
+              <span class="sr-only">{s.word}. </span>
+              {plainLine({
+                requests: s.kind === "quota_only" ? undefined : props.requests,
+                key: a.kind === "api_key",
+                windows: props.windowsState,
+              })}
+            </span>
           </span>
-        ) : (
-          <>
+        )
+      )}
+      {(noted || a.moving || (s.fix && !noted)) && (
+        <span class="al-note">
+          {noted && (
             <StatusLine status={s} ids={ids} chip={s.kind !== "serving" && s.kind !== "kept_aside"} />
-            {waitingBars && (
-              <span class="al-windows">
-                {props.windows.map((w) => (
-                  <MiniWindow key={w.seconds} label={w.label} member={w.member} now={props.now} />
-                ))}
+          )}
+          <span class="al-act">
+            {a.moving && (
+              <span class="al-moving" data-part="account-moving">
+                {t(a.kind === "api_key" ? "movingKey" : "moving")}
               </span>
             )}
-          </>
-        )}
-      </span>
-      <span class="al-act">
-        {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
-        {a.moving && (
-          <span class="al-moving" data-part="account-moving">
-            {t(a.kind === "api_key" ? "movingKey" : "moving")}
+            {s.fix && (
+              <FixButton account={a} fix={s.fix} name={props.name} quiet={props.quietFix} run={props.run} />
+            )}
           </span>
-        )}
-        {s.fix && (
-          <FixButton account={a} fix={s.fix} name={props.name} quiet={props.quietFix} run={props.run} />
-        )}
-      </span>
+        </span>
+      )}
     </li>
   );
 }

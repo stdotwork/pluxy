@@ -195,10 +195,10 @@ test("each count in the facts line names the list it shows, and the list being s
   const list = [account("a"), account("b", { state: "reauth_required" }), account("c", { disabled: true })];
   const lines = linesOf(sectionsFor(list));
   expect(factsLine({ lines, services: 1, now: NOW })).toEqual([
-    { text: "3 accounts across 1 AI service" },
-    { text: "1 needs you", show: "needs" },
-    { text: "1 serving", show: "serving" },
-    { text: "1 turned off", show: "off" },
+    { text: "3 accounts across 1 AI service", count: 3 },
+    { text: "1 needs you", count: 1, show: "needs" },
+    { text: "1 serving", count: 1, show: "serving" },
+    { text: "1 turned off", count: 1, show: "off" },
   ]);
   const fixed = linesOf(sectionsFor([account("a"), account("c", { disabled: true })]));
   expect(factsLine({ lines: fixed, services: 1, now: NOW, showing: "needs" }).map((f) => f.text)).toEqual([

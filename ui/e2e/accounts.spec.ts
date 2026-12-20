@@ -44,7 +44,11 @@ for (const theme of ["default", "terminal"]) {
     await expect(page.locator('[data-part="account-row"]')).toHaveCount(2);
     await find.fill("no-such-account");
     await expect(page.getByText('No account matches "no-such-account".')).toBeVisible();
-    await page.getByRole("button", { name: "Clear search", exact: true }).click();
+    await page
+      .getByRole("main")
+      .locator('[data-part="empty"]')
+      .getByRole("button", { name: "Clear search", exact: true })
+      .click();
     await expect(page.locator('[data-part="account-row"]')).toHaveCount(11);
 
     await page.getByRole("button", { name: "Select", exact: true }).click();
