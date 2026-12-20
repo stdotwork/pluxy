@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type AccountModel, type AccountTestResult, problem } from "../api";
-import { Button as BaseButton, Select } from "../base";
+import { Button as BaseButton, ROW_COLUMNS, Select, SkeletonRows } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { isQuotaOnly, timeTaken } from "../parts";
@@ -97,7 +97,7 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
     <div class="account-tools stack" data-part="account-tools">
       <section class="stack" data-part="account-models" aria-labelledby="account-models">
         <h3 id="account-models">{t("models")}</h3>
-        {models.phase === "loading" && <p class="muted">{t("loading")}</p>}
+        {models.phase === "loading" && <SkeletonRows label={t("loading")} rows={3} columns={ROW_COLUMNS} />}
         {models.phase === "failed" && (
           <Notice tone="danger">
             {p.text(models.error, ids)} <Button onClick={models.reload}>{t("tryAgain")}</Button>

@@ -194,6 +194,8 @@ for (const theme of THEMES) {
             ".tool-chip",
             ".request-chip",
             ".state-pane-title",
+            ".b-empty-question",
+            ".b-empty-sentence",
             ".state-pane-text p",
             ".state-pane-details summary",
             ".notice",

@@ -55,7 +55,7 @@
     background-color: var(--px-color-scrollbar-hover);
   }
 
-  :is(time, code, kbd, .num, .mono, .limits),
+  :is(time, .num, .mono),
   [data-part="page-title"] {
     font-variant-numeric: tabular-nums;
   }
@@ -118,8 +118,19 @@
     white-space: nowrap;
   }
 
-  a {
+  :where(a) {
     color: var(--px-color-accent);
+    text-decoration: none;
+    text-underline-offset: 2px;
+  }
+
+  :where(a:hover, a:focus-visible) {
+    text-decoration: underline;
+  }
+
+  :where(a).b-entity {
+    color: var(--px-color-text);
+    font-weight: var(--px-font-weight-medium);
   }
 
   ::selection {
@@ -424,8 +435,18 @@
   .trace-id {
     display: inline-flex;
     align-items: center;
-    gap: calc(var(--s) * 2);
+    gap: calc(var(--s) * 1);
     max-width: 100%;
+    min-width: 0;
+  }
+
+  .trace-id-text {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--px-font-mono);
+    font-size: var(--px-font-size-small);
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .btn:hover:not(:disabled) {
@@ -815,7 +836,8 @@
     font: inherit;
     color: var(--px-color-text);
     background: var(--px-color-input-fill);
-    border: var(--px-shape-border) solid var(--px-color-input-border);
+    border: var(--px-shape-border) solid var(--px-color-input-border-side);
+    border-bottom-color: var(--px-color-input-border);
     border-radius: var(--px-shape-radius);
     box-shadow: var(--px-shadow-control-edge);
     padding: calc(var(--s) * 2) calc(var(--s) * 2.5);
@@ -837,7 +859,8 @@
     select,
     textarea
   ):hover:not(:disabled, :focus) {
-    border-color: color-mix(in srgb, var(--px-color-text) 10%, var(--px-color-input-border));
+    border-color: color-mix(in srgb, var(--px-color-text) 10%, var(--px-color-input-border-side));
+    border-bottom-color: color-mix(in srgb, var(--px-color-text) 10%, var(--px-color-input-border));
   }
 
   :is(

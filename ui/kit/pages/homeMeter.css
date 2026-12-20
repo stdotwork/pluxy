@@ -224,7 +224,6 @@
     padding-top: calc(var(--b-s) * 2);
     border-top: var(--px-shape-border) solid var(--px-color-border);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
   }
 
   .hm-member-facts:empty {

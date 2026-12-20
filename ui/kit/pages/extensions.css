@@ -115,7 +115,6 @@
   .ext-lists {
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
     font-weight: var(--px-font-weight-medium);
   }
 

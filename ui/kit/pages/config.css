@@ -262,7 +262,6 @@
     border-top: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 60%, transparent);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
   }
   .config-status-format {
     padding: 0 calc(var(--s) * 1.25);

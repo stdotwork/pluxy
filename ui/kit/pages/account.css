@@ -247,7 +247,6 @@
     align-items: center;
     gap: calc(var(--s) * 2);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
   }
 
   .account-onward {
@@ -268,7 +267,6 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
     gap: calc(var(--s) * 3);
-    font-variant-numeric: tabular-nums;
   }
 
   .account-limits > :not(.account-limit) {
@@ -365,7 +363,6 @@
     grid-area: line;
     justify-self: end;
     text-align: end;
-    font-variant-numeric: tabular-nums;
   }
 
   @container account-limit (max-width: 300px) {
@@ -389,7 +386,6 @@
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
     line-height: 16px;
-    font-variant-numeric: tabular-nums;
   }
 
   .account-limit-pace[data-pace="fast"] {
@@ -407,7 +403,6 @@
     align-items: baseline;
     justify-content: space-between;
     gap: var(--s) calc(var(--s) * 3);
-    font-variant-numeric: tabular-nums;
   }
 
   .account-limit-value,
@@ -503,7 +498,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--s) calc(var(--s) * 3);
-    font-variant-numeric: tabular-nums;
   }
 
   .account-limits-foot {
@@ -512,7 +506,6 @@
     gap: var(--s) calc(var(--s) * 4);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
   }
 
   .account-limits-foot > span {
@@ -695,7 +688,6 @@
     color: var(--px-color-text-muted);
     font-size: calc(var(--px-font-size) - 1px);
     line-height: 32px;
-    font-variant-numeric: tabular-nums;
   }
 
   .account-week-summary strong {

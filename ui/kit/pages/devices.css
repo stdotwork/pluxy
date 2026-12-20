@@ -1,6 +1,5 @@
 @layer kit {
   .devices {
-    font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
 

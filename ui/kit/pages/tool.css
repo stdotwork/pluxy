@@ -304,7 +304,6 @@
     color: var(--px-tone-bad-text);
     font-size: var(--px-font-size-small);
     font-weight: var(--px-font-weight-medium);
-    font-variant-numeric: tabular-nums;
   }
 
   .tool-test-link {
