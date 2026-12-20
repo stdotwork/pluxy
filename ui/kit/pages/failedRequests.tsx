@@ -6,6 +6,7 @@ import { useAccountLabels, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Detail, List, MasterDetail, Notice, Time, useKit, useLoad } from "../ui";
 import { CopyButton } from "./copyButton";
+import { requestLogSetting } from "./logging";
 import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
 
@@ -198,7 +199,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
               )}
               {view.state === "missing" && (
                 <Notice tone="warn">
-                  {t("missing")} <a href="#/settings/logging">{t("settings")}</a>
+                  {t("missing")} <a href={requestLogSetting}>{t("settings")}</a>
                 </Notice>
               )}
               {view.state === "tooBig" && <Notice tone="warn">{t("tooBig")}</Notice>}

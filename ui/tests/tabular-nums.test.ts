@@ -50,7 +50,7 @@ const NUMBER_ALLOWLIST: string[] = [
   ".hq-group-sum :: group sum figure",
   ".hq-balance :: balance figure, a money amount",
   ".activity-day-meta :: day count of activity",
-  ".req-taken :: request duration taken",
+  ".logs-counts :: line, warning and error counts in the Logs footer",
   ".dmap-usage :: device usage figure",
   ".dtl-axis :: time axis labels",
   ".network-url :: URL with its port",

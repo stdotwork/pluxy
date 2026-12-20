@@ -93,29 +93,36 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await page.clock.fastForward(6000);
   expect(reads.length).toBe(paused);
 
-  const show = page.getByRole("combobox", { name: "Show", exact: true });
-  await expect(show).toHaveText("All lines");
-  await show.click();
-  await expect(page.getByRole("option")).toHaveText(["All lines", "Warnings", "Errors"]);
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("option")).toHaveCount(0);
-  await expect(show).toBeFocused();
+  const show = page.getByRole("group", { name: "Show", exact: true });
+  const all = show.getByRole("radio", { name: "All", exact: true });
+  const warnings = show.getByRole("radio", { name: "Warnings", exact: true });
+  await expect(show.getByRole("radio")).toHaveCount(3);
+  for (const [i, name] of ["All", "Warnings", "Errors"].entries()) {
+    await expect(show.getByRole("radio").nth(i)).toHaveAccessibleName(name);
+  }
+  await expect(all).toBeChecked();
+  await all.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(warnings).toBeChecked();
+  await expect(warnings).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(all).toBeChecked();
   await page.getByLabel("Find in log").fill("config revision");
   await expect(log.locator('[data-part="log-line"]').first()).toContainText("config revision");
-  await show.click();
-  await page.getByRole("option", { name: "Warnings", exact: true }).click();
-  await expect(show).toHaveText("Warnings");
+  await warnings.check();
+  await expect(warnings).toBeChecked();
   await expect(log.locator('[data-part="log-line"]')).toHaveCount(0);
   await expect(log).toContainText("No lines match.");
-  await show.click();
-  await page.getByRole("option", { name: "All lines", exact: true }).click();
-  await expect(show).toHaveText("All lines");
+  await all.check();
+  await expect(all).toBeChecked();
   const expected = (
     await log.locator('[data-part="log-line"]').evaluateAll((lines) =>
       lines.map((line) => {
-        const text = line.textContent ?? "";
         const stamp = line.querySelector("time");
-        return stamp ? `[${stamp.title}${text.slice(text.indexOf("]"))}` : text;
+        const message = line.querySelector(".log-msg")?.textContent ?? "";
+        const level = line.getAttribute("data-level") ?? "";
+        const tag = level ? `[${level.padEnd(5)}] ` : "";
+        return stamp ? `[${stamp.title}] ${tag}${message}` : (line.textContent ?? "");
       }),
     )
   ).join("\n");
@@ -228,7 +235,9 @@ test("a trace with no log says what pluxy keeps and where to switch more on", as
   );
   await detail.getByRole("link", { name: "Logging settings", exact: true }).click();
   await expect(page).toHaveURL(/#\/settings\/logging$/);
-  await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeInViewport();
+  const requestLog = page.getByRole("switch", { name: "Log every request", exact: true });
+  await expect(requestLog).toBeInViewport();
+  await expect(requestLog).toBeFocused();
 });
 
 test("a request log with long lines scrolls inside its frame", async ({ page }) => {

@@ -10,6 +10,7 @@ export function EmptyRecipe(props: {
   class?: string;
   part?: string;
   kind?: string;
+  variant?: "filter";
   heading?: "h2" | "h3";
 }) {
   const Title = props.heading ?? "p";
@@ -18,6 +19,7 @@ export function EmptyRecipe(props: {
       class={props.class ? `b-empty ${props.class}` : "b-empty"}
       data-part={props.part ?? "empty"}
       data-kind={props.kind}
+      data-variant={props.variant}
     >
       <span class="b-empty-tile" aria-hidden="true">
         <Icon name={props.icon ?? "circleDashed"} size={20} />
@@ -35,8 +37,15 @@ export function Empty(props: {
   sentence: string;
   icon?: IconName;
   actions?: ComponentChildren;
+  variant?: "filter";
 }) {
   return (
-    <EmptyRecipe title={props.question} line={props.sentence} icon={props.icon} action={props.actions} />
+    <EmptyRecipe
+      title={props.question}
+      line={props.sentence}
+      icon={props.icon}
+      action={props.actions}
+      variant={props.variant}
+    />
   );
 }

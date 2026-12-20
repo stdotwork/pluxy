@@ -3,7 +3,7 @@ import { act } from "preact/test-utils";
 import { api } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
 import { LogsPage } from "../kit/pages/logs";
-import { bodiesOf, failedRequest, fileSize } from "../kit/pages/logs.helpers";
+import { bodiesOf, failedRequest, fileSize, logParts } from "../kit/pages/logs.helpers";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -50,14 +50,17 @@ interface Call {
   body?: unknown;
 }
 
-function world(answer: (call: Call) => Reply<unknown> | undefined = () => undefined, privacy = false) {
+function world(
+  answer: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined = () => undefined,
+  privacy = false,
+) {
   const calls: Call[] = [];
   const saved: { name: string; text: string }[] = [];
   const host = {
     call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
       const call = { method, path, body };
       calls.push(call);
-      const own = answer(call);
+      const own = await answer(call);
       if (own) return own;
       if (method === "GET" && path.startsWith("/logs")) return logs([]);
       if (method === "GET" && path === "/request-error-logs") return { status: 200, body: { files: [] } };
@@ -109,8 +112,9 @@ const buttonIn = (root: FakeNode, label: string) => {
 };
 const hasButton = (root: FakeNode, label: string) => all(root, "button").some((b) => b.textContent === label);
 const control = (root: FakeNode, label: string, tag: "input") => {
+  const named = all(root, tag).find((n) => attribute(n, "aria-label") === label);
   const field = all(root, "label").find((l) => l.textContent.startsWith(label) && all(l, tag).length > 0);
-  const found = field && all(field, tag)[0];
+  const found = named ?? (field && all(field, tag)[0]);
   if (!found) throw new Error(`no ${tag} labelled ${label}`);
   return found;
 };
@@ -126,20 +130,25 @@ const type = async (input: FakeNode, value: string) => {
     input.dispatchEvent(new Event("input"));
   });
 };
-const combobox = (root: FakeNode, name: string) => {
-  const found = all(root, "button").find(
-    (b) => attribute(b, "role") === "combobox" && attribute(b, "aria-label") === name,
-  );
-  if (!found) throw new Error(`no combobox ${name}`);
+const radioGroup = (root: FakeNode, name: string) => {
+  const found = all(root, "fieldset").find((f) => all(f, "legend")[0]?.textContent === name);
+  if (!found) throw new Error(`no group ${name}`);
   return found;
 };
-const options = (root: FakeNode) => descend(root).filter((n) => attribute(n, "role") === "option");
-const optionLabel = (option: FakeNode) => all(option, "span")[1]?.textContent;
+const radios = (root: FakeNode, name: string) =>
+  all(radioGroup(root, name), "label").map((l) => ({
+    label: l.textContent,
+    input: all(l, "input")[0] as FakeNode,
+  }));
+const chosen = (root: FakeNode, name: string) => radios(root, name).find((r) => r.input.checked)?.label;
 const pick = async (root: FakeNode, name: string, label: string) => {
-  await press(combobox(root, name));
-  const option = options(root).find((o) => optionLabel(o) === label);
-  if (!option) throw new Error(`no option ${label}`);
-  await press(option);
+  const radio = radios(root, name).find((r) => r.label === label);
+  if (!radio) throw new Error(`no choice ${label}`);
+  radio.input.checked = true;
+  await act(async () => {
+    radio.input.dispatchEvent(new Event("change"));
+  });
+  await settle();
 };
 const submit = async (form: FakeNode) => {
   await act(async () => {
@@ -184,30 +193,112 @@ test("the log has two tabs, and following and wrapping are on", async () => {
   expect(attribute(time as FakeNode, "title")).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+$/);
 });
 
-test("the Show list offers all lines, warnings and errors, and picks one level", async () => {
+test("Show offers all lines, warnings and errors, and picks one level", async () => {
+  const w = world((c) =>
+    c.path.startsWith("/logs")
+      ? logs([
+          line(1, "info", "fine"),
+          line(2, "warn", "careful"),
+          line(3, "error", "broken"),
+          "a line with no stamp",
+        ])
+      : undefined,
+  );
+  const m = await w.mount();
+  expect(radios(m.root, "Show").map((r) => r.label)).toEqual(["All", "Warnings", "Errors"]);
+  expect(chosen(m.root, "Show")).toBe("All");
+  expect(withPart(m.root, "log-line")).toHaveLength(4);
+  await pick(m.root, "Show", "Errors");
+  expect(chosen(m.root, "Show")).toBe("Errors");
+  expect(withPart(m.root, "log-line").map((n) => n.textContent)).toHaveLength(1);
+  expect(box(m.root).textContent).toContain("broken");
+  expect(box(m.root).textContent).not.toContain("careful");
+  expect(box(m.root).textContent).not.toContain("no stamp");
+  await pick(m.root, "Show", "Warnings");
+  expect(box(m.root).textContent).toContain("careful");
+  expect(box(m.root).textContent).not.toContain("broken");
+  expect(box(m.root).textContent).not.toContain("no stamp");
+  await type(control(m.root, "Find in log", "input"), "nothing like this");
+  expect(box(m.root).textContent).toContain("No lines match.");
+  const empty = withPart(box(m.root), "empty")[0] as FakeNode;
+  expect(attribute(empty, "data-variant")).toBe("filter");
+  await press(buttonIn(empty, "Clear filters"));
+  expect(withPart(m.root, "log-line")).toHaveLength(4);
+  expect(chosen(m.root, "Show")).toBe("All");
+  expect(control(m.root, "Find in log", "input").value).toBe("");
+});
+
+test("a line reads as time, a level word for warnings and errors only, and the message", async () => {
   const w = world((c) =>
     c.path.startsWith("/logs")
       ? logs([line(1, "info", "fine"), line(2, "warn", "careful"), line(3, "error", "broken")])
       : undefined,
   );
   const m = await w.mount();
-  expect(combobox(m.root, "Show").textContent).toBe("All lines");
-  await press(combobox(m.root, "Show"));
-  expect(options(m.root).map(optionLabel)).toEqual(["All lines", "Warnings", "Errors"]);
-  await press(combobox(m.root, "Show"));
-  await pick(m.root, "Show", "Errors");
-  expect(combobox(m.root, "Show").textContent).toBe("Errors");
-  expect(withPart(m.root, "log-line").map((n) => n.textContent)).toHaveLength(1);
-  expect(box(m.root).textContent).toContain("broken");
-  expect(box(m.root).textContent).not.toContain("careful");
-  await pick(m.root, "Show", "Warnings");
-  expect(box(m.root).textContent).toContain("careful");
-  expect(box(m.root).textContent).not.toContain("broken");
-  await type(control(m.root, "Find in log", "input"), "nothing like this");
-  expect(box(m.root).textContent).toContain("No lines match.");
-  await press(buttonIn(m.root, "Clear filters"));
-  expect(withPart(m.root, "log-line")).toHaveLength(3);
-  expect(combobox(m.root, "Show").textContent).toBe("All lines");
+  const rows = withPart(m.root, "log-line");
+  expect(rows.map((r) => attribute(r, "data-level"))).toEqual(["info", "warn", "error"]);
+  const chips = rows.map((r) =>
+    descend(r)
+      .filter((n) => attribute(n, "class") === "log-chip")
+      .map((n) => n.textContent),
+  );
+  expect(chips).toEqual([[], ["Warn"], ["Error"]]);
+  const messages = rows.map((r) => descend(r).find((n) => attribute(n, "class") === "log-msg")?.textContent);
+  expect(messages).toEqual(["fine 1", "careful 2", "broken 3"]);
+  for (const row of rows) {
+    expect(row.textContent).not.toContain("[");
+    expect(row.textContent).not.toContain("]");
+  }
+  expect(m.text()).toContain("3 lines");
+  expect(m.text()).toContain("1 warning");
+  expect(m.text()).toContain("1 error");
+});
+
+test("a line from another day shows its date as well as its time", async () => {
+  const old = "[2026-01-02 03:04:05.678] [warn ] from the past";
+  const w = world((c) => (c.path.startsWith("/logs") ? logs([old, line(1)]) : undefined));
+  const m = await w.mount();
+  const times = descend(box(m.root)).filter((n) => n.localName === "time");
+  expect(attribute(times[0] as FakeNode, "dateTime")).toBe("2026-01-02T03:04:05.678");
+  expect(attribute(times[0] as FakeNode, "title")).toBe("2026-01-02 03:04:05.678");
+  expect(times[0]?.textContent).toMatch(/2.*03:04:05\.678$/);
+  expect(times[0]?.textContent).not.toBe("03:04:05.678");
+  expect(times[1]?.textContent).toMatch(/^\d\d:\d\d:\d\d\.\d+$/);
+});
+
+test("the parts of a log line", () => {
+  expect(logParts("[2026-11-27 12:00:01.000] [warn ] account cooling down")).toEqual({
+    kind: "stamped",
+    day: "2026-11-27",
+    clock: "12:00:01.000",
+    level: "warn",
+    message: "account cooling down",
+  });
+  expect(logParts("[2026-11-27 12:00:01] [debug] something")).toEqual({
+    kind: "stamped",
+    day: "2026-11-27",
+    clock: "12:00:01",
+    message: "[debug] something",
+  });
+  expect(logParts("  at main.go:12")).toEqual({ kind: "plain", text: "  at main.go:12" });
+});
+
+test("while the log is read, a skeleton stands in, named as loading", async () => {
+  let release: (reply: Reply<unknown>) => void = () => {};
+  const held = new Promise<Reply<unknown>>((resolve) => {
+    release = resolve;
+  });
+  const w = world((c) => (c.path.startsWith("/logs") ? held : undefined));
+  const m = await w.mount();
+  const status = descend(m.root).find((n) => attribute(n, "role") === "status");
+  expect(attribute(status as FakeNode, "aria-label")).toBe("Loading pluxy's log…");
+  expect(attribute(status as FakeNode, "aria-busy")).toBe("true");
+  expect(withPart(m.root, "skeleton").length).toBeGreaterThan(0);
+  expect(withPart(m.root, "log")).toHaveLength(0);
+  release(logs([line(1)]));
+  await settle();
+  expect(withPart(m.root, "skeleton")).toHaveLength(0);
+  expect(withPart(m.root, "log-line")).toHaveLength(1);
 });
 
 test("a run of failed reads leaves one notice, and a read that works removes it", async () => {
@@ -312,7 +403,7 @@ test("with Log every request on, Failed requests says why its list is empty and 
   expect(b.text()).not.toContain(words);
 });
 
-test("every link to the logging settings is #/settings/logging", async () => {
+test("the logging settings links open Logging, and a missing request log's opens it at Log every request", async () => {
   const off = world((c) => (c.path.startsWith("/logs") ? OFF : undefined));
   const a = await off.mount();
   expect(links(a.root, "Logging settings").map((l) => attribute(l, "href"))).toEqual(["#/settings/logging"]);
@@ -326,7 +417,9 @@ test("every link to the logging settings is #/settings/logging", async () => {
       : undefined,
   );
   const b = await missing.mount();
-  expect(links(b.root, "Logging settings").map((l) => attribute(l, "href"))).toEqual(["#/settings/logging"]);
+  expect(links(b.root, "Logging settings").map((l) => attribute(l, "href"))).toEqual([
+    "#/settings/logging?show=logs.request_log",
+  ]);
 });
 
 test("more than 10,000 lines show the cap notice, and 10,000 do not", async () => {
@@ -389,6 +482,9 @@ test("Clear log asks once, and afterwards the box is empty", async () => {
   await press(buttonIn(m.root, "Yes, clear"));
   expect(calledWith(w.calls, "DELETE", "/logs")).toHaveLength(1);
   expect(box(m.root).textContent).toContain("Nothing logged yet.");
+  const empty = withPart(box(m.root), "empty");
+  expect(empty).toHaveLength(1);
+  expect(attribute(empty[0] as FakeNode, "data-variant")).toBeUndefined();
 });
 
 test("a log that cannot be cleared says why", async () => {
