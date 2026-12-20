@@ -1,4 +1,29 @@
 @layer kit {
+  .refresh-action {
+    display: contents;
+  }
+
+  .refresh-action .b-button[data-size="small"] {
+    display: inline-grid;
+    grid-auto-flow: column;
+    padding-inline: calc(var(--b-s) * 2);
+  }
+
+  .refresh-action .icon,
+  .refresh-action .b-button-spinner {
+    grid-area: 1 / 1;
+    justify-self: center;
+  }
+
+  .refresh-action .b-button-spinner {
+    position: static;
+  }
+
+  .refresh-action [aria-busy] .icon {
+    visibility: hidden;
+    transition: visibility 0s 150ms;
+  }
+
   .group-mark {
     display: inline-flex;
     flex: none;

@@ -14,6 +14,7 @@ import {
   accountReason,
   type Outcome,
   ProviderMark,
+  RefreshButton,
   StaleNotice,
   StatePane,
   tryAgainWord,
@@ -52,7 +53,6 @@ const HOME_KINDS = 4;
 
 const t = strings("home", {
   title: "Home",
-  refresh: "Refresh",
   updated: "Updated {when}",
   checking: "Checking pluxy…",
   readLate: "pluxy did not answer in time.",
@@ -425,9 +425,7 @@ export function HomePage() {
       actions={
         <>
           <Freshness at={accounts.at} />
-          <Button variant="ghost" icon="refresh" onClick={refresh}>
-            {t("refresh")}
-          </Button>
+          <RefreshButton onClick={refresh} />
           {hasAccounts && (
             <SegmentedControl
               label={quotaViewLabel()}
