@@ -27,7 +27,7 @@ import { ExtMark, notInstalledWord, stateOf, TrustBadge, troubled } from "../ext
 import { SettingsForm } from "../extensions/settings";
 import { Slot } from "../extensions/slot";
 import { Icon, type IconName } from "../icons";
-import { StatePane } from "../parts";
+import { StatePane, seriesOf } from "../parts";
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
@@ -826,7 +826,7 @@ function Loaded(props: {
       data-state={p ? p.state : "available"}
     >
       <PageHead title={e.title} />
-      <header class="ext-hero" data-part="ext-hero">
+      <header class="ext-hero" data-part="ext-hero" data-series={seriesOf(e.id)}>
         <div class="ext-hero-main">
           <ExtMark entry={e} size="large" />
           <div class="ext-hero-text">

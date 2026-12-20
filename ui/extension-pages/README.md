@@ -6,7 +6,8 @@ desktop app over the extension page message channel. The host side of that chann
 from `../../internal/pages`.
 
 `connect()` applies the panel's theme and adds default styles for the page, its headings, controls and
-tables, code, fieldsets, status lines and tabular numbers, in the kit's sizes and radii. The defaults
+tables, code, fieldsets, status lines and tabular numbers, in the kit's sizes and radii. The page's
+background stays transparent, so it sits on the panel's own surface. The defaults
 sit in a `pluxy-page-defaults` layer, so an extension's unlayered stylesheet wins. Pass
 `connect({ applyTheme: false })` to manage styling yourself. The theme is still available on the
 returned page object and through its `theme` event.

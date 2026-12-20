@@ -4,7 +4,7 @@
     width: 100%;
     height: max(16rem, calc(100vh - var(--stick) - var(--s) * 14));
     border: 0;
-    background: var(--px-color-bg);
+    background: transparent;
   }
 
   .content:has(> .extension-page-frame) {

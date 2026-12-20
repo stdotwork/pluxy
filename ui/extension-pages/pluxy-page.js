@@ -2,7 +2,7 @@ const VERSION = 0;
 const PAGE_DEFAULTS = `
 @layer pluxy-page-defaults {
   :where(html) {
-    background: var(--px-color-bg, Canvas);
+    background: transparent;
     color: var(--px-color-text, CanvasText);
     scrollbar-width: thin;
     scrollbar-color: var(--px-color-scrollbar) transparent;

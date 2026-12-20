@@ -18,8 +18,30 @@
     padding: var(--px-size-card-padding);
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--px-shape-radius-card);
-    background: var(--px-color-card);
+    background:
+      radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--series) 10%, transparent), transparent 62%),
+      var(--px-color-card);
     box-shadow: var(--px-shadow-card);
+    --series: var(--px-color-text-muted);
+  }
+
+  .ext-hero[data-series="1"] {
+    --series: var(--px-color-chart-1);
+  }
+  .ext-hero[data-series="2"] {
+    --series: var(--px-color-chart-2);
+  }
+  .ext-hero[data-series="3"] {
+    --series: var(--px-color-chart-3);
+  }
+  .ext-hero[data-series="4"] {
+    --series: var(--px-color-chart-4);
+  }
+  .ext-hero[data-series="5"] {
+    --series: var(--px-color-chart-5);
+  }
+  .ext-hero[data-series="6"] {
+    --series: var(--px-color-chart-6);
   }
 
   .ext-hero-main {

@@ -15,11 +15,12 @@ import {
   presentGroups,
   presentSlots,
   sections,
+  shelves,
   slotLabel,
   sourceText,
 } from "../extensions/catalog";
 import { type Mode, useInstaller } from "../extensions/consent";
-import { ExtMark, KindChips, PackageState, TrustBadge } from "../extensions/look";
+import { ExtMark, KindChips, PackageState, ShelfHead, TrustBadge } from "../extensions/look";
 import { Icon } from "../icons";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -115,7 +116,7 @@ export function listHash(a: Address): string {
 
 export const entryHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
 
-function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
+function Row(props: { entry: Entry; onChanged: () => void; update?: boolean; chips?: boolean }) {
   const { api, toasts, unauthorized } = useKit();
   const priv = usePrivacy();
   const e = props.entry;
@@ -188,7 +189,7 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
           <span class="ext-row-title">
             <span class="ext-row-name">{e.title}</span>
             <span class="ext-row-by">{e.publisher}</span>
-            {!p && e.summary && <KindChips kinds={e.kinds} />}
+            {!p && e.summary && props.chips !== false && <KindChips kinds={e.kinds} />}
           </span>
           {e.summary ? <span class="ext-row-summary">{e.summary}</span> : <KindChips kinds={e.kinds} />}
         </span>
@@ -261,11 +262,15 @@ function PackageGroup(props: {
   update?: boolean;
   head?: ComponentChildren;
   searching?: boolean;
+  shelved?: boolean;
 }) {
   const titled = props.update || props.searching;
-  const rows = props.entries.map((e) => (
-    <Row key={e.id} entry={e} onChanged={props.onChanged} update={props.update} />
-  ));
+  const rows = (entries: Entry[], chips = true) =>
+    entries.map((e) => (
+      <Row key={e.id} entry={e} onChanged={props.onChanged} update={props.update} chips={chips} />
+    ));
+  const store = props.id === "ext-available";
+  const split = store && props.shelved ? shelves(props.entries) : [];
   return (
     <section class="ext-group" aria-label={props.title} data-part="ext-group" data-group={props.id}>
       {(titled || props.head) && (
@@ -279,7 +284,26 @@ function PackageGroup(props: {
           {props.head}
         </header>
       )}
-      {props.id === "ext-available" ? <ul class="ext-store">{rows}</ul> : <Group>{rows}</Group>}
+      {split.length > 1 ? (
+        <div class="ext-shelves">
+          {split.map((shelf) => (
+            <section
+              key={shelf.id}
+              class="ext-shelf"
+              aria-labelledby={`ext-shelf-${shelf.id}`}
+              data-part="ext-shelf"
+              data-shelf={shelf.id}
+            >
+              <ShelfHead id={shelf.id} count={shelf.entries.length} headingId={`ext-shelf-${shelf.id}`} />
+              <ul class="ext-store">{rows(shelf.entries, false)}</ul>
+            </section>
+          ))}
+        </div>
+      ) : store ? (
+        <ul class="ext-store">{rows(props.entries)}</ul>
+      ) : (
+        <Group>{rows(props.entries)}</Group>
+      )}
     </section>
   );
 }
@@ -486,13 +510,15 @@ export function ExtensionsPage() {
         </div>
         {listFailed && (
           <Notice tone="warn">
-            {registries.phase === "failed"
-              ? t("listsFailed", { error: registries.error ?? "" })
-              : broken.map((r) => (
-                  <span class="ext-list-failure" key={r.name}>
-                    {t("listFailed", { name: r.name, error: r.error ?? "" })}
-                  </span>
-                ))}{" "}
+            <span class="ext-list-failures">
+              {registries.phase === "failed"
+                ? t("listsFailed", { error: registries.error ?? "" })
+                : broken.map((r) => (
+                    <span class="ext-list-failure" key={r.name}>
+                      {t("listFailed", { name: r.name, error: r.error ?? "" })}
+                    </span>
+                  ))}
+            </span>{" "}
             <Button size="small" icon="refresh" busy={registries.loading} onClick={registries.reload}>
               {t("tryAgain")}
             </Button>
@@ -549,6 +575,7 @@ export function ExtensionsPage() {
             {more && s.available.length > 0 && (
               <PackageGroup
                 searching={searching}
+                shelved={!filtered}
                 id="ext-available"
                 title={t("available")}
                 entries={s.available}

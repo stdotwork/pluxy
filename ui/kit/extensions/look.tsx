@@ -10,6 +10,8 @@ import {
   type Kind,
   kindLabel,
   primaryKinds,
+  type ShelfId,
+  shelfLabel,
   type Trust,
   trustAbout,
   trustLabel,
@@ -42,6 +44,30 @@ const KIND_ICON: Record<Kind, IconName> = {
   theme: "appearance",
   client: "tools",
 };
+
+const SHELF_ICON: Record<ShelfId, IconName> = {
+  services: "plug",
+  routing: "routing",
+  checks: "shield",
+  cards: "grid",
+  background: "bell",
+  commands: "terminal",
+  themes: "appearance",
+  tools: "tools",
+  other: "extensions",
+};
+
+export function ShelfHead(props: { id: ShelfId; count: number; headingId: string }) {
+  return (
+    <h3 class="ext-shelf-title" id={props.headingId} data-part="ext-shelf-title">
+      <span class="ext-shelf-icon" aria-hidden="true">
+        <Icon name={SHELF_ICON[props.id]} size={14} />
+      </span>
+      {shelfLabel(props.id)}
+      <span class="ext-shelf-count">{props.count}</span>
+    </h3>
+  );
+}
 
 export function ExtMark(props: { entry: Pick<Entry, "id" | "kinds" | "title">; size?: "small" | "large" }) {
   const e = props.entry;
