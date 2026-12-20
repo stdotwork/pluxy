@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
-import { accountRow, factsShown, goTo, openPanel, signIn, useCore } from "./support";
+import { accountRow, factsShown, goTo, inHeader, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -211,7 +211,7 @@ test("List | Cards stores an Accounts-only choice without changing other lists",
   await expect(page.locator('[data-part="account-card"]')).toHaveCount(3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 
-  await listBtn.check();
+  await (await inHeader(page, listBtn)).check();
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "list");
   await expect(page.locator('[data-part="account-row"]')).toHaveCount(3);
   await expect(page.locator("html")).toHaveAttribute("data-list", "table");

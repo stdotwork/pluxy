@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { goTo, inHeader, openPanel, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
 
@@ -98,7 +98,9 @@ test.describe("touch", () => {
     await day.tap();
     await expect(chart.locator(".usage-readout")).toHaveText((await day.getAttribute("aria-label")) ?? "");
     await expect(chart.getByRole("tooltip")).toHaveCount(0);
-    await expect(page.getByRole("radio", { name: "30 days" })).toBeInViewport({ ratio: 1 });
+    await expect(await inHeader(page, page.getByRole("radio", { name: "30 days" }))).toBeInViewport({
+      ratio: 1,
+    });
     expect(await page.getByRole("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   });
 });

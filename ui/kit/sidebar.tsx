@@ -1,4 +1,4 @@
-import { type ComponentChildren, Fragment } from "preact";
+import { type ComponentChildren, Fragment, type Ref } from "preact";
 import { useId } from "preact/hooks";
 import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
@@ -10,7 +10,84 @@ const t = strings("sidebar", {
   searchTip: "Search pluxy ({keys})",
   statusTip: "{word} · {where} · {address}",
   statusTipNoAddress: "{word} · {where}",
+  more: "More",
+  moreTip: "All places, settings and search",
 });
+
+export const TAB_PLACES = ["home", "accounts", "requests", "tools"] as const;
+
+export function TabBar(props: {
+  places: NavLink[];
+  extensions: NavLink[];
+  settings?: NavLink;
+  more: { open: boolean; onOpen: () => void; ref: Ref<HTMLButtonElement> };
+}) {
+  const tabs = TAB_PLACES.flatMap((id) => props.places.find((p) => p.id === id) ?? []);
+  const elsewhere =
+    !tabs.some((p) => p.current) &&
+    [...props.places, ...props.extensions, ...(props.settings ? [props.settings] : [])].some(
+      (p) => p.current,
+    );
+  const hidden = props.places.filter((p) => !tabs.includes(p));
+  const waiting = hidden.find((p) => p.badge && p.badge.count > 0)?.badge;
+  const id = useId();
+  return (
+    <nav class="tabbar" data-part="tabbar" aria-label={t("navigation")}>
+      <ul class="tabbar-list">
+        {tabs.map((link) => {
+          const badge = link.badge && link.badge.count > 0 ? link.badge : undefined;
+          return (
+            <li key={link.id}>
+              <a
+                class="tabbar-item"
+                href={link.href}
+                data-place={link.id}
+                aria-current={link.current ? "page" : undefined}
+                aria-describedby={badge ? `${id}-${link.id}` : undefined}
+              >
+                <span class="tabbar-icon">
+                  <Icon name={link.icon} size={20} />
+                  {badge && <i class="tabbar-dot" data-tone={badge.tone} aria-hidden="true" />}
+                </span>
+                <span class="tabbar-label">{link.label}</span>
+              </a>
+              {badge && (
+                <span class="sr-only" id={`${id}-${link.id}`}>
+                  {badge.label}
+                </span>
+              )}
+            </li>
+          );
+        })}
+        <li>
+          <button
+            type="button"
+            ref={props.more.ref}
+            class="tabbar-item"
+            data-part="tabbar-more"
+            data-current={elsewhere ? "" : undefined}
+            aria-haspopup="dialog"
+            aria-expanded={props.more.open}
+            aria-describedby={waiting ? `${id}-more` : undefined}
+            title={t("moreTip")}
+            onClick={props.more.onOpen}
+          >
+            <span class="tabbar-icon">
+              <Icon name="more" size={20} />
+              {waiting && <i class="tabbar-dot" data-tone={waiting.tone} aria-hidden="true" />}
+            </span>
+            <span class="tabbar-label">{t("more")}</span>
+          </button>
+          {waiting && (
+            <span class="sr-only" id={`${id}-more`}>
+              {waiting.label}
+            </span>
+          )}
+        </li>
+      </ul>
+    </nav>
+  );
+}
 
 export type CoreState = "running" | "down" | "stopped" | "unknown";
 
