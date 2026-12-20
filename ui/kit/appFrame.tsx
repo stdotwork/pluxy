@@ -505,7 +505,7 @@ export function AppFrame(props: {
             focusable
             freshness={frameFreshness(pageFrame)}
             controls={props.head.controls}
-            view={pageFrame?.view}
+            view={phone ? undefined : pageFrame?.view}
             end={props.head.end}
             action={
               <>
@@ -515,6 +515,11 @@ export function AppFrame(props: {
                   data-part="header-actions"
                   data-open={phone && menuOpen ? "" : undefined}
                 >
+                  {phone && pageFrame?.view && (
+                    <span class="b-header-view" data-part="header-view">
+                      {pageFrame.view}
+                    </span>
+                  )}
                   <slot.Actions />
                 </div>
                 <HeaderMenu id={actionsId} phone={phone} open={phone && menuOpen} onOpen={setMenuOpen} />

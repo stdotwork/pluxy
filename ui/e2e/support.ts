@@ -140,6 +140,13 @@ export async function openNavFor(page: Page, link: Locator) {
   if (await more.isVisible()) await more.click();
 }
 
+export async function inHeader(page: Page, control: Locator) {
+  if (await control.isVisible()) return control;
+  const more = page.locator('[data-part="header-more"]');
+  if ((await more.isVisible()) && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  return control;
+}
+
 export async function mainLink(page: Page, name: string) {
   const link = nav(page).getByRole("link", { name, exact: true });
   await openNavFor(page, link);

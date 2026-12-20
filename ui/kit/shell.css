@@ -1800,7 +1800,7 @@
       gap: calc(var(--s) * 1);
     }
 
-    .b-header-action:not(:has(.frame-actions > :not(.refresh-action))) .frame-more {
+    .b-header-action:not(:has(.frame-actions > :not(.refresh-action, [data-icon-only]))) .frame-more {
       display: none;
     }
 
@@ -1808,7 +1808,7 @@
       flex-wrap: nowrap;
     }
 
-    .frame-actions:not([data-open]) > :not(.refresh-action) {
+    .frame-actions:not([data-open]) > :not(.refresh-action, [data-icon-only]) {
       display: none;
     }
 
@@ -1857,6 +1857,15 @@
 
     .frame-actions[data-open] .refresh-action {
       display: block;
+    }
+
+    .frame-actions[data-open] > .b-button[data-icon-only] {
+      gap: calc(var(--s) * 1.5);
+      padding-inline: calc(var(--s) * 2.5);
+    }
+
+    .frame-actions[data-open] > .b-button[data-icon-only]::after {
+      content: attr(aria-label);
     }
   }
 

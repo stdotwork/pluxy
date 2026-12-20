@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { factsShown, goTo, openPanel, signIn, useCore } from "./support";
+import { factsShown, goTo, inHeader, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -96,10 +96,12 @@ test("Select works in Cards, and the choice carries over to List", async ({ page
   await expect(page.locator('[data-part="account-card"][data-selected]')).toHaveCount(2);
   await page.setViewportSize({ width: 560, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
-  await page
-    .getByRole("group", { name: "Show accounts as" })
-    .getByRole("radio", { name: "List", exact: true })
-    .check();
+  await (
+    await inHeader(
+      page,
+      page.getByRole("group", { name: "Show accounts as" }).getByRole("radio", { name: "List", exact: true }),
+    )
+  ).check();
   await expect(bar).toContainText("2 selected");
   await expect(page.getByRole("checkbox", { name: "Select out-1", exact: true })).toBeChecked();
 });

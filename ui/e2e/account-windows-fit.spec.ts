@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { goTo, inHeader, openPanel, signIn, useCore } from "./support";
 
 test.describe.configure({ timeout: 300_000 });
 
@@ -244,13 +244,13 @@ for (const view of WIDTHS) {
           await expect(page.locator('[data-part="account-window"]').first()).toBeVisible();
           await expectWhole(page, "Accounts list", moment.shows);
 
-          await page.getByRole("radio", { name: "Cards", exact: true }).check();
+          await (await inHeader(page, page.getByRole("radio", { name: "Cards", exact: true }))).check();
           await expect(page.locator(".ac-card").first()).toBeVisible();
           await expectWhole(page, "Accounts cards");
-          await page.getByRole("radio", { name: "List", exact: true }).check();
+          await (await inHeader(page, page.getByRole("radio", { name: "List", exact: true }))).check();
 
           await goTo(page, "Home");
-          await page.getByRole("radio", { name: "By account", exact: true }).check();
+          await (await inHeader(page, page.getByRole("radio", { name: "By account", exact: true }))).check();
           await expect(page.locator(".hq-mini").first()).toBeVisible();
           await expectWhole(page, "Home by account");
         } finally {
