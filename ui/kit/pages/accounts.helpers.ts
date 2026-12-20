@@ -47,7 +47,6 @@ const t = strings("accounts.words", {
   othersWord: "other accounts",
   quotaHint: "pluxy shows their quota and sends them no requests.",
   quotaHintOne: "pluxy shows its quota and sends it no requests.",
-  servingOf: "{serving} of {total} serving",
   pooledLeft: "{left}% of {window} left across {count}",
   pooledLeftOne: "{left}% of {window} left",
 });
@@ -240,7 +239,7 @@ export function sectionsOf(input: SectionInput): Section[] {
       extension: p.extension,
       name: p.name,
       servingKind: kind,
-      summary: summaryOf(main, pool),
+      summary: summaryOf(pool),
       pool,
       plans: plansOf(lines),
       serving: lines.filter((l) => l.status.group === "serving").length,
@@ -268,15 +267,11 @@ function poolLeftOf(main: PoolGroup | undefined, now: number): PoolLeft | undefi
   return left === undefined ? undefined : { left, window: first.label.toLowerCase(), count: members.length };
 }
 
-function summaryOf(main: PoolGroup | undefined, pool: PoolLeft | undefined): string {
-  if (!main) return "";
-  if (pool) {
-    return pool.count > 1
-      ? t("pooledLeft", { left: pool.left, window: pool.window, count: pool.count })
-      : t("pooledLeftOne", { left: pool.left, window: pool.window });
-  }
-  const serving = main.lines.filter((l) => l.status.group === "serving").length;
-  return t("servingOf", { serving, total: main.lines.length });
+function summaryOf(pool: PoolLeft | undefined): string {
+  if (!pool) return "";
+  return pool.count > 1
+    ? t("pooledLeft", { left: pool.left, window: pool.window, count: pool.count })
+    : t("pooledLeftOne", { left: pool.left, window: pool.window });
 }
 
 export const SHOWS = ["needs", "serving", "waiting", "unchecked", "aside", "quota", "off"] as const;

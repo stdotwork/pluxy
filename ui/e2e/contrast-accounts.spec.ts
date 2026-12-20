@@ -118,6 +118,7 @@ for (const theme of THEMES) {
           ".accounts-facts",
           ".accounts-section-name",
           ".accounts-section-sum",
+          ".accounts-section-meta",
           ".accounts-pool-title",
           ".accounts-pool-hint",
           ".al-name",
