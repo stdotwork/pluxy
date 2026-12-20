@@ -22,7 +22,7 @@ import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord, failureWord } from "../states";
 import { rich, strings } from "../strings";
-import { clockText, daysFrom, formatTime, fullTime, parseTime, relativeTime } from "../time";
+import { clockText, daysFrom, formatTime, fullTime, parseTime } from "../time";
 import { Notice, PageHead, TableFrame, useKit, useLoad } from "../ui";
 import {
   accountValue,
@@ -114,7 +114,6 @@ const t = strings("requests", {
   reasonsFrom: "Counted over the last {count} failed requests pluxy keeps.",
   succeeded: "Succeeded",
   failedMark: "Failed",
-  updated: "Updated {when}",
   dayCount: { one: "{count} request", other: "{count} requests" },
   dayFailed: "{count} failed",
   provider: "Provider",
@@ -843,27 +842,8 @@ export function RequestsPage() {
   );
 }
 
-function useNow(every = 30_000): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
-}
-
 function PageFreshness(props: { at?: number; wide: boolean }) {
-  const now = useNow();
-  const at = props.at;
-  usePageFrame({
-    width: props.wide ? "full" : undefined,
-    freshness:
-      at === undefined ? undefined : (
-        <span class="req-fresh" title={fullTime(new Date(at))}>
-          {t("updated", { when: relativeTime(new Date(at), Math.max(now, at)) })}
-        </span>
-      ),
-  });
+  usePageFrame({ width: props.wide ? "full" : undefined, updated: props.at });
   return null;
 }
 

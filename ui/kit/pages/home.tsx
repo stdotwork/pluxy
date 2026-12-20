@@ -29,7 +29,7 @@ import { expireWindows } from "../parts/hooks";
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { formatTime, fullTime, relativeTime } from "../time";
+import { formatTime, relativeTime } from "../time";
 import {
   BUSY_SHOWS_AFTER_MS,
   HeadContext,
@@ -77,7 +77,6 @@ const TONE_ICON: Record<Verdict["tone"], IconName> = {
 
 const t = strings("home", {
   title: "Home",
-  updated: "Updated {when}",
   checking: "Checking pluxy…",
   readLate: "pluxy did not answer in time.",
   noReply: "pluxy sent an empty reply.",
@@ -245,16 +244,6 @@ function useNow(every = 15_000) {
     return () => clearInterval(timer);
   }, [every]);
   return now;
-}
-
-function Freshness(props: { at?: number }) {
-  const now = useNow();
-  if (props.at === undefined) return null;
-  return (
-    <span class="home-fresh" title={fullTime(new Date(props.at))}>
-      {t("updated", { when: relativeTime(new Date(props.at), Math.max(now, props.at)) })}
-    </span>
-  );
 }
 
 function Skeleton() {
@@ -459,11 +448,10 @@ export function HomePage() {
 
   const hasAccounts = !!list && list.length > 0;
   const framed = useContext(HeadContext) !== undefined;
-  const fresh = <Freshness at={accounts.at} />;
   const viewSwitch = hasAccounts ? (
     <SegmentedControl label={quotaViewLabel()} choices={quotaViewChoices()} value={view} onChange={setView} />
   ) : undefined;
-  usePageFrame({ freshness: fresh, view: viewSwitch });
+  usePageFrame({ updated: accounts.at, view: viewSwitch });
   const head = (
     <PageHead
       title={t("title")}
@@ -472,7 +460,6 @@ export function HomePage() {
           <RefreshButton onClick={refresh} />
         ) : (
           <>
-            {fresh}
             <RefreshButton onClick={refresh} />
             {viewSwitch}
           </>

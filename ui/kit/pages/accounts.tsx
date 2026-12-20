@@ -1,6 +1,7 @@
 import { type ComponentChildren, Fragment } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions } from "../api";
+import { usePageFrame } from "../appFrame";
 import { Button, Empty, LinkButton, PlanPill, Search, SegmentedControl, Select, StateChip } from "../base";
 import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
@@ -704,6 +705,7 @@ export function AccountsPage() {
     writeStoredView(next);
   };
   const fix = useFix(again);
+  usePageFrame({ updated: accounts.at });
 
   useEffect(() => {
     if (list) setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));

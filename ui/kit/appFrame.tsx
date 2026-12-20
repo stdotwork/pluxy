@@ -76,7 +76,9 @@ function UpdatedAt(props: { at: number }) {
   const now = useNow(true);
   const at = new Date(props.at);
   return (
-    <span title={fullTime(at)}>{t("updated", { when: relativeTime(at, Math.max(now, props.at)) })}</span>
+    <span title={fullTime(at)}>
+      {t("updated", { when: relativeTime(at, Math.max(now, Date.now(), props.at)) })}
+    </span>
   );
 }
 

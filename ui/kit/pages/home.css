@@ -5,19 +5,6 @@
 @import "./homeOut.css";
 
 @layer kit {
-  .home-fresh {
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-
-  @media (max-width: 540px) {
-    .home-fresh {
-      margin-inline-start: auto;
-    }
-  }
-
   .home {
     --home-card: var(--px-color-card);
     --home-line: color-mix(in srgb, var(--px-color-card-border) 80%, transparent);

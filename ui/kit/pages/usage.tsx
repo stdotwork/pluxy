@@ -40,7 +40,6 @@ const t = strings("usage", {
   title: "Usage",
   range: "Range",
   refresh: "Refresh",
-  updated: "Updated {time}",
   h24: "24 hours",
   d7: "7 days",
   d30: "30 days",
@@ -597,7 +596,7 @@ export function UsagePage() {
 
   const recordingOff = u && !u.enabled;
   usePageFrame({
-    freshness: summary.updated && t("updated", { time: formatTime(summary.updated, "clock") }),
+    updated: summary.updated,
     view: !recordingOff && (
       <div class="usage-range">
         <SegmentedControl<Range>

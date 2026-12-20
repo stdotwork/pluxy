@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Account, problem, runningExtensions } from "../api";
+import { usePageFrame } from "../appFrame";
 import type { Reply } from "../host";
 import {
   expireWindows,
@@ -14,7 +15,6 @@ import {
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { fullTime, relativeTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice, PageHead, useKit } from "../ui";
 import { Fallbacks } from "./routingFallbacks";
 import { AccountOrder } from "./routingOrder";
@@ -24,7 +24,6 @@ import { SettingsColumn } from "./settingGroup";
 const t = strings("routing", {
   title: "Order & fallbacks",
   tab: "Order & fallbacks",
-  updated: "Updated {when}",
   loading: "Loading the order…",
   failed: "Could not read the order.",
   orderHeading: "Account order",
@@ -36,26 +35,6 @@ const place = (a: Account, to: { priority?: number; weight?: number | null }): A
   ...(to.priority !== undefined ? { priority: to.priority } : {}),
   ...(to.weight !== undefined ? { weight: to.weight ?? undefined } : {}),
 });
-
-function useNow(every = 15_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
-}
-
-function Freshness(props: { at?: number }) {
-  const now = useNow();
-  if (props.at === undefined) return null;
-  const current = Math.max(now, Date.now(), props.at);
-  return (
-    <span class="routing-fresh" title={fullTime(new Date(props.at))}>
-      {t("updated", { when: relativeTime(new Date(props.at), current) })}
-    </span>
-  );
-}
 
 function RoutingSkeleton() {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
@@ -141,6 +120,7 @@ export function RoutingPage() {
     .filter((at): at is number => at !== undefined);
   const allTimes = allLoads.map((l) => l.at).filter((at): at is number => at !== undefined);
   const lastAt = primaryTimes.length > 0 ? Math.min(...allTimes) : undefined;
+  usePageFrame({ updated: lastAt });
 
   const list = useMemo(
     () =>
@@ -204,15 +184,7 @@ export function RoutingPage() {
   const weighted = settings.data?.routing.strategy === "weighted";
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={
-          <>
-            <Freshness at={lastAt} />
-            <RefreshButton onClick={reloadAll} />
-          </>
-        }
-      />
+      <PageHead title={t("title")} actions={<RefreshButton onClick={reloadAll} />} />
       {nothingYet ? (
         <>
           <StatePane kind="loading" title={t("loading")} rows={0} />

@@ -3,18 +3,6 @@
     padding-block: calc(var(--s) * 5) calc(var(--s) * 6);
   }
 
-  .routing-fresh {
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    white-space: nowrap;
-  }
-
-  @media (max-width: 56rem) {
-    .routing-fresh {
-      display: none;
-    }
-  }
-
   .routing-page {
     container-type: inline-size;
     display: grid;

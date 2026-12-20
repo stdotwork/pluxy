@@ -46,7 +46,6 @@ const NUMBER_ALLOWLIST: string[] = [
   ".b-member-line :: member usage figure line, a number",
   ".b-header-freshness :: freshness time in the header",
   ".pc-meter-reset :: meter reset time",
-  ".home-fresh :: freshness time",
   ".hq-group-sum :: group sum figure",
   ".hq-balance :: balance figure, a money amount",
   ".activity-day-meta :: day count of activity",

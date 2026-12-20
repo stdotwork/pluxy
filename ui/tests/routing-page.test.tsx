@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { type Account, api, type RouteLeftOut, type RoutePlan, type RouteStep } from "../kit/api";
 import type { CoreSettings } from "../kit/api/settings";
+import { FrameContext, frameFreshness, useFrameSlot } from "../kit/appFrame";
 import type { CallOptions, Host, Method, Reply } from "../kit/host";
 import { RoutingPage } from "../kit/pages/routing";
 import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
@@ -14,6 +16,16 @@ afterEach(() => {
   restoreDom();
   forgetWindows();
 });
+
+function InFrame(props: { children: ComponentChildren }) {
+  const framed = useFrameSlot();
+  return (
+    <FrameContext.Provider value={framed.slot}>
+      <span data-part="freshness">{frameFreshness(framed.frame)}</span>
+      {props.children}
+    </FrameContext.Provider>
+  );
+}
 
 const account = (id: string, more: Partial<Account> = {}): Account => ({
   id,
@@ -1194,7 +1206,7 @@ test("a failed refresh over loaded data keeps the page under the stale notice", 
   expect(live.text()).toContain("a1");
 });
 
-test("a failed refresh keeps the previous freshness stamp instead of saying Updated just now", async () => {
+test("a failed refresh keeps the previous freshness stamp in the header instead of saying Updated just now", async () => {
   const realNow = Date.now;
   let clock = Date.UTC(2026, 10, 27, 22, 27, 0);
   Date.now = () => clock;
@@ -1229,10 +1241,15 @@ test("a failed refresh keeps the previous freshness stamp instead of saying Upda
     } as unknown as Kit;
     const live = await mountIn(
       <KitContext.Provider value={kit}>
-        <RoutingPage />
+        <InFrame>
+          <RoutingPage />
+        </InFrame>
       </KitContext.Provider>,
     );
-    const fresh = () => all(live.root, "span").find((n) => attr(n, "class") === "routing-fresh");
+    const fresh = () =>
+      all(live.root, "span").find((n) => attr(n, "data-part") === "freshness")?.childNodes[0] as
+        | FakeNode
+        | undefined;
     expect(fresh()?.textContent).toBe("Updated just now");
     const initialTitle = fresh() ? attr(fresh() as FakeNode, "title") : undefined;
 
