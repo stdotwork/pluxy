@@ -9,11 +9,17 @@ const t = strings("settingGroup", {
   none: "No setting matches that.",
 });
 
-export function SettingsColumn(props: { children: ComponentChildren; class?: string; search?: boolean }) {
+export function SettingsColumn(props: {
+  children: ComponentChildren;
+  class?: string;
+  search?: boolean;
+  width?: "reading" | "full";
+}) {
   return (
     <div
       class={props.class ? `settings-column ${props.class}` : "settings-column"}
       data-part="settings-column"
+      data-width={props.width}
     >
       {props.search ? <SettingsSearchScope>{props.children}</SettingsSearchScope> : props.children}
     </div>

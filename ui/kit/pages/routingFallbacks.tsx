@@ -1,7 +1,8 @@
-import { Fragment } from "preact";
 import { useId, useState } from "preact/hooks";
 import { type Account, type Chain, problem, type ServedModel } from "../api";
+import { Select } from "../base";
 import type { Tagged } from "../host";
+import { Icon } from "../icons";
 import { ProviderMark, providerName, StatePane, tryAgainWord, useNaming } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -39,6 +40,8 @@ const t = strings("routing.fallbacks", {
   failed: "Could not read the fallbacks.",
   managedOnHome: "Managed on your home {home}: change fallbacks there, and this pluxy follows.",
   yaml: "pluxy's settings file is CLIProxyAPI's config.yaml, which cannot hold fallbacks. Move it to pluxy's own format with pluxy import cpa, then add fallbacks here.",
+  asked: "Asked for",
+  chainFor: "Steps for {model}",
   edit: "Edit",
   editFor: "Edit the fallback for {model}",
   remove: "Remove…",
@@ -57,8 +60,6 @@ const t = strings("routing.fallbacks", {
   anyKind: "Default kind",
   only: "Only some accounts",
   onlyFor: "Only some accounts, step {n}",
-  up: "↑",
-  down: "↓",
   upFor: "Move step {n} up",
   downFor: "Move step {n} down",
   removeStep: "Remove step",
@@ -115,6 +116,7 @@ function Editor(props: {
       <label class="field" data-part="field">
         <span class="label">{t("asks")}</span>
         <input
+          type="text"
           data-slot="input"
           class="mono"
           list={listed}
@@ -135,11 +137,14 @@ function Editor(props: {
               : [...props.providers, s.provider];
           return (
             <li key={s.id} class="fallback-step">
-              <span class="fallback-n num">{n}</span>
+              <span class="fallback-n num" aria-hidden="true">
+                {n}
+              </span>
               <div class="fallback-fields">
                 <label class="field" data-part="field">
                   <span class="label">{t("model")}</span>
                   <input
+                    type="text"
                     data-slot="input"
                     class="mono"
                     aria-label={t("modelFor", { n })}
@@ -161,46 +166,42 @@ function Editor(props: {
                     }}
                   />
                 </label>
-                <label class="field" data-part="field">
-                  <span class="label">{t("provider")}</span>
-                  <select
-                    data-slot="select-trigger"
-                    aria-label={t("providerFor", { n })}
+                <div class="field" data-part="field">
+                  <span class="label" aria-hidden="true">
+                    {t("provider")}
+                  </span>
+                  <Select
+                    label={t("providerFor", { n })}
                     value={s.provider}
-                    onChange={(e) =>
-                      props.onChange(changeStep(d, s.id, { provider: e.currentTarget.value, accounts: [] }))
-                    }
-                  >
-                    <option value="">{t("anyProvider")}</option>
-                    {providers.map((id) => (
-                      <option key={id} value={id}>
-                        {providerName(id)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label class="field" data-part="field">
-                  <span class="label">{t("kind")}</span>
-                  <select
-                    data-slot="select-trigger"
-                    aria-label={t("kindFor", { n })}
+                    options={[
+                      { value: "", label: t("anyProvider") },
+                      ...providers.map((id) => ({ value: id, label: providerName(id) })),
+                    ]}
+                    onChange={(provider) => props.onChange(changeStep(d, s.id, { provider, accounts: [] }))}
+                  />
+                </div>
+                <div class="field" data-part="field">
+                  <span class="label" aria-hidden="true">
+                    {t("kind")}
+                  </span>
+                  <Select
+                    label={t("kindFor", { n })}
                     value={s.kind}
-                    onChange={(e) => {
-                      const kind = e.currentTarget.value;
+                    options={[
+                      { value: "", label: t("anyKind") },
+                      ...kindsOf(props.accounts, s.provider, s.kind).map((k) => ({
+                        value: k,
+                        label: kindOption(k),
+                      })),
+                    ]}
+                    onChange={(kind) => {
                       const kept = kind
                         ? s.accounts.filter((id) => props.accounts.find((a) => a.id === id)?.kind === kind)
                         : s.accounts;
                       props.onChange(changeStep(d, s.id, { kind, accounts: kept }));
                     }}
-                  >
-                    <option value="">{t("anyKind")}</option>
-                    {kindsOf(props.accounts, s.provider, s.kind).map((k) => (
-                      <option key={k} value={k}>
-                        {kindOption(k)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  />
+                </div>
               </div>
               {s.provider && accounts.length > 0 && (
                 <fieldset class="fallback-accounts" aria-label={t("onlyFor", { n })}>
@@ -226,20 +227,26 @@ function Editor(props: {
                 </fieldset>
               )}
               <span class="fallback-step-actions">
-                <Button
-                  disabled={i === 0}
-                  label={t("upFor", { n })}
-                  onClick={() => props.onChange(moveStep(d, s.id, "up"))}
-                >
-                  {t("up")}
-                </Button>
-                <Button
-                  disabled={i === d.steps.length - 1}
-                  label={t("downFor", { n })}
-                  onClick={() => props.onChange(moveStep(d, s.id, "down"))}
-                >
-                  {t("down")}
-                </Button>
+                <span class="routing-arrow" data-direction="up">
+                  <Button
+                    variant="ghost"
+                    disabled={i === 0}
+                    label={t("upFor", { n })}
+                    onClick={() => props.onChange(moveStep(d, s.id, "up"))}
+                  >
+                    <Icon name="chevron" size={14} />
+                  </Button>
+                </span>
+                <span class="routing-arrow" data-direction="down">
+                  <Button
+                    variant="ghost"
+                    disabled={i === d.steps.length - 1}
+                    label={t("downFor", { n })}
+                    onClick={() => props.onChange(moveStep(d, s.id, "down"))}
+                  >
+                    <Icon name="chevron" size={14} />
+                  </Button>
+                </span>
                 <Button
                   variant="ghost"
                   label={t("removeStepFor", { n })}
@@ -424,12 +431,41 @@ export function Fallbacks(props: {
             return (
               <div key={chain.name} class="fallback" data-part="fallback" data-open={isOpen ? "" : undefined}>
                 <div class="fallback-head">
-                  <span class="fallback-ask mono" title={chain.name}>
-                    {chain.name}
-                  </span>
+                  <div class="fallback-line">
+                    <span class="fallback-asked">
+                      <span class="fallback-asked-label">{t("asked")}</span>
+                      <span class="fallback-ask mono" title={chain.name}>
+                        {chain.name}
+                      </span>
+                    </span>
+                    <ol class="fallback-chain" aria-label={t("chainFor", { model: chain.name })}>
+                      {chain.steps.map((s, i) => {
+                        const parts = stepParts(s, naming.byId);
+                        return (
+                          <li key={`${i}:${s.model}`} class="fallback-node">
+                            <span class="fallback-link" aria-hidden="true">
+                              <Icon name="chevron" size={12} />
+                            </span>
+                            <span class="fallback-chip">
+                              {s.provider ? (
+                                <ProviderMark extension={s.provider} size="small" />
+                              ) : (
+                                <span class="fallback-any" aria-hidden="true" />
+                              )}
+                              <span class="fallback-step-text">
+                                <span class="fallback-chip-model mono">{parts.model}</span>
+                                {parts.detail && <span class="fallback-chip-detail">{parts.detail}</span>}
+                              </span>
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </div>
                   {!home && (
                     <span class="fallback-actions">
                       <Button
+                        variant="ghost"
                         label={t("editFor", { model: chain.name })}
                         onClick={() => open(draftOf(chain.name, chain.steps))}
                       >
@@ -439,33 +475,13 @@ export function Fallbacks(props: {
                         label={t("removeFor", { model: chain.name })}
                         confirmLabel={t("removeNow")}
                         question={t("removeQuestion", { model: chain.name })}
+                        variant="ghost"
                         onConfirm={() => remove(chain.name)}
                       >
                         {t("remove")}
                       </ConfirmButton>
                     </span>
                   )}
-                </div>
-                <div class="fallback-line">
-                  {chain.steps.map((s, i) => {
-                    const parts = stepParts(s, naming.byId);
-                    return (
-                      <Fragment key={`${i}:${s.model}`}>
-                        {i > 0 && (
-                          <span class="fallback-arrow" aria-hidden="true">
-                            {" → "}
-                          </span>
-                        )}
-                        <span class="fallback-chip">
-                          {s.provider && <ProviderMark extension={s.provider} size="small" />}
-                          <span class="fallback-step-text">
-                            <span class="fallback-chip-model mono">{parts.model}</span>
-                            {parts.detail && <span class="fallback-chip-detail">{` (${parts.detail})`}</span>}
-                          </span>
-                        </span>
-                      </Fragment>
-                    );
-                  })}
                 </div>
                 {isOpen && renderEditor(true)}
               </div>

@@ -129,6 +129,52 @@ const byLabel = (root: FakeNode, tag: string, label: string) => {
   return found;
 };
 const text = (root: FakeNode, tag: string) => all(root, tag).map((n) => n.textContent);
+const hasClass = (n: FakeNode, name: string) => (attr(n, "class") ?? "").split(" ").includes(name);
+const combobox = (root: FakeNode, label: string) => {
+  const found = all(root, "button").find(
+    (b) => attr(b, "role") === "combobox" && attr(b, "aria-label") === label,
+  );
+  if (!found) throw new Error(`no combobox labelled ${label}`);
+  return found;
+};
+const shownOptions = (root: FakeNode) => all(root, "div").filter((d) => attr(d, "role") === "option");
+async function choose(root: FakeNode, label: string, option: string) {
+  const box = combobox(root, label);
+  await act(async () => {
+    box.dispatchEvent(new Event("click"));
+  });
+  const found = shownOptions(root).find((d) => d.textContent === option);
+  if (!found) throw new Error(`no option ${option} in ${label}`);
+  await act(async () => {
+    found.dispatchEvent(new Event("click"));
+  });
+  expect(attr(box, "aria-expanded")).toBe("false");
+  expect(box.textContent).toBe(option);
+}
+async function optionsOf(root: FakeNode, label: string) {
+  const box = combobox(root, label);
+  await act(async () => {
+    box.dispatchEvent(new Event("click"));
+  });
+  const shown = shownOptions(root).map((d) => d.textContent);
+  await act(async () => {
+    box.dispatchEvent(new Event("click"));
+  });
+  return shown;
+}
+const chainsShown = (root: FakeNode) =>
+  all(root, "div")
+    .filter((n) => attr(n, "data-part") === "fallback")
+    .map((f) => ({
+      asked: all(f, "span").find((n) => hasClass(n, "fallback-ask"))?.textContent,
+      steps: all(f, "span")
+        .filter((n) => attr(n, "class") === "fallback-chip")
+        .map((chip) => {
+          const model = all(chip, "span").find((n) => hasClass(n, "fallback-chip-model"))?.textContent;
+          const detail = all(chip, "span").find((n) => hasClass(n, "fallback-chip-detail"))?.textContent;
+          return detail ? `${model} (${detail})` : model;
+        }),
+    }));
 const editors = (root: FakeNode) =>
   all(root, "form").filter((n) => attr(n, "data-part") === "fallback-editor");
 
@@ -522,9 +568,17 @@ test("fallbacks are lines of the model asked for and its steps in order", async 
       ],
     }),
   });
-  expect(page.text()).toContain(
-    "claude-opus-4-7 → claude-opus-4-7 (Claude, API keys) → gpt-5.5 (ChatGPT (Codex)) → g (Gemini, only g1)",
-  );
+  expect(chainsShown(page.root)).toEqual([
+    {
+      asked: "claude-opus-4-7",
+      steps: [
+        "claude-opus-4-7",
+        "claude-opus-4-7 (Claude, API keys)",
+        "gpt-5.5 (ChatGPT (Codex))",
+        "g (Gemini, only g1)",
+      ],
+    },
+  ]);
 });
 
 test("the fallback editor lets each step pick an account kind and sends it on save", async () => {
@@ -550,16 +604,8 @@ test("the fallback editor lets each step pick an account kind and sends it on sa
   await act(async () => {
     step2Model.dispatchEvent(new Event("input"));
   });
-  const step2Provider = byLabel(page.root, "select", "Provider, step 2");
-  step2Provider.value = "pluxy/claude";
-  await act(async () => {
-    step2Provider.dispatchEvent(new Event("change"));
-  });
-  const step2Kind = byLabel(page.root, "select", "Account kind, step 2");
-  step2Kind.value = "api_key";
-  await act(async () => {
-    step2Kind.dispatchEvent(new Event("change"));
-  });
+  await choose(page.root, "Provider, step 2", "Claude");
+  await choose(page.root, "Account kind, step 2", "API keys");
   expect(stepAccounts(page.root, 2)).toEqual(["Backup key"]);
   await act(async () => {
     editors(page.root)[0]?.dispatchEvent(new Event("submit"));
@@ -581,8 +627,14 @@ test("the fallback editor lets each step pick an account kind and sends it on sa
 
 const stepAccounts = (root: FakeNode, n: number) =>
   text(byLabel(root, "fieldset", `Only some accounts, step ${n}`), "label");
-const kindChoices = (root: FakeNode, n: number) =>
-  text(byLabel(root, "select", `Account kind, step ${n}`), "option");
+const kindChoices = (root: FakeNode, n: number) => optionsOf(root, `Account kind, step ${n}`);
+const PROVIDER_LABEL: Record<string, string> = { "pluxy/claude": "Claude", "pluxy/gemini": "Gemini" };
+const KIND_LABEL: Record<string, string> = {
+  "": "Default kind",
+  oauth: "Subscriptions",
+  api_key: "API keys",
+  service_account: "service_account",
+};
 
 async function openEditorOnStep2(page: { root: FakeNode }, provider: string) {
   await act(async () => {
@@ -603,19 +655,11 @@ async function openEditorOnStep2(page: { root: FakeNode }, provider: string) {
 }
 
 async function chooseProvider(page: { root: FakeNode }, provider: string) {
-  const select = byLabel(page.root, "select", "Provider, step 2");
-  select.value = provider;
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
+  await choose(page.root, "Provider, step 2", PROVIDER_LABEL[provider] ?? provider);
 }
 
 async function chooseKind(page: { root: FakeNode }, n: number, kind: string) {
-  const select = byLabel(page.root, "select", `Account kind, step ${n}`);
-  select.value = kind;
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
+  await choose(page.root, `Account kind, step ${n}`, KIND_LABEL[kind] ?? kind);
 }
 
 const mixedAccounts = ok({
@@ -633,11 +677,16 @@ test("the kind choice offers the kinds of the chosen provider's accounts, or of 
   await act(async () => {
     button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
   });
-  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys", "service_account"]);
+  expect(await kindChoices(page.root, 2)).toEqual([
+    "Default kind",
+    "Subscriptions",
+    "API keys",
+    "service_account",
+  ]);
   await chooseProvider(page, "pluxy/claude");
-  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys"]);
+  expect(await kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys"]);
   await chooseProvider(page, "pluxy/gemini");
-  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "API keys", "service_account"]);
+  expect(await kindChoices(page.root, 2)).toEqual(["Default kind", "API keys", "service_account"]);
 });
 
 test("a kind narrows the accounts a step can name", async () => {
@@ -698,8 +747,13 @@ test("a saved kind no account has is still shown and kept when the step is saved
   await act(async () => {
     button(fallback, "Edit").dispatchEvent(new Event("click"));
   });
-  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys", "retired_kind"]);
-  expect(byLabel(page.root, "select", "Account kind, step 2").value).toBe("retired_kind");
+  expect(await kindChoices(page.root, 2)).toEqual([
+    "Default kind",
+    "Subscriptions",
+    "API keys",
+    "retired_kind",
+  ]);
+  expect(combobox(page.root, "Account kind, step 2").textContent).toBe("retired_kind");
   await act(async () => {
     editors(page.root)[0]?.dispatchEvent(new Event("submit"));
   });
@@ -1401,13 +1455,8 @@ async function ask(page: { root: FakeNode }, model: string, event: "input" | "ch
   await settle();
 }
 
-async function pickAccount(page: { root: FakeNode }, id: string) {
-  const select = all(preview(page.root), "select")[0];
-  if (!select) throw new Error("no account choice");
-  select.value = id;
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
+async function pickAccount(page: { root: FakeNode }, name: string) {
+  await choose(page.root, "Account", name);
   await settle();
 }
 
@@ -1945,7 +1994,9 @@ const managedOnHome = (home: string) => ({
 test("on a device its home manages, every rule is shown turned off, naming the home", async () => {
   const page = await mountRules({ "GET /settings/schema": ok(managedOnHome("studio")) });
   const rows = all(page.root, "div").filter(
-    (d) => attr(d, "data-part") === "setting-row" && all(d, "input").length + all(d, "select").length > 0,
+    (d) =>
+      attr(d, "data-part") === "setting-row" &&
+      all(d, "input").length + all(d, "button").filter((b) => attr(b, "role") === "combobox").length > 0,
   );
   expect(rows.length).toBeGreaterThan(10);
   for (const row of rows) {
@@ -1975,7 +2026,9 @@ test("on a device its home manages, fallbacks are listed with no way to add, edi
   expect(page.text()).toContain(
     "Managed on your home studio: change fallbacks there, and this pluxy follows.",
   );
-  expect(page.text()).toContain("smartclaude-opus-4-7 → gpt-5.5 (ChatGPT (Codex))");
+  expect(chainsShown(page.root)).toEqual([
+    { asked: "smart", steps: ["claude-opus-4-7", "gpt-5.5 (ChatGPT (Codex))"] },
+  ]);
   const labels = all(page.root, "button").map((b) => attr(b, "aria-label") ?? b.textContent);
   expect(labels).not.toContain("+ Add a fallback");
   expect(labels).not.toContain("Edit the fallback for smart");
