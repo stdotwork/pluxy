@@ -17,15 +17,15 @@ const TOP_TIER = {
   },
   bg: {
     light:
-      "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 26%, transparent), color-mix(in srgb, var(--px-tier-hue) 9%, transparent) 55%, color-mix(in srgb, var(--px-tier-hue) 20%, transparent))",
-    dark: "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 40%, transparent), color-mix(in srgb, var(--px-tier-hue) 14%, transparent) 55%, color-mix(in srgb, var(--px-tier-hue) 30%, transparent))",
+      "linear-gradient(120deg, color-mix(in srgb, var(--px-tier-hue) 24%, transparent), color-mix(in srgb, var(--px-tier-hue-2) 20%, transparent))",
+    dark: "linear-gradient(120deg, color-mix(in srgb, var(--px-tier-hue) 38%, transparent), color-mix(in srgb, var(--px-tier-hue-2) 30%, transparent))",
   },
   border: { light: "color-mix(in srgb, var(--px-tier-hue) 55%, transparent)" },
   weight: { light: "600" },
   ornament: {
     light:
-      "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 25%, white) 40%, var(--px-tier-hue) 62%, color-mix(in srgb, var(--px-tier-hue) 45%, white))",
-    dark: "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 35%, white) 40%, var(--px-tier-hue) 62%, color-mix(in srgb, var(--px-tier-hue) 55%, white))",
+      "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 30%, white) 45%, var(--px-tier-hue-2))",
+    dark: "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 30%, white) 45%, var(--px-tier-hue-2))",
   },
   sheen: {
     light: "color-mix(in srgb, white 75%, transparent)",
@@ -497,7 +497,8 @@ export const TOKENS = {
     dark: "color-mix(in srgb, var(--px-tone-muted) 16%, transparent)",
   },
   "tier.look": { light: "accent" },
-  "tier.hue": { light: "var(--px-color-accent)" },
+  "tier.hue": { light: "#6d4ae8", dark: "#9b85ff" },
+  "tier.hue-2": { light: "#d4488f", dark: "#f08ac0" },
   "tier.500.fg": TOP_TIER.fg,
   "tier.500.bg": TOP_TIER.bg,
   "tier.500.border": TOP_TIER.border,

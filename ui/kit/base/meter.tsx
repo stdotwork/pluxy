@@ -1,5 +1,6 @@
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
+import { useThresholds } from "../meter";
 import { strings } from "../strings";
 import { PlanPill } from "./pill";
 import { type PoolInput, poolMaths, type SegmentMaths, segmentOf, type WindowReading } from "./pool";
@@ -241,12 +242,22 @@ export function WindowMeter(props: {
         ? resetText(resetsAt, now)
         : undefined);
   const unreported = props.unreported !== undefined || left === undefined;
+  const thresholds = useThresholds();
+  const level =
+    unreported || props.stale || left === undefined
+      ? undefined
+      : left <= 0
+        ? "out"
+        : left < thresholds.low
+          ? "low"
+          : undefined;
   return (
     <div
       class="b-meter"
       data-part="window-meter"
       data-stale={props.stale ? "" : undefined}
       data-unreported={unreported ? "" : undefined}
+      data-level={level}
       style={props.colour ? { "--b-colour": props.colour } : undefined}
     >
       <div class="b-meter-grid">

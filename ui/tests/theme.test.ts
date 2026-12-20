@@ -792,7 +792,7 @@ describe("T3 Code themes", () => {
 describe("plan badge looks", () => {
   const choose = (c: Partial<Choices>): Choices => ({ ...DEFAULT_CHOICES, ...c });
   const accentBg =
-    "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 26%, transparent), color-mix(in srgb, var(--px-tier-hue) 9%, transparent) 55%, color-mix(in srgb, var(--px-tier-hue) 20%, transparent))";
+    "linear-gradient(120deg, color-mix(in srgb, var(--px-tier-hue) 24%, transparent), color-mix(in srgb, var(--px-tier-hue-2) 20%, transparent))";
   const metalBg =
     "linear-gradient(135deg, color-mix(in srgb, #b8860b 26%, transparent), color-mix(in srgb, #b8860b 10%, transparent))";
   const metalSecondBg =

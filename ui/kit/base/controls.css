@@ -39,7 +39,7 @@
     padding: 0 calc(var(--b-s) * 1);
     border-radius: var(--px-shape-radius-chip);
     background: color-mix(in srgb, var(--px-color-text) 6%, transparent);
-    color: var(--px-color-text-subtle);
+    color: color-mix(in srgb, var(--px-color-text-subtle) 75%, var(--px-color-text));
     font-size: var(--px-font-size-label);
     line-height: 16px;
     text-align: center;
@@ -259,7 +259,7 @@
   }
 
   .b-group-label > .b-group-meta {
-    order: 2;
+    margin-inline-start: calc(var(--b-s) * -0.5);
     color: var(--px-color-text-subtle);
     font-weight: normal;
   }

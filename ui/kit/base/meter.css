@@ -134,6 +134,14 @@
     background: color-mix(in srgb, var(--b-colour) var(--px-quota-bar-strength), transparent);
   }
 
+  .b-meter[data-level="low"] .b-bar > .b-bar-clip > .b-bar-fill {
+    background: var(--px-tone-warn);
+  }
+
+  .b-meter[data-level="out"] .b-meter-number {
+    color: var(--px-tone-bad-text);
+  }
+
   .b-bar-refill {
     position: absolute;
     inset-block: 0;
