@@ -353,9 +353,9 @@ export function RequestsPage() {
   const accountFor = (id: string) => accounts.data?.accounts.find((a) => a.id === id || a.public_id === id);
   const idOf = (id: string) => accountFor(id)?.id ?? id;
   const editable = (id: string) => accountFor(id)?.source !== "config";
-  const detailName = (id: string, stored?: string) => {
+  const choiceName = (id: string) => {
     const account = accountFor(id);
-    const name = naming.byId(id, stored);
+    const name = naming.byId(id);
     if (
       !account?.extension ||
       !accounts.data?.accounts.some((a) => a.id !== account.id && naming.of(a) === name)
@@ -534,7 +534,8 @@ export function RequestsPage() {
               <RequestPane
                 key={opened.seq}
                 event={opened}
-                name={detailName}
+                name={naming.byId}
+                choiceName={choiceName}
                 idOf={idOf}
                 editable={editable}
                 keys={keys.data?.keys}
