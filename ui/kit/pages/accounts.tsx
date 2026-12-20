@@ -566,7 +566,6 @@ function useAccountList(active: boolean) {
   const followed = useCoreEvents(LIST_EVENTS, (signal) => {
     if (!watching) return;
     if (signal.kind === "resync") {
-      if (reads.accounts.phase === "loading") return;
       pending.current.clear();
       void again();
       return;

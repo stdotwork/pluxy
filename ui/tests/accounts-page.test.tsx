@@ -72,7 +72,7 @@ interface Call {
 }
 
 async function mount(
-  replies: (Reply<unknown> | "pending")[],
+  replies: (Reply<unknown> | Promise<Reply<unknown>> | "pending")[],
   more: {
     events?: Host["events"];
     status?: Reply<unknown>[];
@@ -419,12 +419,14 @@ test("without events the list is read every 10 seconds, but not while Select is 
   expect(page.reads()).toBe(4);
 });
 
-async function followingAccounts() {
+async function followingAccounts(first?: Promise<Reply<unknown>>) {
   jest.useFakeTimers();
   let send: ((event: CoreEvent) => void) | undefined;
   let disconnect: (() => void) | undefined;
   const page = await mount(
-    [reply(account("a", { no_quota: "unsupported" }), account("b", { disabled: true }))],
+    first
+      ? [first, reply(account("after"))]
+      : [reply(account("a", { no_quota: "unsupported" }), account("b", { disabled: true }))],
     {
       events(_types, on, ended) {
         send = on;
@@ -502,6 +504,19 @@ test("lost events, reconnecting and returning to Accounts catch up even before t
   expect(page.paths()).toEqual([]);
   await click(button(page.root, "Done"));
   expect(page.paths()).toEqual(fullList);
+});
+
+test("a reconnect during the first read catches up as soon as the stale reply arrives", async () => {
+  const first = Promise.withResolvers<Reply<unknown>>();
+  const page = await followingAccounts(first.promise);
+  await act(async () => page.disconnect());
+  await advance(1_000);
+  await page.emit("ready");
+  expect(page.reads()).toBe(1);
+  await act(async () => first.resolve(reply(account("before"))));
+  await settle();
+  expect(rowNames(page.root)).toEqual(["after"]);
+  expect(page.reads()).toBe(2);
 });
 
 test("a stalled snapshot times out and a later round can recover", async () => {
