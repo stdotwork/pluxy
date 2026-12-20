@@ -484,7 +484,6 @@ export function Shell(props: {
   const events = useMemo(() => createEventHub(host), [host]);
   const homeLink = useHomeLink(host, events, signedIn);
   const management = useMemo(() => api(host), [host]);
-  const needsYou = useNeedsYou(management, events, signedIn);
 
   const unauthorized = useCallback(() => {
     host.signOut();
@@ -631,6 +630,7 @@ export function Shell(props: {
   const flow = route?.kind === "flow";
   const focusedSetup = flow && gate.first === true;
   const framed = !ground && !flow;
+  const needsYou = useNeedsYou(management, events, signedIn && framed);
   const brand = props.brand ?? "pluxy";
   const shownTitle = route ? titleOf(route) : "";
   const title = route && signedIn ? `${shownTitle} · ${brand}` : brand;
