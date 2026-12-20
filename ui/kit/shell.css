@@ -739,7 +739,7 @@
     position: relative;
     z-index: 1;
     gap: calc(var(--s) * 2) calc(var(--s) * 3);
-    min-height: calc(var(--px-size-header) + 4px);
+    min-height: var(--px-size-header);
     padding-block: calc(var(--s) * 2);
     padding-inline: var(--gutter);
     flex-wrap: wrap;
@@ -1288,7 +1288,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--s) * 3);
-    min-height: calc(var(--px-size-header) + 4px);
+    min-height: var(--px-size-header);
     padding: calc(var(--s) * 2) calc(var(--s) * 3) calc(var(--s) * 2) calc(var(--s) * 6);
     border-bottom: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 60%, transparent);
   }
