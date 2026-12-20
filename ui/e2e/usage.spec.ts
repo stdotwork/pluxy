@@ -291,6 +291,9 @@ test("Usage keeps price fields together on desktop and chart dates apart on a ph
   await goTo(page, "Usage");
   const prices = page.getByRole("region", { name: "Prices you set" });
   const rates = prices.getByRole("spinbutton");
+  await expect(rates).toHaveCount(0);
+  await prices.getByRole("button", { name: "Add a price" }).click();
+  await expect(prices.getByLabel("Model", { exact: true })).toBeFocused();
   await expect(rates).toHaveCount(5);
   await page.evaluate(() => document.fonts.ready);
   const rows = await rates.evaluateAll((fields) => fields.map((field) => field.getBoundingClientRect().y));

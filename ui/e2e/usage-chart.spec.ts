@@ -51,6 +51,21 @@ test("keyboard and hover share an exact readout and restore the focused day on p
   await expect(focus).toBeFocused();
 });
 
+test("a model used without a price is one press from its price form, and Cancel puts focus back", async ({
+  page,
+}) => {
+  const prices = page.getByRole("region", { name: "Prices you set" });
+  const set = prices.getByRole("list", { name: "Used without a price" }).getByRole("button").first();
+  const model = ((await set.getAttribute("aria-label")) ?? "").replace(/^Set a price for /, "");
+  expect(model).not.toBe("");
+  await set.click();
+  await expect(prices.getByLabel("Model", { exact: true })).toHaveValue(model);
+  await expect(prices.getByLabel("Input", { exact: true })).toBeFocused();
+  await prices.getByRole("button", { name: "Cancel" }).click();
+  await expect(prices.getByRole("spinbutton")).toHaveCount(0);
+  await expect(prices.getByRole("button", { name: "Add a price" })).toBeFocused();
+});
+
 test.describe("touch", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 844 }, locale: "de-DE" });
   test("a tap leaves the date and count above the plot without a floating tooltip", async ({ page }) => {

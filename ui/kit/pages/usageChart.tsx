@@ -10,12 +10,17 @@ const t = strings("usage.chart", {
   succeeded: "Succeeded",
   failed: "Failed",
   tokensLegend: "Tokens",
-  figures: "{day}: {requests} requests, {failed} failed",
-  figuresOne: "{day}: 1 request, {failed} failed",
-  figuresThrough: "{day}: {percent} went through, of {requests} requests",
-  figuresThroughOne: "{day}: {percent} went through, of 1 request",
-  figuresNone: "{day}: no requests",
-  figuresTokens: "{day}: {tokens} tokens",
+  partRequests: "{requests} requests",
+  partRequestsOne: "1 request",
+  partFailed: "{failed} failed",
+  partThrough: "{percent} went through",
+  partOf: "of {requests} requests",
+  partOfOne: "of 1 request",
+  partNone: "no requests",
+  partTokens: "{tokens} tokens",
+  partCharged: "{charged} paid on API keys",
+  partSubscription: "{subscription} covered by subscriptions",
+  partNoPrice: "no price",
   sum: "{requests} requests in the last {range}, {failed} failed",
   sumOne: "1 request in the last {range}, {failed} failed",
   sumThrough: "{percent} went through in the last {range}",
@@ -31,11 +36,9 @@ const t = strings("usage.chart", {
   tokens: "Tokens",
   charged: "Paid on API keys",
   subscription: "Covered by subscriptions",
-  figuresSpend: "{day}: {charged} paid on API keys, {subscription} covered by subscriptions",
   sumSpend:
     "{charged} paid on API keys in the last {range}, and {subscription} covered by your subscriptions",
   sumNoPrice: "pluxy knows no price for the models used in the last {range}",
-  figuresNoPrice: "{day}: no price",
   noPrice: "No price",
 });
 
@@ -58,27 +61,66 @@ export const barName = (bar: Bar, unit: "hour" | "day") =>
     ? `${formatTime(bar.start, "day")}, ${formatTime(bar.start, "clock")}`
     : formatTime(bar.start, "day");
 
-export const barFigures = (bar: Bar, unit: "hour" | "day", metric: Metric = "requests", noPrice = false) => {
-  const day = barName(bar, unit);
-  if (metric === "spend" && noPrice) return t("figuresNoPrice", { day });
-  if (metric === "spend")
-    return t("figuresSpend", {
-      day,
-      charged: exactMoney(bar.cost),
-      subscription: exactMoney(bar.subscription),
-    });
-  if (metric === "tokens") return t("figuresTokens", { day, tokens: bar.tokens.toLocaleString() });
-  if (metric === "through") {
-    if (bar.requests === 0) return t("figuresNone", { day });
-    const percent = succeededPercent(bar.requests - bar.failed, bar.requests);
-    return bar.requests === 1
-      ? t("figuresThroughOne", { day, percent })
-      : t("figuresThrough", { day, percent, requests: bar.requests });
+type Outcome = "success" | "failure" | "charged" | "subscription";
+type FigurePart = { text: string; mark?: Outcome };
+
+export function barParts(bar: Bar, metric: Metric = "requests", noPrice = false): FigurePart[] {
+  switch (metric) {
+    case "spend":
+      return noPrice
+        ? [{ text: t("partNoPrice") }]
+        : [
+            { mark: "charged", text: t("partCharged", { charged: exactMoney(bar.cost) }) },
+            {
+              mark: "subscription",
+              text: t("partSubscription", { subscription: exactMoney(bar.subscription) }),
+            },
+          ];
+    case "tokens":
+      return [{ mark: "success", text: t("partTokens", { tokens: bar.tokens.toLocaleString() }) }];
+    case "through":
+      if (bar.requests === 0) return [{ text: t("partNone") }];
+      return [
+        {
+          mark: "success",
+          text: t("partThrough", { percent: succeededPercent(bar.requests - bar.failed, bar.requests) }),
+        },
+        { text: bar.requests === 1 ? t("partOfOne") : t("partOf", { requests: bar.requests }) },
+      ];
+    case "requests":
+      return [
+        { text: bar.requests === 1 ? t("partRequestsOne") : t("partRequests", { requests: bar.requests }) },
+        { mark: "failure", text: t("partFailed", { failed: bar.failed }) },
+      ];
+    default: {
+      const exhaustive: never = metric;
+      return exhaustive;
+    }
   }
-  return bar.requests === 1
-    ? t("figuresOne", { day, failed: bar.failed })
-    : t("figures", { day, requests: bar.requests, failed: bar.failed });
-};
+}
+
+export const barFigures = (bar: Bar, unit: "hour" | "day", metric: Metric = "requests", noPrice = false) =>
+  `${barName(bar, unit)}: ${barParts(bar, metric, noPrice)
+    .map((part) => part.text)
+    .join(", ")}`;
+
+function Tip(props: { bar: Bar; unit: "hour" | "day"; metric: Metric; noPrice: boolean }) {
+  return (
+    <>
+      <span class="chart-tip-day">
+        {barName(props.bar, props.unit)}
+        <span class="chart-tip-sep">: </span>
+      </span>
+      {barParts(props.bar, props.metric, props.noPrice).map((part, i) => (
+        <span class="chart-tip-row" key={part.text}>
+          {i > 0 && <span class="chart-tip-sep">, </span>}
+          <i class="chart-swatch" data-outcome={part.mark} aria-hidden="true" />
+          {part.text}
+        </span>
+      ))}
+    </>
+  );
+}
 
 export function barLabel(bar: Bar, index: number, count: number, unit: "hour" | "day"): string | undefined {
   const fromEnd = count - 1 - index;
@@ -89,6 +131,7 @@ export function barLabel(bar: Bar, index: number, count: number, unit: "hour" | 
 }
 
 const LABEL_CHAR_W = 7;
+const AXIS_CHAR_W = 7.5;
 const LABEL_GAP = 12;
 
 function axisLabels(bars: Bar[], unit: "hour" | "day", width: number, slot: number) {
@@ -184,7 +227,7 @@ export function UsageChart(props: {
             ? "—"
             : money(peak)
           : peak.toLocaleString();
-  const left = Math.max(LEFT, top.length * LABEL_CHAR_W + 6);
+  const left = Math.max(LEFT, Math.ceil(top.length * AXIS_CHAR_W) + 12);
   const slot = (W - left) / Math.max(1, bars.length);
   const barW = Math.min(slot * 0.62, 64);
   const labels = axisLabels(bars, unit, W, slot);
@@ -329,6 +372,13 @@ export function UsageChart(props: {
                     d={column(paired ? x + width + gap : x, width, secondTop, paired ? y(0) : firstTop)}
                   />
                 )}
+                {paired && second > 0 && y(0) - secondTop > 2 && width > 2 && (
+                  <path
+                    class="chart-edge"
+                    fill-rule="evenodd"
+                    d={`${column(x + width + gap, width, secondTop, y(0))}${column(x + width + gap + 1, width - 2, secondTop + 1, y(0))}`}
+                  />
+                )}
                 {label && (
                   <text class="chart-label" x={label.x} y={H - 6} text-anchor="middle">
                     {label.text}
@@ -345,7 +395,7 @@ export function UsageChart(props: {
             data-left={centre > W / 2 ? "" : undefined}
             style={{ "--chart-cursor": `${(centre / W) * 100}%`, "--chart-offset": `${barW / 2 + 12}px` }}
           >
-            {readout}
+            <Tip bar={active} unit={unit} metric={metric} noPrice={noPrice} />
           </div>
         )}
       </div>

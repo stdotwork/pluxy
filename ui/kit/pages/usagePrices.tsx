@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { CoreSettings, ModelPrice } from "../api/settings";
 import { Button, Skeleton } from "../base";
@@ -31,6 +31,11 @@ const t = strings("usage.prices", {
   thinking: "Thinking output",
   optional: "optional",
   save: "Save price",
+  add: "Add a price",
+  cancel: "Cancel",
+  set: "Set a price",
+  setLabel: "Set a price for {model}",
+  missing: "Used without a price",
   edit: "Edit",
   editLabel: "Edit the price of {model}",
   remove: "Remove",
@@ -79,8 +84,18 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(0);
+  const formBox = useRef<HTMLDivElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const list = useId();
   const prices = settings?.models.prices ?? (settings ? {} : undefined);
+
+  useEffect(() => {
+    if (!opened) return;
+    const fields = [...(formBox.current?.querySelectorAll("input") ?? [])];
+    (fields.find((input) => input.value === "") ?? fields[0])?.focus();
+  }, [opened]);
 
   useEffect(() => {
     let live = true;
@@ -131,7 +146,16 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
       await write(withPrice(prices ?? {}, parsed.model, parsed.price), t("saved", { model: parsed.model }))
     ) {
       setForm(EMPTY_PRICE_FORM);
+      setOpen(false);
     }
+  };
+
+  const start = (next: PriceForm) => {
+    setForm(next);
+    setError(undefined);
+    setDone(undefined);
+    setOpen(true);
+    setOpened((n) => n + 1);
   };
 
   if (loadError) return <Notice tone="danger">{loadError}</Notice>;
@@ -142,6 +166,7 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
       </div>
     );
   const entries = Object.entries(prices).sort(([a], [b]) => a.localeCompare(b));
+  const missing = props.unpriced.filter((model) => !Object.hasOwn(prices, model));
   const field = (name: PriceField, label: string, optional: boolean) => (
     <label class="usage-price-field">
       <span>
@@ -164,40 +189,75 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
   return (
     <section class="usage-prices" data-part="usage-prices" aria-label={t("title")}>
       <div class="usage-section-head">
-        <h2>
-          <Icon name="coins" />
-          {t("title")}
-        </h2>
-        <span>{t("units")}</span>
+        <div class="usage-section-title">
+          <h2>
+            <Icon name="coins" />
+            {t("title")}
+          </h2>
+          <p class="usage-unpriced">{t("about")}</p>
+        </div>
+        <div class="usage-section-actions">
+          <span>{t("units")}</span>
+          <Button size="small" icon="plus" buttonRef={addButton} onClick={() => start(EMPTY_PRICE_FORM)}>
+            {t("add")}
+          </Button>
+        </div>
       </div>
-      <p class="usage-unpriced">{t("about")}</p>
       {entries.length === 0 ? (
         <p class="usage-price-empty">{t("none")}</p>
       ) : (
         <ul class="usage-price-list" data-part="usage-price-list">
           {entries.map(([model, price]) => (
             <li key={model}>
-              <span class="mono">{model}</span>
+              <span class="mono usage-price-model">{model}</span>
               <Rates price={price} />
-              <Button
-                variant="ghost"
-                size="small"
-                icon="pencil"
-                label={t("editLabel", { model })}
-                onClick={() => setForm(formFor(model, price))}
-              >
-                {t("edit")}
-              </Button>
-              <Button
-                variant="ghost"
-                size="small"
-                icon="trash"
-                label={t("removeLabel", { model })}
-                disabled={saving}
-                onClick={() => void write(withoutPrice(prices, model))}
-              >
-                {t("remove")}
-              </Button>
+              <span class="usage-price-actions">
+                <Button
+                  variant="ghost"
+                  size="small"
+                  icon="pencil"
+                  label={t("editLabel", { model })}
+                  onClick={() => start(formFor(model, price))}
+                >
+                  {t("edit")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  icon="trash"
+                  label={t("removeLabel", { model })}
+                  disabled={saving}
+                  onClick={() => void write(withoutPrice(prices, model))}
+                >
+                  {t("remove")}
+                </Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {missing.length > 0 && (
+        <ul class="usage-price-list" aria-label={t("missing")}>
+          <li class="usage-price-group" aria-hidden="true">
+            {t("missing")}
+            <span class="usage-price-count">{missing.length}</span>
+          </li>
+          {missing.map((model) => (
+            <li key={model} data-unpriced="">
+              <span class="mono usage-price-model" title={model}>
+                {model}
+              </span>
+              <span class="usage-price-actions">
+                <Button
+                  variant="ghost"
+                  size="small"
+                  icon="plus"
+                  label={t("setLabel", { model })}
+                  onClick={() => start({ ...EMPTY_PRICE_FORM, model })}
+                >
+                  {t("set")}
+                </Button>
+              </span>
             </li>
           ))}
         </ul>
@@ -207,13 +267,28 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
           <option key={name} value={name} />
         ))}
       </datalist>
-      <div class="usage-price-form" data-part="usage-price-form">
-        {field("model", t("model"), false)}
-        {rates.map((key) => field(key, FIELD_NAME[key], key !== "input" && key !== "output"))}
-        <Button variant="primary" icon="check" size="small" busy={saving} onClick={() => void save()}>
-          {t("save")}
-        </Button>
-      </div>
+      {open && (
+        <div class="usage-price-form" data-part="usage-price-form" ref={formBox}>
+          {field("model", t("model"), false)}
+          {rates.map((key) => field(key, FIELD_NAME[key], key !== "input" && key !== "output"))}
+          <div class="usage-price-buttons">
+            <Button
+              variant="ghost"
+              size="small"
+              onClick={() => {
+                setOpen(false);
+                setError(undefined);
+                addButton.current?.focus();
+              }}
+            >
+              {t("cancel")}
+            </Button>
+            <Button variant="primary" icon="check" size="small" busy={saving} onClick={() => void save()}>
+              {t("save")}
+            </Button>
+          </div>
+        </div>
+      )}
       {error && <Notice tone="danger">{error}</Notice>}
       {done && (
         <p class="usage-unpriced" role="status">

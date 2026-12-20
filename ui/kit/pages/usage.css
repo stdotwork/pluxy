@@ -2,7 +2,7 @@
   .activity.usage {
     --usage-line: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 75%, transparent);
     --usage-pad: calc(var(--s) * 5);
-    --usage-covered: var(--px-tone-good-text);
+    --usage-covered: var(--px-color-text-muted);
     container: usage / inline-size;
     gap: calc(var(--s) * 6);
     font-variant-numeric: tabular-nums;
@@ -78,11 +78,21 @@
 
   .usage-hotspot {
     flex-wrap: nowrap;
-    padding: calc(var(--s) * 2.5) var(--usage-pad);
+    padding: calc(var(--s) * 2) calc(var(--s) * 2) calc(var(--s) * 2) calc(var(--usage-pad) - var(--s));
     font-size: var(--px-font-size-mono);
-    border-radius: var(--px-shape-radius);
+    border: var(--px-shape-border) solid color-mix(in srgb, var(--px-tone-bad-text) 22%, transparent);
+    border-radius: var(--r-card);
     background: var(--px-tone-bad-surface);
     overflow-wrap: anywhere;
+  }
+
+  .usage-hotspot > p {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .usage-hotspot > .b-button {
+    flex: none;
   }
 
   .usage-hotspot > .icon,
@@ -258,7 +268,7 @@
   }
 
   .usage-chart .chart-bar[data-active] .chart-hit {
-    fill: var(--px-color-meter-track);
+    fill: color-mix(in srgb, var(--px-color-meter-track) 70%, transparent);
   }
 
   .usage-chart .chart-bar:focus {
@@ -279,15 +289,20 @@
   }
 
   .usage [data-outcome="charged"] {
-    --series: var(--px-color-info-foreground);
+    --series: var(--px-color-chart-success);
   }
 
   .usage [data-outcome="subscription"] {
-    --series: var(--usage-covered);
+    --series: color-mix(in srgb, var(--px-color-chart-success) 22%, transparent);
+    --series-edge: color-mix(in srgb, var(--px-color-chart-success) 70%, transparent);
   }
 
   .usage-chart path[data-outcome] {
     fill: var(--series);
+  }
+
+  .usage-chart .chart-edge {
+    fill: color-mix(in srgb, var(--px-color-chart-success) 70%, transparent);
   }
 
   .usage-chart-head,
@@ -314,22 +329,27 @@
     gap: var(--s) calc(var(--s) * 4);
   }
 
-  .usage-chart .chart-swatch {
+  .usage .chart-swatch {
     display: inline-block;
-    width: 9px;
-    height: 9px;
+    flex: none;
+    width: 8px;
+    height: 8px;
     margin-inline-end: calc(var(--s) * 1.5);
     border-radius: 2px;
     background: var(--series);
   }
 
+  .usage .chart-swatch[data-outcome="subscription"] {
+    box-shadow: inset 0 0 0 1px var(--series-edge);
+  }
+
   .chart-tooltip {
-    --tip-width: min(100%, 16rem);
     position: absolute;
     z-index: 1;
     top: 0;
-    left: clamp(0px, calc(var(--chart-cursor) + var(--chart-offset, 12px)), calc(100% - var(--tip-width)));
-    width: var(--tip-width);
+    left: calc(var(--chart-cursor) + var(--chart-offset, 12px));
+    width: max-content;
+    max-width: min(19rem, calc(100% - var(--chart-cursor) - var(--chart-offset, 12px)));
     pointer-events: none;
     background: var(--px-color-surface);
     color: var(--px-color-text);
@@ -343,7 +363,30 @@
   }
 
   .chart-tooltip[data-left] {
-    left: max(0px, calc(var(--chart-cursor) - var(--tip-width) - var(--chart-offset, 12px)));
+    left: auto;
+    right: calc(100% - var(--chart-cursor) + var(--chart-offset, 12px));
+    max-width: min(19rem, calc(var(--chart-cursor) - var(--chart-offset, 12px)));
+  }
+
+  .chart-tip-day {
+    display: block;
+    margin-bottom: var(--s);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .chart-tip-row {
+    display: flex;
+    align-items: center;
+    color: var(--px-color-text-muted);
+  }
+
+  .chart-tip-sep,
+  .chart-tip-row .chart-swatch:not([data-outcome]) {
+    visibility: hidden;
+  }
+
+  .chart-tip-sep {
+    position: absolute;
   }
 
   .usage-facts {
@@ -452,9 +495,8 @@
     min-width: 8em;
   }
 
-  .usage .table thead th.usage-covered-col {
-    width: 10em;
-    white-space: normal;
+  .usage .table thead th {
+    white-space: nowrap;
   }
 
   .usage-share {
@@ -495,49 +537,118 @@
 
   .usage-prices {
     display: grid;
-    gap: calc(var(--s) * 2);
+    gap: calc(var(--s) * 3);
+  }
+
+  .usage-section-head {
+    align-items: start;
+  }
+
+  .usage-section-title {
+    display: grid;
+    gap: var(--s);
+    flex: 1 1 20em;
+    min-width: 0;
+  }
+
+  .usage-section-actions {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 3);
+    font-size: var(--px-font-size-small);
+    color: var(--px-color-text-muted);
   }
 
   .usage-price-list {
     list-style: none;
     padding: 0;
-    margin: 0;
+    margin: 0 calc(var(--s) * -2);
     min-width: 0;
   }
 
-  .usage-price-list li,
-  .usage-rates {
+  .usage-price-list li {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: calc(var(--s) * 2);
+    gap: calc(var(--s) * 1) calc(var(--s) * 4);
+    min-height: 44px;
+    padding: calc(var(--s) * 1.5) calc(var(--s) * 2);
+    border-radius: var(--px-shape-radius);
+    font-size: var(--px-font-size-mono);
   }
 
-  .usage-price-list li {
-    border-top: var(--usage-line);
-    padding-block: calc(var(--s) * 3);
+  .usage-price-list li + li {
+    box-shadow: 0 -1px 0 color-mix(in srgb, var(--px-color-border) 60%, transparent);
   }
 
-  .usage-price-list li > .mono {
+  .usage-price-list li:is(:hover, :focus-within) {
+    background: color-mix(in srgb, var(--px-color-surface-raised) 75%, transparent);
+  }
+
+  .usage-price-model {
+    flex: 0 1 22em;
+    min-width: 0;
     overflow-wrap: anywhere;
   }
 
+  [data-unpriced] > .usage-price-model {
+    flex: 1 1 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .usage-price-list li.usage-price-group {
+    min-height: 32px;
+    gap: calc(var(--s) * 2);
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
+    color: var(--px-color-text-muted);
+    background: none;
+  }
+
+  .usage-price-count {
+    padding: 0 calc(var(--s) * 1.5);
+    border-radius: var(--r-chip);
+    background: var(--px-color-surface-raised);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .usage-price-group + li {
+    box-shadow: none;
+  }
+
   .usage-rates {
+    display: flex;
+    flex-wrap: wrap;
     flex: 1 1 auto;
-    gap: calc(var(--s) * 2) calc(var(--s) * 5);
-    margin-inline: calc(var(--s) * 2);
+    gap: calc(var(--s) * 1) calc(var(--s) * 5);
+  }
+
+  .usage-rates > div {
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--s) * 1.5);
   }
 
   .usage-rates dd {
     font-weight: var(--px-font-weight-medium);
   }
 
+  .usage-price-actions {
+    display: flex;
+    gap: var(--s);
+    margin-inline-start: auto;
+  }
+
   .usage-price-form {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: calc(var(--s) * 3);
-    border-top: var(--usage-line);
-    padding-top: calc(var(--s) * 4);
+    padding: calc(var(--s) * 4);
+    border: var(--usage-line);
+    border-radius: var(--r-card);
+    background: color-mix(in srgb, var(--px-color-surface-raised) 45%, transparent);
   }
 
   .usage-price-field {
@@ -554,9 +665,11 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .usage-price-form > button {
+  .usage-price-buttons {
     grid-column: 1 / -1;
-    justify-self: end;
+    display: flex;
+    justify-content: end;
+    gap: calc(var(--s) * 2);
   }
 
   .usage-history-copy {

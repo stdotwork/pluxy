@@ -713,15 +713,18 @@ export function UsagePage() {
               </section>
               <Slot slot="usage.chart" title={t("fromExtensions")} />
               {hotspot && picked !== "model" && (
-                <p class="usage-hotspot">
-                  <Icon name="alertCircle" size={15} />
-                  <span>
-                    {hotspot.text}{" "}
-                    <a href={`#/requests?${queryOf({ ...NO_FILTERS, failed: true, model: hotspot.model })}`}>
-                      {t("seeThem")}
-                    </a>
-                  </span>
-                </p>
+                <div class="usage-hotspot">
+                  <Icon name="alertCircle" size={16} />
+                  <p>{hotspot.text}</p>
+                  <LinkButton
+                    size="small"
+                    variant="ghost"
+                    icon="arrowUpRight"
+                    href={`#/requests?${queryOf({ ...NO_FILTERS, failed: true, model: hotspot.model })}`}
+                  >
+                    {t("seeThem")}
+                  </LinkButton>
+                </div>
               )}
               <Breakdown
                 u={data}
