@@ -89,6 +89,7 @@ const t = strings("deviceLink", {
   online: "Online",
   connecting: "Connecting",
   offline: "Offline",
+  reconnecting: "pluxy keeps trying to reconnect. Your home needs to be online to renew shared sign-ins.",
   since: "since {time}",
   linkedSince: "Linked {time}",
   lastError: "Last error: {error}",
@@ -567,6 +568,7 @@ function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: s
             {l.home?.version && <span>{t("homeVersion", { version: l.home.version })}</span>}
             {l.linked_at && <span>{rich(t("linkedSince"), { time: <Time value={l.linked_at} /> })}</span>}
           </span>
+          {connection !== "online" && <span class="devices-muted">{t("reconnecting")}</span>}
           {connection !== "online" && l.last_error && (
             <span class="devices-error">{t("lastError", { error: p.text(l.last_error) })}</span>
           )}
