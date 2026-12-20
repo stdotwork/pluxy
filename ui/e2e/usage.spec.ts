@@ -479,6 +479,25 @@ test("the Usage chart keeps one bar in the tab order after switching to a shorte
   await expect(bars.nth(6)).toBeFocused();
 });
 
+test("the tool and model stay readable beside a failure on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Requests");
+  const request = row(page, trace.named ?? "");
+  await expect(request).toContainText("Claude Code");
+  await expect(row(page, trace.failed ?? "")).toBeVisible();
+  const wrap = page.locator(".table-wrap").filter({ has: request });
+  await expect.poll(() => wrap.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect
+    .poll(() =>
+      request
+        .locator(".req-source, .req-model")
+        .evaluateAll((els) => els.map((el) => el.scrollWidth <= el.clientWidth + 1)),
+    )
+    .toEqual([true, true]);
+});
+
 test("a narrow Requests list keeps the detour chip visible and shrinks the account name", async ({
   page,
 }) => {

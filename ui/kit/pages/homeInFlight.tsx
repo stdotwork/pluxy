@@ -202,7 +202,7 @@ export function InFlightNow(props: {
   });
   return (
     <section class="home-flight" data-part="home-inflight" data-busy={now.total > 0 ? "" : undefined}>
-      <h2 class="home-flight-title">{t("title")}</h2>
+      <h2 class={now.total > 0 ? "home-flight-title" : "sr-only"}>{t("title")}</h2>
       {now.total === 0 ? (
         <p class="home-flight-line">{t("nothing")}</p>
       ) : (
