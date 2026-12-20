@@ -28,3 +28,27 @@ test("an unserved model names the provider when two accounts share a label", asy
     })
     .toBeGreaterThanOrEqual(0);
 });
+
+test("a successful request states the provider once and keeps the model readable beside details", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openPanel(page, core, "/panel/#/requests");
+  await signIn(page, core);
+  const requests = page.locator(".activity-request");
+  const spare = requests.filter({ hasText: "gpt-demo-large" }).filter({ hasText: "Spare" }).first();
+  await spare.getByRole("button", { expanded: false }).click();
+  const detail = page.locator('[data-part="detail"]');
+  await expect(detail).toBeVisible();
+  await expect.soft(detail.locator(".request-chips .request-account-name")).toHaveText("Spare");
+  await expect.soft(detail.locator(".request-story")).not.toContainText("Spare · ChatGPT (Codex)");
+  const claude = requests.filter({ hasText: "claude-demo-sonnet" }).first();
+  await expect(claude).toBeVisible();
+  await expect
+    .poll(() =>
+      claude
+        .locator(".req-source, .req-model")
+        .evaluateAll((cells) => cells.map((cell) => cell.scrollWidth <= cell.clientWidth + 1)),
+    )
+    .toEqual([true, true]);
+});

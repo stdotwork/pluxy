@@ -382,8 +382,18 @@
   }
 
   @container (max-width: 760px) {
-    .req-tokens {
+    .req-tokens,
+    .req-arrow {
       display: none;
+    }
+
+    .req-line:not(.req-sub) {
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
+
+    .req-model {
+      flex-basis: 100%;
     }
   }
 
