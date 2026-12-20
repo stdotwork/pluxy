@@ -6,9 +6,14 @@ desktop app over the extension page message channel. The host side of that chann
 from `../../internal/pages`.
 
 `connect()` applies the panel's theme and adds default styles for the page, its headings, controls and
-tables. An extension can override these defaults with its own unlayered stylesheet. Pass
+tables, code, fieldsets, status lines and tabular numbers, in the kit's sizes and radii. The defaults
+sit in a `pluxy-page-defaults` layer, so an extension's unlayered stylesheet wins. Pass
 `connect({ applyTheme: false })` to manage styling yourself. The theme is still available on the
 returned page object and through its `theme` event.
+
+The kit's Inter font cannot load in the page: its file is served with the panel, and the page's
+content policy only allows fonts from the extension's own folder. The page uses the theme's body
+font, which falls back to the system UI font.
 
 From `ui/`:
 

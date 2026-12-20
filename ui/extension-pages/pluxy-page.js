@@ -33,6 +33,7 @@ const PAGE_DEFAULTS = `
 
   :where(h1) {
     font-size: var(--px-font-size-display, 28px);
+    letter-spacing: -0.02em;
   }
 
   :where(h2, h3) {
@@ -56,6 +57,35 @@ const PAGE_DEFAULTS = `
 
   :where(code, kbd, pre, samp) {
     font-family: var(--px-font-mono, ui-monospace, monospace);
+    font-size: var(--px-font-size-mono, 13px);
+  }
+
+  :where(code, kbd) {
+    padding: 0.1em 0.35em;
+    border-radius: var(--px-shape-radius-chip, 5px);
+    background: var(--px-color-surface-raised, ButtonFace);
+  }
+
+  :where(pre) {
+    padding: calc(var(--page-space) * 3);
+    border: var(--px-shape-border, 1px) solid var(--px-color-border, ButtonBorder);
+    border-radius: var(--px-shape-radius-card, 12px);
+    background: var(--px-color-surface-raised, ButtonFace);
+    overflow-x: auto;
+  }
+
+  :where(hr) {
+    border: 0;
+    border-block-start: var(--px-shape-border, 1px) solid var(--px-color-border, ButtonBorder);
+  }
+
+  :where(fieldset) {
+    margin-inline: 0;
+    padding: calc(var(--page-space) * 3);
+    border: var(--px-shape-border, 1px) solid var(--px-color-card-border, ButtonBorder);
+    border-radius: var(--px-shape-radius-card, 12px);
+    background: var(--px-color-surface, Canvas);
+    box-shadow: var(--px-shadow-card, none);
   }
 
   :where(time, output, table) {
@@ -81,8 +111,18 @@ const PAGE_DEFAULTS = `
     cursor: pointer;
   }
 
+  :where(button, input[type="button"], input[type="submit"], input[type="reset"]) {
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
   :where(button, input[type="button"], input[type="submit"], input[type="reset"]):where(:hover:not(:disabled)) {
     background: var(--px-color-surface-raised, ButtonFace);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(button, input[type="button"], input[type="submit"], input[type="reset"]) {
+      transition: none;
+    }
   }
 
   :where(button, input, select, textarea):where(:disabled) {

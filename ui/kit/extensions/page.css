@@ -21,8 +21,6 @@
   .extension-page-frame > .extension-frame {
     flex: 1 0 16rem;
     height: auto;
-    border: var(--px-shape-border) solid var(--px-color-card-border);
-    border-radius: var(--px-shape-radius-card);
-    box-shadow: var(--px-shadow-card);
+    min-height: 0;
   }
 }

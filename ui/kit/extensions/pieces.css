@@ -169,6 +169,8 @@
     font-family: var(--px-font-display, inherit);
     font-size: calc(var(--px-font-size) * 2);
     font-weight: var(--px-font-weight-strong);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
     line-height: 1.1;
   }
 
