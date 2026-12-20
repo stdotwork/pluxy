@@ -40,9 +40,10 @@ test("Connect adds agent tools by default, the switch takes them out and puts th
   const claude = row(page, "Claude Code");
   const box = claude.getByRole("checkbox", { name: "Agent tools" });
   await expect(box).toBeChecked();
-  await expect(claude).toContainText(
-    "Claude Code's agent can ask pluxy about quota, models, routes and failed requests. No key goes in its files.",
-  );
+  const about =
+    "Agent tools let a tool's agent ask pluxy about quota, models, routes and failed requests. No key goes in its files.";
+  await expect(page.locator('[data-part="tool-agent-about"]')).toHaveText(about);
+  await expect(box).toHaveAccessibleDescription(about);
   await claude.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(claude).toContainText("Connected. Start Claude Code again so it reads the new settings.", {
     timeout: 60_000,
