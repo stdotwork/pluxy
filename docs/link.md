@@ -86,8 +86,10 @@ also shows what it last reported of itself, folded under one line ("Reported 2m 
 packages. It is read-only, and a home shows it only for a device that reports it.
 
 The list and each device's details show how many requests the home has recorded for that device
-in the last hour and today. Today starts at midnight on the home computer. Choose View usage to
-open Usage filtered to that device. Usage has its own time range.
+in the last hour and today. Today starts at midnight on the home computer. For past UTC days,
+pluxy counts whole hours. If midnight falls at 13:30 UTC, for example, the count for today can
+include requests from 13:00 UTC once that UTC day ends. Choose View usage to open Usage filtered
+to that device. Usage has its own time range.
 
 ### Finding your home
 
