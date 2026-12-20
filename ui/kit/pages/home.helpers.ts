@@ -2,9 +2,10 @@ import type { Account } from "../api/accounts";
 import type { ClientKey } from "../api/config";
 import type { QuotaLimit } from "../api/quota";
 import type { SetupClient } from "../api/setup";
-import type { UsageGroup } from "../api/usage";
+import type { UsageBucket, UsageGroup } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import type { MemberWindow, PoolMember } from "../base/meter";
+import { type Pace, poolMaths } from "../base/pool";
 import { type PlanLook, planAbout, planLook } from "../base/tiers";
 import {
   accountCondition,
@@ -694,4 +695,118 @@ export function staleOf(reads: Read<unknown>[]): { at?: number; error?: string }
   if (stale.length === 0) return undefined;
   const times = stale.map((r) => r.at).filter((n): n is number => n !== undefined);
   return { at: times.length > 0 ? Math.min(...times) : undefined, error: stale[0]?.error };
+}
+
+export interface WindowGlance {
+  seconds: number;
+  label: string;
+  members: PoolMember[];
+  left?: number;
+  read: number;
+  pace?: Pace;
+  refill?: { at: number; gain: number };
+  resetsAt?: number;
+}
+
+export type ProviderState = "out" | "low" | "ok" | "off" | "watch";
+
+export interface ProviderGlance {
+  provider: Provider;
+  main: Pool[];
+  aside: Pool[];
+  watched: Pool[];
+  serving: number;
+  counted: number;
+  live: boolean;
+  state: ProviderState;
+  week?: { requests: number; failed: number };
+}
+
+export const LOW_LEFT = 20;
+
+export function windowGlance(w: PoolWindow, now: number): WindowGlance {
+  const maths = poolMaths(w.members, now);
+  const read = maths.segments.filter((x) => x.left !== undefined).length;
+  let resetsAt: number | undefined;
+  for (const m of w.members)
+    if (m.usedPercent !== undefined && m.resetsAt !== undefined && m.resetsAt > now)
+      resetsAt = Math.min(resetsAt ?? m.resetsAt, m.resetsAt);
+  const glance: WindowGlance = { seconds: w.seconds, label: w.label, members: w.members, read };
+  if (maths.left !== undefined) glance.left = maths.left;
+  if (maths.pace) glance.pace = maths.pace;
+  if (maths.nextRefill && w.members.length > 1) glance.refill = maths.nextRefill;
+  if (resetsAt !== undefined) glance.resetsAt = resetsAt;
+  return glance;
+}
+
+export function glanceOf(
+  provider: Provider,
+  now: number,
+  week?: ReadonlyMap<string, { requests: number; failed: number }>,
+): ProviderGlance {
+  const main = provider.pools.filter((x) => x.serves);
+  const aside = provider.pools.filter((x) => !x.serves && !x.quotaOnly);
+  const watched = provider.pools.filter((x) => x.quotaOnly);
+  const counted = main.flatMap((x) => x.members);
+  const live = counted.some((m) => m.condition.group !== "off");
+  const lefts = main.flatMap((x) => x.windows.map((w) => poolMaths(w.members, now).left));
+  const state: ProviderState = provider.out
+    ? "out"
+    : main.length === 0 && watched.length > 0
+      ? "watch"
+      : !live
+        ? "off"
+        : lefts.some((l) => l !== undefined && l <= LOW_LEFT)
+          ? "low"
+          : "ok";
+  const glance: ProviderGlance = {
+    provider,
+    main,
+    aside,
+    watched,
+    serving: main.reduce((n, x) => n + x.serving, 0),
+    counted: counted.length,
+    live,
+    state,
+  };
+  const used = week?.get(provider.extension);
+  if (used) glance.week = used;
+  return glance;
+}
+
+export function weekByProvider(groups: UsageGroup[]): Map<string, { requests: number; failed: number }> {
+  const out = new Map<string, { requests: number; failed: number }>();
+  for (const g of groups) {
+    const had = out.get(g.name);
+    out.set(g.name, {
+      requests: (had?.requests ?? 0) + g.total_requests,
+      failed: (had?.failed ?? 0) + g.failure_count,
+    });
+  }
+  return out;
+}
+
+export interface DayCount {
+  day: number;
+  requests: number;
+  failed: number;
+}
+
+export function dailyCounts(series: UsageBucket[], now: number, days = DAYS): DayCount[] {
+  const today = new Date(now);
+  const out: DayCount[] = Array.from({ length: days }, (_, i) => ({
+    day: new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1 - i)).getTime(),
+    requests: 0,
+    failed: 0,
+  }));
+  for (const b of series) {
+    const at = Date.parse(b.start);
+    if (Number.isNaN(at)) continue;
+    let slot: DayCount | undefined;
+    for (const d of out) if (d.day <= at) slot = d;
+    if (!slot) continue;
+    slot.requests += b.requests;
+    slot.failed += b.failure_count;
+  }
+  return out;
 }

@@ -1,6 +1,6 @@
 import type { Choice } from "../base";
-import { clockText, PlanPill, poolMaths, resetText, StateChip, TIER_STEPS, WindowMeter } from "../base";
-import { MeterKey, type PoolMember } from "../base/meter";
+import { clockText, PlanPill, poolMaths, resetText, StateChip, TIER_STEPS } from "../base";
+import type { PoolMember } from "../base/meter";
 import { Icon } from "../icons";
 import {
   accountHref,
@@ -10,12 +10,21 @@ import {
   providerId,
   QuotaOnlyChip,
   quotaOnlyWord,
+  seriesOf,
   statusWord,
 } from "../parts";
 import { strings } from "../strings";
 import { daysFrom, formatTime, shortDuration } from "../time";
 import { balanceLabel, isBalanceLimit } from "./account.helpers";
-import { type Access, type Comeback, comebacks, type Member, type Pool, type Provider } from "./home.helpers";
+import {
+  type Access,
+  type Comeback,
+  comebacks,
+  type Member,
+  type Pool,
+  type Provider,
+  type ProviderGlance,
+} from "./home.helpers";
 
 const t = strings("home.quota", {
   byProvider: "By provider",
@@ -86,10 +95,12 @@ export const quotaViewChoices = (): Choice<QuotaView>[] => [
   { value: "time", label: t("byTime") },
 ];
 
-const colour = (extension: string) =>
-  `var(--px-color-provider-${providerId(extension) || "none"}, var(--px-quota-fallback))`;
+export const colour = (extension: string) => {
+  const id = providerId(extension);
+  return `var(--px-color-provider-${id || "none"}, var(--px-color-chart-${seriesOf(id || "?")}, var(--px-quota-fallback)))`;
+};
 
-function accessWord(access: Access, count: number): string {
+export function accessWord(access: Access, count: number): string {
   if (access === "subscription") return t("subscriptions", { count });
   if (access === "key") return t("keys", { count });
   return t("others", { count });
@@ -112,7 +123,7 @@ function usesWord(serving: Access | undefined): string {
 
 const PLANS_SHOWN = 4;
 
-function Plans(props: { members: Member[] }) {
+export function Plans(props: { members: Member[] }) {
   const rank = (m: Member) => (m.plan?.step ? TIER_STEPS.indexOf(m.plan.step) : TIER_STEPS.length);
   const planned = props.members
     .filter((m) => m.plan && m.condition.group !== "off")
@@ -133,67 +144,47 @@ function Plans(props: { members: Member[] }) {
   );
 }
 
-function requestsLine(members: Member[], requests: ReadonlyMap<string, number>): string {
+export function requestsLine(members: Member[], requests: ReadonlyMap<string, number>): string {
   const n = members.reduce((sum, m) => sum + (requests.get(m.account.id) ?? 0), 0);
   return n === 0 ? t("noRequestsWeek") : t("requestsWeek", { count: n, n: n.toLocaleString() });
 }
 
-function MainPool(props: {
+export function PoolFallback(props: {
   provider: Provider;
   pool: Pool;
-  labelled: boolean;
-  now: number;
   requests?: ReadonlyMap<string, number>;
 }) {
-  const { provider, pool, now } = props;
+  const { provider, pool } = props;
   const live = pool.members.filter((m) => m.condition.group !== "off");
+  if (live.length === 0) return <p class="hq-quiet">{t("allOff")}</p>;
   return (
-    <div class="hq-pool" data-access={pool.access}>
-      {props.labelled && (
-        <p class="hq-pool-label">
-          {accessWord(pool.access, pool.members.length)} <Plans members={pool.members} />
-        </p>
-      )}
-      {live.length === 0 ? (
-        <p class="hq-quiet">{t("allOff")}</p>
-      ) : pool.windows.length > 0 ? (
-        pool.windows.map((w) => (
-          <WindowMeter
-            key={w.seconds}
-            label={w.label}
-            source={{ kind: "pool", members: w.members }}
-            now={now}
-            colour={colour(provider.extension)}
-          />
-        ))
+    <div class="hq-fallback">
+      <ul class="hq-names">
+        {live.map((m) => (
+          <li key={m.account.id} class="hq-name" data-group={m.condition.group}>
+            <a href={accountHref(m.account.id)}>{m.name}</a>
+            {m.plan && <PlanPill name={m.plan.name} step={m.plan.step} about={m.plan.about} />}
+            {m.condition.group !== "serving" && (
+              <span class="hq-quiet">{statusWord(m.account, m.condition)}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {pool.access === "key" ? (
+        props.requests && <p class="hq-quiet">{requestsLine(live, props.requests)}</p>
       ) : (
-        <>
-          <ul class="hq-names">
-            {live.map((m) => (
-              <li key={m.account.id} class="hq-name" data-group={m.condition.group}>
-                <a href={accountHref(m.account.id)}>{m.name}</a>
-                {m.plan && <PlanPill name={m.plan.name} step={m.plan.step} about={m.plan.about} />}
-                {m.condition.group !== "serving" && (
-                  <span class="hq-quiet">{statusWord(m.account, m.condition)}</span>
-                )}
-              </li>
-            ))}
-          </ul>
-          {pool.access === "key" ? (
-            props.requests && <p class="hq-quiet">{requestsLine(live, props.requests)}</p>
-          ) : (
-            <p class="hq-quiet">
-              {t("noWindows", { provider: provider.name })}
-              {props.requests && ` ${requestsLine(live, props.requests)}.`}
-            </p>
-          )}
-        </>
+        <p class="hq-quiet">
+          {t("noWindows", { provider: provider.name })}
+          {props.requests && ` ${requestsLine(live, props.requests)}.`}
+        </p>
       )}
     </div>
   );
 }
 
-function StandingBy(props: { provider: Provider; pool: Pool; serving?: Access }) {
+export const poolWord = (pool: Pool) => accessWord(pool.access, pool.members.length);
+
+export function StandingBy(props: { provider: Provider; pool: Pool; serving?: Access }) {
   const { provider, pool } = props;
   return (
     <p class="hq-standby" data-part="home-standby">
@@ -208,71 +199,34 @@ function StandingBy(props: { provider: Provider; pool: Pool; serving?: Access })
   );
 }
 
-function ByProvider(props: { providers: Provider[]; now: number; requests?: ReadonlyMap<string, number> }) {
+export function servingText(g: ProviderGlance): string {
+  if (g.main.length === 0 && g.watched.length > 0) return quotaOnlyWord();
+  return g.live ? t("servingOf", { serving: g.serving, total: g.counted }) : t("allOff");
+}
+
+export function Watched(props: {
+  provider: Provider;
+  pool: Pool;
+  serving?: Access;
+  now: number;
+  requests?: ReadonlyMap<string, number>;
+}) {
+  const { pool } = props;
   return (
-    <div class="hq-providers">
-      <MeterKey />
-      {props.providers.map((p) => {
-        const main = p.pools.filter((x) => x.serves);
-        const rest = p.pools.filter((x) => !x.serves && !x.quotaOnly);
-        const watched = p.pools.filter((x) => x.quotaOnly);
-        const all = p.pools.flatMap((x) => x.members);
-        const counted = main.flatMap((x) => x.members);
-        const serving = main.reduce((n, x) => n + x.serving, 0);
-        const servingAccess = main[0]?.access;
-        return (
-          <section
-            key={p.extension}
-            class="hq-provider"
-            data-part="home-provider"
-            data-out={p.out ? "" : undefined}
-            aria-label={p.name}
-          >
-            <header class="hq-provider-head">
-              <ProviderMark extension={p.extension || undefined} />
-              <h3 class="hq-provider-name">{p.name}</h3>
-              {main.length === 1 && rest.length === 0 && watched.length === 0 && <Plans members={all} />}
-              <span class="hq-provider-count">
-                {main.length === 0 && watched.length > 0
-                  ? quotaOnlyWord()
-                  : counted.some((m) => m.condition.group !== "off")
-                    ? t("servingOf", { serving, total: counted.length })
-                    : t("allOff")}
-              </span>
-            </header>
-            {main.map((pool) => (
-              <MainPool
-                key={pool.access}
-                provider={p}
-                pool={pool}
-                labelled={main.length > 1 || rest.length > 0 || watched.length > 0}
-                now={props.now}
-                requests={props.requests}
-              />
-            ))}
-            {rest.map((pool) => (
-              <StandingBy key={pool.access} provider={p} pool={pool} serving={servingAccess} />
-            ))}
-            {watched.map((pool) => (
-              <div key="quota-only" class="hq-pool" data-part="home-quota-only">
-                <p class="hq-pool-label">{t("watched", { count: pool.members.length })}</p>
-                <ul class="hq-cards">
-                  {pool.members.map((member) => (
-                    <AccountCard
-                      key={member.account.id}
-                      member={member}
-                      pool={pool}
-                      serving={servingAccess}
-                      now={props.now}
-                      requests={props.requests}
-                    />
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </section>
-        );
-      })}
+    <div class="hq-pool hq-watched" data-part="home-quota-only">
+      <p class="hq-pool-label">{t("watched", { count: pool.members.length })}</p>
+      <ul class="hq-cards">
+        {pool.members.map((member) => (
+          <AccountCard
+            key={member.account.id}
+            member={member}
+            pool={pool}
+            serving={props.serving}
+            now={props.now}
+            requests={props.requests}
+          />
+        ))}
+      </ul>
     </div>
   );
 }
@@ -567,14 +521,12 @@ function ByTime(props: { providers: Provider[]; now: number }) {
 }
 
 export function QuotaGlance(props: {
-  view: QuotaView;
+  view: Exclude<QuotaView, "provider">;
   providers: Provider[];
   now: number;
   requests?: ReadonlyMap<string, number>;
 }) {
   switch (props.view) {
-    case "provider":
-      return <ByProvider providers={props.providers} now={props.now} requests={props.requests} />;
     case "account":
       return <ByAccount providers={props.providers} now={props.now} requests={props.requests} />;
     case "time":

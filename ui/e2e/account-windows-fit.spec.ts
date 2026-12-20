@@ -19,14 +19,15 @@ test("Home keeps pace markers clear of account percentages", async ({ page }) =>
   await openPanel(page, core);
   await signIn(page, core);
   await page.getByRole("radio", { name: "By provider" }).check();
-  for (const [width, name, percent] of [
-    [1280, /^Side project: 93% left/, "93%"],
-    [390, /^Spare: 12% left/, "12%"],
+  for (const [width, name] of [
+    [1280, /^Side project: 93% left/],
+    [390, /^Spare: 12% left/],
   ] as const) {
     await page.setViewportSize({ width, height: 800 });
     const segment = page.getByRole("button", { name });
-    const label = await segment.getByText(percent, { exact: true }).boundingBox();
-    const tick = await segment.locator(".b-bar-tick").boundingBox();
+    const window = page.locator('[data-part="home-window"]').filter({ has: segment });
+    const label = await window.locator(".hm-win-num").boundingBox();
+    const tick = await segment.locator(".hm-seg-tick").boundingBox();
     if (!label || !tick) throw new Error(`Missing percentage or marker at ${width}px`);
     expect
       .soft(
@@ -34,7 +35,7 @@ test("Home keeps pace markers clear of account percentages", async ({ page }) =>
           tick.y >= label.y + label.height ||
           tick.x + tick.width <= label.x ||
           tick.x >= label.x + label.width,
-        `Marker covers ${percent} at ${width}px`,
+        `Marker covers the percentage at ${width}px`,
       )
       .toBe(true);
   }
@@ -65,11 +66,12 @@ test("the bar key appears once on Home by provider and on the account, without h
   await signIn(page, core);
   const stripes = page.getByText(/The lighter part shows what comes back at reset/);
   const pace = page.getByText(/The line shows how much would be left at an even pace/);
-  await expect(stripes).toBeVisible();
-  await expect(pace).toBeVisible();
+  const key = page.getByRole("list", { name: "How to read the meters", exact: true });
+  await expect(key).toHaveCount(1);
+  await expect(key).toBeVisible();
+  await expect(key.getByRole("listitem")).toHaveText(["Left now", "Back at reset", "Even pace"]);
   await page.getByRole("radio", { name: "By account" }).check();
-  await expect(stripes).toBeHidden();
-  await expect(pace).toBeHidden();
+  await expect(key).toBeHidden();
   const quota = page.getByRole("region", { name: "Quota", exact: true });
   await quota.getByRole("link", { name: /^Side project\b/ }).click();
   await expect(page.locator('[data-part="account-page"][data-status="exhausted"]')).toBeVisible();

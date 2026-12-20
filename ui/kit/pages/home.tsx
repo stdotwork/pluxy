@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, type Package, problem, runningExtensions, type Status } from "../api";
 import type { CoreSettings } from "../api/settings";
@@ -39,11 +40,17 @@ import {
   usageQuery,
   type Verdict,
   verdictOf,
+  weekByProvider,
   weekStart,
 } from "./home.helpers";
 import { Activity } from "./homeActivity";
+import { ProviderCards } from "./homeCards";
 import { InFlightNow, READ_MS } from "./homeInFlight";
+import { ProviderLanes, PulseHero } from "./homeLanes";
+import { LayoutSwitch, useHomeLayout } from "./homeLayout";
+import { MeterLegend, StatusShape } from "./homeMeter";
 import { isQuotaView, QuotaGlance, type QuotaView, quotaViewChoices, quotaViewLabel } from "./homeQuota";
+import { ProviderRows } from "./homeRows";
 import { StaleToolsNotice } from "./network";
 import { NotSignedIn, notSignedIn } from "./notSignedIn";
 import { installOrder, kindTitle } from "./setup.helpers";
@@ -78,6 +85,7 @@ const t = strings("home", {
   openConfig: "Open the settings file",
   addTitle: "Add to Home",
   extensionsTitle: "From extensions",
+  railTitle: "Activity",
 });
 
 export const HOME_POLL_MS = 60_000;
@@ -235,16 +243,19 @@ function Skeleton() {
   );
 }
 
-function StatusLine(props: { verdict: Verdict; facts: string }) {
+function StatusLine(props: { verdict: Verdict; facts: string; children?: ComponentChildren }) {
   const { verdict } = props;
   return (
     <header class="home-status" data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
-      <span class="home-status-dot" aria-hidden="true" />
+      <span class="home-status-icon" aria-hidden="true">
+        <StatusShape tone={verdict.tone} size={14} />
+      </span>
       <div class="home-status-text">
         <h2 class="home-headline">{verdict.headline}</h2>
         {verdict.note && <p class="home-note">{verdict.note}</p>}
         <p class="home-facts">{props.facts}</p>
       </div>
+      {props.children && <div class="home-status-aside">{props.children}</div>}
     </header>
   );
 }
@@ -311,13 +322,14 @@ function NeedsYou(props: {
   const more = props.accounts.length - shown.length;
   return (
     <section class="home-needs" data-part="needs-band" aria-label={t("needsTitle")}>
-      <h2 class="home-section-title">{t("needsTitle")}</h2>
+      <h2 class="sr-only">{t("needsTitle")}</h2>
       <ul class="home-needs-list">
         {shown.map((a) => {
           const c = accountCondition(a, props.running, props.now);
           const fix = accountFix(a, c);
           return (
             <li key={a.id} class="home-need">
+              <StatusShape tone="warn" size={12} />
               <ProviderMark extension={a.extension} />
               <span class="home-need-text">
                 <a class="home-need-name" href={`#/accounts/${encodeURIComponent(a.id)}`}>
@@ -387,6 +399,7 @@ export function HomePage() {
   const { round, run, again } = useRound();
   const { setup, keys, packages, settings, readSettings } = useOnce();
   const [view, setView] = usePref<QuotaView>(VIEW_PREF, isQuotaView, "provider");
+  const [layout, setLayout] = useHomeLayout();
   const [refreshed, setRefreshed] = useState(0);
   const now = useNow(30_000);
   const { accounts, status, week, failed, last } = round;
@@ -520,59 +533,123 @@ export function HomePage() {
     ? new Map(record.accounts.map((g) => [g.name, g.total_requests]))
     : undefined;
 
+  const weekUse = record?.enabled ? weekByProvider(record.providers) : undefined;
+  const notices = (
+    <>
+      {stale ? (
+        <StaleNotice at={stale.at} error={stale.error} onRetry={again} />
+      ) : (
+        refusedConfig &&
+        config && (
+          <Notice tone="warn">
+            {t("refused", {
+              error: p.text(refusedConfig.error, ids) ?? t("noReason"),
+              time: formatTime(new Date(config.active.at), "clock"),
+            })}{" "}
+            <a href="#/settings/config-file">{t("openConfig")}</a>
+          </Notice>
+        )
+      )}
+      <StaleToolsNotice
+        stale={settings?.stale_clients ?? []}
+        address={settings?.listen ?? ""}
+        onUpdated={readSettings}
+      />
+    </>
+  );
+  const inFlight = (
+    <InFlightNow
+      keys={keys}
+      packages={packages}
+      accounts={list}
+      refreshed={refreshed}
+      pollMs={HOME_POLL_MS}
+    />
+  );
+  const needs = <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />;
+  const byProvider =
+    layout === "b" ? (
+      <ProviderCards providers={providers} now={now} requests={requests} week={weekUse} />
+    ) : layout === "c" ? (
+      <ProviderLanes providers={providers} now={now} requests={requests} week={weekUse} />
+    ) : (
+      <ProviderRows providers={providers} now={now} requests={requests} week={weekUse} />
+    );
+  const quota = (
+    <section class="home-quota" data-part="home-quota" data-view={view} aria-label={t("quota")}>
+      <header class="home-section-head">
+        <h2 class="home-section-title">{t("quota")}</h2>
+        {view === "provider" && <MeterLegend />}
+        <a class="home-section-link" href="#/accounts">
+          {t("allAccounts")}
+          <Icon name="chevron" size={12} />
+        </a>
+      </header>
+      {view === "provider" ? (
+        byProvider
+      ) : (
+        <QuotaGlance view={view} providers={providers} now={now} requests={requests} />
+      )}
+    </section>
+  );
+  const slot = <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />;
+  const activity = (
+    <Activity
+      week={week}
+      failed={failed}
+      failedRead={FAILED_READ}
+      accounts={list}
+      keys={keys}
+      clients={setup?.found.clients}
+      onRetry={again}
+      now={now}
+    />
+  );
+  const statusBlock =
+    layout === "c" ? (
+      <PulseHero
+        verdict={verdict}
+        facts={facts}
+        counts={grouped.counts}
+        lastAt={lastAt}
+        now={now}
+        week={record}
+        back={grouped.firstBack === undefined ? undefined : clockText(grouped.firstBack, now)}
+      >
+        {inFlight}
+      </PulseHero>
+    ) : (
+      <StatusLine verdict={verdict} facts={facts}>
+        {inFlight}
+      </StatusLine>
+    );
+
   return (
     <>
       {head}
       <SetupLaterCard />
-      <div class="home" data-stale={stale ? "" : undefined}>
-        <StatusLine verdict={verdict} facts={facts} />
-        {stale ? (
-          <StaleNotice at={stale.at} error={stale.error} onRetry={again} />
+      <div class="home" data-layout={layout} data-stale={stale ? "" : undefined}>
+        <LayoutSwitch layout={layout} onChange={setLayout} />
+        {statusBlock}
+        {notices}
+        {needs}
+        {layout === "a" ? (
+          <div class="home-split">
+            <div class="home-main">
+              {quota}
+              {slot}
+            </div>
+            <aside class="home-rail" aria-label={t("railTitle")}>
+              {activity}
+            </aside>
+          </div>
         ) : (
-          refusedConfig &&
-          config && (
-            <Notice tone="warn">
-              {t("refused", {
-                error: p.text(refusedConfig.error, ids) ?? t("noReason"),
-                time: formatTime(new Date(config.active.at), "clock"),
-              })}{" "}
-              <a href="#/settings/config-file">{t("openConfig")}</a>
-            </Notice>
-          )
+          <>
+            {quota}
+            {slot}
+            {activity}
+          </>
         )}
-        <StaleToolsNotice
-          stale={settings?.stale_clients ?? []}
-          address={settings?.listen ?? ""}
-          onUpdated={readSettings}
-        />
-        <InFlightNow
-          keys={keys}
-          packages={packages}
-          accounts={list}
-          refreshed={refreshed}
-          pollMs={HOME_POLL_MS}
-        />
-        <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
-        <section class="home-quota" data-part="home-quota" data-view={view} aria-label={t("quota")}>
-          <header class="home-section-head">
-            <h2 class="home-section-title">{t("quota")}</h2>
-            <a class="home-section-link" href="#/accounts">
-              {t("allAccounts")}
-              <Icon name="chevron" size={12} />
-            </a>
-          </header>
-          <QuotaGlance view={view} providers={providers} now={now} requests={requests} />
-        </section>
-        <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
-        <Activity
-          week={week}
-          failed={failed}
-          failedRead={FAILED_READ}
-          accounts={list}
-          keys={keys}
-          clients={setup?.found.clients}
-          onRetry={again}
-        />
         <NotSignedIn services={notSignedIn(packages, list)} />
       </div>
     </>
