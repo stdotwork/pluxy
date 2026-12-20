@@ -7,7 +7,7 @@ import { closeSettings, goTo, openPanel, signIn, useCore } from "./support";
 const core = useCore();
 const appCss = readFileSync(join(import.meta.dirname, "..", "..", "desktop", "src", "app.css"), "utf8");
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
+const THEMES = ["", "pluxy/terminal", "pluxy/paper", "pluxy/atelier", "pluxy/midnight"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const AA = 4.5;
 const GRAPHIC = 3;

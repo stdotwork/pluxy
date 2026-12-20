@@ -14,7 +14,7 @@ test.beforeAll(async () => {
   await r.arrayBuffer();
 });
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
+const THEMES = ["", "pluxy/terminal", "pluxy/paper", "pluxy/atelier", "pluxy/midnight"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const TONES = ["ok", "warn", "danger", "muted", "info", "update"] as const;
 const SURFACES = ["bg", "surface", "surface-raised", "selected"] as const;
@@ -213,7 +213,7 @@ for (const theme of THEMES) {
             };
           });
         });
-        expect(dots.length).toBe(15);
+        expect(dots.length).toBe(25);
         expect(dots.filter((d) => d.borderWidth < 1 || d.ringRatio < 3)).toEqual([]);
         expect(dots.filter((d) => d.cardName === "Default")[1]?.fill).toBe("rgb(252, 252, 252)");
       } finally {
