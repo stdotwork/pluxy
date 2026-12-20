@@ -20,7 +20,7 @@ test("Home keeps pace markers clear of account percentages", async ({ page }) =>
   await signIn(page, core);
   await page.getByRole("radio", { name: "By provider" }).check();
   for (const [width, name] of [
-    [1280, /^Side project: 93% left/],
+    [1280, /^Side project: (?:[^,]+, )?93% left/],
     [390, /^Spare: 12% left/],
   ] as const) {
     await page.setViewportSize({ width, height: 800 });

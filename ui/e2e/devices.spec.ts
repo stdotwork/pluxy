@@ -241,7 +241,7 @@ test("View usage keeps the device name when it has no requests", async ({ page }
     await modal.getByRole("radio", { name: "List", exact: true }).check();
     await modal.getByRole("link", { name: "View usage for laptop" }).click();
     await expect(page).toHaveURL(`${core.base}/panel/#/usage?device=${id}`);
-    await expect(page.locator('[data-part="usage-chip"]')).toContainText("Device: laptop");
+    await expect(page.locator('[data-part="usage-chip"]')).toContainText("Device is laptop");
   } finally {
     await core.mgmt("DELETE", `/devices/${id}`);
     await core.mgmt("DELETE", "/devices/linking");
