@@ -367,6 +367,11 @@ func readDayFile(path string, fn func(Event)) error {
 	}
 	defer f.Close()
 
+	_, err = readDayRecords(f, fn)
+	return err
+}
+
+func readDayRecords(f io.Reader, fn func(Event)) (complete bool, err error) {
 	r := bufio.NewReaderSize(f, 64<<10)
 	for {
 		b, err := r.ReadBytes('\n')
@@ -379,9 +384,9 @@ func readDayFile(path string, fn func(Event)) error {
 		}
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				return nil
+				return len(b) == 0, nil
 			}
-			return err
+			return false, err
 		}
 	}
 }
@@ -455,6 +460,7 @@ func (s *Store) writeEvent(w *dayWriter, e Event) error {
 	if err := w.append(day, b); err != nil {
 		return err
 	}
+	s.appended.Add(uint64(len(b)))
 	if day < s.now().UTC().Format(dayLayout) {
 		s.invalidateClosedSummary(day)
 	}
