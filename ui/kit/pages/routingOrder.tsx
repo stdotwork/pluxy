@@ -21,7 +21,6 @@ import {
   dropOf,
   moveOf,
   orderOf,
-  type ProviderOrder,
   priorityWord,
   standsInWord,
   tierNames,
@@ -38,8 +37,6 @@ const t = strings("routing.order", {
   add: "+ Add an account",
   noAccounts: "No accounts yet.",
   noAccountsText: "Add an account first, then choose here which one pluxy uses first.",
-  up: "↑",
-  down: "↓",
   upFor: "Move {name} up a group",
   downFor: "Move {name} down a group",
   alreadyFirst: "Already first",
@@ -55,6 +52,40 @@ const t = strings("routing.order", {
 });
 
 const ADD = "#/add-account";
+const MOVE_PX = 4;
+const EDGE_PX = 48;
+const SCROLL_STEP = 12;
+
+interface Grip {
+  account: Account;
+  pointer: number;
+  y: number;
+  row: HTMLElement;
+  moved: boolean;
+  stop: () => void;
+}
+
+function scrollParent(from: HTMLElement): HTMLElement | undefined {
+  for (let at = from.parentElement; at; at = at.parentElement) {
+    const overflow = getComputedStyle(at).overflowY;
+    if ((overflow === "auto" || overflow === "scroll") && at.scrollHeight > at.clientHeight) return at;
+  }
+  return undefined;
+}
+
+function dropAt(g: Grip, x: number, y: number): { key: string; target: DropTarget } | undefined {
+  const zone = document
+    .elementsFromPoint(x, y)
+    .find((el) => el instanceof HTMLElement && !g.row.contains(el) && el.dataset.drop !== undefined);
+  if (!(zone instanceof HTMLElement)) return undefined;
+  const section = zone.closest<HTMLElement>(".order-provider");
+  if (section?.dataset.extension !== g.account.extension) return undefined;
+  const key = zone.dataset.drop ?? "";
+  const edge = zone.dataset.edge;
+  if (edge === "first" || edge === "last") return { key, target: { edge } };
+  const group = Number(zone.dataset.priority);
+  return Number.isFinite(group) ? { key, target: { group } } : undefined;
+}
 
 function useRestoreFocus(root: { current: HTMLElement | null }, busy: boolean) {
   const [wanted, setWanted] = useState("");
@@ -103,8 +134,8 @@ function Row(props: {
   onEditText: (text: string) => void;
   move: (direction: "up" | "down") => void;
   setFocus: (key: string) => void;
-  onDragStart: (e: DragEvent) => void;
-  onDragEnd: () => void;
+  dragging: boolean;
+  onGrip: (e: PointerEvent) => void;
   onTurnOn: (id: string) => Promise<Outcome> | Outcome;
   onClearCooldown: (id: string) => Promise<Outcome> | Outcome;
 }) {
@@ -123,20 +154,14 @@ function Row(props: {
       data-account={a.id}
       data-condition={c.kind}
       data-moved={props.moved ? "" : undefined}
+      data-dragging={props.dragging ? "" : undefined}
     >
       <div class="order-line">
         {!props.allConfig &&
           (config ? (
             <span class="order-handle" data-locked="" aria-hidden="true" />
           ) : (
-            <span
-              class="order-handle"
-              draggable
-              title={t("drag")}
-              aria-hidden="true"
-              onDragStart={props.onDragStart}
-              onDragEnd={props.onDragEnd}
-            >
+            <span class="order-handle" title={t("drag")} aria-hidden="true" onPointerDown={props.onGrip}>
               <Icon name="grip" size={14} />
             </span>
           ))}
@@ -178,8 +203,9 @@ function Row(props: {
                         : undefined;
                     const whyId = `order-${direction}-${a.id}-why`;
                     return (
-                      <span key={direction} title={why}>
+                      <span key={direction} class="order-arrow" data-direction={direction} title={why}>
                         <Button
+                          variant="ghost"
                           disabled={!!why}
                           focusKey={`${direction} ${a.id}`}
                           describedBy={why ? whyId : undefined}
@@ -189,7 +215,7 @@ function Row(props: {
                             props.move(direction);
                           }}
                         >
-                          {t(direction)}
+                          <Icon name="chevron" size={14} />
                         </Button>
                         {why && (
                           <span id={whyId} hidden>
@@ -256,6 +282,7 @@ export function AccountOrder(props: OrderProps) {
     setDraggingState(next);
   };
   const [dragOver, setDragOver] = useState<string>();
+  const grip = useRef<Grip | undefined>(undefined);
   const [movedId, setMovedId] = useState<string>();
   const movedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(movedTimer.current), []);
@@ -295,16 +322,76 @@ export function AccountOrder(props: OrderProps) {
       void props.change(moved.id, { priority });
     }
   };
-  const allowDrop = (section: ProviderOrder, key: string) => (e: DragEvent) => {
-    if (draggingRef.current?.extension !== section.extension) return;
+  const release = (drop: boolean, at?: { x: number; y: number }) => {
+    const g = grip.current;
+    if (!g) return;
+    grip.current = undefined;
+    g.stop();
+    g.row.style.transform = "";
+    const found = drop && g.moved && at ? dropAt(g, at.x, at.y) : undefined;
+    if (found) {
+      draggingRef.current = g.account;
+      dropOn(found.target);
+      return;
+    }
+    setDragging(undefined);
+    setDragOver(undefined);
+  };
+  const startGrip = (a: Account) => (e: PointerEvent) => {
+    if (e.button !== 0 || grip.current) return;
+    const row =
+      e.currentTarget instanceof HTMLElement ? e.currentTarget.closest<HTMLElement>(".order-row") : null;
+    if (!row) return;
     e.preventDefault();
-    if (dragOver !== key) setDragOver(key);
+    const scroller = scrollParent(row);
+    const startScroll = scroller?.scrollTop ?? 0;
+    const move = (ev: PointerEvent) => {
+      const g = grip.current;
+      if (!g || ev.pointerId !== g.pointer) return;
+      if (scroller) {
+        const box = scroller.getBoundingClientRect();
+        if (ev.clientY < box.top + EDGE_PX) scroller.scrollTop -= SCROLL_STEP;
+        else if (ev.clientY > box.bottom - EDGE_PX) scroller.scrollTop += SCROLL_STEP;
+      }
+      const dy = ev.clientY - g.y + ((scroller?.scrollTop ?? 0) - startScroll);
+      if (!g.moved && Math.abs(dy) < MOVE_PX) return;
+      g.moved = true;
+      g.row.style.transform = `translateY(${dy}px)`;
+      const key = dropAt(g, ev.clientX, ev.clientY)?.key;
+      setDragOver((now) => (now === key ? now : key));
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId === grip.current?.pointer) release(true, { x: ev.clientX, y: ev.clientY });
+    };
+    const cancel = (ev: PointerEvent) => {
+      if (ev.pointerId === grip.current?.pointer) release(false);
+    };
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      release(false);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key, true);
+    grip.current = {
+      account: a,
+      pointer: e.pointerId,
+      y: e.clientY,
+      row,
+      moved: false,
+      stop: () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", cancel);
+        window.removeEventListener("keydown", key, true);
+      },
+    };
+    setDragging(a);
   };
-  const clearOver = (key: string) => (e: DragEvent) => {
-    const target = e.currentTarget as HTMLElement | null;
-    if (target && e.relatedTarget instanceof Node && target.contains(e.relatedTarget)) return;
-    if (dragOver === key) setDragOver(undefined);
-  };
+  useEffect(() => () => grip.current?.stop(), []);
 
   if (props.accounts.length === 0) {
     return (
@@ -378,10 +465,8 @@ export function AccountOrder(props: OrderProps) {
                     class="order-edge"
                     aria-hidden="true"
                     data-edge="first"
+                    data-drop={firstEdge}
                     data-over={dragOver === firstEdge ? "" : undefined}
-                    onDragOver={allowDrop(section, firstEdge)}
-                    onDragLeave={clearOver(firstEdge)}
-                    onDrop={() => dropOn({ edge: "first" })}
                   >
                     {t("newFirst")}
                   </div>
@@ -390,17 +475,14 @@ export function AccountOrder(props: OrderProps) {
                   const tierKey = `${section.extension}:${tier.priority}`;
                   const tierName = tierNames(tiers, section.kind, props.weighted)[index];
                   return (
-                    // biome-ignore lint/a11y/noStaticElementInteractions: a drop target for the pointer; the arrows do the same for the keyboard
                     <div
                       key={tier.priority}
                       class="order-tier"
                       data-part="tier"
                       data-priority={tier.priority}
+                      data-drop={tierKey}
                       data-first={index === 0 ? "" : undefined}
                       data-over={dragOver === tierKey ? "" : undefined}
-                      onDragOver={allowDrop(section, tierKey)}
-                      onDragLeave={clearOver(tierKey)}
-                      onDrop={() => dropOn({ group: tier.priority })}
                     >
                       <div class="order-tier-head">
                         <h4>{tierName}</h4>
@@ -440,17 +522,8 @@ export function AccountOrder(props: OrderProps) {
                                 }
                               }}
                               setFocus={setFocus}
-                              onDragStart={(e) => {
-                                e.dataTransfer?.setData("text/plain", a.id);
-                                if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-                                const row = (e.currentTarget as HTMLElement).closest(".order-row");
-                                if (row) e.dataTransfer?.setDragImage(row, 0, 0);
-                                setDragging(a);
-                              }}
-                              onDragEnd={() => {
-                                setDragging(undefined);
-                                setDragOver(undefined);
-                              }}
+                              dragging={dragging?.id === a.id}
+                              onGrip={startGrip(a)}
                               onTurnOn={props.onTurnOn}
                               onClearCooldown={props.onClearCooldown}
                             />
@@ -464,10 +537,8 @@ export function AccountOrder(props: OrderProps) {
                   class="order-edge"
                   aria-hidden="true"
                   data-edge="last"
+                  data-drop={lastEdge}
                   data-over={dragOver === lastEdge ? "" : undefined}
-                  onDragOver={allowDrop(section, lastEdge)}
-                  onDragLeave={clearOver(lastEdge)}
-                  onDrop={() => dropOn({ edge: "last" })}
                 >
                   {t("newLast")}
                 </div>
