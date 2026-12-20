@@ -201,10 +201,10 @@ test("idle request counts expire while Devices is open without a new device even
   await expect(modal.getByText("1 request in the last hour")).toBeVisible();
   await expect(modal.getByText("3 requests today (home time)")).toBeVisible();
   requests = { last_hour: 0, today: 3 };
-  await page.clock.fastForward(61_000);
+  await page.clock.runFor(61_000);
   await expect(modal.getByText("0 requests in the last hour")).toBeVisible();
   requests = { last_hour: 0, today: 0 };
-  await page.clock.fastForward(61_000);
+  await page.clock.runFor(61_000);
   await expect(modal.getByText("0 requests today (home time)")).toBeVisible();
 });
 
