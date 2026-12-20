@@ -290,15 +290,15 @@ test("each Settings page shows its own rows and each setting's place in the file
 
   const log = await world().logging();
   expect(rowNames(log.root)).toEqual([
+    "Keep a record of requests",
+    "Keep history for (days)",
+    "Recent requests kept in memory",
+    "Keep recent requests for (hours)",
     "Write pluxy's log to a file",
     "Largest log size (MB)",
     "Read the log",
     "Log every request",
     "Failed requests to keep",
-    "Keep a record of requests",
-    "Keep history for (days)",
-    "Recent requests kept in memory",
-    "Keep recent requests for (hours)",
   ]);
   expect(withClass(row(log.root, "Log every request"), "setting-key")[0]?.textContent).toBe(
     "logs.request_log",
@@ -656,6 +656,41 @@ test("a save refused because the file changed keeps the edits in the editor", as
     "The file changed while you were editing. Copy your edits, press Refresh, and make them again.",
   );
   expect((all(root, "textarea")[0] as FakeNode).value).toBe(`${FILE}// edited\n`);
+});
+
+test("a JSON file on one line is shown indented, is not an edit, and saves indented with nothing else changed", async () => {
+  const oneLine =
+    '{"listen":"127.0.0.1:8317","management_key":"pluxy-redacted-0123456789abcdef01234567","logs":{}}';
+  const indented =
+    '{\n  "listen": "127.0.0.1:8317",\n  "management_key": "pluxy-redacted-0123456789abcdef01234567",\n  "logs": {}\n}\n';
+  const w = world((c) => {
+    if (c.method === "GET" && c.path === "/config")
+      return { status: 200, body: { format: "json", hash: "one", content: oneLine } };
+    if (c.method === "PUT" && c.path === "/config")
+      return {
+        status: 200,
+        body: { format: "json", hash: "two", content: (c.body as { content: string }).content },
+      };
+    return undefined;
+  });
+  const { root } = await w.config();
+  const editor = all(root, "textarea")[0] as FakeNode;
+  expect(editor.value).toBe(indented);
+  expect(hasButton(root, "Review and save")).toBe(false);
+  expect(withPart(root, "code-editor")[0]?.textContent).toContain("1\n2\n3\n4\n5");
+  const secret = descend(root).filter((n) => attribute(n, "data-code") === "secret");
+  expect(secret.map((n) => n.textContent)).toEqual(['"pluxy-redacted-0123456789abcdef01234567"']);
+
+  const edited = indented.replace("8317", "8318");
+  await type(editor, edited);
+  await press(buttonIn(root, "Review and save"));
+  expect(dialog(root)?.textContent).toContain(
+    "The file on disk is all on one line. It is shown and saved indented, one setting per line; nothing else in it changes.",
+  );
+  await press(buttonIn(root, "Save"));
+  const put = w.calls.filter((c) => c.method === "PUT");
+  expect(put).toEqual([{ method: "PUT", path: "/config", body: { content: edited, base_hash: "one" } }]);
+  expect(JSON.parse(edited)).toEqual({ ...JSON.parse(oneLine), listen: "127.0.0.1:8318" });
 });
 
 test("the review hides a newly typed key or password, also in privacy mode, and still shows the line changed", async () => {
@@ -1064,6 +1099,14 @@ test("a saved address that waits for a restart still says other computers cannot
   expect(text).toContain("Other computers cannot sign in until Let other computers manage pluxy is on.");
 });
 
+const historyTitle = (row: FakeNode) => withClass(row, "config-history-title")[0]?.textContent ?? "";
+const revisionRow = (root: FakeNode, id: number) => {
+  const all = withPart(root, "history-row");
+  const found = all.find((r) => historyTitle(r).startsWith(`Revision ${id} `));
+  if (!found) throw new Error(`no revision ${id} in ${all.map(historyTitle).join(", ")}`);
+  return found;
+};
+
 const HISTORY = {
   status: 200,
   body: {
@@ -1110,14 +1153,16 @@ test("the history lists who changed the file and puts an older version back afte
     return undefined;
   });
   const { root } = await w.config();
-  expect(root.textContent).toContain("Revision 2 · ");
-  expect(root.textContent).toContain(" · pluxy command");
-  expect(root.textContent).toContain("Revision 3 · ");
-  expect(root.textContent).toContain(" · panel");
-  expect(root.textContent).toContain("restored revision 1");
-  expect(root.textContent).toContain("changed routing.strategy, usage.keep_days");
-  expect(root.textContent).toContain("routing, usage");
-  expect(root.textContent).toContain("In use now");
+  const second = revisionRow(root, 2);
+  const third = revisionRow(root, 3);
+  expect(withClass(second, "config-history-who")[0]?.textContent).toBe("pluxy command");
+  expect(withClass(third, "config-history-who")[0]?.textContent).toBe("panel");
+  expect(third.textContent).toContain("restored revision 1");
+  expect(second.textContent).toContain("changed routing.strategy, usage.keep_days");
+  expect(withClass(second, "config-history-sections")[0]?.textContent).toBe("Sections changed: routingusage");
+  expect(withClass(second, "config-history-section").map((s) => s.textContent)).toEqual(["routing", "usage"]);
+  expect(third.textContent).toContain("In use now");
+  expect(second.textContent).not.toContain("In use now");
   expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
 
   await press(buttonIn(root, "Review"));
@@ -1215,14 +1260,6 @@ const KINDS = {
       },
     ],
   },
-};
-
-const revisionRow = (root: FakeNode, id: number) => {
-  const found = rows(root).find((r) =>
-    withClass(r, "setting-name")[0]?.textContent.startsWith(`Revision ${id} · `),
-  );
-  if (!found) throw new Error(`no revision ${id} in ${rowNames(root).join(", ")}`);
-  return found;
 };
 
 test("the history lists account and appearance changes beside the file's and puts them back with what it read", async () => {

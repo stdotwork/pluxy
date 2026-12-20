@@ -3,6 +3,7 @@ import type { Status } from "../api/status";
 import { BrandLockup } from "../brand";
 import { MANAGEMENT_API, mismatchOf } from "../compat";
 import type { Reply } from "../host";
+import { Icon } from "../icons";
 import { Phases, RefreshButton, SettingRow } from "../parts";
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
@@ -128,7 +129,14 @@ export function AboutPage(props: { options?: AboutOptions }) {
                     ],
                     [
                       t("settingsFile"),
-                      d.desired.error ? privacy.text(t("notInUse", { error: d.desired.error })) : t("inUse"),
+                      <span class="about-state" data-tone={d.desired.error ? "warn" : "ok"}>
+                        <Icon name={d.desired.error ? "alert" : "checkCircle"} size={14} />
+                        <span>
+                          {d.desired.error
+                            ? privacy.text(t("notInUse", { error: d.desired.error }))
+                            : t("inUse")}
+                        </span>
+                      </span>,
                     ],
                   ]}
                 />

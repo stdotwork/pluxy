@@ -19,6 +19,7 @@ import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice, PageHead, useKit } from "../u
 import { Fallbacks } from "./routingFallbacks";
 import { AccountOrder } from "./routingOrder";
 import { RoutePreview } from "./routingPreview";
+import { SettingsColumn } from "./settingGroup";
 
 const t = strings("routing", {
   title: "Order & fallbacks",
@@ -225,7 +226,7 @@ export function RoutingPage() {
           primary={{ label: tryAgainWord(), onClick: reloadAll }}
         />
       ) : (
-        <div class="routing-page">
+        <SettingsColumn width="full" class="routing-page">
           {stale && <StaleNotice at={stale.at} error={stale.error} onRetry={reloadAll} />}
           <div class="routing-main">
             {accounts.data !== undefined && (
@@ -238,7 +239,9 @@ export function RoutingPage() {
               />
             )}
             <section class="routing-order" aria-labelledby="routing-order-h">
-              <h2 id="routing-order-h">{t("orderHeading")}</h2>
+              <header class="routing-section-head">
+                <h2 id="routing-order-h">{t("orderHeading")}</h2>
+              </header>
               {error && <Notice tone="danger">{p.text(error, list.flatMap(accountIdentities))}</Notice>}
               {accounts.phase === "loading" ? (
                 <StatePane kind="loading" title={t("loadingOrder")} />
@@ -274,7 +277,7 @@ export function RoutingPage() {
               onRetry={reloadAll}
             />
           </div>
-        </div>
+        </SettingsColumn>
       )}
     </>
   );

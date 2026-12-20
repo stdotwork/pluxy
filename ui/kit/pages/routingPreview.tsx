@@ -11,8 +11,8 @@ import {
   type RouteStep,
   type ServedModel,
 } from "../api";
-import { PlanPill, StateChip } from "../base";
-import { Icon } from "../icons";
+import { PlanPill, Select, StateChip } from "../base";
+import { Icon, type IconName } from "../icons";
 import {
   accountHref,
   MiniWindow,
@@ -46,7 +46,11 @@ import {
 const t = strings("routing.preview", {
   heading: "Where would a request go?",
   intro:
-    "Pick a model to see which accounts a request for it would reach, in what order, and why the others sit out. Nothing is sent.",
+    "Pick a model to see which accounts a request for it would reach, in what order, and why the others sit out.",
+  badge: "Preview · sends nothing",
+  idle: "Pick a model to see which account would answer it.",
+  tryThese: "Try",
+  tryModel: "Preview {model}",
   model: "Model",
   modelHint: "Type or pick a model",
   account: "Account",
@@ -320,6 +324,7 @@ function viaText(plan: RoutePlan, entry: RouteStep): ComponentChildren {
 
 function StepRow(props: { plan: RoutePlan; placed: Placed; look: Look; now: number }) {
   const { entry, position } = props.placed;
+  const lead = position === 1;
   const name = props.look.name(entry.id, entry.name);
   const plan = props.look.plan(entry.id);
   const via = viaText(props.plan, entry);
@@ -340,7 +345,7 @@ function StepRow(props: { plan: RoutePlan; placed: Placed; look: Look; now: numb
         {position}
       </span>
       <span class="route-who">
-        <ProviderMark extension={entry.provider} size="small" named />
+        <ProviderMark extension={entry.provider} size={lead ? "medium" : "small"} named />
         <a class="route-name" href={accountHref(entry.id)} title={name}>
           {name}
         </a>
@@ -717,15 +722,29 @@ function SessionNote(props: { plan: RoutePlan; look: Look }) {
   return <p class="route-note">{text}</p>;
 }
 
+const VERDICT: Record<ReturnType<typeof answerOf>["kind"], { icon: IconName; tone: string }> = {
+  goes: { icon: "serving", tone: "good" },
+  virtual: { icon: "sparkles", tone: "info" },
+  "pinned-out": { icon: "alert", tone: "warn" },
+  out: { icon: "alert", tone: "bad" },
+  unoffered: { icon: "off", tone: "muted" },
+};
+
 function Answer(props: { plan: RoutePlan; look: Look }) {
   const { plan } = props;
   const now = Date.now();
   const groups = leftGroups(plan.left_out);
   const off = plan.providers_off ?? [];
+  const verdict = VERDICT[answerOf(plan, now).kind];
   return (
     <div class="route-result" data-part="route-result">
-      <div aria-live="polite">
-        <Sentence plan={plan} look={props.look} now={now} />
+      <div class="route-verdict" data-tone={verdict.tone}>
+        <span class="route-verdict-icon" aria-hidden="true">
+          <Icon name={verdict.icon} size={16} />
+        </span>
+        <div class="route-verdict-text" aria-live="polite">
+          <Sentence plan={plan} look={props.look} now={now} />
+        </div>
       </div>
       <VirtualNote plan={plan} />
       <SessionNote plan={plan} look={props.look} />
@@ -792,11 +811,23 @@ export function RoutePreview(props: {
     [props.accounts, naming],
   );
   const shown = state.kind === "ready" ? state.plan : state.kind === "failed" ? state.plan : undefined;
+  const accountOptions = useMemo(
+    () => [{ value: "", label: t("anyAccount") }, ...choices.map((c) => ({ value: c.id, label: c.name }))],
+    [choices],
+  );
+  const ask = (model: string) => {
+    setTyped(model);
+    setAsked(model);
+  };
   return (
     <section class="routing-preview" aria-labelledby="routing-preview-h">
-      <div class="routing-section-head">
+      <header class="routing-section-head">
         <h2 id="routing-preview-h">{t("heading")}</h2>
-      </div>
+        <span class="route-badge">
+          <Icon name="eye" size={12} />
+          {t("badge")}
+        </span>
+      </header>
       <p class="routing-section-intro">{t("intro")}</p>
       <div class="route card" data-part="route-preview">
         <form
@@ -813,38 +844,38 @@ export function RoutePreview(props: {
           </datalist>
           <label class="field route-ask-model" data-part="field">
             <span class="label">{t("model")}</span>
-            <input
-              type="text"
-              class="mono"
-              list={list}
-              value={typed}
-              placeholder={t("modelHint")}
-              autocomplete="off"
-              spellcheck={false}
-              onInput={(e) => {
-                const value = e.currentTarget.value;
-                setTyped(value);
-                if (value.trim() === "" || suggestions.includes(value.trim())) setAsked(value.trim());
-              }}
-              onChange={(e) => setAsked(e.currentTarget.value.trim())}
-            />
+            <span class="route-ask-input">
+              <Icon name="search" size={14} />
+              <input
+                type="text"
+                class="mono"
+                data-slot="input"
+                list={list}
+                value={typed}
+                placeholder={t("modelHint")}
+                autocomplete="off"
+                spellcheck={false}
+                onInput={(e) => {
+                  const value = e.currentTarget.value;
+                  setTyped(value);
+                  if (value.trim() === "" || suggestions.includes(value.trim())) setAsked(value.trim());
+                }}
+                onChange={(e) => setAsked(e.currentTarget.value.trim())}
+              />
+            </span>
           </label>
-          <label class="field route-ask-account" data-part="field">
-            <span class="label">{t("account")}</span>
-            <select value={pin} onChange={(e) => setPin(e.currentTarget.value)}>
-              <option value="">{t("anyAccount")}</option>
-              {choices.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div class="field route-ask-account" data-part="field">
+            <span class="label" aria-hidden="true">
+              {t("account")}
+            </span>
+            <Select label={t("account")} value={pin} options={accountOptions} onChange={setPin} />
+          </div>
           <label class="field route-ask-session" data-part="field">
             <span class="label">{t("session")}</span>
             <input
               type="text"
               class="mono"
+              data-slot="input"
               placeholder={t("sessionHint")}
               autocomplete="off"
               spellcheck={false}
@@ -852,6 +883,27 @@ export function RoutePreview(props: {
             />
           </label>
         </form>
+        {state.kind === "idle" && (
+          <div class="route-idle">
+            <p>{t("idle")}</p>
+            {suggestions.length > 0 && (
+              <div class="route-try">
+                <span class="route-try-label">{t("tryThese")}</span>
+                {suggestions.slice(0, 6).map((model) => (
+                  <button
+                    key={model}
+                    type="button"
+                    class="route-try-model mono"
+                    aria-label={t("tryModel", { model })}
+                    onClick={() => ask(model)}
+                  >
+                    {model}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {state.kind === "loading" && <StatePane kind="loading" title={t("loading")} rows={0} />}
         {state.kind === "failed" && (
           <StatePane
