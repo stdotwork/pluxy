@@ -913,7 +913,7 @@ describe("the page", () => {
     expect(week()).not.toContain("Could not read request details.");
   });
 
-  function failureDetails(model = "server-error") {
+  function failureDetails(model = "server-error", ...more: string[]) {
     const failure = {
       seq: 1,
       timestamp: new Date().toISOString(),
@@ -924,10 +924,33 @@ describe("the page", () => {
       latency_ms: 1,
       tokens: {},
     };
-    return ok({ enabled: true, events: [failure], next: 0, more: false, lost: false });
+    const events = [failure, ...more.map((name, i) => ({ ...failure, model: name, seq: i + 2 }))];
+    return ok({ enabled: true, events, next: 0, more: false, lost: false });
   }
 
   const oneFailure = ok(usageBody(5, { success_count: 4, failure_count: 1 }));
+
+  test("new failure reasons wait for a successful weekly summary after a failed refresh", async () => {
+    const events = failureDetails("first-new-model", "second-new-model");
+    const usage = ok(usageBody(5, { success_count: 3, failure_count: 2 }));
+    const page = await mount([
+      { ...good, usage: oneFailure, events: failureDetails() },
+      { ...good, usage: hiccup, events },
+      { ...good, usage, events },
+    ]);
+    const week = () => parts(page.root, "home-activity")[0]?.textContent ?? "";
+    expect(week()).toContain("server-error");
+    await page.click(button(page.root, "Refresh"));
+    expect(week()).toContain("80%");
+    expect(week()).not.toContain("first-new-model");
+    expect(week()).not.toContain("second-new-model");
+    expect(week()).toContain("Could not read the last 7 days.");
+    await page.click(button(page.root, "Try again"));
+    expect(week()).toContain("60%");
+    expect(week()).toContain("first-new-model");
+    expect(week()).toContain("second-new-model");
+    expect(week()).toContain("All 2 failed requests");
+  });
 
   test("a new week with no failures drops old reasons while details are still pending", async () => {
     const events = Promise.withResolvers<Reply<unknown>>();
