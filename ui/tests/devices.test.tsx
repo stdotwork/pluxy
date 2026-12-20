@@ -1369,7 +1369,8 @@ for (const view of [...MAP_VIEWS, "list"]) {
     const row = view === "list" ? m.root : region(m.root);
     if (!row) throw new Error("missing device details");
     expect(row.textContent).toContain("3 requests in the last hour");
-    expect(row.textContent).toContain("12 requests today (home time)");
+    expect(row.textContent).toContain("12 requests today");
+    expect(m.text()).toContain("Today starts at midnight on your home computer.");
     const links = all(row, "a").filter((a) => a.textContent === "View usage");
     expect(links.map((a) => attr(a, "href"))).toEqual([`#/usage?device=${laptop.id}`]);
   });
@@ -1383,7 +1384,7 @@ test("the list distinguishes zero requests from missing counts and follows updat
   w.state.devices.devices = [{ ...laptop, requests: { last_hour: 1, today: 0 } }];
   await w.emit("devices.changed");
   expect(m.text()).toContain("1 request in the last hour");
-  expect(m.text()).toContain("0 requests today (home time)");
+  expect(m.text()).toContain("0 requests today");
   expect(m.text()).toContain("View usage");
 });
 

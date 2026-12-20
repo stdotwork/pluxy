@@ -110,9 +110,9 @@ const t = strings("devices", {
   lastSeen: "Last seen {time}",
   neverSeen: "Not connected yet",
   lastHour: { one: "{count} request in the last hour", other: "{count} requests in the last hour" },
-  today: { one: "{count} request today (home time)", other: "{count} requests today (home time)" },
+  today: { one: "{count} request today", other: "{count} requests today" },
   countPrecision:
-    "For past UTC days, pluxy counts whole hours. This can include requests just before the start of a time range.",
+    "Today starts at midnight on your home computer. Older records are grouped by hour, so a count may include earlier requests.",
   viewUsage: "View usage",
   viewUsageFor: "View usage for {name}",
   pluxyVersion: "pluxy {version}",
