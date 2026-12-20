@@ -321,10 +321,6 @@
   }
 
   .order-account .fix .btn[data-variant="ghost"] {
-    border-color: var(--px-color-input-border);
-  }
-
-  .order-account .fix .btn[data-variant="ghost"]:disabled:not([aria-busy="true"]) {
     border-color: var(--px-color-border);
   }
 
