@@ -188,20 +188,14 @@ func (c *Core) deviceUsageArrived() {
 	})
 }
 
-func (c *Core) deviceRequests(now time.Time) map[string]management.DeviceRequests {
-	out := map[string]management.DeviceRequests{}
-	y, m, d := now.Date()
-	hour := c.usage.Summarize(usage.Filter{Since: now.Add(-time.Hour)}, time.Hour, 1)
-	today := c.usage.Summarize(usage.Filter{Since: time.Date(y, m, d, 0, 0, 0, 0, now.Location())}, 24*time.Hour, 1)
-	for _, g := range today.Devices {
-		r := out[g.Name]
-		r.Today = g.Requests
-		out[g.Name] = r
+func (c *Core) fillDeviceRequests(devices []management.Device) {
+	ids := make([]string, len(devices))
+	for i := range devices {
+		ids[i] = devices[i].ID
 	}
-	for _, g := range hour.Devices {
-		r := out[g.Name]
-		r.LastHour = g.Requests
-		out[g.Name] = r
+	counts := c.usage.DeviceRequests(time.Now(), ids)
+	for i, id := range ids {
+		n := counts[id]
+		devices[i].Requests = &management.DeviceRequests{Today: n.Today, LastHour: n.LastHour}
 	}
-	return out
 }
