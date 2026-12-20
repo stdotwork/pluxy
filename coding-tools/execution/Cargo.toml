@@ -13,8 +13,10 @@ serde_json = "1"
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 pluxy-files = { path = "../lib/files" }
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = [
   "Win32_Foundation",
   "Win32_Storage_FileSystem",
