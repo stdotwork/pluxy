@@ -38,6 +38,19 @@ test("one account's meter says only what is left", () => {
   expect(html).not.toContain("Running out fast");
 });
 
+test("a used-up limit shows its reset without predicting that it will run out", () => {
+  const html = renderToString(
+    <WindowMeter
+      label="5-hour"
+      now={NOW}
+      source={{ kind: "one", reading: { usedPercent: 100, resetsAt: NOW + 2 * HOUR, windowMs: 5 * HOUR } }}
+    />,
+  );
+  expect(html).toContain(">0%<");
+  expect(html).toContain("resets in 2h");
+  expect(html).not.toContain("Running out fast");
+});
+
 test("a pooled meter counts only the accounts its number is the mean of", () => {
   const html = renderToString(
     <WindowMeter

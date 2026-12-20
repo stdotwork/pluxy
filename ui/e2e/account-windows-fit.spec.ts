@@ -15,6 +15,69 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+test("Home keeps pace markers clear of account percentages", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await page.getByRole("radio", { name: "By provider" }).check();
+  for (const [width, name, percent] of [
+    [1280, /^Side project: 93% left/, "93%"],
+    [390, /^Spare: 12% left/, "12%"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    const segment = page.getByRole("button", { name });
+    const label = await segment.getByText(percent, { exact: true }).boundingBox();
+    const tick = await segment.locator(".b-bar-tick").boundingBox();
+    if (!label || !tick) throw new Error(`Missing percentage or marker at ${width}px`);
+    expect
+      .soft(
+        tick.y + tick.height <= label.y ||
+          tick.y >= label.y + label.height ||
+          tick.x + tick.width <= label.x ||
+          tick.x >= label.x + label.width,
+        `Marker covers ${percent} at ${width}px`,
+      )
+      .toBe(true);
+  }
+});
+
+test("a focused account shows its whole quota card over the narrow sidebar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  const spare = page.getByRole("button", { name: /^Spare: 12% left/ });
+  await spare.focus();
+  const card = page.getByRole("dialog", { name: "Spare", exact: true });
+  await expect(card).toBeVisible();
+  const uncovered = await card.evaluate((panel) => {
+    const { left, top } = panel.getBoundingClientRect();
+    return panel.contains(document.elementFromPoint(left + 12, top + 12));
+  });
+  expect(uncovered).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(card).toBeHidden();
+  await expect(spare).toBeFocused();
+});
+
+test("the bar key appears once on Home by provider and on the account, without hovering", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  const stripes = page.getByText(/Stripes show what comes back at reset/);
+  const pace = page.getByText(/The line shows how much would be left at an even pace/);
+  await expect(stripes).toBeVisible();
+  await expect(pace).toBeVisible();
+  await page.getByRole("radio", { name: "By account" }).check();
+  await expect(stripes).toBeHidden();
+  await expect(pace).toBeHidden();
+  const quota = page.getByRole("region", { name: "Quota", exact: true });
+  await quota.getByRole("link", { name: /^Side project\b/ }).click();
+  await expect(page.locator('[data-part="account-page"][data-status="exhausted"]')).toBeVisible();
+  await expect(stripes).toBeVisible();
+  await expect(pace).toBeVisible();
+  await expect(quota).not.toContainText("Running out fast");
+});
+
 interface Moment {
   now: number;
   timezone: string;

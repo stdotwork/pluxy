@@ -10,8 +10,9 @@ import { backText, resetText } from "./when";
 const t = strings("base.meter", {
   left: "left",
   aheadOfPace: "Running out fast",
-  aheadOfPaceWhy:
-    "Used faster than time is passing: at this rate it runs out before it resets. The line on the bar is where an even pace would be.",
+  aheadOfPaceWhy: "If you keep using quota at this rate it runs out before it resets.",
+  refill: "Stripes show what comes back at reset.",
+  pace: "The line shows how much would be left at an even pace.",
   leftAcross: "left across {count} accounts",
   leftAcrossOf: "left across {count} of {total} accounts",
   percentLeft: "{n}% left",
@@ -39,6 +40,14 @@ export interface PoolMember extends PoolInput {
 }
 
 export type MeterSource = { kind: "one"; reading: WindowReading } | { kind: "pool"; members: PoolMember[] };
+
+export function MeterKey() {
+  return (
+    <p class="b-meter-key">
+      <span class="b-key-refill">{t("refill")}</span> <span class="b-key-pace">{t("pace")}</span>
+    </p>
+  );
+}
 
 function Fill(props: { segment: SegmentMaths }) {
   const { left, refill, paceAt } = props.segment;
@@ -126,13 +135,7 @@ function MemberCard(props: { member: PoolMember; label: string; now: number }) {
   );
 }
 
-function Segment(props: {
-  member: PoolMember;
-  segment: SegmentMaths;
-  index: number;
-  label: string;
-  now: number;
-}) {
+function Segment(props: { member: PoolMember; segment: SegmentMaths; label: string; now: number }) {
   const { member, segment } = props;
   const anchor = useRef<HTMLButtonElement>(null);
   const hover = useHoverOpen();
@@ -164,13 +167,12 @@ function Segment(props: {
         }}
         onClick={() => hover.setOpen(true)}
       >
-        <Fill segment={segment} />
-        <span class="b-segment-index" aria-hidden="true">
-          {props.index}
-        </span>
-        <span class="b-segment-wide" aria-hidden="true">
+        <span class="b-segment-label" aria-hidden="true">
           <span class="b-segment-name">{member.name}</span>
           <span class="b-segment-left">{known ? `${segment.left}%` : (member.note ?? t("notRead"))}</span>
+        </span>
+        <span class="b-segment-track" aria-hidden="true">
+          <Fill segment={segment} />
         </span>
       </button>
       <Popover
@@ -203,13 +205,12 @@ export function PooledBar(props: { label: string; members: PoolMember[]; now: nu
           count: maths.segments.filter((x) => x.left !== undefined).length,
           total: props.members.length,
         })}
-        style={{ gridTemplateColumns: `repeat(${props.members.length}, minmax(0, 1fr))` }}
       >
         {props.members.map((member, i) => {
           const segment = maths.segments[i];
           return segment ? (
             <li key={member.id} class="b-pool-item">
-              <Segment member={member} segment={segment} index={i + 1} label={props.label} now={props.now} />
+              <Segment member={member} segment={segment} label={props.label} now={props.now} />
             </li>
           ) : null;
         })}

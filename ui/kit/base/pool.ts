@@ -2,6 +2,7 @@ export interface WindowReading {
   usedPercent?: number;
   resetsAt?: number;
   windowMs?: number;
+  exhausted?: boolean;
 }
 
 export interface PoolInput extends WindowReading {
@@ -68,12 +69,14 @@ export function poolMaths(members: readonly PoolInput[], now: number): PoolMaths
   const timed = members.flatMap((m) => {
     const elapsed = elapsedShare(m, now);
     const left = leftOf(m);
-    return elapsed === undefined || left === undefined ? [] : [{ used: 100 - left, elapsed }];
+    return elapsed === undefined || left === undefined
+      ? []
+      : [{ used: 100 - left, elapsed, hasQuota: left > 0 && !m.exhausted }];
   });
   if (timed.length > 0) {
     const used = timed.reduce((sum, t) => sum + t.used, 0) / timed.length;
     const elapsed = timed.reduce((sum, t) => sum + t.elapsed, 0) / timed.length;
-    maths.pace = paceOf(used, elapsed);
+    if (timed.some((t) => t.hasQuota)) maths.pace = paceOf(used, elapsed);
     maths.paceAt = Math.round((1 - elapsed) * 100);
   }
 
