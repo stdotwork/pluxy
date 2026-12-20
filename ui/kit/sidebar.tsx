@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, Fragment } from "preact";
 import { useId } from "preact/hooks";
 import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
@@ -22,6 +22,12 @@ export interface CoreStatus {
   href?: string;
 }
 
+export interface NavBadge {
+  count: number;
+  label: string;
+  tone: "attention" | "quiet";
+}
+
 export interface NavLink {
   id: string;
   label: string;
@@ -30,6 +36,7 @@ export interface NavLink {
   href?: string;
   current?: boolean;
   tip?: string;
+  badge?: NavBadge;
 }
 
 export interface SearchButton {
@@ -38,8 +45,24 @@ export interface SearchButton {
   shortcut: string;
 }
 
+function Badge(props: { badge: NavBadge; id: string }) {
+  const { badge } = props;
+  return (
+    <>
+      <span class="sb-badge" data-part="nav-badge" data-tone={badge.tone} aria-hidden="true">
+        {badge.count > 99 ? "99+" : badge.count}
+      </span>
+      <span class="sr-only" id={props.id}>
+        {badge.label}
+      </span>
+    </>
+  );
+}
+
 function Entry(props: { link: NavLink; icons: boolean }) {
   const { link } = props;
+  const badgeId = useId();
+  const badge = link.badge && link.badge.count > 0 ? link.badge : undefined;
   const body = (
     <>
       {link.mark ? (
@@ -50,12 +73,10 @@ function Entry(props: { link: NavLink; icons: boolean }) {
       <span class="sb-label">{link.label}</span>
     </>
   );
-  const tip =
-    props.icons && link.tip
-      ? `${link.label} · ${link.tip}`
-      : (link.tip ?? (props.icons ? link.label : undefined));
+  const tips = [props.icons ? link.label : undefined, link.tip, badge?.label].filter(Boolean);
+  const tip = tips.length > 0 ? tips.join(" · ") : undefined;
   return (
-    <li>
+    <li class="sb-item" data-badged={badge ? badge.tone : undefined}>
       {link.href !== undefined ? (
         <a
           href={link.href}
@@ -63,6 +84,7 @@ function Entry(props: { link: NavLink; icons: boolean }) {
           data-part="nav-item"
           data-place={link.id}
           aria-current={link.current ? "page" : undefined}
+          aria-describedby={badge ? badgeId : undefined}
           title={tip}
         >
           {body}
@@ -72,11 +94,12 @@ function Entry(props: { link: NavLink; icons: boolean }) {
           {body}
         </span>
       )}
+      {badge && <Badge badge={badge} id={badgeId} />}
     </li>
   );
 }
 
-function StatusRow(props: { status: CoreStatus; icons: boolean }) {
+function StatusRow(props: { status: CoreStatus }) {
   const { status } = props;
   const says = `${status.word}, ${status.where}`;
   const tip = status.address
@@ -84,7 +107,9 @@ function StatusRow(props: { status: CoreStatus; icons: boolean }) {
     : t("statusTipNoAddress", { word: status.word, where: status.where });
   const body = (
     <>
-      <i class="sb-dot" aria-hidden="true" />
+      <span class="sb-dot-box" aria-hidden="true">
+        <i class="sb-dot" />
+      </span>
       <span class="sb-status-text">
         <b>{status.word}</b>
         <span>{status.where}</span>
@@ -106,6 +131,26 @@ function StatusRow(props: { status: CoreStatus; icons: boolean }) {
   );
 }
 
+function Brand(props: { brand: string; home?: string }) {
+  const body = (
+    <>
+      <span class="sb-brand-tile">
+        <BrandMark />
+      </span>
+      <span class="sb-label sb-brand-name">{props.brand}</span>
+    </>
+  );
+  return props.home !== undefined ? (
+    <a class="sb-brand" data-part="brand" href={props.home} title={props.brand}>
+      {body}
+    </a>
+  ) : (
+    <span class="sb-brand" data-part="brand" title={props.brand}>
+      {body}
+    </span>
+  );
+}
+
 export function Sidebar(props: {
   brand: string;
   home?: string;
@@ -123,18 +168,8 @@ export function Sidebar(props: {
   const choosable = props.places.some((p) => p.href !== undefined);
   const content = (
     <>
-      <div class="sb-top">
-        {props.home !== undefined ? (
-          <a class="sb-brand" data-part="brand" href={props.home} title={props.brand}>
-            <BrandMark />
-            <span class="sb-label">{props.brand}</span>
-          </a>
-        ) : (
-          <span class="sb-brand" data-part="brand" title={props.brand}>
-            <BrandMark />
-            <span class="sb-label">{props.brand}</span>
-          </span>
-        )}
+      <div class="sb-top" data-switcher={props.switcher ? "" : undefined}>
+        <Brand brand={props.brand} home={props.home} />
         {props.switcher}
       </div>
       {props.search && (
@@ -149,7 +184,14 @@ export function Sidebar(props: {
         >
           <Icon name="search" />
           <span class="sb-label">{t("search")}</span>
-          <kbd class="sb-keys">{props.search.keys.join(" ")}</kbd>
+          <span class="sb-keys" aria-hidden="true">
+            {props.search.keys.map((k, i) => (
+              <Fragment key={k}>
+                {i > 0 && " "}
+                <kbd>{k}</kbd>
+              </Fragment>
+            ))}
+          </span>
         </button>
       )}
       <div class="sb-scroll">
@@ -161,9 +203,12 @@ export function Sidebar(props: {
         {props.extensions.length > 0 && (
           // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls; this groups links
           <div class="sb-group" data-part="nav-group" role="group" aria-labelledby={groupId}>
-            <span class="sb-group-label" id={groupId}>
-              {props.extensionsLabel}
-            </span>
+            <div class="sb-group-head">
+              <span class="sb-group-label" id={groupId}>
+                {props.extensionsLabel}
+              </span>
+              <i class="sb-group-rule" aria-hidden="true" />
+            </div>
             <ul class="sb-list">
               {props.extensions.map((link) => (
                 <Entry key={link.id} link={link} icons={props.icons} />
@@ -173,8 +218,8 @@ export function Sidebar(props: {
         )}
       </div>
       <div class="sb-foot">
-        {props.link && <StatusRow status={props.link} icons={props.icons} />}
-        {props.status && <StatusRow status={props.status} icons={props.icons} />}
+        {props.link && <StatusRow status={props.link} />}
+        {props.status && <StatusRow status={props.status} />}
         {props.settings && (
           <ul class="sb-list">
             <Entry link={props.settings} icons={props.icons} />

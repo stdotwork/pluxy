@@ -2,7 +2,8 @@ import { type ComponentChildren, Fragment, type VNode } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "./api";
 import type { Command as ExtensionCommand } from "./api/extensions";
-import { AppFrame, FlowFrame, type FrameHead } from "./appFrame";
+import { AppFrame, FlowFrame, type FrameHead, type PageWidth } from "./appFrame";
+import { useNeedsYou } from "./attention";
 import { Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu, canRefresh } from "./command";
 import { CommandRun } from "./commandRun";
@@ -39,7 +40,7 @@ import { expireWindows } from "./parts/hooks";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
 import { SettingsModal } from "./settingsModal";
 import { ShortcutsDialog } from "./shortcuts";
-import type { CoreStatus, NavLink } from "./sidebar";
+import type { CoreStatus, NavBadge, NavLink } from "./sidebar";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
 import { type Kit, KitContext, Notice, Button as OldButton } from "./ui";
@@ -81,6 +82,7 @@ const t = strings("shell", {
   settingUp: "You are in the middle of setting up pluxy.",
   backToSetup: "Back to setup",
   fromExtension: "From {name}",
+  needsYou: { one: "{count} account needs you", other: "{count} accounts need you" },
 });
 
 export type LeaveGuard = (go: () => void) => boolean;
@@ -270,7 +272,7 @@ export function NamesHiddenButton(props: { privacy: PrivacyState }) {
   );
 }
 
-export function placeLinks(nav: Nav, current?: string): NavLink[] {
+export function placeLinks(nav: Nav, current?: string, badges: Record<string, NavBadge> = {}): NavLink[] {
   return nav.places.map((p) => ({
     id: p.place,
     label: p.label,
@@ -278,7 +280,17 @@ export function placeLinks(nav: Nav, current?: string): NavLink[] {
     href: `#/${p.address}`,
     current: p.place === current,
     tip: goHint(p.place),
+    badge: badges[p.place],
   }));
+}
+
+export function needsYouBadge(count: number | undefined): Record<string, NavBadge> {
+  if (!count) return {};
+  return { accounts: { count, tone: "attention", label: t("needsYou", { count }) } };
+}
+
+function widthOf(route: Route): PageWidth {
+  return route.kind === "under" ? "reading" : "wide";
 }
 
 function extensionLinks(nav: Nav, current?: string): NavLink[] {
@@ -329,6 +341,7 @@ function frameHead(route: Route, privacy: PrivacyState): FrameHead {
       const views = place.views;
       return {
         title: place.label,
+        icon: place.icon,
         fixedTitle: true,
         view: view && view.address !== place.address ? view.label : undefined,
         end,
@@ -346,9 +359,20 @@ function frameHead(route: Route, privacy: PrivacyState): FrameHead {
       };
     }
     case "under":
-      return { title: route.page.title, end };
+      return {
+        title: route.page.title,
+        icon: route.place.icon,
+        crumbs: [
+          {
+            label: route.place.label,
+            href: `#/${route.place.address}`,
+            name: t("back", { place: route.place.label }),
+          },
+        ],
+        end,
+      };
     case "extension":
-      return { title: route.entry.page.title, end };
+      return { title: route.entry.page.title, icon: "extensions", end };
     case "flow":
       return { title: route.page.title, end };
     case "settings":
@@ -450,6 +474,8 @@ export function Shell(props: {
   const [toasts] = useState(() => new Toasts());
   const events = useMemo(() => createEventHub(host), [host]);
   const homeLink = useHomeLink(host, events, signedIn);
+  const management = useMemo(() => api(host), [host]);
+  const needsYou = useNeedsYou(management, events, signedIn);
 
   const unauthorized = useCallback(() => {
     host.signOut();
@@ -764,7 +790,7 @@ export function Shell(props: {
         home={`#/${nav.places[0]?.address ?? ""}`}
         switcher={props.switcher}
         search={{ open: setMenu, keys: openKeys(), shortcut: isApple() ? "Meta+K" : "Control+K" }}
-        places={placeLinks(nav, currentPlace)}
+        places={placeLinks(nav, currentPlace, needsYouBadge(needsYou))}
         extensions={extensionLinks(nav, shown?.kind === "extension" ? shown.entry.page.id : undefined)}
         extensionsLabel={extensionPagesLabel()}
         status={props.status}
@@ -793,19 +819,9 @@ export function Shell(props: {
               }
             : undefined
         }
-        head={{
-          ...head,
-          lead:
-            shown?.kind === "under" ? (
-              <span class="frame-crumb">
-                <a href={`#/${shown.place.address}`} aria-label={t("back", { place: shown.place.label })}>
-                  {shown.place.label}
-                </a>
-                <span aria-hidden="true">/</span>
-              </span>
-            ) : undefined,
-        }}
+        head={head}
         page={shownPageDef?.id ?? ""}
+        width={shown ? widthOf(shown) : undefined}
         rootRef={rootRef}
         announced={announced}
         overlay={

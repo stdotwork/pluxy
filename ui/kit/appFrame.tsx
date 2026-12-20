@@ -1,7 +1,9 @@
-import type { ComponentChildren, Ref } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type ComponentChildren, createContext, type Ref } from "preact";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { PageHeader } from "./base";
+import type { Crumb } from "./base/header";
 import { BrandMark } from "./brand";
+import type { IconName } from "./icons";
 import { type CoreStatus, type NavLink, type SearchButton, Sidebar } from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
@@ -153,11 +155,52 @@ export function useHeadSlot(): {
 
 export interface FrameHead {
   title: string;
+  icon?: IconName;
+  crumbs?: Crumb[];
   lead?: ComponentChildren;
   fixedTitle?: boolean;
   view?: string;
   controls?: ComponentChildren;
   end?: ComponentChildren;
+}
+
+export type PageWidth = "wide" | "reading" | "full";
+
+export interface PageFrame {
+  width?: PageWidth;
+  freshness?: ComponentChildren;
+  view?: ComponentChildren;
+}
+
+interface FrameSlot {
+  set(frame: PageFrame | undefined): void;
+}
+
+const FrameContext = createContext<FrameSlot | undefined>(undefined);
+
+export function usePageFrame(frame: PageFrame): void {
+  const slot = useContext(FrameContext);
+  useLayoutEffect(() => slot?.set(frame));
+  useLayoutEffect(() => () => slot?.set(undefined), [slot]);
+}
+
+function useFrameSlot(): { slot: FrameSlot; frame: PageFrame | undefined } {
+  const [frame, setFrame] = useState<PageFrame>();
+  const slot = useMemo<FrameSlot>(() => ({ set: setFrame }), []);
+  return { slot, frame };
+}
+
+function useScrolled(pane: { current: HTMLElement | null }, page: string): boolean {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const el = pane.current;
+    if (!el) return;
+    const read = () => setScrolled(el.scrollTop > 2);
+    read();
+    el.addEventListener("scroll", read, { passive: true });
+    return () => el.removeEventListener("scroll", read);
+  }, [pane, page]);
+  return scrolled;
 }
 
 export function AppFrame(props: {
@@ -174,6 +217,7 @@ export function AppFrame(props: {
   settings?: NavLink;
   head: FrameHead;
   page: string;
+  width?: PageWidth;
   rootRef?: Ref<HTMLDivElement>;
   announced?: string;
   overlay?: ComponentChildren;
@@ -201,6 +245,10 @@ export function AppFrame(props: {
   }, [props.page]);
 
   const slot = useHeadSlot();
+  const framed = useFrameSlot();
+  const scrolled = useScrolled(pane, props.page);
+  const pageFrame = framed.frame;
+  const pageWidth = pageFrame?.width ?? props.width ?? "wide";
   const title = props.head.fixedTitle ? props.head.title : (slot.title ?? props.head.title);
   const label = props.head.view ? t("viewHeading", { place: title, view: props.head.view }) : undefined;
   const covered = props.overlay !== undefined && props.overlay !== null && props.overlay !== false;
@@ -250,20 +298,18 @@ export function AppFrame(props: {
             sidebar={() => frame.current?.querySelector<HTMLElement>("[data-slot=sidebar]") ?? null}
           />
         )}
-        <div class="frame-body">
+        <div class="frame-body" data-scrolled={scrolled ? "" : undefined}>
           <PageHeader
             title={title}
+            icon={props.head.icon}
+            crumbs={props.head.crumbs}
             lead={props.head.lead}
             titleLabel={label}
             focusable
-            controls={
-              props.head.controls || props.head.end ? (
-                <>
-                  {props.head.controls}
-                  {props.head.end}
-                </>
-              ) : undefined
-            }
+            freshness={pageFrame?.freshness}
+            controls={props.head.controls}
+            view={pageFrame?.view}
+            end={props.head.end}
             action={
               <div class="frame-actions" data-part="header-actions">
                 <slot.Actions />
@@ -273,7 +319,11 @@ export function AppFrame(props: {
           {props.notice}
           <main class="main" data-part="main" data-pane tabIndex={-1} ref={pane}>
             <HeadContext.Provider value={slot.head}>
-              <div class="content">{props.children}</div>
+              <FrameContext.Provider value={framed.slot}>
+                <div class="content" data-part="content" data-width={pageWidth}>
+                  {props.children}
+                </div>
+              </FrameContext.Provider>
             </HeadContext.Provider>
           </main>
         </div>
