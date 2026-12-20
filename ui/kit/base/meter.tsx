@@ -1,5 +1,6 @@
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
+import { useThresholds } from "../meter";
 import { strings } from "../strings";
 import { PlanPill } from "./pill";
 import { type PoolInput, poolMaths, type SegmentMaths, segmentOf, type WindowReading } from "./pool";
@@ -11,7 +12,7 @@ const t = strings("base.meter", {
   left: "left",
   aheadOfPace: "Running out fast",
   aheadOfPaceWhy: "If you keep using quota at this rate it runs out before it resets.",
-  refill: "Stripes show what comes back at reset.",
+  refill: "The lighter part shows what comes back at reset.",
   pace: "The line shows how much would be left at an even pace.",
   leftAcross: "left across {count} accounts",
   leftAcrossOf: "left across {count} of {total} accounts",
@@ -241,12 +242,22 @@ export function WindowMeter(props: {
         ? resetText(resetsAt, now)
         : undefined);
   const unreported = props.unreported !== undefined || left === undefined;
+  const thresholds = useThresholds();
+  const level =
+    unreported || props.stale || left === undefined
+      ? undefined
+      : left <= 0
+        ? "out"
+        : left < thresholds.low
+          ? "low"
+          : undefined;
   return (
     <div
       class="b-meter"
       data-part="window-meter"
       data-stale={props.stale ? "" : undefined}
       data-unreported={unreported ? "" : undefined}
+      data-level={level}
       style={props.colour ? { "--b-colour": props.colour } : undefined}
     >
       <div class="b-meter-grid">

@@ -63,7 +63,7 @@ test("the bar key appears once on Home by provider and on the account, without h
 }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  const stripes = page.getByText(/Stripes show what comes back at reset/);
+  const stripes = page.getByText(/The lighter part shows what comes back at reset/);
   const pace = page.getByText(/The line shows how much would be left at an even pace/);
   await expect(stripes).toBeVisible();
   await expect(pace).toBeVisible();

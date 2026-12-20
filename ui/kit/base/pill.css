@@ -7,9 +7,9 @@
     align-items: center;
     gap: var(--b-s);
     height: 20px;
-    padding: 0 calc(var(--b-s) * 2 - 1px);
+    padding: 0 calc(var(--b-s) * 1.75 - 1px);
     border: var(--px-shape-border) solid transparent;
-    border-radius: var(--px-shape-radius-pill);
+    border-radius: var(--px-shape-radius-chip);
     background: color-mix(in srgb, var(--b-label) 10%, transparent);
     color: color-mix(in srgb, var(--b-label) 30%, var(--px-color-text));
     font-size: var(--px-font-size-small);
@@ -19,7 +19,7 @@
   }
 
   :root.dark .b-pill {
-    background: color-mix(in srgb, var(--b-label) 14%, transparent);
+    background: color-mix(in srgb, var(--b-label) 16%, transparent);
     color: color-mix(in srgb, var(--b-label) 45%, var(--px-color-text));
   }
 
@@ -85,7 +85,9 @@
   }
 
   .b-plan:is([data-tier="500"], [data-tier="200"], [data-tier="api"]) {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--b-tier-border) 30%, transparent);
+    padding-inline: calc(var(--b-s) * 2);
+    letter-spacing: 0.01em;
+    box-shadow: inset 0 1px 0 var(--b-tier-sheen);
   }
 
   .b-plan:is([data-tier="500"], [data-tier="200"], [data-tier="api"])::after {
@@ -93,30 +95,21 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: linear-gradient(105deg, transparent 35%, var(--b-tier-sheen) 50%, transparent 65%);
-    background-size: 250% 100%;
-    background-position: 120% 0;
+    background: linear-gradient(
+      115deg,
+      transparent 18%,
+      var(--b-tier-sheen) 34%,
+      transparent 46%,
+      transparent 62%,
+      color-mix(in srgb, var(--b-tier-sheen) 55%, transparent) 70%,
+      transparent 78%
+    );
     mix-blend-mode: soft-light;
     pointer-events: none;
-    animation: b-tier-sheen 7s var(--px-motion-easing) infinite;
   }
 
-  @keyframes b-tier-sheen {
-    0%,
-    70% {
-      background-position: 120% 0;
-    }
-    100% {
-      background-position: -20% 0;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .b-plan:is([data-tier="500"], [data-tier="200"], [data-tier="api"])::after {
-      animation: none;
-      background-position: 50% 0;
-      opacity: 0.6;
-    }
+  .b-plan[data-tier="200"]::after {
+    background: linear-gradient(115deg, transparent 22%, var(--b-tier-sheen) 40%, transparent 56%);
   }
 
   .b-plan[data-tier="100"] {
@@ -192,7 +185,7 @@
     align-items: center;
     gap: calc(var(--b-s) * 1.5);
     height: 20px;
-    padding: 0 calc(var(--b-s) * 2);
+    padding: 0 calc(var(--b-s) * 1.75);
     border-radius: var(--px-shape-radius-chip);
     background: var(--b-tone-bg);
     color: var(--b-tone-fg);
@@ -203,12 +196,52 @@
   }
 
   .b-chip-dot {
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     flex: none;
     border-radius: 50%;
     background: var(--b-tone-dot);
     transition: background-color var(--px-motion-duration-slow) var(--px-motion-easing);
+  }
+
+  .b-chip:not([data-tone]) .b-chip-dot,
+  .b-chip[data-tone="muted"] .b-chip-dot {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--b-tone-dot);
+  }
+
+  .b-chip[data-tone="warn"] .b-chip-dot {
+    width: 9px;
+    height: 8px;
+    border-radius: 1px;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+
+  .b-chip[data-tone="bad"] .b-chip-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 0;
+    clip-path: polygon(
+      20% 0,
+      50% 30%,
+      80% 0,
+      100% 20%,
+      70% 50%,
+      100% 80%,
+      80% 100%,
+      50% 70%,
+      20% 100%,
+      0 80%,
+      30% 50%,
+      0 20%
+    );
+  }
+
+  .b-chip[data-tone="info"] .b-chip-dot {
+    border-radius: 2px;
+    rotate: 45deg;
+    width: 6px;
+    height: 6px;
   }
 
   .b-chip[data-tone="good"] {

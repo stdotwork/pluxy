@@ -39,7 +39,21 @@
     outline-offset: -2px;
   }
 
-  :is(.b-meter, .b-pool, .b-member, .b-header-freshness, .b-tab-count, .b-chip, .b-pill) {
+  .b-button:focus-visible {
+    outline-offset: 1px;
+  }
+
+  :is(
+    .b-meter,
+    .b-pool,
+    .b-member,
+    .b-header-freshness,
+    .b-tab-count,
+    .b-chip,
+    .b-pill,
+    .b-num,
+    .b-group-meta
+  ) {
     font-variant-numeric: tabular-nums;
   }
 }
