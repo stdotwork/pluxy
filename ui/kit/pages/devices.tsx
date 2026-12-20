@@ -111,6 +111,8 @@ const t = strings("devices", {
   neverSeen: "Not connected yet",
   lastHour: { one: "{count} request in the last hour", other: "{count} requests in the last hour" },
   today: { one: "{count} request today (home time)", other: "{count} requests today (home time)" },
+  countPrecision:
+    "For past UTC days, pluxy counts whole hours. This can include requests just before the start of a time range.",
   viewUsage: "View usage",
   viewUsageFor: "View usage for {name}",
   pluxyVersion: "pluxy {version}",
@@ -147,6 +149,7 @@ const t = strings("devices", {
 });
 
 const POLL_MS = 5000;
+const COUNT_REFRESH_MS = 60_000;
 
 const DEVICE_EVENTS = [DEVICES_CHANGED, LINK_CHANGED];
 
@@ -164,7 +167,10 @@ function useDevices() {
     return { status: 200, body: { devices: devices.body, link: link.body } };
   });
   const followed = useCoreEvents(DEVICE_EVENTS, () => state.reload());
-  usePoll(state.reload, POLL_MS, !followed);
+  const canExpire = state.data?.devices.devices.some(
+    ({ requests }) => requests && (requests.last_hour > 0 || requests.today > 0),
+  );
+  usePoll(state.reload, followed ? COUNT_REFRESH_MS : POLL_MS, !state.loading && (!followed || !!canExpire));
   return state;
 }
 
@@ -529,6 +535,7 @@ function DevicesGroup(props: {
   return (
     <SettingGroup
       title={t("devices")}
+      about={devices.devices.some((d) => d.requests) && t("countPrecision")}
       actions={
         <SegmentedControl
           label={t("showAs")}
