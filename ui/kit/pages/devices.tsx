@@ -109,6 +109,10 @@ const t = strings("devices", {
   connected: "Connected {time}",
   lastSeen: "Last seen {time}",
   neverSeen: "Not connected yet",
+  lastHour: { one: "{count} request in the last hour", other: "{count} requests in the last hour" },
+  today: { one: "{count} request today (home time)", other: "{count} requests today (home time)" },
+  viewUsage: "View usage",
+  viewUsageFor: "View usage for {name}",
   pluxyVersion: "pluxy {version}",
   missing: "Missing on this device: {providers}. Its accounts for them cannot be used there yet.",
   missingSeen: "Missing as last reported {time}: {providers}. Its accounts for them could not be used there.",
@@ -612,6 +616,18 @@ function DeviceRow(props: { device: Device; reload: () => void; removed: (r: Dev
             ["address", d.address && p.text(d.address)],
           ]}
         />
+        {d.requests && (
+          <span class="devices-meta">
+            <span>{t("lastHour", { count: d.requests.last_hour })}</span>
+            <span>{t("today", { count: d.requests.today })}</span>
+            <a
+              href={`#/usage?device=${encodeURIComponent(d.id)}`}
+              aria-label={t("viewUsageFor", { name: d.name })}
+            >
+              {t("viewUsage")}
+            </a>
+          </span>
+        )}
         {missing.length > 0 && (
           <Notice tone="warn">
             <p>
