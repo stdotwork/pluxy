@@ -137,7 +137,7 @@ for (const theme of THEMES) {
       test(`Appearance fits, and its cards are one size with one gap: ${where}`, async ({ page }) => {
         await open(page, theme, appearance, size);
         await goTo(page, "Appearance");
-        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(3);
+        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(5);
         await fits(page);
         const boxes = await page.locator(".theme-grid .theme-card").evaluateAll((cards) =>
           cards.map((c) => {
@@ -145,7 +145,7 @@ for (const theme of THEMES) {
             return { x: r.x, y: r.y, w: r.width, h: r.height };
           }),
         );
-        expect(boxes).toHaveLength(3);
+        expect(boxes).toHaveLength(5);
         for (const b of boxes) {
           expect(Math.abs(b.w - (boxes[0]?.w ?? 0))).toBeLessThan(1);
           expect(Math.abs(b.h - (boxes[0]?.h ?? 0))).toBeLessThan(1);
@@ -181,7 +181,7 @@ for (const theme of THEMES) {
         await fits(page);
         await shot(page, "themes-removing");
         await page.getByRole("button", { name: "Yes, remove Nightfall", exact: true }).click();
-        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(3);
+        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(5);
       });
     }
   }

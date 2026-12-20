@@ -2433,7 +2433,7 @@ the exit code or failure and the time it took.
 ## Themes
 
 A theme is a JSON object. Core stores user-added themes and the selected theme's ID, and lists the
-three built-in themes (`pluxy/default`, `pluxy/paper`, `pluxy/terminal`), whose files the UI holds.
+five built-in themes (`pluxy/default`, `pluxy/atelier`, `pluxy/midnight`, `pluxy/paper`, `pluxy/terminal`), whose files the UI holds.
 An enabled package can also bring themes ([`docs/extensions.md`](extensions.md)). A package theme's
 ID is the package's ID and the theme's name, `<publisher>/<name>/<theme>`, such as
 `acme/themes/dusk`; it is read only, and it is gone once the package is disabled or removed, or

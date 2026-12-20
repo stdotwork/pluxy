@@ -1932,7 +1932,7 @@ Replace the management key with a new one, of which pluxy keeps only a hash; --s
 ### `pluxy theme list`
 
 The selected theme, the built-in themes, stored themes and the themes of enabled packages. `SOURCE` is
-`built-in` for `pluxy/default`, `pluxy/paper` and `pluxy/terminal`, `stored` for a theme added with
+`built-in` for `pluxy/default`, `pluxy/atelier`, `pluxy/midnight`, `pluxy/paper` and `pluxy/terminal`, `stored` for a theme added with
 `pluxy theme add` and `package` for a package's theme, whose ID is `<publisher>/<name>/<theme>`.
 
 ### `pluxy theme show <id>`

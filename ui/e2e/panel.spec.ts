@@ -206,7 +206,9 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   await goTo(page, "Appearance");
   await expect(picker.getByRole("radio", { name: "Default" })).toBeChecked();
   expect((await listed()).themes).toEqual([
+    { id: "pluxy/atelier", name: "Atelier", bytes: 0, source: "built-in" },
     { id: "pluxy/default", name: "Default", bytes: 0, source: "built-in" },
+    { id: "pluxy/midnight", name: "Midnight", bytes: 0, source: "built-in" },
     { id: "pluxy/paper", name: "Paper", bytes: 0, source: "built-in" },
     { id: "pluxy/terminal", name: "Terminal", bytes: 0, source: "built-in" },
   ]);
@@ -274,7 +276,7 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   await picker.getByRole("radio", { name: "Dawn and Dusk" }).check();
   await page.getByRole("button", { name: "Remove Dawn and Dusk" }).click();
   await page.getByRole("button", { name: "Yes, remove Dawn and Dusk", exact: true }).click();
-  await expect(picker.getByRole("radio")).toHaveCount(3);
+  await expect(picker.getByRole("radio")).toHaveCount(5);
   expect((await stored()).themes).toEqual([]);
   expect(problems).toEqual([]);
 });
