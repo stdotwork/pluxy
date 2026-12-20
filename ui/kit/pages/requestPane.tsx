@@ -2,16 +2,16 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ClientKey } from "../api/config";
 import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
-import { Button, LinkButton } from "../base";
+import { Button, LinkButton, TraceId } from "../base";
 import { Slot } from "../extensions/slot";
-import { Icon } from "../icons";
+import { traceLogAddress } from "../nav";
 import { accountHref, ProviderMark, providerName, ResultMark, requestSource, timeTaken } from "../parts";
 import { exactMoney, money, priceLine, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { formatTime, fullTime, parseTime } from "../time";
-import { Facts, useCopy } from "../ui";
+import { Facts } from "../ui";
 import { decisionOf, shortCount, whyOf } from "./activity";
 import { entryHref } from "./extensions";
 import { NoServeHelp } from "./requestNoServe";
@@ -63,10 +63,6 @@ const t = strings("requests.pane", {
   order: "Order & fallbacks",
   openAccount: "Open account",
   openAccountTitle: "Open {account}",
-  copyTrace: "Copy trace ID {id}",
-  copied: "Copied",
-  copyFailed: "Not copied",
-  copy: "Copy",
   openLog: "Open its log",
 });
 
@@ -112,39 +108,6 @@ function tokenDetail(tokens: UsageEvent["tokens"]): string {
 }
 
 const shownPath = (e: UsageEvent) => (e.endpoint && !e.package ? e.endpoint : undefined);
-
-function PaneTrace(props: { id: string; href?: string }) {
-  const { state, copy } = useCopy(props.id);
-  return (
-    <span class="trace-id req-trace" data-part="trace-id">
-      {props.href ? (
-        <a class="mono" href={props.href} title={props.id}>
-          {props.id}
-        </a>
-      ) : (
-        <span class="mono" title={props.id}>
-          {props.id}
-        </span>
-      )}
-      <button
-        type="button"
-        class="req-trace-copy"
-        aria-label={t("copyTrace", { id: props.id })}
-        title={t("copyTrace", { id: props.id })}
-        data-state={state}
-        onClick={(ev) => {
-          ev.stopPropagation();
-          void copy();
-        }}
-      >
-        <Icon name={state === "copied" ? "check" : "copy"} size={14} />
-        <span class="sr-only" aria-live="polite">
-          {state === "copied" ? t("copied") : state === "failed" ? t("copyFailed") : t("copy")}
-        </span>
-      </button>
-    </span>
-  );
-}
 
 export function RequestPane(props: {
   event: UsageEvent;
@@ -280,11 +243,7 @@ export function RequestPane(props: {
       )}
       {story.next?.kind === "log" && e.id && (
         <p class="request-next">
-          <LinkButton
-            size="small"
-            variant="primary"
-            href={`#/settings/logging/log/${encodeURIComponent(e.id)}`}
-          >
+          <LinkButton size="small" variant="primary" href={traceLogAddress(e.id)}>
             {t("openLog")}
           </LinkButton>
         </p>
@@ -385,12 +344,7 @@ export function RequestPane(props: {
           [
             t("trace"),
             e.id && (
-              <PaneTrace
-                id={e.id}
-                href={
-                  props.trace === "text" ? undefined : `#/settings/logging/log/${encodeURIComponent(e.id)}`
-                }
-              />
+              <TraceId id={e.id} href={props.trace === "text" ? undefined : traceLogAddress(e.id)} compact />
             ),
           ],
         ]}

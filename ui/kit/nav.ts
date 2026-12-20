@@ -34,6 +34,7 @@ const t = strings("nav", {
   "view.routing-rules": "Rules",
   "view.logging": "Settings",
   "view.logs": "Log",
+  "view.failed-requests": "Failed requests",
   "view.updates": "Checks",
   "view.versions": "Versions",
   extensionPages: "From extensions",
@@ -111,6 +112,7 @@ const SECTIONS: SectionDef[] = [
     views: [
       { id: "", page: "logging" },
       { id: "log", page: "logs" },
+      { id: "failed", page: "failed-requests" },
     ],
   },
   {
@@ -187,6 +189,7 @@ const VIEW_PAGES = [
   "routing-rules",
   "logging",
   "logs",
+  "failed-requests",
   "updates",
   "versions",
 ] as const;
@@ -201,6 +204,9 @@ const sectionLabel = (id: SectionId, page: PageDef): string =>
 
 export const sectionAddress = (section: string, view = ""): string =>
   view ? `settings/${section}/${view}` : `settings/${section}`;
+
+export const traceLogAddress = (trace: string): string =>
+  `#/${sectionAddress("logging", "failed")}/${encodeURIComponent(trace)}`;
 
 export function packageName(id: string): string {
   const own = id

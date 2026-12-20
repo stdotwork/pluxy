@@ -535,7 +535,10 @@ function Base() {
             </span>
             <CopyButton value="sk-pluxy-demo" text="Copy key" />
           </div>
-          <TraceId id="trace-1a2b3c4d5e6f7a8b9c0d" href="#/settings/logging/log/trace-1a2b3c4d5e6f7a8b9c0d" />
+          <TraceId
+            id="trace-1a2b3c4d5e6f7a8b9c0d"
+            href="#/settings/logging/failed/trace-1a2b3c4d5e6f7a8b9c0d"
+          />
         </Section>
 
         <Section title="Setting rows">

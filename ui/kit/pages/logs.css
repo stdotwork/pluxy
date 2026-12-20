@@ -351,16 +351,16 @@
     white-space: nowrap;
     vertical-align: bottom;
   }
-  [data-page="logs"] .table .item-name {
+  [data-page="failed-requests"] .table .item-name {
     white-space: nowrap;
   }
-  [data-page="logs"] .cards .item-name {
+  [data-page="failed-requests"] .cards .item-name {
     overflow-wrap: anywhere;
   }
-  [data-page="logs"] .detail {
+  [data-page="failed-requests"] .detail {
     min-width: 0;
   }
-  [data-page="logs"] .detail .logs-text {
+  [data-page="failed-requests"] .detail .logs-text {
     max-height: 32em;
   }
 }

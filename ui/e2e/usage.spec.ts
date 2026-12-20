@@ -179,7 +179,7 @@ test("a row opens in the side pane to why it went where it did, and its trace li
   await expect(account).toHaveAttribute("title", "Open usage-account");
   await expect(pane(page).getByRole("link", { name: trace.failed })).toHaveAttribute(
     "href",
-    `#/settings/logging/log/${trace.failed}`,
+    `#/settings/logging/failed/${trace.failed}`,
   );
   const named = row(page, trace.named ?? "");
   await named.getByRole("button", { expanded: false }).click();
@@ -206,7 +206,7 @@ test("a row opens in the side pane to why it went where it did, and its trace li
       .click();
     await expect(pane(page).getByRole("link", { name: trace.ok })).toHaveAttribute(
       "href",
-      `#/settings/logging/log/${trace.ok}`,
+      `#/settings/logging/failed/${trace.ok}`,
     );
   } finally {
     await core.mgmt("PATCH", "/settings", { logs: { request_log: false } });

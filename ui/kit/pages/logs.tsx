@@ -1,14 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
+import { traceLogAddress } from "../nav";
 import { StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
-import { Tabs } from "../tabs";
 import { dateText } from "../time";
 import { ConfirmButton, Notice, PageHead, Switch, useKit, usePoll } from "../ui";
-import { FailedRequests, type OpenTrace } from "./failedRequests";
 import { LOG_CAP, type LogLevel, logDay, logLevel, logParts } from "./logs.helpers";
 import { t } from "./logsStrings";
 
@@ -295,10 +294,12 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   );
 }
 
-const TRACE_ADDRESS = "#/settings/logging/log/";
+const MOVED_TRACE_ADDRESS = "#/settings/logging/log/";
 
-function traceInAddress(): string | undefined {
-  const raw = location.hash.startsWith(TRACE_ADDRESS) ? location.hash.slice(TRACE_ADDRESS.length) : "";
+function movedTrace(): string | undefined {
+  const raw = location.hash.startsWith(MOVED_TRACE_ADDRESS)
+    ? location.hash.slice(MOVED_TRACE_ADDRESS.length)
+    : "";
   if (!raw) return undefined;
   try {
     return decodeURIComponent(raw);
@@ -311,37 +312,17 @@ export function LogsPage() {
   const privacy = usePrivacy();
   const saved = useSave();
   const save = (name: string, content: string) => saved.save(name, content, "text/plain;charset=utf-8");
-  const [open, setOpen] = useState<OpenTrace | undefined>(() => {
-    const trace = traceInAddress();
-    return trace === undefined ? undefined : { trace, n: 0 };
-  });
-  const [tab, setTab] = useState<"log" | "failed">(open ? "failed" : "log");
-  useEffect(() => {
-    const fromAddress = () => {
-      const trace = traceInAddress();
-      if (trace === undefined) return;
-      setOpen((old) => ({ trace, n: (old?.n ?? 0) + 1 }));
-      setTab("failed");
-    };
-    window.addEventListener("hashchange", fromAddress);
-    return () => window.removeEventListener("hashchange", fromAddress);
-  }, []);
+  const moved = movedTrace();
+  useLayoutEffect(() => {
+    if (moved !== undefined) location.replace(traceLogAddress(moved));
+  }, [moved]);
+  if (moved !== undefined) return <PageHead title={t("title")} />;
   return (
     <>
       <PageHead title={t("title")} />
       {saved.notice}
       {privacy.on && <Notice tone="muted">{t("hidden")}</Notice>}
-      <Tabs
-        label={t("tabs")}
-        tabs={[
-          { id: "log", label: t("tabLog") },
-          { id: "failed", label: t("tabFailed") },
-        ]}
-        active={tab}
-        onChange={(id) => setTab(id === "failed" ? "failed" : "log")}
-      >
-        {tab === "log" ? <PluxyLog save={save} /> : <FailedRequests save={save} open={open} />}
-      </Tabs>
+      <PluxyLog save={save} />
     </>
   );
 }

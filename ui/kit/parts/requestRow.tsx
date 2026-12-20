@@ -5,6 +5,7 @@ import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
 import { TraceId } from "../base";
 import { Icon } from "../icons";
+import { traceLogAddress } from "../nav";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -238,14 +239,7 @@ export function RequestRow(props: {
               [
                 t("trace"),
                 e.id && (
-                  <TraceId
-                    id={e.id}
-                    href={
-                      props.trace === "text"
-                        ? undefined
-                        : `#/settings/logging/log/${encodeURIComponent(e.id)}`
-                    }
-                  />
+                  <TraceId id={e.id} href={props.trace === "text" ? undefined : traceLogAddress(e.id)} />
                 ),
               ],
             ]}

@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ErrorLogFile, type LogContent, problem } from "../api";
-import { Button, Empty as EmptyState } from "../base";
+import { Button, Empty as EmptyState, LinkButton } from "../base";
+import { sectionAddress } from "../nav";
 import { Phases } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
+import { useSave } from "../save";
+import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { Detail, List, MasterDetail, Notice, Time, useKit, useLoad } from "../ui";
+import { Detail, List, MasterDetail, Notice, PageHead, Time, useKit, useLoad } from "../ui";
 import { CopyButton } from "./copyButton";
 import { requestLogSetting } from "./logging";
 import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
@@ -13,6 +16,7 @@ import { t } from "./logsStrings";
 const e = strings("logs.failedEmpty", {
   whenOne: "When a request fails, its full log shows up here, newest first.",
   byTrace: "To read any request's log, paste its trace ID above.",
+  openRequests: "Open Requests",
 });
 
 export interface OpenTrace {
@@ -149,6 +153,17 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
                 icon="checkCircle"
                 question={t("none")}
                 sentence={e(everyRequest ? "byTrace" : "whenOne")}
+                actions={
+                  everyRequest ? (
+                    <LinkButton size="small" href={requestLogSetting}>
+                      {t("settings")}
+                    </LinkButton>
+                  ) : (
+                    <LinkButton size="small" href="#/requests">
+                      {e("openRequests")}
+                    </LinkButton>
+                  )
+                }
               />
             }
           >
@@ -230,3 +245,47 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
     </>
   );
 }
+
+const TRACE_ADDRESS = `#/${sectionAddress("logging", "failed")}/`;
+
+function traceInAddress(): string | undefined {
+  const raw = location.hash.startsWith(TRACE_ADDRESS) ? location.hash.slice(TRACE_ADDRESS.length) : "";
+  if (!raw) return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+export function FailedRequestsPage() {
+  const privacy = usePrivacy();
+  const saved = useSave();
+  const save = (name: string, content: string) => saved.save(name, content, "text/plain;charset=utf-8");
+  const [open, setOpen] = useState<OpenTrace | undefined>(() => {
+    const trace = traceInAddress();
+    return trace === undefined ? undefined : { trace, n: 0 };
+  });
+  useEffect(() => {
+    const fromAddress = () => {
+      const trace = traceInAddress();
+      if (trace !== undefined) setOpen((old) => ({ trace, n: (old?.n ?? 0) + 1 }));
+    };
+    window.addEventListener("hashchange", fromAddress);
+    return () => window.removeEventListener("hashchange", fromAddress);
+  }, []);
+  return (
+    <>
+      <PageHead title={t("tabFailed")} />
+      {saved.notice}
+      {privacy.on && <Notice tone="muted">{t("hidden")}</Notice>}
+      <FailedRequests save={save} open={open} />
+    </>
+  );
+}
+
+export const failedRequestsPage = (): PageDef => ({
+  id: "failed-requests",
+  title: t("tabFailed"),
+  render: () => <FailedRequestsPage />,
+});
