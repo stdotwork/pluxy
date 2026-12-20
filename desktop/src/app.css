@@ -772,29 +772,40 @@
     display: inline-flex;
     flex: 0 1 auto;
     align-items: center;
-    gap: calc(var(--s) * 1);
-    max-width: 55%;
-    height: var(--px-size-row);
-    padding: 0 calc(var(--s) * 2);
-    border: 0;
-    border-radius: var(--px-shape-radius);
-    background: none;
-    color: var(--px-color-nav-muted);
+    gap: calc(var(--s) * 1.5);
+    max-width: 58%;
+    height: 26px;
+    margin-inline-start: auto;
+    padding: 0 calc(var(--s) * 1.5) 0 calc(var(--s) * 2);
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: calc(var(--px-shape-radius) * 0.75);
+    background: var(--px-color-input-fill, var(--px-color-nav-control));
+    box-shadow: var(--px-shadow-control-edge, var(--px-shadow-control));
+    color: color-mix(in srgb, var(--px-color-nav-text) 75%, var(--px-color-nav-muted));
     font: inherit;
     font-size: var(--px-font-size-small);
     font-weight: var(--px-font-weight-medium);
     cursor: pointer;
+    transition:
+      background var(--t),
+      border-color var(--t),
+      color var(--t);
+  }
+
+  .switcher > .icon {
+    color: var(--px-color-icon-muted);
   }
 
   .switcher:hover,
   .switcher[aria-expanded="true"] {
+    border-color: color-mix(in srgb, var(--px-color-text) 16%, var(--px-color-border));
     background: var(--px-color-nav-hover);
     color: var(--px-color-nav-text);
   }
 
   .switcher:focus-visible {
     outline: 2px solid var(--px-color-focus);
-    outline-offset: -2px;
+    outline-offset: 1px;
   }
 
   .switcher-name {
@@ -802,6 +813,19 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .shell[data-frame="rail"] .switcher {
+    justify-content: center;
+    width: 32px;
+    max-width: none;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+  }
+
+  .shell[data-frame="rail"] .switcher > .icon:last-child {
+    display: none;
   }
 
   .shell[data-frame="rail"] .switcher-name {
@@ -815,12 +839,14 @@
   .switcher-menu {
     display: flex;
     flex-direction: column;
-    gap: calc(var(--s) * 1);
+    gap: calc(var(--s) * 0.5);
   }
 
   .switcher-title {
     margin: 0;
-    padding: 0 calc(var(--s) * 1);
+    padding: calc(var(--s) * 1) calc(var(--s) * 2) calc(var(--s) * 1.5);
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
     font-weight: var(--px-font-weight-medium);
   }
 
@@ -828,7 +854,10 @@
     display: flex;
     align-items: center;
     gap: calc(var(--s) * 2);
-    padding: 0 calc(var(--s) * 1);
+    margin-bottom: calc(var(--s) * 1);
+    padding: calc(var(--s) * 1) calc(var(--s) * 1) calc(var(--s) * 1) calc(var(--s) * 2.5);
+    border-radius: var(--px-shape-radius);
+    background: color-mix(in srgb, var(--px-color-text) 4%, transparent);
     color: var(--px-color-text-muted);
   }
 
@@ -863,12 +892,17 @@
 
   .switcher-item {
     justify-content: space-between;
-    min-height: var(--px-size-row);
-    padding: 0 calc(var(--s) * 1.5);
+    min-height: 30px;
+    padding: 0 calc(var(--s) * 2);
+    font-size: calc(var(--px-font-size) - 1px);
+  }
+
+  .switcher-item > .icon {
+    color: var(--px-color-icon-muted);
   }
 
   :is(.switcher-copy, .switcher-item):hover {
-    background: var(--px-color-surface-raised);
+    background: color-mix(in srgb, var(--px-color-text) 7%, transparent);
   }
 
   .switcher-note,

@@ -184,7 +184,10 @@ export function SettingsModal(props: {
           <Icon name="chevron" size={14} />
         </button>
       ) : (
-        section.label
+        <>
+          <Icon name={section.icon} />
+          {section.label}
+        </>
       )}
     </h1>
   );

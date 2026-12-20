@@ -101,8 +101,9 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
+        <Icon name={props.connection.mode === "remote" ? "globe" : "computer"} size={14} />
         <span class="switcher-name">{name}</span>
-        <Icon name="updown" size={14} />
+        <Icon name="updown" size={12} />
       </button>
       <Popover anchor={anchor} open={open} onClose={close} label={t("menu")}>
         <div class="switcher-menu" data-part="core-switcher-menu">
