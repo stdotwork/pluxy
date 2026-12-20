@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
+import { Icon } from "../icons";
 import { StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import { useSave } from "../save";
@@ -10,16 +11,30 @@ import { FailedRequests, type OpenTrace } from "./failedRequests";
 import { LOG_CAP, logDay, logLevel } from "./logs.helpers";
 import { t } from "./logsStrings";
 
+const LEVEL_TAG = /^ \[(?:info|warn|error)\s*\]/;
+
 export function LogLine({ text, today }: { text: string; today: string }) {
   const stamp = text.match(/^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d(?:\.\d+)?)\]/);
-  if (!stamp || stamp[1] !== today) return <>{text}</>;
+  if (!stamp) return <span class="log-msg log-whole">{text}</span>;
+  const rest = text.slice(stamp[0].length);
+  const level = rest.match(LEVEL_TAG)?.[0] ?? "";
   return (
     <>
-      [
-      <time dateTime={`${stamp[1]}T${stamp[2]}`} title={`${stamp[1]} ${stamp[2]}`}>
-        {stamp[2]}
-      </time>
-      {text.slice(stamp[0].length - 1)}
+      <span class="log-time">
+        {stamp[1] === today ? (
+          <>
+            [
+            <time dateTime={`${stamp[1]}T${stamp[2]}`} title={`${stamp[1]} ${stamp[2]}`}>
+              {stamp[2]}
+            </time>
+            ]
+          </>
+        ) : (
+          stamp[0]
+        )}
+      </span>
+      {level && <span class="log-level">{level}</span>}
+      <span class="log-msg">{rest.slice(level.length)}</span>
     </>
   );
 }
@@ -155,17 +170,9 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   return (
     <div class="logs-pane">
       <div class="logs-controls">
-        <Switch
-          label={t("follow")}
-          checked={follow}
-          onChange={(on) => {
-            atEnd.current = true;
-            setFollow(on);
-          }}
-        />
-        <Switch label={t("wrap")} checked={wrap} onChange={setWrap} />
         <label class="field logs-search" data-part="field">
           <span class="label">{t("find")}</span>
+          <Icon name="search" size={15} />
           <input
             data-slot="input"
             type="search"
@@ -174,7 +181,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
             onInput={(e) => setFind(e.currentTarget.value)}
           />
         </label>
-        <label class="field" data-part="field">
+        <label class="field logs-level" data-part="field">
           <span class="label">{t("show")}</span>
           <select
             data-slot="select-trigger"
@@ -187,8 +194,20 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
             <option value="error">{t("errors")}</option>
           </select>
         </label>
+        <div class="logs-toggles">
+          <Switch
+            label={t("follow")}
+            checked={follow}
+            onChange={(on) => {
+              atEnd.current = true;
+              setFollow(on);
+            }}
+          />
+          <Switch label={t("wrap")} checked={wrap} onChange={setWrap} />
+        </div>
         <div class="actions">
           <Button disabled={shown.length === 0} onClick={() => props.save("pluxy-log.txt", shown.join("\n"))}>
+            <Icon name="download" size={14} />
             {t("download")}
           </Button>
           <ConfirmButton question={t("clearQuestion")} confirmLabel={t("confirmClear")} onConfirm={clear}>
