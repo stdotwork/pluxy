@@ -322,4 +322,98 @@
   .settings-groups[data-searching]:not(:has(.setting-row)) > .settings-none {
     display: block;
   }
+
+  .setting-group-card > .update-hero {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: calc(var(--s) * 4);
+    padding-block: calc(var(--s) * 5);
+  }
+
+  .update-mark {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--px-shape-radius-card);
+    background: var(--px-color-surface-raised);
+    color: var(--px-color-text);
+    box-shadow: var(--px-shadow-control);
+  }
+
+  .update-mark .brand-mark {
+    width: 28px;
+    height: 28px;
+  }
+
+  .update-what {
+    display: grid;
+    gap: calc(var(--s) * 1.5);
+    min-width: 0;
+  }
+
+  .update-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+
+  .setting-group-card .update-line .setting-name {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .update-version {
+    color: var(--px-color-text);
+    font-size: 22px;
+    font-weight: var(--px-font-weight-strong);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: 28px;
+  }
+
+  .update-about {
+    max-width: 58ch;
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    line-height: 17px;
+  }
+
+  .update-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 1) calc(var(--s) * 3);
+    margin: 0;
+    color: var(--px-color-text-subtle);
+    font-size: var(--px-font-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .update-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: calc(var(--s) * 2);
+  }
+
+  .update-notices {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+
+  @media (max-width: 40em) {
+    .setting-group-card > .update-hero {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .update-actions {
+      grid-column: 2;
+      justify-content: flex-start;
+    }
+  }
 }
