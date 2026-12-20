@@ -235,7 +235,9 @@ test("a trace with no log says what pluxy keeps and where to switch more on", as
   );
   await detail.getByRole("link", { name: "Logging settings", exact: true }).click();
   await expect(page).toHaveURL(/#\/settings\/logging$/);
-  await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeInViewport();
+  const requestLog = page.getByRole("switch", { name: "Log every request", exact: true });
+  await expect(requestLog).toBeInViewport();
+  await expect(requestLog).toBeFocused();
 });
 
 test("a request log with long lines scrolls inside its frame", async ({ page }) => {

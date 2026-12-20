@@ -403,7 +403,7 @@ test("with Log every request on, Failed requests says why its list is empty and 
   expect(b.text()).not.toContain(words);
 });
 
-test("every link to the logging settings is #/settings/logging", async () => {
+test("the logging settings links open Logging, and a missing request log's opens it at Log every request", async () => {
   const off = world((c) => (c.path.startsWith("/logs") ? OFF : undefined));
   const a = await off.mount();
   expect(links(a.root, "Logging settings").map((l) => attribute(l, "href"))).toEqual(["#/settings/logging"]);
@@ -417,7 +417,9 @@ test("every link to the logging settings is #/settings/logging", async () => {
       : undefined,
   );
   const b = await missing.mount();
-  expect(links(b.root, "Logging settings").map((l) => attribute(l, "href"))).toEqual(["#/settings/logging"]);
+  expect(links(b.root, "Logging settings").map((l) => attribute(l, "href"))).toEqual([
+    "#/settings/logging?show=logs.request_log",
+  ]);
 });
 
 test("more than 10,000 lines show the cap notice, and 10,000 do not", async () => {
