@@ -41,7 +41,7 @@ test("About shows the build and service command, Models the served models, and N
   const models = page.getByRole("region", { name: "Models your tools can ask for" });
   const alpha = models.locator('[data-part="model-group"]').filter({ hasText: "test/alpha" });
   await expect(alpha.getByText("alpha-model", { exact: true })).toBeVisible();
-  await expect(alpha).toContainText("alpha-1, alpha-2");
+  await expect(alpha.locator('[data-part="model-accounts"] li')).toHaveText(["alpha-1", "alpha-2"]);
   await expect(alpha).toContainText("1 model");
   const local = models.locator('[data-part="model-group"]').filter({ hasText: "test/local" });
   await expect(local.getByText("fake-model", { exact: true })).toBeVisible();

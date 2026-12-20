@@ -802,6 +802,8 @@ export const PARTS = [
   "route-stop",
   "route-left",
   "model-group",
+  "model-row",
+  "model-accounts",
   "model-rename",
   "model-pools",
   "hidden-models",

@@ -175,6 +175,21 @@ const rows = (root: FakeNode) =>
         .concat(all(r, "td"))
         .map((c) => c.textContent),
     );
+const modelRows = (group: FakeNode) =>
+  descend(group)
+    .filter((r) => attribute(r, "data-part") === "model-row")
+    .map((r) => [
+      descend(r).find((n) => attribute(n, "class") === "models-id mono")?.textContent,
+      descend(r).find((n) => attribute(n, "class")?.startsWith("models-uses-text"))?.textContent ?? "",
+      descend(r)
+        .filter((n) => attribute(n, "data-part") === "model-accounts")
+        .flatMap((list) => all(list, "li"))
+        .map((li) => li.textContent)
+        .join(", "),
+      all(r, "button")
+        .map((b) => attribute(b, "aria-label"))
+        .join(", "),
+    ]);
 
 test("which pluxy this is: its version, its commit's first 12 characters, when it was built", async () => {
   const w = world();
@@ -355,8 +370,12 @@ test("Copy puts an address, or a model's name, on the clipboard and says Copied"
   expect(w.copied).toEqual(["http://127.0.0.1:8317/backend-api/codex"]);
   expect(copy.textContent).toBe("Copied");
   const mod = await w.models();
-  await press(buttonIn(mod.root, "Copy", "Copy gpt-5"));
+  const copyModel = all(mod.root, "button").find((b) => attribute(b, "aria-label") === "Copy gpt-5");
+  if (!copyModel) throw new Error("no Copy gpt-5 button");
+  await press(copyModel);
   expect(w.copied).toEqual(["http://127.0.0.1:8317/backend-api/codex", "gpt-5"]);
+  const said = descend(copyModel.parentNode as FakeNode).find((n) => attribute(n, "aria-live") === "polite");
+  expect(said?.textContent).toBe("Copied");
 });
 
 test("models are grouped by provider, one row per name a tool asks for, with Copy, the model it uses and its accounts", async () => {
@@ -369,11 +388,11 @@ test("models are grouped by provider, one row per name a tool asks for, with Cop
   const claude = groups[0] as FakeNode;
   expect(claude.textContent).toContain("pluxy/claude");
   expect(claude.textContent).toContain("2 models");
-  expect(rows(claude)).toEqual([
-    ["claude-sonnetCopy", "", "acc_1"],
-    ["sonnetCopy", "claude-sonnet", "acc_1"],
+  expect(modelRows(claude)).toEqual([
+    ["claude-sonnet", "", "acc_1", "Copy claude-sonnet"],
+    ["sonnet", "claude-sonnet", "acc_1", "Copy sonnet"],
   ]);
-  expect(rows(groups[1] as FakeNode)).toEqual([["gpt-5Copy", "", "alice@example.com"]]);
+  expect(modelRows(groups[1] as FakeNode)).toEqual([["gpt-5", "", "alice@example.com", "Copy gpt-5"]]);
 });
 
 test("a pooled name lists its members, read from the accounts that pool, and each other name what it uses", async () => {
@@ -419,11 +438,11 @@ test("a pooled name lists its members, read from the accounts that pool, and eac
   expect(models.textContent).toContain("4 models");
   const [group] = all(models, "section").filter((s) => attribute(s, "data-part") === "model-group");
   expect((group as FakeNode).textContent).toContain("4 models");
-  expect(rows(group as FakeNode)).toEqual([
-    ["forcedCopy", "fake-model", "pool"],
-    ["plainCopy", "alpha-model", "pool"],
-    ["pooledCopy", "Pool: fake-model, alpha-model", "pool"],
-    ["think(high)Copy", "fake-model", "pool"],
+  expect(modelRows(group as FakeNode)).toEqual([
+    ["forced", "fake-model", "pool", "Copy forced"],
+    ["plain", "alpha-model", "pool", "Copy plain"],
+    ["pooled", "Pool: fake-model, alpha-model", "pool", "Copy pooled"],
+    ["think(high)", "fake-model", "pool", "Copy think(high)"],
   ]);
   expect(w.calls).toContain("GET /accounts/pool/models");
   expect(w.calls).not.toContain("GET /accounts/plain/models");

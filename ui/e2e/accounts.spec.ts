@@ -192,7 +192,7 @@ test("List | Cards stores an Accounts-only choice without changing other lists",
   await expect(page.locator('[data-part="account-row"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Select", exact: true })).toBeVisible();
 
-  await page.goto(`${core.base}/panel/#/settings/models`);
+  await page.goto(`${core.base}/panel/#/settings/network`);
   await expect(page.locator("html")).toHaveAttribute("data-list", "table");
   await expect(page.locator("table.table").first()).toBeVisible();
 
