@@ -321,7 +321,7 @@
   }
 
   .order-account .fix .btn[data-variant="ghost"] {
-    border-color: var(--px-color-border);
+    border-color: var(--px-color-control-border);
   }
 
   @container (max-width: 52em) {
