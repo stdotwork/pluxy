@@ -13,7 +13,8 @@
     "color.nav-selected": "#e9e9ee",
     "color.nav-control": "var(--px-color-nav)",
     "color.secondary": "var(--px-color-surface)",
-    "color.text-muted": "#63636e"
+    "color.text-muted": "#63636e",
+    "glass.opacity": "100%"
   },
   "dark": {
     "color.chrome": "#0c0c0e",
