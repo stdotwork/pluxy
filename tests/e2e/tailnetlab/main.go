@@ -99,6 +99,7 @@ type lab struct {
 }
 
 type node struct {
+	coreID    string
 	name      string
 	container string
 	key       string
@@ -478,6 +479,38 @@ func expect(out, want string) error {
 	return nil
 }
 
+func (l *lab) checkDevices(ctx context.Context, home *node, devs []*node, online bool) error {
+	err := waitFor(ctx, "the home's device list", time.Minute, func() (bool, error) {
+		out, err := l.pluxy(ctx, home, "", "device", "list", "--json")
+		if err != nil {
+			return false, err
+		}
+		var list mgmt.DevicesReply
+		if err := json.Unmarshal([]byte(out), &list); err != nil {
+			return false, err
+		}
+		if len(list.Devices) != len(devs) {
+			return false, fmt.Errorf("listed %d devices, want %d", len(list.Devices), len(devs))
+		}
+		for _, d := range devs {
+			i := slices.IndexFunc(list.Devices, func(v mgmt.Device) bool { return v.ID == d.coreID })
+			if i < 0 {
+				return false, fmt.Errorf("%s is missing", d.name)
+			}
+			got := list.Devices[i]
+			if got.Online != online || got.Address != "127.0.0.1" || got.Requests == nil || got.Requests.LastHour != 1 {
+				return false, fmt.Errorf("%s: online=%t, address=%q, requests=%+v; want online=%t, loopback and one request", d.name, got.Online, got.Address, got.Requests, online)
+			}
+		}
+		return true, nil
+	})
+	if err != nil {
+		return err
+	}
+	_, err = l.shown(ctx, home, "", "device", "list")
+	return err
+}
+
 func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 	say("\n== 1. Tailscale on the home, as core reads it")
 	out, err := l.shown(ctx, home, "", "network")
@@ -544,6 +577,7 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 		if asked.Match == "" {
 			return errors.New("pluxy link --json printed no match phrase")
 		}
+		d.coreID = asked.CoreID
 		if _, err := l.shown(ctx, home, "", "device", "approve", asked.Match); err != nil {
 			return err
 		}
@@ -580,13 +614,8 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 			return err
 		}
 	}
-	if out, err = l.shown(ctx, home, "", "device", "list"); err != nil {
+	if err := l.checkDevices(ctx, home, devs, true); err != nil {
 		return err
-	}
-	for _, d := range devs {
-		if err := expect(out, d.ip); err != nil {
-			return fmt.Errorf("the home does not list %s at its tailnet address: %w", d.name, err)
-		}
 	}
 
 	say("\n== 8. The share survives a restart of the home's tailscaled, with its state, while core runs on")
@@ -626,6 +655,9 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 		return err
 	}
 	for _, d := range devs {
+		if !slices.Contains(strings.Fields(strings.ReplaceAll(out, ",", " ")), d.ip) {
+			return fmt.Errorf("network did not list %s at %s", d.name, d.ip)
+		}
 		if err := waitFor(ctx, d.name+" is back online with its home", 2*time.Minute, func() (bool, error) {
 			out, err := l.pluxy(ctx, d, "", "link", "status", "--json")
 			var s mgmt.LinkStatus
@@ -637,6 +669,10 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 			return err
 		}
 		say("%s is online with its home again", d.name)
+	}
+
+	if err := l.checkDevices(ctx, home, devs, true); err != nil {
+		return err
 	}
 
 	say("\n== 9. Core puts its share back when it goes missing")
@@ -672,6 +708,9 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 	}
 	if strings.Contains(out, coreListen) || !strings.Contains(out, "/other") {
 		return fmt.Errorf("after unsharing, Tailscale serves:\n%s", out)
+	}
+	if err := l.checkDevices(ctx, home, devs, false); err != nil {
+		return err
 	}
 	say("\ntailnetlab: every step passed")
 	return nil
