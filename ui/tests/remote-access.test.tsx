@@ -132,6 +132,7 @@ test("shows how other computers reach pluxy, and shares it on the tailnet", asyn
   const w = world({ methods: [local("127.0.0.1:7589"), tailscale({ state: "off" })] });
   const m = await w.mount();
   expect(m.text()).toContain("pluxy listens on 127.0.0.1:7589 over http.");
+  expect(m.text()).not.toContain("firewall");
   expect(m.text()).toContain("To fix: pluxy serve --listen 0.0.0.0:7589");
   expect(m.text()).toContain("On tailnet lab.ts.net as homebox.");
   expect(m.text()).toContain("laptop");
@@ -179,10 +180,13 @@ test("says what fixes a share Tailscale refuses, and reads the network again", a
   expect(reads()).toBeGreaterThan(before);
 });
 
-test("can't share while Tailscale does not run", async () => {
+test("offers a local address to try even when Tailscale cannot share", async () => {
   const w = world({ methods: [local("0.0.0.0:7589"), tailscale({ state: "off" }, "not_running")] });
   const m = await w.mount();
-  expect(m.text()).toContain("Other computers on your network can reach pluxy.");
+  expect(m.text()).not.toContain("Other computers on your network can reach pluxy.");
+  expect(m.text()).toContain("http://192.168.1.20:7589");
+  expect(m.text()).toContain("From another computer on your network, try an address from the list.");
+  expect(m.text()).toContain("A firewall or your network settings may block the connection.");
   expect(m.text()).toContain("Tailscale has to run on this computer first.");
 });
 

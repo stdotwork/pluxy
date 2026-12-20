@@ -4,7 +4,7 @@ import { Icon } from "../icons";
 import { baseUrlFor, ConnectionCard, type Speaks } from "../parts/connectionCard";
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
-import { strings } from "../strings";
+import { rich, strings } from "../strings";
 import { Button, Notice, PageHead, useCopy, useKit, useLoad } from "../ui";
 import { onThisMachine } from "./setup.helpers";
 import { FreshKey, type MadeKey } from "./tools";
@@ -17,7 +17,9 @@ const t = strings("anotherTool", {
   connectTitle: "Point a tool at pluxy",
   noAddress: "pluxy's address is not known yet.",
   thisComputer: "Only programs on this computer can reach it.",
-  network: "Other computers on your network can reach it too.",
+  network:
+    "Check {remoteAccess} for an address to try from another computer. A firewall or your network settings may block the connection.",
+  remoteAccess: "Remote access",
   otherProgramsLink: "Addresses for other programs",
   keyHeading: "A key for it",
   name: "Name",
@@ -274,7 +276,11 @@ export function AnotherToolPage() {
           {!remote && network !== undefined && (
             <p class="another-tool-reach">
               <span class="another-tool-reach-dot" data-network={network ? "yes" : "no"} aria-hidden="true" />
-              <span>{network ? t("network") : t("thisComputer")}</span>
+              <span>
+                {network
+                  ? rich(t("network"), { remoteAccess: <a href="#/settings/remote">{t("remoteAccess")}</a> })
+                  : t("thisComputer")}
+              </span>
             </p>
           )}
           <a class="another-tool-foot-link" href="#/settings/network">
