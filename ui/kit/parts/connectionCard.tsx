@@ -1,10 +1,12 @@
+import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import type { ClientKey } from "../api/config";
 import type { SetupClient } from "../api/setup";
+import { Button } from "../base";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Button, useCopy } from "../ui";
+import { useCopy } from "../ui";
 import { ProviderMark } from "./providerMark";
 
 const t = strings("parts.connectionCard", {
@@ -44,11 +46,38 @@ const NOTE: Record<Speaks, () => string> = {
   gemini: () => t("geminiNote"),
 };
 
-const SPEAKS: { value: Speaks; mark: string }[] = [
-  { value: "openai", mark: "openai" },
-  { value: "claude", mark: "pluxy/claude" },
-  { value: "gemini", mark: "pluxy/gemini" },
-];
+export const SPEAKS_MARK: Record<Speaks, string> = {
+  openai: "openai",
+  claude: "pluxy/claude",
+  gemini: "pluxy/gemini",
+};
+
+const SPEAKS: readonly Speaks[] = ["openai", "claude", "gemini"];
+
+export function speaksName(speaks: Speaks): string {
+  return t(speaks);
+}
+
+export function CopyValue(props: { value: string; icon?: "link" | "key"; title?: string }) {
+  const copy = useCopy(props.value);
+  const word = copy.state === "copied" ? t("copied") : copy.state === "failed" ? t("notCopied") : t("copy");
+  return (
+    <div class="connection-value" data-copied={copy.state}>
+      {props.icon && <Icon name={props.icon} size={14} />}
+      <code class="mono" title={props.title ?? props.value}>
+        {props.value}
+      </code>
+      <Button
+        size="small"
+        variant="ghost"
+        icon={copy.state === "copied" ? "check" : "copy"}
+        onClick={copy.copy}
+      >
+        <span aria-live="polite">{word}</span>
+      </Button>
+    </div>
+  );
+}
 
 export function ConnectionCard(props: {
   address?: string;
@@ -56,6 +85,8 @@ export function ConnectionCard(props: {
   clients?: SetupClient[];
   speaks?: Speaks;
   onSpeaks?: (speaks: Speaks) => void;
+  heading?: boolean;
+  foot?: ComponentChildren;
 }) {
   const p = usePrivacy();
   const id = useId();
@@ -63,72 +94,78 @@ export function ConnectionCard(props: {
   const speaks = props.speaks ?? ownSpeaks;
   const setSpeaks = props.onSpeaks ?? setOwnSpeaks;
   const url = props.address ? baseUrlFor(props.address, speaks) : undefined;
-  const copy = useCopy(url ?? "");
   const key = props.keys?.[0];
   const known = (props.clients ?? []).filter((c) => c.state !== "unchecked");
   const setUp = known.filter((c) => c.state === "configured");
   const notYet = known.filter((c) => c.installed && c.state !== "configured");
+  const heading = props.heading ?? true;
   return (
-    <section class="connection-card card" data-part="connection-card" aria-labelledby={`${id}-t`}>
-      <header class="side-card-head">
-        <h2 id={`${id}-t`}>{t("title")}</h2>
-        <a class="side-card-link" href="#/tools">
-          {t("tools")}
-          <Icon name="chevron" size={12} />
-        </a>
-      </header>
-      <div class="connection-speaks segments" role="radiogroup" aria-label={t("speaks")}>
-        {SPEAKS.map((s) => (
-          <label key={s.value} class="segment">
-            <input
-              type="radio"
-              name={`${id}-speaks`}
-              value={s.value}
-              checked={speaks === s.value}
-              onChange={() => setSpeaks(s.value)}
-            />
-            <span>
-              <ProviderMark extension={s.mark} size="small" />
-              {t(s.value)}
-            </span>
-          </label>
-        ))}
-      </div>
-      {url ? (
-        <div class="connection-field home-address">
-          <div class="connection-label">
-            <span class="home-address-label">{t("baseUrl")}</span>
-            <span class="connection-note">{NOTE[speaks]()}</span>
+    <section
+      class="connection-card"
+      data-part="connection-card"
+      data-heading={heading ? undefined : "none"}
+      aria-labelledby={heading ? `${id}-t` : undefined}
+    >
+      {heading && (
+        <header class="connection-head">
+          <h2 id={`${id}-t`}>{t("title")}</h2>
+          <a class="connection-link" href="#/tools">
+            {t("tools")}
+            <Icon name="chevron" size={12} />
+          </a>
+        </header>
+      )}
+      <div class="connection-body">
+        <div
+          class="b-segmented connection-speaks"
+          data-part="segmented"
+          role="radiogroup"
+          aria-label={t("speaks")}
+        >
+          {SPEAKS.map((s) => (
+            <label key={s} class="b-segment connection-speak" data-part="segment">
+              <input
+                type="radio"
+                class="b-segment-input"
+                name={`${id}-speaks`}
+                value={s}
+                checked={speaks === s}
+                onChange={() => setSpeaks(s)}
+              />
+              <ProviderMark extension={SPEAKS_MARK[s]} size="small" />
+              {t(s)}
+            </label>
+          ))}
+        </div>
+        {url ? (
+          <div class="connection-field">
+            <div class="connection-label">
+              <span class="connection-label-name">{t("baseUrl")}</span>
+              <span class="connection-note">{NOTE[speaks]()}</span>
+            </div>
+            <CopyValue value={url} icon="link" />
           </div>
-          <div class="connection-value">
-            <code class="mono" title={url}>
-              {url}
-            </code>
-            <Button onClick={copy.copy}>
-              <span aria-live="polite">
-                {copy.state === "copied" ? t("copied") : copy.state === "failed" ? t("notCopied") : t("copy")}
+        ) : (
+          <p class="connection-note">{t("noAddress")}</p>
+        )}
+        {key && (
+          <div class="connection-field">
+            <div class="connection-label">
+              <span class="connection-label-name">
+                {key.label ? t("keyFor", { name: p.id(key.label) }) : t("key")}
               </span>
-            </Button>
+              <a href="#/tools">
+                {t("keys")}
+                <Icon name="chevron" size={12} />
+              </a>
+            </div>
+            <div class="connection-value" data-masked="" title={t("keyHelp")}>
+              <Icon name="key" size={14} />
+              <code class="mono">{key.masked}</code>
+            </div>
           </div>
-        </div>
-      ) : (
-        <p class="connection-note">{t("noAddress")}</p>
-      )}
-      {key && (
-        <div class="connection-field">
-          <div class="connection-label">
-            <span>{key.label ? t("keyFor", { name: p.id(key.label) }) : t("key")}</span>
-            <a href="#/tools">
-              {t("keys")}
-              <Icon name="chevron" size={12} />
-            </a>
-          </div>
-          <div class="connection-value" title={t("keyHelp")}>
-            <Icon name="key" size={14} />
-            <code class="mono">{key.masked}</code>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
       {(setUp.length > 0 || notYet.length > 0) && (
         <ul class="connection-tools" aria-label={t("toolsHere")}>
           {setUp.map((c) => (
@@ -159,6 +196,7 @@ export function ConnectionCard(props: {
           ))}
         </ul>
       )}
+      {props.foot !== undefined && <div class="connection-foot">{props.foot}</div>}
     </section>
   );
 }
