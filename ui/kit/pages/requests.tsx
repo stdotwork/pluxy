@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ClientKey, type Package, problem, type UsageEvent } from "../api";
+import { usePageFrame } from "../appFrame";
 import { Icon } from "../icons";
 import {
   keyName,
   ProviderMark,
   providerName,
   RefreshButton,
+  ResultMark,
   requestSource,
   StaleNotice,
   StatePane,
@@ -19,8 +21,8 @@ import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord, failureWord } from "../states";
 import { rich, strings } from "../strings";
-import { clockText, daysFrom, formatTime, fullTime, parseTime } from "../time";
-import { Button, Choices, Empty, MasterDetail, Notice, PageHead, TableFrame, useKit, useLoad } from "../ui";
+import { clockText, daysFrom, formatTime, fullTime, parseTime, relativeTime } from "../time";
+import { Button, Choices, Empty, Notice, PageHead, TableFrame, useKit, useLoad } from "../ui";
 import {
   accountValue,
   byDay,
@@ -48,6 +50,7 @@ import {
 import { FilterChip, FilterMenu, WordChip } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
 import { RequestPane } from "./requestPane";
+import { ToolMark } from "./tools";
 
 const t = strings("requests", {
   title: "Requests",
@@ -112,6 +115,10 @@ const t = strings("requests", {
   auth: "Sign-in or key refused",
   reasonsFrom: "Counted over the last {count} failed requests pluxy keeps.",
   succeeded: "Succeeded",
+  failedMark: "Failed",
+  updated: "Updated {when}",
+  dayCount: { one: "{count} request", other: "{count} requests" },
+  dayFailed: "{count} failed",
   provider: "Provider",
   account: "Account",
   model: "Model",
@@ -176,6 +183,8 @@ export function RequestsPage() {
   const [stamp, setStamp] = useState(0);
   const run = useRef(0);
   const root = useRef<HTMLDivElement>(null);
+  const grab = useRef(false);
+  const returnTo = useRef<number | undefined>(undefined);
   const saved = useSave();
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -248,6 +257,15 @@ export function RequestsPage() {
     };
   }, [key, revision, accounts.phase]);
 
+  useLayoutEffect(() => {
+    const seq = returnTo.current;
+    if (seq === undefined || open !== undefined) return;
+    returnTo.current = undefined;
+    const line = root.current?.querySelector<HTMLElement>(`[data-seq="${seq}"] .req-open`);
+    line?.focus();
+    line?.scrollIntoView?.({ block: "nearest" });
+  }, [open]);
+
   useEffect(() => {
     if (!list?.found || !trace) return;
     const line = root.current?.querySelector<HTMLElement>(`[data-trace="${CSS.escape(trace)}"] .req-open`);
@@ -256,6 +274,14 @@ export function RequestsPage() {
   }, [stamp]);
 
   const shown = list && list.key === key ? list : undefined;
+  const pick = (seq: number | undefined, take: boolean) => {
+    grab.current = take;
+    setOpen(seq);
+  };
+  const closePane = () => {
+    returnTo.current = open;
+    setOpen(undefined);
+  };
   const setFilters = (next: Filters) => setQuery(withSearch(queryOf(next), search));
   const setSearch = (next: string) => setQuery(withSearch(queryOf(filters), next));
   const refresh = () => {
@@ -390,45 +416,69 @@ export function RequestsPage() {
   const matching = shown ? shown.rows.filter(found) : [];
   const subscriptionCosts = matching.some((e) => requestCost(e).kind === "subscription");
 
+  const move = (from: HTMLElement, by: number) => {
+    const lines = [...(root.current?.querySelectorAll<HTMLElement>(".req-open") ?? [])];
+    const next = lines[lines.indexOf(from) + by];
+    if (!next) return;
+    next.focus();
+    next.scrollIntoView?.({ block: "nearest" });
+    const seq = Number(next.closest<HTMLElement>("[data-seq]")?.dataset.seq);
+    if (open !== undefined && !Number.isNaN(seq)) pick(seq, false);
+  };
+
   const table = (rows: UsageEvent[]) => (
     <TableFrame>
       <table class="table requests-table" data-part="requests-table" aria-label={t("list")}>
         <thead>
           <tr>
-            <th scope="col">{t("colTime")}</th>
+            <th scope="col" class="req-time-head">
+              {t("colTime")}
+            </th>
             <th scope="col">{t("colRequest")}</th>
+            <th scope="col" class="num req-taken">
+              {t("colTaken")}
+            </th>
             <th scope="col" class="num req-tokens">
               {t("colTokens")}
             </th>
             <th scope="col" class="num req-cost">
               {t("colCost")}
             </th>
-            <th scope="col" class="num req-taken">
-              {t("colTaken")}
-            </th>
-            <th scope="col">{t("colResult")}</th>
           </tr>
         </thead>
-        {byDay(rows).flatMap((d) => [
-          <tbody class="activity-day" key={`day-${d.day}`}>
-            <tr>
-              <th scope="colgroup" colSpan={6}>
-                <h2 class="activity-day-heading">{d.day}</h2>
-              </th>
-            </tr>
-          </tbody>,
-          ...d.events.map((e) => (
-            <RequestLine
-              key={e.seq}
-              event={e}
-              name={naming.byId}
-              keys={keys.data?.keys}
-              packages={packages.data?.packages}
-              open={open === e.seq}
-              onToggle={(now) => setOpen(now ? e.seq : undefined)}
-            />
-          )),
-        ])}
+        {byDay(rows).flatMap((d) => {
+          const failed = d.events.filter((e) => e.failed).length;
+          return [
+            <tbody class="activity-day" key={`day-${d.day}`}>
+              <tr>
+                <th scope="colgroup" colSpan={5}>
+                  <div class="activity-day-line">
+                    <h2 class="activity-day-heading">{d.day}</h2>
+                    <span class="activity-day-meta">
+                      {t("dayCount", { count: d.events.length })}
+                      {failed > 0 && (
+                        <span class="activity-day-failed">{t("dayFailed", { count: failed })}</span>
+                      )}
+                    </span>
+                  </div>
+                </th>
+              </tr>
+            </tbody>,
+            ...d.events.map((e) => (
+              <RequestLine
+                key={e.seq}
+                event={e}
+                name={naming.byId}
+                keys={keys.data?.keys}
+                packages={packages.data?.packages}
+                open={open === e.seq}
+                onToggle={(now) => (now ? pick(e.seq, true) : closePane())}
+                onMove={move}
+                onEscape={open === undefined ? undefined : closePane}
+              />
+            )),
+          ];
+        })}
       </table>
     </TableFrame>
   );
@@ -498,22 +548,21 @@ export function RequestsPage() {
       <>
         {stale}
         {!shown.found && trace && <Notice tone="muted">{t("gone")}</Notice>}
-        <MasterDetail
-          list={
-            <div class="activity-list">
-              {subscriptionCosts && <p class="req-cost-note req-subscription-note">{t("costNote")}</p>}
-              {table(matching)}
+        <div class="req-split" data-part="requests-split">
+          <div class="req-split-grid" data-open={opened ? "" : undefined}>
+            <div class="activity-list req-list">
+              <div class="req-card">{table(matching)}</div>
               {search.trim() !== "" && shown.more && (
                 <p class="req-cost-note">{t("searchLoaded", { count: shown.rows.length })}</p>
               )}
-              <p class="activity-end">
+              <div class="activity-end">
                 {shown.more ? (
                   <Button onClick={showOlder} busy={older}>
                     {t("showOlder")}
                   </Button>
                 ) : (
                   last && (
-                    <>
+                    <p>
                       {t(hasFilters(filters) || search.trim() !== "" ? "endMatching" : "end", {
                         when: endWhen(last.timestamp),
                       })}
@@ -523,14 +572,13 @@ export function RequestsPage() {
                           <a href="#/usage">{t("endUsage")}</a>
                         </>
                       )}
-                    </>
+                    </p>
                   )
                 )}
-              </p>
+                {subscriptionCosts && <p class="req-cost-note req-subscription-note">{t("costNote")}</p>}
+              </div>
             </div>
-          }
-          detail={
-            opened && (
+            {opened && (
               <RequestPane
                 key={opened.seq}
                 event={opened}
@@ -541,11 +589,12 @@ export function RequestsPage() {
                 keys={keys.data?.keys}
                 packages={packages.data?.packages}
                 trace={traceMode(opened, requestLog)}
-                onClose={() => setOpen(undefined)}
+                grab={grab.current}
+                onClose={closePane}
               />
-            )
-          }
-        />
+            )}
+          </div>
+        </div>
       </>
     );
   };
@@ -563,12 +612,14 @@ export function RequestsPage() {
                 disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
                 busy={saving}
               >
+                <Icon name="download" size={14} />
                 {t("save")}
               </Button>
             </span>
           </>
         }
       />
+      <PageFreshness at={shown?.at} wide={opened !== undefined} />
       {!recordOff && lost > 0 && (
         <Notice tone="warn">
           {t("lost", { count: lost })} <a href="#/settings/logging/log">{t("logs")}</a>
@@ -579,80 +630,138 @@ export function RequestsPage() {
       {capped && <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>}
       {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
       {!recordOff && (
-        <div class="activity-filters" data-part="activity-filters">
-          <label class="activity-find" data-part="requests-search">
-            <Icon name="search" size={14} />
-            <span class="sr-only">{t("find")}</span>
-            <input
-              data-slot="input"
-              type="search"
-              placeholder={t("findPlaceholder")}
-              value={search}
-              onInput={(e) => setSearch(e.currentTarget.value)}
+        <div class="activity-toolbar">
+          <div class="activity-filters" data-part="activity-filters">
+            <label class="activity-find" data-part="requests-search">
+              <Icon name="search" size={15} />
+              <span class="sr-only">{t("find")}</span>
+              <input
+                data-slot="input"
+                type="search"
+                placeholder={t("findPlaceholder")}
+                value={search}
+                onInput={(e) => setSearch(e.currentTarget.value)}
+              />
+            </label>
+            <Choices
+              label={t("which")}
+              value={filters.failed ? "failed" : "all"}
+              choices={[
+                { value: "all", label: t("all") },
+                { value: "failed", label: t("failed") },
+              ]}
+              onChange={(v) => setFilters({ ...filters, failed: v === "failed" })}
             />
-          </label>
-          <Choices
-            label={t("which")}
-            value={filters.failed ? "failed" : "all"}
-            choices={[
-              { value: "all", label: t("all") },
-              { value: "failed", label: t("failed") },
-            ]}
-            onChange={(v) => setFilters({ ...filters, failed: v === "failed" })}
-          />
-          <FilterMenu
-            choices={offered}
-            onPick={(filter, value) => setFilters({ ...filters, [filter]: value })}
-          />
-          {applied.map((s) => (
-            <FilterChip
-              key={s.filter}
-              kind={s.kind}
-              name={nameOf(s)}
-              onRemove={() => setFilters({ ...filters, [s.filter]: "" })}
+            <FilterMenu
+              choices={offered}
+              onPick={(filter, value) => setFilters({ ...filters, [filter]: value })}
             />
-          ))}
-          {(hasFilters(filters) || search !== "") && !(shown && shown.rows.length === 0) && (
-            <Button variant="ghost" onClick={() => setQuery("")}>
-              {t("clearFilters")}
-            </Button>
-          )}
-        </div>
-      )}
-      {!recordOff && filters.failed && reasons.length > 0 && (
-        // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form field set
-        <div class="reason-chips" role="group" aria-label={t("reasons")} data-part="failure-reasons">
-          <span class="reason-chips-label" aria-hidden="true">
-            {t("reasons")}
-          </span>
-          <button
-            type="button"
-            class="reason-chip"
-            aria-pressed={!filters.reason}
-            onClick={() => setFilters({ ...filters, reason: undefined })}
-          >
-            {t("everyReason")}
-          </button>
-          {reasons.map((r) => (
-            <button
-              type="button"
-              key={r.group}
-              class="reason-chip"
-              data-reason={r.group}
-              aria-pressed={filters.reason === r.group}
-              onClick={() => setFilters({ ...filters, reason: r.group })}
-            >
-              {reasonLabel(r.group)}
-              {r.count > 0 && <span class="reason-count">{r.count.toLocaleString()}</span>}
-            </button>
-          ))}
-          {seen && seen.length >= FIND_PAGE && (
-            <span class="reason-chips-note">{t("reasonsFrom", { count: seen.length.toLocaleString() })}</span>
+            {applied.map((s) => (
+              <FilterChip
+                key={s.filter}
+                kind={s.kind}
+                name={nameOf(s)}
+                onRemove={() => setFilters({ ...filters, [s.filter]: "" })}
+              />
+            ))}
+            {(hasFilters(filters) || search !== "") && !(shown && shown.rows.length === 0) && (
+              <Button variant="ghost" onClick={() => setQuery("")}>
+                {t("clearFilters")}
+              </Button>
+            )}
+          </div>
+          {!recordOff && filters.failed && reasons.length > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form field set
+            <div class="reason-chips" role="group" aria-label={t("reasons")} data-part="failure-reasons">
+              <span class="reason-chips-label" aria-hidden="true">
+                {t("reasons")}
+              </span>
+              <button
+                type="button"
+                class="reason-chip"
+                aria-pressed={!filters.reason}
+                onClick={() => setFilters({ ...filters, reason: undefined })}
+              >
+                {t("everyReason")}
+              </button>
+              {reasons.map((r) => (
+                <button
+                  type="button"
+                  key={r.group}
+                  class="reason-chip"
+                  data-reason={r.group}
+                  aria-pressed={filters.reason === r.group}
+                  onClick={() => setFilters({ ...filters, reason: r.group })}
+                >
+                  {reasonLabel(r.group)}
+                  {r.count > 0 && <span class="reason-count">{r.count.toLocaleString()}</span>}
+                </button>
+              ))}
+              {seen && seen.length >= FIND_PAGE && (
+                <span class="reason-chips-note">
+                  {t("reasonsFrom", { count: seen.length.toLocaleString() })}
+                </span>
+              )}
+            </div>
           )}
         </div>
       )}
       {body()}
     </div>
+  );
+}
+
+function useNow(every = 30_000): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(timer);
+  }, [every]);
+  return now;
+}
+
+function PageFreshness(props: { at?: number; wide: boolean }) {
+  const now = useNow();
+  const at = props.at;
+  usePageFrame({
+    width: props.wide ? "full" : undefined,
+    freshness:
+      at === undefined ? undefined : (
+        <span class="req-fresh" title={fullTime(new Date(at))}>
+          {t("updated", { when: relativeTime(new Date(at), Math.max(now, at)) })}
+        </span>
+      ),
+  });
+  return null;
+}
+
+function SourceMark(props: { event: UsageEvent; keys?: ClientKey[]; name: string; kind: "key" | "package" }) {
+  const p = usePrivacy();
+  const e = props.event;
+  if (props.kind === "package") {
+    return (
+      <span class="req-mark" data-mark="package" aria-hidden="true">
+        <Icon name="extensions" size={12} />
+      </span>
+    );
+  }
+  const labelled = !!(e.label?.trim() || props.keys?.find((k) => k.id === e.key_id)?.label?.trim());
+  if (!labelled || p.on) {
+    return (
+      <span class="req-mark" data-mark="key" aria-hidden="true">
+        <Icon name="key" size={12} />
+      </span>
+    );
+  }
+  const id = props.name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return (
+    <span class="req-mark" data-mark="tool">
+      <ToolMark id={id} name={props.name} />
+    </span>
   );
 }
 
@@ -689,6 +798,8 @@ function RequestLine(props: {
   packages?: Package[];
   open: boolean;
   onToggle: (open: boolean) => void;
+  onMove: (from: HTMLElement, by: number) => void;
+  onEscape?: () => void;
 }) {
   const p = usePrivacy();
   const e = props.event;
@@ -703,7 +814,7 @@ function RequestLine(props: {
   const total = e.tokens?.total_tokens;
   const took = timeTaken(e.latency_ms);
   return (
-    <tbody class="activity-request" data-trace={e.id}>
+    <tbody class="activity-request" data-trace={e.id} data-seq={e.seq}>
       <tr
         class="req-row"
         data-part="request-row"
@@ -720,7 +831,17 @@ function RequestLine(props: {
             class="req-open"
             aria-expanded={props.open}
             onClick={() => props.onToggle(!props.open)}
+            onKeyDown={(ev) => {
+              if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+                ev.preventDefault();
+                props.onMove(ev.currentTarget, ev.key === "ArrowDown" ? 1 : -1);
+              } else if (ev.key === "Escape" && props.onEscape) {
+                ev.preventDefault();
+                props.onEscape();
+              }
+            }}
           >
+            <ResultMark failed={e.failed} label={e.failed ? t("failedMark") : t("succeeded")} />
             <time class="req-time" dateTime={e.timestamp} title={full}>
               {clock}
             </time>
@@ -730,12 +851,13 @@ function RequestLine(props: {
           <div class="req-line">
             {source && (
               <>
+                <SourceMark event={e} keys={props.keys} name={source.name} kind={source.kind} />
                 <span class="req-source" data-part="request-source" title={source.name}>
                   {source.name}
                 </span>
                 {source.kind === "package" && <WordChip>{t("extension")}</WordChip>}
-                <span class="req-arrow">
-                  <Icon name="arrow" size={12} />
+                <span class="req-arrow" aria-hidden="true">
+                  <Icon name="chevron" size={12} />
                 </span>
               </>
             )}
@@ -762,11 +884,12 @@ function RequestLine(props: {
             ) : (
               <span class="req-account-none">{t("noAccount")}</span>
             )}
+            {e.failed && (
+              <span class="req-reason" data-result="failed">
+                {failureWord(e)}
+              </span>
+            )}
           </div>
-        </td>
-        <td class="num req-tokens">{total === undefined ? "" : shortCount(total)}</td>
-        <td class="num req-cost">
-          <CostCell event={e} />
         </td>
         <td
           class="num req-taken"
@@ -774,16 +897,9 @@ function RequestLine(props: {
         >
           {took}
         </td>
-        <td class="req-result-cell">
-          {e.failed ? (
-            <span class="req-result" data-result="failed">
-              <WordChip tone="danger">{failureWord(e)}</WordChip>
-            </span>
-          ) : (
-            <span class="req-result" data-result="ok">
-              <Icon name="check" label={t("succeeded")} />
-            </span>
-          )}
+        <td class="num req-tokens">{total === undefined ? "" : shortCount(total)}</td>
+        <td class="num req-cost">
+          <CostCell event={e} />
         </td>
       </tr>
     </tbody>

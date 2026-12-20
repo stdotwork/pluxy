@@ -614,7 +614,8 @@
 
   .request-row[data-compact] {
     container-type: normal;
-    grid-template-columns: minmax(8ch, max-content) minmax(0, 2fr) minmax(0, 1fr) auto;
+    grid-template-columns: 14px minmax(8ch, max-content) minmax(0, 2fr) minmax(0, 1fr) auto;
+    column-gap: calc(var(--s) * 2.5);
     min-height: var(--px-size-row);
   }
 
@@ -657,24 +658,49 @@
     color: var(--px-color-danger);
   }
 
-  .request-row[data-compact][data-failed] {
-    box-shadow: inset 2px 0 0 var(--px-color-error);
-  }
-
   .request-line:hover,
   .request-row[data-compact]:hover {
-    background: color-mix(in srgb, var(--px-color-surface-raised) 60%, transparent);
+    background: var(--px-color-row-hover);
   }
 
-  .request-time,
-  .request-model,
-  .request-tokens {
+  .request-model {
     font-family: var(--px-font-mono);
     font-size: var(--px-font-size-mono);
   }
 
+  .request-time,
+  .request-tokens {
+    font-variant-numeric: tabular-nums;
+  }
+
   .request-time {
     color: var(--px-color-text-muted);
+    white-space: nowrap;
+  }
+
+  .result-mark {
+    flex: none;
+    display: block;
+  }
+
+  .result-mark circle {
+    fill: var(--px-color-success);
+  }
+
+  .result-mark[data-outcome="failed"] circle {
+    fill: var(--px-color-error);
+  }
+
+  .result-mark path {
+    fill: none;
+    stroke: var(--px-color-card);
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .request-story {
+    overflow-wrap: anywhere;
   }
 
   .request-model,
