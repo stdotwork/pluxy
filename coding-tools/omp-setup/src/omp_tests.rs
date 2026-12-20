@@ -215,7 +215,7 @@ fn read_back_says_what_the_files_hold_never_the_key() {
     let v = read_back(Some(MODELS.as_bytes()), Some(CONFIG.as_bytes()), None).unwrap();
     assert_eq!(
         v,
-        json!({"state": "not-configured", "base_url": null, "key_set": false, "model": null,
+        json!({"state": "not-configured", "base_url": null, "key_set": false, "key_sha256": null, "model": null,
             "default_role": "anthropic/claude-sonnet-5-5:high", "legacy": true})
     );
     let cfg = apply_config(Some(CONFIG.as_bytes()), &s("gpt-6.1-sol")).unwrap();
@@ -228,6 +228,7 @@ fn read_back_says_what_the_files_hold_never_the_key() {
     assert_eq!(
         v,
         json!({"state": "configured", "base_url": "http://127.0.0.1:41999/v1", "key_set": true,
+            "key_sha256": "7c35c5a1785d20704e44d5de4beb81c1fce91b6fe48ed7c3159af6f7f832078b",
             "model": "gpt-6.1-sol", "default_role": "pluxy/gpt-6.1-sol", "legacy": true})
     );
     assert!(!v.to_string().contains("k-1"));

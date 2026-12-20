@@ -3,7 +3,7 @@ use jsonc_parser::ParseOptions;
 use pluxy_program::Error;
 use pluxy_secret::Secret;
 use pluxy_setup::{check_base_url, check_key};
-use pluxy_transactions::{json_leaves, merge_value, Merge};
+use pluxy_transactions::{json_leaves, merge_value, sha256_of, Merge};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
@@ -442,10 +442,10 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     let empty = Map::new();
     let options = object_at(&root, &["provider", PROVIDER, "options"])?.unwrap_or(&empty);
     let url = options.get("baseURL").and_then(Value::as_str);
-    let key_set = options
+    let key = options
         .get("apiKey")
         .and_then(Value::as_str)
-        .is_some_and(|k| !k.is_empty());
+        .filter(|k| !k.is_empty());
     let models: Vec<Value> = object_at(&root, &["provider", PROVIDER, "models"])?
         .unwrap_or(&empty)
         .iter()
@@ -461,7 +461,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     let state = match p {
         None => "not-configured",
         Some(p)
-            if key_set
+            if key.is_some()
                 && p.get("npm") == Some(&json!(NPM))
                 && ours
                     .as_deref()
@@ -476,7 +476,8 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     Ok(json!({
         "state": state,
         "base_url": url,
-        "key_set": key_set,
+        "key_set": key.is_some(),
+        "key_sha256": sha256_of(key.map(str::as_bytes)),
         "model": ours,
         "default_model": default,
         "models": models,

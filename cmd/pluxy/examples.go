@@ -435,7 +435,7 @@ var commandExamples = map[string][]example{
 		{"pluxy tool disconnect claude-code", "put Claude Code's settings back as they were"},
 	},
 	"tool test": {
-		{"pluxy tool test claude-code", "send one small request the way Claude Code would, to see the setup works"},
+		{"pluxy tool test claude-code", "check Claude Code's saved settings and send one small request inside pluxy"},
 	},
 	"switch cpa": {
 		{"pluxy switch cpa --dry-run", "say what moving from CLIProxyAPI to pluxy would do, and change nothing"},
