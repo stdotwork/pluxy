@@ -1460,7 +1460,8 @@ func (c *Core) Status() Status {
 	}
 	c.mu.Unlock()
 	if cur != nil {
-		s.Listen, _ = c.setupCoreTarget()
+		listen, _ := c.networkListen()
+		s.Listen = c.shownListen(listen)
 		s.ListenAfterRestart = pendingListen(cur, s.Listen)
 		s.CanRestart = c.canRestart.Load()
 		var undone []string
