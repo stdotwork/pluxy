@@ -214,9 +214,15 @@ prefixes:
   allocation: sequential
 derp:
   server:
-    enabled: false
+    enabled: true
+    region_id: 900
+    region_code: lab
+    region_name: lab
+    stun_listen_addr: 0.0.0.0:3478
+    private_key_path: /var/lib/headscale/derp_server_private.key
+    automatically_add_embedded_derp_region: true
   urls: []
-  paths: [/etc/headscale/derp.yaml]
+  paths: []
   auto_update_enabled: false
 database:
   type: sqlite
@@ -235,20 +241,6 @@ policy:
   path: ""
 log:
   level: warn
-`
-
-const derpMap = `regions:
-  900:
-    regionid: 900
-    regioncode: lab
-    regionname: lab
-    nodes:
-      - name: 900a
-        regionid: 900
-        hostname: derp.invalid
-        ipv4: 127.0.0.1
-        stunport: -1
-        derpport: 1
 `
 
 func waitFor(ctx context.Context, what string, limit time.Duration, check func() (bool, error)) error {
@@ -279,9 +271,6 @@ func (l *lab) headscale(ctx context.Context) error {
 		}
 	}
 	if err := os.WriteFile(filepath.Join(hs, "etc", "config.yaml"), []byte(headscaleConfig), 0o644); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(hs, "etc", "derp.yaml"), []byte(derpMap), 0o644); err != nil {
 		return err
 	}
 	name := l.network + "-headscale"
