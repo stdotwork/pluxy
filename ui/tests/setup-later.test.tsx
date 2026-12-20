@@ -117,6 +117,69 @@ test("Hide takes the card and the note away", async () => {
   expect(w.prefs.get("setup-later")).toBeUndefined();
 });
 
+test("Home keeps Continue setup available when the first read fails and shows progress after retry", async () => {
+  let busy = true;
+  const w = world({
+    firstRun: false,
+    prefs: { "setup-later": HERE },
+    reply: (c) =>
+      busy && c.path === "/setup"
+        ? { status: 503, error: { code: "unavailable", message: "core is busy" } }
+        : undefined,
+  });
+  const m = await w.mount(<HomePage />);
+  const card = must(withPart(m.root, "setup-later")[0], "setup reminder on Home");
+  expect(card.textContent).toContain("Could not check setup progress.");
+  expect(attribute(linkIn(card, "Continue setup"), "href")).toBe("#/setup");
+  expect(steps(card)).toEqual([]);
+  busy = false;
+  await press(buttonIn(card, "Try again"));
+  expect(must(withPart(m.root, "setup-later")[0]).textContent).toContain("3 steps left.");
+});
+
+for (const path of ["/accounts", "/status", "/packages"]) {
+  test(`a failed ${path} read cannot mark setup complete before a retry`, async () => {
+    let offline = true;
+    const w = world({
+      firstRun: false,
+      prefs: { "setup-later": HERE },
+      picks: [{ ...CLAUDE_PICK, installed: true }],
+      accounts: [account("acc_00000001")],
+      clients: [client("claude-code", "Claude Code", { state: "configured" })],
+      reply: (c) => (offline && c.path === path ? { status: 0 } : undefined),
+    });
+    const m = await w.mount(<SetupLaterCard />);
+    const card = must(withPart(m.root, "setup-later")[0], "setup reminder");
+    expect(steps(card)).toEqual([]);
+    offline = false;
+    await press(buttonIn(card, "Try again"));
+    expect(withPart(m.root, "setup-later")).toHaveLength(0);
+  });
+}
+
+test("the reminder can still be hidden when a read rejects", async () => {
+  const w = world({
+    firstRun: false,
+    prefs: { "setup-later": HERE },
+    reply: (c) => (c.path === "/setup" ? Promise.reject(new Error("offline")) : undefined),
+  });
+  const m = await w.mount(<SetupLaterCard />);
+  await press(buttonIn(m.root, "Hide"));
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
+  expect(w.prefs.get("setup-later")).toBeUndefined();
+});
+
+test("an expired sign-in takes priority over a failed progress read", async () => {
+  const w = world({
+    firstRun: false,
+    prefs: { "setup-later": HERE },
+    reply: (c) => (c.path === "/accounts" ? { status: 401 } : { status: 0 }),
+  });
+  const m = await w.mount(<SetupLaterCard />);
+  expect(w.signedOut.times).toBe(1);
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
+});
+
 test("a pluxy that cannot say what setup found gets no card", async () => {
   const w = world({
     firstRun: false,
