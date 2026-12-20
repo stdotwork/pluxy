@@ -92,6 +92,7 @@ const t = strings("requests", {
   list: "Requests",
   colTime: "Time",
   colRequest: "Request",
+  accountProvider: "{account} · {provider}",
   colTokens: "Tokens",
   colCost: "Cost",
   colTaken: "Took",
@@ -349,10 +350,19 @@ export function RequestsPage() {
     s.options.find((o) => o.value === s.value)?.label ??
     (s.filter === "provider" ? providerName(s.value) : s.value);
   const lost = (summary.data?.dropped ?? 0) + (summary.data?.write_errors ?? 0);
-  const idOf = (account: string) =>
-    accounts.data?.accounts.find((a) => a.id === account || a.public_id === account)?.id ?? account;
-  const editable = (account: string) =>
-    accounts.data?.accounts.find((a) => a.id === account || a.public_id === account)?.source !== "config";
+  const accountFor = (id: string) => accounts.data?.accounts.find((a) => a.id === id || a.public_id === id);
+  const idOf = (id: string) => accountFor(id)?.id ?? id;
+  const editable = (id: string) => accountFor(id)?.source !== "config";
+  const detailName = (id: string, stored?: string) => {
+    const account = accountFor(id);
+    const name = naming.byId(id, stored);
+    if (
+      !account?.extension ||
+      !accounts.data?.accounts.some((a) => a.id !== account.id && naming.of(a) === name)
+    )
+      return name;
+    return t("accountProvider", { account: name, provider: providerName(account.extension) });
+  };
   const last = shown?.rows[shown.rows.length - 1];
   const oldest = summary.data?.oldest ? Date.parse(summary.data.oldest) : Number.NaN;
   const usageOlder = !!last && !Number.isNaN(oldest) && oldest < Date.parse(last.timestamp);
@@ -524,7 +534,7 @@ export function RequestsPage() {
               <RequestPane
                 key={opened.seq}
                 event={opened}
-                name={naming.byId}
+                name={detailName}
                 idOf={idOf}
                 editable={editable}
                 keys={keys.data?.keys}
