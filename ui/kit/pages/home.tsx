@@ -109,10 +109,6 @@ function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T>
 
 const unreachable = (): Reply<never> => ({ status: 0, error: { code: "unreachable", message: "" } });
 
-function refreshingEvents(read: Read<UsageEvent[]>): Read<UsageEvent[]> {
-  return read.phase === "ready" && !read.data?.length ? { ...read, phase: "loading" } : read;
-}
-
 function useRound() {
   const { api, unauthorized } = useKit();
   const [round, setRound] = useState<Round>(LOADING);
@@ -128,8 +124,9 @@ function useRound() {
     if (inflight.current) return inflight.current;
     setRound((prev) => ({
       ...prev,
-      failed: refreshingEvents(prev.failed),
-      last: refreshingEvents(prev.last),
+      week: { ...prev.week, phase: "loading" },
+      failed: { ...prev.failed, phase: "loading" },
+      last: prev.last.data?.length ? prev.last : { ...prev.last, phase: "loading" },
     }));
     let refused = false;
     const read = async <T,>(

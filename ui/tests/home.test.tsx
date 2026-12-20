@@ -913,35 +913,112 @@ describe("the page", () => {
     expect(week()).not.toContain("Could not read request details.");
   });
 
-  test("the week shows its totals while request details load and keeps the reasons on a failed refresh", async () => {
-    const events = Promise.withResolvers<Reply<unknown>>();
-    const usage = ok(usageBody(5, { success_count: 4, failure_count: 1 }));
-    const page = await mount([
-      { ...good, usage, events: events.promise },
-      { ...good, usage, events: hiccup },
-    ]);
-    expect(page.text()).toContain("80%");
-    expect(page.text()).toContain("Loading request details");
-    expect(page.text()).not.toContain("no longer keeps");
-    expect(page.text()).not.toContain("no requests yet");
+  function failureDetails(model = "server-error") {
     const failure = {
       seq: 1,
       timestamp: new Date().toISOString(),
-      model: "server-error",
+      model,
       failed: true,
       status: 502,
       error_code: "upstream",
       latency_ms: 1,
       tokens: {},
     };
+    return ok({ enabled: true, events: [failure], next: 0, more: false, lost: false });
+  }
+
+  const oneFailure = ok(usageBody(5, { success_count: 4, failure_count: 1 }));
+
+  test("a new week with no failures drops old reasons while details are still pending", async () => {
+    const events = Promise.withResolvers<Reply<unknown>>();
+    const page = await mount([
+      { ...good, usage: oneFailure, events: failureDetails() },
+      { ...good, events: events.promise },
+    ]);
+    expect(page.text()).toContain("server-error");
+    await page.click(button(page.root, "Refresh"));
+    expect(page.text()).toContain("100%");
+    expect(page.text()).not.toContain("server-error");
+    expect(page.text()).not.toContain("All 0 failed requests");
+    expect(page.text()).toContain("No request failed.");
     await act(async () => {
-      events.resolve(ok({ enabled: true, events: [failure], next: 0, more: false, lost: false }));
+      events.resolve(noEvents);
+    });
+    await settle();
+    expect(page.text()).toContain("No request failed.");
+  });
+
+  test("a failed detail refresh cannot restore old reasons when no request failed", async () => {
+    const page = await mount([
+      { ...good, usage: oneFailure, events: failureDetails() },
+      { ...good, events: hiccup },
+      { ...good, usage: oneFailure, events: failureDetails("retry-model") },
+    ]);
+    expect(page.text()).toContain("server-error");
+    await page.click(button(page.root, "Refresh"));
+    expect(page.text()).not.toContain("server-error");
+    expect(page.text()).toContain("No request failed.");
+    expect(count(page.text(), "Try again")).toBe(1);
+    await page.click(button(page.root, "Try again"));
+    expect(page.text()).toContain("retry-model");
+    expect(page.text()).not.toContain("Could not refresh.");
+  });
+
+  test("new failure totals do not present old reasons as the latest ones", async () => {
+    const events = Promise.withResolvers<Reply<unknown>>();
+    const usage = ok(usageBody(5, { success_count: 3, failure_count: 2 }));
+    const page = await mount([
+      { ...good, usage: oneFailure, events: failureDetails() },
+      { ...good, usage, events: events.promise },
+    ]);
+    await page.click(button(page.root, "Refresh"));
+    expect(page.text()).toContain("60%");
+    expect(page.text()).not.toContain("server-error");
+    expect(page.text()).toContain("Loading request details");
+    expect(page.text()).not.toContain("pluxy keeps the details");
+    await act(async () => {
+      events.resolve(failureDetails("latest-model"));
+    });
+    await settle();
+    expect(page.text()).toContain("latest-model");
+    expect(page.text()).toContain("2 failed in 7 days. pluxy keeps the details of the last one, above.");
+  });
+
+  test("empty details arriving before the summary do not imply that old failures expired", async () => {
+    const usage = Promise.withResolvers<Reply<unknown>>();
+    const page = await mount([
+      { ...good, usage: oneFailure, events: failureDetails() },
+      { ...good, usage: usage.promise },
+    ]);
+    await page.click(button(page.root, "Refresh"));
+    expect(page.text()).not.toContain("no longer keeps");
+    await act(async () => {
+      usage.resolve(ok(usageBody(5)));
+    });
+    await settle();
+    expect(page.text()).toContain("No request failed.");
+  });
+
+  test("the week shows its totals while request details load and keeps the reasons on a failed refresh", async () => {
+    const events = Promise.withResolvers<Reply<unknown>>();
+    const page = await mount([
+      { ...good, usage: oneFailure, events: events.promise },
+      { ...good, usage: oneFailure, events: hiccup },
+    ]);
+    expect(page.text()).toContain("80%");
+    expect(page.text()).toContain("Loading request details");
+    expect(page.text()).not.toContain("no longer keeps");
+    expect(page.text()).not.toContain("no requests yet");
+    await act(async () => {
+      events.resolve(failureDetails());
     });
     await settle();
     expect(page.text()).toContain("server-error");
     expect(page.text()).not.toContain("Loading request details");
     await page.click(button(page.root, "Refresh"));
     expect(page.text()).toContain("server-error");
+    expect(page.text()).toContain("Showing earlier request details.");
+    expect(page.text()).not.toContain("The 1 failed request");
     expect(count(page.text(), "Could not refresh.")).toBe(1);
     expect(count(page.text(), "Try again")).toBe(1);
   });
