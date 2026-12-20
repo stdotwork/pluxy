@@ -422,7 +422,9 @@ test("a load that failed says so, and a save that could not read says that, not 
   await expect(rows(page).first()).toBeVisible();
 });
 
-test("the Open-account button wraps a long account name instead of cutting it off", async ({ page }) => {
+test("the Open-account button keeps a long account name on one line and names it in full elsewhere", async ({
+  page,
+}) => {
   const long = "alpha-shared-research-workspace-account-with-a-deliberately-very-long-name-0123456789";
   await page.route("**/v0/management/usage/events?*", (route) =>
     route.fulfill({
@@ -458,6 +460,8 @@ test("the Open-account button wraps a long account name instead of cutting it of
   const detail = pane(page);
   const open = detail.getByRole("link", { name: `Open ${long}`, exact: true });
   await expect(open).toBeVisible();
+  await expect(open).toHaveAttribute("title", `Open ${long}`);
+  await expect(detail.locator('[data-part="request-story"]')).toContainText(long);
   const check = await open.evaluate((btn) => {
     const span = btn.querySelector<HTMLElement>(".btn-label");
     const box = btn.getBoundingClientRect();
@@ -469,14 +473,14 @@ test("the Open-account button wraps a long account name instead of cutting it of
     if (span) range.selectNodeContents(span);
     return {
       overflows: span ? span.scrollWidth > span.clientWidth + 1 : true,
-      lines: span ? range.getClientRects().length : 0,
+      lines: span ? new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size : 0,
       fitsPane: paneBox ? box.right <= paneBox.right + 1 : false,
       height: box.height,
       control,
     };
   });
-  expect(check.overflows).toBe(false);
-  expect(check.lines).toBeGreaterThan(1);
+  expect(check.overflows).toBe(true);
+  expect(check.lines).toBe(1);
   expect(check.fitsPane).toBe(true);
   expect(check.height).toBeGreaterThanOrEqual(check.control - 0.5);
 });
