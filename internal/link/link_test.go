@@ -612,6 +612,38 @@ func TestUnlinkWhileWaitingSaysItWasWithdrawn(t *testing.T) {
 	}
 }
 
+func TestDeviceKeepsTheHomesReasonThroughARefusedRetry(t *testing.T) {
+	p := newPair(t)
+	var refused atomic.Bool
+	dial := p.node.dialIP
+	p.node.dialIP = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if refused.Load() {
+			return nil, syscall.ECONNREFUSED
+		}
+		return dial(ctx, network, address)
+	}
+	p.approve(t, p.link(t).Match)
+	p.home.mu.Lock()
+	conn := p.home.conns[nodeID]
+	p.home.mu.Unlock()
+	refused.Store(true)
+	conn.end("Home restarting")
+	eventually(t, "the device shows the reason from its home", func() bool {
+		return strings.Contains(p.node.Status().LastError, "Home restarting")
+	})
+	eventually(t, "the next connection was refused", func() bool {
+		return strings.Contains(p.node.Status().LastError, "refused")
+	})
+	if got := p.node.Status().LastError; strings.Count(got, "Home restarting") != 1 {
+		t.Errorf("lost the reason while retrying: %q", got)
+	}
+	refused.Store(false)
+	eventually(t, "the device reconnects without a stale error", func() bool {
+		s := p.node.Status()
+		return s.Connection == management.ConnectionOnline && s.LastError == ""
+	})
+}
+
 func TestDeviceExplainsARefusedConnectionToItsHome(t *testing.T) {
 	p := newPair(t)
 	p.node.dialIP = func(context.Context, string, string) (net.Conn, error) {
