@@ -8,7 +8,15 @@ import { ProviderMark, tryAgainWord, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button } from "../ui";
-import { byAccount, byTool, failureGroups, type Share, successPercent, toolLine } from "./home.helpers";
+import {
+  byAccount,
+  byTool,
+  failureGroups,
+  type Read,
+  type Share,
+  successPercent,
+  toolLine,
+} from "./home.helpers";
 
 const t = strings("home.activity", {
   title: "Last 7 days",
@@ -42,7 +50,10 @@ const t = strings("home.activity", {
   noRequests: "No requests in the last 7 days.",
   connectIt: "Connect it",
   connectTool: "Connect a tool",
+  loading: "Loading usage…",
   readFailed: "Could not read the last 7 days.",
+  loadingDetails: "Loading request details…",
+  detailsFailed: "{n} failed in 7 days. Could not read request details.",
   shareLine: "{n} requests, {failed} failed",
   shareLineOk: "{n} requests",
   timesModel: "{word} · {model}",
@@ -112,10 +123,34 @@ function Column(props: { title: string; children: ComponentChildren }) {
   );
 }
 
+function NoReasons(props: { total: number; failed: Read<UsageEvent[]>; onRetry: () => unknown }) {
+  const p = usePrivacy();
+  const { total, failed } = props;
+  if (total === 0)
+    return (
+      <p class="ha-quiet">
+        <Icon name="check" size={14} /> {t("noFailures")}
+      </p>
+    );
+  if (failed.phase === "loading")
+    return (
+      <p class="ha-quiet" aria-busy="true">
+        {t("loadingDetails")}
+      </p>
+    );
+  if (failed.phase === "failed")
+    return (
+      <p class="ha-quiet" role="alert" title={p.text(failed.error)}>
+        {t("detailsFailed", { n: total.toLocaleString() })}{" "}
+        {!failed.data && <Button onClick={props.onRetry}>{tryAgainWord()}</Button>}
+      </p>
+    );
+  return <p class="ha-quiet">{t("noDetails", { count: total, n: total.toLocaleString() })}</p>;
+}
+
 export function Activity(props: {
-  week?: UsageSummary;
-  weekFailed?: string;
-  failed?: UsageEvent[];
+  week: Read<UsageSummary>;
+  failed: Read<UsageEvent[]>;
   failedRead: number;
   accounts: Account[];
   keys?: ClientKey[];
@@ -124,7 +159,7 @@ export function Activity(props: {
 }) {
   const p = usePrivacy();
   const naming = useNaming(props.accounts);
-  const { week } = props;
+  const week = props.week.data;
   const head = (
     <header class="ha-head">
       <h2 class="ha-title">{t("title")}</h2>
@@ -138,13 +173,13 @@ export function Activity(props: {
     return (
       <section class="ha" data-part="home-activity" aria-label={t("title")}>
         {head}
-        {props.weekFailed !== undefined ? (
-          <p class="ha-quiet" role="alert" title={p.text(props.weekFailed)}>
+        {props.week.phase === "failed" ? (
+          <p class="ha-quiet" role="alert" title={p.text(props.week.error)}>
             {t("readFailed")} <Button onClick={props.onRetry}>{tryAgainWord()}</Button>
           </p>
         ) : (
           <p class="ha-quiet" aria-busy="true">
-            …
+            {t("loading")}
           </p>
         )}
       </section>
@@ -211,7 +246,7 @@ export function Activity(props: {
           },
         ]
       : accounts;
-  const kept = props.failed ?? [];
+  const kept = props.failed.data ?? [];
   const failures = failureGroups(kept).slice(0, FAILURES_SHOWN);
   const partial = kept.length > 0 && kept.length < week.failure_count;
   const capped = partial && kept.length >= props.failedRead;
@@ -249,14 +284,8 @@ export function Activity(props: {
           <Shares shares={accountShares} marks othersHref="#/accounts" />
         </Column>
         <Column title={t("failed")}>
-          {failures.length === 0 && week.failure_count > 0 ? (
-            <p class="ha-quiet">
-              {t("noDetails", { count: week.failure_count, n: week.failure_count.toLocaleString() })}
-            </p>
-          ) : failures.length === 0 ? (
-            <p class="ha-quiet">
-              <Icon name="check" size={14} /> {t("noFailures")}
-            </p>
+          {failures.length === 0 ? (
+            <NoReasons total={week.failure_count} failed={props.failed} onRetry={props.onRetry} />
           ) : (
             <ol class="ha-failures">
               {failures.map((f) => (
@@ -272,7 +301,7 @@ export function Activity(props: {
               ))}
             </ol>
           )}
-          {partial && (
+          {partial && props.failed.phase === "ready" && (
             <p class="ha-quiet">
               {t(capped ? "fromRead" : "fromKept", {
                 count: kept.length,

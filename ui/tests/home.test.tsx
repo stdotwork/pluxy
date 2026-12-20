@@ -6,7 +6,7 @@ import type { UsageEvent } from "../kit/api/usageEvents";
 import { poolMaths } from "../kit/base";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
-import { FAILED_READ, HomePage } from "../kit/pages/home";
+import { FAILED_READ, HOME_POLL_MS, HomePage } from "../kit/pages/home";
 import {
   byAccount,
   byTool,
@@ -447,8 +447,8 @@ const noEvents = ok({ events: [], next: 0, more: false, lost: false });
 interface Round {
   accounts: Reply<unknown>;
   status: Reply<unknown>;
-  usage: Reply<unknown>;
-  events: Reply<unknown>;
+  usage: Reply<unknown> | Promise<Reply<unknown>>;
+  events: Reply<unknown> | Promise<Reply<unknown>>;
 }
 
 async function mount(
@@ -461,6 +461,7 @@ async function mount(
     slot?: Reply<unknown>;
     quota?: Reply<unknown>;
     packages?: unknown[];
+    unauthorized?: () => void;
     settings?: () => Reply<unknown>;
     inflight?: Reply<unknown> | ((signal?: AbortSignal) => Promise<Reply<unknown>>);
   } = {},
@@ -549,7 +550,7 @@ async function mount(
     host,
     api: api(host),
     themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
-    unauthorized: () => {},
+    unauthorized: once.unauthorized ?? (() => {}),
     extensionsChanged: () => {},
     events: createEventHub(host),
   } as unknown as Kit;
@@ -873,6 +874,137 @@ describe("the page", () => {
     );
     expect(page.text()).toContain("Checking pluxy…");
     expect(page.text()).not.toContain("no accounts");
+  });
+
+  test("a slow usage summary leaves accounts and status usable until the week arrives", async () => {
+    const usage = Promise.withResolvers<Reply<unknown>>();
+    const page = await mount([{ ...good, usage: usage.promise }]);
+    expect(page.text()).toContain("Everything is serving.");
+    expect(page.text()).toContain("work-1");
+    expect(page.text()).not.toContain("no requests yet");
+    expect(page.text()).not.toContain("No requests in 7 days");
+    expect(page.text()).toContain("Loading usage");
+    const byAccount = all(page.root, "input")[1];
+    if (!byAccount) throw new Error("no account view");
+    await page.click(byAccount, "change");
+    expect(parts(page.root, "home-account")).toHaveLength(2);
+    expect(page.text()).not.toContain("No requests in 7 days");
+    await act(async () => {
+      usage.resolve(ok(usageBody(5, { success_count: 1, failure_count: 4 })));
+    });
+    await settle();
+    expect(page.text()).not.toContain("Loading usage");
+    expect(page.text()).toContain("4 failed in 7 days");
+  });
+
+  test("a failed read of request details offers a retry before reporting missing details", async () => {
+    const usage = ok(usageBody(5, { success_count: 3, failure_count: 2 }));
+    const page = await mount([
+      { ...good, usage, events: hiccup },
+      { ...good, usage },
+    ]);
+    const week = () => parts(page.root, "home-activity")[0]?.textContent ?? "";
+    expect(week()).not.toContain("no longer keeps");
+    expect(week()).toContain("2 failed in 7 days");
+    expect(week()).toContain("Could not read request details.");
+    expect(page.text()).not.toContain("no requests yet");
+    await page.click(button(page.root, "Try again"));
+    expect(week()).toContain("2 failed in 7 days. pluxy no longer keeps their details.");
+    expect(week()).not.toContain("Could not read request details.");
+  });
+
+  test("the week shows its totals while request details load and keeps the reasons on a failed refresh", async () => {
+    const events = Promise.withResolvers<Reply<unknown>>();
+    const usage = ok(usageBody(5, { success_count: 4, failure_count: 1 }));
+    const page = await mount([
+      { ...good, usage, events: events.promise },
+      { ...good, usage, events: hiccup },
+    ]);
+    expect(page.text()).toContain("80%");
+    expect(page.text()).toContain("Loading request details");
+    expect(page.text()).not.toContain("no longer keeps");
+    expect(page.text()).not.toContain("no requests yet");
+    const failure = {
+      seq: 1,
+      timestamp: new Date().toISOString(),
+      model: "server-error",
+      failed: true,
+      status: 502,
+      error_code: "upstream",
+      latency_ms: 1,
+      tokens: {},
+    };
+    await act(async () => {
+      events.resolve(ok({ enabled: true, events: [failure], next: 0, more: false, lost: false }));
+    });
+    await settle();
+    expect(page.text()).toContain("server-error");
+    expect(page.text()).not.toContain("Loading request details");
+    await page.click(button(page.root, "Refresh"));
+    expect(page.text()).toContain("server-error");
+    expect(count(page.text(), "Could not refresh.")).toBe(1);
+    expect(count(page.text(), "Try again")).toBe(1);
+  });
+
+  test("a previous empty read says nothing about the details of a new failure", async () => {
+    const events = Promise.withResolvers<Reply<unknown>>();
+    const usage = ok(usageBody(6, { success_count: 5, failure_count: 1 }));
+    const page = await mount([good, { ...good, usage, events: events.promise }]);
+    await page.click(button(page.root, "Refresh"));
+    expect(page.text()).not.toContain("no longer keeps");
+    expect(page.text()).toContain("Loading request details");
+    await act(async () => {
+      events.resolve(hiccup);
+    });
+    await settle();
+    expect(page.text()).not.toContain("no longer keeps");
+    expect(page.text()).toContain("Could not read request details.");
+    expect(count(page.text(), "Try again")).toBe(1);
+  });
+
+  test("a hung summary times out, a retry recovers and a late reply cannot replace it", async () => {
+    jest.useFakeTimers();
+    try {
+      const usage = Promise.withResolvers<Reply<unknown>>();
+      const page = await mount([
+        { ...good, usage: usage.promise },
+        good,
+        { ...good, usage: ok(usageBody(9)) },
+      ]);
+      await page.click(button(page.root, "Refresh"));
+      const reads = () => page.calls.filter((c) => c.startsWith("GET /usage?"));
+      expect(reads()).toHaveLength(1);
+      await act(async () => {
+        jest.advanceTimersByTime(READ_MS);
+      });
+      await settle();
+      expect(page.text()).toContain("Could not read the last 7 days.");
+      await page.click(button(page.root, "Try again"));
+      expect(reads()).toHaveLength(2);
+      expect(page.text()).toContain("5requests");
+      await act(async () => {
+        usage.resolve(ok(usageBody(1)));
+      });
+      await settle();
+      expect(page.text()).toContain("5requests");
+      await act(async () => {
+        jest.advanceTimersByTime(HOME_POLL_MS - READ_MS);
+      });
+      await settle();
+      expect(reads()).toHaveLength(3);
+      expect(page.text()).toContain("9requests");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("a refused read signs out once even when another read is still waiting", async () => {
+    let refusals = 0;
+    const usage = new Promise<Reply<unknown>>(() => {});
+    await mount([{ ...good, usage, events: { status: 401 } }], {
+      unauthorized: () => refusals++,
+    });
+    expect(refusals).toBe(1);
   });
 
   test("a first load that fails in every read is one pane, never a notice for each", async () => {

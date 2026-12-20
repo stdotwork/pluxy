@@ -465,7 +465,7 @@ export function verdictOf(input: {
 
 export function countsLine(input: {
   counts: Counts;
-  last?: string;
+  last?: string | null;
   verdict?: VerdictKind;
   back?: string;
 }): string {
@@ -485,7 +485,7 @@ export function countsLine(input: {
   if (counts.quotaOnly && counts.quotaOnly > 0 && verdict !== "quota-only")
     parts.push(t("quotaOnlyCount", { count: counts.quotaOnly }));
   if (counts.off > 0) parts.push(t("turnedOff", { count: counts.off }));
-  parts.push(last === undefined ? t("noRequestYet") : t("lastRequest", { when: last }));
+  if (last !== null) parts.push(last === undefined ? t("noRequestYet") : t("lastRequest", { when: last }));
   return parts.join(" · ");
 }
 
