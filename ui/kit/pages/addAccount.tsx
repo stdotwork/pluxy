@@ -93,9 +93,11 @@ const t = strings("addAccount", {
   startRecommended: "Start: {method} (Recommended)",
   added: "Added {name}.",
   updated: "{name} was already in pluxy, so pluxy updated its sign-in.",
-  addedWithPlan: "Added {name} ({provider}, {plan})",
+  addedWithPlan: "Added {name} {about}",
+  addedPlanAbout: "({provider}, {plan})",
   addedUnnamed: "Added your {account}.",
-  addedUnnamedWithPlan: "Added your {account} ({plan})",
+  addedUnnamedWithPlan: "Added your {account} {about}",
+  addedUnnamedPlanAbout: "({plan})",
   checking: "Checking it with the service…",
   checkOk: "pluxy checked it with the service, and it works.",
   checkFailed: "pluxy could not check it with the service: {error}",
@@ -499,17 +501,24 @@ function Added(props: {
     setSaved(true);
   };
   const provider = displayName(props.group);
+  const planAbout = (text: string) => (
+    <span class="added-about">
+      {rich(text, {
+        plan: <ProviderPlanPill provider={props.group.extension} plan={plan ?? ""} tier={tier} />,
+      })}
+    </span>
+  );
   const heading = props.updated
     ? t("updated", { name: label ? p.id(label) : props.group.account })
     : label
       ? plan
-        ? rich(t("addedWithPlan", { name: p.id(label), provider }), {
-            plan: <ProviderPlanPill provider={props.group.extension} plan={plan} tier={tier} />,
+        ? rich(t("addedWithPlan", { name: p.id(label) }), {
+            about: planAbout(t("addedPlanAbout", { provider })),
           })
         : t("added", { name: p.id(label) })
       : plan
         ? rich(t("addedUnnamedWithPlan", { account: props.group.account }), {
-            plan: <ProviderPlanPill provider={props.group.extension} plan={plan} tier={tier} />,
+            about: planAbout(t("addedUnnamedPlanAbout")),
           })
         : t("addedUnnamed", { account: props.group.account });
   return (

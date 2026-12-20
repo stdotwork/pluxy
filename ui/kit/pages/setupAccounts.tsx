@@ -93,7 +93,10 @@ function PoolBar(props: { accounts: Account[]; running?: ReadonlySet<string> }) 
         return (
           <li key={a.id} class="setup-pool-seg" data-group={condition.group} data-kind={condition.kind}>
             <span class="setup-pool-name">{naming.of(a)}</span>
-            <span class="setup-pool-state">{conditionWord(condition)}</span>
+            <span class="setup-pool-state">
+              <span class="setup-pool-dot" aria-hidden="true" />
+              {conditionWord(condition)}
+            </span>
           </li>
         );
       })}
@@ -146,7 +149,9 @@ function Provider(props: {
       data-open={props.open ? "" : undefined}
     >
       <div class="setup-provider-head">
-        <ProviderMark extension={id} size="medium" />
+        <span class="setup-mark-tile" aria-hidden="true">
+          <ProviderMark extension={id} size="medium" />
+        </span>
         <h3>{provider}</h3>
         <span class="setup-provider-count">
           {count === 0

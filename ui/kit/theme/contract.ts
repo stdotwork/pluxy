@@ -807,6 +807,7 @@ export const PARTS = [
   "setup-focus",
   "setup-flow",
   "setup-rail",
+  "setup-trail",
   "setup-later",
   "back-to-setup",
   "setup-step",

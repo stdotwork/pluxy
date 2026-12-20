@@ -87,11 +87,11 @@ function Pick(props: {
           disabled={installed || props.busy}
           onChange={(e) => props.onTick((e.currentTarget as HTMLInputElement).checked)}
         />
-        <span class="setup-pick-mark" aria-hidden="true">
+        <span class="setup-pick-mark setup-mark-tile" aria-hidden="true">
           {pick.kind === "provider" ? (
             <ProviderMark extension={pick.id} size="medium" />
           ) : (
-            <Icon name="extensions" size={16} />
+            <Icon name="extensions" size={18} />
           )}
         </span>
         <span class="setup-pick-text">
@@ -104,7 +104,12 @@ function Pick(props: {
             )}
           </span>
           <span class="setup-pick-summary">{pick.summary}</span>
-          {because && !installed && <span class="setup-pick-because">{because}</span>}
+          {because && !installed && (
+            <span class="setup-pick-because">
+              <Icon name="sparkles" size={12} />
+              {because}
+            </span>
+          )}
         </span>
       </label>
       {result?.status === "unverified" && !installed && (
@@ -232,7 +237,7 @@ export function InstallStep(props: { nav: SetupNav }) {
         </ul>
         {rest.length > 0 && !restInUse && (
           <button type="button" class="setup-more" aria-expanded={more} onClick={() => setMore(!more)}>
-            <Icon name="chevron" size={12} />
+            <Icon name={more ? "chevronDown" : "plus"} size={14} />
             {more ? t("hideMore") : t("more", { count: rest.length })}
           </button>
         )}
@@ -256,7 +261,10 @@ export function InstallStep(props: { nav: SetupNav }) {
       )}
       {installer.dialog}
       {failure && <Notice tone="danger">{t("failedShort", { error: failure.replace(/\.$/, "") })}</Notice>}
-      <p class="setup-quiet">{ticked.length === 0 && !installedAny ? t("tickOne") : t("promise")}</p>
+      <p class="setup-quiet setup-promise">
+        <Icon name={ticked.length === 0 && !installedAny ? "info" : "shield"} size={14} />
+        {ticked.length === 0 && !installedAny ? t("tickOne") : t("promise")}
+      </p>
     </StepScreen>
   );
 }

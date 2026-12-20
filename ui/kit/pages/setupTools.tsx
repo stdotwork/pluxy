@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { SetupClient } from "../api";
+import { Icon } from "../icons";
 import { strings } from "../strings";
 import { Notice } from "../ui";
 import { AgentToolsLine, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
@@ -92,7 +93,12 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       )}
       {hostNotes?.above && <div class="tools-card-note">{hostNotes.above}</div>}
       {clients.length === 0 ? (
-        <p class="setup-empty">{s.remote ? t("noneThere") : t("none")}</p>
+        <div class="setup-empty">
+          <span class="setup-empty-icon" aria-hidden="true">
+            <Icon name="terminal" size={20} />
+          </span>
+          <p>{s.remote ? t("noneThere") : t("none")}</p>
+        </div>
       ) : (
         <div class="tool-rows setup-tools">
           {clients.map((client) => {
@@ -134,8 +140,11 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </p>
       )}
       {hostNotes?.below}
-      <p class="setup-quiet">
-        {t("other")} <a href="#/tools/other">{t("openTools")}</a>
+      <p class="setup-quiet setup-promise">
+        <Icon name="info" size={14} />
+        <span>
+          {t("other")} <a href="#/tools/other">{t("openTools")}</a>
+        </span>
       </p>
     </StepScreen>
   );
