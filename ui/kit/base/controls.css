@@ -665,7 +665,7 @@
     width: 16px;
     height: 16px;
     margin: 0;
-    border: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-text) 28%, var(--px-color-surface));
+    border: var(--px-shape-border) solid var(--px-color-input-border);
     border-radius: 4px;
     background: var(--px-color-input-fill);
     box-shadow: var(--px-shadow-control-edge);

@@ -13,7 +13,7 @@ export interface TokenDef {
 const TOP_TIER = {
   fg: {
     light: "color-mix(in srgb, var(--px-tier-hue) 72%, var(--px-color-text))",
-    dark: "color-mix(in srgb, var(--px-tier-hue) 52%, var(--px-color-text))",
+    dark: "color-mix(in srgb, var(--px-tier-hue) 44%, var(--px-color-text))",
   },
   bg: {
     light:
@@ -36,7 +36,7 @@ const TOP_TIER = {
 const TOP_TIER_200 = {
   fg: {
     light: "color-mix(in srgb, var(--px-tier-hue) 66%, var(--px-color-text))",
-    dark: "color-mix(in srgb, var(--px-tier-hue) 48%, var(--px-color-text))",
+    dark: "color-mix(in srgb, var(--px-tier-hue) 44%, var(--px-color-text))",
   },
   bg: {
     light:
@@ -297,7 +297,7 @@ export const TOKENS = {
   "color.surface": { light: "#ffffff", dark: "#121215" },
   "color.surface-raised": { light: "#f4f4f5", dark: "#1a1a1e" },
   "color.text": { light: "#18181b", dark: "#f5f5f5" },
-  "color.text-muted": { light: "#6b6b75", dark: "#a1a1aa" },
+  "color.text-muted": { light: "#65656f", dark: "#a1a1aa" },
   "color.secondary-label": { light: "var(--px-color-text-muted)" },
   "color.border": { light: "#e4e4e7", dark: "rgb(255 255 255 / 0.08)" },
   "color.accent": { light: "#2558e8", dark: "#4f7bff" },
@@ -371,6 +371,10 @@ export const TOKENS = {
   "color.card": { light: "var(--px-color-surface)" },
   "color.card-border": { light: "var(--px-color-border)" },
   "color.input-border": {
+    light: "color-mix(in srgb, var(--px-color-text) 47%, var(--px-color-surface))",
+    dark: "color-mix(in srgb, var(--px-color-text) 40%, transparent)",
+  },
+  "color.control-border": {
     light: "color-mix(in srgb, var(--px-color-text) 18%, var(--px-color-surface))",
     dark: "color-mix(in srgb, var(--px-color-text) 11%, transparent)",
   },
@@ -395,10 +399,10 @@ export const TOKENS = {
     dark: "color-mix(in srgb, var(--px-color-text) 11%, transparent)",
   },
   "color.switch-off": {
-    light: "color-mix(in srgb, var(--px-color-text) 20%, var(--px-color-surface))",
-    dark: "color-mix(in srgb, var(--px-color-text) 18%, transparent)",
+    light: "color-mix(in srgb, var(--px-color-text) 50%, var(--px-color-surface))",
+    dark: "color-mix(in srgb, var(--px-color-text) 40%, transparent)",
   },
-  "color.switch-thumb": { light: "var(--px-color-surface)", dark: "var(--px-color-text-muted)" },
+  "color.switch-thumb": { light: "var(--px-color-surface)", dark: "var(--px-color-text)" },
   "color.focus-ring": { light: "color-mix(in srgb, var(--px-color-focus) 24%, transparent)" },
   "color.skeleton": {
     light: "color-mix(in srgb, var(--px-color-text) 7%, transparent)",
@@ -625,7 +629,7 @@ export const TOKENS = {
   "font.weight-strong": { light: "600" },
   "space.unit": { light: "4px" },
   density: { light: "1" },
-  "size.nav": { light: "240px" },
+  "size.nav": { light: "232px" },
   "size.rail": { light: "48px" },
   "size.header": { light: "52px" },
   "size.topics": { light: "180px" },

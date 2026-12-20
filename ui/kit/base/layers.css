@@ -236,7 +236,7 @@
   .b-toast-undo {
     height: 28px;
     padding: 0 calc(var(--b-s) * 2.5);
-    border: var(--px-shape-border) solid var(--px-color-input-border);
+    border: var(--px-shape-border) solid var(--px-color-control-border);
     border-radius: var(--px-shape-radius);
     background: var(--px-color-secondary);
     box-shadow: var(--px-shadow-control-edge);

@@ -79,7 +79,7 @@
   }
 
   .b-button[data-variant="secondary"] {
-    border-color: var(--px-color-input-border);
+    border-color: var(--px-color-control-border);
     background: var(--px-color-secondary);
     color: var(--px-color-secondary-foreground);
     box-shadow: var(--px-shadow-control-edge);
@@ -124,14 +124,14 @@
   }
 
   .b-button[data-variant="danger"] {
-    border-color: var(--px-color-input-border);
+    border-color: var(--px-color-control-border);
     background: var(--px-color-secondary);
     color: var(--px-tone-bad-text);
     box-shadow: var(--px-shadow-control-edge);
   }
 
   .b-button[data-variant="danger"]:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--px-tone-bad) 36%, var(--px-color-input-border));
+    border-color: color-mix(in srgb, var(--px-tone-bad) 36%, var(--px-color-control-border));
     background: linear-gradient(var(--px-tone-bad-surface), var(--px-tone-bad-surface))
       var(--px-color-secondary);
   }

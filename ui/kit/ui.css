@@ -369,7 +369,7 @@
     gap: calc(var(--s) * 1.5);
     min-height: var(--px-size-control);
     border-radius: var(--px-shape-radius);
-    border: var(--px-shape-border) solid var(--px-color-input-border);
+    border: var(--px-shape-border) solid var(--px-color-control-border);
     background: var(--px-color-secondary);
     color: var(--px-color-secondary-foreground);
     box-shadow: var(--px-shadow-control-edge);
@@ -465,7 +465,7 @@
   }
 
   .btn[data-variant="danger"]:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--px-tone-bad) 36%, var(--px-color-input-border));
+    border-color: color-mix(in srgb, var(--px-tone-bad) 36%, var(--px-color-control-border));
     background: var(--px-tone-bad-surface);
   }
 
@@ -895,7 +895,7 @@
     min-height: var(--px-size-control);
     margin-inline-end: calc(var(--s) * 2);
     padding: 0 calc(var(--s) * 3);
-    border: var(--px-shape-border) solid var(--px-color-input-border);
+    border: var(--px-shape-border) solid var(--px-color-control-border);
     border-radius: var(--px-shape-radius);
     background: var(--px-color-input-fill);
     box-shadow: var(--px-shadow-control-edge);
