@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type AccountModel, type AccountTestResult, problem } from "../api";
+import { Button as BaseButton, Select } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { isQuotaOnly, timeTaken } from "../parts";
@@ -141,25 +142,21 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
             {t("result")}
           </h3>
           <div class="account-test-row">
-            <label class="field" data-part="field">
-              <span class="label">{t("testWith")}</span>
-              <select
-                data-slot="select-trigger"
-                disabled={busy}
-                value={model}
-                onChange={(e) => setModel(e.currentTarget.value)}
-              >
-                <option value="">{t("first")}</option>
-                {served.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {p.text(m.id, owner)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button disabled={busy} onClick={test}>
+            <Select
+              label={t("testWith")}
+              prefix={t("testWith")}
+              size="small"
+              disabled={busy}
+              value={model}
+              options={[
+                { value: "", label: t("first") },
+                ...served.map((m) => ({ value: m.id, label: p.text(m.id, owner) ?? m.id })),
+              ]}
+              onChange={setModel}
+            />
+            <BaseButton size="small" icon="zap" disabled={busy} onClick={test}>
               {t("test")}
-            </Button>
+            </BaseButton>
           </div>
           <p class="hint" data-part="account-test-hint">
             {t("costs")}
