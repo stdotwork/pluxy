@@ -94,6 +94,12 @@ async function expectMasked(page: Page) {
   for (const raw of RAW) expect(all, `"${raw}" is shown while masking`).not.toContain(raw);
 }
 
+async function fakeModelAccounts(page: Page) {
+  const row = page.locator('[data-part="model-row"]').filter({ hasText: "fake-model" });
+  await row.getByRole("button", { name: /^Show \d+ more accounts?$/ }).click();
+  return page.getByRole("dialog", { name: "Accounts that serve fake-model" });
+}
+
 async function accountRows(page: Page) {
   await goTo(page, "Accounts");
   await expect(page.locator('[data-part="account-row"]').first()).toBeVisible();
@@ -176,8 +182,9 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await expectMasked(page);
 
   await goTo(page, "Models");
-  await expect(page.getByText(IMPORTED_MASKED).first()).toBeVisible();
+  await expect((await fakeModelAccounts(page)).getByText(IMPORTED_MASKED, { exact: true })).toBeVisible();
   await expectMasked(page);
+  await page.keyboard.press("Escape");
 
   await goTo(page, "Alpha usage");
   const frame = page.frameLocator('iframe[title="Alpha usage"]');
@@ -202,7 +209,7 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await page.reload();
   await expect(hidden(page)).toHaveCount(0);
   await goTo(page, "Models");
-  await expect(page.getByText(IMPORTED).first()).toBeVisible();
+  await expect((await fakeModelAccounts(page)).getByText(IMPORTED, { exact: true })).toBeVisible();
 
   expect(await page.content()).not.toContain(keyCanary);
   expect(await page.content()).not.toContain(core.key);

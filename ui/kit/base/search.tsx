@@ -10,6 +10,7 @@ export function Search(props: {
   onInput: (value: string) => void;
   placeholder?: string;
   width?: string;
+  onKeyDown?: (event: KeyboardEvent) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -27,7 +28,9 @@ export function Search(props: {
           if (e.key === "Escape" && props.value !== "") {
             e.preventDefault();
             props.onInput("");
+            return;
           }
+          props.onKeyDown?.(e);
         }}
       />
       {props.value !== "" && (

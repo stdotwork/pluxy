@@ -206,11 +206,32 @@ test("Open the settings file opens the Settings file tab with the account's ID s
     editor.evaluate((e: HTMLTextAreaElement) => ({
       start: e.selectionStart,
       end: e.selectionEnd,
-      scrollLeft: e.scrollLeft,
     }));
   await expect.poll(cursor).toMatchObject({ start, end: start + "alpha-2".length });
   await expect(editor).toBeFocused();
-  expect((await cursor()).scrollLeft).toBeGreaterThan(0);
+  const shown = await editor.evaluate((e: HTMLTextAreaElement) => {
+    const style = getComputedStyle(e);
+    const line = Number.parseFloat(style.lineHeight);
+    const before = e.value.slice(0, e.selectionStart);
+    const row = before.split("\n").length - 1;
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) throw new Error("no canvas");
+    ctx.font = style.font;
+    const left = ctx.measureText(before.slice(before.lastIndexOf("\n") + 1)).width;
+    const width = ctx.measureText(e.value.slice(e.selectionStart, e.selectionEnd)).width;
+    return {
+      top: row * line - e.scrollTop,
+      bottom: (row + 1) * line - e.scrollTop,
+      left: left - e.scrollLeft,
+      right: left + width - e.scrollLeft,
+      height: e.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom),
+      width: e.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
+    };
+  });
+  expect(shown.top).toBeGreaterThanOrEqual(0);
+  expect(shown.bottom).toBeLessThanOrEqual(shown.height);
+  expect(shown.left).toBeGreaterThanOrEqual(0);
+  expect(shown.right).toBeLessThanOrEqual(shown.width);
   await expect(page.getByText(/No entry matches/)).toHaveCount(0);
 });
 

@@ -264,7 +264,7 @@ test("Home's quota switch and pooled bars take focus, and the log text scrolls f
   await expect(views.getByRole("radio", { name: "By account", exact: true })).toBeChecked();
   await expect(page.locator('[data-part="home-quota"]')).toHaveAttribute("data-view", "account");
   await byProvider.check();
-  const segment = page.locator('[data-part="home-quota"] [data-part="pool-segment"]').first();
+  const segment = page.locator('[data-part="home-quota"] [data-part="home-segment"]').first();
   await segment.focus();
   await expect(segment).toBeFocused();
   await expect(segment).toHaveAccessibleName(/: \d+% left$/);

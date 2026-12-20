@@ -107,9 +107,10 @@ test("Home shows a quota-only account's quota apart from the pool, with its chip
   const card = watched.locator('[data-part="home-account"]').filter({ hasText: "watch-2" });
   await expect(chip(card)).toHaveCount(1);
   await expect(card.locator(".hq-mini").first()).toBeVisible();
-  const segments = alpha.locator('[data-part="pooled-bar"] [data-part="pool-segment"]');
+  const segments = alpha.locator('[data-part="home-window"] [data-part="home-segment"]');
   await expect(segments.first()).toBeVisible();
-  await expect(segments.filter({ hasText: "watch-2" })).toHaveCount(0);
+  await expect(segments.first()).toHaveAttribute("aria-label", /^[^:]+: /);
+  await expect(segments.and(page.locator('[aria-label^="watch-2:"]'))).toHaveCount(0);
 });
 
 test("Add an account offers Only show its quota, unticked, and a ticked box adds the account as quota only", async ({

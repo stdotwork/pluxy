@@ -7,7 +7,15 @@ const EDGE = 8;
 export interface Placement {
   top: number;
   left: number;
-  side: "below" | "above";
+  side: "below" | "above" | "right" | "left";
+}
+
+interface Box {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  width: number;
 }
 
 export function place(
@@ -24,18 +32,35 @@ export function place(
   return { top: side === "below" ? below : above, left, side };
 }
 
+export function placeClear(
+  anchor: Box,
+  clear: Box,
+  panel: { width: number; height: number },
+  view: { width: number; height: number },
+): Placement | undefined {
+  const top = Math.min(Math.max(EDGE, anchor.top), Math.max(EDGE, view.height - EDGE - panel.height));
+  if (clear.right + GAP + panel.width <= view.width - EDGE)
+    return { top, left: clear.right + GAP, side: "right" };
+  if (clear.left - GAP - panel.width >= EDGE)
+    return { top, left: clear.left - GAP - panel.width, side: "left" };
+  const across = place({ ...clear, left: anchor.left, width: anchor.width }, panel, view);
+  const fits = across.side === "below" ? across.top + panel.height <= view.height - EDGE : across.top >= EDGE;
+  return fits ? across : undefined;
+}
+
 export function Popover(props: {
   anchor: RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
   label: string;
+  clear?: string;
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
   children: ComponentChildren;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<Placement | undefined>(undefined);
-  const { anchor, open, onClose } = props;
+  const { anchor, open, onClose, clear } = props;
 
   useLayoutEffect(() => {
     if (!open) {
@@ -47,7 +72,9 @@ export function Popover(props: {
       const a = anchor.current?.getBoundingClientRect();
       const p = panel.current?.getBoundingClientRect();
       if (!a || !p) return;
-      setAt(place(a, p, { width: window.innerWidth, height: window.innerHeight }));
+      const view = { width: window.innerWidth, height: window.innerHeight };
+      const keep = clear ? anchor.current?.closest(clear)?.getBoundingClientRect() : undefined;
+      setAt((keep && placeClear(a, keep, p, view)) ?? place(a, p, view));
     };
     measure();
     window.addEventListener("resize", measure);
@@ -56,7 +83,7 @@ export function Popover(props: {
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
-  }, [open, anchor]);
+  }, [open, anchor, clear]);
 
   useEffect(() => {
     if (!open) return;

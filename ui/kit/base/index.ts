@@ -17,7 +17,7 @@ export {
   poolMaths,
   segmentOf,
 } from "./pool";
-export { Popover, place, useHoverOpen } from "./popover";
+export { Popover, place, placeClear, useHoverOpen } from "./popover";
 export { Search } from "./search";
 export { placeList, Select, type SelectOption, type SelectSize } from "./select";
 export { Skeleton, SkeletonRows, type SkeletonShape } from "./skeleton";

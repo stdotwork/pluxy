@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type UsageGroup } from "../kit/api";
 import type { SetupClient } from "../kit/api/setup";
@@ -13,12 +13,16 @@ import {
   type Counts,
   comebacks,
   countsLine,
+  dailyCounts,
   failureGroups,
+  glanceOf,
   groupAccounts,
   providersOf,
   toolLine,
   usageQuery,
   verdictOf,
+  weekByProvider,
+  windowGlance,
 } from "../kit/pages/home.helpers";
 import {
   applyInFlight,
@@ -29,6 +33,7 @@ import {
   rememberFinished,
   withoutFinished,
 } from "../kit/pages/homeInFlight";
+import { layoutAsked } from "../kit/pages/homeLayout";
 import type { Windows } from "../kit/parts/hooks";
 import { forgetWindows } from "../kit/parts/hooks";
 import { formatTime } from "../kit/time";
@@ -207,6 +212,80 @@ describe("pools by provider and kind of access", () => {
     expect(providers[0]?.out).toBe(true);
     const v = verdictOf({ counts: counts({ serving: 1, off: 1 }), providers, now: NOW });
     expect(v.headline).toBe("Claude has nothing serving.");
+  });
+});
+
+describe("a provider at a glance", () => {
+  test("the serving kind is the main pool, the other kind is kept aside, and the week joins by provider", () => {
+    const { accounts, windows } = pool();
+    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    if (!c || !x) throw new Error("no providers");
+    const week = weekByProvider([
+      { name: claude, total_requests: 40, success_count: 37, failure_count: 3, success_rate: 92.5 },
+    ]);
+    const g = glanceOf(c, NOW, week);
+    expect(g.main.map((p) => p.access)).toEqual(["subscription"]);
+    expect(g.aside.map((p) => p.access)).toEqual(["key"]);
+    expect([g.serving, g.counted, g.live, g.state]).toEqual([2, 4, true, "ok"]);
+    expect(g.week).toEqual({ requests: 40, failed: 3 });
+    expect(glanceOf(x, NOW, week).week).toBeUndefined();
+  });
+
+  test("a window says what the pool has left, how many accounts reported, and the first refill", () => {
+    const { accounts, windows } = pool();
+    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    const five = c?.pools[0]?.windows[0];
+    if (!five) throw new Error("no window");
+    const g = windowGlance(five, NOW);
+    expect(g.left).toBe(poolMaths(five.members, NOW).left);
+    expect([g.read, g.members.length, g.resetsAt]).toEqual([3, 3, NOW + HOUR]);
+    expect(g.refill).toEqual({ at: NOW + HOUR, gain: 33 });
+    const codexFive = x?.pools[0]?.windows[0];
+    if (!codexFive) throw new Error("no window");
+    expect(windowGlance(codexFive, NOW).read).toBe(1);
+  });
+
+  test("a provider with a window at a fifth or less left is low, one with every account off is off", () => {
+    const low = providersOf({
+      accounts: [account("a", { extension: claude, kind: "oauth" })],
+      windows: new Map([["a", read("Pro", 85)]]),
+      running,
+      now: NOW,
+    });
+    expect(low[0] && glanceOf(low[0], NOW).state).toBe("low");
+    const off = providersOf({
+      accounts: [account("t", { extension: claude, kind: "oauth", disabled: true })],
+      windows: new Map(),
+      running,
+      now: NOW,
+    });
+    expect(off[0] && glanceOf(off[0], NOW).state).toBe("off");
+  });
+
+  test("the week's hourly steps add up by local day, today last", () => {
+    const today = new Date(NOW);
+    const at = (daysBack: number, hour: number) =>
+      new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysBack, hour).toISOString();
+    const bucket = (start: string, requests: number, failed = 0) => ({
+      start,
+      requests,
+      failure_count: failed,
+      total_tokens: 0,
+    });
+    const days = dailyCounts(
+      [bucket(at(0, 1), 4, 1), bucket(at(0, 0), 2), bucket(at(6, 23), 5), bucket(at(9, 3), 9)],
+      NOW,
+    );
+    expect(days).toHaveLength(7);
+    expect(days.map((d) => d.requests)).toEqual([5, 0, 0, 0, 0, 0, 6]);
+    expect(days[6]?.failed).toBe(1);
+  });
+
+  test("the layout is asked for in the address, and only a known one counts", () => {
+    expect(layoutAsked("#/home?home=b")).toBe("b");
+    expect(layoutAsked("#/home?view=x&home=c")).toBe("c");
+    expect(layoutAsked("#/home?home=z")).toBeUndefined();
+    expect(layoutAsked("#/home")).toBeUndefined();
   });
 });
 
@@ -415,9 +494,41 @@ describe("the line about coding tools", () => {
   });
 });
 
+const place = { hash: "#/home" };
+const hadLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+const hadHistory = Object.getOwnPropertyDescriptor(globalThis, "history");
+
+beforeEach(() => {
+  place.hash = "#/home";
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: {
+      get hash() {
+        return place.hash;
+      },
+    },
+  });
+  Object.defineProperty(globalThis, "history", {
+    configurable: true,
+    value: {
+      state: null,
+      replaceState(_state: unknown, _title: string, url: string) {
+        place.hash = url;
+      },
+    },
+  });
+});
+
 afterEach(() => {
   restoreDom();
   forgetWindows();
+  for (const [name, had] of [
+    ["location", hadLocation],
+    ["history", hadHistory],
+  ] as const) {
+    if (had) Object.defineProperty(globalThis, name, had);
+    else Reflect.deleteProperty(globalThis, name);
+  }
 });
 
 const hiccup: Reply<unknown> = { status: 502, error: { code: "bad_gateway", message: "core hiccup" } };
@@ -1439,6 +1550,11 @@ describe("the page", () => {
     );
     expect(page.text()).toContain("1 serving · 2 kept aside");
     expect(all(aside as FakeNode, "a").map((a) => attr(a, "href"))).toEqual(["#/settings/routing"]);
+    const chip = all(aside as FakeNode, "button")[0] as FakeNode;
+    const tip = all(aside as FakeNode, "span").find((s) => attr(s, "role") === "tooltip");
+    expect(chip.textContent).toBe("Kept aside");
+    expect(attr(chip, "aria-describedby")).toBe(tip && attr(tip, "id"));
+    expect(tip?.textContent).toBe("Kept aside: Claude requests use your subscriptions, never these keys.");
     await page.unmount();
     const byAccount = await mount([{ ...good, accounts }], { prefs: new Map([["home-view", "account"]]) });
     expect(byAccount.text()).toContain("Kept aside: requests use your subscriptions.");
@@ -1501,6 +1617,68 @@ describe("the page", () => {
     await page.unmount();
     const again = await mount([good], { prefs: page.prefs });
     expect(parts(again.root, "slot")).toHaveLength(0);
+  });
+});
+
+describe("the layouts", () => {
+  test("Home opens in the cockpit, the preview switch changes the layout and keeps it", async () => {
+    const page = await mount([good]);
+    const home = parts(page.root, "home", "class")[0] as FakeNode;
+    expect(attr(home, "data-layout")).toBe("a");
+    expect(parts(page.root, "home-provider")).toHaveLength(1);
+    const switcher = parts(page.root, "home-layouts")[0] as FakeNode;
+    const radios = all(switcher, "input");
+    expect(radios).toHaveLength(3);
+    await page.click(radios[1] as FakeNode, "change");
+    expect(attr(parts(page.root, "home", "class")[0] as FakeNode, "data-layout")).toBe("b");
+    expect(page.prefs.get("home-layout")).toBe("b");
+    await page.unmount();
+    const again = await mount([good], { prefs: page.prefs });
+    expect(attr(parts(again.root, "home", "class")[0] as FakeNode, "data-layout")).toBe("b");
+    await again.unmount();
+    place.hash = "#/home?home=c";
+    const asked = await mount([good], { prefs: page.prefs });
+    expect(attr(parts(asked.root, "home", "class")[0] as FakeNode, "data-layout")).toBe("c");
+    expect(page.prefs.get("home-layout")).toBe("c");
+    const radios2 = all(parts(asked.root, "home-layouts")[0] as FakeNode, "input");
+    await asked.click(radios2[0] as FakeNode, "change");
+    expect(place.hash).toBe("#/home?home=a");
+    expect(page.prefs.has("home-layout")).toBe(false);
+  });
+
+  test("every layout keeps the status, the quota by provider with its windows, and the week", async () => {
+    forgetWindows();
+    const quota = ok({
+      fetched_at: new Date().toISOString(),
+      quota: {
+        plan: "Max",
+        limits: [
+          {
+            id: "five_hour",
+            window_seconds: 18_000,
+            used_percent: 40,
+            resets_at: Math.floor(Date.now() / 1000) + 3600,
+          },
+          { id: "weekly", window_seconds: 604_800, used_percent: 10 },
+        ],
+      },
+    });
+    for (const layout of ["a", "b", "c"]) {
+      forgetWindows();
+      const page = await mount([good], { quota, prefs: new Map([["home-layout", layout]]) });
+      const text = page.text();
+      expect(text).toContain("Everything is serving.");
+      expect(text).toContain("2 serving · no requests yet");
+      const region = parts(page.root, "home-provider")[0];
+      expect(region && attr(region, "aria-label")).toBe("Claude");
+      expect(region?.textContent).toContain("2 of 2 serving");
+      const windows = parts(page.root, "home-window").map((w) => w.textContent ?? "");
+      expect(windows.some((w) => w.includes("5-hour") && w.includes("60%") && w.includes("left"))).toBe(true);
+      expect(windows.some((w) => w.includes("Weekly") && w.includes("90%"))).toBe(true);
+      expect(parts(page.root, "home-segment").length).toBeGreaterThanOrEqual(4);
+      expect(parts(page.root, "home-activity")).toHaveLength(1);
+      await page.unmount();
+    }
   });
 });
 
