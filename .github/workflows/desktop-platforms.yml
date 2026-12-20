@@ -12,6 +12,10 @@ on:
         description: Run the macOS jobs on this run, whatever PLUXY_MACOS_CI says.
         type: boolean
         default: false
+      windows_local:
+        description: Keep the runnable Windows app folder for testing.
+        type: boolean
+        default: false
   schedule:
     - cron: '17 3 * * *'
 
@@ -233,6 +237,28 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
             cargo test --locked --features artifact-test-trust --lib win_acl::
           fi
+      - name: Build the Windows app folder
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.windows_local
+        shell: pwsh
+        run: |
+          go generate ../internal/panel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = Join-Path $env:RUNNER_TEMP 'local-build'
+          bun run package:local $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in 'pluxy-app.exe', 'pluxy.exe', 'bundled/index.json', 'app-tools/index.json') {
+            if (-not (Test-Path -LiteralPath (Join-Path $out 'app' $file) -PathType Leaf)) {
+              throw "The Windows app folder is missing $file"
+            }
+          }
+      - name: Keep the Windows app folder
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.windows_local
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pluxy-local-build-windows-${{ runner.arch }}
+          path: ${{ runner.temp }}/local-build/app
+          retention-days: 7
+          if-no-files-found: error
       - name: Local build
         if: runner.os == 'macOS'
         working-directory: .
