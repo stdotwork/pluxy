@@ -324,6 +324,15 @@ func (s *Store) markIncomplete(e Event) {
 	s.incompleteDay[t.UTC().Format(dayLayout)] = true
 }
 
+func (s *Store) incompleteToday(day string) bool {
+	for d := range s.incompleteDay {
+		if d < day {
+			delete(s.incompleteDay, d)
+		}
+	}
+	return s.incompleteDay[day]
+}
+
 type Page struct {
 	Events []Event `json:"events"`
 	Next   uint64  `json:"next"`
@@ -521,12 +530,7 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 	dir := s.dir
 	evicted := s.evicted
 	openSeq := s.openSeq
-	incompleteToday := s.incompleteDay[todayDay]
-	for d := range s.incompleteDay {
-		if d < todayDay {
-			delete(s.incompleteDay, d)
-		}
-	}
+	incompleteToday := s.incompleteToday(todayDay)
 	var ringEvents []Event
 	if dir == "" {
 		ringEvents = s.events()
@@ -559,14 +563,8 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 			updateOldest(todayEvents[i].Timestamp)
 		}
 	} else {
-		closedDays := s.listClosedDays(f, todayDay)
-		if (incompleteToday && s.writtenSeq.Load() < s.queuedSeq.Load()) ||
-			s.writtenSeq.Load() < s.closedQueuedSeq.Load() ||
-			s.needsClosedFlush(closedDays) {
-			s.Flush()
-		}
-		if len(closedDays) > 0 {
-			daySummaries = s.loadDaySummaries(closedDays)
+		daySummaries = s.summaryDays(f, todayDay, incompleteToday)
+		if len(daySummaries) > 0 {
 			for _, ds := range daySummaries {
 				if ds.Oldest != nil {
 					updateOldest(*ds.Oldest)

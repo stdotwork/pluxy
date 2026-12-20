@@ -722,6 +722,19 @@ func (s *Store) listClosedDays(f Filter, todayDay string) []string {
 	return days
 }
 
+func (s *Store) summaryDays(f Filter, todayDay string, incompleteToday bool) []*daySummaryFile {
+	days := s.listClosedDays(f, todayDay)
+	if (incompleteToday && s.writtenSeq.Load() < s.queuedSeq.Load()) ||
+		s.writtenSeq.Load() < s.closedQueuedSeq.Load() ||
+		s.needsClosedFlush(days) {
+		s.Flush()
+	}
+	if len(days) == 0 {
+		return nil
+	}
+	return s.loadDaySummaries(days)
+}
+
 func (s *Store) needsClosedFlush(days []string) bool {
 	if len(days) == 0 {
 		return false
@@ -894,27 +907,33 @@ func writeFileAtomic(dir, name string, b []byte) error {
 	return private.Write(root, dir, "."+name+".tmp-", name, b, private.WriteOptions{})
 }
 
+func (s *Store) readToday(day string, start time.Time, visit func(Event)) (uint64, bool) {
+	path := filepath.Join(s.dir, day+daySuffix)
+	if _, err := os.Lstat(path); err != nil {
+		return 0, false
+	}
+	if s.onReadRaw != nil {
+		s.onReadRaw(day)
+	}
+	var last uint64
+	err := readDayFile(path, func(e Event) {
+		last = max(last, e.Seq)
+		if !e.Timestamp.Before(start) {
+			visit(e)
+		}
+	})
+	return last, err == nil
+}
+
 func (s *Store) collectTodayEvents(todayDay string, todayStart time.Time, incompleteToday bool, openSeq uint64, ringEvents []Event) []Event {
 	if !incompleteToday {
 		return ringEvents
 	}
-	rawPath := filepath.Join(s.dir, todayDay+daySuffix)
-	if _, err := os.Lstat(rawPath); err != nil {
-		return ringEvents
-	}
-	if s.onReadRaw != nil {
-		s.onReadRaw(todayDay)
-	}
 	var out []Event
-	var maxFileSeq uint64
-	if err := readDayFile(rawPath, func(e Event) {
-		if e.Seq > maxFileSeq {
-			maxFileSeq = e.Seq
-		}
-		if !e.Timestamp.Before(todayStart) {
-			out = append(out, e)
-		}
-	}); err != nil {
+	maxFileSeq, ok := s.readToday(todayDay, todayStart, func(e Event) {
+		out = append(out, e)
+	})
+	if !ok {
 		return ringEvents
 	}
 	for _, e := range ringEvents {
