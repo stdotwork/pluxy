@@ -1055,6 +1055,10 @@
     backdrop-filter: blur(4px);
   }
 
+  :root[data-nav="top"] .sm-backdrop {
+    padding-top: calc(var(--px-size-header) + var(--s) * 4);
+  }
+
   :root[data-panel-animations="on"] .sm-backdrop {
     animation: sm-fade var(--px-motion-duration-menu) var(--px-motion-easing) both;
   }
