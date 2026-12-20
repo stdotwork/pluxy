@@ -104,9 +104,12 @@
   }
 
   .hm-seg {
+    --hm-seg-track: 8px;
+    --hm-seg-visual: calc(var(--hm-seg-track) + 8px);
     display: block;
     width: 100%;
-    padding: 4px 0;
+    padding: calc((24px - var(--hm-seg-track)) / 2) 0;
+    margin-block: calc((var(--hm-seg-visual) - 24px) / 2);
     border: 0;
     border-radius: var(--px-shape-radius-chip);
     background: none;
@@ -121,14 +124,14 @@
   .hm-seg-track {
     position: relative;
     display: block;
-    height: 8px;
+    height: var(--hm-seg-track);
     border-radius: var(--px-shape-radius-pill);
     background: var(--px-quota-track);
     transition: filter var(--b-t);
   }
 
-  .hm-split[data-size="thin"] .hm-seg-track {
-    height: 5px;
+  .hm-split[data-size="thin"] .hm-seg {
+    --hm-seg-track: 5px;
   }
 
   .hm-seg:hover .hm-seg-track,
@@ -178,6 +181,12 @@
   .hm-seg[data-unread] .hm-seg-track {
     background: none;
     box-shadow: inset 0 0 0 1px var(--px-quota-track);
+  }
+
+  .hm-seg[data-exhausted] .hm-seg-track {
+    box-shadow:
+      0 0 0 1.5px var(--home-card, var(--px-color-surface)),
+      0 0 0 2.5px var(--px-tone-warn);
   }
 
   .hm-seg[data-out] .hm-seg-track {

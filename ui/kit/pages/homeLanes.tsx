@@ -18,6 +18,7 @@ import {
 } from "./home.helpers";
 import { DayBars } from "./homeActivity";
 import { StatusShape, type Tone, toneOf, WindowCell } from "./homeMeter";
+import { OutBand } from "./homeOut";
 import { colour, Plans, PoolFallback, poolWord, StandingBy, servingText, Watched } from "./homeQuota";
 import { WeekLine } from "./homeRows";
 
@@ -283,6 +284,7 @@ function Lane(props: {
         </div>
       </header>
       <div class="hl-body">
+        <OutBand glance={g} now={now} />
         {g.main.map((pool) => (
           <PoolTracks
             key={pool.access}

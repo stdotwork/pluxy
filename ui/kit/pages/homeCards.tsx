@@ -10,6 +10,7 @@ import {
   windowGlance,
 } from "./home.helpers";
 import { acrossText, PaceChip, SplitMeter, whenText } from "./homeMeter";
+import { OutBand } from "./homeOut";
 import { colour, Plans, PoolFallback, poolWord, StandingBy, servingText, Watched } from "./homeQuota";
 import { AccountDots } from "./homeRows";
 
@@ -162,6 +163,7 @@ function Card(props: {
         </div>
       </header>
       <div class="hc-body">
+        <OutBand glance={g} now={now} />
         {g.main.map((pool) => (
           <div key={pool.access} class="hc-pool" data-access={pool.access}>
             {g.main.length > 1 && (

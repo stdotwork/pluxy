@@ -2,6 +2,7 @@ import { type Group, ProviderMark } from "../parts";
 import { strings } from "../strings";
 import { glanceOf, type Member, type Provider, type ProviderGlance, windowGlance } from "./home.helpers";
 import { StatusShape, type Tone, WindowCell } from "./homeMeter";
+import { OutBand } from "./homeOut";
 import { colour, Plans, PoolFallback, poolWord, StandingBy, servingText, Watched } from "./homeQuota";
 
 const t = strings("home.rows", {
@@ -69,6 +70,7 @@ function Row(props: { glance: ProviderGlance; now: number; requests?: ReadonlyMa
         </div>
       </header>
       <div class="hr-body">
+        <OutBand glance={g} now={now} />
         {g.main.map((pool) => (
           <div key={pool.access} class="hr-pool" data-access={pool.access}>
             {g.main.length > 1 && (

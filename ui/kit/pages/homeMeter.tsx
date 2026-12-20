@@ -17,6 +17,7 @@ const t = strings("home.meter", {
   resetsIn: "resets in {duration}",
   notRead: "Not read",
   segment: "{name}: {n}% left",
+  segmentNoted: "{name}: {note}, {n}% left",
   segmentNotRead: "{name}: not read",
   segmentNote: "{name}: {note}",
   percentLeft: "{n}% left",
@@ -105,7 +106,9 @@ function Segment(props: { member: PoolMember; now: number; clear?: string }) {
   const seg = segmentOf(member, now);
   const known = seg.left !== undefined;
   const name = known
-    ? t("segment", { name: member.name, n: seg.left ?? 0 })
+    ? member.note
+      ? t("segmentNoted", { name: member.name, n: seg.left ?? 0, note: member.note })
+      : t("segment", { name: member.name, n: seg.left ?? 0 })
     : member.note
       ? t("segmentNote", { name: member.name, note: member.note })
       : t("segmentNotRead", { name: member.name });
@@ -123,6 +126,7 @@ function Segment(props: { member: PoolMember; now: number; clear?: string }) {
         data-unread={known ? undefined : ""}
         data-out={!known && member.note ? "" : undefined}
         data-low={known && left <= 20 ? "" : undefined}
+        data-exhausted={member.exhausted ? "" : undefined}
         aria-label={reset ? `${name}, ${reset}` : name}
         aria-haspopup="dialog"
         aria-expanded={hover.open ? "true" : "false"}

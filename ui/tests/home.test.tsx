@@ -6,7 +6,7 @@ import type { UsageEvent } from "../kit/api/usageEvents";
 import { poolMaths } from "../kit/base";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
-import { FAILED_READ, HOME_POLL_MS, HomePage } from "../kit/pages/home";
+import { EVENT_SETTLE_MS, FAILED_READ, HOME_POLL_MS, HomePage } from "../kit/pages/home";
 import {
   byAccount,
   byTool,
@@ -17,6 +17,7 @@ import {
   failureGroups,
   glanceOf,
   groupAccounts,
+  outageOf,
   providersOf,
   toolLine,
   usageQuery,
@@ -243,6 +244,46 @@ describe("a provider at a glance", () => {
     const codexFive = x?.pools[0]?.windows[0];
     if (!codexFive) throw new Error("no window");
     expect(windowGlance(codexFive, NOW).read).toBe(1);
+  });
+
+  test("an account that is out is named with its return, beside the accounts carrying the work", () => {
+    const { accounts, windows } = pool();
+    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    if (!c || !x) throw new Error("no providers");
+    const out = outageOf(glanceOf(c, NOW));
+    expect(out?.waiting.map((m) => [m.name, m.condition.kind, m.condition.until])).toEqual([
+      ["Side", "exhausted", NOW + HOUR],
+    ]);
+    expect(out?.carriers.map((m) => m.name)).toEqual(["Work", "Home"]);
+    expect(out?.back).toBeUndefined();
+    expect(outageOf(glanceOf(x, NOW))).toBeUndefined();
+    const side = c.pools[0]?.windows[0]?.members.find((m) => m.id === "side");
+    expect([side?.exhausted, side?.note]).toEqual([true, "Limit used up"]);
+  });
+
+  test("with every serving account out, nothing carries the provider until the first is back", () => {
+    const exhausted = (id: string, label: string, back: number) =>
+      account(id, {
+        label,
+        extension: claude,
+        kind: "oauth",
+        health: { state: "exhausted", until: new Date(NOW + back).toISOString() },
+      });
+    const [c] = providersOf({
+      accounts: [
+        exhausted("late", "Late", 3 * HOUR),
+        exhausted("soon", "Soon", HOUR),
+        account("key", { extension: claude, kind: "api_key" }),
+      ],
+      windows: new Map(),
+      running,
+      now: NOW,
+    });
+    if (!c) throw new Error("no provider");
+    const out = outageOf(glanceOf(c, NOW));
+    expect(out?.waiting.map((m) => m.name)).toEqual(["Soon", "Late"]);
+    expect(out?.carriers).toEqual([]);
+    expect(out?.back).toBe(NOW + HOUR);
   });
 
   test("a provider with a window at a fifth or less left is low, one with every account off is off", () => {
@@ -1679,6 +1720,97 @@ describe("the layouts", () => {
       expect(parts(page.root, "home-activity")).toHaveLength(1);
       await page.unmount();
     }
+  });
+});
+
+describe("an account that is out", () => {
+  const outRound = (): Round => ({
+    ...good,
+    accounts: list(
+      account("work-1", { label: "Work", extension: claude, kind: "oauth" }),
+      account("side-pro", {
+        label: "Side project",
+        extension: claude,
+        kind: "oauth",
+        health: { state: "exhausted", until: new Date(Date.now() + 90 * 60_000).toISOString() },
+      }),
+    ),
+  });
+  const backRound = (): Round => ({
+    ...good,
+    accounts: list(
+      account("work-1", { label: "Work", extension: claude, kind: "oauth" }),
+      account("side-pro", { label: "Side project", extension: claude, kind: "oauth" }),
+    ),
+  });
+
+  for (const layout of ["a", "b", "c"]) {
+    test(`layout ${layout} names it as Out with when it is back and who carries the work, and clears it when core says it is back`, async () => {
+      forgetWindows();
+      const quota = ok({
+        fetched_at: new Date().toISOString(),
+        quota: {
+          plan: "Pro",
+          limits: [
+            {
+              id: "five_hour",
+              window_seconds: 18_000,
+              used_percent: 100,
+              resets_at: Math.floor(Date.now() / 1000) + 90 * 60,
+            },
+          ],
+        },
+      });
+      const page = await mount([outRound(), backRound()], {
+        quota,
+        prefs: new Map([["home-layout", layout]]),
+      });
+      const region = parts(page.root, "home-provider")[0] as FakeNode;
+      expect(region.textContent).toContain("1 of 2 serving");
+      const band = parts(region, "home-out");
+      expect(band).toHaveLength(1);
+      const rows = parts(band[0] as FakeNode, "home-out-account");
+      expect(rows.map((r) => attr(r, "data-kind"))).toEqual(["exhausted"]);
+      const row = rows[0]?.textContent ?? "";
+      expect(row).toContain("Out");
+      expect(row).toContain("Side project");
+      expect(row).toMatch(/back \d{1,2}:\d{2}/);
+      expect(row).toMatch(/ · in 1h 30m|in 1h 29m/);
+      const link = all(band[0] as FakeNode, "a").find((a) => a.textContent === "Side project");
+      expect(link && attr(link, "href")).toBe("#/accounts/side-pro");
+      expect(parts(band[0] as FakeNode, "home-carry")[0]?.textContent).toBe("Work is carrying Claude");
+      const marked = parts(region, "home-segment").filter((n) => attr(n, "data-exhausted") !== undefined);
+      expect(marked.map((n) => attr(n, "aria-label")?.split(",")[0])).toEqual([
+        "Side project: Limit used up",
+      ]);
+      await page.emit({ type: "account.changed", data: { id: "side-pro", state: "ok" } });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, EVENT_SETTLE_MS + 20));
+      });
+      await settle();
+      const after = parts(page.root, "home-provider")[0] as FakeNode;
+      expect(parts(after, "home-out")).toHaveLength(0);
+      expect(after.textContent).toContain("2 of 2 serving");
+      expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(2);
+      await page.unmount();
+    });
+  }
+
+  test("with nothing serving a provider, the band says so and when the first is back", async () => {
+    const until = Date.now() + 2 * HOUR;
+    const accounts = list(
+      account("side-pro", {
+        label: "Side project",
+        extension: claude,
+        kind: "oauth",
+        health: { state: "exhausted", until: new Date(until).toISOString() },
+      }),
+      account("other", { label: "Other", extension: codex, kind: "oauth" }),
+    );
+    const page = await mount([{ ...good, accounts }]);
+    const claudeRegion = parts(page.root, "home-provider").find((r) => attr(r, "aria-label") === "Claude");
+    const carry = parts(claudeRegion as FakeNode, "home-carry")[0]?.textContent ?? "";
+    expect(carry).toBe(`Nothing is serving Claude until ${formatTime(until, "clock")}`);
   });
 });
 
