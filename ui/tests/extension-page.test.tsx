@@ -267,6 +267,41 @@ test("while it reads, the page says so; when it cannot read, it offers Try again
   expect(title(m.root)).toBe("Claude");
 });
 
+test("an extension missing from an unread list can be found by retrying that list", async () => {
+  const lists = [registry("community", [], { error: "connection refused", packages: undefined })];
+  const w = world({ hash: "#/extensions/acme/notes", packages: [], registries: lists });
+  const m = await w.mount(<ExtensionPage />);
+  expect(m.text()).toContain("community: connection refused");
+  expect(m.text()).not.toContain("No extension called");
+
+  lists[0] = registry("community", [listed("acme/notes", { title: "Notes" })]);
+  await press(buttonNamed(m.root, "Try again"));
+  expect(title(m.root)).toBe("Notes");
+  expect(hasButton(m.root, "Install")).toBe(true);
+  expect(m.text()).not.toContain("connection refused");
+});
+
+test("an installed extension remains readable when an extension list fails", async () => {
+  const lists = [registry("community", [], { error: "connection refused", packages: undefined })];
+  const w = world({ hash: CLAUDE, registries: lists });
+  const m = await w.mount(<ExtensionPage />);
+  expect(title(m.root)).toBe("Claude");
+  expect(m.text()).toContain("community: connection refused");
+  expect(hasButton(m.root, "Turn off")).toBe(true);
+
+  lists[0] = registry("community", []);
+  await press(buttonNamed(m.root, "Try again"));
+  expect(title(m.root)).toBe("Claude");
+  expect(m.text()).not.toContain("connection refused");
+});
+
+test("an extension paused in safe mode says how to run it again", async () => {
+  const w = world({ hash: CLAUDE, status: { safe_mode: true }, packages: [claude({ state: "stopped" })] });
+  const m = await w.mount(<ExtensionPage />);
+  expect(stateOf(m.root)).toBe("Paused in safe mode");
+  expect(m.text()).toContain("Start pluxy again normally to run extensions.");
+});
+
 test("the address names the extension, including when its ID is encoded", () => {
   expect(extensionAddress("#/extensions/acme/sunset-themes")).toBe("acme/sunset-themes");
   expect(extensionAddress("#/extensions/acme/sunset%2Dthemes?x=1")).toBe("acme/sunset-themes");
