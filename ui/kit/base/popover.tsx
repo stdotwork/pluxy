@@ -42,6 +42,7 @@ export function Popover(props: {
       setAt(undefined);
       return;
     }
+    panel.current?.showPopover?.();
     const measure = () => {
       const a = anchor.current?.getBoundingClientRect();
       const p = panel.current?.getBoundingClientRect();
@@ -81,6 +82,7 @@ export function Popover(props: {
       ref={panel}
       class="b-popover b-glass"
       data-part="popover"
+      popover="manual"
       role="dialog"
       aria-label={props.label}
       data-side={at?.side}

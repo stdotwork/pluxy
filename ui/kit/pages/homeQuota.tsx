@@ -1,6 +1,6 @@
 import type { Choice } from "../base";
 import { clockText, PlanPill, poolMaths, resetText, StateChip, TIER_STEPS, WindowMeter } from "../base";
-import type { PoolMember } from "../base/meter";
+import { MeterKey, type PoolMember } from "../base/meter";
 import { Icon } from "../icons";
 import {
   accountHref,
@@ -206,6 +206,7 @@ function StandingBy(props: { provider: Provider; pool: Pool; serving?: Access })
 function ByProvider(props: { providers: Provider[]; now: number; requests: ReadonlyMap<string, number> }) {
   return (
     <div class="hq-providers">
+      <MeterKey />
       {props.providers.map((p) => {
         const main = p.pools.filter((x) => x.serves);
         const rest = p.pools.filter((x) => !x.serves && !x.quotaOnly);

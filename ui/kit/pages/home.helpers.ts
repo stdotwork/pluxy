@@ -283,6 +283,7 @@ function poolMember(m: Member, seconds: number, now: number): PoolMember {
     ),
   };
   if (m.plan) member.plan = m.plan;
+  if (m.condition.kind === "exhausted") member.exhausted = true;
   if (left !== undefined) member.usedPercent = 100 - left;
   const resetsAt = limit && !out ? believableReset(limit, now) : undefined;
   if (resetsAt !== undefined) {
