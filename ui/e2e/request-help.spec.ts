@@ -52,3 +52,23 @@ test("a successful request states the provider once and keeps the model readable
     )
     .toEqual([true, true]);
 });
+
+test("a request opened from its address on a phone takes focus in the pane and hands it back to its row", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPanel(page, core, "/panel/#/requests");
+  await signIn(page, core);
+  const first = page.locator(".activity-request").first();
+  await expect(first).toBeVisible();
+  const trace = await first.getAttribute("data-trace");
+  if (!trace) throw new Error("the pool has no traced request");
+  await page.goto(`${core.base}/panel/#/requests?trace=${trace}`);
+  await page.reload();
+  const detail = page.locator('[data-part="detail"]');
+  await expect(detail).toBeVisible();
+  await expect(detail).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+  await expect(page.locator(`[data-trace="${trace}"] .req-open`)).toBeFocused();
+});

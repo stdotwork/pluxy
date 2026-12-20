@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ClientKey, type Package, problem, type UsageEvent } from "../api";
 import { usePageFrame } from "../appFrame";
+import { Button } from "../base";
 import { Icon } from "../icons";
 import {
   keyName,
@@ -22,7 +23,7 @@ import type { PageDef } from "../shell";
 import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord, failureWord } from "../states";
 import { rich, strings } from "../strings";
 import { clockText, daysFrom, formatTime, fullTime, parseTime, relativeTime } from "../time";
-import { Button, Choices, Empty, Notice, PageHead, TableFrame, useKit, useLoad } from "../ui";
+import { Choices, Empty, Notice, PageHead, TableFrame, useKit, useLoad } from "../ui";
 import {
   accountValue,
   byDay,
@@ -158,6 +159,16 @@ interface List {
   found?: boolean;
 }
 
+function focusFirst(targets: readonly (HTMLElement | null | undefined)[], block: ScrollLogicalPosition) {
+  for (const target of targets) {
+    if (!target) continue;
+    target.focus({ preventScroll: true });
+    if (document.activeElement !== target) continue;
+    target.scrollIntoView?.({ block });
+    return;
+  }
+}
+
 export function RequestsPage() {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -261,16 +272,27 @@ export function RequestsPage() {
     const seq = returnTo.current;
     if (seq === undefined || open !== undefined) return;
     returnTo.current = undefined;
-    const line = root.current?.querySelector<HTMLElement>(`[data-seq="${seq}"] .req-open`);
-    line?.focus();
-    line?.scrollIntoView?.({ block: "nearest" });
+    const here = root.current;
+    focusFirst(
+      [
+        here?.querySelector<HTMLElement>(`[data-seq="${seq}"] .req-open`),
+        here?.querySelector<HTMLElement>(".req-open"),
+        document.querySelector<HTMLElement>('[data-part="page-title"]'),
+      ],
+      "nearest",
+    );
   }, [open]);
 
   useEffect(() => {
     if (!list?.found || !trace) return;
-    const line = root.current?.querySelector<HTMLElement>(`[data-trace="${CSS.escape(trace)}"] .req-open`);
-    line?.scrollIntoView?.({ block: "center" });
-    line?.focus();
+    const here = root.current;
+    focusFirst(
+      [
+        here?.querySelector<HTMLElement>(`[data-trace="${CSS.escape(trace)}"] .req-open`),
+        here?.querySelector<HTMLElement>('[data-part="detail"]'),
+      ],
+      "center",
+    );
   }, [stamp]);
 
   const shown = list && list.key === key ? list : undefined;
@@ -536,7 +558,7 @@ export function RequestsPage() {
           </Empty>
           {shown.more && (
             <p class="activity-end">
-              <Button onClick={showOlder} busy={older}>
+              <Button size="small" onClick={showOlder} busy={older}>
                 {t("showOlder")}
               </Button>
             </p>
@@ -557,7 +579,7 @@ export function RequestsPage() {
               )}
               <div class="activity-end">
                 {shown.more ? (
-                  <Button onClick={showOlder} busy={older}>
+                  <Button size="small" onClick={showOlder} busy={older}>
                     {t("showOlder")}
                   </Button>
                 ) : (
@@ -608,11 +630,12 @@ export function RequestsPage() {
             <RefreshButton onClick={refresh} disabled={reading} />
             <span title={recordOff ? recordOffReason() : undefined}>
               <Button
+                size="small"
                 onClick={save}
                 disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
                 busy={saving}
+                icon="download"
               >
-                <Icon name="download" size={14} />
                 {t("save")}
               </Button>
             </span>
@@ -665,7 +688,7 @@ export function RequestsPage() {
               />
             ))}
             {(hasFilters(filters) || search !== "") && !(shown && shown.rows.length === 0) && (
-              <Button variant="ghost" onClick={() => setQuery("")}>
+              <Button size="small" variant="ghost" onClick={() => setQuery("")}>
                 {t("clearFilters")}
               </Button>
             )}
