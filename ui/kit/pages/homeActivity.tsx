@@ -54,6 +54,7 @@ const t = strings("home.activity", {
   readFailed: "Could not read the last 7 days.",
   loadingDetails: "Loading request details…",
   detailsFailed: "{n} failed in 7 days. Could not read request details.",
+  earlierDetails: "Showing earlier request details.",
   shareLine: "{n} requests, {failed} failed",
   shareLineOk: "{n} requests",
   timesModel: "{word} · {model}",
@@ -246,7 +247,11 @@ export function Activity(props: {
           },
         ]
       : accounts;
-  const kept = props.failed.data ?? [];
+  const current = props.week.phase === "ready" && props.failed.phase === "ready";
+  const kept =
+    week.failure_count > 0 && props.week.phase !== "loading" && props.failed.phase !== "loading"
+      ? (props.failed.data ?? [])
+      : [];
   const failures = failureGroups(kept).slice(0, FAILURES_SHOWN);
   const partial = kept.length > 0 && kept.length < week.failure_count;
   const capped = partial && kept.length >= props.failedRead;
@@ -284,7 +289,13 @@ export function Activity(props: {
           <Shares shares={accountShares} marks othersHref="#/accounts" />
         </Column>
         <Column title={t("failed")}>
-          {failures.length === 0 ? (
+          {props.week.phase === "loading" ? (
+            <p class="ha-quiet" aria-busy="true">
+              {t("loading")}
+            </p>
+          ) : props.week.phase === "failed" && failures.length === 0 ? (
+            <p class="ha-quiet">{t("readFailed")}</p>
+          ) : failures.length === 0 ? (
             <NoReasons total={week.failure_count} failed={props.failed} onRetry={props.onRetry} />
           ) : (
             <ol class="ha-failures">
@@ -301,7 +312,10 @@ export function Activity(props: {
               ))}
             </ol>
           )}
-          {partial && props.failed.phase === "ready" && (
+          {kept.length > 0 && props.failed.phase === "failed" && (
+            <p class="ha-quiet">{t("earlierDetails")}</p>
+          )}
+          {partial && current && (
             <p class="ha-quiet">
               {t(capped ? "fromRead" : "fromKept", {
                 count: kept.length,
@@ -310,7 +324,7 @@ export function Activity(props: {
               })}
             </p>
           )}
-          {kept.length > 0 && (
+          {kept.length > 0 && current && (
             <a class="ha-link" href="#/requests?failed=1">
               {partial && !capped
                 ? t("keptFailed", { count: kept.length, n: kept.length.toLocaleString() })
