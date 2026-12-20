@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { type ClientKey, problem, type UsageGroup, type UsageSummary } from "../api";
+import { SegmentedControl } from "../base";
 import { Slot } from "../extensions/slot";
 import { keyName, Phases, providerName, RefreshButton, StatePane, timeTaken, useNaming } from "../parts";
 import { exactMoney, money } from "../parts/cost";
@@ -348,21 +349,41 @@ export function UsagePage() {
   ];
   const total = Math.max(1, u?.total_requests ?? 0);
 
-  if (u && !u.enabled) {
+  const recordingOff = u && !u.enabled;
+  const head = (
+    <PageHead
+      title={t("title")}
+      actions={
+        <>
+          <RefreshButton onClick={refresh} disabled={summary.loading} />
+          {!recordingOff && (
+            <SegmentedControl<Range>
+              label={t("range")}
+              value={range}
+              choices={[
+                { value: "24h", label: t("h24") },
+                { value: "7d", label: t("d7") },
+                { value: "30d", label: t("d30") },
+              ]}
+              onChange={setRange}
+            />
+          )}
+        </>
+      }
+    />
+  );
+  if (recordingOff) {
     return (
       <div class="activity" data-part="activity">
-        <PageHead
-          title={t("title")}
-          actions={<RefreshButton onClick={refresh} disabled={summary.loading} />}
-        />
+        {head}
         <RecordOff />
       </div>
     );
   }
   return (
     <div class="activity" data-part="activity">
-      <PageHead title={t("title")} actions={<RefreshButton onClick={refresh} disabled={summary.loading} />} />
-      <div class="usage-top">
+      {head}
+      {(picked || record) && (
         <div class="usage-filter">
           {picked && (
             <>
@@ -377,19 +398,7 @@ export function UsagePage() {
           )}
           {record && <p class="usage-note">{t("starts", { when: record })}</p>}
         </div>
-        <div class="usage-range">
-          <Choices
-            label={t("range")}
-            value={range}
-            choices={[
-              { value: "24h", label: t("h24") },
-              { value: "7d", label: t("d7") },
-              { value: "30d", label: t("d30") },
-            ]}
-            onChange={(v) => setRange(v)}
-          />
-        </div>
-      </div>
+      )}
       <p class="usage-figures sr-only" aria-live="polite">
         {figures}
       </p>
