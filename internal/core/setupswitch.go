@@ -133,10 +133,13 @@ func (c *Core) switchedTo() (*management.SetupSwitched, string) {
 }
 
 func (c *Core) takenAddress(listen string) bool {
+	return c.takenBound(listen) != ""
+}
+
+func (c *Core) takenBound(listen string) string {
 	c.takenMu.Lock()
 	defer c.takenMu.Unlock()
-	_, ok := c.taken[listen]
-	return ok
+	return c.taken[listen]
 }
 
 func (c *Core) setTaken(listen, bound string) {
@@ -802,10 +805,7 @@ func (c *Core) setListen(addr string) error {
 }
 
 func (c *Core) boundFor(addr string) string {
-	c.takenMu.Lock()
-	b, ok := c.taken[addr]
-	c.takenMu.Unlock()
-	if ok {
+	if b := c.takenBound(addr); b != "" {
 		return b
 	}
 	for _, b := range c.listeners.Addrs() {

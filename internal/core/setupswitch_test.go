@@ -453,6 +453,9 @@ func TestSwitchBackFromTheAddressCoreAlreadyHad(t *testing.T) {
 	if got := e.c.Config().Listen; got != back.Address {
 		t.Errorf("live listen %q, want %q", got, back.Address)
 	}
+	if got, _ := e.c.networkListen(); got != back.Address {
+		t.Errorf("GET /network still reports %q after switching back to %q", got, back.Address)
+	}
 	if s := e.c.Status(); s.Listen != back.Address || s.ListenAfterRestart != "" {
 		t.Errorf("status: listen %q, after restart %q; want %q and nothing waiting", s.Listen, s.ListenAfterRestart, back.Address)
 	}
