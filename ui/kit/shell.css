@@ -252,7 +252,7 @@
 
   .sb-row[aria-current="page"] > .icon,
   .sm-link[aria-current="page"] > .icon {
-    color: var(--px-color-nav-text);
+    color: var(--px-color-accent);
   }
 
   .sb-row[aria-disabled="true"] {
