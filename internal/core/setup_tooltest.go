@@ -138,7 +138,8 @@ func (c *Core) toolAddressProblem(id, address string) string {
 	}
 	record, err := c.setup.record(id)
 	if err == nil && record != nil && !record.AgentToolsOnly {
-		return "the saved local API address does not match this pluxy"
+		return fmt.Sprintf("the saved local address differs from pluxy's listening address. "+
+			"If you use a forwarder, run pluxy tool test %s with --model or --key-id to test inside pluxy without checking the address", id)
 	}
 	return ""
 }
@@ -168,7 +169,7 @@ func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, 
 	_, read, err := c.readTool(ctx, id, spec.name, userHomeDir())
 	if errors.Is(err, errAddonNotInstalled) {
 		return "", "", &editError{http.StatusConflict, "conflict", fmt.Sprintf(
-			"%s needs the %s add-on to check its settings. Run pluxy tool connect %s or give key_id", spec.name, clientPackages[id], id)}
+			"%s needs the %s add-on to check its settings. Run pluxy tool connect %[3]s or use pluxy tool test %[3]s with --key-id", spec.name, clientPackages[id], id)}
 	}
 	if err != nil {
 		return "", "", fileError(err)
@@ -179,7 +180,7 @@ func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, 
 	}
 	mismatch := func(why string) error {
 		return &editError{http.StatusUnprocessableEntity, "invalid_request",
-			fmt.Sprintf("%s: %s. Run pluxy tool connect %s, then restart %s", spec.name, why, id, spec.name)}
+			fmt.Sprintf("%s: %s. To connect directly, run pluxy tool connect %s, then restart %s", spec.name, why, id, spec.name)}
 	}
 	if model == "" {
 		if why := c.toolAddressProblem(id, read.BaseURL); why != "" {

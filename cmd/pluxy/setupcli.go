@@ -254,8 +254,8 @@ func setupCommands() []command {
 			summary:  "check a coding tool's saved connection and send one small request through pluxy",
 			readOnly: true,
 			flags: func(fs *flag.FlagSet, o *opts) {
-				fs.StringVar(&o.model, "model", "", "test this model instead of checking the saved connection")
-				fs.StringVar(&o.keyID, "key-id", "", "test this client key from pluxy key list even without a saved connection")
+				fs.StringVar(&o.model, "model", "", "test this model inside pluxy without checking the saved address (uses the saved key unless you give --key-id)")
+				fs.StringVar(&o.keyID, "key-id", "", "test a client key from pluxy key list inside pluxy without checking the saved address")
 			},
 			run: runClientTest,
 		},

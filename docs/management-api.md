@@ -1416,10 +1416,10 @@ accepted it. Only a request from the tool can confirm that the tool can reach co
 - Optional JSON body: `{"key_id": "<client key id>", "model": "<model name>"}`.
 - **Saved connection.** With neither field set, the add-on must report a configured tool with
   an API address, a current client key and a starting chat model core serves for that tool.
-  When core connected the tool and the saved address is local, core also compares it with
-  its running listener. A mismatch returns 422 `invalid_request` with the problem and the
-  command to reconnect. Core sends no client request. Giving either field tests a key or
-  model directly, without requiring a configured connection.
+  While core has a record of connecting the tool, it also compares a saved local address
+  with its running listener. A mismatch returns 422 `invalid_request` before core sends a
+  client request, even if the address belongs to a local forwarder. To test inside core
+  without checking the address, supply `model` or `key_id`.
 - **Key.** When `key_id` is given, core uses that client key (404 `not_found` when core holds no
   key with that ID). Otherwise the add-on returns a hash of the saved key. Core requires a match
   with a current client key, even when `model` is given (422 `invalid_request` for a missing or

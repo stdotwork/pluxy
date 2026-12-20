@@ -900,12 +900,14 @@ Check the tool's saved settings on core's computer and send one short request in
 The command prints the model that answered, the latency, the account and the reply. To check
 that the tool itself can reach pluxy, send a message from the tool.
 
-Without either flag below, pluxy checks the tool's setup, client key and starting model. For
-a tool pluxy connected to a local address, it also checks that address against the current
-listener. If a setting no longer matches, the command exits 1 before sending the request.
-Run `pluxy tool connect <tool>` and restart the tool so it reads the new settings.
+Without either flag below, pluxy checks the tool's setup, client key and starting model.
+If pluxy still has a record of connecting the tool, it also compares any saved local address
+with the address it listens on now. A mismatch stops the test before it sends a request
+(exit 1). For a direct connection, run `pluxy tool connect <tool>` and restart the tool.
 
-Either flag tests a key or model directly through pluxy. A failed request exits 1.
+If you use a local forwarder, keep its address. Run `pluxy tool test <tool> --model <name>`
+or `pluxy tool test <tool> --key-id <id>` to test inside pluxy without checking or contacting
+the saved address. A failed request exits 1.
 
 | Flag | What it does |
 | --- | --- |
