@@ -65,9 +65,15 @@
     font-size: var(--px-font-size-small);
   }
 
+  .hm-win-top > .hm-win-label {
+    min-width: 0;
+    white-space: normal;
+  }
+
   .hm-win-across {
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
+    white-space: nowrap;
   }
 
   .hm-win-unread {

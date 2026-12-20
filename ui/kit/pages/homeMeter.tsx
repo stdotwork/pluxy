@@ -230,7 +230,12 @@ export function WindowCell(props: {
       <div class="hm-win-top">
         <span class="hm-win-label">
           {w.label}
-          {across && !unread && <span class="hm-win-across num"> · {across}</span>}
+          {across && !unread && (
+            <>
+              {" "}
+              <span class="hm-win-across num">· {across}</span>
+            </>
+          )}
         </span>
         {when && (
           <span class="hm-win-when num" title={when.full}>
