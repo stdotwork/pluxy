@@ -166,9 +166,9 @@ test("the search field narrows the rows to what matches, and says when nothing d
   expect(m.text()).not.toContain("No setting matches that.");
 });
 
-test("appRows adds a This app group first, and leaves it out when omitted", async () => {
+test("appRows lead one This app group, and the panel calls the same group This browser", async () => {
   const without = await world().mount(<GeneralPage />);
-  expect(all(without.root, "h2").map((h) => h.textContent)).toEqual(["Privacy", "Pages", "This browser"]);
+  expect(all(without.root, "h2").map((h) => h.textContent)).toEqual(["This browser"]);
   await without.unmount();
   restoreDom();
 
@@ -184,8 +184,13 @@ test("appRows adds a This app group first, and leaves it out when omitted", asyn
       }}
     />,
   );
-  expect(all(withApp.root, "h2").map((h) => h.textContent)).toEqual(["This app", "Privacy", "Pages"]);
+  expect(all(withApp.root, "h2").map((h) => h.textContent)).toEqual(["This app"]);
   expect(withApp.text()).toContain("Open at sign-in");
+  expect(
+    all(withApp.root, "span")
+      .filter((s) => attribute(s, "class") === "setting-name")
+      .map((s) => s.textContent),
+  ).toEqual(["Open at sign-in", "Hide names", "Suggest extensions"]);
 });
 
 test("General has no Look group and no Appearance row", async () => {
