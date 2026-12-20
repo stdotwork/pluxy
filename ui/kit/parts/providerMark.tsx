@@ -1,5 +1,6 @@
 import { Icon } from "../icons";
 import { providerName } from "./account";
+import { providerColour } from "./accountLine";
 import { knownProvider, providerId } from "./providers";
 
 interface Mark {
@@ -95,10 +96,15 @@ export function seriesOf(id: string): number {
 export const hasMark = (extension: string | undefined) =>
   Object.hasOwn(MARKS, providerId(extension)) || knownProvider(extension)?.keyOnly === true;
 
-export function ProviderMark(props: { extension?: string; size?: "small" | "medium"; named?: boolean }) {
+export function ProviderMark(props: {
+  extension?: string;
+  size?: "small" | "medium" | "large";
+  named?: boolean;
+}) {
   const id = providerId(props.extension);
   const mark = Object.hasOwn(MARKS, id) ? MARKS[id] : undefined;
   const size = props.size ?? "medium";
+  const tint = size === "large" ? { style: { "--mark-tint": providerColour(props.extension) } } : {};
   const name =
     props.named && props.extension
       ? { role: "img" as const, "aria-label": providerName(props.extension) }
@@ -116,12 +122,19 @@ export function ProviderMark(props: { extension?: string; size?: "small" | "medi
         data-initial=""
         {...name}
       >
-        {key ? <Icon name="key" size={props.size === "small" ? 11 : 14} /> : initial}
+        {key ? <Icon name="key" size={size === "small" ? 11 : size === "large" ? 20 : 14} /> : initial}
       </span>
     );
   }
   return (
-    <span class="provider-mark" data-part="provider-mark" data-provider={id} data-size={size} {...name}>
+    <span
+      class="provider-mark"
+      data-part="provider-mark"
+      data-provider={id}
+      data-size={size}
+      {...tint}
+      {...name}
+    >
       <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
         {mark.paths.map((p) => (
           <path
