@@ -290,15 +290,15 @@ test("each Settings page shows its own rows and each setting's place in the file
 
   const log = await world().logging();
   expect(rowNames(log.root)).toEqual([
+    "Keep a record of requests",
+    "Keep history for (days)",
+    "Recent requests kept in memory",
+    "Keep recent requests for (hours)",
     "Write pluxy's log to a file",
     "Largest log size (MB)",
     "Read the log",
     "Log every request",
     "Failed requests to keep",
-    "Keep a record of requests",
-    "Keep history for (days)",
-    "Recent requests kept in memory",
-    "Keep recent requests for (hours)",
   ]);
   expect(withClass(row(log.root, "Log every request"), "setting-key")[0]?.textContent).toBe(
     "logs.request_log",
