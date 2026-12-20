@@ -57,7 +57,7 @@ const t = strings("devicesMap", {
   lacks: "Lacks {providers}",
   lacksLong: "Cannot use {providers} accounts yet: the provider is missing there",
   requests: "Requests, last hour",
-  requestsNone: "Not sent to the home yet",
+  requestsNone: "Request counts unavailable",
   requestsCount: { one: "{count} request", other: "{count} requests" },
   noDevices: "No device is linked yet. Let a device link, then approve it here.",
   nextDevice: "Your next device",
@@ -318,18 +318,12 @@ function MapFacts(props: { map: CoreMap; pick: MapPick }) {
     <div class="dmap-facts">
       <FactList title={t("canUse")} rows={d.usable} empty={t("none")} />
       {d.blocked.length > 0 && <FactList title={t("cannotUse")} rows={d.blocked} quiet />}
-      <div class="dmap-fact">
-        <span class="dmap-fact-title">{t("requests")}</span>
-        <span class="dmap-fact-value">
-          {d.requests === undefined ? (
-            t("requestsNone")
-          ) : (
-            <a href={`#/usage?device=${encodeURIComponent(d.device.id)}`}>
-              {t("requestsCount", { count: d.requests })}
-            </a>
-          )}
-        </span>
-      </div>
+      {d.requests === undefined && (
+        <div class="dmap-fact">
+          <span class="dmap-fact-title">{t("requests")}</span>
+          <span class="dmap-fact-value">{t("requestsNone")}</span>
+        </div>
+      )}
     </div>
   );
 }
