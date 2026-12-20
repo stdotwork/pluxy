@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useState } from "preact/hooks";
 import { problem, type SetupClient } from "../api";
+import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { useKit } from "../ui";
@@ -10,6 +11,8 @@ import { agentToolsOf } from "./tools.helpers";
 const t = strings("agentTools", {
   label: "Agent tools",
   hint: "{tool}'s agent can ask pluxy about quota, models, routes and failed requests. No key goes in its files.",
+  aboutAll:
+    "Agent tools let a tool's agent ask pluxy about quota, models, routes and failed requests. No key goes in its files.",
   heading: "Agent tools",
   about:
     "pluxy adds itself to {tool} as an MCP server, so {tool}'s agent can look up quota, models, routes and failed requests without leaving the chat.",
@@ -71,7 +74,12 @@ function ControlText(props: { tool: string; labelId?: string; hintId?: string })
   );
 }
 
-function AgentToolsCheck(props: { client: SetupClient; choice: AgentToolsChoice; hint: boolean }) {
+function AgentToolsCheck(props: {
+  client: SetupClient;
+  choice: AgentToolsChoice;
+  hint: boolean;
+  describedBy?: string;
+}) {
   const labelId = useId();
   const hintId = useId();
   return (
@@ -79,7 +87,7 @@ function AgentToolsCheck(props: { client: SetupClient; choice: AgentToolsChoice;
       <input
         type="checkbox"
         aria-labelledby={labelId}
-        aria-describedby={props.hint ? hintId : undefined}
+        aria-describedby={props.hint ? hintId : props.describedBy}
         checked={props.choice.wanted(props.client.id)}
         onChange={(e) => props.choice.set(props.client.id, e.currentTarget.checked)}
       />
@@ -92,6 +100,7 @@ function AgentToolsSwitch(props: {
   client: SetupClient;
   on: boolean;
   hint: boolean;
+  describedBy?: string;
   onDone: (note: RowNote) => void;
   onChanged: () => void;
 }) {
@@ -128,7 +137,7 @@ function AgentToolsSwitch(props: {
         type="checkbox"
         role="switch"
         aria-labelledby={labelId}
-        aria-describedby={props.hint ? hintId : undefined}
+        aria-describedby={props.hint ? hintId : props.describedBy}
         aria-checked={shown}
         aria-busy={asked !== undefined ? "true" : undefined}
         checked={shown}
@@ -149,7 +158,18 @@ interface AgentToolsProps {
   onChanged: () => void;
 }
 
-export function AgentToolsLine(props: AgentToolsProps & { hint?: boolean }) {
+export function AgentToolsAbout(props: { id: string }) {
+  return (
+    <p id={props.id} class="tool-agent-about" data-part="tool-agent-about">
+      <span class="tool-agent-about-tile" aria-hidden="true">
+        <Icon name="sparkles" size={14} />
+      </span>
+      <span>{t("aboutAll")}</span>
+    </p>
+  );
+}
+
+export function AgentToolsLine(props: AgentToolsProps & { hint?: boolean; describedBy?: string }) {
   const hint = props.hint !== false;
   const view = agentToolsOf(props.client, props.connected);
   if (!showsAgentTools(props.client, props.choice !== undefined, props.connected)) return null;
@@ -164,11 +184,19 @@ export function AgentToolsLine(props: AgentToolsProps & { hint?: boolean }) {
           client={props.client}
           on={view.on}
           hint={hint}
+          describedBy={props.describedBy}
           onDone={props.onDone}
           onChanged={props.onChanged}
         />
       ) : (
-        props.choice && <AgentToolsCheck client={props.client} choice={props.choice} hint={hint} />
+        props.choice && (
+          <AgentToolsCheck
+            client={props.client}
+            choice={props.choice}
+            hint={hint}
+            describedBy={props.describedBy}
+          />
+        )
       )}
     </div>
   );
