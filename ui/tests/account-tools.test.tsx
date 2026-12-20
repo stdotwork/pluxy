@@ -132,6 +132,18 @@ async function click(node: FakeNode) {
   await settle();
 }
 
+const attr = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
+
+function combobox(root: FakeNode, label: string): FakeNode {
+  const found = all(root, "button").find(
+    (b) => attr(b, "role") === "combobox" && attr(b, "aria-label") === label,
+  );
+  if (!found) throw new Error(`no ${label}`);
+  return found;
+}
+
+const options = (root: FakeNode) => all(root, "div").filter((d) => attr(d, "role") === "option");
+
 const isQuotaRead = (path: string) => /^\/accounts\/[^/]+\/quota(\?|$)/.test(path);
 
 const parts = (root: FakeNode, part: string): FakeNode[] => {
@@ -240,13 +252,14 @@ test("Cancel on a sign-in with one way to sign in stops it and leaves the sign-i
 
 test("Send a test request sends the model chosen in Test with", async () => {
   const page = await open(account());
-  const select = all(page.root, "select")[0];
-  if (!select) throw new Error("no Test with select");
+  const testWith = combobox(page.root, "Test with");
   expect(page.text()).toContain("Uses one request.");
-  select.value = "m2";
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
+  await click(testWith);
+  expect(options(page.root).map((o) => o.textContent)).toEqual(["The first model it serves", "m1", "m2"]);
+  const m2 = options(page.root).find((o) => o.textContent === "m2");
+  if (!m2) throw new Error("no m2 option");
+  await click(m2);
+  expect(testWith.textContent).toContain("m2");
   await click(button(page.root, "Send a test request"));
   const sent = page.changes().find((c) => c.path === "/accounts/acc-1/test");
   expect(sent?.body).toEqual({ model: "m2" });
@@ -428,8 +441,20 @@ test("privacy mode masks the owner's address in model names: the week's bars, th
   const shown = `${page.text()}\n${titles.map((x) => x.value).join("\n")}`;
   expect(shown).not.toContain("alice.smith");
   expect(shown).toContain("ft:al***@e***.com:custom");
-  const select = all(page.root, "select")[0];
-  expect(all(select as FakeNode, "option").map((o) => o.value)).toContain(model);
+  await click(combobox(page.root, "Test with"));
+  const shownModels = options(page.root).map((o) => o.textContent);
+  expect(shownModels).toContain("ft:al***@e***.com:custom");
+  expect(shownModels.join("\n")).not.toContain("alice.smith");
+  const masked = options(page.root).find((o) => o.textContent === "ft:al***@e***.com:custom");
+  if (!masked) throw new Error("no masked option");
+  await click(masked);
+  await click(button(page.root, "Send a test request"));
+  expect(
+    page
+      .changes()
+      .filter((c) => c.path === "/accounts/acc-1/test")
+      .at(-1)?.body,
+  ).toEqual({ model });
 });
 
 test("saving the Edit settings dialog closes it and says Saved., as Rename does", async () => {
