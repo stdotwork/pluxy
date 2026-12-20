@@ -16,7 +16,7 @@ const t = strings("network", {
   whoCanReach: "Who can reach pluxy",
   openToOthers: "Open to other computers",
   openToOthersAbout:
-    "On: other computers on your network can send requests to pluxy, with a key from Tools. Off: only this computer can.",
+    "When on, pluxy listens for requests from other computers. They need a key from Tools. A firewall or your network settings may block the connection. When off, pluxy listens only on this computer.",
   listen: "Address and port",
   listenAbout:
     "Where pluxy waits for connections: an address and a port. 127.0.0.1:7589 lets only the computer pluxy runs on connect; 0.0.0.0:7589 lets any computer that can reach it connect.",

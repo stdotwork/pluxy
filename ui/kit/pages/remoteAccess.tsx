@@ -27,7 +27,8 @@ const t = strings("remoteAccess", {
   failed: "Could not read how other computers reach pluxy",
   tryAgain: "Try again",
   reach: "Reach",
-  reachable: "Other computers on your network can reach pluxy.",
+  reachable:
+    "From another computer on your network, try an address from the list. A firewall or your network settings may block the connection.",
   loopback: "pluxy listens only on this computer, so no other computer can reach it this way.",
   listens: "pluxy listens on {listen} over {scheme}.",
   fix: "To fix: {fix}",
