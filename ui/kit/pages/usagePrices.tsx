@@ -1,9 +1,11 @@
 import { useEffect, useId, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { CoreSettings, ModelPrice } from "../api/settings";
+import { Button, Skeleton } from "../base";
+import { Icon } from "../icons";
 import { exactMoney } from "../parts/cost";
 import { strings } from "../strings";
-import { Button, Notice, useKit } from "../ui";
+import { Notice, useKit } from "../ui";
 import { changeSettingGuarded } from "./settingsWrite.rules";
 import {
   EMPTY_PRICE_FORM,
@@ -17,8 +19,8 @@ import {
 
 const t = strings("usage.prices", {
   title: "Prices you set",
-  about:
-    "A model pluxy has no price for shows no cost. Enter what it costs, in US dollars per million tokens: requests sent from now on are priced with it, and requests already recorded keep the cost they have.",
+  about: "Rates apply to new requests only. Models without a price show no cost.",
+  units: "USD per million tokens",
   loading: "Reading your prices…",
   loadFailed: "Could not read your prices.",
   model: "Model",
@@ -33,15 +35,10 @@ const t = strings("usage.prices", {
   editLabel: "Edit the price of {model}",
   remove: "Remove",
   removeLabel: "Remove the price of {model}",
-  none: "You have not set a price for any model.",
+  none: "No custom prices",
   needModel: "Enter the model's name as Usage shows it.",
   needRate: "{field} must be a number from 0 to 1,000,000.",
   saved: "Saved. Requests to {model} from now on are priced.",
-  rates: "{input} in, {output} out per million tokens",
-  ratesMore: "{input} in, {output} out, {more} per million tokens",
-  cached: "{rate} cached",
-  written: "{rate} cache writes",
-  thought: "{rate} thinking",
   changedElsewhere:
     "Your prices changed somewhere else while you were editing. They are shown as they are now; enter yours again.",
 });
@@ -54,18 +51,23 @@ const FIELD_NAME: Record<Exclude<PriceField, "model">, string> = {
   reasoning: t("thinking"),
 };
 
-const ratesText = (p: ModelPrice) => {
-  const more = [
-    p.cache_read === undefined ? "" : t("cached", { rate: exactMoney(p.cache_read) }),
-    p.cache_write === undefined ? "" : t("written", { rate: exactMoney(p.cache_write) }),
-    p.reasoning === undefined ? "" : t("thought", { rate: exactMoney(p.reasoning) }),
-  ].filter(Boolean);
-  const input = exactMoney(p.input);
-  const output = exactMoney(p.output);
-  return more.length
-    ? t("ratesMore", { input, output, more: more.join(", ") })
-    : t("rates", { input, output });
-};
+const rates = ["input", "output", "cache_read", "cache_write", "reasoning"] as const;
+
+function Rates({ price }: { price: ModelPrice }) {
+  return (
+    <dl class="usage-rates">
+      {rates.map((key) => {
+        const value = price[key];
+        return value === undefined ? null : (
+          <div key={key}>
+            <dt>{FIELD_NAME[key]}</dt>
+            <dd>{exactMoney(value)}</dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
 
 type Prices = CoreSettings["models"]["prices"];
 
@@ -122,9 +124,7 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
     const parsed = parsePriceForm(form);
     if (!parsed.ok) {
       return setError(
-        parsed.field === "model"
-          ? t("needModel")
-          : t("needRate", { field: FIELD_NAME[parsed.field as Exclude<PriceField, "model">] }),
+        parsed.field === "model" ? t("needModel") : t("needRate", { field: FIELD_NAME[parsed.field] }),
       );
     }
     if (
@@ -135,7 +135,12 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
   };
 
   if (loadError) return <Notice tone="danger">{loadError}</Notice>;
-  if (!prices) return <p class="usage-unpriced">{t("loading")}</p>;
+  if (!prices)
+    return (
+      <div role="status" aria-label={t("loading")}>
+        <Skeleton height="220px" shape="card" />
+      </div>
+    );
   const entries = Object.entries(prices).sort(([a], [b]) => a.localeCompare(b));
   const field = (name: PriceField, label: string, optional: boolean) => (
     <label class="usage-price-field">
@@ -158,18 +163,26 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
   );
   return (
     <section class="usage-prices" data-part="usage-prices" aria-label={t("title")}>
-      <h2>{t("title")}</h2>
+      <div class="usage-section-head">
+        <h2>
+          <Icon name="coins" />
+          {t("title")}
+        </h2>
+        <span>{t("units")}</span>
+      </div>
       <p class="usage-unpriced">{t("about")}</p>
       {entries.length === 0 ? (
-        <p class="usage-unpriced">{t("none")}</p>
+        <p class="usage-price-empty">{t("none")}</p>
       ) : (
         <ul class="usage-price-list" data-part="usage-price-list">
           {entries.map(([model, price]) => (
             <li key={model}>
               <span class="mono">{model}</span>
-              <span class="usage-unpriced">{ratesText(price)}</span>
+              <Rates price={price} />
               <Button
                 variant="ghost"
+                size="small"
+                icon="pencil"
                 label={t("editLabel", { model })}
                 onClick={() => setForm(formFor(model, price))}
               >
@@ -177,6 +190,8 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
               </Button>
               <Button
                 variant="ghost"
+                size="small"
+                icon="trash"
                 label={t("removeLabel", { model })}
                 disabled={saving}
                 onClick={() => void write(withoutPrice(prices, model))}
@@ -194,12 +209,8 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
       </datalist>
       <div class="usage-price-form" data-part="usage-price-form">
         {field("model", t("model"), false)}
-        {field("input", t("input"), false)}
-        {field("output", t("output"), false)}
-        {field("cache_read", t("cacheRead"), true)}
-        {field("cache_write", t("cacheWrite"), true)}
-        {field("reasoning", t("thinking"), true)}
-        <Button variant="primary" busy={saving} onClick={() => void save()}>
+        {rates.map((key) => field(key, FIELD_NAME[key], key !== "input" && key !== "output"))}
+        <Button variant="primary" icon="check" size="small" busy={saving} onClick={() => void save()}>
           {t("save")}
         </Button>
       </div>
