@@ -6,9 +6,10 @@ export function Empty(props: {
   sentence: string;
   icon?: IconName;
   actions?: ComponentChildren;
+  variant?: "filter";
 }) {
   return (
-    <div class="b-empty" data-part="empty">
+    <div class="b-empty" data-part="empty" data-variant={props.variant}>
       {props.icon && (
         <span class="b-empty-tile" aria-hidden="true">
           <Icon name={props.icon} size={18} />

@@ -1,41 +1,38 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
-import { Button, Select } from "../base";
-import { Icon } from "../icons";
+import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { Tabs } from "../tabs";
-import { ConfirmButton, Empty, Notice, PageHead, Switch, useKit, usePoll } from "../ui";
+import { dateText } from "../time";
+import { ConfirmButton, Notice, PageHead, Switch, useKit, usePoll } from "../ui";
 import { FailedRequests, type OpenTrace } from "./failedRequests";
-import { LOG_CAP, logDay, logLevel } from "./logs.helpers";
+import { LOG_CAP, type LogLevel, logDay, logLevel, logParts } from "./logs.helpers";
 import { t } from "./logsStrings";
 
-const LEVEL_TAG = /^ \[(?:info|warn|error)\s*\]/;
+const LEVEL_WORD: Record<LogLevel, (() => string) | undefined> = {
+  info: undefined,
+  warn: () => t("levelWarn"),
+  error: () => t("levelError"),
+};
+
+const dayLabel = (day: string) => dateText(new Date(`${day}T00:00:00`), Date.now());
 
 export function LogLine({ text, today }: { text: string; today: string }) {
-  const stamp = text.match(/^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d(?:\.\d+)?)\]/);
-  if (!stamp) return <span class="log-msg log-whole">{text}</span>;
-  const rest = text.slice(stamp[0].length);
-  const level = rest.match(LEVEL_TAG)?.[0] ?? "";
+  const parts = logParts(text);
+  if (parts.kind === "plain") return <span class="log-msg log-whole">{text}</span>;
+  const word = parts.level && LEVEL_WORD[parts.level]?.();
   return (
     <>
-      <span class="log-time">
-        {stamp[1] === today ? (
-          <>
-            [
-            <time dateTime={`${stamp[1]}T${stamp[2]}`} title={`${stamp[1]} ${stamp[2]}`}>
-              {stamp[2]}
-            </time>
-            ]
-          </>
-        ) : (
-          stamp[0]
-        )}
-      </span>
-      {level && <span class="log-level">{level}</span>}
-      <span class="log-msg">{rest.slice(level.length)}</span>
+      <time class="log-time" dateTime={`${parts.day}T${parts.clock}`} title={`${parts.day} ${parts.clock}`}>
+        {parts.day !== today && <span class="log-day">{dayLabel(parts.day)} </span>}
+        {parts.clock}
+      </time>{" "}
+      <span class="log-level">{word && <span class="log-chip">{word}</span>}</span>
+      {word && " "}
+      <span class="log-msg">{parts.message}</span>
     </>
   );
 }
@@ -43,6 +40,15 @@ export function LogLine({ text, today }: { text: string; today: string }) {
 const isOff = (r: { error?: { code: string } }) => r.error?.code === "logging_off";
 
 const AT_END_PX = 32;
+
+type Show = "all" | "warn" | "error";
+
+const number = (n: number) => n.toLocaleString();
+
+const fromOtherDay = (line: string, today: string) => {
+  const parts = logParts(line);
+  return parts.kind === "stamped" && parts.day !== today;
+};
 
 function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const { api, unauthorized } = useKit();
@@ -55,7 +61,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const [follow, setFollow] = useState(true);
   const [wrap, setWrap] = useState(true);
   const [find, setFind] = useState("");
-  const [level, setLevel] = useState("");
+  const [level, setLevel] = useState<Show>("all");
   const [capped, setCapped] = useState(false);
   const [clearError, setClearError] = useState<string>();
   const [turnOnError, setTurnOnError] = useState<string>();
@@ -130,9 +136,10 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
 
   const today = logDay(new Date());
   const masked = useMemo(() => lines.map(mask), [lines, mask]);
+  const levels = useMemo(() => lines.map(logLevel), [lines]);
   const query = find.toLocaleLowerCase();
   const shownAt = lines.flatMap((line, i) =>
-    (!level || logLevel(line) === level) && line.toLocaleLowerCase().includes(query) ? [i] : [],
+    (level === "all" || levels[i] === level) && line.toLocaleLowerCase().includes(query) ? [i] : [],
   );
   const shown = shownAt.map((i) => lines[i] as string);
   useLayoutEffect(() => {
@@ -157,7 +164,11 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   }
   if (phase === "loading") {
     return readError === undefined ? (
-      <StatePane kind="loading" title={t("loading")} />
+      <div class="logs-pane" data-state="loading">
+        <div class="logs-loading">
+          <SkeletonRows rows={8} height="14px" label={t("loading")} />
+        </div>
+      </div>
     ) : (
       <>
         <Notice tone="danger">{t("readFailed", { error: mask(readError) })}</Notice>
@@ -169,48 +180,32 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
       </>
     );
   }
-  const filtered = find !== "" || level !== "";
+  const filtered = find !== "" || level !== "all";
+  const warnings = levels.filter((l) => l === "warn").length;
+  const errors = levels.filter((l) => l === "error").length;
+  const clearFilters = () => {
+    setFind("");
+    setLevel("all");
+  };
   return (
     <div class="logs-pane">
       <div class="logs-controls">
-        <label class="field logs-search" data-part="field">
-          <span class="label">{t("find")}</span>
-          <Icon name="search" size={15} />
-          <input
-            data-slot="input"
-            type="search"
-            placeholder={t("find")}
-            value={find}
-            onInput={(e) => setFind(e.currentTarget.value)}
-          />
-        </label>
-        <div class="field logs-level" data-part="field">
-          <Select
+        <div class="logs-filters">
+          <Search label={t("find")} value={find} onInput={setFind} />
+          <SegmentedControl<Show>
             label={t("show")}
             value={level}
-            width="100%"
-            options={[
-              { value: "", label: t("allLines") },
+            choices={[
+              { value: "all", label: t("all") },
               { value: "warn", label: t("warnings") },
               { value: "error", label: t("errors") },
             ]}
             onChange={setLevel}
           />
         </div>
-        <div class="logs-toggles">
-          <Switch
-            label={t("follow")}
-            checked={follow}
-            onChange={(on) => {
-              atEnd.current = true;
-              setFollow(on);
-            }}
-          />
-          <Switch label={t("wrap")} checked={wrap} onChange={setWrap} />
-        </div>
         <div class="actions">
           <Button
-            size="small"
+            variant="ghost"
             disabled={shown.length === 0}
             onClick={() => props.save("pluxy-log.txt", shown.join("\n"))}
             icon="download"
@@ -233,6 +228,8 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
         data-part="log"
         class="logs-text logs-core"
         data-wrap={wrap ? "" : undefined}
+        data-empty={shown.length === 0 ? "" : undefined}
+        data-older={shownAt.some((i) => fromOtherDay(lines[i] ?? "", today)) ? "" : undefined}
         onScroll={() => {
           const el = box.current;
           if (el) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < AT_END_PX;
@@ -242,23 +239,58 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
       >
         {shown.length > 0 ? (
           shownAt.map((i) => (
-            <div key={i} data-part="log-line" data-level={logLevel(lines[i] as string)}>
+            <div key={i} data-part="log-line" data-level={levels[i]}>
               <LogLine text={masked[i] as string} today={today} />
             </div>
           ))
         ) : filtered ? (
           <Empty
-            onClear={() => {
-              setFind("");
-              setLevel("");
-            }}
-          >
-            {t("noMatch")}
-          </Empty>
+            variant="filter"
+            icon="filter"
+            question={t("noMatch")}
+            sentence={t("noMatchLine")}
+            actions={
+              <Button size="small" onClick={clearFilters}>
+                {t("clearFilters")}
+              </Button>
+            }
+          />
         ) : (
-          <Empty>{t("empty")}</Empty>
+          <Empty icon="log" question={t("empty")} sentence={t("emptyLine")} />
         )}
       </section>
+      <div class="logs-foot">
+        {lines.length > 0 && (
+          <p class="logs-counts">
+            <span>
+              {filtered
+                ? t("shownCount", {
+                    count: lines.length,
+                    n: number(lines.length),
+                    shown: number(shown.length),
+                  })
+                : t("lineCount", { count: lines.length, n: number(lines.length) })}
+            </span>
+            {warnings > 0 && (
+              <span data-tone="warn">{t("warnCount", { count: warnings, n: number(warnings) })}</span>
+            )}
+            {errors > 0 && (
+              <span data-tone="bad">{t("errorCount", { count: errors, n: number(errors) })}</span>
+            )}
+          </p>
+        )}
+        <div class="logs-toggles">
+          <Switch
+            label={t("follow")}
+            checked={follow}
+            onChange={(on) => {
+              atEnd.current = true;
+              setFollow(on);
+            }}
+          />
+          <Switch label={t("wrap")} checked={wrap} onChange={setWrap} />
+        </div>
+      </div>
     </div>
   );
 }
