@@ -184,14 +184,17 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
       {head}
       <label class="field" data-part="field">
         <span class="label">{t("key")}</span>
-        <input
-          data-slot="input"
-          type="password"
-          autocomplete="current-password"
-          required
-          value={key}
-          onInput={(e) => setKey(e.currentTarget.value)}
-        />
+        <span class="signin-key">
+          <Icon name="key" size={16} />
+          <input
+            data-slot="input"
+            type="password"
+            autocomplete="current-password"
+            required
+            value={key}
+            onInput={(e) => setKey(e.currentTarget.value)}
+          />
+        </span>
       </label>
       <label class="check">
         <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.currentTarget.checked)} />
@@ -209,6 +212,9 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
     return (
       <Focus part="main" below={safeAddress || undefined}>
         <div class="focus-head" data-part="signin-viewer">
+          <span class="signin-hero" aria-hidden="true">
+            <Icon name="server" size={20} />
+          </span>
           <h1 data-part="page-title">{t("viewerTitle")}</h1>
           <p class="focus-lead">{t("viewerLead")}</p>
         </div>
@@ -246,6 +252,9 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
     >
       {form(
         <div class="focus-head">
+          <span class="signin-hero" aria-hidden="true">
+            <Icon name="lock" size={20} />
+          </span>
           <h1 data-part="page-title">{t("signInTitle")}</h1>
           <p class="focus-lead">{t("signInHint")}</p>
         </div>,
@@ -475,7 +484,6 @@ export function Shell(props: {
   const events = useMemo(() => createEventHub(host), [host]);
   const homeLink = useHomeLink(host, events, signedIn);
   const management = useMemo(() => api(host), [host]);
-  const needsYou = useNeedsYou(management, events, signedIn);
 
   const unauthorized = useCallback(() => {
     host.signOut();
@@ -622,6 +630,7 @@ export function Shell(props: {
   const flow = route?.kind === "flow";
   const focusedSetup = flow && gate.first === true;
   const framed = !ground && !flow;
+  const needsYou = useNeedsYou(management, events, signedIn && framed);
   const brand = props.brand ?? "pluxy";
   const shownTitle = route ? titleOf(route) : "";
   const title = route && signedIn ? `${shownTitle} · ${brand}` : brand;

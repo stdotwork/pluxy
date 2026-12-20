@@ -1,21 +1,24 @@
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ClientKey } from "../api/config";
 import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
+import { Button } from "../base";
 import { Slot } from "../extensions/slot";
-import { accountHref, ProviderMark, providerName, requestSource, timeTaken } from "../parts";
+import { accountHref, ProviderMark, providerName, ResultMark, requestSource, timeTaken } from "../parts";
 import { exactMoney, money, priceLine, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
-import { fullTime, parseTime } from "../time";
-import { Detail, Facts, TraceId } from "../ui";
+import { formatTime, fullTime, parseTime } from "../time";
+import { Facts, TraceId } from "../ui";
 import { decisionOf, shortCount, whyOf } from "./activity";
-import { WordChip } from "./activityChips";
 import { entryHref } from "./extensions";
 import { NoServeHelp } from "./requestNoServe";
 
 const t = strings("requests.pane", {
   fromExtensions: "From extensions",
+  details: "Details: {title}",
+  closeDetails: "Close details",
   succeeded: "Succeeded",
   tiles: "The request in figures",
   time: "Took",
@@ -99,9 +102,11 @@ export function RequestPane(props: {
   keys?: ClientKey[];
   packages?: Package[];
   trace: "link" | "text";
+  grab?: boolean;
   onClose: () => void;
 }) {
   const p = usePrivacy();
+  const ref = useRef<HTMLElement>(null);
   const e = props.event;
   const name = props.name;
   const story = whyOf(e, name);
@@ -118,8 +123,41 @@ export function RequestPane(props: {
   const lines = decision ? story.rest : story.lines;
   const cost = costTile(e);
   const path = shownPath(e);
+  useLayoutEffect(() => {
+    const pane = ref.current;
+    if (!pane) return;
+    if (props.grab) pane.focus({ preventScroll: true });
+    const top = pane.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight) pane.scrollIntoView?.({ block: "start" });
+  }, [e.seq]);
   return (
-    <Detail title={model} onClose={props.onClose}>
+    <aside
+      class="detail req-pane"
+      data-part="detail"
+      data-failed={e.failed ? "" : undefined}
+      aria-label={t("details", { title: model })}
+      tabIndex={-1}
+      ref={ref}
+      onKeyDown={(ev) => {
+        if (ev.key !== "Escape" || ev.defaultPrevented) return;
+        if (ev.target instanceof Element && ev.target.closest("dialog")) return;
+        ev.preventDefault();
+        props.onClose();
+      }}
+    >
+      <header class="req-pane-head">
+        <p class="req-pane-status">
+          <ResultMark failed={e.failed} />
+          <strong>{e.failed ? failureWord(e) : t("succeeded")}</strong>
+          <time dateTime={e.timestamp} title={full}>
+            {when ? formatTime(when, "clockSeconds") : e.timestamp}
+          </time>
+        </p>
+        <Button variant="ghost" size="small" icon="close" label={t("closeDetails")} onClick={props.onClose} />
+      </header>
+      <h2 class="req-pane-title mono" title={model}>
+        {model}
+      </h2>
       <div class="request-chips">
         {e.provider && (
           <span class="request-provider">
@@ -131,11 +169,6 @@ export function RequestPane(props: {
           <a class="request-account-name" href={accountHref(props.idOf(e.account))}>
             {account}
           </a>
-        )}
-        {e.failed ? (
-          <WordChip tone="danger">{failureWord(e)}</WordChip>
-        ) : (
-          <WordChip>{t("succeeded")}</WordChip>
         )}
       </div>
       <div class="request-story" data-part="request-story">
@@ -176,6 +209,7 @@ export function RequestPane(props: {
             data-slot="button"
             data-variant="primary"
             href={accountHref(props.idOf(story.next.account))}
+            title={t("openAccount", { account: name(story.next.account) })}
           >
             <span class="btn-label">{t("openAccount", { account: name(story.next.account) })}</span>
           </a>
@@ -292,6 +326,6 @@ export function RequestPane(props: {
       {e.id && (
         <Slot slot="request.detail" context={{ request: e.id }} title={t("fromExtensions")} layout="stack" />
       )}
-    </Detail>
+    </aside>
   );
 }

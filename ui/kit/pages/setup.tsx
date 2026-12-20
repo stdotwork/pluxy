@@ -3,17 +3,19 @@ import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions, type SetupClient } from "../api";
 import { Focus, FocusedContext } from "../focus";
 import { Icon } from "../icons";
-import { StatePane, tryAgainWord } from "../parts";
+import { ProviderMark, providerName, StatePane, tryAgainWord } from "../parts";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Button, Notice, useKit, useLoad } from "../ui";
 import {
   type Choices,
+  canServe,
   connectedTools,
   isSkippable,
   onThisMachine,
   type Results,
   resumeStep,
+  runningKinds,
   type SetupFacts,
   type StepId,
   stepDone,
@@ -28,7 +30,7 @@ import { forgetLater, rememberLater } from "./setupLater";
 import { type SetupNav, type SetupState, SetupStateContext } from "./setupStep";
 import { SwitchStep } from "./setupSwitch";
 import { ToolsStep } from "./setupTools";
-import { type ToolsOptions, useToolsState } from "./tools";
+import { ToolMark, type ToolsOptions, useToolsState } from "./tools";
 
 const t = strings("setup", {
   title: "Set up pluxy",
@@ -46,6 +48,11 @@ const t = strings("setup", {
   done: "done",
   skipped: "skipped",
   finishLater: "Finish later",
+  trail: "So far",
+  "trail.here": "This computer",
+  "trail.there": "The computer pluxy runs on",
+  "trail.connected": "connected",
+  "trail.accounts": { one: "{count} working account", other: "{count} working accounts" },
   finishFailed: "Could not finish setup: {error}.",
   skipFailed: "Could not skip this step: {error}.",
 });
@@ -82,8 +89,18 @@ function Rail(props: {
   const n = props.before.length + props.steps.indexOf(props.at) + 1;
   const count = props.before.length + props.steps.length;
   return (
-    <nav class="setup-rail" data-part="setup-rail" aria-label={t("steps")}>
-      <p class="setup-rail-count">{t("stepOf", { n, count })}</p>
+    <nav
+      class="setup-rail"
+      data-part="setup-rail"
+      aria-label={t("steps")}
+      style={{ "--setup-progress": String((n - 1) / Math.max(1, count - 1)) }}
+    >
+      <p class="setup-rail-count">
+        {t("stepOf", { n, count })}
+        <span class="setup-rail-now" aria-hidden="true">
+          {t(`rail.${props.at}`)}
+        </span>
+      </p>
       <ol>
         {props.before.map((label) => (
           <li key={label} data-state="done">
@@ -128,15 +145,69 @@ function Rail(props: {
   );
 }
 
-function Frame(props: {
-  focused: boolean;
-  bar?: ComponentChildren;
-  rail: ComponentChildren;
-  children: ComponentChildren;
-}) {
+function hostOf(address?: string): string | undefined {
+  if (!address) return undefined;
+  try {
+    return new URL(address).host;
+  } catch {
+    return undefined;
+  }
+}
+
+function Trail(props: { state: SetupState; address?: string }) {
+  const { setup, remote, accounts, running } = props.state;
+  const tools = setup.found.clients.filter((c) => c.installed);
+  const kinds = runningKinds(setup, props.state.results, props.state.packages);
+  const where = remote ? (hostOf(props.address) ?? t("trail.there")) : t("trail.here");
+  return (
+    <ul class="setup-trail" data-part="setup-trail" aria-label={t("trail")}>
+      <li class="setup-trail-item" data-kind="machine">
+        <Icon name={remote ? "server" : "computer"} size={14} />
+        <span>{where}</span>
+      </li>
+      {tools.map((client) => {
+        const on = client.state === "configured";
+        return (
+          <li key={client.id} class="setup-trail-item" data-kind="tool" data-on={on ? "" : undefined}>
+            <ToolMark id={client.id} name={client.name} />
+            <span>{client.name}</span>
+            {on && (
+              <span class="setup-trail-tick" title={t("trail.connected")}>
+                <Icon name="check" size={10} />
+                <span class="sr-only"> ({t("trail.connected")})</span>
+              </span>
+            )}
+          </li>
+        );
+      })}
+      {kinds.map((kind) => {
+        const count = accounts.filter((a) => a.extension === kind.id && canServe(a, running)).length;
+        return (
+          <li
+            key={kind.id}
+            class="setup-trail-item"
+            data-kind="provider"
+            data-on={count > 0 ? "" : undefined}
+          >
+            <ProviderMark extension={kind.id} size="small" />
+            <span>{kind.title ?? providerName(kind.id)}</span>
+            {count > 0 && (
+              <span class="setup-trail-count">
+                <span aria-hidden="true">{count}</span>
+                <span class="sr-only"> ({t("trail.accounts", { count })})</span>
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function Frame(props: { focused: boolean; rail: ComponentChildren; children: ComponentChildren }) {
   if (props.focused) {
     return (
-      <Focus part="setup-focus" width="wide" bar={props.bar} above={props.rail}>
+      <Focus part="setup-focus" width="wide" above={props.rail}>
         {props.children}
       </Focus>
     );
@@ -324,7 +395,14 @@ export function SetupPage(props: { options?: SetupOptions }) {
     finishing,
     switchBusy,
     setSwitchBusy,
+    later:
+      setup.first_run && current !== "done" ? (
+        <Button variant="ghost" disabled={finishing || switchBusy} onClick={() => finish()}>
+          {t("finishLater")}
+        </Button>
+      ) : undefined,
   };
+  const trailed = current === "install" || current === "accounts" || current === "tools";
 
   const View = STEP_VIEWS[current];
   const rail = (
@@ -344,17 +422,8 @@ export function SetupPage(props: { options?: SetupOptions }) {
   );
   return (
     <SetupStateContext.Provider value={state}>
-      <Frame
-        focused={focused}
-        rail={rail}
-        bar={
-          setup.first_run && current !== "done" ? (
-            <Button variant="ghost" disabled={finishing || switchBusy} onClick={() => finish()}>
-              {t("finishLater")}
-            </Button>
-          ) : undefined
-        }
-      >
+      <Frame focused={focused} rail={rail}>
+        {trailed && <Trail state={state} address={host.address} />}
         <div class="setup-turn" key={current}>
           {problemText && <Notice tone="danger">{problemText}</Notice>}
           <View nav={nav} options={options} />

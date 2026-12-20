@@ -350,6 +350,14 @@
     vertical-align: 1px;
   }
 
+  .added-about {
+    white-space: nowrap;
+  }
+
+  .added-about .b-plan {
+    margin-inline-end: 1px;
+  }
+
   .added-provider {
     display: flex;
     align-items: center;

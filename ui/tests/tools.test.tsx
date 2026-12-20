@@ -1493,12 +1493,17 @@ test("a connected tool's row shows Agent tools as a switch, with what its agent 
   expect(attribute(sw, "role")).toBe("switch");
   expect(sw.checked).toBe(true);
   expect(claude.textContent).toContain("Agent tools");
-  expect(claude.textContent).toContain(
-    "Claude Code's agent can ask pluxy about quota, models, routes and failed requests. No key goes in its files.",
-  );
+  const about =
+    "Agent tools let a tool's agent ask pluxy about quota, models, routes and failed requests. No key goes in its files.";
+  const explained = descend(m.root).filter((n) => attribute(n, "data-part") === "tool-agent-about");
+  expect(explained.map((n) => n.textContent)).toEqual([about]);
+  const describedBy = (box: FakeNode) =>
+    descend(m.root).find((n) => attribute(n, "id") === attribute(box, "aria-describedby"))?.textContent;
+  expect(describedBy(sw)).toBe(about);
   const codex = agentLine(rowOf(m.root, "Codex")) as FakeNode;
   expect(attribute(codex, "data-state")).toBe("off");
   expect(inputIn(codex).checked).toBe(false);
+  expect(describedBy(inputIn(codex))).toBe(about);
   expect(agentLine(rowOf(m.root, "Pi"))).toBeUndefined();
   expect(agentLine(rowOf(m.root, "Oh My Pi"))).toBeUndefined();
 });
@@ -1517,9 +1522,10 @@ test("Connect on a tool that can have agent tools sends them ticked by default, 
   expect(attribute(box, "type")).toBe("checkbox");
   expect(attribute(box, "role")).toBeUndefined();
   expect(box.checked).toBe(true);
-  const named = (id: string | undefined) => descend(line).find((n) => attribute(n, "id") === id)?.textContent;
-  expect(named(attribute(box, "aria-labelledby"))).toBe("Agent tools");
-  expect(named(attribute(box, "aria-describedby"))).toContain("No key goes in its files.");
+  const named = (root: FakeNode, id: string | undefined) =>
+    descend(root).find((n) => attribute(n, "id") === id)?.textContent;
+  expect(named(line, attribute(box, "aria-labelledby"))).toBe("Agent tools");
+  expect(named(m.root, attribute(box, "aria-describedby"))).toContain("No key goes in its files.");
   expect(agentLine(rowOf(m.root, "OpenCode"))).toBeUndefined();
 
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Connect"));

@@ -2,9 +2,10 @@
   .logs-pane {
     display: grid;
     min-width: 0;
-    border: var(--px-shape-border) solid var(--px-color-border);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--r-card);
     background: var(--px-color-code-bg);
+    box-shadow: var(--px-shadow-card);
     overflow: hidden;
   }
 
@@ -12,10 +13,10 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: calc(var(--s) * 2) calc(var(--s) * 4);
+    gap: calc(var(--s) * 2) calc(var(--s) * 3);
     padding: calc(var(--s) * 2) calc(var(--s) * 3);
     border-bottom: var(--px-shape-border) solid var(--px-color-border);
-    background: var(--px-color-surface);
+    background: var(--px-color-card);
   }
 
   .logs-controls .field > .label {
@@ -31,13 +32,36 @@
     position: relative;
   }
 
-  .logs-controls .actions {
-    margin-inline-start: auto;
+  .logs-search {
+    display: flex;
+    align-items: center;
+    flex: 1 1 14em;
+    min-width: min(100%, 12em);
+    color: var(--px-color-text-muted);
   }
 
-  .logs-search {
-    flex: 1;
-    min-width: min(100%, 14em);
+  .logs-search > .icon {
+    position: absolute;
+    inset-inline-start: calc(var(--s) * 2.5);
+    pointer-events: none;
+  }
+
+  .logs-search > input {
+    width: 100%;
+    padding-inline-start: calc(var(--s) * 8);
+  }
+
+  .logs-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2) calc(var(--s) * 4);
+    font-size: var(--px-font-size-small);
+  }
+
+  .logs-controls .actions {
+    flex-wrap: nowrap;
+    margin-inline-start: auto;
   }
 
   .logs-pane > .notice {
@@ -67,35 +91,84 @@
   }
 
   .logs-core {
-    height: max(12em, calc(100vh - 22em));
+    container-type: inline-size;
+    height: max(12em, calc(100dvh - 22em));
     max-height: none;
-    padding: calc(var(--s) * 2) 0;
+    padding: calc(var(--s) * 1.5) 0;
     border: 0;
     border-radius: 0;
+    line-height: 1.6;
   }
 
   .logs-core [data-part="log-line"] {
+    display: grid;
+    grid-template-columns: max-content max-content max-content;
+    width: max-content;
+    min-width: 100%;
     padding: 0 calc(var(--s) * 3);
+    box-shadow: inset 2px 0 0 transparent;
+  }
+
+  .logs-core[data-wrap] [data-part="log-line"] {
+    grid-template-columns: max-content max-content minmax(0, 1fr);
+    width: auto;
+  }
+
+  .logs-core [data-part="log-line"]:hover {
+    background: var(--px-color-row-hover);
+  }
+
+  .logs-core .log-time {
+    color: var(--px-color-secondary-label);
+  }
+
+  .logs-core .log-level {
+    color: var(--px-color-text-muted);
+  }
+
+  .logs-core .log-time + .log-msg,
+  .logs-core .log-whole {
+    grid-column: 2 / -1;
+  }
+
+  .logs-core .log-whole {
+    grid-column: 1 / -1;
   }
 
   .logs-core [data-level="warn"] {
-    color: color-mix(in srgb, var(--px-color-warn) 75%, var(--px-color-text));
-    background: var(--px-color-warn-surface);
+    background: color-mix(in srgb, var(--px-color-warn-surface) 70%, transparent);
     box-shadow: inset 2px 0 0 var(--px-color-warning);
   }
 
   .logs-core [data-level="error"] {
-    color: var(--px-color-danger);
-    background: var(--px-color-danger-surface);
+    background: color-mix(in srgb, var(--px-color-danger-surface) 70%, transparent);
     box-shadow: inset 2px 0 0 var(--px-color-error);
   }
 
-  .logs-core time {
-    color: var(--px-color-secondary-label);
+  .logs-core [data-level="warn"] .log-level {
+    color: color-mix(in srgb, var(--px-color-warn) 80%, var(--px-color-text));
+    font-weight: var(--px-font-weight-strong);
   }
 
-  .logs-core [data-level] time {
-    color: inherit;
+  .logs-core [data-level="error"] .log-level {
+    color: var(--px-color-danger);
+    font-weight: var(--px-font-weight-strong);
+  }
+
+  @container (max-width: 34em) {
+    .logs-core[data-wrap] [data-part="log-line"] {
+      grid-template-columns: max-content minmax(0, 1fr);
+      padding-block: 2px;
+    }
+
+    .logs-core[data-wrap] .log-msg {
+      grid-column: 1 / -1;
+      padding-inline-start: 2ch;
+    }
+
+    .logs-core[data-wrap] .log-whole {
+      padding-inline-start: 0;
+    }
   }
 
   .logs-failed-head {

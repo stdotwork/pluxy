@@ -5,6 +5,7 @@ import { Focus } from "../../ui/kit/focus";
 import { LINK_FORM_ADDRESS } from "../../ui/kit/homeLink";
 import { Icon } from "../../ui/kit/icons";
 import { extensionPagesLabel, PLACE_ICONS, PLACES, placeLabel } from "../../ui/kit/nav";
+import { StepHero } from "../../ui/kit/pages/setupStep";
 import { StatePane } from "../../ui/kit/parts";
 import { rich } from "../../ui/kit/strings";
 import type { ThemeState } from "../../ui/kit/theme/state";
@@ -40,13 +41,14 @@ function Option(props: {
       type="button"
       class="first-option"
       data-part="first-choice"
+      data-icon={props.icon}
       data-picked={props.picked ? "" : undefined}
       aria-expanded={props.expands ? (props.picked ? "true" : "false") : undefined}
       disabled={props.disabled}
       onClick={props.onPick}
     >
       <span class="first-option-icon" aria-hidden="true">
-        <Icon name={props.icon} size={18} />
+        <Icon name={props.icon} size={20} />
       </span>
       <span class="first-option-text">
         <span class="first-option-title">
@@ -57,7 +59,7 @@ function Option(props: {
       </span>
       {!props.expands && (
         <span class="first-option-go" aria-hidden="true">
-          <Icon name="arrow" size={14} />
+          <Icon name="arrow" size={16} />
         </span>
       )}
     </button>
@@ -106,6 +108,7 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
       <Focus part="first-launch" width="wide" above={<FirstRail />}>
         <section class="first-progress" role="status" aria-live="polite">
           <div class="setup-head">
+            <StepHero icon="loader" busy />
             <h1>{FIRST.startingHeading}</h1>
             <p class="setup-lead">
               {starting === "device" ? FIRST.startingAboutDevice : FIRST.startingAbout}
@@ -124,6 +127,7 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
     <Focus part="first-launch" width="wide" above={<FirstRail />} below={<p>{FIRST.later}</p>}>
       <section class="first-form setup-screen" aria-labelledby="first-heading">
         <div class="setup-head">
+          <StepHero icon="server" />
           <h1 id="first-heading">{FIRST.heading}</h1>
           <p class="setup-lead">{FIRST.lead}</p>
         </div>

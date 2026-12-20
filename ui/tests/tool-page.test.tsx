@@ -214,6 +214,26 @@ const click = async (node: FakeNode) => {
   });
   await settle();
 };
+const hasClass = (node: FakeNode, name: string) => (attribute(node, "class") ?? "").split(" ").includes(name);
+const fact = (root: FakeNode, label: string) => {
+  const found = descend(root)
+    .filter((n) => hasClass(n, "tool-fact"))
+    .find((row) => all(row, "dt")[0]?.childNodes[0]?.textContent === label);
+  if (!found) throw new Error(`no fact row "${label}"`);
+  return found;
+};
+const factValue = (root: FakeNode, label: string) => all(fact(root, label), "dd")[0]?.textContent ?? "";
+const combobox = (root: FakeNode, name: string) =>
+  buttons(root).find((b) => attribute(b, "role") === "combobox" && attribute(b, "aria-label") === name);
+const options = (root: FakeNode) => descend(root).filter((n) => attribute(n, "role") === "option");
+const pickModel = async (root: FakeNode, name: string, model: string) => {
+  const trigger = combobox(root, name) as FakeNode;
+  expect(trigger).toBeDefined();
+  await click(trigger);
+  const option = options(root).find((o) => all(o, "span")[1]?.textContent === model);
+  if (!option) throw new Error(`no option ${model}`);
+  await click(option);
+};
 
 test("toolAddress reads #/tools/<id>, ignores #/tools/other, and corePages registers toolPage under Tools", () => {
   expect(toolAddress("#/tools/claude-code")).toBe("claude-code");
@@ -300,24 +320,21 @@ test("changes list names base_url, path and model from paste, and model select c
     }),
   });
   const m = await open("#/tools/claude-code", w);
-  const text = m.root.textContent;
-  expect(text).toContain("What Connect changes");
-  expect(text).toContain(
-    "Writes pluxy's address, http://127.0.0.1:8317, and a key into ~/.claude/settings.json.",
-  );
-  expect(text).toContain("Makes a key named “Claude Code” for it, so its requests show under that name.");
-  expect(text).toContain("Starts Claude Code with claude-sonnet-4-5.");
-  expect(text).toContain("Takes effect the next time you start Claude Code.");
-  expect(text).toContain("Keeps a copy of ~/.claude/settings.json as it was. Disconnect puts it back.");
+  expect(m.root.textContent).toContain("What Connect changes");
+  expect(factValue(m.root, "Address")).toBe("http://127.0.0.1:8317");
+  expect(fact(m.root, "Settings file").textContent).toContain("pluxy writes the address and a key here");
+  expect(factValue(m.root, "Settings file")).toBe("~/.claude/settings.json");
+  expect(factValue(m.root, "Key")).toBe("A new key, “Claude Code”");
+  expect(fact(m.root, "Key").textContent).toContain("Its requests show under that name");
+  expect(fact(m.root, "Model").textContent).toContain("Claude Code starts with it");
+  expect(factValue(m.root, "Model")).toContain("claude-sonnet-4-5");
+  expect(factValue(m.root, "Takes effect")).toBe("Next time you start Claude Code");
+  expect(factValue(m.root, "Backup")).toBe("A copy of the file as it was");
+  expect(fact(m.root, "Backup").textContent).toContain("Disconnect puts it back");
 
-  const select = all(m.root, "select")[0] as FakeNode;
-  expect(select).toBeDefined();
-  select.value = "claude-opus-4-5";
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
-  await settle();
-  expect(m.root.textContent).toContain("Starts Claude Code with claude-opus-4-5.");
+  await pickModel(m.root, "Model Claude Code starts with", "claude-opus-4-5");
+  expect(factValue(m.root, "Model")).toContain("claude-opus-4-5");
+  expect(factValue(m.root, "Model")).not.toContain("claude-sonnet-4-5");
 
   await click(button(m.root, "Connect"));
   const connectCall = w.calls.find((c) => c.path === "/setup/clients/claude-code/connect");
@@ -341,15 +358,10 @@ test("a connected tool still offers the model picker, and Connect again sends th
     }),
   });
   const m = await open("#/tools/claude-code", w);
-  const select = all(m.root, "select")[0] as FakeNode;
-  expect(select).toBeDefined();
+  expect(combobox(m.root, "Model Claude Code starts with")).toBeDefined();
   expect(buttons(m.root).map((b) => b.textContent.trim())).not.toContain("Connect again");
-  select.value = "claude-opus-4-5";
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
-  await settle();
-  expect(m.root.textContent).toContain("Starts Claude Code with claude-opus-4-5.");
+  await pickModel(m.root, "Model Claude Code starts with", "claude-opus-4-5");
+  expect(factValue(m.root, "Model")).toContain("claude-opus-4-5");
   await click(button(m.root, "Connect again"));
   const connectCall = w.calls.find((c) => c.path === "/setup/clients/claude-code/connect");
   expect(connectCall?.body).toEqual({ label: "Claude Code", model: "claude-opus-4-5" });
@@ -358,11 +370,11 @@ test("a connected tool still offers the model picker, and Connect again sends th
 test("changes list shows the no-models sentence when paste has no model", async () => {
   const w = world({ models: [] });
   const m = await open("#/tools/claude-code", w);
-  expect(m.root.textContent).toContain(
-    "pluxy serves no models yet, so Claude Code keeps the model it picks itself.",
-  );
+  expect(factValue(m.root, "Model")).toBe("The one Claude Code picks");
+  expect(fact(m.root, "Model").textContent).toContain("pluxy serves no models yet");
   const changesSection = all(m.root, "section").find((s) => s.textContent.includes("What Connect changes"));
   expect(all(changesSection as FakeNode, "select")).toHaveLength(0);
+  expect(combobox(changesSection as FakeNode, "Model Claude Code starts with")).toBeUndefined();
 });
 
 test("Disconnect is offered only when connected_by_pluxy, and Test button variant adjusts", async () => {
@@ -373,11 +385,11 @@ test("Disconnect is offered only when connected_by_pluxy, and Test button varian
   const m1 = await open("#/tools/claude-code", byPluxy);
   expect(byPart(m1.root, "tool-callout")).toHaveLength(0);
   expect(m1.root.textContent).toContain("What pluxy changed");
-  expect(m1.root.textContent).toContain(
-    "Claude Code sends its own key, so its requests show under its name.",
-  );
+  expect(factValue(m1.root, "Key")).toBe("Its own key");
+  expect(fact(m1.root, "Key").textContent).toContain("Its requests show under its name");
   expect(buttons(m1.root).map((b) => b.textContent.trim())).toContain("Disconnect");
-  expect(attribute(button(m1.root, "Send a test request"), "data-variant")).toBe("quiet");
+  expect(attribute(button(m1.root, "Disconnect"), "data-variant")).toBe("danger");
+  expect(attribute(button(m1.root, "Send a test request"), "data-variant")).toBe("secondary");
   await m1.unmount();
 
   const outside = world({
@@ -420,8 +432,12 @@ test("Send a test request shows the ok line with reply and link to Requests", as
   expect(testCall?.body).toBeUndefined();
   const line = byPart(m.root, "tool-test-line")[0] as FakeNode;
   expect(attribute(line, "role")).toBe("status");
-  expect(line.textContent).toContain("claude-sonnet-4-5-20250929 answered in 1.4 s through Work Claude.");
-  expect(line.textContent).toContain("“Hello from pluxy”");
+  expect(attribute(line, "data-tone")).toBe("good");
+  expect(line.textContent).toContain("Test request answered");
+  expect(line.textContent).toContain("1.4 s");
+  expect(testFact(line, "Model")).toBe("claude-sonnet-4-5-20250929");
+  expect(testFact(line, "Through")).toBe("Work Claude");
+  expect(testFact(line, "Reply")).toBe("“Hello from pluxy”");
   const reqLink = all(line, "a").find((a) => a.textContent === "See it in Requests") as FakeNode;
   expect(attribute(reqLink, "href")).toBe("#/requests?trace=trace-42");
 });
@@ -448,7 +464,8 @@ test("with privacy on, the test line masks the account's name", async () => {
   const m = await open("#/tools/claude-code", w);
   await click(button(m.root, "Send a test request"));
   const line = byPart(m.root, "tool-test-line")[0] as FakeNode;
-  expect(line.textContent).toContain("answered in 1.4 s through");
+  expect(line.textContent).toContain("1.4 s");
+  expect(testFact(line, "Through")).not.toBe("");
   expect(line.textContent).not.toContain("Work Claude");
 });
 
@@ -519,7 +536,9 @@ test("test request failure shows the error and the right fix sentence for each s
     const line = byPart(m.root, "tool-test-line")[0] as FakeNode;
     const expectedReason = (c.error ?? `pluxy answered ${c.status}`).replace(/\.$/, "");
     const ending = expectedReason.endsWith("…") ? "" : ".";
-    expect(line.textContent).toContain(`The test request failed: ${expectedReason}${ending}`);
+    expect(attribute(line, "data-tone")).toBe("bad");
+    expect(line.textContent).toContain("The test request failed");
+    expect(testReason(line)).toBe(`${expectedReason}${ending}`);
     expect(line.textContent).not.toContain("….");
     if (c.fix) expect(line.textContent).toContain(c.fix);
     if (c.notFix) expect(line.textContent).not.toContain(c.notFix);
@@ -537,6 +556,7 @@ test("test request failure shows the error and the right fix sentence for each s
   const m422 = await open("#/tools/claude-code", w422);
   await click(button(m422.root, "Send a test request"));
   const line422 = byPart(m422.root, "tool-test-line")[0] as FakeNode;
+  expect(line422.textContent).toContain("The test request failed");
   expect(line422.textContent).toContain("no key found for");
   expect(line422.textContent).not.toContain("alice@example.com");
 });
@@ -650,12 +670,20 @@ test("the model selects group the pool's chat models by provider", async () => {
   });
   const m = await open("#/tools/claude-code", w);
   const selects = all(m.root, "select");
-  expect(selects).toHaveLength(2);
+  expect(selects).toHaveLength(1);
   for (const select of selects) {
     const groups = descend(select).filter((n) => n.localName === "optgroup");
     expect(groups.map((g) => attribute(g, "label"))).toEqual(["Claude", "ChatGPT (Codex)", "Grok (xAI)"]);
     expect(groups[2]?.textContent).toBe("grok-4");
   }
+  await click(combobox(m.root, "Model Claude Code starts with") as FakeNode);
+  expect(
+    options(m.root).map((o) => [all(o, "span")[1]?.textContent, all(o, "span")[2]?.textContent]),
+  ).toEqual([
+    ["claude-sonnet-4-5", "Claude"],
+    ["gpt-6.1-sol", "ChatGPT (Codex)"],
+    ["grok-4", "Grok (xAI)"],
+  ]);
 });
 
 test("changes list shows the client's moved config path when its folder was moved", async () => {
@@ -666,13 +694,20 @@ test("changes list shows the client's moved config path when its folder was move
   const w = world({ clients: [moved], baseUrl: "http://127.0.0.1:8317" });
   const m = await open("#/tools/claude-code", w);
   expect(byPart(m.root, "tool-hero")[0]?.textContent).toContain("/srv/claude/settings.json");
-  expect(m.root.textContent).toContain(
-    "Writes pluxy's address, http://127.0.0.1:8317, and a key into /srv/claude/settings.json.",
-  );
-  expect(m.root.textContent).toContain(
-    "Keeps a copy of /srv/claude/settings.json as it was. Disconnect puts it back.",
-  );
+  expect(factValue(m.root, "Address")).toBe("http://127.0.0.1:8317");
+  expect(factValue(m.root, "Settings file")).toBe("/srv/claude/settings.json");
 });
+
+function testFact(line: FakeNode, label: string): string {
+  const row = all(line, "div").find(
+    (d) => all(d, "dt")[0]?.textContent === label && d.childNodes.length === 2,
+  );
+  return row ? (all(row, "dd")[0]?.textContent ?? "") : "";
+}
+
+function testReason(line: FakeNode): string {
+  return all(line, "p").find((n) => hasClass(n, "tool-test-reason"))?.textContent ?? "";
+}
 
 const agentSection = (root: FakeNode) => byPart(root, "tool-agent-section")[0];
 

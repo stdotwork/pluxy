@@ -12,7 +12,11 @@ test("Devices lets a device link and stops, and a core on loopback says no other
   const modal = settingsModal(page);
   await expect(modal.getByText("Link this pluxy to your home")).toBeVisible();
 
-  await modal.getByRole("button", { name: "Let a device link" }).click();
+  const linking = modal.getByRole("region", { name: "Link computers" });
+  const recovery = modal.getByRole("region", { name: "Replace a lost home" });
+  await expect(recovery.getByRole("button", { name: "Make this pluxy the home" })).toBeVisible();
+  await expect(linking.getByRole("button", { name: "Link to a home" })).toBeVisible();
+  await linking.getByRole("button", { name: "Let a device link" }).click();
   await expect(modal.getByText("Taking link requests")).toBeVisible();
   await expect(modal.getByText(/only listens on this computer/)).toBeVisible();
   await expect(modal.getByRole("link", { name: "Open to other computers" })).toBeVisible();
@@ -180,6 +184,15 @@ for (const scheme of ["light", "dark"] as const) {
 test("idle request counts expire while Devices is open without a new device event", async ({ page }) => {
   let requests = { last_hour: 1, today: 3 };
   await page.clock.install();
+  await page.route(`**/v0/management/usage?device=${"e1".repeat(16)}&since=24h&bucket=1h`, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const series = body.series.map((bucket: { start: string }, i: number) => ({
+      ...bucket,
+      requests: i === 1 ? 2 : i === 2 ? 1 : 0,
+    }));
+    await route.fulfill({ response, json: { ...body, series } });
+  });
   await page.route("**/v0/management/devices", async (route) => {
     const reply = await route.fetch();
     const body = await reply.json();
@@ -200,12 +213,15 @@ test("idle request counts expire while Devices is open without a new device even
   await modal.getByRole("radio", { name: "List", exact: true }).check();
   await expect(modal.getByText("1 request in the last hour")).toBeVisible();
   await expect(modal.getByText("3 requests today")).toBeVisible();
+  const chart = modal.getByRole("img", { name: /Requests per hour.*Peak of 2 requests/ });
+  await expect(chart).toBeVisible();
   requests = { last_hour: 0, today: 3 };
   await page.clock.runFor(61_000);
   await expect(modal.getByText("0 requests in the last hour")).toBeVisible();
   requests = { last_hour: 0, today: 0 };
   await page.clock.runFor(61_000);
   await expect(modal.getByText("0 requests today")).toBeVisible();
+  await expect(chart).toHaveCount(0);
 });
 
 test("View usage keeps the device name when it has no requests", async ({ page }) => {

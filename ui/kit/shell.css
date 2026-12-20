@@ -415,7 +415,7 @@
     border-radius: calc(var(--px-shape-radius) * 0.5);
     background: color-mix(in srgb, var(--px-color-text) 7%, transparent);
     box-shadow: inset 0 -1px color-mix(in srgb, var(--px-color-text) 8%, transparent);
-    color: var(--px-color-text-muted);
+    color: color-mix(in srgb, var(--px-color-text-muted) 70%, var(--px-color-text));
     font: inherit;
     font-size: var(--px-font-size-label);
     font-weight: var(--px-font-weight-medium);
@@ -1501,6 +1501,38 @@
   .signin-form {
     display: grid;
     gap: calc(var(--s) * 4);
+  }
+
+  .signin-hero {
+    display: inline-grid;
+    place-items: center;
+    justify-self: start;
+    width: 40px;
+    height: 40px;
+    margin-bottom: calc(var(--s) * 2);
+    border: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-message-action) 30%, transparent);
+    border-radius: calc(var(--px-shape-radius) * 1.5);
+    background: color-mix(in srgb, var(--px-color-message-action) 12%, var(--px-color-card));
+    color: var(--px-color-message-action);
+  }
+
+  .signin-key {
+    position: relative;
+    display: block;
+  }
+
+  .signin-key > svg {
+    position: absolute;
+    inset-inline-start: calc(var(--s) * 3);
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--px-color-text-muted);
+    pointer-events: none;
+  }
+
+  .signin-key > input[data-slot="input"] {
+    min-height: var(--px-size-control-main);
+    padding-inline-start: calc(var(--s) * 3 + 16px + var(--s) * 2.5);
   }
 
   .signin-form > .btn {
