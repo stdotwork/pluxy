@@ -1175,12 +1175,7 @@ func TestAppToolRealPrograms(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(codingToolsDir, "Cargo.toml")); err != nil {
 		t.Fatalf("coding-tools Cargo.toml not found at %s: %v", codingToolsDir, err)
 	}
-	targetDir := filepath.Join(t.TempDir(), "cargo-target")
-	if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil {
-		if cache := strings.TrimSpace(string(out)); cache != "" {
-			targetDir = filepath.Join(cache, "pluxy-apptools-target")
-		}
-	}
+	targetDir := filepath.Join(codingToolsDir, "target")
 	buildCmd := exec.Command("cargo", "build", "--release", "--locked", "-p", "codex-setup", "-p", "claude-code")
 	buildCmd.Dir = codingToolsDir
 	buildCmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+targetDir)

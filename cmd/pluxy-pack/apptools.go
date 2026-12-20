@@ -196,21 +196,6 @@ func loadClientTools(root string) ([]extension, error) {
 
 const clientsFromSource = "build"
 
-func cargoTargetDir() string {
-	if dir := os.Getenv("CARGO_TARGET_DIR"); dir != "" {
-		if abs, err := filepath.Abs(dir); err == nil {
-			return abs
-		}
-		return dir
-	}
-	if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil {
-		if cache := strings.TrimSpace(string(out)); cache != "" {
-			return filepath.Join(cache, "pluxy-apptools-target")
-		}
-	}
-	return filepath.Join(os.TempDir(), "pluxy-apptools-target")
-}
-
 func buildClientPrograms(root, work string, platforms []string, stderr io.Writer) (string, error) {
 	host := runtime.GOOS + "/" + runtime.GOARCH
 	if len(platforms) != 1 || platforms[0] != host {
@@ -233,7 +218,14 @@ func buildClientPrograms(root, work string, platforms []string, stderr io.Writer
 	if len(bins) == 0 {
 		return "", fmt.Errorf("no %s app tool names a program for %s", kindClient, host)
 	}
-	target := cargoTargetDir()
+	target := os.Getenv("CARGO_TARGET_DIR")
+	if target == "" {
+		target = filepath.Join(root, appToolsSourceDir, "target")
+	}
+	target, err = filepath.Abs(target)
+	if err != nil {
+		return "", err
+	}
 	args := []string{"build", "--release", "--locked", "--target-dir", target}
 	for _, bin := range bins {
 		args = append(args, "--bin", bin)
