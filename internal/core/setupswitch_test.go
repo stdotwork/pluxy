@@ -435,6 +435,7 @@ func TestDisplayAddress(t *testing.T) {
 func TestSwitchBackFromTheAddressCoreAlreadyHad(t *testing.T) {
 	addr := freeLoopbackAddr(t)
 	e := newSwitchEnvOn(t, addr, addr)
+	e.c.SetListenAddr(addr)
 	rep := e.mustSwitch()
 	if s := stepOf(rep, "answer on "+addr); s == nil || s.Status != management.SwitchStepSkipped {
 		t.Fatalf("steps %v, want the answer step skipped", stepStatuses(rep))
@@ -451,6 +452,9 @@ func TestSwitchBackFromTheAddressCoreAlreadyHad(t *testing.T) {
 	}
 	if got := e.c.Config().Listen; got != back.Address {
 		t.Errorf("live listen %q, want %q", got, back.Address)
+	}
+	if s := e.c.Status(); s.Listen != back.Address || s.ListenAfterRestart != "" {
+		t.Errorf("status: listen %q, after restart %q; want %q and nothing waiting", s.Listen, s.ListenAfterRestart, back.Address)
 	}
 }
 
