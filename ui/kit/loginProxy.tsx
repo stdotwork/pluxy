@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "./icons";
 import { strings } from "./strings";
 import { Notice } from "./ui";
 
@@ -75,7 +76,11 @@ export function LoginProxy(props: {
           setOpen(!open);
         }}
       >
+        <Icon name="server" size={14} />
         {t("title")}
+        <span class="login-more-chevron" aria-hidden="true">
+          <Icon name="chevron" size={14} />
+        </span>
       </summary>
       {open && (
         <div class="stack">
