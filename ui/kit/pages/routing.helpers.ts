@@ -288,7 +288,7 @@ export function stepParts(
   accountNames: (id: string) => string,
 ): { model: string; detail?: string } {
   const parts = [step.provider ? providerName(step.provider) : "", stepKindWord(step.kind) ?? ""];
-  if (step.accounts?.length) parts.push(t("only", { accounts: step.accounts.map(accountNames).join(", ") }));
+  if (step.accounts?.length) parts.push(t("only", { accounts: step.accounts.map((id) => accountNames(id)).join(", ") }));
   const detail = parts.filter(Boolean).join(", ");
   return detail ? { model: step.model, detail } : { model: step.model };
 }
