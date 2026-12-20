@@ -60,9 +60,11 @@ const t = strings("home.quota", {
   gain: "+{n}%",
   gainTitle: "What {provider}'s {window} limit gets back, across its accounts",
   nothingComing: "Nothing to come back: every account has its full quota.",
+  partialReadings: "Reported limits are full. Some quota readings are unavailable.",
   noResetTimes: "No account has said when its quota resets.",
   noReadings: "No account reports its quota, so pluxy cannot say when it comes back.",
   nowLeft: "{n}% left",
+  nowPartial: "{n}% left across {count} of {total} accounts",
   left: "left",
   allOut: "All out",
   plansMore: "+{count}",
@@ -489,13 +491,20 @@ function NowStrip(props: { providers: Provider[]; now: number }) {
       {props.providers.map((p) => {
         const main = p.pools.find((x) => x.serves);
         const first = main?.windows[0];
-        const left = first ? poolMaths(first.members, props.now).left : undefined;
+        const members = first?.members ?? [];
+        const left = poolMaths(members, props.now).left;
+        const count = members.filter((m) => m.usedPercent !== undefined).length;
+        const remaining = count === members.length ? "nowLeft" : "nowPartial";
         return (
           <li key={p.extension} class="hq-now-item" data-out={p.out ? "" : undefined}>
             <ProviderMark extension={p.extension || undefined} size="small" />
             <span class="hq-now-name">{p.name}</span>
             <span class="hq-now-left num">
-              {p.out ? t("allOut") : left !== undefined ? t("nowLeft", { n: left }) : ""}
+              {p.out
+                ? t("allOut")
+                : left !== undefined
+                  ? t(remaining, { n: left, count, total: members.length })
+                  : ""}
             </span>
           </li>
         );
@@ -504,11 +513,18 @@ function NowStrip(props: { providers: Provider[]; now: number }) {
   );
 }
 
-function quietAgenda(providers: Provider[]): "noReadings" | "noResetTimes" | "nothingComing" {
-  const members = providers.flatMap((p) => p.pools.flatMap((pool) => pool.windows.flatMap((w) => w.members)));
+function quietAgenda(
+  providers: Provider[],
+): "noReadings" | "noResetTimes" | "partialReadings" | "nothingComing" {
+  const pools = providers.flatMap((p) => p.pools.filter((pool) => pool.serves || pool.quotaOnly));
+  const members = pools.flatMap((pool) => pool.windows.flatMap((w) => w.members));
   const read = members.filter((m) => m.usedPercent !== undefined);
   if (read.length === 0) return "noReadings";
-  return read.some((m) => (m.usedPercent ?? 0) > 0) ? "noResetTimes" : "nothingComing";
+  if (read.some((m) => (m.usedPercent ?? 0) > 0)) return "noResetTimes";
+  const missingPool = pools.some(
+    (p) => !p.windows.length && p.members.some((m) => m.condition.group !== "off"),
+  );
+  return missingPool || read.length < members.length ? "partialReadings" : "nothingComing";
 }
 
 function ByTime(props: { providers: Provider[]; now: number }) {
