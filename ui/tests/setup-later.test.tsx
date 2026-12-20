@@ -1,4 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
+import { act } from "preact/test-utils";
+import type { Reply } from "../kit/host";
 import { HomePage } from "../kit/pages/home";
 import { SetupLaterCard } from "../kit/pages/setupLater";
 import { all, restoreDom } from "./fakeDom";
@@ -8,6 +10,8 @@ import {
   buttonIn,
   CLAUDE_PICK,
   client,
+  flush,
+  hasButton,
   IMPORT,
   linkIn,
   must,
@@ -16,7 +20,10 @@ import {
   world,
 } from "./setupWorld";
 
-afterEach(restoreDom);
+afterEach(() => {
+  restoreDom();
+  if (jest.isFakeTimers()) jest.useRealTimers();
+});
 
 const HERE = "http://127.0.0.1:8317";
 
@@ -115,6 +122,53 @@ test("Hide takes the card and the note away", async () => {
   await press(buttonIn(m.root, "Hide"));
   expect(withPart(m.root, "setup-later")).toHaveLength(0);
   expect(w.prefs.get("setup-later")).toBeUndefined();
+});
+
+async function slowPackages() {
+  jest.useFakeTimers();
+  const packages = Promise.withResolvers<Reply<unknown>>();
+  const w = world({
+    firstRun: false,
+    prefs: { "setup-later": HERE },
+    reply: (c) => (c.path === "/packages" ? packages.promise : undefined),
+  });
+  const m = await w.mount(<HomePage />);
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
+  await act(async () => {
+    jest.advanceTimersByTime(1_000);
+  });
+  const card = must(withPart(m.root, "setup-later")[0], "setup reminder while packages are loading");
+  expect(card.textContent).toContain("Checking setup progress…");
+  expect(attribute(linkIn(card, "Continue setup"), "href")).toBe("#/setup");
+  expect(steps(card)).toEqual([]);
+  expect(hasButton(card, "Try again")).toBe(false);
+  return { w, m, card, answer: packages.resolve };
+}
+
+test("Home offers Continue setup while packages are loading, then shows the steps", async () => {
+  const { m, answer } = await slowPackages();
+  answer({ status: 200, body: { packages: [] } });
+  await flush();
+  expect(must(withPart(m.root, "setup-later")[0]).textContent).toContain("3 steps left.");
+});
+
+test("a slow read that fails offers a retry", async () => {
+  const { m, answer } = await slowPackages();
+  answer({ status: 0 });
+  await flush();
+  const card = must(withPart(m.root, "setup-later")[0]);
+  expect(card.textContent).toContain("Could not check setup progress.");
+  expect(hasButton(card, "Try again")).toBe(true);
+});
+
+test("Hide during a slow read keeps the reminder dismissed when the reply arrives", async () => {
+  const { w, m, card, answer } = await slowPackages();
+  await press(buttonIn(card, "Hide"));
+  expect(w.prefs.get("setup-later")).toBeUndefined();
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
+  answer({ status: 200, body: { packages: [] } });
+  await flush();
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
 });
 
 test("Home keeps Continue setup available when the first read fails and shows progress after retry", async () => {
