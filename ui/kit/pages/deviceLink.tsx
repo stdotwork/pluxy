@@ -7,12 +7,12 @@ import type {
   TakeOverReply,
   UnlinkReply,
 } from "../api/devices";
-import { StateChip } from "../base";
+import { Button, StateChip } from "../base";
 import type { Reply } from "../host";
-import { SettingRow } from "../parts";
+import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
-import { Button, ConfirmButton, Notice, Time, useKit } from "../ui";
+import { ConfirmButton, Notice, Time, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
 import { connectionTone, homeName } from "./devices.helpers";
 import { SettingGroup } from "./settingGroup";
@@ -20,8 +20,10 @@ import { SettingGroup } from "./settingGroup";
 const t = strings("deviceLink", {
   linkTo: "Link to a home",
   makeHome: "Make this pluxy the home",
-  makeHomeAbout:
-    "Only when your home is gone for good: take its sign-ins from a backup, and other devices link to this pluxy.",
+  recovery: "Replace a lost home",
+  restore: "Restore sign-ins from a backup",
+  thisComputer: "This computer",
+  makeHomeAbout: "Only if your old home is gone for good. Your other devices will need to link here.",
   makeHomeTitle: "Make this pluxy the home?",
   makeHomeText:
     "This pluxy unlinks from its old home and takes the sign-ins in the backup folder as its own. Other devices then unlink and link to this pluxy. The backup is a copy of the old home's account files.",
@@ -36,8 +38,7 @@ const t = strings("deviceLink", {
   madeHomeMovesCancelled:
     "Moves to the old home cancelled, as the backup does not hold them: {accounts}. This pluxy keeps and refreshes them.",
   address: "Your home's address",
-  addressAbout:
-    "As pluxy link takes it: http://host:port, https://host, or host:port, where http and port 7589 are the default.",
+  addressAbout: "Enter a host or URL. Without a scheme or port, pluxy uses HTTP and port 7589.",
   addressPlaceholder: "http://192.168.1.20:7589",
   name: "Name for this computer",
   nameAbout: "How your home lists it. Leave empty to use {name}.",
@@ -90,7 +91,7 @@ const t = strings("deviceLink", {
   connecting: "Connecting",
   offline: "Offline",
   reconnecting: "pluxy keeps trying to reconnect. Your home needs to be online to renew shared sign-ins.",
-  since: "since {time}",
+  since: "{state} since {time}",
   linkedSince: "Linked {time}",
   lastError: "Last error: {error}",
   homeVersion: "pluxy {version}",
@@ -265,7 +266,7 @@ function NearbyHomeList(props: {
       </div>
       {look.phase !== "looking" && (
         <div class="devices-actions">
-          <Button variant="ghost" onClick={run}>
+          <Button variant="ghost" size="small" icon="refresh" onClick={run}>
             {t("lookAgain")}
           </Button>
         </div>
@@ -290,11 +291,18 @@ export function LinkToHome(props: {
   const act = useLinkRun(props.reload);
   const head = (
     <div class="devices-choice-head">
+      <span class="devices-icon">
+        <Icon name="devices" size={18} />
+      </span>
       <div class="devices-choice-text">
         <span class="setting-name">{props.name}</span>
         <span class="setting-description">{props.about}</span>
       </div>
-      {!open && <Button onClick={() => setOpen(true)}>{t("linkTo")}</Button>}
+      {!open && (
+        <Button icon="link" onClick={() => setOpen(true)}>
+          {t("linkTo")}
+        </Button>
+      )}
     </div>
   );
   if (!open) return <div class="setting-piece devices-choice">{head}</div>;
@@ -413,9 +421,18 @@ const isTakeOverReply = (body: unknown): body is TakeOverReply =>
 
 export function MakeHomeRow(props: { home?: string; reload: () => void; notTold: (home: string) => void }) {
   return (
-    <SettingRow name={t("makeHome")} description={t("makeHomeAbout")}>
-      <MakeHome home={props.home} reload={props.reload} notTold={props.notTold} />
-    </SettingRow>
+    <SettingGroup title={t("recovery")}>
+      <div class="setting-piece devices-choice-head">
+        <span class="devices-icon devices-recovery">
+          <Icon name="history" size={18} />
+        </span>
+        <div class="devices-choice-text">
+          <span class="setting-name">{t("restore")}</span>
+          <span class="setting-description">{t("makeHomeAbout")}</span>
+        </div>
+        <MakeHome home={props.home} reload={props.reload} notTold={props.notTold} />
+      </div>
+    </SettingGroup>
   );
 }
 
@@ -472,9 +489,7 @@ function MakeHome(props: { home?: string; reload: () => void; notTold: (home: st
   };
   return (
     <>
-      <Button variant="quiet" onClick={() => setAsking(true)}>
-        {t("makeHome")}
-      </Button>
+      <Button onClick={() => setAsking(true)}>{t("makeHome")}</Button>
       {asking && (
         <ConfigDialog title={t("makeHomeTitle")} close={() => setAsking(false)}>
           <p>{t("makeHomeText")}</p>
@@ -553,34 +568,51 @@ function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: s
     if (r && r.status < 300 && isUnlinkReply(r.body) && !r.body.home_told) props.notTold(home);
   };
   return (
-    <SettingGroup title={t("yourHome")} about={t("usesAccounts")}>
-      <div class="setting-piece devices-device">
-        <div class="devices-device-main">
-          <div class="devices-device-head">
-            <span class="devices-name">{home}</span>
-            <StateChip tone={connectionTone(l.connection)}>{t(connection)}</StateChip>
-            {l.since && (
-              <span class="devices-muted">{rich(t("since"), { time: <Time value={l.since} /> })}</span>
-            )}
+    <>
+      <SettingGroup title={t("yourHome")} about={t("usesAccounts")}>
+        <div class="setting-piece devices-pair" data-connected={connection === "online" ? "" : undefined}>
+          <div>
+            <Icon name="computer" size={20} />
+            <span class="devices-muted">{t("thisComputer")}</span>
+            <strong>{l.name}</strong>
           </div>
-          <span class="devices-meta">
-            {l.home?.address && <span>{t("homeAt", { address: p.text(l.home.address) })}</span>}
-            {l.home?.version && <span>{t("homeVersion", { version: l.home.version })}</span>}
-            {l.linked_at && <span>{rich(t("linkedSince"), { time: <Time value={l.linked_at} /> })}</span>}
-          </span>
-          {connection !== "online" && <span class="devices-muted">{t("reconnecting")}</span>}
-          {connection !== "online" && l.last_error && (
-            <span class="devices-error">{t("lastError", { error: p.text(l.last_error) })}</span>
-          )}
-          {act.error && <Notice tone="danger">{act.error}</Notice>}
+          <div class="devices-pair-wire">
+            <StateChip tone={connectionTone(l.connection)}>{t(connection)}</StateChip>
+          </div>
+          <div>
+            <Icon name="home" size={20} />
+            <span class="devices-muted">{t("yourHome")}</span>
+            <strong>{home}</strong>
+          </div>
         </div>
-        <div class="devices-actions">
-          <ConfirmButton question={t("unlinkQuestion", { home })} onConfirm={unlink}>
-            {t("unlink")}
-          </ConfirmButton>
+        <div class="setting-piece devices-device">
+          <div class="devices-device-main">
+            <div class="devices-device-head">
+              {l.since && (
+                <span class="devices-muted">
+                  {rich(t("since", { state: t(connection) }), { time: <Time value={l.since} /> })}
+                </span>
+              )}
+            </div>
+            <span class="devices-meta">
+              {l.home?.address && <span>{t("homeAt", { address: p.text(l.home.address) })}</span>}
+              {l.home?.version && <span>{t("homeVersion", { version: l.home.version })}</span>}
+              {l.linked_at && <span>{rich(t("linkedSince"), { time: <Time value={l.linked_at} /> })}</span>}
+            </span>
+            {connection !== "online" && <span class="devices-muted">{t("reconnecting")}</span>}
+            {connection !== "online" && l.last_error && (
+              <span class="devices-error">{t("lastError", { error: p.text(l.last_error) })}</span>
+            )}
+            {act.error && <Notice tone="danger">{act.error}</Notice>}
+          </div>
+          <div class="devices-actions">
+            <ConfirmButton question={t("unlinkQuestion", { home })} onConfirm={unlink}>
+              {t("unlink")}
+            </ConfirmButton>
+          </div>
         </div>
-      </div>
+      </SettingGroup>
       <MakeHomeRow home={home} reload={props.reload} notTold={props.notTold} />
-    </SettingGroup>
+    </>
   );
 }

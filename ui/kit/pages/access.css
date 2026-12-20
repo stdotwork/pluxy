@@ -1,0 +1,97 @@
+@layer kit {
+  .access-settings .access-key-list {
+    border-bottom: var(--px-shape-border) solid var(--px-color-border);
+  }
+
+  .access-settings .access-key-list:last-child {
+    border-bottom: 0;
+  }
+
+  .access-key-list .b-group {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .access-key-list .b-skeleton-rows {
+    padding: calc(var(--s) * 3) calc(var(--s) * 4);
+  }
+
+  .access-key-list .b-group-row {
+    align-items: start;
+  }
+
+  .access-key-list .b-group-main {
+    overflow-wrap: anywhere;
+  }
+
+  .access-key-list :is(.b-group-title, .b-group-sub) {
+    white-space: normal;
+  }
+
+  .access-key-list code {
+    font-family: var(--px-font-mono);
+  }
+
+  .access-key-use {
+    display: block;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .access-home-key-state {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s);
+  }
+
+  .access-key-tile {
+    display: grid;
+    place-items: center;
+    inline-size: var(--px-size-control);
+    block-size: var(--px-size-control);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-surface);
+    color: var(--px-color-text-muted);
+  }
+
+  .access-key-list .b-group-end {
+    max-inline-size: 55%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .access-key-list .b-group-end:has(.confirm) {
+    flex-basis: 54%;
+  }
+
+  .access-key-list .confirm {
+    justify-content: flex-end;
+  }
+
+  .access-settings .settings-groups:has(.access-key-list .b-group-row) > .settings-none {
+    display: none;
+  }
+
+  @container (max-width: 34rem) {
+    .access-key-list .b-group-row {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      padding-inline: calc(var(--s) * 3);
+    }
+
+    .access-key-list .b-group-end {
+      grid-column: 2;
+      max-inline-size: none;
+      justify-content: flex-start;
+    }
+
+    .access-key-list .confirm {
+      justify-content: flex-start;
+    }
+  }
+}

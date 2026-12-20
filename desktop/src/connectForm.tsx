@@ -1,5 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
+import { Button as Control } from "../../ui/kit/base/button";
+import { strings } from "../../ui/kit/strings";
 import { Button, Notice } from "../../ui/kit/ui";
 import { addressKind, FORM, fill, plainError, plainReason, WHERE } from "./connectionCopy";
 import {
@@ -10,6 +12,8 @@ import {
   type TailscaleDiscovery,
   tailscalePluxyMachines,
 } from "./host";
+
+const t = strings("desktopConnectForm", { current: "Current address" });
 
 function Field(props: {
   label: string;
@@ -69,9 +73,9 @@ function Nearby(props: { disabled: boolean; onPick: (url: string) => void }) {
   const ways = look.phase === "done" ? manageableWays(look.found) : [];
   return (
     <div class="connect-nearby" data-part="connect-nearby">
-      <Button variant="quiet" onClick={run} disabled={props.disabled || look.phase === "looking"}>
+      <Control icon="share" size="small" onClick={run} disabled={props.disabled || look.phase === "looking"}>
         {look.phase === "looking" ? FORM.lookingTailscale : FORM.lookTailscale}
-      </Button>
+      </Control>
       {look.phase === "failed" && <p class="hint">{FORM.lookFailed}</p>}
       {look.phase === "done" && ways.length === 0 && (
         <p class="hint">{look.found.state === "running" ? FORM.foundNone : look.found.message}</p>
@@ -198,6 +202,7 @@ export function ConnectForm(props: {
   submit: string;
 }) {
   const form = useConnect(props.connection, props.onChange);
+  const current = props.connection.link === "tailscale_off" ? t("current") : FORM.connected;
   return (
     <form
       class="connect-form"
@@ -215,7 +220,7 @@ export function ConnectForm(props: {
           variant={form.current ? "quiet" : "primary"}
           disabled={form.busy || !form.ready || form.current}
         >
-          {form.busy ? FORM.waiting : form.current ? FORM.connected : props.submit}
+          {form.busy ? FORM.waiting : form.current ? current : props.submit}
         </Button>
       </div>
       {!form.current && <p class="connect-note">{FORM.note}</p>}
