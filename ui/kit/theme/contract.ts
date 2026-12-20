@@ -921,6 +921,7 @@ export const PARTS = [
   "toast-stack",
   "toast",
   "toast-source",
+  "toast-value",
   "empty",
   "page-header",
   "page-crumbs",

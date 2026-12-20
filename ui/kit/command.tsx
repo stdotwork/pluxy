@@ -23,7 +23,7 @@ import type { Nav } from "./nav";
 import { useNaming } from "./parts/hooks";
 import { ADD_ACCOUNT_WORDS } from "./searchWords";
 import { strings } from "./strings";
-import { useKit, useLoad } from "./ui";
+import { copyText, useKit, useLoad } from "./ui";
 
 const t = strings("command", {
   title: "Search pluxy",
@@ -144,12 +144,7 @@ export function CommandMenu(props: CommandMenuProps) {
         keywords: ["url", "base", "endpoint"],
         icon: "copy",
         async run() {
-          try {
-            await navigator.clipboard.writeText(address);
-          } catch {
-            return { failed: t("copyFailed") };
-          }
-          return { done: t("copied") };
+          return (await copyText(address)) === "copied" ? { done: t("copied") } : { failed: t("copyFailed") };
         },
       });
     if (props.nav.pages.some((p) => p.id === "add-account"))

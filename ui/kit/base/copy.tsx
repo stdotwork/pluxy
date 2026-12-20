@@ -7,12 +7,16 @@ const t = strings("base.copy", {
   copy: "Copy",
   copied: "Copied",
   failed: "Not copied",
+  pressKeys: "Press {keys} to copy",
   copyTrace: "Copy trace ID {id}",
 });
 
 export const COPY_CHECK_MS = 1200;
 
-export function CopyButton(props: { value: string; name?: string; text?: string }) {
+const copyKeys = (): string =>
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform ?? "") ? "⌘C" : "Ctrl+C";
+
+export function CopyButton(props: { value: string; name?: string; text?: string; compact?: boolean }) {
   const toasts = useContext(KitContext)?.toasts;
   const { state, copy } = useCopy(props.value, COPY_CHECK_MS);
   const said =
@@ -24,7 +28,7 @@ export function CopyButton(props: { value: string; name?: string; text?: string 
     toasts.show(
       done === "copied"
         ? { kind: "note", tone: "good", title: t("copied") }
-        : { kind: "note", tone: "bad", title: t("failed") },
+        : { kind: "note", tone: "warn", title: t("pressKeys", { keys: copyKeys() }), select: props.value },
     );
   };
   const icon = <Icon name={state === "copied" ? "check" : "copy"} size={14} />;
@@ -57,6 +61,7 @@ export function CopyButton(props: { value: string; name?: string; text?: string 
       data-variant="ghost"
       data-size="small"
       data-icon-only=""
+      data-compact={props.compact ? "" : undefined}
       data-state={state}
       title={t("copy")}
       aria-label={props.name ?? t("copy")}
@@ -70,7 +75,7 @@ export function CopyButton(props: { value: string; name?: string; text?: string 
   );
 }
 
-export function TraceId(props: { id: string; href?: string }) {
+export function TraceId(props: { id: string; href?: string; compact?: boolean }) {
   return (
     <span class="trace-id" data-part="trace-id">
       {props.href ? (
@@ -82,7 +87,7 @@ export function TraceId(props: { id: string; href?: string }) {
           {props.id}
         </span>
       )}
-      <CopyButton value={props.id} name={t("copyTrace", { id: props.id })} />
+      <CopyButton value={props.id} name={t("copyTrace", { id: props.id })} compact={props.compact} />
     </span>
   );
 }

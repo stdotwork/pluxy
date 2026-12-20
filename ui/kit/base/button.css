@@ -57,6 +57,11 @@
     padding: 0;
   }
 
+  .b-button[data-icon-only][data-compact] {
+    --b-button-h: 24px;
+    border-radius: var(--px-shape-radius-chip);
+  }
+
   .b-button:active:not(:disabled, [aria-busy]) {
     scale: var(--px-motion-press-scale);
   }

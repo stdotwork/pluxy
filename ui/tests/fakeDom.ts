@@ -122,6 +122,10 @@ export class FakeNode {
     this.ownerDocument.activeElement = this;
   }
 
+  select() {
+    this.focus();
+  }
+
   dispatchEvent(event: Event) {
     Object.defineProperty(event, "target", { configurable: true, value: this });
     Object.defineProperty(event, "currentTarget", { configurable: true, value: this });

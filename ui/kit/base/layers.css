@@ -229,6 +229,19 @@
     white-space: pre-line;
   }
 
+  .b-toast-value {
+    margin: calc(var(--b-s) * 1) 0 0;
+    padding: calc(var(--b-s) * 1.5) calc(var(--b-s) * 2);
+    overflow-wrap: anywhere;
+    border-radius: var(--px-shape-radius-chip);
+    background: color-mix(in srgb, var(--px-color-text) 5%, transparent);
+    font-family: var(--px-font-mono);
+    font-size: var(--px-font-size-small);
+    line-height: 1.45;
+    -webkit-user-select: all;
+    user-select: all;
+  }
+
   .b-toast-actions {
     display: flex;
     flex: none;

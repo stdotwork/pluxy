@@ -193,6 +193,44 @@ const COPIED_MS = 2000;
 
 export type CopyOutcome = "copied" | "failed";
 
+function copyWithoutSecureContext(value: string): boolean {
+  if (typeof document === "undefined") return false;
+  const before = document.activeElement;
+  const area = document.createElement("textarea");
+  try {
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.setAttribute("aria-hidden", "true");
+    area.setAttribute("tabindex", "-1");
+    Object.assign(area.style, {
+      position: "fixed",
+      top: "0",
+      left: "0",
+      width: "1px",
+      height: "1px",
+      opacity: "0",
+      pointerEvents: "none",
+    });
+    document.body.appendChild(area);
+    area.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+    if (before instanceof HTMLElement && before !== document.body) before.focus({ preventScroll: true });
+  }
+}
+
+export async function copyText(value: string): Promise<CopyOutcome> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return "copied";
+  } catch {
+    return copyWithoutSecureContext(value) ? "copied" : "failed";
+  }
+}
+
 export function useCopy(
   value: string,
   showsMs = COPIED_MS,
@@ -211,12 +249,7 @@ export function useCopy(
     return () => clearTimeout(timer.current);
   }, [value]);
   const copy = useCallback(async () => {
-    let next: CopyOutcome = "copied";
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
-      next = "failed";
-    }
+    const next = await copyText(value);
     if (!live.current) return undefined;
     clearTimeout(timer.current);
     setState(next);
