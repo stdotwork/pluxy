@@ -456,6 +456,8 @@
   @media (max-width: 720px) {
     html[data-detail] .activity .detail {
       position: sticky;
+      width: auto;
+      inset-inline: auto;
       inset-block: auto calc(var(--s) * 2);
       z-index: 40;
       max-height: 70vh;
@@ -473,6 +475,10 @@
 
   .activity .detail {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .activity .detail > .card-head h2 {
+    overflow-wrap: anywhere;
   }
 
   .request-chips {

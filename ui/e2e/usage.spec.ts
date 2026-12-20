@@ -496,6 +496,20 @@ test("the tool and model stay readable beside a failure on a phone", async ({ pa
         .evaluateAll((els) => els.map((el) => el.scrollWidth <= el.clientWidth + 1)),
     )
     .toEqual([true, true]);
+  const failed = row(page, trace.failed ?? "");
+  await failed.getByRole("button", { expanded: false }).click();
+  const detail = pane(page);
+  await expect(detail).toBeVisible();
+  const close = detail.getByRole("button", { name: "Close details" });
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() => detail.evaluate((el) => el.getBoundingClientRect().right))
+      .toBeLessThanOrEqual(width);
+  }
+  await close.click();
+  await expect(detail).toHaveCount(0);
 });
 
 test("a narrow Requests list keeps the detour chip visible and shrinks the account name", async ({
