@@ -56,6 +56,7 @@ export function Select<V extends string>(props: {
   size?: SelectSize;
   disabled?: boolean;
   width?: string;
+  describedBy?: string;
 }) {
   const id = useId();
   const listId = `${id}-list`;
@@ -203,6 +204,7 @@ export function Select<V extends string>(props: {
         data-size={props.size ?? "medium"}
         role="combobox"
         aria-label={props.label}
+        aria-describedby={props.describedBy}
         aria-haspopup="listbox"
         aria-expanded={open ? "true" : "false"}
         aria-controls={listId}

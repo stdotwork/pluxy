@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
-import { useId, useRef, useState } from "preact/hooks";
+import { useId, useState } from "preact/hooks";
 import { problem, type ServedModel } from "../api";
-import { Button, SegmentedControl, Select } from "../base";
+import { Button, SegmentedControl, Select, Tabs } from "../base";
 import { Icon, type IconName } from "../icons";
 import { baseUrlFor, ConnectionCard, ProviderMark, SPEAKS_MARK, type Speaks } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -93,10 +93,13 @@ function exampleNote(id: ExampleId, noModels: boolean): string {
   }
 }
 
-function ExampleMark(props: { id: ExampleId }) {
-  if (props.id === "curl") return <Icon name="terminal" size={14} />;
-  return <ProviderMark extension={SPEAKS_MARK[props.id]} size="small" />;
+function exampleMark(id: ExampleId) {
+  if (id === "curl") return "terminal" as const;
+  return <ProviderMark extension={SPEAKS_MARK[id]} size="small" />;
 }
+
+const exampleChoices = () =>
+  EXAMPLES.map((id) => ({ value: id, label: exampleLabel(id), mark: exampleMark(id) }));
 
 function firstModelId(models: readonly ServedModel[] | undefined): string | undefined {
   if (!models || models.length === 0) return undefined;
@@ -208,57 +211,6 @@ function withBlanks(text: string): ComponentChildren[] {
     rest = rest.slice(next.at + next.b.length);
   }
   return parts;
-}
-
-function nextIndex(key: string, at: number, length: number): number | undefined {
-  if (key === "ArrowRight" || key === "ArrowDown") return (at + 1) % length;
-  if (key === "ArrowLeft" || key === "ArrowUp") return (at - 1 + length) % length;
-  if (key === "Home") return 0;
-  if (key === "End") return length - 1;
-  return undefined;
-}
-
-function ExampleTabs(props: { value: ExampleId; onChange: (id: ExampleId) => void; panelId: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  const onKeyDown = (e: KeyboardEvent) => {
-    const next = nextIndex(e.key, EXAMPLES.indexOf(props.value), EXAMPLES.length);
-    const id = next === undefined ? undefined : EXAMPLES[next];
-    if (!id) return;
-    e.preventDefault();
-    props.onChange(id);
-    box.current?.querySelector<HTMLElement>(`[data-value="${id}"]`)?.focus();
-  };
-  return (
-    <div
-      class="b-tabs another-tool-tabs"
-      data-part="view-tabs"
-      role="tablist"
-      aria-label={t("examplesLabel")}
-      ref={box}
-      onKeyDown={onKeyDown}
-    >
-      {EXAMPLES.map((id) => {
-        const on = id === props.value;
-        return (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            class="b-tab another-tool-tab"
-            data-part="view-tab"
-            data-value={id}
-            aria-selected={on ? "true" : "false"}
-            aria-controls={props.panelId}
-            tabIndex={on ? 0 : -1}
-            onClick={() => props.onChange(id)}
-          >
-            <ExampleMark id={id} />
-            {exampleLabel(id)}
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 function CopyButton(props: { value: string }) {
@@ -504,7 +456,15 @@ export function AnotherToolPage() {
         <StepHead n={3} id={`${id}-examples`} title={t("examplesHeading")} />
         <div class="another-tool-code" data-part="another-tool-example" data-example={example}>
           <div class="another-tool-code-head">
-            <ExampleTabs value={example} onChange={setExample} panelId={panelId} />
+            <span class="another-tool-tabs">
+              <Tabs
+                label={t("examplesLabel")}
+                choices={exampleChoices()}
+                value={example}
+                onChange={setExample}
+                panelId={panelId}
+              />
+            </span>
             {shell !== "posix" && (
               <span class="another-tool-shell">
                 <SegmentedControl
@@ -527,10 +487,15 @@ export function AnotherToolPage() {
             class="another-tool-code-text"
             role="tabpanel"
             aria-label={exampleLabel(example)}
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: a tab panel takes focus, and a long line scrolls sideways for keys
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a tab panel with no focusable content takes focus, per the ARIA tabs pattern
             tabIndex={0}
           >
-            {withBlanks(shownText)}
+            {shownText.split("\n").map((line, at, lines) => (
+              <span key={`${at}:${line}`} class="another-tool-line">
+                {withBlanks(line)}
+                {at < lines.length - 1 ? "\n" : ""}
+              </span>
+            ))}
           </pre>
           <div class="another-tool-code-foot">
             <p class="another-tool-note">

@@ -108,7 +108,7 @@ const buttonIn = (root: FakeNode, label: string) => {
   return found;
 };
 const hasButton = (root: FakeNode, label: string) => all(root, "button").some((b) => b.textContent === label);
-const control = (root: FakeNode, label: string, tag: "input" | "select") => {
+const control = (root: FakeNode, label: string, tag: "input") => {
   const field = all(root, "label").find((l) => l.textContent.startsWith(label) && all(l, tag).length > 0);
   const found = field && all(field, tag)[0];
   if (!found) throw new Error(`no ${tag} labelled ${label}`);
@@ -126,11 +126,20 @@ const type = async (input: FakeNode, value: string) => {
     input.dispatchEvent(new Event("input"));
   });
 };
-const pick = async (select: FakeNode, value: string) => {
-  select.value = value;
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
+const combobox = (root: FakeNode, name: string) => {
+  const found = all(root, "button").find(
+    (b) => attribute(b, "role") === "combobox" && attribute(b, "aria-label") === name,
+  );
+  if (!found) throw new Error(`no combobox ${name}`);
+  return found;
+};
+const options = (root: FakeNode) => descend(root).filter((n) => attribute(n, "role") === "option");
+const optionLabel = (option: FakeNode) => all(option, "span")[1]?.textContent;
+const pick = async (root: FakeNode, name: string, label: string) => {
+  await press(combobox(root, name));
+  const option = options(root).find((o) => optionLabel(o) === label);
+  if (!option) throw new Error(`no option ${label}`);
+  await press(option);
 };
 const submit = async (form: FakeNode) => {
   await act(async () => {
@@ -182,19 +191,23 @@ test("the Show list offers all lines, warnings and errors, and picks one level",
       : undefined,
   );
   const m = await w.mount();
-  const show = control(m.root, "Show", "select");
-  expect(all(show, "option").map((o) => o.textContent)).toEqual(["All lines", "Warnings", "Errors"]);
-  await pick(show, "error");
+  expect(combobox(m.root, "Show").textContent).toBe("All lines");
+  await press(combobox(m.root, "Show"));
+  expect(options(m.root).map(optionLabel)).toEqual(["All lines", "Warnings", "Errors"]);
+  await press(combobox(m.root, "Show"));
+  await pick(m.root, "Show", "Errors");
+  expect(combobox(m.root, "Show").textContent).toBe("Errors");
   expect(withPart(m.root, "log-line").map((n) => n.textContent)).toHaveLength(1);
   expect(box(m.root).textContent).toContain("broken");
   expect(box(m.root).textContent).not.toContain("careful");
-  await pick(show, "warn");
+  await pick(m.root, "Show", "Warnings");
   expect(box(m.root).textContent).toContain("careful");
   expect(box(m.root).textContent).not.toContain("broken");
   await type(control(m.root, "Find in log", "input"), "nothing like this");
   expect(box(m.root).textContent).toContain("No lines match.");
   await press(buttonIn(m.root, "Clear filters"));
   expect(withPart(m.root, "log-line")).toHaveLength(3);
+  expect(combobox(m.root, "Show").textContent).toBe("All lines");
 });
 
 test("a run of failed reads leaves one notice, and a read that works removes it", async () => {

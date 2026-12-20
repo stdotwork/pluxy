@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { SetupClient } from "../api";
+import { LinkButton } from "../base";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 import { Notice } from "../ui";
@@ -67,9 +68,9 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     if (client.state === "configured") return { node: null, connects: false };
     return {
       node: (
-        <a class="btn" data-part="button" data-variant="quiet" href={toolHref(client.id)}>
+        <LinkButton size="small" href={toolHref(client.id)}>
           {t("byHand")}
-        </a>
+        </LinkButton>
       ),
       connects: false,
     };

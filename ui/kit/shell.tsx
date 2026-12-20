@@ -4,7 +4,7 @@ import { api } from "./api";
 import type { Command as ExtensionCommand } from "./api/extensions";
 import { AppFrame, FlowFrame, type FrameHead, type PageWidth } from "./appFrame";
 import { useNeedsYou } from "./attention";
-import { Tabs, ToastStack, Toasts } from "./base";
+import { Button, Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu, canRefresh } from "./command";
 import { CommandRun } from "./commandRun";
 import { isApple, openKeys, opensMenu, opensShortcuts, pageCommands, shortcutRows } from "./commands";
@@ -43,7 +43,7 @@ import { ShortcutsDialog } from "./shortcuts";
 import type { CoreStatus, NavBadge, NavLink } from "./sidebar";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
-import { type Kit, KitContext, Notice, Button as OldButton } from "./ui";
+import { type Kit, KitContext, Notice } from "./ui";
 import { useMismatch, VersionNotice } from "./versionNotice";
 
 export type { PageDef } from "./destinations";
@@ -201,9 +201,9 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
         <span>{t("remember")}</span>
       </label>
       {error && <Notice tone="danger">{error}</Notice>}
-      <OldButton type="submit" variant="primary" disabled={busy || key === ""}>
+      <Button type="submit" variant="primary" disabled={busy || key === ""}>
         {t("signIn")}
-      </OldButton>
+      </Button>
     </form>
   );
   const safeAddress = props.safeAddress && <p class="hint">{t("safeAddress")}</p>;
@@ -329,13 +329,14 @@ function SetupAgain(props: { unavailable?: string }) {
     <SettingsColumn>
       <SettingGroup title={t("setupGroup")}>
         <SettingRow name={t("setupAgain")} description={t("setupAgainAbout")} disabled={props.unavailable}>
-          <OldButton
+          <Button
+            size="small"
             onClick={() => {
               location.hash = `#/${SETUP_PAGE}`;
             }}
           >
             {t("setupOpen")}
-          </OldButton>
+          </Button>
         </SettingRow>
       </SettingGroup>
     </SettingsColumn>

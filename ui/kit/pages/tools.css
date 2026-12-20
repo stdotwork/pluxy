@@ -987,11 +987,11 @@
     white-space: pre;
   }
 
-  .tools a:not(.btn):not(.tools-row-link):not(.tool-chip) {
+  .tools a:not(.btn):not(.b-button):not(.tools-row-link):not(.tool-chip) {
     text-decoration: none;
   }
 
-  .tools a:not(.btn):not(.tools-row-link):not(.tool-chip):hover {
+  .tools a:not(.btn):not(.b-button):not(.tools-row-link):not(.tool-chip):hover {
     text-decoration: underline;
   }
 
@@ -1187,9 +1187,6 @@
   }
 
   .tool-key-menu-btn {
-    padding: 0;
-    width: var(--px-size-control);
-    min-width: var(--px-size-control);
     color: var(--px-color-text-muted);
   }
 

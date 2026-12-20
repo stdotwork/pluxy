@@ -688,17 +688,12 @@
     gap: calc(var(--s) * 2);
   }
 
-  .setup-foot .btn {
-    min-height: var(--px-size-control-main);
+  .setup-foot .b-button {
+    --b-button-h: var(--px-size-control-main);
   }
 
-  .setup-foot .btn[data-variant="primary"] {
+  .setup-foot .b-button[data-variant="primary"] {
     min-width: 112px;
-    justify-content: center;
-  }
-
-  .setup-foot .btn svg {
-    margin-inline-end: calc(var(--s) * 1);
   }
 
   .setup-dock-later {
@@ -706,14 +701,14 @@
     justify-content: flex-end;
   }
 
-  .setup-dock-later .btn {
-    min-height: 0;
+  .setup-dock-later .b-button {
+    --b-button-h: auto;
     padding-block: calc(var(--s) * 1);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
   }
 
-  .setup-dock-later .btn:hover:not(:disabled) {
+  .setup-dock-later .b-button:hover:not(:disabled) {
     color: var(--px-color-text);
   }
 
@@ -1584,7 +1579,7 @@
       grid-template-columns: auto minmax(0, 1fr);
     }
 
-    .setup-try-line > .btn {
+    .setup-try-line > .b-button {
       grid-column: 1 / -1;
       justify-self: start;
     }

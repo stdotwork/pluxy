@@ -8,7 +8,7 @@ import {
   type Setup,
   type SetupClient,
 } from "../api";
-import { StateChip } from "../base";
+import { Button, LinkButton, Select, type SelectOption, StateChip } from "../base";
 import { Slot } from "../extensions/slot";
 import type { Reply, Tagged } from "../host";
 import { Icon } from "../icons";
@@ -30,7 +30,6 @@ import { stateText, stateTone } from "../states";
 import { rich, strings } from "../strings";
 import {
   BUSY_SHOWS_AFTER_MS,
-  Button,
   type Loaded,
   Notice,
   PageHead,
@@ -370,7 +369,9 @@ function CopyButton(props: { value: string }) {
   const { state, copy } = useCopy(props.value);
   return (
     <>
-      <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
+      <Button size="small" onClick={copy}>
+        {state === "copied" ? t("copied") : t("copy")}
+      </Button>
       {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
     </>
   );
@@ -395,34 +396,17 @@ function ToolsSkeleton() {
   );
 }
 
-export function ModelOptions(props: {
-  models: readonly string[];
-  groups?: readonly { extension: string; models: readonly string[] }[];
-  selected?: string;
-}) {
-  const groups = props.groups ?? [];
-  return (
-    <>
-      {props.selected && !props.models.includes(props.selected) && (
-        <option value={props.selected}>{props.selected}</option>
-      )}
-      {groups.length > 1
-        ? groups.map((g) => (
-            <optgroup key={g.extension} label={providerName(g.extension)}>
-              {g.models.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </optgroup>
-          ))
-        : props.models.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-    </>
-  );
+export function modelOptions(
+  models: readonly string[],
+  groups: readonly { extension: string; models: readonly string[] }[] = [],
+  selected = "",
+): SelectOption<string>[] {
+  const listed =
+    groups.length > 1
+      ? groups.flatMap((g) => g.models.map((m) => ({ value: m, label: m, hint: providerName(g.extension) })))
+      : models.map((m) => ({ value: m, label: m }));
+  const known = !selected || listed.some((o) => o.value === selected);
+  return known ? listed : [{ value: selected, label: selected }, ...listed];
 }
 
 export function Steps(props: {
@@ -435,6 +419,7 @@ export function Steps(props: {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const tool = props.client.name;
+  const modelId = useId();
   const model = props.model;
   const paste = useLoad(() => api.clientPaste(props.client.id, undefined, model));
   const askedFor = useRef(model);
@@ -493,7 +478,9 @@ export function Steps(props: {
     return (
       <div class="tool-steps-failed">
         <Notice tone="danger">{p.text(paste.error ?? "")}</Notice>
-        <Button onClick={paste.reload}>{tryAgainWord()}</Button>
+        <Button size="small" onClick={paste.reload}>
+          {tryAgainWord()}
+        </Button>
       </div>
     );
   }
@@ -516,8 +503,14 @@ export function Steps(props: {
               {earlier > 0 && <p class="muted">{t("step1Again", { name: tool })}</p>}
               {error && <Notice tone="danger">{error}</Notice>}
               <div class="actions">
-                {earlier > 0 && <Button onClick={reuse}>{t("useKey", { name: tool })}</Button>}
-                <Button onClick={make}>{earlier > 0 ? t("makeAnother") : t("makeKey")}</Button>
+                {earlier > 0 && (
+                  <Button size="small" onClick={reuse}>
+                    {t("useKey", { name: tool })}
+                  </Button>
+                )}
+                <Button size="small" onClick={make}>
+                  {earlier > 0 ? t("makeAnother") : t("makeKey")}
+                </Button>
               </div>
             </>
           )}
@@ -529,17 +522,21 @@ export function Steps(props: {
         </span>
         <div class="tool-step-body">
           {(data.models?.length ?? 0) > 0 ? (
-            <label class="field" data-part="field">
-              <span class="label">{t("modelLabel", { tool })}</span>
-              <select
-                data-slot="select-trigger"
+            <div class="field tool-model" data-part="field">
+              <span class="label" aria-hidden="true">
+                {t("modelLabel", { tool })}
+              </span>
+              <Select
+                label={t("modelLabel", { tool })}
+                describedBy={`${modelId}-why`}
                 value={data.model ?? ""}
-                onChange={(e) => props.onModel(e.currentTarget.value)}
-              >
-                <ModelOptions models={data.models ?? []} groups={data.model_groups} selected={data.model} />
-              </select>
-              <span class="muted">{t("modelWhy", { tool })}</span>
-            </label>
+                options={modelOptions(data.models ?? [], data.model_groups, data.model)}
+                onChange={props.onModel}
+              />
+              <span class="muted" id={`${modelId}-why`}>
+                {t("modelWhy", { tool })}
+              </span>
+            </div>
           ) : (
             data.models && (
               <p class="muted">
@@ -745,6 +742,7 @@ export function ConnectButtons(props: {
     <>
       {showConnect && (
         <Button
+          size="small"
           variant={props.primary ? "primary" : undefined}
           busy={busy("connect")}
           onClick={() => run("connect")}
@@ -754,6 +752,7 @@ export function ConnectButtons(props: {
       )}
       {showDisconnect && (
         <Button
+          size="small"
           variant={props.dangerDisconnect ? "danger" : undefined}
           busy={busy("disconnect")}
           onClick={() => run("disconnect")}
@@ -982,7 +981,9 @@ export function ToolListView(
     <Notice tone="warn">
       {t("noAccount")}{" "}
       {props.onAddAccount ? (
-        <Button onClick={props.onAddAccount}>{t("addAccount")}</Button>
+        <Button size="small" onClick={props.onAddAccount}>
+          {t("addAccount")}
+        </Button>
       ) : (
         <a href="#/add-account">{t("addAccount")}</a>
       )}
@@ -1012,7 +1013,9 @@ export function ToolListView(
           </Notice>
           {!state.older && (
             <div class="actions">
-              <Button onClick={data ? state.scan : setup.reload}>{tryAgainWord()}</Button>
+              <Button size="small" onClick={data ? state.scan : setup.reload}>
+                {tryAgainWord()}
+              </Button>
             </div>
           )}
           {props.extraTools && <ToolRows {...rows} groups={groupTools([], props.extraTools)} />}
@@ -1109,9 +1112,9 @@ function ToolRows(props: {
         onChanged={props.onConnected}
       />
     ) : !client.installed ? null : hasPasteText(client) ? (
-      <a class="btn" data-part="button" data-variant="quiet" href={toolHref(client.id)}>
+      <LinkButton size="small" href={toolHref(client.id)}>
         {t("setUp")}
-      </a>
+      </LinkButton>
     ) : (
       <span class="muted tools-action-note">{props.extraTools ? t("needsAddOn") : t("fromApp")}</span>
     );
@@ -1204,8 +1207,12 @@ export function FreshKey(props: { value: string; name?: string; onClose: () => v
           <code class="mono" data-part="key-value">
             {p.on ? p.id(props.value) : props.value}
           </code>
-          <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
-          <Button onClick={props.onClose}>{t("close")}</Button>
+          <Button size="small" icon={state === "copied" ? "check" : "copy"} onClick={copy}>
+            {state === "copied" ? t("copied") : t("copy")}
+          </Button>
+          <Button size="small" variant="ghost" icon="close" onClick={props.onClose}>
+            {t("close")}
+          </Button>
         </span>
       </Notice>
       {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
@@ -1247,10 +1254,12 @@ function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => voi
         />
       </label>
       <div class="actions">
-        <Button variant="primary" type="submit" busy={busy}>
+        <Button size="small" variant="primary" type="submit" busy={busy}>
           {t("makeKey")}
         </Button>
-        <Button onClick={props.onCancel}>{t("cancel")}</Button>
+        <Button size="small" onClick={props.onCancel}>
+          {t("cancel")}
+        </Button>
       </div>
       {error && <Notice tone="danger">{error}</Notice>}
     </form>
@@ -1517,10 +1526,12 @@ function KeyRow(props: {
           <button
             ref={triggerRef}
             type="button"
-            class="btn tool-key-menu-btn"
+            class="b-button tool-key-menu-btn"
             data-part="button"
             data-slot="button"
             data-variant="ghost"
+            data-size="small"
+            data-icon-only=""
             aria-haspopup="menu"
             aria-expanded={menuOpen ? "true" : "false"}
             aria-controls={menuOpen ? menuId : undefined}
@@ -1602,10 +1613,11 @@ function KeyRow(props: {
           <span class="confirm-question" id={questionId}>
             {question}
           </span>
-          <Button variant="danger" busy={deleting} describedBy={questionId} onClick={remove}>
+          <Button size="small" variant="danger" busy={deleting} describedBy={questionId} onClick={remove}>
             {t("confirmDelete")}
           </Button>
           <Button
+            size="small"
             buttonRef={cancelDeleteRef}
             describedBy={questionId}
             onClick={() => {
@@ -1630,10 +1642,11 @@ function KeyRow(props: {
               onInput={(e) => setDraft(e.currentTarget.value)}
             />
           </label>
-          <Button variant="primary" type="submit">
+          <Button size="small" variant="primary" type="submit">
             {t("save")}
           </Button>
           <Button
+            size="small"
             onClick={() => {
               returnFocus.current = true;
               setRenaming(false);
@@ -1671,11 +1684,12 @@ function KeysSection(props: {
   const top = props.week ? Math.max(0, ...props.week.values()) : undefined;
   const newKey = (
     <Button
-      variant={props.primaryAction && !props.adding ? "primary" : "quiet"}
+      size="small"
+      variant={props.primaryAction && !props.adding ? "primary" : "secondary"}
       onClick={() => props.setAdding(true)}
       disabled={props.adding}
+      icon="plus"
     >
-      <Icon name="plus" size={14} />
       {t("newKey")}
     </Button>
   );

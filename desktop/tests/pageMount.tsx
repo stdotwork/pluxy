@@ -59,7 +59,9 @@ export async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
   };
   const buttons = () => [
     ...all(root, "button"),
-    ...all(root, "a").filter((a) => attr(a, "class")?.includes("btn")),
+    ...all(root, "a").filter((a) =>
+      (attr(a, "class") ?? "").split(" ").some((c) => c === "btn" || c === "b-button"),
+    ),
   ];
   const button = (label: string) => {
     const b = buttons().find((b) => b.textContent === label);

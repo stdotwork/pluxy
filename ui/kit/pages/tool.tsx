@@ -1,9 +1,9 @@
 import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type ClientTest, problem, type SetupClient } from "../api";
-import { Button, Select, type SelectOption, SkeletonRows, StateChip, type Tone } from "../base";
+import { Button, Select, SkeletonRows, StateChip, type Tone } from "../base";
 import { Icon, type IconName } from "../icons";
-import { providerName, StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
+import { StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
 import { requestHref } from "../parts/requestRow";
 import { usePrivacy } from "../privacy";
 import { shownPath } from "../save";
@@ -12,7 +12,16 @@ import { rich, strings } from "../strings";
 import { Notice, PageHead, useKit, useLoad } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
-import { ConnectButtons, NoteLine, type RowNote, Steps, ToolMark, useMadeKeys, useToolsState } from "./tools";
+import {
+  ConnectButtons,
+  modelOptions,
+  NoteLine,
+  type RowNote,
+  Steps,
+  ToolMark,
+  useMadeKeys,
+  useToolsState,
+} from "./tools";
 import { hasPasteText, isUnchecked } from "./tools.helpers";
 
 const t = strings("tool", {
@@ -300,19 +309,6 @@ function Fact(props: { icon: IconName; label: string; sub?: string; children?: C
   );
 }
 
-function modelChoices(
-  models: readonly string[],
-  groups: readonly { extension: string; models: readonly string[] }[],
-  selected: string,
-): SelectOption<string>[] {
-  const grouped =
-    groups.length > 1
-      ? groups.flatMap((g) => g.models.map((m) => ({ value: m, label: m, hint: providerName(g.extension) })))
-      : models.map((m) => ({ value: m, label: m }));
-  const known = grouped.some((o) => o.value === selected);
-  return known ? grouped : [{ value: selected, label: selected }, ...grouped];
-}
-
 function ChangesSection(props: {
   client: SetupClient;
   tool: string;
@@ -373,7 +369,7 @@ function ChangesSection(props: {
                 <Select
                   label={t("modelLabel", { tool })}
                   value={activeModel}
-                  options={modelChoices(models, groups, activeModel)}
+                  options={modelOptions(models, groups, activeModel)}
                   onChange={props.onModel}
                 />
               ) : (

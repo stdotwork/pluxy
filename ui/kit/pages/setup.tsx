@@ -1,12 +1,13 @@
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions, type SetupClient } from "../api";
+import { Button } from "../base";
 import { Focus, FocusedContext } from "../focus";
 import { Icon } from "../icons";
 import { ProviderMark, providerName, StatePane, tryAgainWord } from "../parts";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { Button, Notice, useKit, useLoad } from "../ui";
+import { Notice, useKit, useLoad } from "../ui";
 import {
   type Choices,
   canServe,
@@ -397,7 +398,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
     setSwitchBusy,
     later:
       setup.first_run && current !== "done" ? (
-        <Button variant="ghost" disabled={finishing || switchBusy} onClick={() => finish()}>
+        <Button size="small" variant="ghost" disabled={finishing || switchBusy} onClick={() => finish()}>
           {t("finishLater")}
         </Button>
       ) : undefined,

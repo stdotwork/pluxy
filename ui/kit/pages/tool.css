@@ -136,9 +136,9 @@
     gap: calc(var(--s) * 2);
   }
 
-  .tool-actions .btn,
-  .tool-callout-actions .btn {
-    min-height: var(--px-size-control-main);
+  .tool-actions .b-button,
+  .tool-callout-actions .b-button {
+    --b-button-h: var(--px-size-control-main);
     padding-inline: calc(var(--s) * 3 - 1px);
     font-size: var(--px-font-size);
   }

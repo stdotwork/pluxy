@@ -234,24 +234,9 @@
     mask-image: linear-gradient(to right, currentColor calc(100% - 24px), transparent);
   }
 
-  .another-tool-tab.b-tab {
+  .another-tool-tabs .b-tab {
     flex: none;
-    gap: calc(var(--s) * 1.5);
     height: 28px;
-    padding-inline: calc(var(--s) * 2.5);
-  }
-
-  .another-tool-tab :is([data-part="provider-mark"], [data-part="icon"]) {
-    opacity: 0.7;
-    filter: grayscale(1);
-    transition:
-      opacity var(--t),
-      filter var(--t);
-  }
-
-  .another-tool-tab:is(:hover, [aria-selected="true"]) :is([data-part="provider-mark"], [data-part="icon"]) {
-    opacity: 1;
-    filter: none;
   }
 
   .another-tool-code-tools,
@@ -291,8 +276,15 @@
     font-family: var(--px-font-mono);
     font-size: var(--px-font-size-mono);
     line-height: 1.75;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     tab-size: 2;
+  }
+
+  .another-tool-line {
+    display: block;
+    padding-inline-start: 2ch;
+    text-indent: -2ch;
   }
 
   .another-tool-code-text:focus-visible {

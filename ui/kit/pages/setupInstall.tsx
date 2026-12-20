@@ -1,10 +1,11 @@
 import { useRef, useState } from "preact/hooks";
 import { type Package, problem, type SetupPick } from "../api";
+import { Button } from "../base";
 import { useInstaller } from "../extensions/consent";
 import { Icon } from "../icons";
 import { ProviderMark } from "../parts";
 import { strings } from "../strings";
-import { Button, Notice, useKit } from "../ui";
+import { Notice, useKit } from "../ui";
 import {
   installAttempt,
   installOrder,
@@ -116,7 +117,7 @@ function Pick(props: {
         <div class="setup-pick-error" role="alert">
           <p>{t("unverified", { title: kindTitle(pick) })}</p>
           {result.gate ? (
-            <Button busy={props.busy} onClick={props.onAnyway}>
+            <Button size="small" busy={props.busy} onClick={props.onAnyway}>
               {t("installAnyway")}
             </Button>
           ) : (
@@ -205,7 +206,13 @@ export function InstallStep(props: { nav: SetupNav }) {
       skip={!providerInstalled}
       primary={
         done ? undefined : (
-          <Button variant="primary" busy={busy} disabled={ticked.length === 0} onClick={() => install()}>
+          <Button
+            size="small"
+            variant="primary"
+            busy={busy}
+            disabled={ticked.length === 0}
+            onClick={() => install()}
+          >
             {busy ? t("installing") : label}
           </Button>
         )

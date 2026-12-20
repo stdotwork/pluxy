@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Select } from "../base";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 
@@ -97,22 +98,16 @@ export function FilterMenu<K extends string>(props: {
             const options =
               c.value && !known ? [...c.options, { value: c.value, label: c.value }] : c.options;
             return (
-              <label class="field" data-part="field" key={c.filter}>
+              <div class="field" data-part="field" key={c.filter}>
                 <span class="label">{c.kind}</span>
-                <select
-                  data-slot="select-trigger"
-                  aria-label={c.every}
+                <Select
+                  label={c.every}
                   value={c.value}
-                  onChange={(e) => props.onPick(c.filter, e.currentTarget.value)}
-                >
-                  <option value="">{c.every}</option>
-                  {options.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  width="100%"
+                  options={[{ value: "", label: c.every }, ...options]}
+                  onChange={(value) => props.onPick(c.filter, value)}
+                />
+              </div>
             );
           })}
         </fieldset>

@@ -44,6 +44,12 @@ const openFilter = async (page: Page) => {
   if ((await page.locator(".filter-panel").count()) === 0)
     await page.getByRole("button", { name: "Filter", exact: true }).click();
 };
+const choose = async (page: Page, filter: string, option: string) => {
+  const picker = page.getByRole("combobox", { name: filter, exact: true });
+  await picker.click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(picker).toHaveText(option);
+};
 
 test.beforeAll(async () => {
   await addAccount("usage-account", 1);
@@ -76,7 +82,7 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   expect(new URL(page.url()).hash).toBe("#/requests?failed=1");
 
   await openFilter(page);
-  await page.getByLabel("Every account", { exact: true }).selectOption({ label: "usage-second" });
+  await choose(page, "Every account", "usage-second");
   await expect(page.getByRole("button", { name: /^Account: usage-second/ })).toBeVisible();
   await expect(page.getByText("No requests match.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
@@ -84,9 +90,9 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   expect(new URL(page.url()).hash).toBe("#/requests");
 
   await openFilter(page);
-  await page.getByLabel("Every account", { exact: true }).selectOption({ label: "usage-second" });
+  await choose(page, "Every account", "usage-second");
   await expect(rows(page)).toHaveCount(1);
-  await page.getByLabel("Every tool or key", { exact: true }).selectOption({ label: "Claude Code" });
+  await choose(page, "Every tool or key", "Claude Code");
   await expect(rows(page)).toHaveCount(1);
   const hash = new URL(page.url()).hash;
   expect(hash).toMatch(/^#\/requests\?account=usage-second&key=/);
@@ -96,10 +102,8 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await expect(page.getByRole("button", { name: /^Account: usage-second/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Tool or key: Claude Code/ })).toBeVisible();
   await openFilter(page);
-  await expect(page.getByLabel("Every account", { exact: true }).locator("option:checked")).toHaveText(
-    "usage-second",
-  );
-  await expect(page.getByLabel("Every tool or key", { exact: true }).locator("option:checked")).toHaveText(
+  await expect(page.getByRole("combobox", { name: "Every account", exact: true })).toHaveText("usage-second");
+  await expect(page.getByRole("combobox", { name: "Every tool or key", exact: true })).toHaveText(
     "Claude Code",
   );
   await page.keyboard.press("Escape");
@@ -132,6 +136,13 @@ for (const width of [320, 375, 640]) {
     await expect(account).toBeFocused();
     await expect(account).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("End");
+    await expect(page.getByRole("option", { name: "usage-second", exact: true })).toHaveAttribute(
+      "data-active",
+      "",
+    );
+    await page.keyboard.press("Enter");
+    await expect(account).toBeFocused();
+    await expect(account).toHaveText("usage-second");
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page).first()).toContainText("usage-second");
     await page.keyboard.press("Escape");
@@ -466,7 +477,7 @@ test("the Open-account button keeps a long account name on one line and names it
   await expect(open).toHaveAttribute("title", `Open ${long}`);
   await expect(detail.locator('[data-part="request-story"]')).toContainText(long);
   const check = await open.evaluate((btn) => {
-    const span = btn.querySelector<HTMLElement>(".btn-label");
+    const span = btn.querySelector<HTMLElement>(".b-button-text");
     const box = btn.getBoundingClientRect();
     const paneBox = btn.closest('[data-part="detail"]')?.getBoundingClientRect();
     const control = Number.parseFloat(

@@ -1,11 +1,12 @@
 import { useState } from "preact/hooks";
 import { problem } from "../api";
+import { Button } from "../base";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerName, timeTaken, useNaming } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
-import { Button, Notice, Switch, useKit } from "../ui";
+import { Notice, Switch, useKit } from "../ui";
 import {
   canServe,
   defaultTestAccount,
@@ -115,7 +116,9 @@ function TryIt() {
             </span>
           </p>
         </div>
-        <Button onClick={send}>{outcome ? t("testAgain") : t("test")}</Button>
+        <Button size="small" onClick={send}>
+          {outcome ? t("testAgain") : t("test")}
+        </Button>
       </div>
       {outcome?.kind === "passed" && (
         <p class="setup-passed" role="status">
@@ -197,7 +200,7 @@ export function DoneStep(props: { nav: SetupNav }) {
       nav={props.nav}
       hero={{ icon: working ? "check" : "alert", tone: working ? "ok" : "warn" }}
       primary={
-        <Button variant="primary" busy={s.finishing} onClick={() => props.nav.finish()}>
+        <Button size="small" variant="primary" busy={s.finishing} onClick={() => props.nav.finish()}>
           {t("home")}
         </Button>
       }

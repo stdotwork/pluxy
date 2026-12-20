@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ClientKey } from "../api/config";
 import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
-import { Button } from "../base";
+import { Button, LinkButton } from "../base";
 import { Slot } from "../extensions/slot";
 import { accountHref, ProviderMark, providerName, ResultMark, requestSource, timeTaken } from "../parts";
 import { exactMoney, money, priceLine, requestCost } from "../parts/cost";
@@ -203,29 +203,25 @@ export function RequestPane(props: {
       </div>
       {story.next?.kind === "account" && (
         <p class="request-next">
-          <a
-            class="btn"
-            data-part="button"
-            data-slot="button"
-            data-variant="primary"
+          <LinkButton
+            size="small"
+            variant="primary"
             href={accountHref(props.idOf(story.next.account))}
             title={t("openAccount", { account: name(story.next.account) })}
           >
-            <span class="btn-label">{t("openAccount", { account: name(story.next.account) })}</span>
-          </a>
+            {t("openAccount", { account: name(story.next.account) })}
+          </LinkButton>
         </p>
       )}
       {story.next?.kind === "log" && e.id && (
         <p class="request-next">
-          <a
-            class="btn"
-            data-part="button"
-            data-slot="button"
-            data-variant="primary"
+          <LinkButton
+            size="small"
+            variant="primary"
             href={`#/settings/logging/log/${encodeURIComponent(e.id)}`}
           >
-            <span class="btn-label">{t("openLog")}</span>
-          </a>
+            {t("openLog")}
+          </LinkButton>
         </p>
       )}
       {(e.account || reported) && (

@@ -97,8 +97,7 @@
     margin: 0;
   }
 
-  .filter-panel select {
-    width: 100%;
+  .filter-panel .b-select {
     min-width: 0;
   }
 
@@ -765,16 +764,8 @@
     min-width: 0;
   }
 
-  .request-next .btn {
+  .request-next .b-button {
     max-width: 100%;
-    text-decoration: none;
-  }
-
-  .request-next .btn-label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .request-tiles {

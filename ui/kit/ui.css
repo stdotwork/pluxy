@@ -437,6 +437,20 @@
     transform: scale(var(--px-motion-press-scale));
   }
 
+  .btn [data-part="icon"] {
+    flex: none;
+    stroke-width: var(--px-shape-icon-stroke);
+  }
+
+  .btn:not([data-variant="primary"], [data-variant="danger"]) [data-part="icon"] {
+    color: var(--px-color-icon-muted);
+    transition: color var(--t);
+  }
+
+  .btn:not([data-variant="primary"], [data-variant="danger"]):hover:not(:disabled) [data-part="icon"] {
+    color: var(--px-color-text);
+  }
+
   .btn[data-variant="primary"] {
     background: var(--px-color-message-action);
     border-color: var(--px-color-message-action);

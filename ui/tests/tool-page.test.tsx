@@ -659,7 +659,7 @@ test("unknown tool id shows the not-found pane with a link back to Tools", async
   expect(attribute(back, "href")).toBe("#/tools");
 });
 
-test("the model selects group the pool's chat models by provider", async () => {
+test("both model pickers name each chat model's provider", async () => {
   const w = world({
     models: ["claude-sonnet-4-5", "grok-4", "gpt-6.1-sol"],
     groups: [
@@ -669,21 +669,22 @@ test("the model selects group the pool's chat models by provider", async () => {
     ],
   });
   const m = await open("#/tools/claude-code", w);
-  const selects = all(m.root, "select");
-  expect(selects).toHaveLength(1);
-  for (const select of selects) {
-    const groups = descend(select).filter((n) => n.localName === "optgroup");
-    expect(groups.map((g) => attribute(g, "label"))).toEqual(["Claude", "ChatGPT (Codex)", "Grok (xAI)"]);
-    expect(groups[2]?.textContent).toBe("grok-4");
+  const pickers = buttons(m.root).filter(
+    (b) =>
+      attribute(b, "role") === "combobox" && attribute(b, "aria-label") === "Model Claude Code starts with",
+  );
+  expect(pickers).toHaveLength(2);
+  for (const picker of pickers) {
+    await click(picker);
+    expect(
+      options(m.root).map((o) => [all(o, "span")[1]?.textContent, all(o, "span")[2]?.textContent]),
+    ).toEqual([
+      ["claude-sonnet-4-5", "Claude"],
+      ["gpt-6.1-sol", "ChatGPT (Codex)"],
+      ["grok-4", "Grok (xAI)"],
+    ]);
+    await click(picker);
   }
-  await click(combobox(m.root, "Model Claude Code starts with") as FakeNode);
-  expect(
-    options(m.root).map((o) => [all(o, "span")[1]?.textContent, all(o, "span")[2]?.textContent]),
-  ).toEqual([
-    ["claude-sonnet-4-5", "Claude"],
-    ["gpt-6.1-sol", "ChatGPT (Codex)"],
-    ["grok-4", "Grok (xAI)"],
-  ]);
 });
 
 test("changes list shows the client's moved config path when its folder was moved", async () => {

@@ -93,17 +93,23 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await page.clock.fastForward(6000);
   expect(reads.length).toBe(paused);
 
-  await expect(page.getByLabel("Show", { exact: true }).locator("option")).toHaveText([
-    "All lines",
-    "Warnings",
-    "Errors",
-  ]);
+  const show = page.getByRole("combobox", { name: "Show", exact: true });
+  await expect(show).toHaveText("All lines");
+  await show.click();
+  await expect(page.getByRole("option")).toHaveText(["All lines", "Warnings", "Errors"]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("option")).toHaveCount(0);
+  await expect(show).toBeFocused();
   await page.getByLabel("Find in log").fill("config revision");
   await expect(log.locator('[data-part="log-line"]').first()).toContainText("config revision");
-  await page.getByLabel("Show", { exact: true }).selectOption("warn");
+  await show.click();
+  await page.getByRole("option", { name: "Warnings", exact: true }).click();
+  await expect(show).toHaveText("Warnings");
   await expect(log.locator('[data-part="log-line"]')).toHaveCount(0);
   await expect(log).toContainText("No lines match.");
-  await page.getByLabel("Show", { exact: true }).selectOption("");
+  await show.click();
+  await page.getByRole("option", { name: "All lines", exact: true }).click();
+  await expect(show).toHaveText("All lines");
   const expected = (
     await log.locator('[data-part="log-line"]').evaluateAll((lines) =>
       lines.map((line) => {
@@ -276,7 +282,9 @@ for (const theme of THEMES) {
           );
           const main = document.querySelector("main");
           return [
-            ...document.querySelectorAll<HTMLElement>("main .btn, header .btn, main select, main input"),
+            ...document.querySelectorAll<HTMLElement>(
+              "main .btn, header .btn, main .b-button, main .b-select, main select, main input",
+            ),
           ]
             .filter((b) => b.getBoundingClientRect().height > 0)
             .filter((b) => b.getBoundingClientRect().height < control - 0.5)
