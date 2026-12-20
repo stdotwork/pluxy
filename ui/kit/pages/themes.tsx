@@ -3,12 +3,18 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { Package } from "../api";
 import { LinkButton, PlanPill } from "../base";
 import { dollars, planAbout, TIER_STEPS, type TierStep } from "../base/tiers";
-import { Icon } from "../icons";
+import { Icon, type IconName } from "../icons";
 import { packageTitle, SettingRow, tryAgainWord, useSavedTick } from "../parts";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { type Layout, type LayoutOption, MAX_THEME_BYTES, type TierLook } from "../theme/contract";
+import {
+  type Layout,
+  type LayoutOption,
+  MAX_THEME_BYTES,
+  type TierLook,
+  tokenProperty,
+} from "../theme/contract";
 import { themeTierLook } from "../theme/engine";
 import { readThemeTexts } from "../theme/importFiles";
 import type { Listed } from "../theme/state";
@@ -26,7 +32,7 @@ import {
 } from "../ui";
 import { entryHref, listHash } from "./extensions";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
-import { PaletteDots, ThemePreview } from "./themePreview";
+import { ThemeSample } from "./themePreview";
 
 const t = strings("themes", {
   title: "Appearance",
@@ -50,6 +56,9 @@ const t = strings("themes", {
   metal: "Metal",
   ink: "Ink",
   ladder: "Every plan badge, from the top plans down to free",
+  bandTop: "Top plans",
+  bandPaid: "Subscriptions",
+  bandFree: "Free",
   ladderPrice: "about {price} a month",
   ladderApi: "paid per use",
   ladderFree: "no charge",
@@ -65,7 +74,8 @@ const t = strings("themes", {
   bothAppearances: "Light and dark",
   lightOnly: "Light only",
   darkOnly: "Dark only",
-  drop: "Drop theme files here, or choose them.",
+  drop: "Drop theme files here",
+  dropAbout: "pluxy, T3 Code or VS Code .json, up to {limit} KiB each",
   save: "Save theme file",
   remove: "Remove",
   removeLabel: "Remove {name}",
@@ -106,7 +116,7 @@ const t = strings("themes", {
   add: "Add a theme",
   addAbout:
     "A pluxy, T3 Code or VS Code theme file (.json). Choose a VS Code theme's light and dark files together to get one theme with both.",
-  file: "Theme files",
+  file: "Choose files",
   paste: "Or paste a theme file",
   addButton: "Add",
   adding: "Adding…",
@@ -212,6 +222,39 @@ function QuickRow(props: {
   );
 }
 
+function IconChoices<V extends string>(props: {
+  label: string;
+  value: V;
+  choices: { value: V; label: string; icon: IconName }[];
+  onChange: (v: V) => void;
+}) {
+  const id = useId();
+  return (
+    <div class="field choices" data-part="field" role="radiogroup" aria-labelledby={`${id}-l`}>
+      <span class="label" id={`${id}-l`}>
+        {props.label}
+      </span>
+      <div class="segments">
+        {props.choices.map((c) => (
+          <label key={c.value} class="segment">
+            <input
+              type="radio"
+              name={id}
+              value={c.value}
+              checked={props.value === c.value}
+              onChange={() => props.onChange(c.value)}
+            />
+            <span>
+              <Icon name={c.icon} size={14} />
+              {c.label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function LightDark() {
   const themes = useThemeState();
   const saved = useSavedTick();
@@ -222,13 +265,13 @@ function LightDark() {
       {only ? (
         <span class="muted">{t(only === "dark" ? "onlyDark" : "onlyLight", { name: theme.name })}</span>
       ) : (
-        <Choices
+        <IconChoices
           label={t("appearance")}
           value={themes.choices.appearance}
           choices={[
-            { value: "light", label: t("light") },
-            { value: "dark", label: t("dark") },
-            { value: "system", label: t("system") },
+            { value: "light", label: t("light"), icon: "sun" },
+            { value: "dark", label: t("dark"), icon: "moon" },
+            { value: "system", label: t("system"), icon: "computer" },
           ]}
           onChange={(appearance) => {
             themes.set({ appearance });
@@ -260,19 +303,54 @@ function ladderCaption(step: TierStep): string {
   return t("ladderPrice", { price: dollars(step) });
 }
 
+type Band = "top" | "paid" | "free";
+
+const bandOf = (step: TierStep): Band =>
+  step === "free" ? "free" : step === "500" || step === "200" || step === "api" ? "top" : "paid";
+
+const BAND_WORD: Readonly<Record<Band, "bandTop" | "bandPaid" | "bandFree">> = {
+  top: "bandTop",
+  paid: "bandPaid",
+  free: "bandFree",
+};
+
 function Ladder() {
   return (
     <ul class="plan-ladder" aria-label={t("ladder")}>
-      {TIER_STEPS.map((step) => (
-        <li key={step}>
-          <PlanPill
-            name={LADDER[step]}
-            step={step}
-            about={planAbout({ plan: LADDER[step], price: step === "free" ? 0 : step })}
-          />
-          <small aria-hidden="true">{ladderCaption(step)}</small>
-        </li>
-      ))}
+      {TIER_STEPS.map((step, at) => {
+        const band = bandOf(step);
+        const first = at === 0 || bandOf(TIER_STEPS[at - 1] ?? step) !== band;
+        const tier = (part: string) => `var(${tokenProperty(`tier.${step}.${part}`)})`;
+        return (
+          <li
+            key={step}
+            data-band={band}
+            data-first={first ? "" : undefined}
+            style={{
+              "--rung": String((TIER_STEPS.length - at) / TIER_STEPS.length),
+              "--rung-bg": tier("bg"),
+              "--rung-fg": tier("fg"),
+              "--rung-border": tier("border"),
+              "--rung-ornament": tier("ornament"),
+            }}
+          >
+            <span class="ladder-band" aria-hidden="true">
+              {first ? t(BAND_WORD[band]) : ""}
+            </span>
+            <span class="ladder-pill">
+              <PlanPill
+                name={LADDER[step]}
+                step={step}
+                about={planAbout({ plan: LADDER[step], price: step === "free" ? 0 : step })}
+              />
+            </span>
+            <span class="ladder-bar" aria-hidden="true">
+              <span class="ladder-fill" data-tier={step} />
+            </span>
+            <small aria-hidden="true">{ladderCaption(step)}</small>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -299,7 +377,7 @@ function PlanBadges() {
           }}
         />
       </SettingRow>
-      <div class="setting-piece">
+      <div class="setting-piece ladder-piece">
         <Ladder />
       </div>
     </>
@@ -322,10 +400,21 @@ function usePackages(listed: Listed[]): readonly Package[] | undefined {
 const modes = (appearance: "light" | "dark" | "both") =>
   t(appearance === "both" ? "bothAppearances" : appearance === "light" ? "lightOnly" : "darkOnly");
 
+function ModeIcons(props: { appearance: "light" | "dark" | "both" }) {
+  const { appearance } = props;
+  return (
+    <span class="theme-mode-icons" aria-hidden="true">
+      {appearance !== "dark" && <Icon name="sun" size={12} />}
+      {appearance !== "light" && <Icon name="moon" size={12} />}
+    </span>
+  );
+}
+
 function ThemePicker(props: Acts & { packages?: readonly Package[] }) {
   const themes = useThemeState();
   const id = useId();
   const listed = themes.listed;
+  const shown = themes.chosenAppearance;
   const from = (l: Listed) =>
     l.package ? t("fromPackage", { title: packageTitle(l.package, props.packages) }) : undefined;
   const unread = listed
@@ -348,7 +437,9 @@ function ThemePicker(props: Acts & { packages?: readonly Package[] }) {
       {listed.map((l) =>
         l.problem ? (
           <div key={l.id} class="theme-card" data-part="card" data-unusable="">
-            <span class="mini-pair" data-empty="" aria-hidden="true" />
+            <span class="theme-sample" data-empty="" aria-hidden="true">
+              <Icon name="alert" size={18} />
+            </span>
             <span class="theme-meta">
               <span class="theme-name">{l.name}</span>
             </span>
@@ -380,29 +471,29 @@ function ThemePicker(props: Acts & { packages?: readonly Package[] }) {
               }}
             />
             {l.offered ? (
-              <ThemePreview theme={l.offered.theme} />
+              <ThemeSample theme={l.offered.theme} shown={shown} plans={themes.choices.plans} />
             ) : (
-              <span class="mini-pair" data-empty="" aria-hidden="true" />
+              <span class="theme-sample" data-empty="" aria-hidden="true" />
             )}
             <span class="theme-meta">
               <span class="theme-name">{l.name}</span>
-              {l.offered && <PaletteDots theme={l.offered.theme} />}
+              <span class="theme-check" aria-hidden="true">
+                <Icon name="check" size={12} />
+              </span>
             </span>
-            {(l.offered?.theme.description ?? from(l)) !== undefined && (
-              <small class="theme-about" title={l.offered?.theme.description}>
-                {l.offered?.theme.description ?? from(l)}
-              </small>
-            )}
             {l.offered && (
               <small class="theme-modes">
+                <ModeIcons appearance={l.offered.theme.appearance} />
                 {[modes(l.offered.theme.appearance), l.offered.theme.description ? from(l) : undefined]
                   .filter(Boolean)
                   .join(" · ")}
               </small>
             )}
-            <span class="theme-check" aria-hidden="true">
-              <Icon name="check" size={12} />
-            </span>
+            {(l.offered?.theme.description ?? from(l)) !== undefined && (
+              <small class="theme-about" title={l.offered?.theme.description}>
+                {l.offered?.theme.description ?? from(l)}
+              </small>
+            )}
           </label>
         ),
       )}
@@ -585,11 +676,22 @@ function AddTheme(props: {
           if (!busy) void addFiles([...(e.dataTransfer?.files ?? [])]);
         }}
       >
-        <span class="theme-drop-text">{t("drop")}</span>
-        <label class="field" data-part="field">
-          <span class="label">{t("file")}</span>
+        <span class="theme-drop-icon" aria-hidden="true">
+          <Icon name="upload" size={16} />
+        </span>
+        <span class="theme-drop-words">
+          <span class="theme-drop-title">{t("drop")}</span>
+          <small class="theme-drop-about">{t("dropAbout", { limit: MAX_THEME_BYTES / 1024 })}</small>
+        </span>
+        <label
+          class="b-button theme-choose"
+          data-variant="secondary"
+          data-size="small"
+          data-disabled={busy ? "" : undefined}
+        >
           <input
             type="file"
+            class="theme-file"
             accept=".json,.jsonc,application/json"
             multiple
             disabled={busy}
@@ -599,6 +701,8 @@ function AddTheme(props: {
               await addFiles(files);
             }}
           />
+          <Icon name="file" size={14} />
+          {t("file")}
         </label>
       </div>
       <form
