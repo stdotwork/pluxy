@@ -1,7 +1,8 @@
 import type { Package } from "../api/packages";
 import { StateChip, type Tone } from "../base";
 import { Icon, type IconName } from "../icons";
-import { hasMark, ProviderMark } from "../parts";
+import { ToolMark } from "../pages/tools";
+import { hasMark, ProviderMark, seriesOf } from "../parts";
 import { strings } from "../strings";
 import {
   type Entry,
@@ -29,27 +30,28 @@ const t = strings("extensions.look", {
 });
 
 const KIND_ICON: Record<Kind, IconName> = {
-  provider: "accounts",
-  quota_reader: "usage",
+  provider: "plug",
+  quota_reader: "gauge",
   strategy: "routing",
   virtual_model: "routing",
-  rules: "key",
+  rules: "shield",
   hook: "pulse",
-  piece: "usage",
-  listener: "info",
-  command: "log",
+  piece: "grid",
+  listener: "bell",
+  command: "terminal",
   theme: "appearance",
   client: "tools",
 };
 
-function seriesOf(id: string): number {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
-  return (h % 6) + 1;
-}
-
-export function ExtMark(props: { entry: Pick<Entry, "id" | "kinds">; size?: "small" | "large" }) {
+export function ExtMark(props: { entry: Pick<Entry, "id" | "kinds" | "title">; size?: "small" | "large" }) {
   const e = props.entry;
+  const large = props.size === "large";
+  if (e.kinds.includes("client")) {
+    const id = e.id.slice(e.id.lastIndexOf("/") + 1).replace(/-setup$/, "");
+    return (
+      <ToolMark id={id === "grok" ? "grok-build" : id} name={e.title} size={large ? "large" : "medium"} />
+    );
+  }
   if (e.kinds.includes("provider") && hasMark(e.id)) return <ProviderMark extension={e.id} />;
   const first = e.kinds.find(isKind);
   return (
@@ -60,16 +62,16 @@ export function ExtMark(props: { entry: Pick<Entry, "id" | "kinds">; size?: "sma
       data-size={props.size}
       aria-hidden="true"
     >
-      <Icon name={first ? KIND_ICON[first] : "extensions"} size={props.size === "large" ? 20 : 15} />
+      <Icon name={first ? KIND_ICON[first] : "extensions"} size={large ? 24 : 16} />
     </span>
   );
 }
 
-const TRUST_TONE: Record<Trust["tier"], string> = {
-  bundled: "bundled",
-  verified: "verified",
-  unverified: "unverified",
-  revoked: "revoked",
+const TRUST_ICON: Record<Trust["tier"], IconName> = {
+  bundled: "extensions",
+  verified: "serving",
+  unverified: "info",
+  revoked: "alert",
 };
 
 export function TrustBadge(props: { trust: Trust }) {
@@ -77,13 +79,10 @@ export function TrustBadge(props: { trust: Trust }) {
     <span
       class="ext-trust"
       data-part="ext-trust"
-      data-tier={TRUST_TONE[props.trust.tier]}
+      data-tier={props.trust.tier}
       title={trustAbout(props.trust)}
     >
-      <Icon
-        name={props.trust.tier === "unverified" || props.trust.tier === "revoked" ? "info" : "check"}
-        size={12}
-      />
+      <Icon name={TRUST_ICON[props.trust.tier]} size={13} />
       {trustLabel(props.trust)}
     </span>
   );

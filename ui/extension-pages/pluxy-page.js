@@ -1,4 +1,132 @@
 const VERSION = 0;
+const PAGE_DEFAULTS = `
+@layer pluxy-page-defaults {
+  :where(html) {
+    background: var(--px-color-bg, Canvas);
+    color: var(--px-color-text, CanvasText);
+    scrollbar-width: thin;
+    scrollbar-color: var(--px-color-scrollbar) transparent;
+  }
+
+  :where(body) {
+    --page-space: calc(var(--px-space-unit, 4px) * var(--px-density, 1));
+    box-sizing: border-box;
+    margin: 0 auto;
+    max-inline-size: var(--px-size-width-wide, 1200px);
+    padding: clamp(1rem, 3vi, calc(var(--page-space) * 6));
+    font-family: var(--px-font-body, system-ui, sans-serif);
+    font-size: var(--px-font-size, 14px);
+    line-height: var(--px-font-line-height, 1.43);
+    font-feature-settings: var(--px-font-features, normal);
+  }
+
+  :where(h1, h2, h3, p, ul, ol, dl) {
+    margin-block: 0 calc(var(--page-space) * 3);
+  }
+
+  :where(h1, h2, h3) {
+    letter-spacing: -0.01em;
+    font-weight: var(--px-font-weight-strong, 600);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  :where(h1) {
+    font-size: var(--px-font-size-display, 28px);
+  }
+
+  :where(h2, h3) {
+    font-size: var(--px-font-size-heading, 15px);
+  }
+
+  :where(a[href]) {
+    color: var(--px-color-info-foreground, LinkText);
+    text-underline-offset: 0.18em;
+  }
+
+  :where([role="status"]) {
+    color: var(--px-color-text-muted, CanvasText);
+    font-size: var(--px-font-size-small, 12px);
+    overflow-wrap: anywhere;
+  }
+
+  :where(button + [role="status"]) {
+    margin-block-start: calc(var(--page-space) * 2);
+  }
+
+  :where(code, kbd, pre, samp) {
+    font-family: var(--px-font-mono, ui-monospace, monospace);
+  }
+
+  :where(time, output, table) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :where(button, input, select, textarea) {
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    color: inherit;
+    font: inherit;
+  }
+
+  :where(button, input[type="button"], input[type="submit"], input[type="reset"]) {
+    min-height: var(--px-size-control-main, 32px);
+    padding: calc(var(--page-space) * 1.25) calc(var(--page-space) * 3);
+    border: var(--px-shape-border, 1px) solid var(--px-color-control-border, ButtonBorder);
+    border-radius: var(--px-shape-radius, 8px);
+    background: var(--px-color-secondary, ButtonFace);
+    color: var(--px-color-secondary-foreground, ButtonText);
+    box-shadow: var(--px-shadow-control-edge, none);
+    font-weight: var(--px-font-weight-medium, 500);
+    cursor: pointer;
+  }
+
+  :where(button, input[type="button"], input[type="submit"], input[type="reset"]):where(:hover:not(:disabled)) {
+    background: var(--px-color-surface-raised, ButtonFace);
+  }
+
+  :where(button, input, select, textarea):where(:disabled) {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  :where(input:not([type]), input[type="text"], input[type="search"], input[type="number"],
+         input[type="email"], input[type="password"], input[type="url"], select, textarea) {
+    min-height: var(--px-size-control-main, 32px);
+    padding: var(--page-space) calc(var(--page-space) * 2);
+    border: var(--px-shape-border, 1px) solid var(--px-color-input-border, ButtonBorder);
+    border-radius: var(--px-shape-radius, 8px);
+    background: var(--px-color-input-fill, Field);
+  }
+
+  :where(input[type="checkbox"], input[type="radio"], input[type="range"]) {
+    accent-color: var(--px-color-accent);
+  }
+
+  :where(:focus-visible) {
+    outline: 2px solid var(--px-color-focus, Highlight);
+    outline-offset: 2px;
+  }
+
+  :where(table) {
+    border-collapse: collapse;
+  }
+
+  :where(th, td) {
+    padding: calc(var(--page-space) * 2) calc(var(--page-space) * 3);
+    border-block-end: var(--px-shape-border, 1px) solid var(--px-color-border, ButtonBorder);
+    text-align: start;
+  }
+}
+`;
+let defaults;
+
+function applyPageDefaults() {
+  if (defaults || !("adoptedStyleSheets" in document)) return;
+  defaults = new CSSStyleSheet();
+  defaults.replaceSync(PAGE_DEFAULTS);
+  document.adoptedStyleSheets = [defaults, ...document.adoptedStyleSheets];
+}
 
 /**
  * Says hello to the panel and resolves once it answers with the channel. Rejects when the page
@@ -65,6 +193,7 @@ export class PluxyPage {
     this._listeners = new Map();
     if (apply) {
       applyTheme(this.theme);
+      applyPageDefaults();
       this.on("theme", (t) => applyTheme(t));
     }
     port.onmessage = (e) => this._receive(e.data);
