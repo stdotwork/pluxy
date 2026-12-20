@@ -436,6 +436,8 @@ var commandExamples = map[string][]example{
 	},
 	"tool test": {
 		{"pluxy tool test claude-code", "check Claude Code's saved settings and send one small request inside pluxy"},
+		{"pluxy tool test claude-code --model claude-sonnet-5-5", "test this model with the saved key if you use a local forwarder"},
+		{"pluxy tool test codex --key-id <id>", "test a key from pluxy key list even without a saved connection"},
 	},
 	"switch cpa": {
 		{"pluxy switch cpa --dry-run", "say what moving from CLIProxyAPI to pluxy would do, and change nothing"},

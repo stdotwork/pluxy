@@ -41,8 +41,11 @@ func TestClientTestCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	installClientAddOns(t, base)
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
+	if r := runCLI(t, cliEnv, "tool", "test", "claude-code"); r.code != 1 || !strings.Contains(r.stderr, "--key-id") {
+		t.Errorf("test without add-on should explain the CLI override: %s", r)
+	}
+	installClientAddOns(t, base)
 
 	r := runCLI(t, cliEnv, "tool", "connect", "claude-code", "--model", "claude-sonnet-5-5")
 	if r.code != 0 {
@@ -135,15 +138,26 @@ func TestClientTestCLI(t *testing.T) {
 			if r.code != 1 || r.stdout != "" || !strings.Contains(r.stderr, tc.want) || !strings.Contains(r.stderr, "pluxy tool connect claude-code") || !strings.Contains(r.stderr, "restart Claude Code") {
 				t.Errorf("want exit 1, %s error and reconnect command, got %s", tc.want, r)
 			}
+			if tc.value == srv.URL {
+				for _, hint := range []string{"forwarder", "pluxy tool test claude-code", "--model", "--key-id"} {
+					if !strings.Contains(r.stderr, hint) {
+						t.Errorf("changed local address: missing %q in %q", hint, r.stderr)
+					}
+				}
+			}
 			if got := len(srv.ChatTokens()) - before; got != 0 {
 				t.Errorf("requests with mismatched settings = %d, want 0", got)
 			}
 
 			checkOverride := func(flag, value string) {
 				t.Helper()
+				before := len(srv.ChatTokens())
 				probe := runCLI(t, cliEnv, "tool", "test", "claude-code", flag, value)
-				if probe.code != 0 || !strings.Contains(probe.stdout, "claude-sonnet-5-5 answered") {
+				if probe.code != 0 || !strings.Contains(probe.stdout, "claude-sonnet-5-5 answered") || !strings.Contains(probe.stdout, "inside pluxy") {
 					t.Errorf("diagnostic with %s: %s", flag, probe)
+				}
+				if got := len(srv.ChatTokens()) - before; got != 1 {
+					t.Errorf("requests with %s = %d, want 1", flag, got)
 				}
 			}
 			if tc.field != "model" {
@@ -166,4 +180,21 @@ func TestClientTestCLI(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, "claude-sonnet-5-5 answered") || !strings.Contains(r.stdout, "inside pluxy") {
 		t.Errorf("custom address should allow a test inside pluxy: %s", r)
 	}
+
+	t.Run("same local address without a connection record", func(t *testing.T) {
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if r := runCLI(t, cliEnv, "tool", "disconnect", "claude-code"); r.code != 0 {
+			t.Fatalf("disconnect: %s", r)
+		}
+		manual := strings.NewReplacer(settings.Env["ANTHROPIC_BASE_URL"], srv.URL, toolKey, clientKey).Replace(string(b))
+		if err := os.WriteFile(path, []byte(manual), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r := runCLI(t, cliEnv, "tool", "test", "claude-code")
+		if r.code != 0 || !strings.Contains(r.stdout, "claude-sonnet-5-5 answered") || !strings.Contains(r.stdout, "inside pluxy") {
+			t.Errorf("same local address after manual setup: %s", r)
+		}
+	})
 }
