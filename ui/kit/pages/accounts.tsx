@@ -1,7 +1,7 @@
 import { type ComponentChildren, Fragment } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions } from "../api";
-import { Button, Empty, LinkButton, PlanPill, SegmentedControl, Select, StateChip } from "../base";
+import { Button, Empty, LinkButton, PlanPill, Search, SegmentedControl, Select, StateChip } from "../base";
 import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
@@ -16,8 +16,8 @@ import {
   type RunFix,
   StatePane,
   StatusLine,
+  StatusMark,
   staleWords,
-  statusTone,
   tryAgainWord,
   useFix,
   useNaming,
@@ -105,6 +105,9 @@ const t = strings("accounts", {
   addTo: "Add an account for {provider}",
   windowLeft: "{window} left",
   resetsHead: "Resets",
+  about: "About {title}",
+  fromHome: "From your home",
+  sectionServing: "{serving} of {total} serving",
 });
 
 export const ACCOUNTS_POLL_MS = 10_000;
@@ -275,15 +278,8 @@ function AccountCard(props: {
   const quiet = (s.kind === "serving" || s.kind === "kept_aside") && !s.sentence;
   const hasReading = line.windows.some((w) => w.member?.usedPercent !== undefined);
   const waitingBars = s.group === "waiting" && hasReading;
-  const bars = (quiet || s.kind === "quota_only") && line.windows.length > 0;
+  const bars = ((quiet || s.kind === "quota_only") && line.windows.length > 0) || waitingBars;
   const select = props.select;
-  const head = (
-    <a class="ac-card-head" href={accountHref(a.id)}>
-      <span class="al-dot" data-tone={statusTone(s.group)} aria-hidden="true" />
-      <span class="ac-card-name">{line.name}</span>
-      {line.plan && <PlanPill name={line.plan.name} step={line.plan.step} about={line.plan.about} />}
-    </a>
-  );
   return (
     <li
       class="ac-card"
@@ -293,8 +289,8 @@ function AccountCard(props: {
       data-selected={select?.checked ? "" : undefined}
       style={{ "--b-colour": providerColour(a.extension) }}
     >
-      {select ? (
-        <div class="ac-card-top">
+      <div class="ac-card-top">
+        {select && (
           <label class="al-pick">
             <input
               type="checkbox"
@@ -306,37 +302,38 @@ function AccountCard(props: {
               onChange={(e) => select.onChange(e.currentTarget.checked)}
             />
           </label>
-          {head}
-        </div>
-      ) : (
-        head
-      )}
+        )}
+        <a class="ac-card-head" href={accountHref(a.id)}>
+          <StatusMark group={s.group} />
+          <span class="ac-card-name">{line.name}</span>
+        </a>
+        {line.plan && <PlanPill name={line.plan.name} step={line.plan.step} about={line.plan.about} />}
+        {s.kind === "quota_only" && <StateChip tone="muted">{s.word}</StateChip>}
+      </div>
       {bars ? (
         <div class="ac-card-windows">
-          {s.kind === "quota_only" && <StateChip tone="muted">{s.word}</StateChip>}
+          {s.kind !== "quota_only" && !waitingBars && <span class="sr-only">{s.word}. </span>}
           {line.windows.map((w) => (
             <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} />
           ))}
         </div>
       ) : quiet ? (
         <p class="ac-card-quiet">
+          <span class="sr-only">{s.word}. </span>
           {plainLine({ requests: props.requests, key: a.kind === "api_key", windows: line.windowsState })}
         </p>
-      ) : (
-        <>
+      ) : null}
+      {(!quiet || waitingBars) && s.kind !== "quota_only" && (
+        <div class="ac-card-note">
           <StatusLine status={s} ids={ids} chip={s.kind !== "serving"} />
-          {waitingBars && (
-            <div class="ac-card-windows">
-              {line.windows.map((w) => (
-                <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} />
-              ))}
-            </div>
-          )}
-        </>
+        </div>
       )}
-      {s.fix && (
+      {(s.fix || a.source === "home") && (
         <div class="ac-card-fix">
-          <FixButton account={a} fix={s.fix} name={line.name} quiet={props.quietFix} run={props.run} />
+          {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
+          {s.fix && (
+            <FixButton account={a} fix={s.fix} name={line.name} quiet={props.quietFix} run={props.run} />
+          )}
         </div>
       )}
     </li>
@@ -360,6 +357,7 @@ const lineSelect = (select: Selection | undefined, line: Line): LineSelect | und
 
 function GroupBlock(props: {
   group: PoolGroup;
+  section: string;
   view: View;
   now: number;
   requests: (id: string) => number | undefined;
@@ -368,19 +366,52 @@ function GroupBlock(props: {
   select?: Selection;
 }) {
   const { group, now, select } = props;
-  const routingLink = group.key === "aside" ? routingFix() : undefined;
+  const routing = group.key === "aside" ? routingFix() : undefined;
+  const link = routing?.kind === "link" ? { href: routing.href, label: routing.label } : undefined;
   const heads = headsOf(group.lines);
+  const hintId = `${props.section}-${group.key}-${group.access}-hint`;
+  const [open, setOpen] = useState(false);
   return (
     <div class="accounts-pool" data-part="account-pool" data-pool={group.key}>
       <div class="accounts-pool-head">
-        <h3 class="accounts-pool-title">{group.title}</h3>
+        <span class="accounts-pool-label">
+          <h3 class="accounts-pool-title">{group.title}</h3>
+          <span class="accounts-pool-count num" aria-hidden="true">
+            {group.lines.length}
+          </span>
+          {group.hint && (
+            <button
+              type="button"
+              class="accounts-help"
+              aria-label={t("about", { title: group.title })}
+              aria-expanded={open ? "true" : "false"}
+              aria-controls={hintId}
+              title={group.hint}
+              onClick={() => setOpen(!open)}
+            >
+              <Icon name="info" size={14} />
+            </button>
+          )}
+        </span>
+        {props.view === "list" && heads.length > 0 && (
+          <span class="al-head" aria-hidden="true">
+            <span class="al-head-windows">
+              {heads.map((w) => (
+                <span class="al-head-window" key={w.seconds}>
+                  <span>{t("windowLeft", { window: w.label })}</span>
+                  <span class="al-head-reset">{t("resetsHead")}</span>
+                </span>
+              ))}
+            </span>
+          </span>
+        )}
         {group.hint && (
-          <p class="accounts-pool-hint">
+          <p class="accounts-pool-hint" id={hintId} hidden={!open}>
             {group.hint}
-            {routingLink && routingLink.kind === "link" && (
+            {link && (
               <>
                 {" "}
-                <a href={routingLink.href}>{routingLink.label}</a>
+                <a href={link.href}>{link.label}</a>
               </>
             )}
           </p>
@@ -402,20 +433,6 @@ function GroupBlock(props: {
         </ul>
       ) : (
         <ul class="al-rows" data-headed={heads.length > 0 ? "" : undefined}>
-          {heads.length > 0 && (
-            <li class="al-head" aria-hidden="true">
-              <span />
-              <span class="al-head-windows">
-                {heads.map((w) => (
-                  <span class="al-head-window" key={w.seconds}>
-                    <span>{t("windowLeft", { window: w.label })}</span>
-                    <span class="al-head-reset">{t("resetsHead")}</span>
-                  </span>
-                ))}
-              </span>
-              <span />
-            </li>
-          )}
           {group.lines.map((line) => (
             <AccountLine
               key={line.account.id}
@@ -447,9 +464,21 @@ function headsOf(lines: Line[]): Line["windows"] {
   return lines.every(fits) ? heads : [];
 }
 
+function Emphasised(props: { text: string; figure: string; class: string }) {
+  const at = props.text.indexOf(props.figure);
+  if (at < 0) return <>{props.text}</>;
+  return (
+    <>
+      {props.text.slice(0, at)}
+      <span class={props.class}>{props.figure}</span>
+      {props.text.slice(at + props.figure.length)}
+    </>
+  );
+}
+
 function SectionBlock(props: { section: Section; children: ComponentChildren }) {
   const s = props.section;
-  const id = `accounts-${s.extension.replace(/[^a-z0-9-]/gi, "-")}`;
+  const id = sectionId(s);
   return (
     <section
       class="accounts-section"
@@ -458,11 +487,44 @@ function SectionBlock(props: { section: Section; children: ComponentChildren }) 
       style={{ "--b-colour": providerColour(s.extension) }}
     >
       <header class="accounts-section-head">
-        <ProviderMark extension={s.extension || undefined} size="small" />
-        <h2 class="accounts-section-name" id={id}>
-          {s.name}
-        </h2>
-        <span class="accounts-section-sum">{s.summary}</span>
+        <span class="accounts-section-tile" aria-hidden="true">
+          <ProviderMark extension={s.extension || undefined} />
+        </span>
+        <span class="accounts-section-who">
+          <h2 class="accounts-section-name" id={id}>
+            {s.name}
+          </h2>
+          <span class="accounts-section-meta">
+            <span class="num">{t("sectionServing", { serving: s.serving, total: s.total })}</span>
+            {s.plans.length > 0 && (
+              <span class="accounts-section-plans">
+                {s.plans.map((plan) => (
+                  <PlanPill key={plan.name} name={plan.name} step={plan.step} about={plan.about} />
+                ))}
+              </span>
+            )}
+          </span>
+        </span>
+        {s.summary && (
+          <span class="accounts-section-pool">
+            {s.pool && (
+              <span
+                class="accounts-section-meter"
+                data-level={s.pool.left <= 0 ? "out" : undefined}
+                aria-hidden="true"
+              >
+                <span style={{ width: `${s.pool.left}%` }} />
+              </span>
+            )}
+            <span class="accounts-section-sum">
+              {s.pool ? (
+                <Emphasised text={s.summary} figure={`${s.pool.left}%`} class="accounts-section-left num" />
+              ) : (
+                s.summary
+              )}
+            </span>
+          </span>
+        )}
         {s.extension && (
           <a
             class="accounts-section-add"
@@ -470,7 +532,7 @@ function SectionBlock(props: { section: Section; children: ComponentChildren }) 
             aria-label={t("addTo", { provider: s.name })}
             title={t("addTo", { provider: s.name })}
           >
-            <Icon name="plus" size={14} />
+            <Icon name="plus" size={16} />
           </a>
         )}
       </header>
@@ -478,6 +540,8 @@ function SectionBlock(props: { section: Section; children: ComponentChildren }) 
     </section>
   );
 }
+
+const sectionId = (s: Section) => `accounts-${s.extension.replace(/[^a-z0-9-]/gi, "-") || "other"}`;
 
 function useAddress(): [Address, (a: Address) => void] {
   const [address, setAddress] = useState<Address>(() => accountsAddress(location.hash));
@@ -495,16 +559,29 @@ function useAddress(): [Address, (a: Address) => void] {
   return [address, change];
 }
 
+const SHOW_GROUP: Record<Show, AccountStatus["group"]> = {
+  needs: "needs",
+  serving: "serving",
+  waiting: "waiting",
+  unchecked: "unchecked",
+  aside: "aside",
+  quota: "aside",
+  off: "off",
+};
+
 function Facts(props: { facts: Fact[]; showing?: Show; onShow: (show?: Show) => void }) {
   return (
     <p class="accounts-facts" data-part="account-facts">
       {props.facts.map((fact, i) => {
         const show = fact.show;
         const on = show !== undefined && show === props.showing;
+        const words = <Emphasised text={fact.text} figure={String(fact.count)} class="accounts-fact-n num" />;
         return (
           <Fragment key={fact.text}>
             {show === undefined ? (
-              <span class="accounts-fact">{fact.text}</span>
+              <span class="accounts-fact" data-total="">
+                {words}
+              </span>
             ) : (
               <button
                 type="button"
@@ -515,13 +592,16 @@ function Facts(props: { facts: Fact[]; showing?: Show; onShow: (show?: Show) => 
                 title={on ? t("showAll") : t("showOnly")}
                 onClick={() => props.onShow(on ? undefined : show)}
               >
-                {fact.text}
+                <StatusMark group={SHOW_GROUP[show]} />
+                {words}
               </button>
             )}
             {i < props.facts.length - 1 && (
               <>
                 <span class="sr-only">, </span>
-                <span aria-hidden="true"> · </span>
+                <span class="accounts-fact-sep" aria-hidden="true">
+                  {" · "}
+                </span>
               </>
             )}
           </Fragment>
@@ -815,17 +895,9 @@ export function AccountsPage() {
           <Facts facts={facts} showing={address.show} onShow={(show) => setAddress({ ...address, show })} />
           <div class="accounts-tools">
             {(list.length > SEARCH_ABOVE || query !== "") && (
-              <label class="accounts-find">
-                <Icon name="search" size={14} />
-                <span class="sr-only">{t("find")}</span>
-                <input
-                  data-slot="input"
-                  type="search"
-                  placeholder={t("find")}
-                  value={query}
-                  onInput={(e) => setQuery(e.currentTarget.value)}
-                />
-              </label>
+              <span class="accounts-find">
+                <Search label={t("find")} value={query} onInput={setQuery} />
+              </span>
             )}
             {list.length >= 2 && (
               <Select
@@ -842,7 +914,7 @@ export function AccountsPage() {
               />
             )}
             {list.length >= 2 && !selecting && (
-              <Button variant="ghost" size="small" onClick={() => setSelecting(true)}>
+              <Button variant="secondary" size="small" icon="check" onClick={() => setSelecting(true)}>
                 {t("select")}
               </Button>
             )}
@@ -883,6 +955,7 @@ export function AccountsPage() {
                 {section.groups.map((group) => (
                   <GroupBlock
                     key={group.key + group.access}
+                    section={sectionId(section)}
                     group={group}
                     view={view}
                     now={now}

@@ -1,5 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import { problem } from "../api";
+import { Icon } from "../icons";
 import { providerName } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -77,6 +78,9 @@ export function AuthImport() {
     <section class="auth-import" data-part="auth-import">
       <h2>{t("title")}</h2>
       <div class="auth-import-row">
+        <span class="way-icon" aria-hidden="true">
+          <Icon name="upload" size={16} />
+        </span>
         <p>{t("ask")}</p>
         <Button disabled={busy} busy={busy} onClick={() => input.current?.click()}>
           {t("choose")}

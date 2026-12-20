@@ -350,6 +350,29 @@ test("accounts of one AI service sit in a group per way they are paid: pooled, k
   );
 });
 
+test("each group's About button opens and closes the hint it controls", async () => {
+  const page = await mount([
+    reply(
+      account("sub-1", { kind: "oauth" }),
+      account("sub-2", { kind: "oauth" }),
+      account("key-1", { kind: "api_key" }),
+    ),
+  ]);
+  const help = all(page.root, "button").find((n) => attr(n, "aria-label") === "About Subscriptions · pooled");
+  if (!help) throw new Error("no About button for the pooled group");
+  const hint = all(page.root, "p").find((n) => attr(n, "id") === attr(help, "aria-controls"));
+  if (!hint) throw new Error("the About button controls no hint");
+  expect(hint.textContent).toContain("pluxy shares Claude requests between them");
+  expect(attr(help, "aria-expanded")).toBe("false");
+  expect(attr(hint, "hidden")).toBeDefined();
+  await click(help);
+  expect(attr(help, "aria-expanded")).toBe("true");
+  expect(attr(hint, "hidden")).toBeUndefined();
+  await click(help);
+  expect(attr(help, "aria-expanded")).toBe("false");
+  expect(attr(hint, "hidden")).toBeDefined();
+});
+
 test("Find an account matches a public ID and a provider's name, and says when nothing matches", async () => {
   const page = await mount([
     reply(

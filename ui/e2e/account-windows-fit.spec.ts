@@ -178,7 +178,7 @@ async function expectWhole(page: Page, where: string, shows?: RegExp) {
 }
 
 async function expectAligned(page: Page) {
-  const positions = await page.locator(".al-rows[data-headed]").evaluateAll((groups) =>
+  const positions = await page.locator(".accounts-pool:has(> .al-rows[data-headed])").evaluateAll((groups) =>
     groups.map((group) => {
       const edges = (selector: string) =>
         [...group.querySelectorAll(selector)].slice(0, 2).map((el) => {
