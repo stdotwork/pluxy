@@ -2,6 +2,7 @@
 @import "./homeRows.css";
 @import "./homeCards.css";
 @import "./homeLanes.css";
+@import "./homeOut.css";
 
 @layer kit {
   .home-fresh {
@@ -1010,7 +1011,8 @@
   .ha-share-row {
     display: flex;
     align-items: center;
-    min-height: 22px;
+    min-height: 24px;
+    margin-block: -1px;
     gap: calc(var(--b-s) * 2);
     min-width: 0;
     color: var(--px-color-text);

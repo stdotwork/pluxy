@@ -30,7 +30,16 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { formatTime, fullTime, relativeTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, HeadContext, Notice, PageHead, useKit, usePoll, usePref } from "../ui";
+import {
+  BUSY_SHOWS_AFTER_MS,
+  HeadContext,
+  Notice,
+  PageHead,
+  useCoreEvents,
+  useKit,
+  usePoll,
+  usePref,
+} from "../ui";
 import {
   countsLine,
   groupAccounts,
@@ -97,6 +106,8 @@ const t = strings("home", {
 });
 
 export const HOME_POLL_MS = 60_000;
+export const HOME_EVENTS = ["account.changed", "core.started"] as const;
+export const EVENT_SETTLE_MS = 250;
 export const FAILED_READ = 200;
 const VIEW_PREF = "home-view";
 const NEEDS_SHOWN = 3;
@@ -183,6 +194,13 @@ function useRound() {
     void run();
   }, [run]);
   usePoll(run, HOME_POLL_MS);
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(settling.current), []);
+  useCoreEvents(HOME_EVENTS, (signal) => {
+    if (signal.kind !== "event" || document.visibilityState !== "visible") return;
+    clearTimeout(settling.current);
+    settling.current = setTimeout(() => void again(), EVENT_SETTLE_MS);
+  });
   return { round, run, again };
 }
 

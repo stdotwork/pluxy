@@ -291,8 +291,7 @@ function poolMember(m: Member, seconds: number, now: number): PoolMember {
     member.resetsAt = resetsAt;
     member.windowMs = seconds * 1000;
   }
-  if (out || (m.condition.group === "waiting" && left === undefined))
-    member.note = statusWord(m.account, m.condition);
+  if (out || m.condition.group === "waiting") member.note = statusWord(m.account, m.condition);
   if (
     m.condition.group === "waiting" &&
     limit !== undefined &&
@@ -772,6 +771,26 @@ export function glanceOf(
   const used = week?.get(provider.extension);
   if (used) glance.week = used;
   return glance;
+}
+
+export interface Outage {
+  waiting: Member[];
+  carriers: Member[];
+  back?: number;
+}
+
+const untilOf = (m: Member) => m.condition.until ?? Number.POSITIVE_INFINITY;
+
+export function outageOf(g: ProviderGlance): Outage | undefined {
+  const members = g.main.flatMap((x) => x.members).filter((m) => !m.unchecked);
+  const waiting = members
+    .filter((m) => m.condition.group === "waiting")
+    .sort((a, b) => untilOf(a) - untilOf(b));
+  if (waiting.length === 0) return undefined;
+  const carriers = members.filter((m) => m.condition.group === "serving");
+  const outage: Outage = { waiting, carriers };
+  if (g.provider.back !== undefined) outage.back = g.provider.back;
+  return outage;
 }
 
 export function weekByProvider(groups: UsageGroup[]): Map<string, { requests: number; failed: number }> {
