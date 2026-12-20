@@ -425,6 +425,9 @@ export function HomePage() {
       actions={
         <>
           <Freshness at={accounts.at} />
+          <Button variant="ghost" icon="refresh" onClick={refresh}>
+            {t("refresh")}
+          </Button>
           {hasAccounts && (
             <SegmentedControl
               label={quotaViewLabel()}
@@ -433,9 +436,6 @@ export function HomePage() {
               onChange={setView}
             />
           )}
-          <Button variant="ghost" icon="refresh" onClick={refresh}>
-            {t("refresh")}
-          </Button>
         </>
       }
     />

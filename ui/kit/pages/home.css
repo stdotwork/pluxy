@@ -15,14 +15,13 @@
       margin-inline-start: auto;
     }
 
-    .home-fresh + .b-segmented {
-      order: 1;
+    .home-fresh ~ .b-segmented {
       flex-basis: 100%;
       flex-wrap: wrap;
       min-width: 0;
     }
 
-    .home-fresh + .b-segmented .b-segment {
+    .home-fresh ~ .b-segmented .b-segment {
       flex: 1 0 auto;
       justify-content: center;
     }

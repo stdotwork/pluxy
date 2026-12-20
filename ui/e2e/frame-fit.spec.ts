@@ -150,7 +150,7 @@ test("the default frame uses its bundled font and aligns the heading with the pa
   });
   expect.soft(typography.family).toContain("Inter Variable");
   expect.soft(typography.loaded).toBe(true);
-  for (const width of [1280, 390]) {
+  for (const width of [1280, 390, 540, 541]) {
     await page.setViewportSize({ width, height: 800 });
     await expect
       .poll(async () => {
@@ -160,8 +160,14 @@ test("the default frame uses its bundled font and aligns the heading with the pa
       })
       .toBeLessThan(1);
     await expectStripHolds(page, "Home");
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    const selected = page.getByRole("radio", { name: "By provider", exact: true });
+    await refresh.focus();
+    await page.keyboard.press("Tab");
+    await expect(selected).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(refresh).toBeFocused();
     if (width === 390) {
-      const refresh = page.getByRole("button", { name: "Refresh", exact: true });
       const center = (el: Element) => {
         const r = el.getBoundingClientRect();
         return r.y + r.height / 2;
