@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import type { ClientKey } from "../api/config";
 import type { SetupClient } from "../api/setup";
-import { Button } from "../base";
+import { Button, SegmentedControl } from "../base";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -116,26 +116,17 @@ export function ConnectionCard(props: {
         </header>
       )}
       <div class="connection-body">
-        <div
-          class="b-segmented connection-speaks"
-          data-part="segmented"
-          role="radiogroup"
-          aria-label={t("speaks")}
-        >
-          {SPEAKS.map((s) => (
-            <label key={s} class="b-segment connection-speak" data-part="segment">
-              <input
-                type="radio"
-                class="b-segment-input"
-                name={`${id}-speaks`}
-                value={s}
-                checked={speaks === s}
-                onChange={() => setSpeaks(s)}
-              />
-              <ProviderMark extension={SPEAKS_MARK[s]} size="small" />
-              {t(s)}
-            </label>
-          ))}
+        <div class="connection-speaks">
+          <SegmentedControl
+            label={t("speaks")}
+            value={speaks}
+            onChange={setSpeaks}
+            choices={SPEAKS.map((s) => ({
+              value: s,
+              label: t(s),
+              mark: <ProviderMark extension={SPEAKS_MARK[s]} size="small" />,
+            }))}
+          />
         </div>
         {url ? (
           <div class="connection-field">

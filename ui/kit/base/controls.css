@@ -69,6 +69,7 @@
     position: relative;
     display: inline-flex;
     align-items: center;
+    gap: calc(var(--b-s) * 1.5);
     height: max(20px, calc(var(--px-size-control) - 4px));
     padding: 0 calc(var(--b-s) * 2.5);
     border-radius: max(0px, calc(var(--px-shape-radius) - 2px));
@@ -103,6 +104,22 @@
   .b-segment:has(:focus-visible) {
     outline: 2px solid var(--px-color-focus);
     outline-offset: -2px;
+  }
+
+  .b-choice-mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    opacity: 0.7;
+    filter: grayscale(1);
+    transition:
+      opacity var(--b-t),
+      filter var(--b-t);
+  }
+
+  :is(.b-tab:is(:hover, [aria-selected="true"]), .b-segment:is(:hover, :has(:checked))) .b-choice-mark {
+    opacity: 1;
+    filter: none;
   }
 
   .b-segmented:disabled .b-segment {

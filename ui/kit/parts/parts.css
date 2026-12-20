@@ -1125,31 +1125,17 @@
     padding: calc(var(--s) * 4);
   }
 
-  .connection-speaks.b-segmented {
+  .connection-speaks > .b-segmented {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
   }
 
-  .connection-speak.b-segment {
+  .connection-speaks .b-segment {
     justify-content: center;
-    gap: calc(var(--s) * 1.5);
     min-width: 0;
     height: calc(var(--px-size-control) - 2px);
     padding-inline: calc(var(--s) * 2);
-  }
-
-  .connection-speak [data-part="provider-mark"] {
-    opacity: 0.7;
-    filter: grayscale(1);
-    transition:
-      opacity var(--t),
-      filter var(--t);
-  }
-
-  .connection-speak:is(:hover, :has(:checked)) [data-part="provider-mark"] {
-    opacity: 1;
-    filter: none;
   }
 
   .connection-field {
