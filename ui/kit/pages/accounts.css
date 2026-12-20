@@ -190,8 +190,7 @@
 
   .al-rows {
     display: grid;
-    grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr) auto;
-    column-gap: calc(var(--b-s) * 4);
+    grid-template-columns: minmax(0, 1fr);
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -203,10 +202,6 @@
 
   .accounts-pool:is([data-pool="aside"], [data-pool="quota"]) .al-rows {
     background: none;
-  }
-
-  .accounts-page[data-selecting] .al-rows {
-    grid-template-columns: auto minmax(11rem, 15rem) minmax(0, 1fr) auto;
   }
 
   .al-row {
@@ -402,7 +397,7 @@
     gap: calc(var(--b-s) * 4);
     padding: calc(var(--b-s) * 1.5) calc(var(--b-s) * 3) 0;
     color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-label, 11px);
+    font-size: var(--px-font-size-small);
   }
 
   .accounts-page[data-selecting] .al-head::before {
@@ -427,11 +422,48 @@
 
   .al-head-window > span {
     overflow: hidden;
+    font-size: var(--px-font-size-label, 11px);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
   @container (min-width: 901px) {
+    .accounts-page[data-view="list"] .accounts-sections {
+      grid-template-columns: minmax(11rem, 24%) minmax(0, 1fr) fit-content(9rem);
+      column-gap: calc(var(--b-s) * 4);
+    }
+
+    .accounts-page[data-view="list"][data-selecting] .accounts-sections {
+      grid-template-columns: auto minmax(11rem, 20%) minmax(0, 1fr) fit-content(9rem);
+    }
+
+    .accounts-page[data-view="list"] :is(.accounts-section, .accounts-pool, .al-rows) {
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      column-gap: inherit;
+    }
+
+    .accounts-section-head,
+    .accounts-pool-head {
+      grid-column: 1 / -1;
+    }
+
+    .al-act {
+      flex-wrap: wrap;
+    }
+
+    .al-act .al-fix,
+    .al-act .b-button {
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+
+    .al-act .b-button {
+      height: auto;
+      min-height: var(--b-button-h);
+      white-space: normal;
+    }
+
     .al-rows[data-headed] .al-windows .al-window {
       grid-template-columns: minmax(2.5rem, 1fr) 2.8em 11.5em;
     }
@@ -505,12 +537,7 @@
     font-size: var(--px-font-size-small);
   }
 
-  @container (max-width: 900px) {
-    .al-rows,
-    .accounts-page[data-selecting] .al-rows {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
+  @container (width < 901px) {
     .al-head {
       display: none;
     }

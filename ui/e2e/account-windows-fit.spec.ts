@@ -114,6 +114,53 @@ async function expectWhole(page: Page, where: string, shows?: RegExp) {
   }
 }
 
+async function expectAligned(page: Page) {
+  const positions = await page.locator(".al-rows[data-headed]").evaluateAll((groups) =>
+    groups.map((group) => {
+      const edges = (selector: string) =>
+        [...group.querySelectorAll(selector)].slice(0, 2).map((el) => {
+          const { left, right } = el.getBoundingClientRect();
+          return [left, right];
+        });
+      return {
+        labels: edges(".al-head-window"),
+        headings: edges(".al-head-reset"),
+        bars: edges(".al-window-track"),
+        left: edges(".al-window-left"),
+        resets: edges(".al-window-reset"),
+      };
+    }),
+  );
+  expect(positions.length).toBeGreaterThan(1);
+  for (const group of positions) {
+    for (const columns of Object.values(group)) expect(columns).toHaveLength(2);
+    expect(group.headings).toEqual(group.resets);
+    expect(group).toEqual(positions[0]);
+  }
+}
+
+test("quota columns align across providers with different actions, including during keyboard selection", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  await expect(page.locator(".al-head").first()).toBeVisible();
+  await expectAligned(page);
+  await page.getByRole("button", { name: "Select", exact: true }).press("Enter");
+  const pick = page.getByRole("checkbox", { name: "Select Studio" });
+  await pick.press("Space");
+  await expect(pick).toBeChecked();
+  await expectAligned(page);
+  await expectWhole(page, "Selecting");
+  await page.setViewportSize({ width: 1184, height: 800 });
+  await expectAligned(page);
+  await expectWhole(page, "Selecting in a narrower list");
+  await page.getByRole("button", { name: "Done", exact: true }).press("Enter");
+  await expect(pick).toHaveCount(0);
+  await expectAligned(page);
+});
+
 for (const view of WIDTHS) {
   for (const { name, at } of MOMENTS) {
     for (const locale of ["en-US", "de-DE"]) {
