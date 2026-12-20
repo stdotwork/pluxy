@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -610,8 +612,19 @@ func TestUnlinkWhileWaitingSaysItWasWithdrawn(t *testing.T) {
 	}
 }
 
+func TestDeviceExplainsARefusedConnectionToItsHome(t *testing.T) {
+	p := newPair(t)
+	p.node.dialIP = func(context.Context, string, string) (net.Conn, error) {
+		return nil, syscall.ECONNREFUSED
+	}
+	online, err := p.node.session(t.Context(), &homeLink{Address: p.srv.URL})
+	if online || err == nil || err.Error() != "the connection to your home was refused. Check that pluxy is running there." {
+		t.Fatalf("online %t, error %v", online, err)
+	}
+}
+
 func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
-	for _, code := range []websocket.StatusCode{websocket.StatusPolicyViolation, websocket.StatusNormalClosure} {
+	for _, code := range []websocket.StatusCode{websocket.StatusPolicyViolation, websocket.StatusNormalClosure, websocket.StatusGoingAway} {
 		t.Run(code.String(), func(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
@@ -624,6 +637,11 @@ func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
 				}
 				var m message
 				_ = wsjson.Read(r.Context(), ws, &m)
+				if code == websocket.StatusGoingAway {
+					_ = wsjson.Write(r.Context(), ws, message{Type: msgHello, CoreID: homeID})
+					_ = ws.Close(code, "")
+					return
+				}
 				_ = ws.Close(code, "bye")
 			})
 			srv := httptest.NewServer(mux)
@@ -657,6 +675,9 @@ func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
 			})
 			if s := n.Status(); s.State != management.LinkLinked {
 				t.Fatalf("after close %s, device state is %+v, want linked", code, s)
+			}
+			if s := n.Status(); code == websocket.StatusGoingAway && s.LastError != "the connection to the home ended" {
+				t.Errorf("last error after the home stopped: %q", s.LastError)
 			}
 			if _, err := os.Stat(path); err != nil {
 				t.Fatalf("home-link.json missing after close %s: %v", code, err)
