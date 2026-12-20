@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { type ClientKey, problem, type UsageGroup, type UsageSummary } from "../api";
 import { Slot } from "../extensions/slot";
-import { keyName, Phases, providerName, StatePane, timeTaken, useNaming } from "../parts";
+import { keyName, Phases, providerName, RefreshButton, StatePane, timeTaken, useNaming } from "../parts";
 import { exactMoney, money } from "../parts/cost";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
@@ -34,7 +34,6 @@ import { UsagePrices } from "./usagePrices";
 const t = strings("usage", {
   fromExtensions: "From extensions",
   title: "Usage",
-  refresh: "Refresh",
   range: "Range",
   h24: "24 hours",
   d7: "7 days",
@@ -354,11 +353,7 @@ export function UsagePage() {
       <div class="activity" data-part="activity">
         <PageHead
           title={t("title")}
-          actions={
-            <Button onClick={refresh} disabled={summary.loading}>
-              {t("refresh")}
-            </Button>
-          }
+          actions={<RefreshButton onClick={refresh} disabled={summary.loading} />}
         />
         <RecordOff />
       </div>
@@ -366,14 +361,7 @@ export function UsagePage() {
   }
   return (
     <div class="activity" data-part="activity">
-      <PageHead
-        title={t("title")}
-        actions={
-          <Button onClick={refresh} disabled={summary.loading}>
-            {t("refresh")}
-          </Button>
-        }
-      />
+      <PageHead title={t("title")} actions={<RefreshButton onClick={refresh} disabled={summary.loading} />} />
       <div class="usage-top">
         <div class="usage-filter">
           {picked && (
