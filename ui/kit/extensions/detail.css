@@ -71,7 +71,6 @@
     margin: 0;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
 
@@ -368,7 +367,6 @@
     grid-template-columns: minmax(8em, 0.3fr) minmax(0, 1fr);
     gap: calc(var(--s) * 3);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
   }
 
   .ext-fact dt {

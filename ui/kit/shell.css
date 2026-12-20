@@ -525,7 +525,6 @@
   .sb-status-text span {
     color: var(--px-color-nav-muted);
     font-weight: 400;
-    font-variant-numeric: tabular-nums;
   }
 
   .shell[data-frame="rail"] .sb {

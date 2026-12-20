@@ -2,16 +2,24 @@ import { type ComponentChildren, render } from "preact";
 import { useState } from "preact/hooks";
 import {
   Button,
+  CardHeader,
+  ControlRow,
+  CopyButton,
   Dialog,
   Empty,
   Group,
   GroupLabel,
   GroupRow,
+  Hero,
+  KeyRow,
+  LIST_COLUMNS,
+  MenuButton,
   PageHeader,
   PlanPill,
   type PoolMember,
   ProviderPlanPill,
   Search,
+  SectionHeading,
   SegmentedControl,
   Select,
   Skeleton,
@@ -21,8 +29,11 @@ import {
   type Timers,
   ToastStack,
   Toasts,
+  ToggleRow,
+  TraceId,
   WindowMeter,
 } from "../../kit/base";
+import { StatePane } from "../../kit/parts/statePane";
 import { Badge, Choices, ConfirmButton, Notice, Button as OldButton, Switch } from "../../kit/ui";
 
 const now = Date.now();
@@ -143,6 +154,9 @@ function Base() {
   const [on, setOn] = useState(true);
   const [off, setOff] = useState(false);
   const [look, setLook] = useState<"list" | "cards">("list");
+  const [lanOn, setLanOn] = useState(false);
+  const [tlsOn, setTlsOn] = useState(true);
+  const [picked, setPicked] = useState("");
   return (
     <div class="sb">
       <PageHeader
@@ -460,6 +474,161 @@ function Base() {
           <Notice tone="info">pluxy keeps a backup before it changes a file.</Notice>
         </Section>
 
+        <Section title="Headings" wide>
+          <div class="sb-stack">
+            <div>
+              <SectionHeading
+                count={3}
+                action={
+                  <Button variant="secondary" icon="plus">
+                    New key
+                  </Button>
+                }
+              >
+                Keys
+              </SectionHeading>
+              <Group label="Keys in a card">
+                <GroupRow title="Coding tools" sub="Three tools use this computer's pluxy" />
+              </Group>
+            </div>
+            <div class="sb-card">
+              <CardHeader meta="3 changes" action={<Button size="small">Review</Button>}>
+                What Connect changes
+              </CardHeader>
+              <p class="sb-pad sb-card-body">
+                Read the <a href="#/settings/network">network settings</a> or open{" "}
+                <a class="b-entity" href="#/accounts/work">
+                  work@example.com
+                </a>
+                .
+              </p>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Hero" wide>
+          <div class="sb-stack">
+            <Hero
+              icon="globe"
+              label="Listening on"
+              value="127.0.0.1:8317"
+              status={<StateChip tone="good">This computer only</StateChip>}
+            />
+            <Hero
+              icon="devices"
+              label="This computer"
+              value="e-waste-express"
+              status={<StateChip tone="info">2 devices</StateChip>}
+            >
+              Linux · signed in 3 days ago
+            </Hero>
+            <Hero icon="tools" label="Coding tools" value="5 installed · 0 connected" />
+          </div>
+        </Section>
+
+        <Section title="Copy">
+          <div class="sb-line">
+            <CopyButton value="http://127.0.0.1:8317/v1" name="Copy http://127.0.0.1:8317/v1" />
+            <span class="sb-field">
+              <span class="mono">sk-pluxy-…4f2a</span>
+              <CopyButton value="sk-pluxy-demo" name="Copy the key" />
+            </span>
+            <CopyButton value="sk-pluxy-demo" text="Copy key" />
+          </div>
+          <TraceId id="trace-1a2b3c4d5e6f7a8b9c0d" href="#/settings/logging/log/trace-1a2b3c4d5e6f7a8b9c0d" />
+        </Section>
+
+        <Section title="Setting rows">
+          <Group label="Setting rows">
+            <ToggleRow
+              title="Reach from other computers"
+              description="Other computers on your network can use this pluxy."
+              checked={lanOn}
+              onChange={setLanOn}
+            />
+            <ToggleRow
+              title="HTTPS"
+              description="Serve pluxy over TLS."
+              checked={tlsOn}
+              onChange={setTlsOn}
+            />
+            <ToggleRow
+              title="Tailnet"
+              checked={false}
+              onChange={() => {}}
+              disabled="Install Tailscale to share over your tailnet."
+            />
+            <ControlRow title="Default model" description="Used when a tool names no model.">
+              <Select
+                label="Default model"
+                size="small"
+                value={picked}
+                onChange={setPicked}
+                options={[
+                  { value: "", label: "Ask each time" },
+                  { value: "claude-sonnet-4-5", label: "claude-sonnet-4-5" },
+                ]}
+              />
+            </ControlRow>
+          </Group>
+        </Section>
+
+        <Section title="Keys" wide>
+          <Group label="Keys">
+            <KeyRow
+              name="Claude Code"
+              masked="sk-pluxy-…4f2a"
+              lastUsed="used 2 min ago"
+              days={[4, 12, 9, 30, 22, 41, 37]}
+              actions={[
+                { label: "Copy", icon: "copy", onSelect: () => {} },
+                { label: "Rename", icon: "pencil", onSelect: () => {} },
+                { label: "Revoke", icon: "trash", danger: true, onSelect: () => {} },
+              ]}
+            />
+            <KeyRow
+              name="Codex"
+              masked="sk-pluxy-…9b10"
+              lastUsed="never used"
+              days={[0, 0, 0, 0, 0, 0, 0]}
+              actions={[
+                { label: "Copy", icon: "copy", onSelect: () => {} },
+                { label: "Revoke", icon: "trash", danger: true, disabled: true, onSelect: () => {} },
+              ]}
+            />
+            <KeyRow
+              name="Home"
+              masked="sk-pluxy-…77c1"
+              lastUsed="used yesterday"
+              end={<StateChip tone="info">From Home</StateChip>}
+              actions={[{ label: "Show", icon: "eye", onSelect: () => {} }]}
+            />
+          </Group>
+          <div class="sb-line">
+            <MenuButton
+              label="More actions"
+              items={[
+                { label: "Open Tools", icon: "tools", onSelect: () => {} },
+                { label: "Delete", icon: "trash", danger: true, onSelect: () => {} },
+              ]}
+            />
+          </div>
+        </Section>
+
+        <Section title="Loading" wide>
+          <div class="sb-card sb-pad">
+            <SkeletonRows rows={4} header columns={LIST_COLUMNS} label="Reading requests…" />
+          </div>
+          <div class="sb-grid">
+            <div class="sb-card sb-pad">
+              <SkeletonRows rows={3} label="Loading keys…" />
+            </div>
+            <div class="sb-card">
+              <StatePane kind="loading" title="Loading accounts…" rows={3} />
+            </div>
+          </div>
+        </Section>
+
         <Section title="Empty">
           <Empty
             icon="accounts"
@@ -474,6 +643,11 @@ function Base() {
               </>
             }
           />
+          <div class="sb-card">
+            <StatePane kind="empty" title="No failed requests" mark="checkCircle">
+              Failed requests show here with what went wrong.
+            </StatePane>
+          </div>
         </Section>
 
         <Section title="Dialog and toasts">

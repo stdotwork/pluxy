@@ -380,7 +380,6 @@
   .dnode-sub {
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
   }
 
   .dnode-meta {
@@ -491,7 +490,6 @@
     border-top: var(--px-shape-border) solid var(--px-color-border);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
   }
 
   .dnode-lends .dmap-marks:empty {

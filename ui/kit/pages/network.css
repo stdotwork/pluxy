@@ -62,7 +62,6 @@
   .network-listen-main strong {
     font-size: var(--px-font-size-display);
     font-weight: var(--px-font-weight-strong);
-    font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
     line-height: 1.2;
     overflow-wrap: anywhere;
@@ -83,8 +82,7 @@
   }
 
   .network-url,
-  .remote-address,
-  .remote-peers {
+  .remote-address {
     font-variant-numeric: tabular-nums;
   }
 

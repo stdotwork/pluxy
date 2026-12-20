@@ -5,7 +5,6 @@
     --usage-covered: var(--px-color-text-muted);
     container: usage / inline-size;
     gap: calc(var(--s) * 6);
-    font-variant-numeric: tabular-nums;
   }
 
   .usage-range,
@@ -358,7 +357,6 @@
     border-radius: var(--px-shape-radius);
     box-shadow: var(--px-shadow-overlay);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
 

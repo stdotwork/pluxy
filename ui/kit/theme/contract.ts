@@ -374,6 +374,7 @@ export const TOKENS = {
     light: "color-mix(in srgb, var(--px-color-text) 47%, var(--px-color-surface))",
     dark: "color-mix(in srgb, var(--px-color-text) 40%, transparent)",
   },
+  "color.input-border-side": { light: "var(--px-color-control-border)" },
   "color.control-border": {
     light: "color-mix(in srgb, var(--px-color-text) 18%, var(--px-color-surface))",
     dark: "color-mix(in srgb, var(--px-color-text) 11%, transparent)",
@@ -941,6 +942,18 @@ export const PARTS = [
   "tabbar-more",
   "nav-sheet",
   "nav-sheet-backdrop",
+  "skeleton-rows",
+  "section-heading",
+  "card-header",
+  "hero",
+  "copy-button",
+  "menu-button",
+  "menu",
+  "menu-item",
+  "control-row",
+  "toggle-row",
+  "key-row",
+  "sparkline",
 ] as const;
 
 export const SLOTS = ["button", "input", "switch", "select-trigger", "dialog-popup", "sidebar"] as const;

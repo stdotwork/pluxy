@@ -38,7 +38,6 @@
     display: block;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
   }
 
   .access-home-key-state {

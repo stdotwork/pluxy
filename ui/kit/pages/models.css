@@ -56,7 +56,6 @@
     color: var(--models-tone-fg);
     font-size: var(--px-font-size-small);
     font-weight: var(--px-font-weight-medium);
-    font-variant-numeric: tabular-nums;
     line-height: 1;
     white-space: nowrap;
   }

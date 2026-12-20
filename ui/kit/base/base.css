@@ -44,15 +44,15 @@
   }
 
   :is(
-    .b-meter,
-    .b-pool,
-    .b-member,
-    .b-header-freshness,
+    .b-meter-number,
+    .b-meter-left,
+    .b-meter-pace,
+    .b-member-value,
+    .b-member-line,
+    .b-segment-left,
     .b-tab-count,
-    .b-chip,
-    .b-pill,
-    .b-num,
-    .b-group-meta
+    .b-header-freshness,
+    .b-num
   ) {
     font-variant-numeric: tabular-nums;
   }

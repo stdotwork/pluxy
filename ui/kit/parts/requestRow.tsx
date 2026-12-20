@@ -3,12 +3,13 @@ import { useState } from "preact/hooks";
 import type { ClientKey } from "../api/config";
 import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
+import { TraceId } from "../base";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { formatTime, fullTime, parseTime } from "../time";
-import { Facts, TraceId } from "../ui";
+import { Facts } from "../ui";
 import { accountHref, providerName, requestSource } from "./account";
 import { ProviderMark } from "./providerMark";
 

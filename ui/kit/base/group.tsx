@@ -1,4 +1,11 @@
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, createContext } from "preact";
+import { useContext } from "preact/hooks";
+
+const InGroup = createContext(false);
+
+export function useRowTag(): "li" | "div" {
+  return useContext(InGroup) ? "li" : "div";
+}
 
 export function GroupLabel(props: { children: ComponentChildren; meta?: ComponentChildren; id?: string }) {
   return (
@@ -12,7 +19,7 @@ export function GroupLabel(props: { children: ComponentChildren; meta?: Componen
 export function Group(props: { label?: string; labelledBy?: string; children: ComponentChildren }) {
   return (
     <ul class="b-group" data-part="group" aria-label={props.label} aria-labelledby={props.labelledBy}>
-      {props.children}
+      <InGroup.Provider value={true}>{props.children}</InGroup.Provider>
     </ul>
   );
 }

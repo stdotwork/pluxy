@@ -87,7 +87,6 @@
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--px-shape-radius);
     background: var(--px-color-surface-raised);
-    font-variant-numeric: tabular-nums;
   }
   .account-tools pre {
     flex-basis: 100%;

@@ -63,4 +63,27 @@
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
   }
+
+  .sb-card {
+    overflow: hidden;
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--px-shape-radius-card);
+    background: var(--px-color-card);
+    box-shadow: var(--px-shadow-card);
+  }
+
+  .sb-card-body {
+    margin: 0;
+  }
+
+  .sb-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 2px 2px 10px;
+    border: var(--px-shape-border) solid var(--px-color-input-border-side);
+    border-bottom-color: var(--px-color-input-border);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-input-fill);
+  }
 }

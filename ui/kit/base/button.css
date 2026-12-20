@@ -34,6 +34,19 @@
     font-size: calc(var(--px-font-size) - 1px);
   }
 
+  .b-copy[data-variant="ghost"] {
+    color: var(--px-color-icon-muted);
+  }
+
+  .b-copy[data-state="copied"],
+  .b-copy[data-variant="ghost"][data-state="copied"] {
+    color: var(--px-tone-good-text);
+  }
+
+  .b-copy[data-state="failed"] {
+    color: var(--px-tone-bad-text);
+  }
+
   .b-button[data-size="large"] {
     --b-button-h: var(--px-size-control-large);
     padding: 0 calc(var(--b-s) * 3.5 - 1px);
