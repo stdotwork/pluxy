@@ -3,7 +3,16 @@ import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
 import type { ConfigHistoryEntry } from "../kit/api/config";
 import type { CoreSettings } from "../kit/api/settings";
-import { freePort, goTo, goToId, openPanel, pageTitle, settingsModal, signIn, useCore } from "./support";
+import {
+  chooseSettingsSection,
+  freePort,
+  goTo,
+  goToId,
+  openPanel,
+  pageTitle,
+  signIn,
+  useCore,
+} from "./support";
 
 const core = useCore();
 test.use({ trace: "off", screenshot: "off", video: "off" });
@@ -193,7 +202,7 @@ test("leaving with edits in the file asks on a link, Back, a typed address and a
   const original = await editor(page).inputValue();
   await editor(page).fill(`${original} `);
 
-  await settingsModal(page).getByRole("link", { name: "Appearance", exact: true }).click();
+  await chooseSettingsSection(page, "Appearance");
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Stay", exact: true }).click();
   await expect(editor(page)).toHaveValue(`${original} `);
@@ -203,7 +212,7 @@ test("leaving with edits in the file asks on a link, Back, a typed address and a
   await expect(page).toHaveURL(/#\/settings\/config-file$/);
   await page.getByRole("button", { name: "Stay", exact: true }).click();
 
-  await settingsModal(page).getByRole("link", { name: "Logs & history", exact: true }).click();
+  await chooseSettingsSection(page, "Logs & history");
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Stay", exact: true }).click();
   await expect(pageTitle(page)).toHaveText("Config file");
@@ -685,7 +694,7 @@ for (const theme of THEMES) {
         await fits(page);
         await shot(page, "config-refresh-ask");
         await page.getByRole("button", { name: "Cancel", exact: true }).click();
-        await settingsModal(page).getByRole("link", { name: "Logs & history", exact: true }).click();
+        await chooseSettingsSection(page, "Logs & history");
         await expect(leaveQuestion(page)).toBeVisible();
         await shot(page, "config-leave-ask");
         await page.getByRole("button", { name: "Stay", exact: true }).click();

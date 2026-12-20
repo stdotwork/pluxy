@@ -199,13 +199,23 @@ function whereOf(name: string): Where {
   return WHERE[name] ?? { extension: name };
 }
 
+export async function chooseSettingsSection(page: Page, section: string) {
+  const sections = settingsModal(page).getByRole("navigation", { name: "Settings" });
+  const picker = sections.getByRole("button", { name: /^Settings section,/ });
+  if (await picker.isVisible()) {
+    if ((await picker.textContent()) === section) return;
+    await picker.click();
+  }
+  const link = sections.getByRole("link", { name: section, exact: true });
+  if ((await link.getAttribute("aria-current")) !== "page") await link.click();
+}
+
 export async function openSettings(page: Page, section: string, view?: string) {
   const modal = settingsModal(page);
   if (!new URL(page.url()).hash.startsWith("#/settings/"))
     await nav(page).getByRole("link", { name: "Settings", exact: true }).click();
   await expect(modal).toBeVisible();
-  const link = modal.locator('[data-part="settings-link"]').filter({ hasText: new RegExp(`^${section}$`) });
-  if ((await link.getAttribute("aria-current")) !== "page") await link.click();
+  await chooseSettingsSection(page, section);
   await expect(modal.getByRole("heading", { level: 1 })).toHaveText(section);
   if (view) {
     await modal.getByRole("tab", { name: view, exact: true }).click();
