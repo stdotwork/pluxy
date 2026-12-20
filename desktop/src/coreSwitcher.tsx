@@ -101,7 +101,6 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <Icon name={props.connection.mode === "remote" ? "globe" : "computer"} size={14} />
         <span class="switcher-name">{name}</span>
         <Icon name="updown" size={12} />
       </button>

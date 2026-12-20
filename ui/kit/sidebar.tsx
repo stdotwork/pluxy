@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, Fragment } from "preact";
 import { useId } from "preact/hooks";
 import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
@@ -185,8 +185,11 @@ export function Sidebar(props: {
           <Icon name="search" />
           <span class="sb-label">{t("search")}</span>
           <span class="sb-keys" aria-hidden="true">
-            {props.search.keys.map((k) => (
-              <kbd key={k}>{k}</kbd>
+            {props.search.keys.map((k, i) => (
+              <Fragment key={k}>
+                {i > 0 && " "}
+                <kbd>{k}</kbd>
+              </Fragment>
             ))}
           </span>
         </button>

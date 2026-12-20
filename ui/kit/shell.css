@@ -864,10 +864,10 @@
     align-items: center;
     justify-content: space-between;
     gap: calc(var(--s) * 2) calc(var(--s) * 4);
-    margin: 0;
-    border-radius: 0;
-    padding-block: calc(var(--s) * 2);
-    padding-inline: calc(var(--s) * 4);
+    margin: 0 var(--gutter) calc(var(--s) * 2);
+    border-radius: var(--px-shape-radius-card);
+    padding-block: calc(var(--s) * 2.5);
+    padding-inline: calc(var(--s) * 3.5);
   }
 
   .frame-body > .version-notice > p {
@@ -883,11 +883,7 @@
   }
 
   .back-to-setup {
-    padding: calc(var(--s) * 3) calc(var(--s) * 5) 0;
-  }
-
-  .shell[data-frame="rail"] .back-to-setup {
-    padding-inline: calc(var(--s) * 4);
+    padding: 0 var(--gutter) calc(var(--s) * 2);
   }
 
   .frame-actions {
