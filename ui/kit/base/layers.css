@@ -27,6 +27,14 @@
     transform-origin: bottom center;
   }
 
+  .b-popover[data-side="right"] {
+    transform-origin: left top;
+  }
+
+  .b-popover[data-side="left"] {
+    transform-origin: right top;
+  }
+
   @keyframes b-pop-in {
     from {
       opacity: 0;

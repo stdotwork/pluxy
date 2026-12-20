@@ -7,10 +7,12 @@ import { Icon } from "../icons";
 import { ProviderMark, tryAgainWord, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
+import { formatTime } from "../time";
 import { Button } from "../ui";
 import {
   byAccount,
   byTool,
+  dailyCounts,
   failureGroups,
   type Read,
   type Share,
@@ -58,6 +60,9 @@ const t = strings("home.activity", {
   shareLine: "{n} requests, {failed} failed",
   shareLineOk: "{n} requests",
   timesModel: "{word} · {model}",
+  perDay: "Requests per day",
+  day: "{day}: {n} requests",
+  dayFailed: "{day}: {n} requests, {failed} failed",
 });
 
 const SHARES_SHOWN = 4;
@@ -115,6 +120,38 @@ function Shares(props: { shares: Share[]; marks?: boolean; othersHref: string })
   );
 }
 
+export function DayBars(props: { week: UsageSummary; now: number }) {
+  const days = dailyCounts(props.week.series, props.now);
+  const most = Math.max(1, ...days.map((d) => d.requests));
+  return (
+    <ol class="ha-days" aria-label={t("perDay")}>
+      {days.map((d) => {
+        const name = formatTime(d.day, "weekday");
+        const label =
+          d.failed > 0
+            ? t("dayFailed", { day: name, n: d.requests.toLocaleString(), failed: d.failed.toLocaleString() })
+            : t("day", { day: name, n: d.requests.toLocaleString() });
+        return (
+          <li key={d.day} class="ha-day" title={label}>
+            <span class="sr-only">{label}</span>
+            <span class="ha-day-bar" aria-hidden="true" style={{ "--ha-h": `${(d.requests / most) * 100}%` }}>
+              {d.failed > 0 && (
+                <span
+                  class="ha-day-failed"
+                  style={{ height: `${(d.failed / Math.max(1, d.requests)) * 100}%` }}
+                />
+              )}
+            </span>
+            <span class="ha-day-name" aria-hidden="true">
+              {name.charAt(0)}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function Column(props: { title: string; children: ComponentChildren }) {
   return (
     <section class="ha-col" aria-label={props.title}>
@@ -157,6 +194,7 @@ export function Activity(props: {
   keys?: ClientKey[];
   clients?: SetupClient[];
   onRetry: () => unknown;
+  now: number;
 }) {
   const p = usePrivacy();
   const naming = useNaming(props.accounts);
@@ -259,22 +297,25 @@ export function Activity(props: {
   return (
     <section class="ha" data-part="home-activity" aria-label={t("title")}>
       {head}
-      <dl class="ha-kpis">
-        <div>
-          <dd class="num">{compact(week.total_requests)}</dd>
-          <dt>{t("requests", { count: week.total_requests })}</dt>
-        </div>
-        <div>
-          <dd class="num">{successPercent(week.success_count, week.total_requests) ?? "—"}</dd>
-          <dt>{t("wentThrough")}</dt>
-        </div>
-        {tokens !== undefined && tokens > 0 && (
+      <div class="ha-summary">
+        <dl class="ha-kpis">
           <div>
-            <dd class="num">{compact(tokens)}</dd>
-            <dt>{t("tokens")}</dt>
+            <dd class="num">{compact(week.total_requests)}</dd>
+            <dt>{t("requests", { count: week.total_requests })}</dt>
           </div>
-        )}
-      </dl>
+          <div>
+            <dd class="num">{successPercent(week.success_count, week.total_requests) ?? "—"}</dd>
+            <dt>{t("wentThrough")}</dt>
+          </div>
+          {tokens !== undefined && tokens > 0 && (
+            <div>
+              <dd class="num">{compact(tokens)}</dd>
+              <dt>{t("tokens")}</dt>
+            </div>
+          )}
+        </dl>
+        <DayBars week={week} now={props.now} />
+      </div>
       <div class="ha-cols">
         <Column title={t("byTool")}>
           {tools.named ? (

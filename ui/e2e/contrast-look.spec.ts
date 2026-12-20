@@ -283,7 +283,7 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
     });
 
-    test(`Home's quota fills, activity bars and status dots stand out from what they sit on: ${name}`, async ({
+    test(`Home's quota fills, activity bars and status shapes stand out from what they sit on: ${name}`, async ({
       page,
     }) => {
       await open(page, theme, appearance);
@@ -291,22 +291,44 @@ for (const theme of THEMES) {
       await page.evaluate(() => {
         const box = document.querySelector("#look-samples .card");
         const host = document.querySelector("#look-samples");
-        const track = (parent: Element | null | undefined, kind: string, colour: string) => {
+        const track = (
+          parent: Element | null | undefined,
+          kind: string,
+          colour: string,
+          parts = { track: "hq-mini-track", fill: "hq-mini-fill" },
+        ) => {
           const bar = document.createElement("span");
-          bar.className = "hq-mini-track";
+          bar.className = parts.track;
           bar.dataset.sample = kind;
           bar.style.display = "block";
           bar.style.width = "100px";
           bar.style.setProperty("--b-colour", colour);
           const fill = document.createElement("span");
-          fill.className = "hq-mini-fill";
+          fill.className = parts.fill;
           fill.style.width = "50%";
           bar.append(fill);
           parent?.append(bar);
+          return bar;
         };
         for (const provider of ["claude", "codex", "gemini", "kimi"])
           track(box, provider, `var(--px-color-provider-${provider}, var(--px-quota-fallback))`);
         track(box, "other", "var(--px-quota-fallback)");
+        const home = document.createElement("div");
+        home.className = "home";
+        box?.append(home);
+        const segment = { track: "hm-seg-track", fill: "hm-seg-fill" };
+        for (const provider of ["claude", "codex", "gemini", "kimi"])
+          track(
+            home,
+            `segment ${provider}`,
+            `var(--px-color-provider-${provider}, var(--px-quota-fallback))`,
+            segment,
+          );
+        const low = document.createElement("span");
+        low.className = "hm-seg";
+        low.dataset.low = "";
+        home.append(low);
+        track(low, "segment low", "var(--px-quota-fallback)", segment);
         const stale = document.createElement("div");
         stale.className = "home";
         stale.dataset.stale = "";
@@ -325,9 +347,9 @@ for (const theme of THEMES) {
           const status = document.createElement("header");
           status.className = "home-status";
           status.dataset.tone = tone;
-          const dot = document.createElement("span");
-          dot.className = "home-status-dot";
-          status.append(dot);
+          const icon = document.createElement("span");
+          icon.className = "home-status-icon";
+          status.append(icon);
           host?.append(status);
         }
       });
@@ -347,12 +369,15 @@ for (const theme of THEMES) {
         out.push({ what: "activity share fill on its track", ratio: ratio(shown(shareTrack.firstElementChild, shareColour), shareColour) });
         for (const status of document.querySelectorAll("#look-samples .home-status")) {
           const ground = bgOf(status);
-          out.push({ what: "status dot " + status.dataset.tone + " on the page", ratio: ratio(shown(status.firstElementChild, ground), ground) });
+          const icon = status.firstElementChild;
+          const tile = shown(icon, ground);
+          const shape = over(withOpacity(rgb(getComputedStyle(icon).color), effOpacity(icon)), tile);
+          out.push({ what: "status shape " + status.dataset.tone + " on its tile", ratio: ratio(shape, tile) });
         }
         return out;
       })()`);
       const list = results as { what: string; ratio: number }[];
-      expect(list).toHaveLength(10);
+      expect(list).toHaveLength(15);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });
