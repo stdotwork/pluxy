@@ -103,6 +103,7 @@ function stepsOf(w: PoolWindow, now: number): { left?: number; steps: Step[] } {
 const H = 100;
 const MERGE_X = 0.05;
 const NEAR_X = 0.14;
+const CROWD_X = 0.08;
 
 function StepArea(props: { window: PoolWindow; now: number }) {
   const { left, steps } = stepsOf(props.window, props.now);
@@ -170,6 +171,7 @@ function Axis(props: { ticks: Tick[]; lane?: boolean }) {
           key={k.at}
           class="hl-axis-tick"
           data-near={k.x < NEAR_X ? "" : undefined}
+          data-crowd={k.x < CROWD_X ? "" : undefined}
           style={{ left: pct(k.x) }}
         >
           {k.label}

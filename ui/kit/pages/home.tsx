@@ -1,14 +1,15 @@
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, type Package, problem, runningExtensions, type Status } from "../api";
 import type { CoreSettings } from "../api/settings";
 import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
+import { usePageFrame } from "../appFrame";
 import { Button, clockText, Empty, LinkButton, SegmentedControl } from "../base";
 import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply } from "../host";
-import { Icon } from "../icons";
+import { Icon, type IconName } from "../icons";
 import {
   accountCondition,
   accountFix,
@@ -29,7 +30,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { formatTime, fullTime, relativeTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll, usePref } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, HeadContext, Notice, PageHead, useKit, usePoll, usePref } from "../ui";
 import {
   countsLine,
   groupAccounts,
@@ -48,7 +49,7 @@ import { ProviderCards } from "./homeCards";
 import { InFlightNow, READ_MS } from "./homeInFlight";
 import { ProviderLanes, PulseHero } from "./homeLanes";
 import { LayoutSwitch, useHomeLayout } from "./homeLayout";
-import { MeterLegend, StatusShape } from "./homeMeter";
+import { MeterLegend } from "./homeMeter";
 import { isQuotaView, QuotaGlance, type QuotaView, quotaViewChoices, quotaViewLabel } from "./homeQuota";
 import { ProviderRows } from "./homeRows";
 import { StaleToolsNotice } from "./network";
@@ -57,6 +58,13 @@ import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
 
 const HOME_KINDS = 4;
+
+const TONE_ICON: Record<Verdict["tone"], IconName> = {
+  good: "serving",
+  warn: "needsYou",
+  bad: "alert",
+  muted: "off",
+};
 
 const t = strings("home", {
   title: "Home",
@@ -248,7 +256,7 @@ function StatusLine(props: { verdict: Verdict; facts: string; children?: Compone
   return (
     <header class="home-status" data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
       <span class="home-status-icon" aria-hidden="true">
-        <StatusShape tone={verdict.tone} size={14} />
+        <Icon name={TONE_ICON[verdict.tone]} size={16} />
       </span>
       <div class="home-status-text">
         <h2 class="home-headline">{verdict.headline}</h2>
@@ -329,7 +337,7 @@ function NeedsYou(props: {
           const fix = accountFix(a, c);
           return (
             <li key={a.id} class="home-need">
-              <StatusShape tone="warn" size={12} />
+              <Icon name="needsYou" size={14} />
               <ProviderMark extension={a.extension} />
               <span class="home-need-text">
                 <a class="home-need-name" href={`#/accounts/${encodeURIComponent(a.id)}`}>
@@ -432,22 +440,25 @@ export function HomePage() {
   };
 
   const hasAccounts = !!list && list.length > 0;
+  const framed = useContext(HeadContext) !== undefined;
+  const fresh = <Freshness at={accounts.at} />;
+  const viewSwitch = hasAccounts ? (
+    <SegmentedControl label={quotaViewLabel()} choices={quotaViewChoices()} value={view} onChange={setView} />
+  ) : undefined;
+  usePageFrame({ freshness: fresh, view: viewSwitch });
   const head = (
     <PageHead
       title={t("title")}
       actions={
-        <>
-          <Freshness at={accounts.at} />
+        framed ? (
           <RefreshButton onClick={refresh} />
-          {hasAccounts && (
-            <SegmentedControl
-              label={quotaViewLabel()}
-              choices={quotaViewChoices()}
-              value={view}
-              onChange={setView}
-            />
-          )}
-        </>
+        ) : (
+          <>
+            {fresh}
+            <RefreshButton onClick={refresh} />
+            {viewSwitch}
+          </>
+        )
       }
     />
   );

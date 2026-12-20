@@ -18,6 +18,7 @@
 
   .hm-win-top {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
     gap: calc(var(--b-s) * 2);
@@ -32,6 +33,7 @@
   }
 
   .hm-win-when {
+    margin-inline-start: auto;
     overflow: hidden;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);

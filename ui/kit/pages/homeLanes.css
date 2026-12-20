@@ -326,6 +326,10 @@
     transform: translateX(-50%);
   }
 
+  .hl-axis-tick[data-crowd] {
+    display: none;
+  }
+
   .hl-axis[data-lane] {
     display: none;
   }

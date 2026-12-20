@@ -310,7 +310,7 @@
     padding: calc(var(--b-s) * 2.5) calc(var(--b-s) * 4);
   }
 
-  .home-need > .hm-shape {
+  .home-need > .icon {
     color: var(--px-tone-warn);
   }
 
