@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
+import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
 import { ACCOUNTS_VIEW_KEY, AccountsPage } from "../kit/pages/accounts";
 import { AuthImport } from "../kit/pages/authImport";
@@ -73,6 +74,7 @@ interface Call {
 async function mount(
   replies: (Reply<unknown> | "pending")[],
   more: {
+    events?: Host["events"];
     status?: Reply<unknown>[];
     usage?: Reply<unknown>[];
     packages?: unknown[];
@@ -84,6 +86,7 @@ async function mount(
   const calls: Call[] = [];
   let reads = 0;
   const host = {
+    events: more.events,
     call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
       calls.push({ method, path, body });
       if (method === "GET" && path === "/status")
@@ -130,6 +133,7 @@ async function mount(
   };
   const kit = {
     host,
+    events: createEventHub(host),
     api: api(host),
     themes,
     unauthorized: () => {},
@@ -400,7 +404,7 @@ test("Select's Remove… skips accounts set in the settings file and says so; Tu
   expect(page.changes().slice(3)).toEqual(["PATCH /accounts/from-file"]);
 });
 
-test("the list is read every 10 seconds, but not while Select is on", async () => {
+test("without events the list is read every 10 seconds, but not while Select is on", async () => {
   jest.useFakeTimers();
   const page = await mount([reply(account("a"), account("b"))]);
   expect(page.reads()).toBe(1);
@@ -410,8 +414,103 @@ test("the list is read every 10 seconds, but not while Select is on", async () =
   await advance(30_000);
   expect(page.reads()).toBe(2);
   await click(button(page.root, "Done"));
-  await advance(10_000);
   expect(page.reads()).toBe(3);
+  await advance(10_000);
+  expect(page.reads()).toBe(4);
+});
+
+async function followingAccounts() {
+  jest.useFakeTimers();
+  let send: ((event: CoreEvent) => void) | undefined;
+  let disconnect: (() => void) | undefined;
+  const page = await mount(
+    [reply(account("a", { no_quota: "unsupported" }), account("b", { disabled: true }))],
+    {
+      events(_types, on, ended) {
+        send = on;
+        disconnect = ended;
+        return () => {
+          send = undefined;
+        };
+      },
+    },
+  );
+  const emit = async (type: string, lost?: number) => {
+    await act(async () => send?.({ type, id: 1, at: new Date().toISOString(), lost }));
+    await settle();
+  };
+  await emit("ready");
+  const paths = () =>
+    page.calls
+      .splice(0)
+      .map((c) => c.path)
+      .sort();
+  paths();
+  return { ...page, emit, paths, disconnect: () => disconnect?.() };
+}
+
+const weekPath = "/usage?since=7d&bucket=1h";
+const fullList = ["/accounts", "/chains", "/packages", "/status", weekPath];
+
+test("a quiet stream leaves the list alone, but silent changes still get a fresh snapshot", async () => {
+  const page = await followingAccounts();
+  await advance(30_000);
+  expect(page.paths()).toEqual([]);
+  await advance(30_000);
+  expect(page.paths()).toEqual(fullList);
+});
+
+test("traffic refreshes counts and account state once per burst without reading the setup", async () => {
+  const page = await followingAccounts();
+  await page.emit("request.finished");
+  await page.emit("quota.updated");
+  await page.emit("request.finished");
+  await advance(10_000);
+  expect(page.paths()).toEqual(["/accounts", weekPath]);
+  await page.emit("account.changed");
+  await advance(10_000);
+  expect(page.paths()).toEqual(["/accounts"]);
+  await page.emit("package.changed");
+  await advance(10_000);
+  expect(page.paths()).toEqual(["/accounts", "/packages", "/status"]);
+  await page.emit("config.changed");
+  await advance(10_000);
+  expect(page.paths()).toContain("/chains");
+});
+
+test("lost events, reconnecting and returning to Accounts catch up even before the next poll", async () => {
+  const page = await followingAccounts();
+  await page.emit("request.finished", 3);
+  expect(page.paths()).toEqual(fullList);
+  await act(async () => page.disconnect());
+  await advance(10_000);
+  expect(page.paths()).toEqual(fullList);
+  await page.emit("ready");
+  expect(page.paths()).toEqual(fullList);
+  page.document.visibilityState = "hidden";
+  page.document.dispatch("visibilitychange");
+  await page.emit("account.changed");
+  await advance(61_000);
+  expect(page.paths()).toEqual([]);
+  page.document.visibilityState = "visible";
+  page.document.dispatch("visibilitychange");
+  await settle();
+  expect(page.paths()).toEqual(fullList);
+  await click(button(page.root, "Select"));
+  await page.emit("package.changed");
+  await advance(10_000);
+  expect(page.paths()).toEqual([]);
+  await click(button(page.root, "Done"));
+  expect(page.paths()).toEqual(fullList);
+});
+
+test("a stalled snapshot times out and a later round can recover", async () => {
+  jest.useFakeTimers();
+  const page = await mount(["pending", reply(account("back"))]);
+  await advance(15_000);
+  expect(page.text()).toContain("Could not read the accounts.");
+  await advance(5_000);
+  expect(rowNames(page.root)).toEqual(["back"]);
 });
 
 test("once the test's document is gone, nothing the page started still runs", async () => {
