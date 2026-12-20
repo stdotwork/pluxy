@@ -52,13 +52,13 @@ any of them; over WebSocket, from the frames the client sent. The pin is as stri
 that is not the client's, a field the exception does not list, and any other difference in the case
 fail it, and the run's corruption of each value of pluxy's reply fails it too.
 
-The Codex API-key cases use both. Since #1525 an OpenAI API key under Codex gets the request as the
+The Codex API-key cases use both. Since [#1525](https://github.com/stdotwork/pluxy/commit/f40fd20a73f6b33b87034b4b4b8c77d8843d4b39) an OpenAI API key under Codex gets the request as the
 client wrote it, where today's core gave it the ChatGPT subscription's shaping (the hosted image tool,
 `store` off, `include`, `instructions` and `parallel_tool_calls` filled in, a string `input` wrapped in
 a message, the system role turned into developer, sampling and state fields removed). Their recordings
 were made with an API key, so they still show that shaping, and the ChatGPT sign-in cases (`codex-oauth`
 and `codex-siwc`) still match it. The `codex` and `codex-ws` entries under `providers` list the fields
-#1525 stopped shaping, each as `sent`, with one reason.
+[#1525](https://github.com/stdotwork/pluxy/commit/f40fd20a73f6b33b87034b4b4b8c77d8843d4b39) stopped shaping, each as `sent`, with one reason.
 
 The bar covers what pluxy keeps. The CLIProxyAPI `config.yaml` settings pluxy leaves out are
 named in the log when a `config.yaml` sets them ([config.md](../config.md)).
