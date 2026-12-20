@@ -618,7 +618,7 @@ func TestDeviceExplainsARefusedConnectionToItsHome(t *testing.T) {
 		return nil, syscall.ECONNREFUSED
 	}
 	online, err := p.node.session(t.Context(), &homeLink{Address: p.srv.URL})
-	if online || err == nil || err.Error() != "the connection to your home was refused. Check that pluxy is running there." {
+	if online || err == nil || err.Error() != "the connection to your home was refused. Check that pluxy is running there" {
 		t.Fatalf("online %t, error %v", online, err)
 	}
 }
