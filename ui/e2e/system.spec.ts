@@ -131,7 +131,11 @@ for (const theme of THEMES) {
           );
           const main =
             document.querySelector('[data-part="settings"] .sm-body') ?? document.querySelector("main");
-          const small = [...document.querySelectorAll<HTMLElement>(".sm-body .btn, main .btn, header .btn")]
+          const small = [
+            ...document.querySelectorAll<HTMLElement>(
+              ".sm-body .btn, main .btn, header .btn, .sm-body .b-button, main .b-button",
+            ),
+          ]
             .filter((b) => b.getBoundingClientRect().height > 0)
             .filter((b) => b.getBoundingClientRect().height < control - 0.5)
             .map((b) => `${b.textContent}: ${b.getBoundingClientRect().height} < ${control}`);

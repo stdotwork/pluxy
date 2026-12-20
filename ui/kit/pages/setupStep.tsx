@@ -2,9 +2,9 @@ import type { ComponentChildren } from "preact";
 import { createContext } from "preact";
 import { useContext, useEffect, useRef } from "preact/hooks";
 import type { Account, Package, Setup, SetupClient } from "../api";
+import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
 import { strings } from "../strings";
-import { Button } from "../ui";
 import type { Choices, Results, StepId } from "./setup.helpers";
 import type { ToolsState } from "./tools";
 
@@ -109,17 +109,20 @@ export function StepScreen(props: {
         <div class="setup-foot" data-part="setup-foot">
           {props.nav.back && (
             <span class="setup-foot-start">
-              <Button variant="ghost" onClick={props.nav.back}>
-                <Icon name="chevronLeft" size={14} />
+              <Button size="small" variant="ghost" onClick={props.nav.back} icon="chevronLeft">
                 {t("back")}
               </Button>
             </span>
           )}
           <span class="setup-foot-end">
             {props.extra}
-            {props.skip && <Button onClick={props.nav.skip}>{t("skip")}</Button>}
+            {props.skip && (
+              <Button size="small" onClick={props.nav.skip}>
+                {t("skip")}
+              </Button>
+            )}
             {props.primary === undefined ? (
-              <Button variant="primary" onClick={props.nav.next}>
+              <Button size="small" variant="primary" onClick={props.nav.next}>
                 {t("continue")}
               </Button>
             ) : (

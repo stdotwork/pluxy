@@ -1,11 +1,11 @@
 import { useId, useRef, useState } from "preact/hooks";
 import { type ClientKey, problem, type QuotaSourceTool } from "../api";
-import { StateChip } from "../base";
+import { Button, StateChip } from "../base";
 import { Icon } from "../icons";
 import { Phases } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Button, Notice, useCopy, useKit, useLoad } from "../ui";
+import { Notice, useCopy, useKit, useLoad } from "../ui";
 import { agentToolsProblemText } from "./agentTools";
 import { FreshKey, type MadeKey, NoteLine, type RowNote, ToolMark } from "./tools";
 
@@ -156,17 +156,17 @@ function OutsideToolRow(props: { tool: QuotaSourceTool; onChanged: () => void })
         </div>
         <span class="tool-action">
           {tool.installed && !tool.connected && (
-            <Button variant="primary" busy={busy === "connect"} onClick={() => run("connect")}>
+            <Button size="small" variant="primary" busy={busy === "connect"} onClick={() => run("connect")}>
               {t("connect")}
             </Button>
           )}
           {tool.connected && (
-            <Button busy={busy === "connect"} onClick={() => run("connect")}>
+            <Button size="small" busy={busy === "connect"} onClick={() => run("connect")}>
               {t("connectAgain")}
             </Button>
           )}
           {(tool.connected || tool.key) && (
-            <Button busy={busy === "disconnect"} onClick={() => run("disconnect")}>
+            <Button size="small" busy={busy === "disconnect"} onClick={() => run("disconnect")}>
               {t("disconnect")}
             </Button>
           )}
@@ -223,7 +223,9 @@ function Address(props: { url: string }) {
         <code class="mono" data-part="quota-url">
           {props.url}
         </code>
-        <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
+        <Button size="small" onClick={copy}>
+          {state === "copied" ? t("copied") : t("copy")}
+        </Button>
       </span>
       {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
     </div>
@@ -261,10 +263,12 @@ function NewQuotaKey(props: { onMade: (key: MadeKey) => void; onCancel: () => vo
         />
       </label>
       <div class="actions">
-        <Button variant="primary" type="submit" busy={busy}>
+        <Button size="small" variant="primary" type="submit" busy={busy}>
           {t("makeKey")}
         </Button>
-        <Button onClick={props.onCancel}>{t("cancel")}</Button>
+        <Button size="small" onClick={props.onCancel}>
+          {t("cancel")}
+        </Button>
       </div>
       {error && <Notice tone="danger">{error}</Notice>}
     </form>
@@ -323,8 +327,12 @@ function QuotaKeyRow(props: {
       )}
       {key.source !== "home" && !confirming && (
         <div class="tool-key-actions">
-          <Button onClick={show}>{t("show")}</Button>
-          <Button onClick={() => setConfirming(true)}>{t("delete")}</Button>
+          <Button size="small" onClick={show}>
+            {t("show")}
+          </Button>
+          <Button size="small" onClick={() => setConfirming(true)}>
+            {t("delete")}
+          </Button>
         </div>
       )}
       {confirming && (
@@ -332,10 +340,10 @@ function QuotaKeyRow(props: {
           <span class="confirm-question" id={questionId}>
             {t("ask", { name })}
           </span>
-          <Button variant="danger" busy={deleting} describedBy={questionId} onClick={remove}>
+          <Button size="small" variant="danger" busy={deleting} describedBy={questionId} onClick={remove}>
             {t("confirmDelete")}
           </Button>
-          <Button describedBy={questionId} onClick={() => setConfirming(false)}>
+          <Button size="small" describedBy={questionId} onClick={() => setConfirming(false)}>
             {t("cancel")}
           </Button>
         </div>
@@ -404,8 +412,7 @@ export function OutsideTools() {
           />
         ) : (
           <div class="actions">
-            <Button onClick={() => setAdding(true)}>
-              <Icon name="plus" size={14} />
+            <Button size="small" onClick={() => setAdding(true)} icon="plus">
               {t("newKey")}
             </Button>
           </div>

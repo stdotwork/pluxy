@@ -1,12 +1,12 @@
 import { useState } from "preact/hooks";
 import type { CoreSettings, StaleClient } from "../api/settings";
-import { StateChip } from "../base";
+import { Button, StateChip } from "../base";
 import { Icon } from "../icons";
 import { isLoopbackHost } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
-import { Button, List, Notice, PageHead, Switch, useKit } from "../ui";
+import { List, Notice, PageHead, Switch, useKit } from "../ui";
 import { accessWarning, movedOrigin, parseListen, type Reach, type Warning } from "./configAccess.rules";
 import { CopyButton } from "./copyButton";
 import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
@@ -241,7 +241,7 @@ export function StaleToolsNotice(props: {
               {t("staleTitle", { address: props.address, names: props.stale.map((c) => c.name).join(", ") })}
             </span>
             {connectable.length > 0 && (
-              <Button variant="quiet" disabled={busy} onClick={() => void updateAll()}>
+              <Button size="small" disabled={busy} onClick={() => void updateAll()}>
                 {busy ? t("staleUpdating") : t("staleAction")}
               </Button>
             )}

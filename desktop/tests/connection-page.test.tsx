@@ -69,7 +69,9 @@ async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
   };
   const buttons = () => [
     ...all(root, "button"),
-    ...all(root, "a").filter((a) => attr(a, "class")?.includes("btn")),
+    ...all(root, "a").filter((a) =>
+      (attr(a, "class") ?? "").split(" ").some((c) => c === "btn" || c === "b-button"),
+    ),
   ];
   const button = (label: string) => {
     const b =
@@ -687,7 +689,7 @@ for (const c of cases) {
     expect(heading).toBe(c.heading);
     expect(m.labels().filter((l) => l !== "Details")).toEqual(c.buttons);
     expect(m.attr(m.button(c.buttons[0] as string), "data-variant")).toBe("primary");
-    if (c.buttons[1]) expect(m.attr(m.button(c.buttons[1]), "data-variant")).toBe("quiet");
+    if (c.buttons[1]) expect(m.attr(m.button(c.buttons[1]), "data-variant")).toBe("secondary");
     for (const line of c.says ?? []) expect(m.text()).toContain(line);
     const details = all(m.root, "pre")[0]?.textContent;
     expect(details).toBe(c.details);

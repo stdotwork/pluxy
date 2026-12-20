@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ErrorLogFile, type LogContent, problem } from "../api";
+import { Button } from "../base";
 import { Phases } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
-import { Button, Detail, Empty, List, MasterDetail, Notice, Time, useKit, useLoad } from "../ui";
+import { Detail, Empty, List, MasterDetail, Notice, Time, useKit, useLoad } from "../ui";
 import { CopyButton } from "./copyButton";
 import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
@@ -123,7 +124,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
               }}
             />
           </label>
-          <Button type="submit" disabled={field.trim() === ""}>
+          <Button size="small" type="submit" disabled={field.trim() === ""}>
             {t("open")}
           </Button>
         </form>
@@ -193,6 +194,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
                 <>
                   <div class="actions">
                     <Button
+                      size="small"
                       onClick={() => view.content && props.save(view.content.name, view.content.content)}
                     >
                       {t("download")}

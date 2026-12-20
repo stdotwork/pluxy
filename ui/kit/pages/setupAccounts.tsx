@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import type { Account } from "../api";
+import { Button } from "../base";
 import {
   accountCondition,
   conditionWord,
@@ -12,7 +13,7 @@ import {
   useNaming,
 } from "../parts";
 import { strings } from "../strings";
-import { Button, Notice, useKit } from "../ui";
+import { Notice, useKit } from "../ui";
 import { AddAccountPage } from "./addAccount";
 import { servingKind } from "./routing.helpers";
 import { canServe, joinNames, onComputer, runningKinds, type SetupFacts } from "./setup.helpers";
@@ -164,11 +165,15 @@ function Provider(props: {
                 .join(" · ")}
         </span>
         {props.open ? (
-          <Button variant="ghost" onClick={() => props.onOpen(false)}>
+          <Button size="small" variant="ghost" onClick={() => props.onOpen(false)}>
             {count === 0 ? t("cancel") : t("close")}
           </Button>
         ) : (
-          <Button variant={count === 0 ? "primary" : "quiet"} onClick={() => props.onOpen(true)}>
+          <Button
+            size="small"
+            variant={count === 0 ? "primary" : "secondary"}
+            onClick={() => props.onOpen(true)}
+          >
             {count === 0 ? t(knownProvider(id)?.keyOnly ? "addKey" : "signIn") : t("addAnother")}
           </Button>
         )}
@@ -179,7 +184,7 @@ function Provider(props: {
       {signIn?.movable && (
         <div class="setup-provider-note" data-part="setup-found-sign-in">
           <p>{t("movable", { label: onComputer(signIn.label, s.remote) })}</p>
-          <Button variant="primary" disabled={using} onClick={() => take(signIn.from)}>
+          <Button size="small" variant="primary" disabled={using} onClick={() => take(signIn.from)}>
             {using ? t("using") : t("use")}
           </Button>
         </div>
@@ -230,7 +235,7 @@ export function AccountsStep(props: { nav: SetupNav }) {
   const done = s.accounts.some((a) => canServe(a, s.running));
   const addedHere = open !== undefined && s.accounts.some((a) => a.id === s.added && a.extension === open);
   const primary = !done ? null : open === undefined ? undefined : addedHere ? (
-    <Button variant="primary" onClick={props.nav.next}>
+    <Button size="small" variant="primary" onClick={props.nav.next}>
       {t("next")}
     </Button>
   ) : null;
@@ -246,7 +251,9 @@ export function AccountsStep(props: { nav: SetupNav }) {
       {kinds.length === 0 ? (
         <div class="setup-empty">
           <p>{t("nothing")}</p>
-          <Button onClick={() => props.nav.go("install")}>{t("toInstall")}</Button>
+          <Button size="small" onClick={() => props.nav.go("install")}>
+            {t("toInstall")}
+          </Button>
         </div>
       ) : (
         <ul class="setup-providers">

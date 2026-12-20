@@ -1536,9 +1536,8 @@
     padding-inline-start: calc(var(--s) * 3 + 16px + var(--s) * 2.5);
   }
 
-  .signin-form > .btn {
+  .signin-form > .b-button {
     width: 100%;
-    min-height: var(--px-size-control-main);
   }
 
   .signin-address {

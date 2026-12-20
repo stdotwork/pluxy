@@ -1,9 +1,10 @@
 import type { ComponentChildren } from "preact";
 import type { SetupClient } from "../api";
+import { Button } from "../base";
 import { Icon } from "../icons";
 import { ProviderMark, providerName } from "../parts";
 import { strings } from "../strings";
-import { Button, Notice } from "../ui";
+import { Notice } from "../ui";
 import type { SetupOptions } from "./setup";
 import { cpaFound, onComputer } from "./setup.helpers";
 import { addressWords } from "./setupImport";
@@ -91,13 +92,14 @@ export function FoundStep(props: { nav: SetupNav; options?: SetupOptions }) {
       hero={{ busy: scanning }}
       extra={
         <Button
+          size="small"
           onClick={async () => {
             await tools.scan();
             props.options?.onRefresh?.();
           }}
           disabled={scanning}
+          icon="refresh"
         >
-          <Icon name="refresh" size={14} />
           {t("lookAgain")}
         </Button>
       }

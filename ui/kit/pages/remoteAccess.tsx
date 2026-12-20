@@ -451,16 +451,9 @@ function TailscaleGroup(props: {
       {props.options?.tailscaleSetup?.(() => props.changed())}
       {!props.options?.tailscaleSetup && login && (
         <div class="setting-piece">
-          <a
-            class="btn"
-            data-part="button"
-            data-variant="primary"
-            href={login}
-            target="_blank"
-            rel="noreferrer"
-          >
+          <LinkButton size="small" variant="primary" href={login} target="_blank" rel="noreferrer">
             {t("signIn")}
-          </a>
+          </LinkButton>
         </div>
       )}
       {m.share && <ShareRow method={m} share={m.share} changed={props.changed} />}

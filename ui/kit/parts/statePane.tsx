@@ -1,11 +1,11 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button as BaseButton } from "../base";
+import { Button, LinkButton } from "../base";
 import { Icon, type IconName } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { formatTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Button, type Loaded, Notice } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice } from "../ui";
 
 const t = strings("parts.statePane", {
   tryAgain: "Try again",
@@ -19,15 +19,9 @@ export const tryAgainWord = () => t("tryAgain");
 export function RefreshButton(props: { onClick: () => unknown; disabled?: boolean }) {
   return (
     <span class="refresh-action">
-      <BaseButton
-        size="small"
-        variant="ghost"
-        icon="refresh"
-        onClick={props.onClick}
-        disabled={props.disabled}
-      >
+      <Button size="small" variant="ghost" icon="refresh" onClick={props.onClick} disabled={props.disabled}>
         {t("refresh")}
-      </BaseButton>
+      </Button>
     </span>
   );
 }
@@ -39,17 +33,17 @@ export interface PaneAction {
   disabled?: boolean;
 }
 
-function PaneButton(props: { action: PaneAction; variant: "primary" | "quiet" }) {
+function PaneButton(props: { action: PaneAction; variant: "primary" | "secondary" }) {
   const a = props.action;
   if (a.href !== undefined) {
     return (
-      <a class="btn" data-part="button" data-variant={props.variant} href={a.href}>
+      <LinkButton size="small" variant={props.variant} href={a.href}>
         {a.label}
-      </a>
+      </LinkButton>
     );
   }
   return (
-    <Button variant={props.variant} onClick={a.onClick} disabled={a.disabled}>
+    <Button size="small" variant={props.variant} onClick={a.onClick} disabled={a.disabled}>
       {a.label}
     </Button>
   );
@@ -114,7 +108,7 @@ export function StatePane(props: {
       {(props.primary || props.secondary) && (
         <div class="state-pane-actions">
           {props.primary && <PaneButton action={props.primary} variant="primary" />}
-          {props.secondary && <PaneButton action={props.secondary} variant="quiet" />}
+          {props.secondary && <PaneButton action={props.secondary} variant="secondary" />}
         </div>
       )}
       {props.kind === "loading" && <Placeholder rows={props.rows} />}
@@ -130,7 +124,10 @@ export function StaleNotice(props: { at?: number; error?: string; onRetry: () =>
   return (
     <div class="stale-notice" title={p.text(props.error)}>
       <Notice tone="warn">
-        {staleWords(props.at)} <Button onClick={props.onRetry}>{t("tryAgain")}</Button>
+        {staleWords(props.at)}{" "}
+        <Button size="small" onClick={props.onRetry}>
+          {t("tryAgain")}
+        </Button>
       </Notice>
     </div>
   );
