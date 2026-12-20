@@ -199,13 +199,13 @@ test("idle request counts expire while Devices is open without a new device even
   const modal = settingsModal(page);
   await modal.getByRole("radio", { name: "List", exact: true }).check();
   await expect(modal.getByText("1 request in the last hour")).toBeVisible();
-  await expect(modal.getByText("3 requests today (home time)")).toBeVisible();
+  await expect(modal.getByText("3 requests today")).toBeVisible();
   requests = { last_hour: 0, today: 3 };
   await page.clock.runFor(61_000);
   await expect(modal.getByText("0 requests in the last hour")).toBeVisible();
   requests = { last_hour: 0, today: 0 };
   await page.clock.runFor(61_000);
-  await expect(modal.getByText("0 requests today (home time)")).toBeVisible();
+  await expect(modal.getByText("0 requests today")).toBeVisible();
 });
 
 test("View usage keeps the device name when it has no requests", async ({ page }) => {
