@@ -102,8 +102,9 @@ function stepsOf(w: PoolWindow, now: number): { left?: number; steps: Step[] } {
 
 const H = 100;
 const MERGE_X = 0.05;
-const NEAR_X = 0.14;
-const CROWD_X = 0.08;
+const LABEL_FROM_X = 0.14;
+const LABEL_TO_X = 0.97;
+const NARROW_FROM_X = 0.22;
 
 function StepArea(props: { window: PoolWindow; now: number }) {
   const { left, steps } = stepsOf(props.window, props.now);
@@ -166,17 +167,18 @@ function Axis(props: { ticks: Tick[]; lane?: boolean }) {
   return (
     <div class="hl-axis" data-lane={props.lane ? "" : undefined} aria-hidden="true">
       <span class="hl-axis-now">{t("now")}</span>
-      {props.ticks.map((k) => (
-        <span
-          key={k.at}
-          class="hl-axis-tick"
-          data-near={k.x < NEAR_X ? "" : undefined}
-          data-crowd={k.x < CROWD_X ? "" : undefined}
-          style={{ left: pct(k.x) }}
-        >
-          {k.label}
-        </span>
-      ))}
+      {props.ticks
+        .filter((k) => k.x >= LABEL_FROM_X && k.x <= LABEL_TO_X)
+        .map((k) => (
+          <span
+            key={k.at}
+            class="hl-axis-tick"
+            data-near={k.x < NARROW_FROM_X ? "" : undefined}
+            style={{ left: pct(k.x) }}
+          >
+            {k.label}
+          </span>
+        ))}
     </div>
   );
 }
@@ -364,7 +366,7 @@ function countersOf(counts: Counts, back?: string): Counter[] {
       n: counts.waiting,
       label: t("waiting"),
       tone: "warn",
-      sub: back ? t("until", { when: back }) : undefined,
+      sub: back ? t("until", { when: back.replaceAll(" ", "\u00a0") }) : undefined,
     });
   if (counts.needs > 0) out.push({ key: "needs", n: counts.needs, label: t("needs"), tone: "bad" });
   if (counts.unchecked)
@@ -392,6 +394,7 @@ export function PulseHero(props: {
       ? t("noneYet")
       : undefined;
   const through = week?.enabled ? successPercent(week.success_count, week.total_requests) : undefined;
+  const counters = countersOf(props.counts, props.back);
   return (
     <header class="hl-hero" data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
       <div class="hl-hero-main">
@@ -405,18 +408,20 @@ export function PulseHero(props: {
             <p class="home-facts sr-only">{props.facts}</p>
           </div>
         </div>
-        <ul class="hl-counters" aria-hidden="true">
-          {countersOf(props.counts, props.back).map((c) => (
-            <li key={c.key} class="hl-counter" data-key={c.key} data-tone={c.tone}>
-              <span class="hl-counter-n num">{c.n.toLocaleString()}</span>
-              <span class="hl-counter-label">
-                <StatusShape tone={c.tone} size={9} />
-                {c.label}
-              </span>
-              {c.sub && <span class="hl-counter-sub num">{c.sub}</span>}
-            </li>
-          ))}
-        </ul>
+        <div class="hl-counters-box">
+          <ul class="hl-counters" data-many={counters.length > 5 ? "" : undefined} aria-hidden="true">
+            {counters.map((c) => (
+              <li key={c.key} class="hl-counter" data-key={c.key} data-tone={c.tone}>
+                <span class="hl-counter-n num">{c.n.toLocaleString()}</span>
+                <span class="hl-counter-label">
+                  <StatusShape tone={c.tone} size={9} />
+                  {c.label}
+                </span>
+                {c.sub && <span class="hl-counter-sub num">{c.sub}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
       <div class="hl-hero-side">
         {week?.enabled && week.total_requests > 0 && (

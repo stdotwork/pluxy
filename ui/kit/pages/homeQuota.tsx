@@ -1,3 +1,4 @@
+import { useId, useState } from "preact/hooks";
 import type { Choice } from "../base";
 import { clockText, PlanPill, poolMaths, resetText, StateChip, TIER_STEPS } from "../base";
 import type { PoolMember } from "../base/meter";
@@ -43,6 +44,8 @@ const t = strings("home.quota", {
   keptKey: { one: "this key", other: "these keys" },
   keptOther: { one: "this account", other: "these accounts" },
   routing: "Change in Routing",
+  routingShort: "Routing",
+  aside: "Kept aside",
   noWindows: "{provider} reports no limits for these accounts.",
   requestsWeek: { one: "1 request in 7 days", other: "{n} requests in 7 days" },
   noRequestsWeek: "No requests in 7 days",
@@ -186,15 +189,37 @@ export const poolWord = (pool: Pool) => accessWord(pool.access, pool.members.len
 
 export function StandingBy(props: { provider: Provider; pool: Pool; serving?: Access }) {
   const { provider, pool } = props;
+  const why = useId();
+  const [open, setOpen] = useState(false);
   return (
     <p class="hq-standby" data-part="home-standby">
       <span class="hq-standby-what">
         {accessWord(pool.access, pool.members.length)} <Plans members={pool.members} />
       </span>
-      <span class="hq-quiet">
-        {standsBy(props.serving, pool.access, provider.name, pool.members.length)}{" "}
-        <a href="#/settings/routing">{t("routing")}</a>
+      <span class="hq-standby-why" data-open={open ? "" : undefined}>
+        <button
+          type="button"
+          class="hq-standby-chip"
+          aria-expanded={open ? "true" : "false"}
+          aria-describedby={why}
+          onClick={() => setOpen((was) => !was)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setOpen(false);
+          }}
+        >
+          <Icon name="circlePause" size={12} />
+          {t("aside")}
+          <Icon name="info" size={12} />
+        </button>
+        <span id={why} role="tooltip" class="hq-standby-tip b-glass">
+          {standsBy(props.serving, pool.access, provider.name, pool.members.length)}
+        </span>
       </span>
+      <a class="hq-standby-link" href="#/settings/routing" aria-label={t("routing")}>
+        {t("routingShort")}
+        <Icon name="chevron" size={12} />
+      </a>
     </p>
   );
 }

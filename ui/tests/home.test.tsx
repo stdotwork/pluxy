@@ -1550,6 +1550,11 @@ describe("the page", () => {
     );
     expect(page.text()).toContain("1 serving · 2 kept aside");
     expect(all(aside as FakeNode, "a").map((a) => attr(a, "href"))).toEqual(["#/settings/routing"]);
+    const chip = all(aside as FakeNode, "button")[0] as FakeNode;
+    const tip = all(aside as FakeNode, "span").find((s) => attr(s, "role") === "tooltip");
+    expect(chip.textContent).toBe("Kept aside");
+    expect(attr(chip, "aria-describedby")).toBe(tip && attr(tip, "id"));
+    expect(tip?.textContent).toBe("Kept aside: Claude requests use your subscriptions, never these keys.");
     await page.unmount();
     const byAccount = await mount([{ ...good, accounts }], { prefs: new Map([["home-view", "account"]]) });
     expect(byAccount.text()).toContain("Kept aside: requests use your subscriptions.");

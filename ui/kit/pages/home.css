@@ -505,6 +505,7 @@
   }
 
   .hq-standby {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -523,13 +524,80 @@
     font-weight: var(--px-font-weight-medium);
   }
 
-  .hq-standby a {
-    color: inherit;
-    text-underline-offset: 2px;
+  .hq-standby-why {
+    display: inline-flex;
   }
 
-  .hq-standby a:hover {
+  .hq-standby-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 20px;
+    padding: 0 calc(var(--b-s) * 2);
+    border: var(--px-shape-border) solid var(--home-line);
+    border-radius: var(--px-shape-radius-chip);
+    background: transparent;
+    color: var(--px-color-text-muted);
+    font: inherit;
+    font-size: var(--px-font-size-label);
+    font-weight: var(--px-font-weight-medium);
+    cursor: help;
+  }
+
+  .hq-standby-chip:hover,
+  .hq-standby-why[data-open] .hq-standby-chip {
+    background: var(--px-color-row-hover);
     color: var(--px-color-text);
+  }
+
+  .hq-standby-chip:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: 1px;
+  }
+
+  .hq-standby-tip {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .hq-standby-why:hover .hq-standby-tip,
+  .hq-standby-chip:focus-visible + .hq-standby-tip,
+  .hq-standby-why[data-open] .hq-standby-tip {
+    z-index: 5;
+    bottom: calc(100% + 6px);
+    left: 0;
+    width: max-content;
+    max-width: min(24rem, 100%);
+    height: auto;
+    padding: calc(var(--b-s) * 2) calc(var(--b-s) * 3);
+    overflow: visible;
+    clip-path: none;
+    border-radius: var(--px-shape-radius);
+    color: var(--px-color-text);
+    font-size: var(--px-font-size-small);
+    line-height: 1.4;
+    white-space: normal;
+    box-shadow: var(--px-shadow-overlay);
+    pointer-events: none;
+  }
+
+  .hq-standby-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    text-decoration: none;
+  }
+
+  .hq-standby-link:hover {
+    color: var(--px-color-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 
   .hq-group-head {

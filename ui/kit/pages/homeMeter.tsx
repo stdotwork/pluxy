@@ -98,7 +98,7 @@ function MemberCard(props: { member: PoolMember; now: number }) {
   );
 }
 
-function Segment(props: { member: PoolMember; now: number }) {
+function Segment(props: { member: PoolMember; now: number; clear?: string }) {
   const { member, now } = props;
   const anchor = useRef<HTMLButtonElement>(null);
   const hover = useHoverOpen();
@@ -146,6 +146,7 @@ function Segment(props: { member: PoolMember; now: number }) {
         open={hover.open}
         onClose={() => hover.setOpen(false)}
         label={member.name}
+        clear={props.clear}
         onPointerEnter={hover.enter}
         onPointerLeave={hover.leave}
       >
@@ -160,12 +161,13 @@ export function SplitMeter(props: {
   members: PoolMember[];
   now: number;
   size?: "thin" | "bold";
+  clear?: string;
 }) {
   return (
     <ul class="hm-split" data-size={props.size ?? "bold"} aria-label={props.label}>
       {props.members.map((m) => (
         <li key={m.id} class="hm-split-item">
-          <Segment member={m} now={props.now} />
+          <Segment member={m} now={props.now} clear={props.clear} />
         </li>
       ))}
     </ul>

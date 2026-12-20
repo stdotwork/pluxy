@@ -22,6 +22,7 @@ const t = strings("home.cards", {
 });
 
 const R = 42;
+const CARD = '[data-part="home-provider"]';
 
 function RingArc(props: { from: number; length: number; kind: "fill" | "back" }) {
   if (props.length <= 0) return null;
@@ -94,7 +95,9 @@ function WindowRing(props: { window: WindowGlance; now: number }) {
           )}
         </div>
       </div>
-      {w.members.length > 1 && <SplitMeter label={w.label} members={w.members} now={now} size="thin" />}
+      {w.members.length > 1 && (
+        <SplitMeter label={w.label} members={w.members} now={now} size="thin" clear={CARD} />
+      )}
       <div class="hc-win-text">
         <span class="hc-label hm-win-label">{w.label}</span>
         {across && !unread && <span class="hc-across num">{across}</span>}
