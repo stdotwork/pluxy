@@ -249,7 +249,7 @@ export function Activity(props: {
       : accounts;
   const current = props.week.phase === "ready" && props.failed.phase === "ready";
   const kept =
-    week.failure_count > 0 && props.week.phase !== "loading" && props.failed.phase !== "loading"
+    week.failure_count > 0 && props.week.phase === "ready" && props.failed.phase !== "loading"
       ? (props.failed.data ?? [])
       : [];
   const failures = failureGroups(kept).slice(0, FAILURES_SHOWN);
@@ -293,7 +293,7 @@ export function Activity(props: {
             <p class="ha-quiet" aria-busy="true">
               {t("loading")}
             </p>
-          ) : props.week.phase === "failed" && failures.length === 0 ? (
+          ) : props.week.phase === "failed" ? (
             <p class="ha-quiet">{t("readFailed")}</p>
           ) : failures.length === 0 ? (
             <NoReasons total={week.failure_count} failed={props.failed} onRetry={props.onRetry} />
