@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ErrorLogFile, type LogContent, problem } from "../api";
-import { Button } from "../base";
+import { Button, Empty as EmptyState } from "../base";
 import { Phases } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
-import { Detail, Empty, List, MasterDetail, Notice, Time, useKit, useLoad } from "../ui";
+import { strings } from "../strings";
+import { Detail, List, MasterDetail, Notice, Time, useKit, useLoad } from "../ui";
 import { CopyButton } from "./copyButton";
 import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
+
+const e = strings("logs.failedEmpty", {
+  whenOne: "When a request fails, its full log shows up here, newest first.",
+  byTrace: "To read any request's log, paste its trace ID above.",
+});
 
 export interface OpenTrace {
   trace: string;
@@ -137,7 +143,13 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
             loading={t("loadingFailed")}
             failed={{ title: t("listFailed") }}
             isEmpty={(d) => d.files.length === 0}
-            empty={<Empty>{t("none")}</Empty>}
+            empty={
+              <EmptyState
+                icon="checkCircle"
+                question={t("none")}
+                sentence={e(everyRequest ? "byTrace" : "whenOne")}
+              />
+            }
           >
             {(d) => (
               <List<ErrorLogFile>

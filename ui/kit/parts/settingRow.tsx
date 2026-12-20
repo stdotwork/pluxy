@@ -9,6 +9,9 @@ import { type Outcome, useOutcome } from "./hooks";
 const t = strings("parts.settingRow", {
   saving: "Saving…",
   saved: "Saved",
+  changed: "Changed",
+  changedFrom: "Changed from the default: {value}",
+  restart: "Takes effect when pluxy restarts",
 });
 
 export const SettingsSearchContext = createContext("");
@@ -121,6 +124,8 @@ export function SettingRow(props: {
   note?: string;
   noteAction?: ComponentChildren;
   configKey?: string;
+  changedFrom?: string;
+  restart?: boolean;
   saving?: boolean;
   saved?: boolean;
   disabled?: string;
@@ -130,14 +135,39 @@ export function SettingRow(props: {
   const p = usePrivacy();
   const id = useId();
   const search = useContext(SettingsSearchContext);
-  if (search && !matchesSearch(search, props.name, props.description, props.note, props.configKey))
+  const changed =
+    props.changedFrom === undefined ? undefined : t("changedFrom", { value: props.changedFrom });
+  if (
+    search &&
+    !matchesSearch(
+      search,
+      props.name,
+      props.description,
+      props.note,
+      props.configKey,
+      changed && t("changed"),
+    )
+  )
     return null;
   return (
     <div class="setting-row" data-part="setting-row" data-disabled={props.disabled ? "" : undefined}>
       <div class="setting-grid">
         <div class="setting-about">
-          <span class="setting-name" id={`${id}-name`}>
-            {props.name}
+          <span class="setting-title">
+            <span class="setting-name" id={`${id}-name`}>
+              {props.name}
+            </span>
+            {changed && (
+              <span class="setting-changed" data-part="setting-changed" title={changed}>
+                <span aria-hidden="true">{t("changed")}</span>
+                <span class="setting-hidden">{changed}</span>
+              </span>
+            )}
+            {props.restart && (
+              <span class="setting-restart" data-part="setting-restart" title={t("restart")}>
+                <Icon name="refresh" size={12} label={t("restart")} />
+              </span>
+            )}
           </span>
           {props.description && <span class="setting-description">{props.description}</span>}
           {props.note && (

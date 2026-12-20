@@ -4,6 +4,23 @@
     width: 100%;
     height: max(16rem, calc(100vh - var(--stick) - var(--s) * 14));
     border: 0;
-    background: var(--px-color-bg);
+    background: transparent;
+  }
+
+  .content:has(> .extension-page-frame) {
+    display: grid;
+    min-height: 100%;
+  }
+
+  .extension-page-frame {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--s) * 3);
+  }
+
+  .extension-page-frame > .extension-frame {
+    flex: 1 0 16rem;
+    height: auto;
+    min-height: 0;
   }
 }

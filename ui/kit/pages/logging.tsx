@@ -114,6 +114,9 @@ export function LoggingPage() {
           };
           return (
             <>
+              <SettingGroup title={t("history")}>
+                <FieldRows {...rows} fields={historyFields(settings.usage.enabled === true)} />
+              </SettingGroup>
               <SettingGroup title={t("pluxyLog")}>
                 <FieldRows {...rows} fields={pluxyLogFields()} />
                 <LinkRow
@@ -125,9 +128,6 @@ export function LoggingPage() {
               </SettingGroup>
               <SettingGroup title={t("requests")}>
                 <FieldRows {...rows} fields={requestFields()} />
-              </SettingGroup>
-              <SettingGroup title={t("history")}>
-                <FieldRows {...rows} fields={historyFields(settings.usage.enabled === true)} />
               </SettingGroup>
             </>
           );

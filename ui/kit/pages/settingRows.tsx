@@ -5,6 +5,7 @@ import type { CoreSettings } from "../api/settings";
 import type { Reply } from "../host";
 import { isLoopbackHost } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
+import { strings } from "../strings";
 import { Button, Switch, useKit } from "../ui";
 import { movedOrigin, parseListen, type Warning } from "./configAccess.rules";
 import { ConfigDialog } from "./configDialog";
@@ -12,6 +13,12 @@ import { configText as t } from "./configStrings";
 import type { ChangeSetting } from "./coreSettings";
 import { fromShown, numberText, parseNumber, settingAt } from "./routing.rules";
 import { configKeyOf, lockedBecause, useSettingInfo } from "./settingsSchema";
+
+const d = strings("settingRows", {
+  on: "on",
+  off: "off",
+  empty: "empty",
+});
 
 export interface Field {
   key: string;
@@ -150,6 +157,10 @@ function Row(
   const f = props.field;
   const info = useSettingInfo(f.key);
   const note = props.note ?? f.note;
+  const changedFrom =
+    info && !sameValue(settingAt(props.settings, f.key), info.default)
+      ? defaultText(f, info.default)
+      : undefined;
   const disabled = props.disabled ?? lockedBecause(info, props.format) ?? f.disabled;
   return (
     <SettingRow
@@ -162,6 +173,8 @@ function Row(
         ) : undefined
       }
       configKey={configKeyOf(f.key, info, props.format)}
+      changedFrom={changedFrom}
+      restart={info?.restart}
       saving={props.saving}
       saved={props.saved}
       error={props.error}
@@ -170,6 +183,21 @@ function Row(
       {props.children}
     </SettingRow>
   );
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+export function defaultText(field: Field, value: unknown): string {
+  if (field.kind === "switch") {
+    const on = field.switchValues?.on ?? true;
+    return sameValue(value, on) ? d("on") : d("off");
+  }
+  if (field.kind === "number") return numberText(value, field.perShown) || d("empty");
+  if (Array.isArray(value)) return value.length ? value.map(String).join(", ") : d("empty");
+  const text = value === undefined || value === null ? "" : String(value);
+  return text || d("empty");
 }
 
 export function tlsNote(settings: CoreSettings): string | undefined {

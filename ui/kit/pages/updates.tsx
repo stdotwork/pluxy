@@ -1,8 +1,9 @@
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useState } from "preact/hooks";
 import { type CoreUpdate, problem } from "../api";
+import { BrandMark } from "../brand";
 import type { Reply } from "../host";
-import { SettingRow } from "../parts";
+import { matchesSearch, SettingsSearchContext } from "../parts";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { when } from "../time";
@@ -125,6 +126,7 @@ const UNDER_WAY = ["installing", "restarting"];
 
 function PluxyVersion(props: { children: ComponentChildren }) {
   const { api, unauthorized } = useKit();
+  const search = useContext(SettingsSearchContext);
   const [view, setView] = useState<CoreUpdate>();
   const [error, setError] = useState<string>();
   const take = useCallback(
@@ -198,7 +200,6 @@ function PluxyVersion(props: { children: ComponentChildren }) {
       </Notice>
     ) : null;
   const notices = [
-    !view.install.updatable && view.install.why ? <Notice tone="muted">{view.install.why}</Notice> : null,
     view.check_error ? <Notice tone="warn">{view.check_error}</Notice> : null,
     error ? <Notice tone="danger">{error}</Notice> : null,
     task?.state === "installing" ? (
@@ -226,21 +227,44 @@ function PluxyVersion(props: { children: ComponentChildren }) {
     ) : null,
     lastNotice,
   ].filter((n) => n !== null);
+  const why = !view.install.updatable && view.install.why ? sentence(view.install.why) : undefined;
+  const shown = !search || matchesSearch(search, t("running"), t("runningAbout"), view.version);
   return (
-    <SettingGroup title={t("pluxy")} actions={actions}>
-      <SettingRow name={t("running")} description={t("runningAbout")}>
-        <span class="mono">{view.version}</span> {status}
-        {view.checked_at && (
-          <span class="muted">
-            {" "}
-            {rich(t("checked", { when: "{when}" }), { when: when(view.checked_at) })}
+    <SettingGroup title={t("pluxy")}>
+      {shown && (
+        <div class="setting-row setting-piece update-hero" data-part="setting-row">
+          <span class="update-mark" aria-hidden="true">
+            <BrandMark />
           </span>
-        )}
-      </SettingRow>
-      {notices.length > 0 && <div class="setting-piece">{notices}</div>}
+          <div class="update-what">
+            <div class="update-line">
+              <span class="setting-name">{t("running")}</span>
+              <span class="update-version">{view.version}</span>
+              {status}
+            </div>
+            <p class="update-about">{t("runningAbout")}</p>
+            {(why || view.checked_at) && (
+              <p class="update-meta">
+                {view.checked_at && (
+                  <span>{rich(t("checked", { when: "{when}" }), { when: when(view.checked_at) })}</span>
+                )}
+                {why && <span>{why}</span>}
+              </p>
+            )}
+          </div>
+          <div class="update-actions">{actions}</div>
+        </div>
+      )}
+      {notices.length > 0 && <div class="setting-piece update-notices">{notices}</div>}
       {props.children}
     </SettingGroup>
   );
+}
+
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  const first = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return /[.!?]$/.test(first) ? first : `${first}.`;
 }
 
 export const updatesPage = (): PageDef => ({

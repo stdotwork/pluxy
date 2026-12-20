@@ -191,10 +191,10 @@ test.describe("a core with accounts and requests", () => {
     await expect(quota(page)).toHaveAttribute("data-view", "provider");
     const alpha = quota(page).getByRole("region", { name: "Alpha", exact: true });
     await expect(alpha).toContainText(/\d+ of \d+ serving/);
-    const fiveHour = alpha.locator('[data-part="window-meter"]').filter({ hasText: "5-hour" });
+    const fiveHour = alpha.locator('[data-part="home-window"]').filter({ hasText: "5-hour" });
     await expect(fiveHour).toContainText("58%");
     await expect(fiveHour).toContainText("left");
-    const weekly = alpha.locator('[data-part="window-meter"]').filter({ hasText: "Weekly" });
+    const weekly = alpha.locator('[data-part="home-window"]').filter({ hasText: "Weekly" });
     await expect(weekly).toContainText("93%");
     await expect(quota(page).getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute(
       "href",

@@ -6,7 +6,6 @@ import { ExtensionsPage, entryHref, listAddress, listHash } from "../kit/pages/e
 import {
   attribute,
   buttonNamed,
-  choose,
   dialogText,
   gate,
   groupOf,
@@ -57,7 +56,9 @@ test("the installed list shows each extension's title, publisher, kind, trust an
   const w = world({ registries: [registry("official", [gemini])] });
   const m = await w.mount(<ExtensionsPage />);
   expect(rowIds(m.root)).toEqual(["pluxy/claude", "pluxy/codex"]);
-  expect(heading(m.root, "ext-installed")).toBe("Installed2");
+  expect(heading(m.root, "ext-installed")).toBeUndefined();
+  expect(attribute(groupOf(m.root, "ext-installed"), "aria-label")).toBe("Installed");
+  expect(isOn(tabNamed(m.root, "Installed2"))).toBe(true);
   const claude = rowOf(m.root, "pluxy/claude");
   const link = all(claude, "a")[0] as FakeNode;
   expect(attribute(link, "href")).toBe("#/extensions/pluxy/claude");
@@ -87,7 +88,8 @@ test("the tabs are Installed and Add more with their counts, and Add more lists 
   expect(place.replaced.at(-1)).toBe("#/extensions?view=add");
   expect(rowIds(m.root)).toEqual(["pluxy/gemini", "acme/sunset-themes"]);
   expect(hasGroup(m.root, "ext-installed")).toBe(false);
-  expect(heading(m.root, "ext-available")).toBe("Add more2");
+  expect(heading(m.root, "ext-available")).toBeUndefined();
+  expect(attribute(groupOf(m.root, "ext-available"), "aria-label")).toBe("Add more");
   expect(attribute(rowOf(m.root, "pluxy/gemini"), "data-state")).toBe("available");
   expect(m.text()).toContain("Lists: official");
 
@@ -155,7 +157,7 @@ test("Find an extension matches composed and decomposed accents in titles and su
   expect(rowIds(m.root)).toEqual([]);
 });
 
-test("kind chips filter by the kinds on offer, and Shows on by where an extension appears", async () => {
+test("kind and placement menus filter by the kinds on offer and where an extension appears", async () => {
   const w = world({
     registries: [
       registry("official", [
@@ -168,21 +170,24 @@ test("kind chips filter by the kinds on offer, and Shows on by where an extensio
   });
   const m = await w.mount(<ExtensionsPage />);
   await press(tabNamed(m.root, "Add more4"));
-  const chips = withPart(m.root, "ext-chip");
-  expect(chips.map((c) => c.textContent)).toEqual(["All", "AI services", "Cards", "Themes"]);
-  const themes = all(chips[3] as FakeNode, "input")[0] as FakeNode;
-  await tick(themes, true);
+  const options = async (label: string) => {
+    await press(buttonNamed(m.root, label));
+    return withPart(m.root, "select-option");
+  };
+  const kinds = await options("Kind");
+  expect(kinds.map((c) => c.textContent)).toEqual(["All kinds", "AI services", "Cards", "Themes"]);
+  await press(kinds[3] as FakeNode);
   expect(rowIds(m.root)).toEqual(["acme/sunset-themes"]);
   expect(place.replaced.at(-1)).toBe("#/extensions?view=add&kind=themes");
-  await tick(all(withPart(m.root, "ext-chip")[0] as FakeNode, "input")[0] as FakeNode, true);
+  await press((await options("Kind"))[0] as FakeNode);
   expect(rowIds(m.root)).toHaveLength(4);
 
-  const select = all(m.root, "select")[0] as FakeNode;
-  expect(all(select, "option").map((o) => o.textContent)).toEqual(["Anywhere", "Home", "Usage"]);
-  await choose(select, "home.card");
+  const slots = await options("Shows on");
+  expect(slots.map((o) => o.textContent)).toEqual(["Anywhere", "Home", "Usage"]);
+  await press(slots[1] as FakeNode);
   expect(rowIds(m.root)).toEqual(["acme/home-clock"]);
   expect(place.replaced.at(-1)).toBe("#/extensions?view=add&slot=home.card");
-  await choose(select, "");
+  await press((await options("Shows on"))[0] as FakeNode);
   expect(rowIds(m.root)).toHaveLength(4);
 });
 
@@ -199,7 +204,7 @@ test("an address with a place on it opens Add more filtered to that place", asyn
   const m = await w.mount(<ExtensionsPage />);
   expect(isOn(tabNamed(m.root, "Add more2"))).toBe(true);
   expect(rowIds(m.root)).toEqual(["acme/home-clock"]);
-  expect(all(m.root, "select")[0]?.value).toBe("home.card");
+  expect(buttonNamed(m.root, "Shows on").textContent).toContain("Home");
 });
 
 test("the address of the list is read and written the same way", () => {
@@ -688,16 +693,26 @@ test("a kind with nothing in it says so and Show all brings the rest back", asyn
   expect(rowIds(m.root)).toHaveLength(2);
 });
 
-test("a list that failed is named, and does not claim everything is installed", async () => {
+test("a failed list offers retry and shows its packages once the list recovers", async () => {
+  let down = true;
   const w = world({
     hash: "#/extensions?view=add",
-    registries: [registry("mirror", [], { error: "timed out" })],
+    registries: [registry("mirror", [gemini])],
+    fail: (c) =>
+      down && c.path === "/registries"
+        ? { status: 200, body: { registries: [registry("mirror", [], { error: "timed out" })] } }
+        : undefined,
     packages: [pkg("pluxy/claude")],
   });
   const m = await w.mount(<ExtensionsPage />);
   expect(m.text()).toContain("Could not read the list mirror: timed out");
   expect(m.text()).not.toContain("Every extension on offer is installed.");
   expect(m.text()).not.toContain("pluxy reads no extension lists");
+  down = false;
+  await press(buttonNamed(m.root, "Try again"));
+  expect(w.sent("GET", "/registries")).toHaveLength(2);
+  expect(m.text()).not.toContain("timed out");
+  expect(hasButton(m.root, "Install Gemini")).toBe(true);
 });
 
 test("another list can still offer extensions when one fails", async () => {

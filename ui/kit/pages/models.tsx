@@ -1,6 +1,9 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { type Api, problem, type ServedModel } from "../api";
+import type { ModelNamesEntry } from "../api/settings";
+import { Empty, Button as IconButton, Popover, Search, useHoverOpen } from "../base";
 import type { Reply } from "../host";
+import { Icon, type IconName } from "../icons";
 import {
   Phases,
   ProviderMark,
@@ -13,17 +16,17 @@ import {
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
-import { Button, List, Notice, PageHead, useKit, useLoad } from "../ui";
+import { Button, Notice, PageHead, useCopy, useKit, useLoad } from "../ui";
 import { modelRow, servedNames } from "./accountSettings.helpers";
 import { clientNames } from "./accountTools";
 import { configText } from "./configStrings";
-import { CopyButton } from "./copyButton";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import {
   channelOf,
   type FlatPayloadRule,
   findPayloadRuleIndex,
   flattenPayloadRules,
+  modelNamesCounts,
   modelNamesSummary,
   modelServices,
   type PayloadKind,
@@ -64,8 +67,9 @@ const t = strings("models", {
   configFile: "Config file",
   edit: "Edit",
   payload: "Changes to requests",
-  payloadAbout:
-    "Set, fill in or remove fields in the requests pluxy sends on, for the models you choose. For a setting an AI service needs that your tool does not send.",
+  payloadAbout: "Set, fill in or remove fields in the requests pluxy sends on, for the models you choose.",
+  noRules: "No changes to requests",
+  noRulesText: "Add one for a setting an AI service needs that your tool does not send.",
   kindDefault: "Fill in when missing",
   kindDefaultRaw: "Fill in when missing (raw JSON)",
   kindOverride: "Always set",
@@ -93,11 +97,17 @@ const t = strings("models", {
   noModelsText: "Models appear once an account is added and its AI service's extension runs.",
   openAccounts: "Open Accounts",
   openExtensions: "Open Extensions",
-  model: "Model",
   uses: "Uses",
   pool: "Pool: {models}",
   accounts: "Accounts",
+  moreAccounts: { one: "Show {count} more account", other: "Show {count} more accounts" },
+  accountsFor: "Accounts that serve {model}",
+  accountCount: { one: "{count} account", other: "{count} accounts" },
   copyModel: "Copy {model}",
+  copied: "Copied",
+  notCopied: "Not copied",
+  filter: "Filter models",
+  noMatch: "No model matches {text}.",
 });
 
 export interface ModelRow {
@@ -149,6 +159,203 @@ function usesText(r: ModelRow): string {
   if (r.uses.length > 1) return t("pool", { models: r.uses.join(", ") });
   const [only] = r.uses;
   return only && only !== r.id ? only : "";
+}
+
+export function modelRowMatches(
+  r: ModelRow,
+  extension: string,
+  query: string,
+  accountName: (id: string) => string,
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [r.id, ...r.uses, extension, providerName(extension), ...r.accounts.map(accountName)].some((text) =>
+    text.toLowerCase().includes(q),
+  );
+}
+
+const ACCOUNTS_SHOWN = 2;
+const FILTER_FROM = 6;
+
+function ServiceChanges(props: { entry: ModelNamesEntry | undefined }) {
+  const c = modelNamesCounts(props.entry);
+  if (c.renamed === 0 && c.hidden === 0) return <span class="models-unchanged">{t("nothingChanged")}</span>;
+  return (
+    <span class="models-badges">
+      {c.renamed > 0 && (
+        <span class="models-badge" data-tone="info">
+          <Icon name="pencil" size={12} />
+          {t("renamedCount", { count: c.renamed })}
+        </span>
+      )}
+      {c.inReplies > 0 && (
+        <span class="models-badge" data-tone="info">
+          {t("inRepliesCount", { count: c.inReplies })}
+        </span>
+      )}
+      {c.hidesAll ? (
+        <span class="models-badge" data-tone="warn">
+          <Icon name="eyeOff" size={12} />
+          {t("hiddenAll")}
+        </span>
+      ) : (
+        c.hidden > 0 && (
+          <span class="models-badge" data-tone="muted">
+            <Icon name="eyeOff" size={12} />
+            {t("hiddenCount", { count: c.hidden })}
+          </span>
+        )
+      )}
+    </span>
+  );
+}
+
+const KIND_ICON: Record<PayloadKind, IconName> = {
+  default: "plus",
+  "default-raw": "plus",
+  override: "pencil",
+  "override-raw": "pencil",
+  filter: "trash",
+};
+
+function ModelCopy(props: { id: string }) {
+  const { state, copy } = useCopy(props.id);
+  return (
+    <span class="models-copy" data-state={state}>
+      <IconButton
+        variant="ghost"
+        size="small"
+        icon={state === "copied" ? "check" : "copy"}
+        label={t("copyModel", { model: props.id })}
+        onClick={copy}
+      />
+      <span class="sr-only" aria-live="polite">
+        {state === "copied" ? t("copied") : state === "failed" ? t("notCopied") : ""}
+      </span>
+    </span>
+  );
+}
+
+function ModelAccounts(props: { model: string; names: string[] }) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const hover = useHoverOpen();
+  const { names } = props;
+  if (names.length === 0) return <span />;
+  const inline = names.length <= ACCOUNTS_SHOWN ? names : names.slice(0, ACCOUNTS_SHOWN);
+  const rest = names.length - inline.length;
+  return (
+    <span class="models-accounts">
+      <ul class="models-account-list" data-part="model-accounts" aria-label={t("accounts")}>
+        {inline.map((name, i) => (
+          <li key={`${i}:${name}`} class="models-account" title={name}>
+            {name}
+          </li>
+        ))}
+      </ul>
+      {rest > 0 && (
+        <>
+          <button
+            ref={anchor}
+            type="button"
+            class="models-more"
+            aria-label={t("moreAccounts", { count: rest })}
+            aria-expanded={hover.open ? "true" : "false"}
+            aria-haspopup="dialog"
+            onClick={() => hover.setOpen(true)}
+            onPointerEnter={hover.enter}
+            onPointerLeave={hover.leave}
+          >
+            +{rest}
+          </button>
+          <Popover
+            anchor={anchor}
+            open={hover.open}
+            onClose={() => hover.setOpen(false)}
+            label={t("accountsFor", { model: props.model })}
+            onPointerEnter={hover.enter}
+            onPointerLeave={hover.leave}
+          >
+            <p class="models-pop-head">{t("accountCount", { count: names.length })}</p>
+            <ul class="models-pop-list" data-part="model-accounts">
+              {names.map((name, i) => (
+                <li key={`${i}:${name}`}>{name}</li>
+              ))}
+            </ul>
+          </Popover>
+        </>
+      )}
+    </span>
+  );
+}
+
+function ModelLine(props: { row: ModelRow; accountName: (id: string) => string }) {
+  const { row } = props;
+  const uses = usesText(row);
+  const pool = row.uses.length > 1;
+  return (
+    <li class="models-row" data-part="model-row">
+      <span class="models-row-main">
+        <span class="models-id mono" title={row.id}>
+          {row.id}
+        </span>
+        {uses && (
+          <span class="models-uses" title={uses}>
+            <Icon name={pool ? "layers" : "arrow"} size={12} />
+            <span class="sr-only">{t("uses")} </span>
+            <span class={pool ? "models-uses-text" : "models-uses-text mono"}>{uses}</span>
+          </span>
+        )}
+      </span>
+      <ModelAccounts model={row.id} names={row.accounts.map(props.accountName)} />
+      <ModelCopy id={row.id} />
+    </li>
+  );
+}
+
+function ServedModels(props: {
+  models: readonly ServedModel[];
+  pools: PoolMembers | undefined;
+  accountName: (id: string) => string;
+}) {
+  const [query, setQuery] = useState("");
+  const groups = groupModels(props.models, props.pools);
+  const shown = groups
+    .map((g) => ({
+      ...g,
+      rows: g.rows.filter((r) => modelRowMatches(r, g.extension, query, props.accountName)),
+    }))
+    .filter((g) => g.rows.length > 0);
+  const asked = query.trim();
+  return (
+    <div class="models-served">
+      {props.models.length >= FILTER_FROM && (
+        <div class="models-filter">
+          <Search label={t("filter")} value={query} onInput={setQuery} />
+        </div>
+      )}
+      {shown.map((g) => {
+        const name = providerName(g.extension);
+        return (
+          <section key={g.extension} class="models-group" data-part="model-group" aria-label={name}>
+            <h3 class="models-group-head">
+              <ProviderMark extension={g.extension} />
+              <span class="models-group-name">{name}</span>
+              <span class="models-group-id mono">{g.extension}</span>
+              <span class="models-group-count">{t("modelCount", { count: g.rows.length })}</span>
+            </h3>
+            <ul class="models-list" aria-label={name}>
+              {g.rows.map((r) => (
+                <ModelLine key={r.id} row={r} accountName={props.accountName} />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      <p class="models-no-match" role="status">
+        {asked && shown.length === 0 ? t("noMatch", { text: asked }) : ""}
+      </p>
+    </div>
+  );
 }
 
 function payloadKindTitle(kind: PayloadKind): string {
@@ -328,14 +535,11 @@ export function ModelsPage() {
                     return (
                       <ModelSettingRow
                         key={id}
-                        name={
-                          <span class="models-service-name">
-                            <ProviderMark extension={id} size="small" />
-                            <span>{name}</span>
-                          </span>
-                        }
+                        lead={<ProviderMark extension={id} />}
+                        name={name}
                         searchText={`${name} ${id} ${t("modelNamesSearch")}`}
                         description={description}
+                        detail={<ServiceChanges entry={settings.extensions?.[id]} />}
                         disabled={modelNamesDisabled}
                       >
                         <Button onClick={() => setEditingService(id)}>{t("edit")}</Button>
@@ -345,16 +549,32 @@ export function ModelsPage() {
                 )}
               </SettingGroup>
 
-              <SettingGroup title={t("payload")} about={t("payloadAbout")}>
+              <SettingGroup
+                title={t("payload")}
+                about={t("payloadAbout")}
+                actions={
+                  rules.length > 0 ? (
+                    <Button disabled={!!core.disabled || writing} onClick={() => setPayloadDialog({})}>
+                      {t("addRule")}
+                    </Button>
+                  ) : undefined
+                }
+              >
                 {rules.map((entry) => {
                   const title = payloadKindTitle(entry.kind);
                   const description = payloadRuleSummary(entry, serviceLabel);
                   return (
                     <ModelSettingRow
                       key={`${entry.kind}:${entry.index}`}
+                      lead={
+                        <span class="models-kind" data-kind={entry.kind}>
+                          <Icon name={KIND_ICON[entry.kind]} size={14} />
+                        </span>
+                      }
                       name={title}
                       searchText={title}
                       description={description}
+                      detail={<span class="models-rule-summary">{description}</span>}
                       disabled={core.disabled}
                       error={removeError?.key === ruleKey(entry) ? removeError.message : undefined}
                     >
@@ -376,11 +596,20 @@ export function ModelsPage() {
                     <Notice tone="danger">{privacy.text(orphanRemoveError)}</Notice>
                   </div>
                 )}
-                <div class="setting-piece models-add-piece">
-                  <Button disabled={!!core.disabled || writing} onClick={() => setPayloadDialog({})}>
-                    {t("addRule")}
-                  </Button>
-                </div>
+                {rules.length === 0 && (
+                  <div class="setting-piece models-rules-empty">
+                    <Empty
+                      icon="layers"
+                      question={t("noRules")}
+                      sentence={t("noRulesText")}
+                      actions={
+                        <Button disabled={!!core.disabled || writing} onClick={() => setPayloadDialog({})}>
+                          {t("addRule")}
+                        </Button>
+                      }
+                    />
+                  </div>
+                )}
               </SettingGroup>
 
               <SettingGroup title={t("naming")}>
@@ -396,9 +625,10 @@ export function ModelsPage() {
 
               <SettingGroup
                 title={t("models")}
+                card={false}
                 actions={
                   models.data && models.data.models.length > 0 ? (
-                    <span class="muted">{t("modelCount", { count: models.data.models.length })}</span>
+                    <span class="models-total">{t("modelCount", { count: models.data.models.length })}</span>
                   ) : undefined
                 }
               >
@@ -418,43 +648,13 @@ export function ModelsPage() {
                     </StatePane>
                   }
                 >
-                  {(d) =>
-                    groupModels(d.models, pools.data).map((g) => (
-                      <section
-                        key={g.extension}
-                        class="models-group setting-piece"
-                        data-part="model-group"
-                        aria-label={providerName(g.extension)}
-                      >
-                        <h3>
-                          <span>{providerName(g.extension)}</span>
-                          <span class="models-group-id mono">{g.extension}</span>
-                          <span class="models-group-count">{t("modelCount", { count: g.rows.length })}</span>
-                        </h3>
-                        <List<ModelRow>
-                          label={providerName(g.extension)}
-                          items={g.rows}
-                          id={(r) => r.id}
-                          columns={[
-                            {
-                              label: t("model"),
-                              value: (r) => (
-                                <span class="models-model">
-                                  <span class="mono">{r.id}</span>
-                                  <CopyButton value={r.id} name={t("copyModel", { model: r.id })} />
-                                </span>
-                              ),
-                            },
-                            { label: t("uses"), value: usesText, mono: true },
-                            {
-                              label: t("accounts"),
-                              value: (r) => r.accounts.map((id) => naming.byId(id)).join(", "),
-                            },
-                          ]}
-                        />
-                      </section>
-                    ))
-                  }
+                  {(d) => (
+                    <ServedModels
+                      models={d.models}
+                      pools={pools.data}
+                      accountName={(id) => naming.byId(id)}
+                    />
+                  )}
                 </Phases>
               </SettingGroup>
 
