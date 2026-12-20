@@ -507,6 +507,7 @@ test("a device row says whether it is online, and Remove asks first", async () =
   expect(m.text()).toContain("pluxy 1.4.0");
   expect(m.text()).toContain("Offline");
   expect(m.text()).toContain("Last seen 5m ago");
+  expect(m.text()).toContain("Check that pluxy is running on attic and can reach this home.");
   const removes = all(m.root, "button").filter((b) => b.textContent === "Remove");
   expect(removes.length).toBe(2);
   await w.click(removes[0] as FakeNode);

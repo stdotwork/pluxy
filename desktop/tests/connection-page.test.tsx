@@ -1057,6 +1057,15 @@ test("Where pluxy runs keeps showing the native side's own message when signed i
   expect(m.text()).toContain("the key could not be kept on this device");
 });
 
+test("a saved Tailscale connection reports when Tailscale cannot reach it", async () => {
+  const m = await mount(page({ ...remote, link: "tailscale_off" }), settings());
+  expect(m.text()).toContain("Tailscale unavailable");
+  expect(m.text()).not.toContain("Connected to pluxy.example");
+  expect(m.text()).toContain("nothing is sent unless Tailscale is on and reaches it");
+  expect(m.labels()).toContain("Current address");
+  expect(m.labels()).not.toContain("Connected");
+});
+
 test("each row is disabled until the native side has answered, and none shows a value nobody read", async () => {
   const m = await mount(
     <>

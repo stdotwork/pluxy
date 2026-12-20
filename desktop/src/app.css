@@ -224,29 +224,146 @@
   }
 
   .where {
-    display: flex;
-    flex-direction: column;
-    max-width: var(--px-size-width-narrow, 48rem);
+    display: grid;
+    gap: calc(var(--s) * 6);
+    max-width: var(--px-size-width-narrow);
+    min-width: 0;
   }
 
   .where-section {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    display: grid;
     gap: calc(var(--s) * 2);
-    padding: calc(var(--s) * 4) calc(var(--s) * 2);
-    border-bottom: var(--px-shape-border) solid var(--px-color-border);
+    min-width: 0;
   }
 
   .where-section > h2,
   .where-versions > h3 {
+    margin: 0;
     font-size: var(--px-font-size-title);
     font-weight: var(--px-font-weight-strong);
   }
 
-  .where-section > .setting-row,
-  .where-section > .notice {
-    align-self: stretch;
+  .where-section > h2 {
+    padding-inline: calc(var(--s) * 2);
+  }
+
+  .where-card {
+    min-width: 0;
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--r-card);
+    background: var(--px-color-card);
+    box-shadow: var(--px-shadow-card);
+  }
+
+  .where-summary {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 3);
+    padding: calc(var(--s) * 4);
+  }
+
+  .where-mark,
+  .where-choice-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--r-card);
+    background: var(--px-color-surface-raised);
+    color: var(--px-color-text-muted);
+  }
+
+  .where-mark {
+    width: calc(var(--s) * 11);
+    height: calc(var(--s) * 11);
+  }
+
+  .where-mark[data-tone="good"] {
+    background: color-mix(in srgb, var(--px-color-ok) 10%, var(--px-color-card));
+    color: var(--px-color-ok);
+  }
+
+  .where-mark[data-tone="warn"] {
+    background: color-mix(in srgb, var(--px-color-warn) 10%, var(--px-color-card));
+    color: var(--px-color-warn);
+  }
+
+  .where-mark[data-tone="danger"] {
+    background: color-mix(in srgb, var(--px-color-danger) 10%, var(--px-color-card));
+    color: var(--px-color-danger);
+  }
+
+  .where-identity {
+    display: grid;
+    flex: 1 1 min(100%, 16rem);
+    gap: var(--s);
+    min-width: 0;
+  }
+
+  .where-identity h2 {
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .where-state {
+    font-size: var(--px-font-size-display);
+    font-weight: var(--px-font-weight-strong);
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  .where-notes {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+
+  .where-now > :is(.where-notes, .where-details, .notice) {
+    margin: 0 calc(var(--s) * 4) calc(var(--s) * 4);
+  }
+
+  .where-strip {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0;
+    border-top: var(--px-shape-border) solid var(--px-color-border);
+  }
+
+  .where-strip:empty {
+    display: none;
+  }
+
+  .where-strip > div {
+    display: grid;
+    flex: 1 1 auto;
+    gap: var(--s);
+    align-content: start;
+    padding: calc(var(--s) * 3) calc(var(--s) * 4);
+    min-width: 0;
+  }
+
+  .where-strip > div:first-child:has(+ div) {
+    flex-grow: 4;
+    border-inline-end: var(--px-shape-border) solid var(--px-color-border);
+  }
+
+  .where-strip dt {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .where-strip dd {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    min-height: var(--px-size-control);
+    margin: 0;
+    font-weight: var(--px-font-weight-medium);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
 
   .setting-group-card > [data-part="window-preferences"] > .setting-row {
@@ -262,10 +379,6 @@
   .setting-group-card > [data-part="window-preferences"] > .setting-row .setting-grid {
     padding: 0;
     align-items: center;
-  }
-
-  .where-section > .setting-row:last-child {
-    border-bottom: 0;
   }
 
   .where-state,
@@ -306,14 +419,12 @@
   }
 
   .where-address {
-    display: inline-flex;
+    display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: calc(var(--s) * 2);
-  }
-
-  .where-address code {
-    overflow-wrap: anywhere;
+    width: 100%;
   }
 
   .where-action {
@@ -343,42 +454,36 @@
   }
 
   .where-choices {
-    display: flex;
-    flex-direction: column;
-    align-self: stretch;
+    display: grid;
+    gap: var(--s);
+    padding: var(--s);
   }
 
-  .where-choice {
-    padding-block: calc(var(--s) * 2);
-    border-bottom: var(--px-shape-border) solid var(--px-color-border);
-  }
-
-  .where-choice:last-child {
-    border-bottom: 0;
+  .where-choice + .where-choice {
+    border-top: var(--px-shape-border) solid var(--px-color-border);
+    padding-top: var(--s);
   }
 
   .where-choice-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: calc(var(--s) * 3);
+    padding: calc(var(--s) * 3);
+    border-radius: var(--px-shape-radius);
     cursor: pointer;
   }
 
-  .where-choice-head input[type="radio"] {
-    appearance: none;
-    flex: none;
-    box-sizing: border-box;
-    width: calc(var(--s) * 4);
-    height: calc(var(--s) * 4);
-    margin: var(--s) 0 0;
-    border: calc(var(--px-shape-border) * 1.5) solid var(--px-color-input-border);
-    border-radius: 50%;
-    background: transparent;
+  .where-choice[data-chosen] .where-choice-head,
+  .where-choice-head:hover {
+    background: var(--px-color-surface-raised);
   }
 
-  .where-choice-head input[type="radio"]:checked {
-    border-color: var(--px-color-message-action);
-    background: radial-gradient(circle, var(--px-color-message-action) 0 38%, transparent 42%);
+  .where-choice-head input[type="radio"] {
+    flex: none;
+    width: calc(var(--s) * 4);
+    height: calc(var(--s) * 4);
+    margin: 0;
+    accent-color: var(--px-color-message-action);
   }
 
   .where-choice-head input[type="radio"]:focus-visible {
@@ -386,32 +491,76 @@
     outline-offset: 2px;
   }
 
-  .where-choice-head span {
+  .where-choice-mark {
+    width: calc(var(--s) * 8);
+    height: calc(var(--s) * 8);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-card);
+  }
+
+  .where-choice-name {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s) calc(var(--s) * 2);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .where-current {
+    border-radius: var(--px-shape-radius-chip);
+    padding-inline: calc(var(--s) * 1.5);
+    background: var(--px-color-card);
+    color: var(--px-color-text-muted);
+    border: var(--px-shape-border) solid var(--px-color-border);
+    font-size: var(--px-font-size-label);
+  }
+
+  .where-choice-text {
+    display: grid;
     gap: var(--s);
+    min-width: 0;
   }
 
   .where-choice-head small {
     color: var(--px-color-text-muted);
-    font-size: var(--px-font-size);
+    font-size: var(--px-font-size-small);
   }
 
   .where-choice-body {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    display: grid;
     gap: calc(var(--s) * 3);
-    margin-top: calc(var(--s) * 3);
-    padding-inline-start: calc(var(--s) * 6);
+    margin: calc(var(--s) * 3);
+    padding: calc(var(--s) * 3);
+    border-inline-start: var(--px-shape-border) solid var(--px-color-border);
   }
 
-  .where-choice-body .connect-form {
-    align-self: stretch;
+  @media (max-width: 520px) {
+    .where-summary {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .where-summary .where-action {
+      grid-column: 1 / -1;
+    }
+
+    .where-state {
+      font-size: clamp(var(--px-font-size-heading), 5vw, var(--px-font-size-display));
+    }
+
+    .where-strip {
+      display: grid;
+    }
+
+    .where-strip > div:first-child:has(+ div) {
+      border-inline-end: 0;
+      border-bottom: var(--px-shape-border) solid var(--px-color-border);
+    }
   }
 
   .setting-control .field > .label,
-  .setting-control fieldset > .switch .label {
+  .setting-control fieldset > .switch .label,
+  .where .setting-control fieldset > span > .switch .label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -424,20 +573,39 @@
     color: var(--px-color-text-muted);
   }
 
-  .where-advanced {
-    padding: calc(var(--s) * 4) calc(var(--s) * 2);
+  .where-advanced > summary {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 3);
+    padding: calc(var(--s) * 3) calc(var(--s) * 4);
+    cursor: pointer;
+    font-weight: var(--px-font-weight-medium);
+    list-style: none;
   }
 
-  .where-advanced summary {
-    cursor: pointer;
-    font-weight: var(--px-font-weight-strong);
+  .where-advanced > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .where-advanced > summary .icon {
+    flex: none;
+    color: var(--px-color-text-muted);
+  }
+
+  .where-advanced > summary .icon:last-child {
+    margin-inline-start: auto;
+  }
+
+  .where-advanced[open] > summary .icon:last-child {
+    transform: rotate(90deg);
   }
 
   .where-advanced-body {
     display: flex;
     flex-direction: column;
     gap: calc(var(--s) * 6);
-    margin-top: calc(var(--s) * 4);
+    padding: calc(var(--s) * 4);
+    border-top: var(--px-shape-border) solid var(--px-color-border);
   }
 
   .where-versions {

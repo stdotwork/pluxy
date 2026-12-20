@@ -3,6 +3,35 @@ import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
+test("Network shows and copies the listening address, then opens Remote access", async ({
+  page,
+  context,
+}) => {
+  const network = await core.mgmt<{ methods: { id: string; detail?: { listen?: string } }[] }>(
+    "GET",
+    "/network",
+  );
+  const listen = network.body.methods.find((m) => m.id === "local")?.detail?.listen ?? "";
+  expect(listen).not.toBe("");
+
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Network");
+  const modal = settingsModal(page);
+  const listener = modal.getByRole("region", { name: "Listening address" });
+  await expect(listener.getByText(listen, { exact: true })).toBeVisible();
+  await listener.getByRole("button", { name: `Copy ${listen}`, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(listen);
+
+  const reach = modal.getByRole("region", { name: "Reach from other computers" });
+  await expect(reach.getByText("This computer only", { exact: true })).toBeVisible();
+  await expect(reach.getByText("Tailscale", { exact: true })).toBeVisible();
+  await reach.getByRole("link", { name: "Manage remote access" }).click();
+  await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Remote access");
+});
+
 test("Remote access shows how other computers reach pluxy, and Devices points to it", async ({ page }) => {
   const network = await core.mgmt<{ methods: { id: string; detail?: { listen?: string } }[] }>(
     "GET",
