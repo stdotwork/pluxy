@@ -398,8 +398,40 @@
       display: none;
     }
 
-    .req-source {
-      max-width: 9em;
+    .requests-table :is(th, td) {
+      padding-inline: var(--s);
+    }
+
+    .req-line {
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
+
+    .req-source,
+    .req-model {
+      flex-basis: 100%;
+      max-width: 100%;
+    }
+
+    .req-sub {
+      margin-block-start: 2px;
+    }
+
+    .req-arrow {
+      display: none;
+    }
+
+    .req-result[data-result="failed"] {
+      width: min(6em, 24cqi);
+    }
+
+    .req-result .word-chip {
+      height: auto;
+      padding-block: var(--s);
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      white-space: normal;
+      line-height: 1.3;
     }
   }
 

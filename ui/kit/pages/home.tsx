@@ -533,7 +533,6 @@ export function HomePage() {
           pollMs={HOME_POLL_MS}
         />
         <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
-        <NotSignedIn services={notSignedIn(packages, list)} />
         <section class="home-quota" data-part="home-quota" data-view={view} aria-label={t("quota")}>
           <header class="home-section-head">
             <h2 class="home-section-title">{t("quota")}</h2>
@@ -555,6 +554,7 @@ export function HomePage() {
           clients={setup?.found.clients}
           onRetry={run}
         />
+        <NotSignedIn services={notSignedIn(packages, list)} />
       </div>
     </>
   );

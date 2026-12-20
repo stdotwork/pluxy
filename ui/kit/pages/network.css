@@ -10,6 +10,31 @@
     white-space: nowrap;
     vertical-align: bottom;
   }
+  .remote-addresses,
+  .remote-addresses ul {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+
+  .remote-addresses ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .remote-addresses li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+
+  .remote-addresses code {
+    flex: 1 1 14rem;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
   .network-stale {
     display: grid;
     gap: calc(var(--s) * 2);
