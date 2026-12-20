@@ -6,11 +6,11 @@ import { useKit, useLoad } from "../ui";
 const t = strings("requests.noServe", {
   loading: "Reading the models pluxy serves…",
   serves: "These accounts serve:",
-  one: "{account}: {models}",
   more: "{models} and {count} more",
   addAlias: "Add an alias",
   addAliasFor: "Add an alias on {account}",
   openAccount: "Open {account}",
+  open: "Open",
   fix: "To make this request work, set the tool's model to one of these ({tools} has the text for each tool), or add a model alias to an account: an alias makes {model} go to one of that account's models.",
   tools: "Tools",
   none: "pluxy serves no models yet. Add an account, and then set the tool's model to one of its models.",
@@ -56,25 +56,35 @@ export function NoServeHelp(props: {
       {rows.length > 0 && (
         <>
           <p>{t("serves")}</p>
-          <ul class="request-left-out">
+          <ul class="request-served-models">
             {rows.map((r) => {
               const names = r.models.slice(0, NAMED).join(", ");
               const models =
                 r.models.length > NAMED
                   ? t("more", { models: names, count: r.models.length - NAMED })
                   : names;
+              const account = props.name(r.account);
+              const id = props.idOf(r.account);
+              const editable = props.editable(r.account);
               return (
                 <li key={r.account}>
-                  {t("one", { account: props.name(r.account), models })}{" "}
-                  {props.editable(r.account) ? (
-                    <a href={aliasHref(props.idOf(r.account), props.model)}>
-                      {rows.length > 1 ? t("addAliasFor", { account: props.name(r.account) }) : t("addAlias")}
-                    </a>
-                  ) : (
-                    <a href={accountHref(props.idOf(r.account))}>
-                      {t("openAccount", { account: props.name(r.account) })}
-                    </a>
-                  )}
+                  <span class="request-server">{account}</span>
+                  <a
+                    class="btn"
+                    data-variant="quiet"
+                    data-size="small"
+                    href={editable ? aliasHref(id, props.model) : accountHref(id)}
+                    aria-label={
+                      editable
+                        ? rows.length > 1
+                          ? t("addAliasFor", { account })
+                          : t("addAlias")
+                        : t("openAccount", { account })
+                    }
+                  >
+                    {t(editable ? "addAlias" : "open")}
+                  </a>
+                  <span class="request-served-list">{models}</span>
                 </li>
               );
             })}

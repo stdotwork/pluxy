@@ -19,4 +19,12 @@ test("an unserved model names the provider when two accounts share a label", asy
     await expect.soft(link).toHaveAttribute("href", `#/accounts/${id}?alias=gpt-demo-ultra`);
   }
   await expect(detail.getByRole("link", { name: "Add an alias on Studio", exact: true })).toBeVisible();
+  const table = page.locator('[data-part="requests-table"]');
+  await expect
+    .poll(async () => {
+      const end = await table.evaluate((el) => el.getBoundingClientRect().right);
+      const start = await detail.evaluate((el) => el.getBoundingClientRect().left);
+      return start - end;
+    })
+    .toBeGreaterThanOrEqual(0);
 });
