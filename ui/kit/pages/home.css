@@ -158,7 +158,6 @@
     margin: 0;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
   }
 
   .home-needs .home-section-title {
@@ -444,7 +443,6 @@
     align-items: center;
     gap: calc(var(--b-s) * 2);
     font-size: var(--px-font-size-small);
-    font-variant-numeric: tabular-nums;
   }
 
   .hq-mini-label,

@@ -301,7 +301,6 @@
     gap: calc(var(--b-s) * 2);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-label);
-    font-variant-numeric: tabular-nums;
   }
 
   .pc-time {

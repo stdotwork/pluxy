@@ -478,9 +478,9 @@ for (const theme of THEMES) {
         out.push({ what: "off switch knob on its track", ratio: ratio(knob, track), min: 3 });
         const input = card.querySelector("input");
         const fill = over(rgb(getComputedStyle(input).backgroundColor), ground);
-        const edge = over(rgb(getComputedStyle(input).borderTopColor), ground);
-        out.push({ what: "input border on the card", ratio: ratio(edge, ground), min: 3, inputs: true });
-        out.push({ what: "input border on its fill", ratio: ratio(edge, fill), min: 3, inputs: true });
+        const edge = over(rgb(getComputedStyle(input).borderBottomColor), ground);
+        out.push({ what: "input bottom edge on the card", ratio: ratio(edge, ground), min: 3, inputs: true });
+        out.push({ what: "input bottom edge on its fill", ratio: ratio(edge, fill), min: 3, inputs: true });
         for (const bar of document.querySelectorAll('#look-samples [data-probe="series"]')) {
           const under = bgOf(bar.parentElement);
           const colour = over(rgb(getComputedStyle(bar).backgroundColor), under);

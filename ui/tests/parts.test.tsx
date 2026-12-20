@@ -787,7 +787,10 @@ test("a pane never says it is empty while it loads or failed", () => {
 
 test("a loading pane shows its placeholder only after 150 ms", async () => {
   const m = await mountIn(<StatePane kind="loading" title="Loading accounts…" />);
-  const bars = () => all(m.root, "i").length;
+  const bars = () =>
+    all(m.root, "span").filter((n) =>
+      n.attributes.some((a) => a.name === "class" && a.value === "b-skeleton-row"),
+    ).length;
   expect(m.text()).toBe("Loading accounts…");
   expect(bars()).toBe(0);
   await Bun.sleep(100);
