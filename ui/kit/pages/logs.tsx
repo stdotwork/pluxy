@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
+import { Button, Select } from "../base";
 import { Icon } from "../icons";
 import { StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { Tabs } from "../tabs";
-import { Button, ConfirmButton, Empty, Notice, PageHead, Switch, useKit, usePoll } from "../ui";
+import { ConfirmButton, Empty, Notice, PageHead, Switch, useKit, usePoll } from "../ui";
 import { FailedRequests, type OpenTrace } from "./failedRequests";
 import { LOG_CAP, logDay, logLevel } from "./logs.helpers";
 import { t } from "./logsStrings";
@@ -161,7 +162,9 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
       <>
         <Notice tone="danger">{t("readFailed", { error: mask(readError) })}</Notice>
         <div class="actions">
-          <Button onClick={() => read(false)}>{tryAgainWord()}</Button>
+          <Button size="small" onClick={() => read(false)}>
+            {tryAgainWord()}
+          </Button>
         </div>
       </>
     );
@@ -181,19 +184,19 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
             onInput={(e) => setFind(e.currentTarget.value)}
           />
         </label>
-        <label class="field logs-level" data-part="field">
-          <span class="label">{t("show")}</span>
-          <select
-            data-slot="select-trigger"
-            aria-label={t("show")}
+        <div class="field logs-level" data-part="field">
+          <Select
+            label={t("show")}
             value={level}
-            onChange={(e) => setLevel(e.currentTarget.value)}
-          >
-            <option value="">{t("allLines")}</option>
-            <option value="warn">{t("warnings")}</option>
-            <option value="error">{t("errors")}</option>
-          </select>
-        </label>
+            width="100%"
+            options={[
+              { value: "", label: t("allLines") },
+              { value: "warn", label: t("warnings") },
+              { value: "error", label: t("errors") },
+            ]}
+            onChange={setLevel}
+          />
+        </div>
         <div class="logs-toggles">
           <Switch
             label={t("follow")}
@@ -206,8 +209,12 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
           <Switch label={t("wrap")} checked={wrap} onChange={setWrap} />
         </div>
         <div class="actions">
-          <Button disabled={shown.length === 0} onClick={() => props.save("pluxy-log.txt", shown.join("\n"))}>
-            <Icon name="download" size={14} />
+          <Button
+            size="small"
+            disabled={shown.length === 0}
+            onClick={() => props.save("pluxy-log.txt", shown.join("\n"))}
+            icon="download"
+          >
             {t("download")}
           </Button>
           <ConfirmButton question={t("clearQuestion")} confirmLabel={t("confirmClear")} onConfirm={clear}>

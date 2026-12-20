@@ -367,13 +367,15 @@ test("Logs: a search with no match can be cleared", async ({ page }) => {
   const lines = log.locator('[data-part="log-line"]');
   await expect(lines.first()).toBeVisible();
   await page.getByLabel("Find in log").fill("nothing-like-this");
-  await page.getByLabel("Show", { exact: true }).selectOption("warn");
+  const show = page.getByRole("combobox", { name: "Show", exact: true });
+  await show.click();
+  await page.getByRole("option", { name: "Warnings", exact: true }).click();
   const empty = log.locator('[data-part="empty"]');
   await expect(empty).toHaveAttribute("data-variant", "filter");
   await empty.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(lines.first()).toBeVisible();
   await expect(page.getByLabel("Find in log")).toHaveValue("");
-  await expect(page.getByLabel("Show", { exact: true })).toHaveValue("");
+  await expect(show).toHaveText("All lines");
 });
 
 test("Extensions: with none installed, it says so and the list on offer is still there", async ({ page }) => {

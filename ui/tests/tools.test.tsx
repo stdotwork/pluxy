@@ -234,6 +234,13 @@ function world(
 
 const attribute = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
 const descend = (node: FakeNode): FakeNode[] => [node, ...node.childNodes.flatMap(descend)];
+const modelPicker = (root: FakeNode) =>
+  all(root, "button").find(
+    (b) =>
+      attribute(b, "role") === "combobox" && attribute(b, "aria-label") === "Model Claude Code starts with",
+  );
+const modelOptions = (root: FakeNode) => descend(root).filter((n) => attribute(n, "role") === "option");
+const optionLabel = (option: FakeNode) => all(option, "span")[1]?.textContent;
 const withPart = (root: FakeNode, part: string) =>
   descend(root).filter((n) => attribute(n, "data-part") === part);
 const rowOf = (root: FakeNode, tool: string) => {
@@ -611,11 +618,11 @@ test("each row has one action at most per the action table", async () => {
 
   const codex = rowOf(m.root, "Codex");
   expect(all(codex, "button").map((b) => b.textContent)).toEqual(["Connect"]);
-  expect(attribute(buttonIn(codex, "Connect"), "data-variant")).toBe("quiet");
+  expect(attribute(buttonIn(codex, "Connect"), "data-variant")).toBe("secondary");
 
   const pi = rowOf(m.root, "Pi");
   expect(all(pi, "button").map((b) => b.textContent)).toEqual(["Disconnect"]);
-  expect(attribute(buttonIn(pi, "Disconnect"), "data-variant")).toBe("quiet");
+  expect(attribute(buttonIn(pi, "Disconnect"), "data-variant")).toBe("secondary");
 
   const omp = rowOf(m.root, "Oh My Pi");
   expect(all(omp, "button").map((b) => b.textContent)).toEqual(["Connect again"]);
@@ -814,25 +821,27 @@ test("Steps offers the models pluxy serves with the best match chosen, and picki
       }}
     />,
   );
-  const pick = all(m.root, "select")[0];
+  const pick = modelPicker(m.root);
   if (!pick) throw new Error("no model picker in the steps");
-  expect(all(pick, "option").map((o) => o.textContent)).toEqual(["fake-gpt-1", "fake-gpt-mini"]);
-  expect(pick.value).toBe("fake-gpt-1");
+  expect(pick.textContent).toBe("fake-gpt-1");
   expect(m.text()).toContain("Model Claude Code starts with");
   expect(preText(m.root)).toContain('"model": "fake-gpt-1"');
   expect(m.text()).not.toContain("Replace <model-id>");
-  pick.value = "fake-gpt-mini";
-  await act(async () => {
-    pick.dispatchEvent(new Event("change"));
-  });
-  await settle();
+  await press(pick);
+  expect(modelOptions(m.root).map((o) => [optionLabel(o), attribute(o, "aria-selected")])).toEqual([
+    ["fake-gpt-1", "true"],
+    ["fake-gpt-mini", "false"],
+  ]);
+  const mini = modelOptions(m.root).find((o) => optionLabel(o) === "fake-gpt-mini");
+  if (!mini) throw new Error("no fake-gpt-mini option");
+  await press(mini);
   expect(picked).toBe("fake-gpt-mini");
 });
 
 test("Steps with no model served says so and keeps the placeholder", async () => {
   const w = world({ models: [] });
   const m = await w.mount(<StepsHost client={CLAUDE} />);
-  expect(all(m.root, "select")).toHaveLength(0);
+  expect(modelPicker(m.root)).toBeUndefined();
   expect(m.text()).toContain(
     "pluxy serves no models yet, so the text below has <model-id> where a model goes.",
   );
@@ -1378,7 +1387,7 @@ test("Steps with no key of the tool's name still says Make key, with no warning"
   expect(hasButton(m.root, "Make another key")).toBe(false);
 });
 
-test("Steps groups the pool's chat models by provider when multiple providers serve models", async () => {
+test("Steps names each model's provider when multiple providers serve models", async () => {
   const w = world({
     models: ["claude-sonnet-4-6", "gpt-6.1-sol", "grok-4"],
     groups: [
@@ -1388,9 +1397,12 @@ test("Steps groups the pool's chat models by provider when multiple providers se
     ],
   });
   const m = await w.mount(<StepsHost client={CLAUDE} />);
-  const groups = descend(m.root).filter((n) => n.localName === "optgroup");
-  expect(groups.map((g) => attribute(g, "label"))).toEqual(["Claude", "ChatGPT (Codex)", "Grok (xAI)"]);
-  expect(groups[2]?.textContent).toBe("grok-4");
+  await press(modelPicker(m.root) as FakeNode);
+  expect(modelOptions(m.root).map((o) => [optionLabel(o), all(o, "span")[2]?.textContent])).toEqual([
+    ["claude-sonnet-4-6", "Claude"],
+    ["gpt-6.1-sol", "ChatGPT (Codex)"],
+    ["grok-4", "Grok (xAI)"],
+  ]);
 });
 
 test("Show key, in a key's menu, shows the key with Copy", async () => {
