@@ -2,7 +2,7 @@ import { type ComponentChildren, Fragment } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions } from "../api";
 import { Button, Empty, LinkButton, PlanPill, SegmentedControl, StateChip } from "../base";
-import type { Reply } from "../host";
+import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
   AccountLine,
@@ -28,7 +28,7 @@ import { type AccountStatus, routingFix } from "../parts/status";
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll, useThemeState } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll, useThemeState } from "../ui";
 import {
   type Address,
   accountsAddress,
@@ -48,7 +48,8 @@ import {
   sectionsOf,
 } from "./accounts.helpers";
 import { ConfigDialog } from "./configDialog";
-import { type Read, staleOf } from "./home.helpers";
+import { type Read, staleOf, usageQuery } from "./home.helpers";
+import { READ_MS } from "./homeInFlight";
 import { NotSignedIn, notSignedIn } from "./notSignedIn";
 
 const t = strings("accounts", {
@@ -57,6 +58,7 @@ const t = strings("accounts", {
   add: "Add an account",
   loading: "Loading accounts…",
   failed: "Could not read the accounts.",
+  readLate: "pluxy did not answer in time.",
   emptyQuestion: "Which accounts do you pay for?",
   emptySentence:
     "Add a subscription or an API key. pluxy pools your accounts and moves on when one runs out.",
@@ -125,6 +127,7 @@ export function useRound<T extends Record<string, unknown>>(
   loads: { [K in keyof T]: () => Promise<Reply<T[K]>> },
   ms: number,
   active = true,
+  due?: (key: keyof T, previous: Read<unknown>) => boolean,
 ) {
   const { unauthorized } = useKit();
   const [reads, setReads] = useState<Reads<T>>(
@@ -140,36 +143,44 @@ export function useRound<T extends Record<string, unknown>>(
       live.current = false;
     };
   }, []);
-  const run = useCallback((): Promise<void> => {
-    if (inflight.current) return inflight.current;
-    const p = (async () => {
-      const now = loadsRef.current;
-      const keys = Object.keys(now) as (keyof T & string)[];
-      const replies = await Promise.all(keys.map((k) => now[k]().catch(unreachable)));
-      if (!live.current) return;
-      if (replies.some((r) => r.status === 401)) return unauthorized();
-      const at = Date.now();
-      setReads((prev) => {
-        const next = { ...prev };
-        keys.forEach((k, i) => {
-          next[k] = settleRead(prev[k], replies[i] as Reply<T[typeof k]>, at);
+  const read = useCallback(
+    (include?: (key: keyof T) => boolean): Promise<void> => {
+      if (inflight.current) return inflight.current;
+      const p = (async () => {
+        const now = loadsRef.current;
+        const keys: (keyof T)[] = [];
+        for (const key in now) {
+          if (Object.hasOwn(now, key) && (!include || include(key))) keys.push(key);
+        }
+        if (!keys.length) return;
+        const replies = await Promise.all(
+          keys.map(async (key) => ({ key, reply: await now[key]().catch(unreachable) })),
+        );
+        if (!live.current) return;
+        if (replies.some(({ reply }) => reply.status === 401)) return unauthorized();
+        const at = Date.now();
+        setReads((prev) => {
+          const next = { ...prev };
+          for (const { key, reply } of replies) next[key] = settleRead(prev[key], reply, at);
+          return next;
         });
-        return next;
+      })().finally(() => {
+        inflight.current = undefined;
       });
-    })().finally(() => {
-      inflight.current = undefined;
-    });
-    inflight.current = p;
-    return p;
-  }, [unauthorized]);
+      inflight.current = p;
+      return p;
+    },
+    [unauthorized],
+  );
+  const run = useCallback(() => read(), [read]);
   const again = useCallback(async () => {
     await inflight.current;
-    await run();
+    if (live.current) await run();
   }, [run]);
   useEffect(() => {
     void run();
   }, [run]);
-  usePoll(run, ms, active);
+  usePoll(() => read(due && ((key) => due(key, reads[key]))), ms, active);
   return { reads, run, again };
 }
 
@@ -521,23 +532,81 @@ function Facts(props: { facts: Fact[]; showing?: Show; onShow: (show?: Show) => 
   );
 }
 
+const SNAPSHOT_MS = 60_000;
+const LIST_EVENTS = [
+  "account.changed",
+  "quota.updated",
+  "request.finished",
+  "devices.changed",
+  "package.changed",
+  "config.changed",
+  "link.changed",
+  "core.started",
+];
+
+function useAccountList(active: boolean) {
+  const { api } = useKit();
+  const bounded = <T,>(request: Promise<Reply<T>>) => answerWithin(request, READ_MS, t("readLate"));
+  const loads = {
+    accounts: () => bounded(api.accounts()),
+    status: () => bounded(api.status()),
+    week: () => bounded(api.usage(usageQuery())),
+    chains: () => bounded(api.chains()),
+    packages: () => bounded(api.packages()),
+  };
+  const pending = useRef(new Set<keyof typeof loads>());
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const changed = () => setVisible(document.visibilityState === "visible");
+    changed();
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
+  const watching = active && visible;
+  const followed = useCoreEvents(LIST_EVENTS, (signal) => {
+    if (!watching) return;
+    if (signal.kind === "resync") {
+      if (reads.accounts.phase === "loading") return;
+      pending.current.clear();
+      void again();
+      return;
+    }
+    const { type } = signal.event;
+    pending.current.add("accounts");
+    if (type === "request.finished" || type === "devices.changed") {
+      pending.current.add("week");
+      return;
+    }
+    if (type === "quota.updated" || type === "account.changed") return;
+    pending.current.add("status");
+    pending.current.add("packages");
+    if (type !== "package.changed") {
+      pending.current.add("chains");
+      pending.current.add("week");
+    }
+  });
+  const { reads, run, again } = useRound(loads, ACCOUNTS_POLL_MS, watching, (key, prev) => {
+    const changed = pending.current.delete(key);
+    return changed || !followed || prev.phase === "failed" || Date.now() - (prev.at ?? 0) >= SNAPSHOT_MS;
+  });
+  const paused = useRef(false);
+  useEffect(() => {
+    if (watching && paused.current) {
+      pending.current.clear();
+      void again();
+    }
+    paused.current = !watching;
+  }, [watching, again]);
+  return { reads, run, again };
+}
+
 export function AccountsPage() {
   const { api, unauthorized } = useKit();
   const themes = useThemeState();
   const p = usePrivacy();
   const [selecting, setSelecting] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { reads, run, again } = useRound(
-    {
-      accounts: api.accounts,
-      status: api.status,
-      week: () => api.usage("since=7d"),
-      chains: api.chains,
-      packages: api.packages,
-    },
-    ACCOUNTS_POLL_MS,
-    !selecting && !busy,
-  );
+  const { reads, run, again } = useAccountList(!selecting && !busy);
   const { accounts, status, week, chains, packages } = reads;
   const list = accounts.data?.accounts;
   const naming = useNaming(list);
@@ -718,7 +787,8 @@ export function AccountsPage() {
     );
   }
 
-  const stale = staleOf([accounts, status, week]);
+  const snapshots = [accounts, status, week, chains, packages];
+  const stale = staleOf(snapshots);
   const unread = [
     statusFailed ? t("statusUnread") : "",
     week.phase === "failed" && week.data === undefined ? t("weekUnread") : "",
@@ -736,12 +806,7 @@ export function AccountsPage() {
   return (
     <>
       {head}
-      <RoundNotice
-        reads={[accounts, status, week]}
-        unread={unread}
-        ids={list.flatMap(accountIdentities)}
-        onRetry={run}
-      />
+      <RoundNotice reads={snapshots} unread={unread} ids={list.flatMap(accountIdentities)} onRetry={run} />
       <div
         class="accounts-page"
         data-view={view}

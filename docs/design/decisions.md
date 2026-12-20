@@ -1,22 +1,22 @@
 # Decisions
 
 Choices made while building pluxy that change what a person sees or what pluxy is allowed to do.
-Each entry says what pluxy does, why, and which pull requests made it so. [product.md](product.md)
-says where pluxy is going; this page records the decisions on the way there, as the code carries them
-today. The exact behaviour of each is in the doc it links to.
+Each entry says what pluxy does and why. The original pull request numbers link to the commits
+that merged them. [product.md](product.md) describes where pluxy is going. This page records the
+decisions that the code reflects today. The linked docs describe the exact behaviour.
 
 ## Port
 
 pluxy's default port is 7589, so a new config listens on `127.0.0.1:7589`, or on the next free port
 when that one is taken. 8317 is CLIProxyAPI's port; 7589 is not in `/etc/services` and is not a
-common development port. An existing config keeps its `listen` address. Pull request #1532.
+common development port. An existing config keeps its `listen` address. Pull request [#1532](https://github.com/stdotwork/pluxy/commit/958406c7222545f60365caea0040906a07012e37).
 
 A port change takes effect at once. When core opened its own listener and the new port is free, core
 opens the new address, closes the old one and lets running requests finish. When it cannot (a program
 handed core its socket, or the port is in use), the address waits for `pluxy restart`. Coding tools
 still set up for the old address are listed, and one command (`pluxy tool connect --all`) or the
 panel's "Update tools" button updates them. pluxy does not rewrite those tools by itself, because it
-edits another program's files only when asked. Pull request #1547.
+edits another program's files only when asked. Pull request [#1547](https://github.com/stdotwork/pluxy/commit/de8737f7d4b0fa8b66c9f10c1f0310143c19e46a).
 See [config.md](../config.md#a-first-config) and [management-api.md](../management-api.md).
 
 ## Quota keys
@@ -27,7 +27,7 @@ Outside tools such as T3 Code read pluxy's quota with one, so they never hold a 
 The route is on the client API, not the management API, so a tool on another computer can read quota
 without `management_allow_remote`. It is built from readings core already holds and never calls a
 provider. Quota keys are their own list in the config, not a flag on client keys, so no client-key code
-path (routing, usage, lockout, redaction) can reach one by mistake. Pull request #1523.
+path (routing, usage, lockout, redaction) can reach one by mistake. Pull request [#1523](https://github.com/stdotwork/pluxy/commit/e1fee4e5d574bf54c69610f4a5d3d1ce0d6b87ed).
 See [management-api.md](../management-api.md#quota-for-outside-tools).
 
 ## Agent keys
@@ -48,7 +48,7 @@ the config, as quota keys are, so no other key's code path reaches one by mistak
 to one pluxy: a home does not share them with its devices. `/mcp` keeps no session and opens no
 stream, since no tool streams. OAuth, which the MCP specification describes for HTTP servers, is left
 out: it would need an authorization server in core for a key the person can give by hand. Pull
-request #1850. See [management-api.md](../management-api.md#agent-tools-over-http).
+request [#1850](https://github.com/stdotwork/pluxy/commit/431e47fc86e8835aa7fee47c78d9d93be8f71677). See [management-api.md](../management-api.md#agent-tools-over-http).
 
 ## Paid usage and failover
 
@@ -61,7 +61,7 @@ automatically once the plan runs out, so a provider that keeps serving is a prov
 charging. The account shows as exhausted, with the fix "allow paid usage". When every account for a
 model is held, the client gets a usage-limit reply with the reset time. The first request that shows
 the plan is used up may already have been billed, and xAI may bill for about a minute until its
-balance is read again. Pull request #1544.
+balance is read again. Pull request [#1544](https://github.com/stdotwork/pluxy/commit/c16c76a9bbccc69e63293c8870ab86ae1c0398f0).
 
 **What counts as a reason to try another account.** A request moves to another account of the same
 provider, or to the next step of a fallback chain, only when the upstream cannot have run it:
@@ -77,7 +77,7 @@ provider, or to the next step of a fallback chain, only when the upstream cannot
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it. The
   request ends there; only a model pool tries the account's next member.
 
-Pull requests #1520 and #1545. See [config.md](../config.md) (`timeouts`, `max_provider_attempts`,
+Pull requests [#1520](https://github.com/stdotwork/pluxy/commit/2a09bca726ff6b15419839ddd33aa86d2e85dfc0) and [#1545](https://github.com/stdotwork/pluxy/commit/85a849b86e0b39f919e4308b044a284d5dd99adc). See [config.md](../config.md) (`timeouts`, `max_provider_attempts`,
 `spend_paid_usage`).
 
 ## Coding tools
@@ -88,7 +88,7 @@ the models its own provider serves: Claude Code and Claude Desktop from `pluxy/c
 `pluxy/codex`, Grok Build from `pluxy/xai`, Gemini CLI from `pluxy/gemini`. Only when that provider
 serves no chat model does the pool rule apply, and the tools with no provider of their own (OpenCode,
 Pi and the rest) always use it. The provider comes first even where another provider's model would
-rank higher. Pull request #1549.
+rank higher. Pull request [#1549](https://github.com/stdotwork/pluxy/commit/0ca452554eb5fb351ec2709e59f20e647d11c396).
 
 **A tool with no provider of its own starts on the main provider's best model.** The pool rule used to
 take the first chat model by name, which could be any provider's smallest or oldest model. It now keeps
@@ -100,7 +100,7 @@ to start there. See [management-api.md](../management-api.md).
 **Connect refuses a model pluxy does not serve.** `pluxy tool connect --model` and the paste text
 answer 422 before writing anything, for every tool, because a tool started on an unserved model fails
 on every request. The exception is the aliases a tool resolves itself: Claude Code's `best`, `opus`,
-`sonnet`, `haiku`, `fable` and `opusplan`, with or without `[1m]`. Pull request #1601.
+`sonnet`, `haiku`, `fable` and `opusplan`, with or without `[1m]`. Pull request [#1601](https://github.com/stdotwork/pluxy/commit/5200bcd9915893cd6fe204096362bbc7df83d690).
 See [management-api.md](../management-api.md).
 
 ## Settings
@@ -109,7 +109,7 @@ A setting has one name, its `config.json` key, in the same unit on every surface
 `pluxy settings` and the panel. The old CLIProxyAPI-style names are refused with an error that names
 the new one, or the closest name. One schema in core (`GET /settings/schema`) describes every
 setting, and all three surfaces read it, so a setting cannot be added to one and missed by another.
-Pull request #1540. See [config.md](../config.md).
+Pull request [#1540](https://github.com/stdotwork/pluxy/commit/9b8130ed349994e6315d6a260e835b82ff3e30cf). See [config.md](../config.md).
 
 ## Quota wording
 
@@ -125,7 +125,7 @@ The same quota and usage read the same in the CLI, the panel, the tray and the A
   the tray's glance) skips paid limits, so an account at 63% of its plan with Extra Usage on reads
   "63% left", not the budget's share. `pluxy account quota` and the quota API still list every limit.
 
-Pull requests #1541, #1572 and #1598. See [cli.md](../cli.md).
+Pull requests [#1541](https://github.com/stdotwork/pluxy/commit/fa91a103b539893fab71131f8bfe585daa7fc16e), [#1572](https://github.com/stdotwork/pluxy/commit/843a18be72bde14975a43549734661630178569d) and [#1598](https://github.com/stdotwork/pluxy/commit/5b1f103f294f1eab38e85aa2f2cb4b360bd2bd34). See [cli.md](../cli.md).
 
 ## Secrets stay with their address
 
@@ -136,7 +136,7 @@ must send the secrets again. Otherwise a holder of the management key could poin
 own server and receive its credentials. The same holds for the global `proxy_url`: moving it to
 another proxy is refused while an account that inherits it keeps a secret and uses a plain `http://`
 upstream, since the new proxy would see the secret in clear text. An `https://` account only passes
-through a proxy as a tunnel, so it does not block the move. Pull request #1533.
+through a proxy as a tunnel, so it does not block the move. Pull request [#1533](https://github.com/stdotwork/pluxy/commit/7b581c219d185e9b730e2de575c68c23b3ef0143).
 See [management-api.md](../management-api.md).
 
 ## The CLI reads no `config.json` from the current folder
@@ -145,7 +145,7 @@ Without `--config`, every `pluxy` command uses the config in pluxy's home. A `co
 current folder is read only when `--config` names it, because a repository someone else controls can
 carry one that points pluxy at their address. When the CLI skips a folder file that looks like
 pluxy's, it says so and says how to use it. Keeping the lookup for files you own was rejected: a
-cloned repository is yours too. Pull request #1553. See [cli.md](../cli.md).
+cloned repository is yours too. Pull request [#1553](https://github.com/stdotwork/pluxy/commit/46b17fb1c3bb84809d18592101d032f6c9701e52). See [cli.md](../cli.md).
 
 ## Updates
 
@@ -162,7 +162,7 @@ place on the socket it already holds, so no connection is refused. pluxy refuses
 and says why, when it is a source build, installed by a package manager (Homebrew, Nix, Snap,
 Flatpak, Scoop, Chocolatey, WinGet or a system folder), the desktop app's core (the app updates it),
 a core on a socket another program handed it, or in a container. Until the release workflow ships a
-release key, every update is refused. Pull request #1555.
+release key, every update is refused. Pull request [#1555](https://github.com/stdotwork/pluxy/commit/9da7f0518b197cf6054fcb9730b158ef6975593d).
 
 **The daily check is on by default and installs nothing.** `update.check` asks GitHub once a day
 which release is latest and shows it in the panel and `GET /update`. It is on because someone who
@@ -174,7 +174,7 @@ See [cli.md](../cli.md#pluxy-update) and [config.md](../config.md#update).
 logged as `migrate:`, instead of being set aside or ignored. For example, an earlier connect record
 of Claude Code or Codex is handed to the tool's add-on, so disconnect still restores the tool's
 file. A file written by a newer pluxy is left alone. The desktop app keeps one previous build for
-rollback. Pull request #1563.
+rollback. Pull request [#1563](https://github.com/stdotwork/pluxy/commit/06fa420462224bfe2df9fe600da5fe1bce3927a0).
 
 ## Agent tools
 
@@ -264,14 +264,14 @@ Desktop shortcut are off until chosen in the Windows setup program, as ticks on 
 as flags for a silent run. `install.sh` starts a background service only with `--service`, or when a
 person at a terminal answers yes; with no terminal the answer is no. The Start menu shortcut is the
 one choice ticked by default. The first-run setup likewise detects what is on the computer and offers
-the common choices, ticked when something was found, and the person confirms. Pull request #1564 and
-the installer work before it (#455, #1166). See [install.md](../install.md).
+the common choices, ticked when something was found, and the person confirms. Pull request [#1564](https://github.com/stdotwork/pluxy/commit/4b226a95d59308eb52af8627b72e3cc38379cf76) and
+the installer work before it ([#455](https://github.com/stdotwork/pluxy/commit/27a10d0a0b1dd301aabb09ddaaef0ee73a1f0ddd), [#1166](https://github.com/stdotwork/pluxy/commit/b78ec98692a249756632eeb2cfef4882c95af28a)). See [install.md](../install.md).
 
 ## Codex API-key accounts
 
 An OpenAI API key under Codex is sent the request the client wrote, not shaped like a ChatGPT
 subscription. [corpus.md](corpus.md) records which fields this changed and how the corpus pins them.
-Pull request #1525.
+Pull request [#1525](https://github.com/stdotwork/pluxy/commit/f40fd20a73f6b33b87034b4b4b8c77d8843d4b39).
 
 ## A continuation is never answered without its earlier turns
 
@@ -294,7 +294,7 @@ from `127.0.0.1`; the wrong keys of those core cannot name (below) go on that sh
 after every legitimate call. Instead the count forgets one wrong key every 36 seconds, the rate the
 30-minute block allows anyway. One device retrying a stale key faster than that can keep every
 device Tailscale passes on blocked; that is the price of not letting peers guess without limit.
-Pull request #1835. See [management-api.md](../management-api.md#where-a-call-comes-from).
+Pull request [#1835](https://github.com/stdotwork/pluxy/commit/4dc23d5df6ded0b1188708883328e680f65c44f2). See [management-api.md](../management-api.md#where-a-call-comes-from).
 
 ## Core asks tailscaled which device a call it passed on came from
 
@@ -307,7 +307,7 @@ a new one per connection, and so guess without limit. Running `tailscale whois` 
 connection. Each `whois` that finds no device holds `tailscaled`'s main lock for about 180 ms, so
 core asks one question at a time, waits at most a second, and asks nothing for 5 seconds after one
 fails. A call core cannot name stays on the shared count, so a device that makes lookups fail gets
-only what that count already allowed, besides its own five. Pull request #1844. See
+only what that count already allowed, besides its own five. Pull request [#1844](https://github.com/stdotwork/pluxy/commit/b5221797bdf9311c420c57b1b89b8e54a2470d02). See
 [management-api.md](../management-api.md#where-a-call-comes-from).
 
 ## A connection tailscaled passes on is no trusted proxy's
@@ -323,12 +323,12 @@ trusted proxy's, and its call is handled as any call Tailscale passes on with a 
 The cost: behind Serve, core shows `127.0.0.1` rather than the device, though a root `tailscaled`
 still has its callers counted one by one by the root proxy rule. Trusting the header only when
 `tailscaled`'s `whois` names no device was rejected: a device that makes the lookup fail would be
-trusted again. Pull request #1856. See [management-api.md](../management-api.md#where-a-call-comes-from).
+trusted again. Pull request [#1856](https://github.com/stdotwork/pluxy/commit/cd30c9e7c6ab31b5398267e91567569898da5297). See [management-api.md](../management-api.md#where-a-call-comes-from).
 
 ## A home shows where a device connects from, not where its forwarding header says
 
 Behind a root proxy on the same machine, core counts each caller's wrong keys by the last address in
-`X-Forwarded-For` (pull request #1835), and a home also showed that address for a device and its
+`X-Forwarded-For` (pull request [#1835](https://github.com/stdotwork/pluxy/commit/4dc23d5df6ded0b1188708883328e680f65c44f2)), and a home also showed that address for a device and its
 link request. Through a raw forward run as root (`tailscale serve --tcp`) or a `tailscaled` in
 userspace networking, the device writes that header itself, so its link request could show any
 address, the person's own laptop's included, beside the match phrase they check. Core cannot tell
@@ -342,5 +342,5 @@ Tailscale Serve's HTTP proxy reaches (a socket or a secret path of core's own), 
 share is set up; it is left for later. Showing the header's address marked as unchecked was rejected: the device
 still picks it. The per-caller wrong-key counts behind a root proxy stay: a device that names a new
 address on each call gets no more than the 50 tries the proxy's shared count allows, and without
-them one device's 50 wrong keys would block every device behind the proxy. Pull request #1860. See
+them one device's 50 wrong keys would block every device behind the proxy. Pull request [#1860](https://github.com/stdotwork/pluxy/commit/ff28169ab1fae518ff96c36728b37bb20343703b). See
 [link.md](../link.md#addresses-the-home-gives).
