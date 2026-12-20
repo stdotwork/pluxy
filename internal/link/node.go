@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -646,6 +647,9 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 		if errors.Is(err, errPlainRefused) {
 			return false, errPlainRefused
 		}
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return false, errors.New("the connection to your home was refused. Check that pluxy is running there.")
+		}
 		return false, homeUnreachable(err)
 	}
 	defer ws.CloseNow()
@@ -719,6 +723,16 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	}
 	if gone := (*goneError)(nil); errors.As(err, &gone) {
 		return true, err
+	}
+	var closeErr websocket.CloseError
+	if errors.As(err, &closeErr) && (closeErr.Code == websocket.StatusGoingAway || closeErr.Code == websocket.StatusNormalClosure) {
+		if closeErr.Reason != "" {
+			return true, fmt.Errorf("the home closed the connection: %s", cleanTo(closeErr.Reason, maxReason))
+		}
+		return true, nil
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+		return true, nil
 	}
 	return true, homeUnreachable(err)
 }
