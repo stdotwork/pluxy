@@ -14,6 +14,7 @@ import {
   accountReason,
   type Outcome,
   ProviderMark,
+  RefreshButton,
   StaleNotice,
   StatePane,
   tryAgainWord,
@@ -52,7 +53,6 @@ const HOME_KINDS = 4;
 
 const t = strings("home", {
   title: "Home",
-  refresh: "Refresh",
   updated: "Updated {when}",
   checking: "Checking pluxy…",
   readLate: "pluxy did not answer in time.",
@@ -425,6 +425,7 @@ export function HomePage() {
       actions={
         <>
           <Freshness at={accounts.at} />
+          <RefreshButton onClick={refresh} />
           {hasAccounts && (
             <SegmentedControl
               label={quotaViewLabel()}
@@ -433,9 +434,6 @@ export function HomePage() {
               onChange={setView}
             />
           )}
-          <Button variant="ghost" icon="refresh" onClick={refresh}>
-            {t("refresh")}
-          </Button>
         </>
       }
     />
@@ -555,7 +553,6 @@ export function HomePage() {
           pollMs={HOME_POLL_MS}
         />
         <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
-        <NotSignedIn services={notSignedIn(packages, list)} />
         <section class="home-quota" data-part="home-quota" data-view={view} aria-label={t("quota")}>
           <header class="home-section-head">
             <h2 class="home-section-title">{t("quota")}</h2>
@@ -576,6 +573,7 @@ export function HomePage() {
           clients={setup?.found.clients}
           onRetry={again}
         />
+        <NotSignedIn services={notSignedIn(packages, list)} />
       </div>
     </>
   );

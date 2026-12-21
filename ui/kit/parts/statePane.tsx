@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Button as BaseButton } from "../base";
 import { Icon, type IconName } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -14,7 +15,22 @@ const t = strings("parts.statePane", {
 });
 
 export const tryAgainWord = () => t("tryAgain");
-export const refreshWord = () => t("refresh");
+
+export function RefreshButton(props: { onClick: () => unknown; disabled?: boolean }) {
+  return (
+    <span class="refresh-action">
+      <BaseButton
+        size="small"
+        variant="ghost"
+        icon="refresh"
+        onClick={props.onClick}
+        disabled={props.disabled}
+      >
+        {t("refresh")}
+      </BaseButton>
+    </span>
+  );
+}
 
 export interface PaneAction {
   label: string;

@@ -80,9 +80,26 @@ export function barLabel(bar: Bar, index: number, count: number, unit: "hour" | 
 }
 
 const LABEL_CHAR_W = 7;
+const LABEL_GAP = 12;
 
-const labelFits = (centre: number, label: string, width: number) =>
-  centre + (label.length * LABEL_CHAR_W) / 2 <= width;
+function axisLabels(bars: Bar[], unit: "hour" | "day", width: number, slot: number) {
+  const labels = bars.map((bar, i) => {
+    const text = barLabel(bar, i, bars.length, unit);
+    if (!text) return undefined;
+    const half = (text.length * LABEL_CHAR_W) / 2;
+    const centre = width - (bars.length - i - 0.5) * slot;
+    const x = Math.min(centre, width - half);
+    return { text, x, left: x - half, right: x + half };
+  });
+  const last = labels.filter(Boolean).at(-1);
+  let next = 0;
+  return labels.map((label) => {
+    if (!label || label.left < next) return undefined;
+    if (last && label !== last && label.right + LABEL_GAP > last.left) return undefined;
+    next = label.right + LABEL_GAP;
+    return label;
+  });
+}
 
 export function UsageChart(props: {
   bars: Bar[];
@@ -158,6 +175,7 @@ export function UsageChart(props: {
   const left = Math.max(LEFT, top.length * LABEL_CHAR_W + 6);
   const slot = (W - left) / bars.length;
   const barW = Math.min(slot * 0.7, 28);
+  const labels = axisLabels(bars, unit, W, slot);
   const move = (to: number) => {
     const i = Math.max(0, Math.min(bars.length - 1, to));
     setStop(i);
@@ -213,7 +231,7 @@ export function UsageChart(props: {
                     : b.failed;
             const firstTop = y(first);
             const secondTop = y(first + second);
-            const label = barLabel(b, i, bars.length, unit);
+            const label = labels[i];
             const text = barFigures(b, unit, metric, noPrice);
             return (
               // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: a bar is read, not pressed; it takes focus so the keyboard hears its figures, as chart libraries do
@@ -271,13 +289,8 @@ export function UsageChart(props: {
                   />
                 )}
                 {label && (
-                  <text
-                    class="chart-label"
-                    x={labelFits(x + barW / 2, label, W) ? x + barW / 2 : W}
-                    y={H - 6}
-                    text-anchor={labelFits(x + barW / 2, label, W) ? "middle" : "end"}
-                  >
-                    {label}
+                  <text class="chart-label" x={label.x} y={H - 6} text-anchor="middle">
+                    {label.text}
                   </text>
                 )}
               </g>

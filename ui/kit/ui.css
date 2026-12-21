@@ -301,10 +301,11 @@
     gap: calc(var(--s) * 1.5);
     min-height: var(--px-size-control);
     border-radius: var(--px-shape-radius);
-    border: var(--px-shape-border) solid var(--px-color-input-border);
-    background: transparent;
-    color: var(--px-color-text);
-    padding: 0 calc(var(--s) * 3);
+    border: var(--px-shape-border) solid var(--px-color-border);
+    background: var(--px-color-secondary);
+    color: var(--px-color-secondary-foreground);
+    box-shadow: var(--px-shadow-control);
+    padding: 0 calc(var(--s) * 2.5);
     cursor: pointer;
     transition:
       background var(--t),
@@ -359,7 +360,7 @@
   }
 
   .btn:hover:not(:disabled) {
-    background: var(--px-color-surface-raised);
+    background: color-mix(in srgb, var(--px-color-text) 5%, var(--px-color-secondary));
   }
 
   .btn:active:not(:disabled) {
@@ -379,12 +380,14 @@
   }
 
   .btn[data-variant="ghost"] {
+    background: transparent;
     border-color: transparent;
+    box-shadow: none;
+    color: var(--px-color-text);
   }
 
   .btn[data-variant="danger"] {
-    color: var(--px-color-danger);
-    border-color: color-mix(in srgb, var(--px-color-danger) 55%, var(--px-color-border));
+    color: var(--px-tone-bad-text);
   }
 
   .btn[data-variant="danger"]:hover:not(:disabled) {
@@ -742,9 +745,9 @@
     display: inline-flex;
     flex-wrap: wrap;
     max-width: 100%;
-    gap: 1px;
-    padding: 1px;
-    border: var(--px-shape-border) solid var(--px-color-input-border);
+    gap: 2px;
+    padding: 2px;
+    background: var(--px-color-muted);
     border-radius: var(--px-shape-radius);
     justify-self: start;
   }
@@ -769,10 +772,12 @@
     display: flex;
     align-items: center;
     gap: calc(var(--s) * 1.5);
-    min-height: max(24px, calc(var(--px-size-control) - 2px - var(--px-shape-border) * 2));
-    padding: 0 calc(var(--s) * 3);
-    border-radius: calc(var(--px-shape-radius) - 2px);
-    color: var(--px-color-text-muted);
+    min-height: max(24px, calc(var(--px-size-control) - 4px));
+    padding: 0 calc(var(--s) * 2.5);
+    border-radius: max(0px, calc(var(--px-shape-radius) - 2px));
+    color: color-mix(in srgb, var(--px-color-text-muted) 85%, var(--px-color-text));
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
     white-space: nowrap;
     transition:
       background var(--t),
@@ -788,9 +793,9 @@
   }
 
   .segment input:checked + span {
-    background: var(--px-color-selected);
-    color: var(--px-color-selected-text);
-    box-shadow: inset 0 0 0 var(--px-shape-border) var(--px-color-border);
+    background: var(--px-color-surface);
+    color: var(--px-color-text);
+    box-shadow: var(--px-shadow-raised);
   }
 
   .segment input:focus-visible + span {

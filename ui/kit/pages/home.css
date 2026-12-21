@@ -6,12 +6,18 @@
     font-variant-numeric: tabular-nums;
   }
 
+  @media (max-width: 540px) {
+    .home-fresh {
+      margin-inline-start: auto;
+    }
+  }
+
   .home {
     --home-line: color-mix(in srgb, var(--px-color-card-border) 60%, transparent);
     --home-rule: color-mix(in srgb, var(--px-color-border) 50%, transparent);
     --home-fill: color-mix(in srgb, var(--px-color-card) 40%, transparent);
     display: grid;
-    gap: calc(var(--b-s) * 8);
+    gap: calc(var(--b-s) * 6);
     max-width: 1000px;
     margin-inline: auto;
     container-type: inline-size;
@@ -95,6 +101,16 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--b-s) calc(var(--b-s) * 3);
+  }
+
+  .home-status + .home-flight {
+    margin-block-start: calc(var(--b-s) * -4);
+    padding-inline-start: calc(10px + var(--b-s) * 3);
+  }
+
+  .home-flight:not([data-busy]) {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
   }
 
   .home-flight-title {

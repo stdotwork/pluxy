@@ -18,8 +18,7 @@
     container-type: inline-size;
   }
 
-  .activity-filters .choices > .label,
-  .usage-range .choices > .label {
+  .activity-filters .choices > .label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -398,8 +397,40 @@
       display: none;
     }
 
-    .req-source {
-      max-width: 9em;
+    .requests-table :is(th, td) {
+      padding-inline: var(--s);
+    }
+
+    .req-line {
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
+
+    .req-source,
+    .req-model {
+      flex-basis: 100%;
+      max-width: 100%;
+    }
+
+    .req-sub {
+      margin-block-start: 2px;
+    }
+
+    .req-arrow {
+      display: none;
+    }
+
+    .req-result[data-result="failed"] {
+      width: min(6em, 24cqi);
+    }
+
+    .req-result .word-chip {
+      height: auto;
+      padding-block: var(--s);
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      white-space: normal;
+      line-height: 1.3;
     }
   }
 
@@ -424,6 +455,8 @@
   @media (max-width: 720px) {
     html[data-detail] .activity .detail {
       position: sticky;
+      width: auto;
+      inset-inline: auto;
       inset-block: auto calc(var(--s) * 2);
       z-index: 40;
       max-height: 70vh;
@@ -441,6 +474,10 @@
 
   .activity .detail {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .activity .detail > .card-head h2 {
+    overflow-wrap: anywhere;
   }
 
   .request-chips {
@@ -611,14 +648,6 @@
     min-width: 0;
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-
-  .usage-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: calc(var(--s) * 2) calc(var(--s) * 4);
   }
 
   .usage-hotspot {
@@ -957,13 +986,7 @@
   }
 
   .usage-prices {
-    display: grid;
-    gap: var(--s);
-  }
-
-  .usage-prices h2 {
-    margin: 0;
-    font-size: var(--px-font-size-base);
+    container-type: inline-size;
   }
 
   .usage-price-list {
@@ -972,6 +995,7 @@
     margin: 0;
     padding: 0;
     list-style: none;
+    overflow-wrap: anywhere;
   }
 
   .usage-price-list li {
@@ -982,14 +1006,32 @@
   }
 
   .usage-price-form {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: end;
-    gap: var(--s);
+    gap: calc(var(--s) * 3);
+  }
+
+  .usage-price-form > button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  @container (max-width: 520px) {
+    .usage-price-form {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container (max-width: 320px) {
+    .usage-price-form {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .usage-price-field {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.25rem;
     font-size: var(--px-font-size-small);
   }
@@ -1039,6 +1081,7 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .usage-prices,
   .usage-history {
     display: grid;
     gap: calc(var(--s) * 2.5);
@@ -1050,6 +1093,7 @@
     box-shadow: var(--px-shadow-raised);
   }
 
+  .usage-prices h2,
   .usage-history h2 {
     margin: 0;
     font-size: 14px;

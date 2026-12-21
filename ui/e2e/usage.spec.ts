@@ -285,6 +285,40 @@ test("Usage adds the requests up, by range and by name; a name filters, and its 
   await expect(page.locator(".usage-figures")).toContainText("requests");
 });
 
+test("Usage keeps price fields together on desktop and chart dates apart on a phone", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Usage");
+  const prices = page.getByRole("region", { name: "Prices you set" });
+  const rates = prices.getByRole("spinbutton");
+  await expect(rates).toHaveCount(5);
+  await page.evaluate(() => document.fonts.ready);
+  const rows = await rates.evaluateAll((fields) => fields.map((field) => field.getBoundingClientRect().y));
+  expect.soft(rows.every((y) => rows.filter((other) => other === y).length > 1)).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(prices.getByRole("button", { name: "Save price" })).toBeVisible();
+  expect(await prices.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  const chart = page.locator('[data-part="usage-chart"]');
+  const bars = chart.getByRole("img");
+  await expect(bars).toHaveCount(8);
+  await expect(bars.last()).toContainText("Today");
+  await expect
+    .poll(() =>
+      bars.locator("text").evaluateAll((labels) => {
+        let prev = -Infinity;
+        let gap = Infinity;
+        for (const label of labels) {
+          const { left, right } = label.getBoundingClientRect();
+          gap = Math.min(gap, left - prev);
+          prev = right;
+        }
+        return labels.length < 2 ? 0 : gap;
+      }),
+    )
+    .toBeGreaterThanOrEqual(5);
+});
+
 test("the Usage tiles are the chart's tabs: the chart shows the figure that is chosen", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
@@ -477,6 +511,39 @@ test("the Usage chart keeps one bar in the tab order after switching to a shorte
   await expect(bars.last()).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(bars.nth(6)).toBeFocused();
+});
+
+test("the tool and model stay readable beside a failure on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Requests");
+  const request = row(page, trace.named ?? "");
+  await expect(request).toContainText("Claude Code");
+  await expect(row(page, trace.failed ?? "")).toBeVisible();
+  const wrap = page.locator(".table-wrap").filter({ has: request });
+  await expect.poll(() => wrap.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect
+    .poll(() =>
+      request
+        .locator(".req-source, .req-model")
+        .evaluateAll((els) => els.map((el) => el.scrollWidth <= el.clientWidth + 1)),
+    )
+    .toEqual([true, true]);
+  const failed = row(page, trace.failed ?? "");
+  await failed.getByRole("button", { expanded: false }).click();
+  const detail = pane(page);
+  await expect(detail).toBeVisible();
+  const close = detail.getByRole("button", { name: "Close details" });
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() => detail.evaluate((el) => el.getBoundingClientRect().right))
+      .toBeLessThanOrEqual(width);
+  }
+  await close.click();
+  await expect(detail).toHaveCount(0);
 });
 
 test("a narrow Requests list keeps the detour chip visible and shrinks the account name", async ({
