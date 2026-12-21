@@ -19,7 +19,6 @@ import {
   keptAside,
   Phases,
   ProviderMark,
-  providerColour,
   providerName,
   providerPools,
   StatePane,
@@ -31,7 +30,7 @@ import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Button, Notice, PageHead, useKit, useLoad, usePoll } from "../ui";
 import { nameProblem } from "./accounts.helpers";
-import { recommendedWay, shortId, splitKinds } from "./addAccount.helpers";
+import { recommendedWay, splitKinds } from "./addAccount.helpers";
 import { AuthImport } from "./authImport";
 import { servingKind } from "./routing.helpers";
 import { installAttempt, kindTitle, MAIN_KINDS, providerPicks } from "./setup.helpers";
@@ -45,10 +44,7 @@ const t = strings("addAccount", {
   empty: "There is no AI service to sign in with yet.",
   emptyHelp: "An AI service is what pluxy talks to, such as Claude or ChatGPT. Add one in Extensions.",
   openExtensions: "Open Extensions",
-  chooseProvider: "Which AI service is this account for?",
   providers: "AI services",
-  moreProviders: "More AI services",
-  moreCount: "{count} more",
   back: "All AI services",
   notInstalled: "Not installed yet: pluxy installs it first",
   installTitle: "Install {service}?",
@@ -114,14 +110,6 @@ const t = strings("addAccount", {
   saved: "Saved.",
   openAccount: "Open account",
   another: "Add another",
-  claudeSummary: "Claude Pro or Max, or an Anthropic API key",
-  codexSummary: "ChatGPT Plus or Pro, or an OpenAI API key",
-  geminiSummary: "A Google AI key, or Vertex AI",
-  compatibleSummary: "OpenRouter, DeepSeek or any service with an OpenAI-style key",
-  kindBrowser: "browser sign-in",
-  kindDevice: "device code",
-  kindKey: "API key",
-  kindsOr: "{list} or {last}",
   onlyQuota: "Only show its quota",
   onlyQuotaHelp:
     "pluxy shows the account's quota and sends it no requests. You can change this later on its page.",
@@ -250,42 +238,7 @@ function displayName(group: Pick<MethodGroup, "extension" | "title" | "titled">)
   return (!group.titled && MAIN_KINDS.find((kind) => kind.id === group.extension)?.title) || group.title;
 }
 
-function tileSummary(group: MethodGroup): string {
-  switch (shortId(group.extension)) {
-    case "claude":
-      return t("claudeSummary");
-    case "codex":
-      return t("codexSummary");
-    case "gemini":
-      return t("geminiSummary");
-    case "openai-compatible":
-      return t("compatibleSummary");
-  }
-  const words = [...new Set(group.rows.map((row) => row.method.kind))].map((kind) =>
-    kind === "browser"
-      ? t("kindBrowser")
-      : kind === "device"
-        ? t("kindDevice")
-        : kind === "api_key"
-          ? t("kindKey")
-          : kind,
-  );
-  const last = words.pop();
-  const text = words.length > 0 ? t("kindsOr", { list: words.join(", "), last: last ?? "" }) : (last ?? "");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function HaveCount(props: { count: number }) {
-  if (props.count === 0) return null;
-  return (
-    <span class="provider-count">
-      <Icon name="accounts" size={12} />
-      {t("haveCount", { count: props.count })}
-    </span>
-  );
-}
-
-function ProviderTile(props: { group: MethodGroup; compact?: boolean; count: number; onPick: () => void }) {
+function ProviderTile(props: { group: MethodGroup; count: number; onPick: () => void }) {
   const title = displayName(props.group);
   return (
     <li>
@@ -293,17 +246,14 @@ function ProviderTile(props: { group: MethodGroup; compact?: boolean; count: num
         type="button"
         data-part="provider-tile"
         data-extension={props.group.extension}
-        data-compact={props.compact ? "" : undefined}
-        style={{ "--tile-tint": providerColour(props.group.extension) }}
+        title={props.count > 0 ? t("haveCount", { count: props.count }) : undefined}
         onClick={props.onPick}
       >
-        <ProviderMark extension={props.group.extension} size={props.compact ? "medium" : "large"} />
+        <ProviderMark extension={props.group.extension} />
         <span class="provider-text">
           <span class="provider-name">
             <strong>{title}</strong>
-            <HaveCount count={props.count} />
           </span>
-          {!props.compact && <span class="muted">{tileSummary(props.group)}</span>}
         </span>
         <span class="provider-go" aria-hidden="true">
           <Icon name="chevron" size={14} />
@@ -719,7 +669,6 @@ export function AddAccountPage(
   const [selected, setSelected] = useState<string>();
   const [added, setAdded] = useState<{ id: string; group: MethodGroup; updated?: boolean }>();
   const [attempt, setAttempt] = useState(0);
-  const [moreOpen, setMoreOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const last = useRef<string | undefined>(undefined);
   const autoOpen = useRef(false);
@@ -839,9 +788,8 @@ export function AddAccountPage(
                 };
                 return (
                   <>
-                    <h2 class="add-account-question">{t("chooseProvider")}</h2>
                     <ul class="provider-tiles" data-part="provider-tiles" aria-label={t("providers")}>
-                      {tiles.map((group) => (
+                      {[...tiles, ...more].map((group) => (
                         <ProviderTile
                           key={group.extension}
                           group={group}
@@ -849,46 +797,7 @@ export function AddAccountPage(
                           onPick={pick(group)}
                         />
                       ))}
-                      {more.length > 0 && (
-                        <li class="provider-more-item">
-                          <button
-                            type="button"
-                            class="provider-more"
-                            aria-expanded={moreOpen}
-                            onClick={() => setMoreOpen(!moreOpen)}
-                          >
-                            <span class="provider-more-mark" aria-hidden="true">
-                              <Icon name="grid" size={16} />
-                            </span>
-                            <span class="provider-text">
-                              <strong>{t("moreProviders")}</strong>
-                              <span class="muted">{t("moreCount", { count: more.length })}</span>
-                            </span>
-                            <span class="provider-go" aria-hidden="true">
-                              <Icon name="chevron" size={14} />
-                            </span>
-                          </button>
-                        </li>
-                      )}
                     </ul>
-                    {moreOpen && more.length > 0 && (
-                      <ul
-                        class="provider-tiles"
-                        data-part="provider-tiles"
-                        data-more=""
-                        aria-label={t("moreProviders")}
-                      >
-                        {more.map((group) => (
-                          <ProviderTile
-                            key={group.extension}
-                            group={group}
-                            compact
-                            count={have(group.extension)}
-                            onPick={pick(group)}
-                          />
-                        ))}
-                      </ul>
-                    )}
                     {missing.length > 0 && (
                       <>
                         <p class="provider-missing-head">
@@ -954,9 +863,7 @@ export function AddAccountPage(
                           <ProviderMark extension={group.extension} size="large" />
                           <div class="provider-head-text">
                             <h2>{title}</h2>
-                            {!props.embedded && chosen === undefined && <p class="muted">{t("choose")}</p>}
                           </div>
-                          {!props.embedded && <HaveCount count={have(group.extension)} />}
                         </div>
                         {(["subscription", "key", "other"] as const).map((pay) => {
                           const rows = shown.filter((row) => payKind(row.method) === pay);
