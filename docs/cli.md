@@ -1051,11 +1051,13 @@ Forget what routing holds against an account.
 
 ### `pluxy account test <id>`
 
-Send one small request through an account. An account that only shows its quota (`quota_only`) takes none: core refuses it and the command exits 2. A test that works also ends a `needs_login` ban routing put on the account; a `banned` one stays.
+For a Claude OAuth subscription, pluxy asks for fresh usage limits and shows how much is left. A successful check means Anthropic returned usage information. It does not confirm that a model can answer or clear a sign-in ban. Some setup tokens cannot read usage.
+
+To send a small request instead, specify a model with `--model`. Other accounts send a request by default. An account that only shows its quota (`quota_only`) takes none: core refuses it and the command exits 2. A model reply also ends a `needs_login` ban routing put on the account; a `banned` one stays.
 
 | Flag | What it does |
 | --- | --- |
-| `--model <value>` | the model to ask (default: one the account serves) |
+| `--model <value>` | send a request to this model even for a Claude subscription |
 
 ### `pluxy account quota <id>`
 
