@@ -31,7 +31,23 @@ env:
   PLATFORMS: ${{ vars.PLUXY_MACOS_CI == 'on' && 'linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64' || 'linux/amd64,linux/arm64,windows/amd64' }}
 
 jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check for the release signing key
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.PLUXY_RELEASE_SIGNING_KEY != '' }}
+        run: |
+          if [ "$HAS_SIGNING_KEY" != true ]; then
+            echo "::error::Set the PLUXY_RELEASE_SIGNING_KEY repository secret before building a release."
+            exit 1
+          fi
+
   image-check:
+    needs: readiness
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -186,6 +202,7 @@ jobs:
 
   build-clients:
     name: build clients (${{ matrix.platform }})
+    needs: readiness
     runs-on: ${{ matrix.os == 'macos-latest' && github.event_name != 'pull_request' && vars.PLUXY_MACOS_CLOUD_RUNNER || matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -382,6 +399,7 @@ jobs:
 
   app-linux:
     name: app (${{ matrix.arch }})
+    needs: readiness
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
