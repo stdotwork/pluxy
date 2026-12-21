@@ -16,6 +16,7 @@ import {
 import type { UsageSummary } from "../api/usage";
 import type { UsageEventsReply } from "../api/usageEvents";
 import { Button as BaseButton, PlanPill, SegmentedControl, StateChip, WindowMeter } from "../base";
+import { MeterKey } from "../base/meter";
 import { suggestionFits } from "../extensions/applies";
 import { Slot } from "../extensions/slot";
 import type { Reply } from "../host";
@@ -552,6 +553,7 @@ function Loaded(props: {
                   w={w}
                   name={props.name}
                   account={a}
+                  exhausted={s.condition.kind === "exhausted"}
                   ids={ids}
                   now={now}
                   resetDone={(quota) => {
@@ -999,7 +1001,7 @@ function LimitNote(props: { limit: QuotaLimit; reason?: string }) {
 
 function AccountLimit(props: {
   limit: QuotaLimit;
-  account: string;
+  exhausted: boolean;
   now: number;
   colour: string;
   reason?: string;
@@ -1017,7 +1019,7 @@ function AccountLimit(props: {
   }
   const title = limitTitle(l);
   const left = leftPercent(l);
-  const pace = paceOf(l, props.now);
+  const pace = props.exhausted ? undefined : paceOf(l, props.now);
   if (left === undefined) {
     const reset = resetLabel(l, props.now);
     return (
@@ -1052,6 +1054,7 @@ function AccountLimit(props: {
           kind: "one",
           reading: {
             usedPercent: 100 - left,
+            exhausted: props.exhausted,
             resetsAt: believableReset(l, props.now),
             windowMs: (l.window_seconds ?? 0) * 1000,
           },
@@ -1073,6 +1076,7 @@ function LimitList(props: {
   w?: Windows;
   name: string;
   account: Account;
+  exhausted: boolean;
   ids: readonly string[];
   now: number;
   resetDone: (quota: QuotaReply | null) => void;
@@ -1090,6 +1094,7 @@ function LimitList(props: {
   const hasFoot = w.endsAt !== undefined;
   return (
     <div class="account-limits" data-part="limits" data-state={w.state}>
+      <MeterKey />
       {w.state === "reading" && (
         <div role="status" aria-busy="true">
           <p class="muted">{t("reading")}</p>
@@ -1106,7 +1111,7 @@ function LimitList(props: {
         <AccountLimit
           key={l.id}
           limit={l}
-          account={props.name}
+          exhausted={props.exhausted}
           now={props.now}
           colour={providerColour(a.extension)}
           reason={l.paid ? paidUsageReason(w.limits, a.spend_paid_usage === true, props.now) : undefined}

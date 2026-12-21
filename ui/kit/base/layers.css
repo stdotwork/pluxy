@@ -2,8 +2,8 @@
   .b-popover {
     position: fixed;
     z-index: 60;
-    top: 0;
-    left: 0;
+    inset: 0 auto auto 0;
+    margin: 0;
     width: var(--px-size-popover);
     max-width: calc(100vw - 16px);
     padding: calc(var(--b-s) * 3);

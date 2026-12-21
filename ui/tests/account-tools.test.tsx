@@ -680,6 +680,31 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
   expect(ticks).toHaveLength(2);
 });
 
+test("an exhausted account keeps both limits and makes no pace predictions", async () => {
+  const now = Date.now();
+  const hour = 3600_000;
+  const reset = (hours: number) => Math.floor((now + hours * hour) / 1000);
+  const page = await open(
+    account({
+      health: { state: "exhausted", until: new Date(now + hour).toISOString() },
+      quota: {
+        fetched_at: new Date(now).toISOString(),
+        quota: {
+          limits: [
+            { id: "5h", window_seconds: 5 * 3600, resets_at: reset(1), used_percent: 100 },
+            { id: "wk", window_seconds: 7 * 86400, resets_at: reset(72), used_percent: 90 },
+          ],
+        },
+      },
+    }),
+  );
+  expect(page.text()).toContain("Limit used up");
+  expect(page.text()).toContain("0%left");
+  expect(page.text()).toContain("10%left");
+  expect(page.text()).not.toContain("At this pace it runs out");
+  expect(page.text()).not.toContain("Running out fast");
+});
+
 test("the week card shows one-decimal success rate matching Home and Usage", async () => {
   const page = await open(account(), undefined, {
     usage: [
