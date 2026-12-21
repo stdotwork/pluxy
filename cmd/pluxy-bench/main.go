@@ -1175,19 +1175,24 @@ func writeCoreConfigWithIdleStop(cfgPath, manifestPath, mockBaseURL string, idle
 	return writeCoreConfigFor(cfgPath, extension)
 }
 
+func benchCoreConfig(managementKey string) map[string]any {
+	return map[string]any{
+		"listen":         "127.0.0.1:0",
+		"client_keys":    []string{benchClientKey},
+		"management_key": managementKey,
+		"models":         map[string]any{"catalogue_refresh": false},
+	}
+}
+
 func writeCoreConfigFor(cfgPath string, extension map[string]any) (string, error) {
 	mgmt := make([]byte, 16)
 	if _, err := rand.Read(mgmt); err != nil {
 		return "", err
 	}
 	key := hex.EncodeToString(mgmt)
-	cfg := map[string]any{
-		"listen":         "127.0.0.1:0",
-		"client_keys":    []string{benchClientKey},
-		"management_key": key,
-		"packages":       map[string]any{"dir": filepath.Join(filepath.Dir(cfgPath), "packages")},
-		"extension":      extension,
-	}
+	cfg := benchCoreConfig(key)
+	cfg["packages"] = map[string]any{"dir": filepath.Join(filepath.Dir(cfgPath), "packages")}
+	cfg["extension"] = extension
 	b, err := json.Marshal(cfg)
 	if err != nil {
 		return "", err
