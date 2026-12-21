@@ -47,6 +47,33 @@ func TestRememberSearchCitations(t *testing.T) {
 	}
 }
 
+func TestRememberSearchResultsReadsKeysAsJSONDoes(t *testing.T) {
+	searchOwners = searchOwnersCache{}
+	for _, raw := range []string{
+		`{"type":"content_block_st\u0061rt","index":1,"content_block":{"type":"web_search_tool_result","content":[{"encrypted_content":"enc-escaped-type"}]}}`,
+		`{"type":"content_block_start","index":1,"content_block":{"Type":"web_search_tool_result","Content":[{"encrypted_content":"enc-capitals"}]}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_d\u0065lta","citation":{"encrypted_index":"idx-escaped-type"}}}`,
+		`{"t\u0079pe":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"idx-escaped-key"}}}`,
+		`{"type":"content_block_delta","index":2,"d\u0065lta":{"type":"citations_delta","citation":{"encrypted_index":"idx-escaped-delta"}}}`,
+		`{"Type":"content_block_delta","index":2,"Delta":{"TYPE":"citations_delta","citation":{"encrypted_index":"idx-capitals"}}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","type":"citations_delta","citation":{"encrypted_index":"idx-repeated"}}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","type":"text_delta","citation":{"encrypted_index":"idx-text"}}}`,
+		`{"type":"content_block_delta","type":"message_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"idx-message"}}}`,
+	} {
+		rememberSearchResults(json.RawMessage(raw), "account-a")
+	}
+	for _, enc := range []string{"enc-escaped-type", "enc-capitals", "idx-escaped-type", "idx-escaped-key", "idx-escaped-delta", "idx-capitals", "idx-repeated"} {
+		if searchOwners.mintedBy(enc, "account-b") {
+			t.Errorf("%s: not recorded for the account that received it", enc)
+		}
+	}
+	for _, enc := range []string{"idx-text", "idx-message"} {
+		if !searchOwners.mintedBy(enc, "account-b") {
+			t.Errorf("%s: recorded from an event that is not a citation", enc)
+		}
+	}
+}
+
 func TestPassthroughDropsAnotherAccountsSearch(t *testing.T) {
 	searchOwners = searchOwnersCache{}
 	searchOwners.remember("enc-a", "account-a")
