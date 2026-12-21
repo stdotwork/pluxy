@@ -337,13 +337,16 @@ answers no reading while the account's last request was refused, so the next req
 account's provider runs; once a try is due, the next request that would use the account makes it.
 A person brings an account back at any time by turning it on (`pluxy account enable`).
 
-Anthropic refuses requests on a Claude subscription sign-in that do not come from Claude Code with
-a 429 whose message is only `Error`, with no `Retry-After` and none of its `anthropic-ratelimit-*`
-headers. pluxy does not make other tools pose as Claude Code, so it counts that refusal as the
-request's own error: the client gets a 400 `invalid_request_error` saying to send it from Claude
-Code or use an Anthropic API key account, the request does not move to another account, and nothing
-cools, so Claude Code's requests on that account and model go on. A 429 from Anthropic with a
-`Retry-After` or one of those headers is a usage or rate limit, and blocks the account or model.
+On a Claude subscription sign-in, Anthropic refuses most requests that do not come from Claude Code.
+Anthropic does not document the refusal; public reports show it as a 429 `rate_limit_error` whose
+message is only `Error`, with no `Retry-After` and none of the `anthropic-ratelimit-*` headers.
+pluxy does not make other tools pose as Claude Code, so it treats a reply of exactly that shape on a
+subscription sign-in as the request's own error: the client gets a 400 `invalid_request_error`
+saying to send it from Claude Code or use an Anthropic API key account, the request does not move to
+another account, and nothing cools, so Claude Code's requests on that account and model go on. The
+shape is the only sign pluxy has, so a real limit that came back in it, or through a gateway that
+removes those headers, does not cool either. A 429 with a `Retry-After`, one of those headers, or
+any other message is a usage or rate limit, and blocks the account or model.
 
 Without a chain, a model is served by one provider's accounts of one kind of access, never a mix:
 accounts signed in to a subscription (`credential.kind` `oauth`), API keys (`api_key`), or a kind of
