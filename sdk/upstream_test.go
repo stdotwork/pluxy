@@ -784,3 +784,68 @@ func TestUpstreamRemovesAHeaderWhoseCallValueIsEmpty(t *testing.T) {
 		})
 	}
 }
+
+type silentConn struct {
+	net.Conn
+	silent atomic.Bool
+}
+
+func (c *silentConn) Write(p []byte) (int, error) {
+	if c.silent.Load() {
+		return len(p), nil
+	}
+	return c.Conn.Write(p)
+}
+
+func TestUpstreamReplacesSilentHTTP2Connection(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+
+	first := new(silentConn)
+	var dials atomic.Int32
+	var base *http.Transport
+	client := NewClient(WithTimeout(2*time.Second), TuneTransport(func(tr *http.Transport) {
+		base = tr
+		tr.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+		dial := tr.DialContext
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dial(ctx, network, addr)
+			if err != nil || dials.Add(1) != 1 {
+				return conn, err
+			}
+			first.Conn = conn
+			return first, nil
+		}
+	}))
+	defer client.CloseIdleConnections()
+	if h := base.HTTP2; h != nil && h.SendPingTimeout > 0 {
+		h.SendPingTimeout = 100 * time.Millisecond
+		h.PingTimeout = 100 * time.Millisecond
+	}
+	check := func() {
+		t.Helper()
+		resp, err := client.Get(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.ProtoMajor != 2 || resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("got %s %s", resp.Proto, resp.Status)
+		}
+	}
+	check()
+	first.silent.Store(true)
+	resp, err := client.Post(server.URL, "text/plain", nil)
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("request on silent connection succeeded")
+	}
+	if dials.Load() != 1 {
+		t.Fatal("request did not reuse the established connection")
+	}
+	check()
+}

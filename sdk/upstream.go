@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/httptransport"
 	"github.com/stdotwork/pluxy/internal/upheader"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/payload"
@@ -23,7 +24,8 @@ import (
 
 // Upstream wraps an extension's upstream transport. Without a proxy it delegates to base,
 // preserving its connection pool, HTTP versions and timeout settings, except for a tracked
-// request (see below). One setting of base changes before its first use: when base sets
+// request (see below). Before first use, Upstream defaults unset HTTP/2 SendPingTimeout and
+// PingTimeout to 20 and 10 seconds respectively. When base sets
 // MaxIdleConns above 0 and leaves MaxIdleConnsPerHost at 0, Upstream sets MaxIdleConnsPerHost to
 // MaxIdleConns. A base that sets MaxIdleConnsPerHost keeps its value, and a base with MaxIdleConns
 // 0 keeps net/http's default per-host limit. The per-proxy and tracked copies below inherit the
@@ -48,6 +50,7 @@ import (
 // base must be non-nil and must not be changed after use.
 func Upstream(base *http.Transport) http.RoundTripper {
 	upstreamUsed.Store(true)
+	httptransport.WithHealthChecks(base)
 	if base.MaxIdleConnsPerHost == 0 && base.MaxIdleConns > 0 {
 		base.MaxIdleConnsPerHost = base.MaxIdleConns
 	}
