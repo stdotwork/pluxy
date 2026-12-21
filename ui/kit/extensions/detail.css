@@ -18,10 +18,7 @@
     padding: var(--px-size-card-padding);
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--px-shape-radius-card);
-    background:
-      radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--series) 10%, transparent), transparent 62%),
-      var(--px-color-card);
-    box-shadow: var(--px-shadow-card);
+    background: var(--px-color-card);
     --series: var(--px-color-text-muted);
   }
 

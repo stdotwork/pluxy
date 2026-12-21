@@ -110,10 +110,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
   return (
     <>
       <div class="logs-failed-head">
-        <div class="logs-failed-intro">
-          <p class="muted">{t("intro")}</p>
-          {everyRequest && <p class="muted">{t("everyRequest")}</p>}
-        </div>
+        <div class="logs-failed-intro">{everyRequest && <p class="muted">{t("everyRequest")}</p>}</div>
         <form
           class="logs-trace-form"
           onSubmit={(e) => {

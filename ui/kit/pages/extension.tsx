@@ -849,9 +849,9 @@ function Loaded(props: {
             </div>
           </dl>
           <div class="ext-hero-badges">
-            <TrustBadge trust={e.trust} />
+            {e.trust.tier !== "bundled" && <TrustBadge trust={e.trust} />}
             {state ? (
-              <StateChip tone={state.tone}>{state.word}</StateChip>
+              state.tone !== "good" && <StateChip tone={state.tone}>{state.word}</StateChip>
             ) : (
               <StateChip tone="muted">{notInstalledWord()}</StateChip>
             )}
