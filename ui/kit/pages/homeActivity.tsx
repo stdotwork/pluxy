@@ -220,8 +220,11 @@ export function Activity(props: {
               <ol class="ha-list">
                 {failures.map((f) => (
                   <li key={`${f.word}${f.model}`}>
-                    <a class="ha-row" href={f.href} title={f.model}>
-                      <span class="ha-row-name">{f.word}</span>
+                    <a class="ha-row" href={f.href}>
+                      <span class="ha-row-name">
+                        {f.word}
+                        {f.model && <span class="ha-row-model"> · {f.model}</span>}
+                      </span>
                       <span class="ha-row-count">{f.count.toLocaleString()}</span>
                     </a>
                   </li>
