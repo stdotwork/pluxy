@@ -52,15 +52,15 @@ func codexFolder(t *testing.T) string {
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	m := `{"manifest_version": 0, "id": "pluxy/codex", "version": "0.1.0", "protocol": [0], "programs": {"` + platform + `": "bin/` + testenv.Exe("codex") + `"}}`
+	m := `{"manifest_version": 0, "id": "pluxy/codex", "version": "0.1.0", "protocol": [0], "programs": {"` + platform + `": "bin/` + testenv.Exe("pluxy-codex") + `"}}`
 	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), []byte(m), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prog, err := os.ReadFile(filepath.Join(binDir, "codex", testenv.Exe("codex")))
+	prog, err := os.ReadFile(filepath.Join(binDir, "codex", testenv.Exe("pluxy-codex")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", testenv.Exe("codex")), prog, 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "bin", testenv.Exe("pluxy-codex")), prog, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir
