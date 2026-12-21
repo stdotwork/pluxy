@@ -10,6 +10,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/gzipped"
@@ -50,12 +51,29 @@ func Built(assets fs.FS) bool {
 }
 
 type file struct {
-	body       []byte
-	etag       string
-	zipped     []byte
-	zippedETag string
-	kind       string
-	cache      string
+	body  []byte
+	etag  string
+	kind  string
+	cache string
+	gzip  *gzipCopy
+}
+
+type gzipCopy struct {
+	once sync.Once
+	body []byte
+	etag string
+}
+
+func (f file) gzipped() ([]byte, string) {
+	if f.gzip == nil {
+		return nil, ""
+	}
+	f.gzip.once.Do(func() {
+		if z, ok := gzipped.Compress(f.body); ok {
+			f.gzip.body, f.gzip.etag = z, strings.TrimSuffix(f.etag, `"`)+`-gzip"`
+		}
+	})
+	return f.gzip.body, f.gzip.etag
 }
 
 var contentHashed = regexp.MustCompile(`-[0-9a-z]{8}\.[0-9a-z]+$`)
@@ -79,10 +97,9 @@ func Handler(assets fs.FS, pagesOrigin func(*http.Request) string) http.Handler 
 		if contentHashed.MatchString(path.Base(name)) {
 			cache = "public, max-age=31536000, immutable"
 		}
-		tag := hex.EncodeToString(sum[:12])
-		f := file{body: body, etag: `"` + tag + `"`, kind: kind, cache: cache}
-		if z, ok := gzipped.Compress(body); ok {
-			f.zipped, f.zippedETag = z, `"`+tag+`-gzip"`
+		f := file{body: body, etag: `"` + hex.EncodeToString(sum[:12]) + `"`, kind: kind, cache: cache}
+		if len(body) >= gzipped.MinSize {
+			f.gzip = &gzipCopy{}
 		}
 		files[name] = f
 		return nil
@@ -127,10 +144,10 @@ func Handler(assets fs.FS, pagesOrigin func(*http.Request) string) http.Handler 
 			return
 		}
 		body, etag := f.body, f.etag
-		if f.zipped != nil {
+		if zipped, zippedETag := f.gzipped(); zipped != nil {
 			h.Add("Vary", "Accept-Encoding")
 			if gzipped.Accepted(r.Header) {
-				body, etag = f.zipped, f.zippedETag
+				body, etag = zipped, zippedETag
 				h.Set("Content-Encoding", "gzip")
 			}
 		}
