@@ -11,7 +11,17 @@ import (
 
 const maxDepth = 10000
 
-func Valid(data []byte) bool { return validWithin(data, 0) }
+func Valid(data []byte) bool {
+	known, key := checked(data)
+	if known {
+		return true
+	}
+	if !validWithin(data, 0) {
+		return false
+	}
+	rememberChecked(key)
+	return true
+}
 
 func validWithin(data []byte, enclosing int) bool {
 	i := skipSpace(data, 0)
@@ -33,6 +43,18 @@ func AppendObject(dst []Member, data []byte) ([]Member, bool) {
 	if i >= len(data) || data[i] != '{' {
 		return nil, false
 	}
+	known, key := checked(data)
+	if known {
+		return AppendMembers(dst, data), true
+	}
+	members, ok := appendValidObject(dst, data, i)
+	if ok {
+		rememberChecked(key)
+	}
+	return members, ok
+}
+
+func appendValidObject(dst []Member, data []byte, i int) ([]Member, bool) {
 	members := dst
 	i = skipSpace(data, i+1)
 	if i < len(data) && data[i] == '}' {
