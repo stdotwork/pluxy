@@ -332,7 +332,7 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	base, _, _, err := startCoreEnv(t, env, filepath.Join(binDir, "pluxy"), "serve", "-config", cfgPath,
-		"-bundled", bundledRegistry(t, map[string]string{"pluxy/codex": filepath.Join("codex", "codex")}))
+		"-bundled", bundledRegistry(t, map[string]string{"pluxy/codex": filepath.Join("codex", "pluxy-codex")}))
 	if err != nil {
 		t.Fatal(err)
 	}

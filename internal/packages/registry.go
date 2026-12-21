@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/internal/host"
+	"github.com/stdotwork/pluxy/internal/httptransport"
 )
 
 const (
@@ -477,7 +478,7 @@ func resolve(index, ref string) (string, error) {
 }
 
 func DefaultClient() *http.Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	t := httptransport.Default.Clone()
 	t.Proxy = http.ProxyFromEnvironment
 	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second}).DialContext
 	t.TLSHandshakeTimeout = 30 * time.Second

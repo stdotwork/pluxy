@@ -518,6 +518,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		if err == nil {
 			if cfg, err = server.ParseConfig(b, c.opts.ConfigPath); err == nil {
 				cfg.NoteClientKeysMatchingHashedManagementKey()
+				keepPages(cfg, c.cur.Load())
 				err = c.fixed(cfg, c.cur.Load())
 			}
 		}

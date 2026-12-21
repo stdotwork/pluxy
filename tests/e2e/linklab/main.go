@@ -183,7 +183,7 @@ func build(root, dir string) error {
 	}
 	for _, b := range []struct{ out, pkg string }{
 		{"pluxy", "./cmd/pluxy"},
-		{filepath.Join("codex", "codex"), "./extensions/codex"},
+		{filepath.Join("codex", "pluxy-codex"), "./extensions/codex"},
 	} {
 		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, testenv.Exe(b.out)), b.pkg)
 		cmd.Dir = root

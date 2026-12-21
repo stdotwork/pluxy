@@ -121,10 +121,11 @@ func (c *Core) handleAccounts(m *server.Management) {
 }
 
 var (
-	errNoAccount = errors.New("no account")
-	errNoModel   = errors.New("no model to test with")
-	errQuotaOnly = errors.New("only shows its quota and takes no requests")
-	errTurnedOff = errors.New("the account is turned off, so pluxy does not read its model list: turn it on first")
+	errNoAccount     = errors.New("no account")
+	errNoModel       = errors.New("no model to test with")
+	errQuotaOnly     = errors.New("only shows its quota and takes no requests")
+	errQuotaDisabled = errors.New("turn the account on before checking its quota")
+	errTurnedOff     = errors.New("the account is turned off, so pluxy does not read its model list: turn it on first")
 )
 
 func writeAccountError(w http.ResponseWriter, err error) {
@@ -145,7 +146,7 @@ func writeAccountError(w http.ResponseWriter, err error) {
 		respond.Error(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
 	case errors.Is(err, errQuotaOnly):
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
-	case errors.Is(err, errTurnedOff):
+	case errors.Is(err, errTurnedOff), errors.Is(err, errQuotaDisabled):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	default:
 		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
@@ -426,6 +427,24 @@ func (c *Core) testAccount(ctx context.Context, s *snapshot, id, model string) (
 	}
 	if a.QuotaOnly || c.quotaReader(s, a.Extension) {
 		return TestResult{}, fmt.Errorf("account %q %w", id, errQuotaOnly)
+	}
+	if model == "" && a.Extension == "pluxy/claude" && routeAccountKind(a) == protocol.CredentialOAuth {
+		if rec, ok := c.creds.Record(id); ok && a.Managed && rec.Disabled {
+			return TestResult{}, errQuotaDisabled
+		}
+		start := time.Now()
+		q, err := c.accountQuota(ctx, s, id, 0)
+		res := TestResult{QuotaCheck: true, LatencyMS: time.Since(start).Milliseconds(), OK: err == nil}
+		if err != nil {
+			var e *llm.Error
+			if !errors.As(err, &e) {
+				return TestResult{}, err
+			}
+			res.Error = route.Brief(e)
+		} else {
+			res.Limits = q.Quota.Limits
+		}
+		return res, nil
 	}
 	if model == "" {
 		reply, err := c.accountModels(ctx, s, id)

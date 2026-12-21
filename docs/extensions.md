@@ -46,6 +46,9 @@ Besides the providers, pluxy's bundled registry carries packages of its own, in
 those packages through the same pipeline, checks their app program for its platform, and does not
 start them as extension programs. Core installs none of them until you ask; setup offers the ones marked so.
 
+The Claude and Codex providers run as `pluxy-claude` and `pluxy-codex` (`.exe` on Windows), not as
+`claude` and `codex`, so stopping Claude Code or Codex by process name leaves them running.
+
 A package installed from the bundled registry follows the pluxy it runs in. When core starts as a
 build whose bundled packages differ from the ones it last started with, it reads its bundled
 registry once, in the background, and gives each package installed from it the files this build

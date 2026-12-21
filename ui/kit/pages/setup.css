@@ -1399,6 +1399,13 @@
     color: var(--px-color-ok);
   }
 
+  .setup-quota-checked {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s) calc(var(--s) * 3);
+  }
+
   .setup-option {
     padding: calc(var(--s) * 1) 0;
   }

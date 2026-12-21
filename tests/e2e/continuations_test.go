@@ -40,8 +40,8 @@ func TestAContinuationIsNeverAnsweredWithoutItsEarlierTurns(t *testing.T) {
 			map[string]any{"model": "gpt-6.1-sol", "provider": "pluxy/codex"},
 		}}},
 	}, "-bundled", bundledRegistry(t, map[string]string{
-		"pluxy/claude": filepath.Join("claude", "claude"),
-		"pluxy/codex":  filepath.Join("codex", "codex"),
+		"pluxy/claude": filepath.Join("claude", "pluxy-claude"),
+		"pluxy/codex":  filepath.Join("codex", "pluxy-codex"),
 		"pluxy/xai":    filepath.Join("xai", "xai"),
 	}))
 	logs.waitFor(t, "config revision 1 active")

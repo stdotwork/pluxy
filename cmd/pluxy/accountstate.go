@@ -81,12 +81,18 @@ func runAccountTest(x *invocation) error {
 	var r management.TestReply
 	err := x.call(http.MethodPost, accountPath(x.args[0])+"/test", nil, management.TestRequest{Model: x.opts.model}, &r, func() {
 		res := r.Result
-		if res.OK {
+		if res.OK && res.QuotaCheck {
+			x.printf("ok: quota checked in %d ms. No model was tested.\n", res.LatencyMS)
+			printQuota(x, management.QuotaReply{Quota: &protocol.Quota{Limits: res.Limits}})
+		} else if res.OK {
 			x.printf("ok: %s answered in %d ms: %q\n", x.cell(cmpOr(res.Served, res.Model)), res.LatencyMS, res.Reply)
 		}
 	})
 	if err == nil && !r.Result.OK {
 		msg := "the test request failed"
+		if r.Result.QuotaCheck {
+			msg = "the quota check failed"
+		}
 		if r.Result.Error != nil {
 			msg += ": " + r.Result.Error.Message
 		}

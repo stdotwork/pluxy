@@ -47,6 +47,61 @@ func TestRememberSearchCitations(t *testing.T) {
 	}
 }
 
+func TestRememberSearchResultsReadsKeysAsJSONDoes(t *testing.T) {
+	searchOwners = searchOwnersCache{}
+	for _, raw := range []string{
+		`{"type":"content_block_st\u0061rt","index":1,"content_block":{"type":"web_search_tool_result","content":[{"encrypted_content":"enc-escaped-type"}]}}`,
+		`{"type":"content_block_start","index":1,"content_block":{"Type":"web_search_tool_result","Content":[{"encrypted_content":"enc-capitals"}]}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_d\u0065lta","citation":{"encrypted_index":"idx-escaped-type"}}}`,
+		`{"t\u0079pe":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"idx-escaped-key"}}}`,
+		`{"type":"content_block_delta","index":2,"d\u0065lta":{"type":"citations_delta","citation":{"encrypted_index":"idx-escaped-delta"}}}`,
+		`{"Type":"content_block_delta","index":2,"Delta":{"TYPE":"citations_delta","citation":{"encrypted_index":"idx-capitals"}}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"typ\u0065":"citations_delta","citation":{"encrypted_index":"idx-escaped-delta-type"}}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","type":"citations_delta","citation":{"encrypted_index":"idx-repeated"}}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","type":"text_delta","citation":{"encrypted_index":"idx-text"}}}`,
+		`{"type":"content_block_delta","type":"message_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"idx-message"}}}`,
+	} {
+		rememberSearchResults(json.RawMessage(raw), "account-a")
+	}
+	for _, enc := range []string{"enc-escaped-type", "enc-capitals", "idx-escaped-type", "idx-escaped-key", "idx-escaped-delta", "idx-escaped-delta-type", "idx-capitals", "idx-repeated"} {
+		if searchOwners.mintedBy(enc, "account-b") {
+			t.Errorf("%s: not recorded for the account that received it", enc)
+		}
+	}
+	for _, enc := range []string{"idx-text", "idx-message"} {
+		if !searchOwners.mintedBy(enc, "account-b") {
+			t.Errorf("%s: recorded from an event that is not a citation", enc)
+		}
+	}
+}
+
+func FuzzSearchResultsSkipsOnlyEventsWithoutThem(f *testing.F) {
+	for _, s := range []string{
+		`{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","content":[{"encrypted_content":"e"}]}}`,
+		`{"type":"content_block_start","index":2,"content_block":{"type":"text","text":"","citations":[{"encrypted_index":"i"}]}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"i"}}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"x"}}`,
+		`{"type":"content_block_delta","delta":{"type":"citations_d\u0065lta","citation":{"encrypted_index":"i"}}}`,
+		`{"type":"content_block_delta","delta":{"typ\u0065":"citations_delta","citation":{"encrypted_index":"i"}}}`,
+		`{"t\u0079pe":"content_block_delta","delta":{"type":"citations_delta","citation":{"encrypted_index":"i"}}}`,
+		`{"Type":"content_block_delta","DELTA":{"tYpe":"citations_delta","citation":{"encrypted_index":"i"}}}`,
+		`{"type":"content_block_delta","delta":{"type":"text_delta","type":"citations_delta","citation":{"encrypted_index":"i"}}}`,
+		`{"type":"message_stop"}`, `{"type":null}`, `{"type":"content_block_delta","delta":null}`, `not json`,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		if mayCarrySearchResults(raw) {
+			return
+		}
+		searchOwners = searchOwnersCache{}
+		rememberParsedSearchResults(raw, "account-a")
+		if len(searchOwners.owner) != 0 {
+			t.Errorf("%q skipped, but it carries search results", raw)
+		}
+	})
+}
+
 func TestPassthroughDropsAnotherAccountsSearch(t *testing.T) {
 	searchOwners = searchOwnersCache{}
 	searchOwners.remember("enc-a", "account-a")

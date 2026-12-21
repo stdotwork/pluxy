@@ -814,6 +814,7 @@ func logTranslation(r *http.Request, request *llm.Translation, reply any) {
 
 func logFailure(r *http.Request, e *llm.Error) {
 	if e.Code == llm.CodeCancelled {
+		noteClientLeft(r)
 		return
 	}
 	if t := traceOf(r); t != nil {
