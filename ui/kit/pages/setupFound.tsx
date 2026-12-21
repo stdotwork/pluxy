@@ -13,9 +13,6 @@ import { ToolMark } from "./tools";
 
 const t = strings("setupFound", {
   title: "Here is what pluxy found",
-  lead: "pluxy looked for coding tools and AI sign-ins on this computer, so it can suggest what fits.",
-  leadThere:
-    "pluxy looked for coding tools and AI sign-ins on the computer it runs on, so it can suggest what fits.",
   looking: "Looking at this computer…",
   lookingThere: "Looking at the computer pluxy runs on…",
   tools: "Coding tools",
@@ -87,7 +84,6 @@ export function FoundStep(props: { nav: SetupNav; options?: SetupOptions }) {
     <StepScreen
       step="found"
       title={t("title")}
-      lead={remote ? t("leadThere") : t("lead")}
       nav={props.nav}
       hero={{ busy: scanning }}
       extra={

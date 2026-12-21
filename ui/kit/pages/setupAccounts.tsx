@@ -21,7 +21,6 @@ import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
 const t = strings("setupAccounts", {
   title: "Sign in to your accounts",
-  lead: "Add each account you pay for. Two or more of one kind make a pool: pluxy shares the work between them and moves on when one runs out.",
   nothing: "There is nothing to sign in with yet. Install at least one kind of AI account first.",
   toInstall: "Go to Install",
   signIn: "Sign in",
@@ -240,14 +239,7 @@ export function AccountsStep(props: { nav: SetupNav }) {
     </Button>
   ) : null;
   return (
-    <StepScreen
-      step="accounts"
-      title={t("title")}
-      lead={t("lead")}
-      nav={props.nav}
-      skip={!done}
-      primary={primary}
-    >
+    <StepScreen step="accounts" title={t("title")} nav={props.nav} skip={!done} primary={primary}>
       {kinds.length === 0 ? (
         <div class="setup-empty">
           <p>{t("nothing")}</p>

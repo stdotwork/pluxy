@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { problem } from "../api";
-import { Button } from "../base";
+import { Button, Info } from "../base";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerName, timeTaken, useNaming } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -42,6 +42,8 @@ const t = strings("setupDone", {
   "step.tools": "connecting a coding tool",
   test: "Send a test message",
   testAgain: "Test again",
+  testShort: "Send one short message through pluxy.",
+  testInfo: "About the test message",
   testAbout:
     "Sends one short message through {account}. It counts against that account's limits, and does not show in Requests.",
   passed: "It works: {account} answered in {time} using {model}.",
@@ -53,8 +55,6 @@ const t = strings("setupDone", {
   updatesFailed: "Could not change this: {error}.",
   home: "Go to Home",
   connected: "Connected",
-  testCost: "Uses quota",
-  testHidden: "Not in Requests",
 });
 
 type Outcome =
@@ -104,16 +104,8 @@ function TryIt() {
           <Icon name="zap" size={16} />
         </span>
         <div class="setup-try-text">
-          <p class="setup-quiet">{t("testAbout", { account: name })}</p>
-          <p class="setup-try-tags" aria-hidden="true">
-            <span class="setup-chip">
-              <Icon name="gauge" size={12} />
-              {t("testCost")}
-            </span>
-            <span class="setup-chip">
-              <Icon name="eyeOff" size={12} />
-              {t("testHidden")}
-            </span>
+          <p class="setup-quiet">
+            {t("testShort")} <Info label={t("testInfo")}>{t("testAbout", { account: name })}</Info>
           </p>
         </div>
         <Button size="small" onClick={send}>

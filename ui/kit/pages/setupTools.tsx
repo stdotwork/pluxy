@@ -13,9 +13,6 @@ import { isUnchecked } from "./tools.helpers";
 
 const t = strings("setupTools", {
   title: "Connect your coding tools",
-  lead: "A connected tool sends its requests through pluxy, so it uses your accounts. pluxy keeps a copy of every file it changes, so you can undo it.",
-  leadThere:
-    "These tools are on the computer pluxy runs on. A connected tool sends its requests through pluxy, so it uses your accounts.",
   none: "No coding tools found on this computer.",
   noneThere: "No coding tools found on the computer pluxy runs on.",
   other: "Using a tool not listed here?",
@@ -79,7 +76,6 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     <StepScreen
       step="tools"
       title={t("title")}
-      lead={s.remote ? t("leadThere") : t("lead")}
       nav={props.nav}
       skip={!done}
       primary={done ? undefined : null}

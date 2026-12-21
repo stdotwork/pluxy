@@ -52,10 +52,7 @@ export type { CoreStatus } from "./sidebar";
 
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
-  signInHint:
-    "The management key is the password for this page. pluxy shows it once, in the terminal where it first starts.",
-  signInWhere:
-    "If you no longer have it, run {command} on the computer pluxy runs on: it makes a new key and shows it once, and the old one stops working.",
+  signInWhere: "Lost it? Run {command} on the computer pluxy runs on.",
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",
@@ -68,8 +65,7 @@ const t = strings("shell", {
     "Your tools also need a client key. Whoever runs pluxy can make one in pluxy on that computer.",
   viewerManage: "Managing pluxy is done on the computer it runs on.",
   viewerOwner: "I run pluxy on that computer",
-  safeAddress:
-    "If a custom style leaves this page blank or unreadable, add ?safe to the end of the address in your browser's address bar and press Enter.",
+  safeAddress: "Page blank or unreadable? Add ?safe to the end of the address.",
   namesHidden: "Names hidden",
   showNames: "Show names again",
   views: "{place} views",
@@ -256,7 +252,6 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
             <Icon name="lock" size={20} />
           </span>
           <h1 data-part="page-title">{t("signInTitle")}</h1>
-          <p class="focus-lead">{t("signInHint")}</p>
         </div>,
       )}
     </Focus>

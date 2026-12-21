@@ -23,7 +23,6 @@ import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
 const t = strings("setupInstall", {
   title: "What should pluxy install?",
-  lead: "Tick the AI accounts you pay for. pluxy installs only what you tick, and you can add or remove any of them later.",
   accounts: "AI accounts",
   extras: "Extras",
   more: "More ({count})",
@@ -41,7 +40,6 @@ const t = strings("setupInstall", {
   installAnyway: "Install anyway",
   none: "This copy of pluxy has nothing to install. The Extensions page lists where pluxy looks for extensions.",
   openExtensions: "Open Extensions",
-  promise: "Nothing else is added, and no coding tool is changed in this step.",
   needed: {
     one: "An account pluxy already has uses it.",
     other: "{count} accounts pluxy already has use it.",
@@ -201,7 +199,6 @@ export function InstallStep(props: { nav: SetupNav }) {
     <StepScreen
       step="install"
       title={t("title")}
-      lead={t("lead")}
       nav={props.nav}
       skip={!providerInstalled}
       primary={
@@ -268,10 +265,12 @@ export function InstallStep(props: { nav: SetupNav }) {
       )}
       {installer.dialog}
       {failure && <Notice tone="danger">{t("failedShort", { error: failure.replace(/\.$/, "") })}</Notice>}
-      <p class="setup-quiet setup-promise">
-        <Icon name={ticked.length === 0 && !installedAny ? "info" : "shield"} size={14} />
-        {ticked.length === 0 && !installedAny ? t("tickOne") : t("promise")}
-      </p>
+      {ticked.length === 0 && !installedAny && (
+        <p class="setup-quiet setup-promise">
+          <Icon name="info" size={14} />
+          {t("tickOne")}
+        </p>
+      )}
     </StepScreen>
   );
 }

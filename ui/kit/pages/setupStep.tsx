@@ -94,11 +94,9 @@ export function StepScreen(props: {
   return (
     <section class="setup-screen" data-part="setup-step" data-step={props.step} aria-labelledby={id}>
       <div class="setup-head">
-        <StepHero
-          icon={props.hero?.icon ?? STEP_ICONS[props.step]}
-          tone={props.hero?.tone}
-          busy={props.hero?.busy}
-        />
+        {props.hero?.tone && (
+          <StepHero icon={props.hero.icon ?? STEP_ICONS[props.step]} tone={props.hero.tone} />
+        )}
         <h2 id={id} ref={heading} tabIndex={-1}>
           {props.title}
         </h2>
