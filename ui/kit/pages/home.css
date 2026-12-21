@@ -329,6 +329,10 @@
     white-space: nowrap;
   }
 
+  .ha-row-model {
+    color: var(--px-color-text-muted);
+  }
+
   .ha-row-failed {
     color: var(--px-color-danger);
     font-size: 12px;
