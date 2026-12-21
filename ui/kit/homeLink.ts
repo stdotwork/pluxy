@@ -33,6 +33,11 @@ export function forgetLinkForm() {
   history.replaceState(null, "", `${location.hash.slice(0, at)}${rest ? `?${rest}` : ""}`);
 }
 
+export function homePanel(address: string): string {
+  const base = /^https?:\/\//i.test(address) ? address : `http://${address}`;
+  return `${base.replace(/\/+$/, "")}/panel/`;
+}
+
 export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undefined {
   if (!link || link.state === "none") return undefined;
   const home = homeName(link.home);
@@ -52,6 +57,7 @@ export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undef
     where: t(connection),
     address: link.home?.address,
     href: DEVICES_ADDRESS,
+    home: link.home?.address ? { name: home, panel: homePanel(link.home.address) } : undefined,
   };
 }
 

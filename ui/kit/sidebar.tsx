@@ -1,5 +1,6 @@
 import { type ComponentChildren, Fragment, type Ref } from "preact";
-import { useId } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
+import { Popover } from "./base/popover";
 import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
 import { strings } from "./strings";
@@ -12,6 +13,12 @@ const t = strings("sidebar", {
   statusTipNoAddress: "{word} · {where}",
   more: "More",
   moreTip: "All places, settings and search",
+  view: "Showing {view}. Change",
+  views: "Views",
+  thisDevice: "This device",
+  homeView: "Home",
+  homeOf: "Home · {name}",
+  current: "Showing",
 });
 
 export const TAB_PLACES = ["home", "accounts", "requests", "tools"] as const;
@@ -97,6 +104,7 @@ export interface CoreStatus {
   where: string;
   address?: string;
   href?: string;
+  home?: { name: string; panel: string };
 }
 
 export interface NavBadge {
@@ -208,6 +216,47 @@ function StatusRow(props: { status: CoreStatus }) {
   );
 }
 
+function ViewSwitch(props: { home: { name: string; panel: string } }) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    anchor.current?.focus();
+  };
+  return (
+    <>
+      <button
+        ref={anchor}
+        type="button"
+        class="sb-view"
+        data-part="view-switch"
+        aria-label={t("view", { view: t("thisDevice") })}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="computer" size={14} />
+        <span class="sb-view-name">{t("thisDevice")}</span>
+        <Icon name="updown" size={12} />
+      </button>
+      <Popover anchor={anchor} open={open} onClose={close} label={t("views")}>
+        <div class="sb-view-menu" data-part="view-menu">
+          <span class="sb-view-item" aria-current="true">
+            <Icon name="computer" size={14} />
+            <span>{t("thisDevice")}</span>
+            <Icon name="check" size={14} />
+          </span>
+          <a class="sb-view-item" href={props.home.panel} data-part="view-home">
+            <Icon name="server" size={14} />
+            <span>{t("homeOf", { name: props.home.name })}</span>
+            <Icon name="arrowUpRight" size={14} />
+          </a>
+        </div>
+      </Popover>
+    </>
+  );
+}
+
 function Brand(props: { brand: string; home?: string }) {
   const body = (
     <>
@@ -245,9 +294,9 @@ export function Sidebar(props: {
   const choosable = props.places.some((p) => p.href !== undefined);
   const content = (
     <>
-      <div class="sb-top" data-switcher={props.switcher ? "" : undefined}>
+      <div class="sb-top" data-switcher={props.switcher || props.link?.home ? "" : undefined}>
         <Brand brand={props.brand} home={props.home} />
-        {props.switcher}
+        {props.switcher ?? (props.link?.home && <ViewSwitch home={props.link.home} />)}
       </div>
       {props.search && (
         <button
