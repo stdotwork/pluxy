@@ -143,7 +143,7 @@ function MainPool(props: {
   pool: Pool;
   labelled: boolean;
   now: number;
-  requests: ReadonlyMap<string, number>;
+  requests?: ReadonlyMap<string, number>;
 }) {
   const { provider, pool, now } = props;
   const live = pool.members.filter((m) => m.condition.group !== "off");
@@ -179,11 +179,14 @@ function MainPool(props: {
               </li>
             ))}
           </ul>
-          <p class="hq-quiet">
-            {pool.access === "key"
-              ? requestsLine(live, props.requests)
-              : `${t("noWindows", { provider: provider.name })} ${requestsLine(live, props.requests)}.`}
-          </p>
+          {pool.access === "key" ? (
+            props.requests && <p class="hq-quiet">{requestsLine(live, props.requests)}</p>
+          ) : (
+            <p class="hq-quiet">
+              {t("noWindows", { provider: provider.name })}
+              {props.requests && ` ${requestsLine(live, props.requests)}.`}
+            </p>
+          )}
         </>
       )}
     </div>
@@ -205,7 +208,7 @@ function StandingBy(props: { provider: Provider; pool: Pool; serving?: Access })
   );
 }
 
-function ByProvider(props: { providers: Provider[]; now: number; requests: ReadonlyMap<string, number> }) {
+function ByProvider(props: { providers: Provider[]; now: number; requests?: ReadonlyMap<string, number> }) {
   return (
     <div class="hq-providers">
       {props.providers.map((p) => {
@@ -315,7 +318,7 @@ function AccountCard(props: {
   pool: Pool;
   serving?: Access;
   now: number;
-  requests: ReadonlyMap<string, number>;
+  requests?: ReadonlyMap<string, number>;
 }) {
   const { member: m, pool, now } = props;
   const group = m.condition.group;
@@ -332,7 +335,6 @@ function AccountCard(props: {
   });
   const waitingBars =
     group === "waiting" && !m.unchecked && memberBars.some(({ member }) => member.usedPercent !== undefined);
-  const used = props.requests.get(m.account.id) ?? 0;
   const balances =
     bars && m.windows?.state === "read"
       ? m.windows.limits.filter(isBalanceLimit).map((l) => ({ id: l.id, ...balanceLabel(l) }))
@@ -354,10 +356,8 @@ function AccountCard(props: {
         memberBars.map(({ window: w, member: pm }) => (
           <MiniBar key={w.seconds} member={pm} label={w.label} now={now} />
         ))
-      ) : bars && pool.quotaOnly ? null : bars ? (
-        <p class="hq-quiet">
-          {used === 0 ? t("noRequestsWeek") : t("requestsWeek", { count: used, n: used.toLocaleString() })}
-        </p>
+      ) : bars ? (
+        !pool.quotaOnly && props.requests && <p class="hq-quiet">{requestsLine([m], props.requests)}</p>
       ) : (
         <>
           <div class="hq-card-state">
@@ -383,7 +383,7 @@ function AccountCard(props: {
   );
 }
 
-function ByAccount(props: { providers: Provider[]; now: number; requests: ReadonlyMap<string, number> }) {
+function ByAccount(props: { providers: Provider[]; now: number; requests?: ReadonlyMap<string, number> }) {
   return (
     <div class="hq-groups">
       {props.providers.map((p) => {
@@ -569,7 +569,7 @@ export function QuotaGlance(props: {
   view: QuotaView;
   providers: Provider[];
   now: number;
-  requests: ReadonlyMap<string, number>;
+  requests?: ReadonlyMap<string, number>;
 }) {
   switch (props.view) {
     case "provider":
