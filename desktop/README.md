@@ -218,8 +218,9 @@ make app-local                        # builds into desktop/local-build
 make app-local LOCAL=/some/folder     # builds into another folder
 ```
 
-Start it with `<folder>/start`: that runs the app in a home folder of its own (`<folder>/home`).
-`start --real-home` runs it on your own home folder instead. `local-start.sh` is the source of
+Run `<folder>/start` to use the build’s own home folder, `<folder>/home`. The launcher ignores
+coding tool folder and profile overrides from the shell in this mode. To use your own home folder
+and tool settings, run `<folder>/start --real-home`. `local-start.sh` is the source of
 `start`; the build's identity is `dev.pluxy.desktop.local`, it never updates itself, and the
 release validator refuses it.
 
