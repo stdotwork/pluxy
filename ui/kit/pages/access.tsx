@@ -27,7 +27,7 @@ const t = strings("access", {
   managing: "Managing pluxy",
   remote: "Let other computers manage pluxy",
   remoteAbout:
-    "On: someone on another computer can open this panel and manage pluxy, with the management key. Off: only the computer pluxy runs on can. Takes effect at once.",
+    "When on, you can use the management key to manage pluxy from any computer that can reach it. When off, only the computer pluxy runs on can. Takes effect at once.",
 });
 
 const remoteField = (): Field => ({

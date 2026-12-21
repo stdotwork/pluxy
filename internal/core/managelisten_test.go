@@ -324,3 +324,25 @@ func TestListenChangeReportsT3CodeAndConnectingAgainFollowsTheAddress(t *testing
 		t.Errorf("after connecting again stale = %+v", got)
 	}
 }
+
+func TestSetupReportsTheActiveListenerForOtherComputers(t *testing.T) {
+	e := startListenEnv(t, nil)
+	for _, tc := range []struct {
+		wanted, bound, shown string
+		network              bool
+	}{
+		{"0.0.0.0:0", "[::]:35000", "0.0.0.0:35000", true},
+		{"127.0.0.1:0", "127.0.0.1:35001", "127.0.0.1:35001", false},
+	} {
+		e.c.SetListenWanted(tc.wanted)
+		e.c.SetListenAddr(tc.bound)
+		rec := manageCall(t, e.h, http.MethodGet, "/setup", "")
+		var reply management.Setup
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
+			t.Fatalf("GET /setup returned %d", rec.Code)
+		}
+		if core := reply.Found.Core; core.Listen != tc.shown || core.ReachableFromNetwork != tc.network {
+			t.Errorf("bound %s, setup shows %q, network %t, want %q, network %t", tc.bound, core.Listen, core.ReachableFromNetwork, tc.shown, tc.network)
+		}
+	}
+}

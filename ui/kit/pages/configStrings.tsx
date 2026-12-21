@@ -14,8 +14,7 @@ export const configText = strings("config", {
   managedOnHome: "Managed on your home {home}. Change it there.",
   jsonOnly:
     "Your settings file is a CLIProxyAPI config.yaml, which has no place for this. pluxy keeps it in its own config.json.",
-  listenNeedsRemote:
-    "Other computers can open this address, but cannot sign in until Let other computers manage pluxy is on.",
+  listenNeedsRemote: "Other computers cannot sign in until Let other computers manage pluxy is on.",
   listenInvalid:
     "That is not an address and a port. Type them with a colon between, such as 0.0.0.0:7589 or 127.0.0.1:7589.",
   proxySaved:
