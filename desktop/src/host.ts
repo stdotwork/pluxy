@@ -32,6 +32,7 @@ export interface Connection {
   error?: string;
   link?: "https" | "here" | "tailscale" | "tailscale_off" | "plain";
   home?: string;
+  quit_stops?: boolean;
 }
 
 export interface ConnectionChange {
@@ -88,7 +89,7 @@ export interface KeyEntryResult {
 }
 export const keyEntry = (change?: ConnectionChange) =>
   afterSignOut<KeyEntryResult>("key_entry", { change: change ?? null });
-export const viewHome = (home: { address: string; name: string }) =>
+export const viewHome = (home: { address: string; id: string; name: string }) =>
   afterSignOut<KeyEntryResult>("view_home", home);
 export const viewDevice = () => afterSignOut<Connection>("view_device", {});
 export const certificateChoose = () => invoke<string | null>("certificate_choose");
@@ -247,7 +248,7 @@ export function appHost(
     signOut() {
       signed = false;
       flushSync(() => changed({ ...conn, signed_in: false }));
-      signingOut = invoke<Connection>("sign_out").then(changed, (e) =>
+      signingOut = invoke<Connection>("sign_out", { core }).then(changed, (e) =>
         changed({ ...conn, signed_in: false, error: `signing out: ${e}` }),
       );
     },

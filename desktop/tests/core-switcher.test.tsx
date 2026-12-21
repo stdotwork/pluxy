@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { CoreStatus } from "../../ui/kit/sidebar";
+import { quitStops } from "../src/connectionCopy";
 import { CoreSwitcher } from "../src/coreSwitcher";
 import { connectionMenu, viewsOf } from "../src/frameStatus";
 import type { Connection, KeyEntryResult } from "../src/host";
@@ -22,7 +23,7 @@ const linked: CoreStatus = {
   word: "Device of server",
   where: "Online",
   address: "http://100.101.102.103:7589",
-  home: { name: "server", panel: "http://100.101.102.103:7589/panel/" },
+  home: { id: "b".repeat(32), name: "server", panel: "http://100.101.102.103:7589/panel/" },
 };
 const home: Connection = {
   mode: "remote",
@@ -82,7 +83,9 @@ test("a linked device offers This device and its home in the switcher, and Home 
   expect(m.text()).toContain("Where pluxy runs");
   const [, toHome] = rows(m.root);
   await m.fire(toHome as FakeNode, "click");
-  expect(m.commands("view_home")).toEqual([{ address: "http://100.101.102.103:7589", name: "server" }]);
+  expect(m.commands("view_home")).toEqual([
+    { address: "http://100.101.102.103:7589", id: "b".repeat(32), name: "server" },
+  ]);
   expect(got).toEqual([home]);
 });
 
@@ -134,4 +137,10 @@ test("a link still waiting for the home's approval, or with no address, offers n
   expect(viewsOf(device, { ...linked, address: undefined }, () => {})).toBeUndefined();
   expect(viewsOf(device, linked, () => {})?.current).toBe("device");
   expect(viewsOf(home, undefined, () => {})?.current).toBe("home");
+});
+
+test("while the home is shown, quitting still says whether it stops the app's own pluxy", () => {
+  expect(quitStops({ ...home, quit_stops: true })).toBe(true);
+  expect(quitStops({ ...home, quit_stops: false })).toBe(false);
+  expect(quitStops({ ...device, quit_stops: false })).toBe(false);
 });

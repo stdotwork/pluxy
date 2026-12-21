@@ -822,10 +822,11 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
 async fn view_home(
     webview: Webview,
     address: String,
+    id: String,
     name: String,
 ) -> Result<KeyEntryResult, String> {
     native_key_entry(webview, move |conn, held, route, ask| {
-        conn::show_home_planned(conn, held, &address, &name, route, ask)
+        conn::show_home_planned(conn, held, &address, &id, &name, route, ask)
     })
     .await
 }
@@ -932,10 +933,10 @@ async fn certificate_choose(webview: Webview) -> Result<Option<String>, String> 
 }
 
 #[tauri::command]
-async fn sign_out(webview: Webview) -> Result<View, String> {
+async fn sign_out(webview: Webview, core: Option<String>) -> Result<View, String> {
     trusted(&webview)?;
     webview.app_handle().state::<App>().held_key.drop_key();
-    with_conn(&webview, |c| c.sign_out()).await
+    with_conn(&webview, move |c| c.sign_out_of(core.as_deref())).await
 }
 
 #[tauri::command]
@@ -964,6 +965,7 @@ async fn core_call(
         Ok(caller) => caller,
         Err(refused) => return Ok(refused),
     };
+    let from = caller.base().map(str::to_owned);
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let reply =
@@ -981,8 +983,8 @@ async fn core_call(
                         let st = app.state::<App>();
                         let moved = {
                             let mut conn = st.conn.grab();
-                            match conn.follow_listen(listen) {
-                                Ok(true) => Some(conn.view()),
+                            match from.as_deref().map(|from| conn.follow_listen(from, listen)) {
+                                Some(Ok(true)) => Some(conn.view()),
                                 _ => None,
                             }
                         };

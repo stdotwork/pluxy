@@ -608,7 +608,7 @@ export function ConnectionPage(props: {
         {c.home === undefined && <Where connection={c} onChange={props.onChange} />}
         {c.mode === "managed" && <StartingPluxy />}
         {props.appRows && <ThisApp connection={c} />}
-        {c.home === undefined && <Advanced connection={c} onChange={props.onChange} />}
+        <Advanced connection={c} onChange={props.onChange} />
       </div>
     </>
   );

@@ -57,7 +57,9 @@ export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undef
     where: t(connection),
     address: link.home?.address,
     href: DEVICES_ADDRESS,
-    home: link.home?.address ? { name: home, panel: homePanel(link.home.address) } : undefined,
+    home: link.home?.address
+      ? { id: link.home.core_id, name: home, panel: homePanel(link.home.address) }
+      : undefined,
   };
 }
 

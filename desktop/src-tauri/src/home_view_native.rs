@@ -196,8 +196,8 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
     )?;
     let refused = link_state(main, &lab.device.base)?;
     check(
-        refused["status"] != 200,
-        format!("a call made for the device reached a core while the home is shown: {refused}"),
+        refused["status"] == 409 && refused["error"]["code"] == "core_changed",
+        format!("a call made for the device was not refused while the home is shown: {refused}"),
     )?;
     let kept = settings(app)?;
     check(

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { api, type SetupClient } from "../../ui/kit/api";
 import type { Reply } from "../../ui/kit/host";
 import { corePages } from "../../ui/kit/pages/core";
+import { forgetWindows } from "../../ui/kit/parts/hooks";
 import { PrivacyState } from "../../ui/kit/privacy";
 import { type PageDef, Shell } from "../../ui/kit/shell";
 import { ThemeState } from "../../ui/kit/theme/state";
@@ -89,6 +90,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   const startup = useMemo(() => createStartupStore(), []);
   const keepRunning = useMemo(() => createKeepRunningStore(), []);
   const changed = useCallback((c: Connection) => {
+    forgetWindows();
     latest.current = c;
     setConn(c);
     setShown(c);

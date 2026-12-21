@@ -63,6 +63,22 @@ test("key entry and a connection change wait for the window's sign-out to be ans
   expect(sent).toEqual(["sign_out", "key_entry", "connection_set"]);
 });
 
+test("a sign-out names the core its host was made for, so a late one from a page of the core shown before signs nothing out", async () => {
+  const asked: unknown[] = [];
+  (globalThis as unknown as { window: unknown }).window = {
+    __TAURI_INTERNALS__: {
+      invoke: (cmd: string, args: unknown) => {
+        if (cmd === "sign_out") asked.push(args);
+        return Promise.resolve(connection({ mode: "local", signed_in: false }));
+      },
+      transformCallback: () => 1,
+    },
+  };
+  appHost(connection({ mode: "remote", target: "http://100.64.0.2:7589" }), () => {}).signOut();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(asked).toEqual([{ core: "http://100.64.0.2:7589" }]);
+});
+
 test("the app asks before replacing the management key itself, so the page does not ask too", () => {
   const host = appHost(connection({ mode: "local", target: "http://127.0.0.1:8400" }), () => {});
   expect(host.features.has("rotateManagementKey")).toBe(true);

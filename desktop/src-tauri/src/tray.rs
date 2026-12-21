@@ -85,7 +85,7 @@ fn host_of(address: &str) -> String {
 }
 
 fn quit_text(v: &View) -> &'static str {
-    if v.mode == Some(Mode::Managed) && !v.core.as_ref().is_some_and(|c| c.background) {
+    if v.quit_stops {
         "Quit (stops pluxy)"
     } else {
         "Quit"

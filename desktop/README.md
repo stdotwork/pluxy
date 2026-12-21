@@ -51,7 +51,8 @@ the app's own pluxy keeps running; This device switches back. The first time, th
 home's management key in the same window, and keeps it as it keeps a core's key, as an item named
 `home:<address>`, so switching either way asks for no key again. Signing out while Home is shown
 removes the home's key and shows this device; signing out of this device, switching to another
-core or removing pluxy removes the home's key too. The app always opens on This device.
+core or removing pluxy removes the home's key too, unless the removal keeps sign-ins and settings.
+The app always opens on This device.
 
 At start the app opens its window and tray first and reads a kept key from the keyring afterwards,
 so a keyring that waits for its unlock prompt never holds the window back: until the keyring

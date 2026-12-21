@@ -70,7 +70,7 @@ export function viewsOf(
     };
   const address = link?.address;
   if (!link?.home || !address) return undefined;
-  const home = { address, name: link.home.name };
+  const home = { address, id: link.home.id, name: link.home.name };
   return {
     current: "device",
     home: home.name,

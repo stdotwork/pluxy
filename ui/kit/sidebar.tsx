@@ -104,7 +104,7 @@ export interface CoreStatus {
   where: string;
   address?: string;
   href?: string;
-  home?: { name: string; panel: string };
+  home?: { id: string; name: string; panel: string };
 }
 
 export type Switcher = (link: CoreStatus | undefined) => ComponentChildren;

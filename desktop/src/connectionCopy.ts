@@ -402,7 +402,7 @@ export function stateHeading(c: Connection): string {
 
 const inBackground = (c: Connection) => c.mode === "managed" && c.core?.background === true;
 
-export const quitStops = (c: Connection) => c.mode === "managed" && !inBackground(c);
+export const quitStops = (c: Connection) => c.quit_stops ?? (c.mode === "managed" && !inBackground(c));
 
 export function whoRuns(c: Connection): string | undefined {
   if (needsSeparateProgram(c)) return undefined;

@@ -171,7 +171,7 @@ const linked: CoreStatus = {
   word: "Device of server",
   where: "Online",
   href: "#/settings/devices",
-  home: { name: "server", panel: "http://192.168.1.20:7589/panel/" },
+  home: { id: "b".repeat(32), name: "server", panel: "http://192.168.1.20:7589/panel/" },
 };
 
 async function linkedSidebar(link?: CoreStatus, switcher?: Switcher) {

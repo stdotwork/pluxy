@@ -54,6 +54,7 @@ const LOOK_EVERY_MS = 30_000;
 const kept = new Map<string, Windows>();
 const reading = new Set<string>();
 const asked = new Set<string>();
+let generation = 0;
 const READING: Windows = { state: "reading", limits: [] };
 
 export function expireWindows() {
@@ -65,6 +66,7 @@ export function expireWindows() {
 }
 
 export function forgetWindows() {
+  generation++;
   kept.clear();
   reading.clear();
   asked.clear();
@@ -153,6 +155,7 @@ export function useWindows(
     });
     let next = 0;
     const work = async () => {
+      const from = generation;
       while (live && next < due.length) {
         const id = due[next++] as string;
         reading.add(id);
@@ -160,8 +163,9 @@ export function useWindows(
         try {
           r = await api.quota(id, WINDOWS_MIN_READ_S);
         } finally {
-          reading.delete(id);
+          if (from === generation) reading.delete(id);
         }
+        if (from !== generation) return;
         if (r.status === 401) {
           live = false;
           unauthorized();

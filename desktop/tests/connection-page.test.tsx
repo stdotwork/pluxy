@@ -1021,6 +1021,7 @@ test("while the app shows its home, Where pluxy runs describes the home and offe
   });
   const m = await mount(page(home), settings());
   expect(m.text()).toContain("Connected to 100.101.102.103:7589");
+  expect(m.labels()).toContain("Enter it again");
   expect(whereRadios(m)).toEqual([]);
   expect(all(m.root, "form")).toEqual([]);
   expect(m.text()).not.toContain("Connect to a pluxy that is already running");

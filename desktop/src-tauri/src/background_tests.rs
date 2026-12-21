@@ -681,7 +681,9 @@ fn showing_the_home_leaves_the_apps_own_pluxy_and_its_service_running() {
     c.set_background(true).unwrap();
     let device = c.view().target.unwrap();
     let home = "http://127.0.0.1:1234";
-    let target = c.prepare_home_key(home, "server").unwrap();
+    let target = c
+        .prepare_home_key(home, "4f6d2c1a9b8e7d6c5b4a39281706f5e4", "server")
+        .unwrap();
     c.commit_key(target, "the-home-key", false).unwrap();
     let s = sd.lock().unwrap();
     assert_ne!(
@@ -695,14 +697,37 @@ fn showing_the_home_leaves_the_apps_own_pluxy_and_its_service_running() {
     let view = c.view();
     assert_eq!(view.target.as_deref(), Some(home));
     assert_eq!(view.home.as_deref(), Some("server"));
-    assert!(view.core.is_none() && !view.local_key);
-    assert_eq!(c.follow_listen("127.0.0.1:1"), Ok(false));
+    assert!(view.core.is_none() && !view.local_key && !view.quit_stops);
+    assert_eq!(c.follow_listen(home, "127.0.0.1:1"), Ok(false));
 
     c.show_device().unwrap();
+    assert_eq!(c.follow_listen(home, "127.0.0.1:1"), Ok(false));
     assert_eq!(c.view().target, Some(device));
     assert_eq!(answers(&c), 200);
     let core = core_of(&mut c);
     assert!(core.state == "running" && core.background, "{core:?}");
+}
+
+#[test]
+fn while_the_home_is_shown_quitting_still_says_it_stops_the_apps_own_pluxy() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    let target = c
+        .prepare_home_key(
+            "http://127.0.0.1:1234",
+            "4f6d2c1a9b8e7d6c5b4a39281706f5e4",
+            "server",
+        )
+        .unwrap();
+    c.commit_key(target, "the-home-key", false).unwrap();
+    let view = c.view();
+    assert_eq!(view.home.as_deref(), Some("server"));
+    assert!(view.quit_stops && c.quit_stops_core(), "{view:?}");
+    c.set_background(true).unwrap();
+    assert!(!c.view().quit_stops);
 }
 
 #[test]
