@@ -486,4 +486,15 @@ func TestAliveWhileTheRequestBodyGoesOut(t *testing.T) {
 	if n := w.count(protocol.TypeAlive); n != 3 {
 		t.Fatalf("%d alive frames once the headers arrived right after the body, want still 3", n)
 	}
+	if err := s.Start(llm.ResponseInfo{ID: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(llm.Finish{Reason: llm.FinishStop}, nil); err != nil {
+		t.Fatal(err)
+	}
+	advance(time.Hour)
+	sink.sending()
+	if n := w.count(protocol.TypeAlive); n != 3 {
+		t.Fatalf("%d alive frames for request body progress after the terminal event, want still 3", n)
+	}
 }

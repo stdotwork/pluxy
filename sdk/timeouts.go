@@ -241,7 +241,11 @@ func (t timeoutTransport) roundTripWithHeaderLimit(req *http.Request, headerLimi
 	if headerLimit > 0 {
 		wait = startHeaderWait(parentCtx, rtCancel, headerLimit, t.info.AccountID)
 		sendCtx = httptrace.WithClientTrace(rtCtx, &httptrace.ClientTrace{
-			WroteRequest: func(httptrace.WroteRequestInfo) { wait.sent() },
+			WroteRequest: func(i httptrace.WroteRequestInfo) {
+				if i.Err == nil {
+					wait.sent()
+				}
+			},
 		})
 		req = withBodyProgress(req, wait.sending)
 	}
