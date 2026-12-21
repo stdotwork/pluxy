@@ -57,6 +57,7 @@ type Server struct {
 	RefuseResponses bool
 	PaymentRequired bool
 	ReplyFrames     []string
+	NoContentType   bool
 	AccessTTL       func(n int) time.Duration
 	SIWCGrantScope  string
 	DeviceThrottles int
@@ -653,7 +654,7 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 	for k, vs := range s.ReplyHeaders {
 		w.Header()[k] = slices.Clone(vs)
 	}
-	paymentRequired, frames := s.PaymentRequired, slices.Clone(s.ReplyFrames)
+	paymentRequired, frames, noContentType := s.PaymentRequired, slices.Clone(s.ReplyFrames), s.NoContentType
 	s.mu.Unlock()
 	if paymentRequired {
 		writeJSON(w, http.StatusPaymentRequired, map[string]any{"detail": map[string]string{"code": "deactivated_workspace"}})
@@ -679,6 +680,9 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
+	if noContentType {
+		w.Header()["Content-Type"] = nil
+	}
 	flush := func() {
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()

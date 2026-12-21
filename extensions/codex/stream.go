@@ -51,7 +51,7 @@ type eventSender interface{ Send(llm.Event) error }
 func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repairs) error {
 	rep.limit = activeLimit(resp.Header)
 	out = &turnStateSender{eventSender: out, rep: rep}
-	if !wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
+	if ct := resp.Header.Get("Content-Type"); ct != "" && !wirecase.IsEventStream(ct) {
 		raw, err := sdk.ReadReply(ctx, resp)
 		if err != nil {
 			return err
