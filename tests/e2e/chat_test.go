@@ -101,8 +101,8 @@ func build(dir string) error {
 		{"pluxy", "../../cmd/pluxy"},
 		{"openai-compatible", "../../extensions/openai-compatible"},
 		{filepath.Join("oauth", "oauth"), "../../examples/oauth"},
-		{filepath.Join("codex", "codex"), "../../extensions/codex"},
-		{filepath.Join("claude", "claude"), "../../extensions/claude"},
+		{filepath.Join("codex", "pluxy-codex"), "../../extensions/codex"},
+		{filepath.Join("claude", "pluxy-claude"), "../../extensions/claude"},
 		{filepath.Join("kimi", "kimi"), "../../extensions/kimi"},
 		{filepath.Join("xai", "xai"), "../../extensions/xai"},
 		{filepath.Join("gemini", "gemini"), "../../extensions/gemini"},
@@ -150,7 +150,11 @@ func build(dir string) error {
 	for id, name := range map[string]string{"example/oauth": "oauth", "pluxy/codex": "codex", "pluxy/claude": "claude", "pluxy/gemini": "gemini", "pluxy/kimi": "kimi", "pluxy/xai": "xai",
 		"pluxy/devin": "devin", "pluxy/meta": "meta", "pluxy/antigravity": "antigravity"} {
 		manifest["id"] = id
-		manifest["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Exe(name)}
+		program := name
+		if name == "codex" || name == "claude" {
+			program = "pluxy-" + name
+		}
+		manifest["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Exe(program)}
 		b, _ = json.Marshal(manifest)
 		if err := os.WriteFile(filepath.Join(dir, name, "pluxy-extension.json"), b, 0o644); err != nil {
 			return err

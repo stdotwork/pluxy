@@ -333,6 +333,67 @@ func TestPackCoreStampsBundledIndexAndLdflags(t *testing.T) {
 	}
 }
 
+func TestPackCoreRecordsTheCommitItWasBuiltFrom(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	root := fakeCoreModule(t)
+	if err := os.WriteFile(filepath.Join(root, "cmd", "pluxy", "main.go"), []byte(`package main
+
+import (
+	"fmt"
+	"runtime/debug"
+)
+
+func main() {
+	bi, _ := debug.ReadBuildInfo()
+	for _, s := range bi.Settings {
+		if s.Key == "vcs.revision" {
+			fmt.Println(s.Value)
+		}
+	}
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	programs := t.TempDir()
+	writeClientTool(t, root, programs, "codex", "pluxy/codex-setup", "Codex CLI", "Points Codex CLI at pluxy.", kindClient, "bin/codex-setup")
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"add", "-A"},
+		{"-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fake"},
+	} {
+		cmd := exec.Command(git, args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	head := exec.Command(git, "rev-parse", "HEAD")
+	head.Dir = root
+	rev, err := head.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, out, err := packed(t, root, "-core", "-clients", programs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "pluxy"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	got, err := exec.Command(filepath.Join(out, name)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running built core: %v: %s", err, got)
+	}
+	if strings.TrimSpace(string(got)) != strings.TrimSpace(string(rev)) {
+		t.Errorf("core records commit %q, want %q: a plain build must carry the commit it was built from", strings.TrimSpace(string(got)), strings.TrimSpace(string(rev)))
+	}
+}
+
 func TestPackCoreBuildsClientsFromSourceByDefault(t *testing.T) {
 	root := fakeCoreModule(t)
 	writeClientTool(t, root, t.TempDir(), "claude-code", "pluxy/claude-code", "Claude Code", "Points Claude Code at pluxy.", kindClient, "bin/claude-code")

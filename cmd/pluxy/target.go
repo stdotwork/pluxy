@@ -21,6 +21,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/core"
 	"github.com/stdotwork/pluxy/internal/home"
+	"github.com/stdotwork/pluxy/internal/httptransport"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/sdk/bounded"
@@ -108,7 +109,7 @@ func findCore(w where) (target, error) {
 	if w.keySet && w.keyFlag == "" {
 		return target{}, usageError{"--key is empty: give the management key, or leave --key out to use PLUXY_MANAGEMENT_KEY or the config"}
 	}
-	t := target{http: &http.Client{Timeout: 2 * time.Minute}}
+	t := target{http: &http.Client{Transport: httptransport.Default, Timeout: 2 * time.Minute}}
 	t.url, t.urlFrom = firstSet(w.urlFlag, "--url", w.getenv("PLUXY_URL"), "PLUXY_URL")
 	t.key, t.keyFrom = firstSet(w.keyFlag, "--key", w.getenv("PLUXY_MANAGEMENT_KEY"), "PLUXY_MANAGEMENT_KEY")
 	if t.url != "" {

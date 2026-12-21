@@ -4,6 +4,7 @@ package service
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -163,5 +164,26 @@ func TestRenderAgentRefusesPathsItCannotCarry(t *testing.T) {
 		if _, err := u.RenderAgent(); err == nil {
 			t.Errorf("RenderAgent(%+v) wrote a plist", u)
 		}
+	}
+}
+
+func TestAgentPathKeepsToolFoldersOnly(t *testing.T) {
+	t.Setenv("TMPDIR", "/Users/a/scratch")
+	u := Unit{Program: "/usr/local/bin/pluxy", Config: "/Users/a/config.json", Path: []string{
+		"/var/folders/zz/abc/T/go-build1/b001/exe",
+		"/private/var/folders/zz/abc/T/x",
+		"/opt/homebrew/bin",
+		"/tmp/shell",
+		"/Users/a/scratch/run/bin",
+		"/usr/bin",
+		"/opt/homebrew/bin",
+	}}
+	data, err := u.RenderAgent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "<key>PATH</key>\n\t\t<string>/opt/homebrew/bin:/usr/bin</string>\n"
+	if !strings.Contains(string(data), want) {
+		t.Errorf("agent lacks %q:\n%s", want, data)
 	}
 }

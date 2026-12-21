@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { problem } from "../api";
+import { problem, type QuotaLimit } from "../api";
 import { Button, Info } from "../base";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerName, timeTaken, useNaming } from "../parts";
@@ -7,6 +7,12 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { Notice, Switch, useKit } from "../ui";
+import {
+  CheckedLimits,
+  checkSubscriptionQuota,
+  checksSubscriptionQuota,
+  quotaCheckText,
+} from "./accountQuotaCheck";
 import {
   canServe,
   defaultTestAccount,
@@ -46,6 +52,8 @@ const t = strings("setupDone", {
   testInfo: "About the test message",
   testAbout:
     "Sends one short message through {account}. It counts against that account's limits, and does not show in Requests.",
+  quotaAbout: "Reads usage limits for {account} without sending a message.",
+  quotaFailed: "Couldn't check quota for {account}. {word}. {message}",
   passed: "It works: {account} answered in {time} using {model}.",
   failed: "{account} did not answer: {word}. {message}",
   noModels: "{account} lists no models, so there is nothing to test it with.",
@@ -59,6 +67,7 @@ const t = strings("setupDone", {
 
 type Outcome =
   | { kind: "passed"; model: string; ms: number }
+  | { kind: "quota-checked"; limits: QuotaLimit[] }
   | { kind: "failed"; code?: string; word: string; message: string }
   | { kind: "no-models" };
 
@@ -71,8 +80,20 @@ function TryIt() {
   const account = defaultTestAccount(s.accounts, s.running, s.added);
   if (!account) return null;
   const name = naming.of(account);
+  const quotaCheck = checksSubscriptionQuota(account);
   const send = async () => {
     setOutcome(undefined);
+    if (quotaCheck) {
+      const check = await checkSubscriptionQuota(api, account.id);
+      if (check.kind === "unauthorized") return unauthorized();
+      if (check.kind === "quota-checked") return setOutcome(check);
+      return setOutcome({
+        kind: "failed",
+        code: check.code,
+        word: check.code === "permission" ? quotaCheckText("denied") : failureWord(check.code, check.status),
+        message: check.message.replace(/\.$/, ""),
+      });
+    }
     const r = await api.testAccount(account.id);
     if (r.status === 401) return unauthorized();
     if (r.status === 422) return setOutcome({ kind: "no-models" });
@@ -95,7 +116,7 @@ function TryIt() {
   };
   const signIn =
     outcome?.kind === "failed" &&
-    (outcome.code === "auth" || outcome.code === "permission") &&
+    (outcome.code === "auth" || (!quotaCheck && outcome.code === "permission")) &&
     account.source === "login";
   return (
     <section class="setup-try" data-part="setup-test" data-state={outcome?.kind ?? "idle"}>
@@ -105,13 +126,31 @@ function TryIt() {
         </span>
         <div class="setup-try-text">
           <p class="setup-quiet">
-            {t("testShort")} <Info label={t("testInfo")}>{t("testAbout", { account: name })}</Info>
+            {quotaCheck ? (
+              t("quotaAbout", { account: name })
+            ) : (
+              <>
+                {t("testShort")} <Info label={t("testInfo")}>{t("testAbout", { account: name })}</Info>
+              </>
+            )}
           </p>
         </div>
         <Button size="small" onClick={send}>
-          {outcome ? t("testAgain") : t("test")}
+          {quotaCheck ? quotaCheckText("check") : outcome ? t("testAgain") : t("test")}
         </Button>
       </div>
+      {outcome?.kind === "quota-checked" && outcome.limits.length === 0 && (
+        <Notice tone="warn">{quotaCheckText("empty")}</Notice>
+      )}
+      {outcome?.kind === "quota-checked" && outcome.limits.length > 0 && (
+        <div class="setup-quota-checked" role="status">
+          <p class="setup-passed">
+            <Icon name="check" size={14} />
+            {quotaCheckText("checked")}
+          </p>
+          <CheckedLimits limits={outcome.limits} />
+        </div>
+      )}
       {outcome?.kind === "passed" && (
         <p class="setup-passed" role="status">
           <Icon name="check" size={14} />
@@ -120,7 +159,7 @@ function TryIt() {
       )}
       {outcome?.kind === "failed" && (
         <Notice tone="danger">
-          {t("failed", {
+          {t(quotaCheck ? "quotaFailed" : "failed", {
             account: name,
             word: outcome.word,
             message: p.text(outcome.message, accountIdentities(account)) ?? "",

@@ -246,6 +246,13 @@ func TestRelayStreamFailures(t *testing.T) {
 		{"a Google error frame first", []string{`{"error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}`}, llm.CodeRateLimit, 429, true},
 		{"a Google error frame after output", []string{responseCreated, responseText, `{"error":{"code":429,"message":"Too many requests","status":"RESOURCE_EXHAUSTED"}}`}, llm.CodeRateLimit, 429, false},
 		{"a Google error frame without a code", []string{`{"error":{"message":"internal error"}}`}, llm.CodeUpstream, 502, false},
+		{"an escaped error type", []string{`{"type":"\u0065rror","\u0065rror":{"type":"overloaded_error","message":"busy"}}`}, llm.CodeUnavailable, 529, true},
+		{"an escaped type key", []string{`{"typ\u0065":"error","error":{"type":"rate_limit_error","message":"slow down"}}`}, llm.CodeRateLimit, 429, true},
+		{"a type key in capitals", []string{`{"TYPE":"error","error":{"type":"rate_limit_error","message":"slow down"}}`}, llm.CodeRateLimit, 429, true},
+		{"a repeated type key whose last value is error", []string{`{"type":"content_block_delta","type":"error","error":{"type":"overloaded_error","message":"busy"}}`}, llm.CodeUnavailable, 529, true},
+		{"an escaped response.failed", []string{`{"type":"response.f\u0061iled","response":{"error":{"code":429,"message":"Subscription quota exhausted"}}}`}, llm.CodeQuota, 429, true},
+		{"an escaped Google error key", []string{`{"\u0065rror":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}`}, llm.CodeRateLimit, 429, true},
+		{"a Google error key in capitals", []string{`{"Error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}`}, llm.CodeRateLimit, 429, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			err := RelayStream(context.Background(), strings.NewReader(sseBody(c.frames...)), &collector{}, openairesponses.NewStreamDecoder(), StreamFailures(StatusOptions{}))
@@ -296,7 +303,8 @@ func TestRelayStreamFailures(t *testing.T) {
 	})
 	t.Run("frames that are not failures reach the decoder", func(t *testing.T) {
 		dec := &scriptedDecoder{}
-		frames := []string{`{"error":null}`, `{"error":"text"}`, `{"type":"response.output_text.delta","error":{"code":429}}`, `[DONE]`}
+		frames := []string{`{"error":null}`, `{"error":"text"}`, `{"type":"response.output_text.delta","error":{"code":429}}`, `[DONE]`,
+			`{"type":"error","type":"content_block_delta","error":{"code":429}}`, `{"type":"\u0070ing","error":{"code":429}}`}
 		if err := RelayStream(context.Background(), strings.NewReader(sseBody(frames...)), &collector{}, dec, StreamFailures(StatusOptions{})); err != nil {
 			t.Fatalf("err = %v, want none", err)
 		}
@@ -382,4 +390,23 @@ func TestRelayStreamReleasesTheHeldStartInTime(t *testing.T) {
 	if err := <-done; !errors.As(err, &e) || e.Code != llm.CodeUnavailable || e.Retryable {
 		t.Errorf("err %+v; want the overload, not retryable, since the start already went out", err)
 	}
+}
+
+func FuzzStreamFailureSkipsOnlyFramesThatAreNotFailures(f *testing.F) {
+	for _, s := range []string{
+		quotaFailure, failedResponse, responseCreated, anthropicFailure("overloaded_error"), `[DONE]`, `{"error":null}`, `{"error":{"code":1}}`,
+		`{"type":"\u0065rror"}`, `{"typ\u0065":"error"}`, `{"TYPE":"error"}`, `{"type":"ping","type":"error"}`, `{"\u0065rror":{}}`, `{"type":null,"error":{}}`,
+		`{"type":"response.failed","response":{"error":{"code":429}}}`, `{"type":"","error":{}}`, `{"type":1}`, `{"t":"error"}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if mayBeFailure(data) {
+			return
+		}
+		if status, body := parsedFailure(data); body != nil {
+			t.Errorf("%q skipped, but it is a failure (status %d)", data, status)
+		}
+	})
 }

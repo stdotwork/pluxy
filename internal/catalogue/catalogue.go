@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/httptransport"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/sdk/bounded"
@@ -93,7 +94,7 @@ func New(opts Options) *Catalogue {
 		refreshing: make(chan struct{}, 1),
 	}
 	if c.client == nil {
-		c.client = http.DefaultClient
+		c.client = &http.Client{Transport: httptransport.Default}
 	}
 	if c.timeout <= 0 {
 		c.timeout = DefaultTimeout
