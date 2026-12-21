@@ -56,13 +56,14 @@ func TestRememberSearchResultsReadsKeysAsJSONDoes(t *testing.T) {
 		`{"t\u0079pe":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"idx-escaped-key"}}}`,
 		`{"type":"content_block_delta","index":2,"d\u0065lta":{"type":"citations_delta","citation":{"encrypted_index":"idx-escaped-delta"}}}`,
 		`{"Type":"content_block_delta","index":2,"Delta":{"TYPE":"citations_delta","citation":{"encrypted_index":"idx-capitals"}}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"typ\u0065":"citations_delta","citation":{"encrypted_index":"idx-escaped-delta-type"}}}`,
 		`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","type":"citations_delta","citation":{"encrypted_index":"idx-repeated"}}}`,
 		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","type":"text_delta","citation":{"encrypted_index":"idx-text"}}}`,
 		`{"type":"content_block_delta","type":"message_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"idx-message"}}}`,
 	} {
 		rememberSearchResults(json.RawMessage(raw), "account-a")
 	}
-	for _, enc := range []string{"enc-escaped-type", "enc-capitals", "idx-escaped-type", "idx-escaped-key", "idx-escaped-delta", "idx-capitals", "idx-repeated"} {
+	for _, enc := range []string{"enc-escaped-type", "enc-capitals", "idx-escaped-type", "idx-escaped-key", "idx-escaped-delta", "idx-escaped-delta-type", "idx-capitals", "idx-repeated"} {
 		if searchOwners.mintedBy(enc, "account-b") {
 			t.Errorf("%s: not recorded for the account that received it", enc)
 		}
@@ -81,6 +82,7 @@ func FuzzSearchResultsSkipsOnlyEventsWithoutThem(f *testing.F) {
 		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"i"}}}`,
 		`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"x"}}`,
 		`{"type":"content_block_delta","delta":{"type":"citations_d\u0065lta","citation":{"encrypted_index":"i"}}}`,
+		`{"type":"content_block_delta","delta":{"typ\u0065":"citations_delta","citation":{"encrypted_index":"i"}}}`,
 		`{"t\u0079pe":"content_block_delta","delta":{"type":"citations_delta","citation":{"encrypted_index":"i"}}}`,
 		`{"Type":"content_block_delta","DELTA":{"tYpe":"citations_delta","citation":{"encrypted_index":"i"}}}`,
 		`{"type":"content_block_delta","delta":{"type":"text_delta","type":"citations_delta","citation":{"encrypted_index":"i"}}}`,
