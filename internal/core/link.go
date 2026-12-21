@@ -134,11 +134,7 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		l.Accounts = c.lender.accounts()
 		l.HomeAddresses = c.homeAddresses(r.Context())
-		counts := c.deviceRequests(time.Now())
-		for i, d := range l.Devices {
-			n := counts[d.ID]
-			l.Devices[i].Requests = &n
-		}
+		c.fillDeviceRequests(l.Devices)
 		respond.JSON(w, http.StatusOK, l)
 	})
 	m.Handle("POST /devices/linking", func(w http.ResponseWriter, r *http.Request) {
