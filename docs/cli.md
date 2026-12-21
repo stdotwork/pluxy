@@ -220,8 +220,11 @@ Errors go to standard error as `{"error":{"code","message"}}`, with the exit cod
 
 ### `pluxy version`
 
-Prints `pluxy <version> (<commit>, <date>)` and exits. A build made without the version recorded
-prints `pluxy dev (no commit or build date recorded)`. With `--json`, prints
+Prints `pluxy <version> (<commit>, <date>)` and exits. A build from a git checkout that no release
+stamped, such as `go build ./cmd/pluxy` or `make build`, reports Go's version for the commit, such as
+`v0.0.0-20261220043126-f4c4e4fd379e`, with `+dirty` added when the tree had changes, and the commit
+and its time. A build made without the version recorded, such as one from a folder with no git
+history, prints `pluxy dev (no commit or build date recorded)`. With `--json`, prints
 `{"version":"...","commit":"...","built":"..."}` and exits 0. `pluxy -version` (with `--json` too)
 does the same.
 
