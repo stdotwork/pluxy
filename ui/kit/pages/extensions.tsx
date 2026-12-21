@@ -20,7 +20,7 @@ import {
   sourceText,
 } from "../extensions/catalog";
 import { type Mode, useInstaller } from "../extensions/consent";
-import { ExtMark, KindChips, PackageState, ShelfHead, TrustBadge } from "../extensions/look";
+import { ExtMark, KindChips, PackageState, ShelfHead, stateOf, TrustBadge } from "../extensions/look";
 import { Icon } from "../icons";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -47,7 +47,7 @@ const t = strings("extensions", {
   available: "Add more",
   checked: "Checked for updates {time}",
   neverChecked: "Not checked for updates yet",
-  checkNow: "Check now",
+  checkNow: "Check for updates",
   checking: "Checking…",
   checkFailed: "Could not check for updates: {reason}",
   checkIncomplete: {
@@ -194,11 +194,12 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean; chi
           {e.summary ? <span class="ext-row-summary">{e.summary}</span> : <KindChips kinds={e.kinds} />}
         </span>
       </a>
-      {p && e.summary && <KindChips kinds={e.kinds} />}
-      <span class="ext-row-meta">
-        {source && e.trust.tier !== "bundled" && <span class="ext-source">{priv.text(source)}</span>}
-        <TrustBadge trust={e.trust} />
-      </span>
+      {e.trust.tier !== "bundled" && (
+        <span class="ext-row-meta">
+          {source && <span class="ext-source">{priv.text(source)}</span>}
+          <TrustBadge trust={e.trust} />
+        </span>
+      )}
       <span class="ext-row-end">
         {props.update && p?.update ? (
           <Button
@@ -214,7 +215,7 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean; chi
         ) : p ? (
           <>
             {p.home && <StateChip tone="info">{t("fromHome")}</StateChip>}
-            <PackageState pkg={p} />
+            {stateOf(p).tone !== "good" && <PackageState pkg={p} />}
             <Icon name="chevron" size={14} />
           </>
         ) : newest ? (
@@ -330,17 +331,19 @@ function useUpdatesHead(saved: UpdatesReply | undefined, onChecked: () => void) 
   };
   return (
     <span class="ext-group-tools">
-      <span class="muted" data-part="ext-checked">
-        {at ? t("checked", { time: clockText(new Date(at).getTime(), Date.now()) }) : t("neverChecked")}
-      </span>
       {failedSources > 0 && (
         <span role="status">
           <StateChip tone="warn">{t("checkIncomplete", { count: failedSources })}</StateChip>
         </span>
       )}
-      <Button size="small" variant="ghost" icon="refresh" busy={busy} disabled={busy} onClick={check}>
-        {busy ? t("checking") : t("checkNow")}
-      </Button>
+      <span
+        data-part="ext-checked"
+        title={at ? t("checked", { time: clockText(new Date(at).getTime(), Date.now()) }) : t("neverChecked")}
+      >
+        <Button size="small" variant="ghost" icon="refresh" busy={busy} disabled={busy} onClick={check}>
+          {busy ? t("checking") : t("checkNow")}
+        </Button>
+      </span>
       {error && (
         <span class="ext-row-error" role="alert">
           {t("checkFailed", { reason: error })}
