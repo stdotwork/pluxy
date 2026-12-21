@@ -453,7 +453,8 @@ func main() {
 	}
 
 	t.Setenv("PATH", fakeBinDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("CARGO_TARGET_DIR", filepath.Join(t.TempDir(), "cargo-target"))
+	custom := filepath.Join(t.TempDir(), "cargo-target")
+	t.Setenv("CARGO_TARGET_DIR", custom)
 
 	ix, out, err := packed(t, root, "-core")
 	if err != nil {
@@ -479,6 +480,24 @@ func main() {
 	}
 	if strings.TrimSpace(string(got)) != wantDigest {
 		t.Fatalf("core printed %q, want %q", strings.TrimSpace(string(got)), wantDigest)
+	}
+
+	dir := filepath.Join("release", "claude-code"+filepath.Ext(name))
+	if _, err := os.Stat(filepath.Join(custom, dir)); err != nil {
+		t.Fatalf("explicit Cargo target: %v", err)
+	}
+	t.Setenv("CARGO_TARGET_DIR", "")
+	t.Setenv("GOCACHE", t.TempDir())
+	for _, workspace := range []string{root, t.TempDir()} {
+		if workspace != root {
+			writeClientTool(t, workspace, t.TempDir(), "claude-code", "pluxy/claude-code", "Claude Code", "Points Claude Code at pluxy.", kindClient, "bin/claude-code")
+		}
+		if _, err := buildClientPrograms(workspace, t.TempDir(), []string{runtime.GOOS + "/" + runtime.GOARCH}, os.Stderr); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(workspace, appToolsSourceDir, "target", dir)); err != nil {
+			t.Errorf("missing checkout-local Cargo output: %v", err)
+		}
 	}
 }
 
