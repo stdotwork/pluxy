@@ -126,7 +126,7 @@ func printStatus(x *invocation, s management.Status) {
 		rows := [][]string{{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE REQUESTS", "PID", "RESTARTS"}}
 		for _, e := range s.Extensions {
 			state := e.State
-			if e.LastError != "" {
+			if e.LastError != "" && e.Failing() {
 				state += ": " + e.LastError
 			}
 			pid := "-"
