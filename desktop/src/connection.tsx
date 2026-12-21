@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { Info, StateChip } from "../../ui/kit/base";
 import { Button as Control } from "../../ui/kit/base/button";
 import { Icon } from "../../ui/kit/icons";
 import { strings } from "../../ui/kit/strings";
-import { Badge, Button, Notice, PageHead, useCopy, useKit } from "../../ui/kit/ui";
+import { Button, Notice, PageHead, useCopy, useKit } from "../../ui/kit/ui";
 import { ConnectForm } from "./connectForm";
 import {
   ACTIONS,
@@ -112,17 +113,7 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
   const who = whoRuns(c);
   const tailscaleOff = c.link === "tailscale_off";
   const tone = pane?.tone ?? (tailscaleOff ? "warn" : c.mode ? "good" : "neutral");
-  const statusIcon = pane?.working
-    ? "clock"
-    : tone === "danger"
-      ? "xCircle"
-      : tone === "warn"
-        ? "needsYou"
-        : pane
-          ? "off"
-          : c.mode === "remote"
-            ? "server"
-            : "computer";
+  const chip = tone === "danger" ? "bad" : tone === "neutral" ? "muted" : tone;
 
   let act: Act | "sign-out" | undefined;
   if (pane) act = pane.primary === "connect" || pane.primary === "where" ? undefined : pane.primary;
@@ -165,12 +156,11 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
     <section class="where-section" aria-labelledby="where-now">
       <div class="where-card where-now">
         <div class="where-summary">
-          <span class="where-mark" data-tone={tone}>
-            <Icon name={statusIcon} size={22} />
-          </span>
           <div class="where-identity">
             <h2 id="where-now">{WHERE.now}</h2>
-            <p class="where-state">{!pane && tailscaleOff ? t("tailscaleOff") : stateHeading(c)}</p>
+            <p class="where-state" data-tone={tone}>
+              <StateChip tone={chip}>{!pane && tailscaleOff ? t("tailscaleOff") : stateHeading(c)}</StateChip>
+            </p>
             {who && <p class="where-line">{who}</p>}
           </div>
           {act && (
@@ -266,9 +256,6 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
               aria-current={currentHere ? "true" : undefined}
               onChange={() => setChoice("here")}
             />
-            <span class="where-choice-mark">
-              <Icon name="computer" />
-            </span>
             <span class="where-choice-text">
               <span class="where-choice-name">
                 <b>{FIRST.here.title}</b>
@@ -278,7 +265,6 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
                   </span>
                 )}
               </span>
-              <small>{FIRST.here.about}</small>
             </span>
           </label>
           {choice === "here" && c.mode !== "managed" && (
@@ -302,9 +288,6 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
               aria-current={currentThere ? "true" : undefined}
               onChange={() => setChoice("there")}
             />
-            <span class="where-choice-mark">
-              <Icon name="globe" />
-            </span>
             <span class="where-choice-text">
               <span class="where-choice-name">
                 <b>{WHERE.thereTitle}</b>
@@ -314,7 +297,6 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
                   </span>
                 )}
               </span>
-              <small>{needsProgram ? WHERE.thereAbout : FIRST.there.about}</small>
             </span>
           </label>
           {choice === "there" && (
@@ -409,8 +391,11 @@ function VersionList(props: { connection: Connection }) {
             <span class="where-list-name">
               <code class="mono">{i.id}</code>
               <small title={i.adopted_from}>{VERSIONS.kind[i.kind]}</small>
-              {i.id === running && <Badge tone="ok">{VERSIONS.running}</Badge>}
-              {i.id === v.previous && <Badge tone="muted">{VERSIONS.previous}</Badge>}
+              {i.id === running ? (
+                <StateChip tone="good">{VERSIONS.running}</StateChip>
+              ) : (
+                i.id === v.previous && <StateChip tone="muted">{VERSIONS.previous}</StateChip>
+              )}
             </span>
             <span class="where-list-actions">
               {i.id !== running && (
@@ -476,6 +461,7 @@ function PathField(props: { label: string; hint: string; value: string; onInput:
     <div class="field" data-part="field">
       <label class="label" for={id}>
         {props.label}
+        <Info label={props.label}>{props.hint}</Info>
       </label>
       <input
         id={id}
@@ -483,12 +469,8 @@ function PathField(props: { label: string; hint: string; value: string; onInput:
         value={props.value}
         autocomplete="off"
         spellcheck={false}
-        aria-describedby={`${id}-hint`}
         onInput={(e) => props.onInput(e.currentTarget.value)}
       />
-      <small class="hint" id={`${id}-hint`}>
-        {props.hint}
-      </small>
     </div>
   );
 }
@@ -567,7 +549,6 @@ function Advanced(props: { connection: Connection; onChange: (c: Connection) => 
   return (
     <details class="where-card where-advanced">
       <summary>
-        <Icon name="settings" />
         {WHERE.advanced}
         <Icon name="chevron" />
       </summary>

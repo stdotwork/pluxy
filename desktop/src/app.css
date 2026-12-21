@@ -32,7 +32,7 @@
 
   .first-option {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: calc(var(--s) * 4);
     width: 100%;
@@ -91,24 +91,6 @@
     background: transparent;
   }
 
-  .first-option-icon {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border: var(--px-shape-border) solid var(--px-color-border);
-    border-radius: calc(var(--px-shape-radius) * 1.5);
-    background: var(--px-color-surface-raised);
-    color: var(--px-color-text);
-  }
-
-  .first-option[data-icon="computer"] .first-option-icon,
-  .first-option[data-picked] .first-option-icon {
-    border-color: color-mix(in srgb, var(--px-color-message-action) 30%, transparent);
-    background: color-mix(in srgb, var(--px-color-message-action) 12%, var(--px-color-card));
-    color: var(--px-color-message-action);
-  }
-
   .first-option-text {
     display: grid;
     gap: calc(var(--s) * 1);
@@ -152,7 +134,7 @@
   .first-there {
     display: grid;
     gap: calc(var(--s) * 3);
-    padding: 0 calc(var(--s) * 4.5) calc(var(--s) * 4.5) calc(var(--s) * 8.5 + 44px);
+    padding: 0 calc(var(--s) * 4.5) calc(var(--s) * 4.5);
   }
 
   .first-there .field input {
@@ -304,7 +286,6 @@
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--r-card);
     background: var(--px-color-card);
-    box-shadow: var(--px-shadow-card);
   }
 
   .where-summary {
@@ -313,37 +294,6 @@
     flex-wrap: wrap;
     gap: calc(var(--s) * 3);
     padding: calc(var(--s) * 4);
-  }
-
-  .where-mark,
-  .where-choice-mark {
-    display: grid;
-    flex: none;
-    place-items: center;
-    border: var(--px-shape-border) solid var(--px-color-border);
-    border-radius: var(--r-card);
-    background: var(--px-color-surface-raised);
-    color: var(--px-color-text-muted);
-  }
-
-  .where-mark {
-    width: calc(var(--s) * 11);
-    height: calc(var(--s) * 11);
-  }
-
-  .where-mark[data-tone="good"] {
-    background: color-mix(in srgb, var(--px-color-ok) 10%, var(--px-color-card));
-    color: var(--px-color-ok);
-  }
-
-  .where-mark[data-tone="warn"] {
-    background: color-mix(in srgb, var(--px-color-warn) 10%, var(--px-color-card));
-    color: var(--px-color-warn);
-  }
-
-  .where-mark[data-tone="danger"] {
-    background: color-mix(in srgb, var(--px-color-danger) 10%, var(--px-color-card));
-    color: var(--px-color-danger);
   }
 
   .where-identity {
@@ -361,11 +311,9 @@
   }
 
   .where-state {
-    font-size: var(--px-font-size-display);
-    font-weight: var(--px-font-weight-strong);
-    letter-spacing: -0.02em;
+    font-size: calc(var(--px-font-size) * 15 / 14);
+    font-weight: var(--px-font-weight-medium);
     overflow-wrap: anywhere;
-    line-height: 1.25;
   }
 
   .where-notes {
@@ -543,13 +491,6 @@
     outline-offset: 2px;
   }
 
-  .where-choice-mark {
-    width: calc(var(--s) * 8);
-    height: calc(var(--s) * 8);
-    border-radius: var(--px-shape-radius);
-    background: var(--px-color-card);
-  }
-
   .where-choice-name {
     display: flex;
     flex-wrap: wrap;
@@ -573,11 +514,6 @@
     min-width: 0;
   }
 
-  .where-choice-head small {
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-  }
-
   .where-choice-body {
     display: grid;
     gap: calc(var(--s) * 3);
@@ -587,19 +523,6 @@
   }
 
   @media (max-width: 520px) {
-    .where-summary {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr);
-    }
-
-    .where-summary .where-action {
-      grid-column: 1 / -1;
-    }
-
-    .where-state {
-      font-size: clamp(var(--px-font-size-heading), 5vw, var(--px-font-size-display));
-    }
-
     .where-strip {
       display: grid;
     }

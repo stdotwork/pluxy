@@ -1,11 +1,11 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { AppFrame } from "../../ui/kit/appFrame";
+import { Info } from "../../ui/kit/base";
 import { Focus } from "../../ui/kit/focus";
 import { LINK_FORM_ADDRESS } from "../../ui/kit/homeLink";
 import { Icon } from "../../ui/kit/icons";
 import { extensionPagesLabel, PLACE_ICONS, PLACES, placeLabel } from "../../ui/kit/nav";
-import { StepHero } from "../../ui/kit/pages/setupStep";
 import { StatePane } from "../../ui/kit/parts";
 import { rich } from "../../ui/kit/strings";
 import type { ThemeState } from "../../ui/kit/theme/state";
@@ -27,9 +27,8 @@ import { connectionStatus } from "./frameStatus";
 import { type Connection, connectionSet, coreAdopt, coreRestart, coreStart, keyEntry } from "./host";
 
 function Option(props: {
-  icon: "computer" | "globe" | "devices";
   title: string;
-  about: string;
+  about?: string;
   tag?: string;
   picked?: boolean;
   expands?: boolean;
@@ -41,21 +40,17 @@ function Option(props: {
       type="button"
       class="first-option"
       data-part="first-choice"
-      data-icon={props.icon}
       data-picked={props.picked ? "" : undefined}
       aria-expanded={props.expands ? (props.picked ? "true" : "false") : undefined}
       disabled={props.disabled}
       onClick={props.onPick}
     >
-      <span class="first-option-icon" aria-hidden="true">
-        <Icon name={props.icon} size={20} />
-      </span>
       <span class="first-option-text">
         <span class="first-option-title">
           <b>{props.title}</b>
           {props.tag && <span class="first-option-tag">{props.tag}</span>}
         </span>
-        <small>{props.about}</small>
+        {props.about && <small>{props.about}</small>}
       </span>
       {!props.expands && (
         <span class="first-option-go" aria-hidden="true">
@@ -108,11 +103,7 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
       <Focus part="first-launch" width="wide" above={<FirstRail />}>
         <section class="first-progress" role="status" aria-live="polite">
           <div class="setup-head">
-            <StepHero icon="loader" busy />
             <h1>{FIRST.startingHeading}</h1>
-            <p class="setup-lead">
-              {starting === "device" ? FIRST.startingAboutDevice : FIRST.startingAbout}
-            </p>
           </div>
           <div class="first-progress-bar" aria-hidden="true">
             <span />
@@ -124,28 +115,22 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
   const busy = connect.busy;
   const said = there ? connect.problem : problem;
   return (
-    <Focus part="first-launch" width="wide" above={<FirstRail />} below={<p>{FIRST.later}</p>}>
+    <Focus part="first-launch" width="wide" above={<FirstRail />}>
       <section class="first-form setup-screen" aria-labelledby="first-heading">
         <div class="setup-head">
-          <StepHero icon="server" />
           <h1 id="first-heading">{FIRST.heading}</h1>
-          <p class="setup-lead">{FIRST.lead}</p>
         </div>
         {props.connection.error && <p class="first-quiet">{FIRST.damaged}</p>}
         <div class="first-options">
           <Option
-            icon="computer"
             title={FIRST.here.title}
             tag={FIRST.recommended}
-            about={FIRST.here.about}
             disabled={busy}
             onPick={() => void here("here")}
           />
           <div class="first-option-group" data-picked={there ? "" : undefined}>
             <Option
-              icon="globe"
               title={FIRST.there.title}
-              about={FIRST.there.about}
               picked={there}
               expands
               disabled={busy}
@@ -164,7 +149,9 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
                 }}
               >
                 {connect.fields}
-                <p class="first-note">{FORM.note}</p>
+                <p class="first-note">
+                  {FORM.note} <Info label={FORM.keyAbout}>{FORM.keyWhere}</Info>
+                </p>
                 <div class="first-there-foot">
                   <Button type="submit" variant="primary" disabled={busy || !connect.ready}>
                     {busy ? FORM.waiting : FORM.connect}
@@ -174,7 +161,6 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
             )}
           </div>
           <Option
-            icon="devices"
             title={FIRST.device.title}
             about={FIRST.device.about}
             disabled={busy}

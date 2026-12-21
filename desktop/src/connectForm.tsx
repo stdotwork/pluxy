@@ -1,9 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
+import { Info } from "../../ui/kit/base";
 import { Button as Control } from "../../ui/kit/base/button";
 import { strings } from "../../ui/kit/strings";
 import { Button, Notice } from "../../ui/kit/ui";
-import { addressKind, FORM, fill, plainError, plainReason, WHERE } from "./connectionCopy";
+import { addressKind, FORM, fill, HINT, plainError, plainReason, WHERE } from "./connectionCopy";
 import {
   type Connection,
   canChooseFiles,
@@ -17,7 +18,9 @@ const t = strings("desktopConnectForm", { current: "Current address" });
 
 function Field(props: {
   label: string;
+  about?: string;
   hint?: string;
+  placeholder?: string;
   bad?: boolean;
   value: string;
   disabled?: boolean;
@@ -28,12 +31,14 @@ function Field(props: {
     <div class="field" data-part="field">
       <label class="label" for={id}>
         {props.label}
+        {props.about && <Info label={props.label}>{props.about}</Info>}
       </label>
       <input
         id={id}
         type="text"
         value={props.value}
         disabled={props.disabled}
+        placeholder={props.placeholder}
         autocomplete="off"
         spellcheck={false}
         aria-describedby={props.hint ? `${id}-hint` : undefined}
@@ -81,18 +86,15 @@ function Nearby(props: { disabled: boolean; onPick: (url: string) => void }) {
         <p class="hint">{look.found.state === "running" ? FORM.foundNone : look.found.message}</p>
       )}
       {ways.length > 0 && (
-        <>
-          <p class="hint">{FORM.foundTailscale}</p>
-          <ul class="connect-nearby-list">
-            {ways.map((w) => (
-              <li key={w.url}>
-                <Button onClick={() => props.onPick(w.url)} disabled={props.disabled}>
-                  {fill(FORM.useWay, { name: w.name, url: w.url })}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </>
+        <ul class="connect-nearby-list">
+          {ways.map((w) => (
+            <li key={w.url}>
+              <Button onClick={() => props.onPick(w.url)} disabled={props.disabled}>
+                {fill(FORM.useWay, { name: w.name, url: w.url })}
+              </Button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -169,6 +171,7 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
         label={FORM.address}
         value={address}
         disabled={busy}
+        placeholder={HINT.example}
         hint={kind.hint}
         bad={!!address.trim() && !kind.ok}
         onInput={setAddress}
@@ -181,7 +184,7 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
             label={FORM.certificateFile}
             value={certificate}
             disabled={busy}
-            hint={FORM.certificateHint}
+            about={FORM.certificateHint}
             onInput={setCertificate}
           />
           {canChooseFiles() && (
@@ -223,7 +226,11 @@ export function ConnectForm(props: {
           {form.busy ? FORM.waiting : form.current ? current : props.submit}
         </Button>
       </div>
-      {!form.current && <p class="connect-note">{FORM.note}</p>}
+      {!form.current && (
+        <p class="connect-note">
+          {FORM.note} <Info label={FORM.keyAbout}>{FORM.keyWhere}</Info>
+        </p>
+      )}
     </form>
   );
 }
