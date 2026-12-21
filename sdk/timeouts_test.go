@@ -683,3 +683,114 @@ func TestANewRequestSupersedesAnEarlierCut(t *testing.T) {
 		t.Errorf("a failure after a later request got through: retryable %t, IsTimeout %t, want neither", got.Retryable, got.IsTimeout())
 	}
 }
+
+var uploadProtocols = []struct {
+	name  string
+	major int
+	start func(http.Handler) (*httptest.Server, *http.Transport)
+}{
+	{"HTTP/1.1", 1, func(h http.Handler) (*httptest.Server, *http.Transport) {
+		return httptest.NewServer(h), &http.Transport{}
+	}},
+	{"HTTP/2", 2, func(h http.Handler) (*httptest.Server, *http.Transport) {
+		s := httptest.NewUnstartedServer(h)
+		s.EnableHTTP2 = true
+		s.StartTLS()
+		return s, s.Client().Transport.(*http.Transport).Clone()
+	}},
+}
+
+func TestHeaderLimitWaitsForTheRequestToBeSent(t *testing.T) {
+	const (
+		size        = 16 << 20
+		chunk       = 64 << 10
+		pause       = 5 * time.Millisecond
+		headerLimit = 250 * time.Millisecond
+	)
+	for _, p := range uploadProtocols {
+		for _, mode := range []struct {
+			name     string
+			stream   bool
+			timeouts *protocol.Timeouts
+		}{
+			{"streamed", true, &protocol.Timeouts{HeaderMS: msPtr(headerLimit.Milliseconds()), IdleMS: msPtr(5000)}},
+			{"not streamed, header limit set", false, &protocol.Timeouts{HeaderMS: msPtr(headerLimit.Milliseconds()), TotalMS: msPtr(60000)}},
+		} {
+			t.Run(p.name+"/"+mode.name, func(t *testing.T) {
+				var took time.Duration
+				srv, tr := p.start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					start := time.Now()
+					buf := make([]byte, chunk)
+					for {
+						_, err := io.ReadFull(r.Body, buf)
+						if err == io.EOF || err == io.ErrUnexpectedEOF {
+							break
+						}
+						if err != nil {
+							return
+						}
+						time.Sleep(pause)
+					}
+					took = time.Since(start)
+					io.WriteString(w, "ok")
+				}))
+				defer srv.Close()
+				c := &http.Client{Transport: Upstream(tr)}
+				req, _ := http.NewRequestWithContext(callCtx("acct-slow-upload", mode.stream, mode.timeouts), http.MethodPost, srv.URL, io.LimitReader(zeros{}, size))
+				req.ContentLength = size
+				resp, err := c.Do(req)
+				if err != nil {
+					t.Fatalf("a %d MiB upload the upstream reads slowly, then answers at once: %v", size>>20, err)
+				}
+				body, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err != nil || string(body) != "ok" {
+					t.Fatalf("body (%q, %v), want (\"ok\", nil)", body, err)
+				}
+				if resp.ProtoMajor != p.major {
+					t.Fatalf("answered over HTTP/%d, want HTTP/%d", resp.ProtoMajor, p.major)
+				}
+				if took < 2*headerLimit {
+					t.Fatalf("the upstream read the body in %s, under twice the %s header limit: the test does not exercise the limit", took, headerLimit)
+				}
+			})
+		}
+	}
+}
+
+func TestAStalledUploadStillEnds(t *testing.T) {
+	const headerLimit = 200 * time.Millisecond
+	for _, p := range uploadProtocols {
+		t.Run(p.name, func(t *testing.T) {
+			release := make(chan struct{})
+			srv, tr := p.start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if _, err := io.ReadFull(r.Body, make([]byte, 64<<10)); err != nil {
+					return
+				}
+				select {
+				case <-r.Context().Done():
+				case <-release:
+				}
+			}))
+			defer srv.Close()
+			defer close(release)
+			c := &http.Client{Transport: Upstream(tr)}
+			ctx, cancel := context.WithTimeout(callCtx("acct-stalled-upload", true, &protocol.Timeouts{HeaderMS: msPtr(headerLimit.Milliseconds()), IdleMS: msPtr(60000)}), 10*time.Second)
+			defer cancel()
+			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, zeros{})
+			start := time.Now()
+			resp, err := c.Do(req)
+			elapsed := time.Since(start)
+			if err == nil {
+				resp.Body.Close()
+				t.Fatal("an upload the upstream stopped reading succeeded")
+			}
+			if elapsed > 5*time.Second {
+				t.Fatalf("the stalled upload ended after %s, want about the %s header limit", elapsed, headerLimit)
+			}
+			if !Retryable(err) || !strings.Contains(err.Error(), "upload stalled") {
+				t.Fatalf("Do = %v, want a retry-safe upload stall", err)
+			}
+		})
+	}
+}

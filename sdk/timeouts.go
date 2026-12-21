@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"strings"
 	"sync"
@@ -53,11 +54,15 @@ type timeoutError struct {
 	limit     time.Duration
 	account   string
 	retryable bool
+	uploading bool
 }
 
 func (e *timeoutError) Error() string {
 	switch e.kind {
 	case timeoutHeader:
+		if e.uploading {
+			return fmt.Sprintf("upstream request upload stalled for %s", e.limit)
+		}
 		return fmt.Sprintf("upstream response header timeout after %s", e.limit)
 	case timeoutIdle:
 		return fmt.Sprintf("upstream stream idle timeout after %s", e.limit)
@@ -231,35 +236,17 @@ func (t timeoutTransport) nonStreamedHeaderLimit(headerLimit time.Duration) time
 func (t timeoutTransport) roundTripWithHeaderLimit(req *http.Request, headerLimit time.Duration) (*http.Response, context.Context, context.CancelCauseFunc, error) {
 	parentCtx := req.Context()
 	rtCtx, rtCancel := context.WithCancelCause(parentCtx)
-	var (
-		mu          sync.Mutex
-		headersDone bool
-		fired       *timeoutError
-		timer       *time.Timer
-	)
+	sendCtx := rtCtx
+	var wait *headerWait
 	if headerLimit > 0 {
-		timer = time.AfterFunc(headerLimit, func() {
-			mu.Lock()
-			if headersDone || fired != nil || parentCtx.Err() != nil {
-				mu.Unlock()
-				return
-			}
-			te := &timeoutError{kind: timeoutHeader, limit: headerLimit, account: t.info.AccountID, retryable: true}
-			fired = te
-			mu.Unlock()
-			timeoutRecordFrom(parentCtx).note(parentCtx, te)
-			LogTimeout(timeoutHeader, t.info.AccountID, headerLimit)
-			rtCancel(te)
+		wait = startHeaderWait(parentCtx, rtCancel, headerLimit, t.info.AccountID)
+		sendCtx = httptrace.WithClientTrace(rtCtx, &httptrace.ClientTrace{
+			WroteRequest: func(httptrace.WroteRequestInfo) { wait.sent() },
 		})
+		req = withBodyProgress(req, wait.sending)
 	}
-	resp, err := t.next.RoundTrip(req.WithContext(rtCtx))
-	mu.Lock()
-	headersDone = true
-	te := fired
-	mu.Unlock()
-	if timer != nil {
-		timer.Stop()
-	}
+	resp, err := t.next.RoundTrip(req.WithContext(sendCtx))
+	te := wait.stop()
 	if err != nil {
 		rtCancel(nil)
 		if te != nil && parentCtx.Err() == nil {
@@ -275,6 +262,104 @@ func (t timeoutTransport) roundTripWithHeaderLimit(req *http.Request, headerLimi
 		return nil, nil, nil, te
 	}
 	return resp, rtCtx, rtCancel, nil
+}
+
+type headerWait struct {
+	parentCtx context.Context
+	cancel    context.CancelCauseFunc
+	limit     time.Duration
+	accountID string
+
+	mu        sync.Mutex
+	timer     *time.Timer
+	deadline  time.Time
+	uploading bool
+	done      bool
+	fired     *timeoutError
+}
+
+func startHeaderWait(parentCtx context.Context, cancel context.CancelCauseFunc, limit time.Duration, accountID string) *headerWait {
+	w := &headerWait{parentCtx: parentCtx, cancel: cancel, limit: limit, accountID: accountID}
+	w.mu.Lock()
+	w.deadline = time.Now().Add(limit)
+	w.timer = time.AfterFunc(limit, w.fire)
+	w.mu.Unlock()
+	return w
+}
+
+func (w *headerWait) sending() { w.restart(true) }
+
+func (w *headerWait) sent() { w.restart(false) }
+
+func (w *headerWait) restart(uploading bool) {
+	w.mu.Lock()
+	if !w.done && w.fired == nil {
+		w.deadline = time.Now().Add(w.limit)
+		w.uploading = uploading
+	}
+	w.mu.Unlock()
+}
+
+func (w *headerWait) fire() {
+	w.mu.Lock()
+	if w.done || w.fired != nil || w.parentCtx.Err() != nil {
+		w.mu.Unlock()
+		return
+	}
+	if left := time.Until(w.deadline); left > 0 {
+		w.timer.Reset(left)
+		w.mu.Unlock()
+		return
+	}
+	te := &timeoutError{kind: timeoutHeader, limit: w.limit, account: w.accountID, retryable: true, uploading: w.uploading}
+	w.fired = te
+	w.mu.Unlock()
+	timeoutRecordFrom(w.parentCtx).note(w.parentCtx, te)
+	LogTimeout(timeoutHeader, w.accountID, w.limit)
+	w.cancel(te)
+}
+
+func (w *headerWait) stop() *timeoutError {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	w.done = true
+	te := w.fired
+	w.mu.Unlock()
+	w.timer.Stop()
+	return te
+}
+
+func withBodyProgress(req *http.Request, progress func()) *http.Request {
+	if req.Body == nil || req.Body == http.NoBody {
+		return req
+	}
+	r := *req
+	r.Body = progressBody{ReadCloser: req.Body, progress: progress}
+	if get := req.GetBody; get != nil {
+		r.GetBody = func() (io.ReadCloser, error) {
+			b, err := get()
+			if err != nil || b == nil || b == http.NoBody {
+				return b, err
+			}
+			return progressBody{ReadCloser: b, progress: progress}, nil
+		}
+	}
+	return &r
+}
+
+type progressBody struct {
+	io.ReadCloser
+	progress func()
+}
+
+func (b progressBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.progress()
+	}
+	return n, err
 }
 
 func cancelOnClose(rc io.ReadCloser, cancel func()) io.ReadCloser {

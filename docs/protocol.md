@@ -1475,7 +1475,11 @@ created no `sdk.Upstream` transport, as it does a call with a [proxy](#proxy).
 
 Since 0.22 an account may carry `timeouts`, an object with `header_ms`, `idle_ms` and
 `total_ms` in milliseconds. Each is optional; `0` turns that limit off. On a streamed upstream
-request, `header_ms` (default 60000) bounds the wait for HTTP response headers and `idle_ms`
+request, `header_ms` (default 60000) bounds the wait for HTTP response headers once the request
+has been written in full; until then it bounds each wait for the request to make progress (the
+connection and the request headers, then each next piece of the request body the HTTP transport
+takes), so a large request body on a slow link is not cut off while it uploads, and one that stops
+moving fails, in Go with an error that says the upload stalled. `idle_ms`
 (default 300000) bounds the gap between raw upstream body bytes (and between messages on an
 upstream WebSocket turn). A turn on an upstream WebSocket that is already open has no response
 headers, so `header_ms` bounds the wait for its first message instead (`idle_ms` when `header_ms`
@@ -3140,8 +3144,9 @@ tell a quiet call from one that stopped answering.
 
 Core sets the call's `alive` (or the turn's) only for an extension that reports `protocol_minor`
 23 or more. During such a call or turn, when upstream bytes arrive (response headers or any body
-bytes, on HTTP or on an upstream WebSocket) and the extension has sent core no frame for 10
-seconds, it sends one:
+bytes, on HTTP or on an upstream WebSocket) or an upstream request body makes progress (the HTTP
+transport takes more of it to send), and the extension has sent core no frame for 10 seconds, it
+sends one:
 
 ```json
 {"type": "alive"}
@@ -3153,11 +3158,14 @@ a client. The Go SDK sends it for every request made through `sdk.Upstream`; an 
 makes upstream requests another way sends it itself, or reports a lower minor version.
 
 Since 0.38 the extension also sends one `alive` frame when the first response headers of a call
-arrive, whatever the time since its last frame, unless it has sent a frame already. Core in turn ends a call on
+arrive, whatever the time since its last frame, unless it has sent a frame already; the Go SDK sends
+it as well when a request body of the call first makes progress. Core in turn ends a call on
 which it has received no event and no frame at all for the call's `header_ms` plus 5 seconds
 (since 0.38; it takes no such limit from an extension below 0.38, and none when `header_ms` is
 `0`). The 5 seconds are for the extension's own work before its first upstream request (decoding the call, building the request); the upstream's wait for
-headers is inside `header_ms`. After its first event or `alive` frame the call has the limit below.
+headers is inside `header_ms`, and a request body that takes longer than that to send keeps the call
+alive through the frames its progress sets off. After its first event or `alive` frame the call has
+the limit below.
 
 Core ends a call or turn on which it has received nothing at all, no event and no frame, for as
 long as the SDK may wait on the upstream plus 60 seconds (see [Timeouts](#timeouts)): for a
@@ -3167,7 +3175,8 @@ limits. It ends the call or turn with the error code
 `extension_timeout` and logs a line that names it. Before the reply has started this is a
 retry-safe failure, so core can move the request to another account, as with an upstream timeout;
 after, it ends the reply with that error. A limit it waits on that is off (`0`) counts as one hour:
-a healthy extension sends a frame at least every 10 seconds while upstream bytes arrive, so only an
+a healthy extension sends a frame at least every 10 seconds while upstream bytes arrive or its
+request body goes out, so only an
 upstream that sends no byte at all for an hour, or an extension that has stopped working, reaches
 it, and one hour is six times the longest default limit (`total_ms`, 10 minutes). An account that
 needs a longer silent wait sets the limit instead of turning it off; core then waits that long. An
