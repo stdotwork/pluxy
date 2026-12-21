@@ -8,22 +8,17 @@ import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
 import { EVENT_SETTLE_MS, FAILED_READ, HOME_POLL_MS, HomePage } from "../kit/pages/home";
 import {
-  byAccount,
   byTool,
   type Counts,
-  comebacks,
-  countsLine,
   dailyCounts,
   failureGroups,
   glanceOf,
   groupAccounts,
-  outageOf,
   providersOf,
   READ_MS,
   toolLine,
   usageQuery,
   verdictOf,
-  weekByProvider,
   windowGlance,
 } from "../kit/pages/home.helpers";
 import type { Windows } from "../kit/parts/hooks";
@@ -212,9 +207,7 @@ describe("a provider at a glance", () => {
     const { accounts, windows } = pool();
     const [c, x] = providersOf({ accounts, windows, running, now: NOW });
     if (!c || !x) throw new Error("no providers");
-    const week = weekByProvider([
-      { name: claude, total_requests: 40, success_count: 37, failure_count: 3, success_rate: 92.5 },
-    ]);
+    const week = new Map([[claude, { requests: 40, failed: 3 }]]);
     const g = glanceOf(c, NOW, week);
     expect(g.main.map((p) => p.access)).toEqual(["subscription"]);
     expect(g.aside.map((p) => p.access)).toEqual(["key"]);
@@ -237,44 +230,12 @@ describe("a provider at a glance", () => {
     expect(windowGlance(codexFive, NOW).read).toBe(1);
   });
 
-  test("an account that is out is named with its return, beside the accounts carrying the work", () => {
+  test("an account that is out is marked used up in its window", () => {
     const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
-    if (!c || !x) throw new Error("no providers");
-    const out = outageOf(glanceOf(c, NOW));
-    expect(out?.waiting.map((m) => [m.name, m.condition.kind, m.condition.until])).toEqual([
-      ["Side", "exhausted", NOW + HOUR],
-    ]);
-    expect(out?.carriers.map((m) => m.name)).toEqual(["Work", "Home"]);
-    expect(out?.back).toBeUndefined();
-    expect(outageOf(glanceOf(x, NOW))).toBeUndefined();
+    const [c] = providersOf({ accounts, windows, running, now: NOW });
+    if (!c) throw new Error("no providers");
     const side = c.pools[0]?.windows[0]?.members.find((m) => m.id === "side");
     expect([side?.exhausted, side?.note]).toEqual([true, "Limit used up"]);
-  });
-
-  test("with every serving account out, nothing carries the provider until the first is back", () => {
-    const exhausted = (id: string, label: string, back: number) =>
-      account(id, {
-        label,
-        extension: claude,
-        kind: "oauth",
-        health: { state: "exhausted", until: new Date(NOW + back).toISOString() },
-      });
-    const [c] = providersOf({
-      accounts: [
-        exhausted("late", "Late", 3 * HOUR),
-        exhausted("soon", "Soon", HOUR),
-        account("key", { extension: claude, kind: "api_key" }),
-      ],
-      windows: new Map(),
-      running,
-      now: NOW,
-    });
-    if (!c) throw new Error("no provider");
-    const out = outageOf(glanceOf(c, NOW));
-    expect(out?.waiting.map((m) => m.name)).toEqual(["Soon", "Late"]);
-    expect(out?.carriers).toEqual([]);
-    expect(out?.back).toBe(NOW + HOUR);
   });
 
   test("a provider with a window at a fifth or less left is low, one with every account off is off", () => {
@@ -337,19 +298,9 @@ describe("the status line", () => {
     const v = verdictOf({ counts: counts({ serving: 2 }), week: { total: 3, failed: 2 } });
     expect(v.kind).toBe("most-failed");
   });
-
-  test("the facts line leaves out what the headline already says and ends with the last request", () => {
-    const c = counts({ serving: 7, waiting: 1, needs: 1, off: 1 });
-    expect(countsLine({ counts: c, last: "2 min ago", verdict: "needs-you" })).toBe(
-      "7 serving · 1 waiting · 1 turned off · last request 2 min ago",
-    );
-    expect(countsLine({ counts: c, verdict: "provider-out", back: "7:29 PM" })).toBe(
-      "7 serving · 1 waiting until 7:29 PM · 1 needs you · 1 turned off · no requests yet",
-    );
-  });
 });
 
-describe("what comes back when", () => {
+describe("quota readings", () => {
   test("a reset further away than its window is not believed, so it gives no pace or time", () => {
     const far = read("Pro", 40);
     const limit = far.limits[0];
@@ -364,26 +315,9 @@ describe("what comes back when", () => {
     expect(member?.usedPercent).toBe(40);
     expect(member?.resetsAt).toBeUndefined();
     expect(poolMaths(member ? [member] : [], NOW).pace).toBeUndefined();
-    expect(comebacks(c ? [c] : [], NOW)).toEqual([]);
   });
 
-  test("each step's gain is the pool's, so the first agrees with the meter's refill line", () => {
-    const { accounts, windows } = pool();
-    const providers = providersOf({ accounts, windows, running, now: NOW });
-    const items = comebacks(providers, NOW);
-    const first = items[0];
-    expect(first).toMatchObject({ what: "back", names: ["Side"], provider: "Claude", window: "5-hour" });
-    const meter = providers[0]?.pools[0]?.windows[0];
-    const refill = meter && poolMaths(meter.members, NOW).nextRefill;
-    expect(Math.round(first?.gain ?? 0)).toBe(refill?.gain ?? -1);
-    const fiveHour = items.find(
-      (i) => i.what === "reset" && i.provider === "Claude" && i.window === "5-hour",
-    );
-    expect(fiveHour?.names).toEqual(["Work", "Home"]);
-    expect(Math.round(fiveHour?.gain ?? 0)).toBe(Math.round((38 + 81) / 3));
-  });
-
-  test("an account out of quota that reports one window is not made up in the other, and is back once", () => {
+  test("an account out of quota that reports one window is not made up in the other", () => {
     const until = NOW + HOUR;
     const out = read("Pro", 100, undefined, HOUR);
     const providers = providersOf({
@@ -405,15 +339,6 @@ describe("what comes back when", () => {
     });
     const weekly = providers[0]?.pools[0]?.windows.find((w) => w.seconds === 604_800);
     expect(weekly?.members.find((m) => m.id === "x")?.usedPercent).toBeUndefined();
-    const backs = comebacks(providers, NOW).filter((i) => i.what === "back");
-    expect(backs.map((i) => i.names)).toEqual([["X"]]);
-  });
-
-  test("they come in time order, and accounts of a kind that does not serve are left out", () => {
-    const { accounts, windows } = pool();
-    const items = comebacks(providersOf({ accounts, windows, running, now: NOW }), NOW);
-    expect(items.map((i) => i.at)).toEqual([...items.map((i) => i.at)].sort((a, b) => a - b));
-    expect(items.flatMap((i) => i.names)).not.toContain("Claude key");
   });
 });
 
@@ -453,20 +378,6 @@ describe("the last seven days", () => {
       ["Key sk-…b2", 3, "#/requests?key=k2"],
     ]);
     expect(byTool(groups, [{ id: "k1", masked: "sk-…a1" }]).named).toBe(false);
-  });
-
-  test("accounts are named as on Accounts, with their provider", () => {
-    const shares = byAccount([group("work", 4)], [account("work", { label: "Work", extension: claude })]);
-    expect(shares).toEqual([
-      {
-        id: "work",
-        name: "Work",
-        requests: 4,
-        failed: 0,
-        extension: claude,
-        href: "#/requests?account=work",
-      },
-    ]);
   });
 
   test("failures are grouped by reason and model, the largest group first", () => {

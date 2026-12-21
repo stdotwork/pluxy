@@ -3,7 +3,7 @@ import { renderToString } from "preact-render-to-string";
 import type { Account } from "../kit/api/accounts";
 import type { QuotaLimit } from "../kit/api/quota";
 import { factsLine, linesOf, sectionsOf } from "../kit/pages/accounts.helpers";
-import { comebacks, countsLine, groupAccounts, providersOf, verdictOf } from "../kit/pages/home.helpers";
+import { groupAccounts, providersOf, verdictOf } from "../kit/pages/home.helpers";
 import { defaultTestAccount } from "../kit/pages/setup.helpers";
 import { AccountRow } from "../kit/parts";
 import type { Windows } from "../kit/parts/hooks";
@@ -68,12 +68,6 @@ test("Home keeps quota-only accounts in a pool of their own, out of the serving 
     now: NOW,
   });
   expect(off[0]?.out).toBe(false);
-
-  const back = comebacks([claude], NOW);
-  const own = back.filter((c) => c.names.includes("w"));
-  expect(own.length).toBeGreaterThan(0);
-  expect(own.every((c) => c.gain === undefined)).toBe(true);
-  expect(back.filter((c) => c.names.includes("a")).every((c) => c.names.length === 1)).toBe(true);
 });
 
 test("Home counts quota-only accounts apart from those serving, and says so when every account only shows its quota", () => {
@@ -83,7 +77,6 @@ test("Home counts quota-only accounts apart from those serving, and says so when
   expect(mixed.counts.quotaOnly).toBe(1);
   expect(mixed.quotaOnly.map((a) => a.id)).toEqual(["w"]);
   expect(verdictOf({ counts: mixed.counts, now: NOW }).kind).toBe("serving");
-  expect(countsLine({ counts: mixed.counts })).toBe("1 serving · 1 quota only · no requests yet");
 
   const onlyWatched = groupAccounts(
     [account("w", { quota_only: true }), account("v", { quota_only: true })],
@@ -95,7 +88,6 @@ test("Home counts quota-only accounts apart from those serving, and says so when
   expect(verdict.kind).toBe("quota-only");
   expect(verdict.tone).toBe("muted");
   expect(verdict.headline).toBe("Your accounts only show their quota.");
-  expect(countsLine({ counts: onlyWatched.counts, verdict: verdict.kind })).toBe("no requests yet");
 
   const signedOut = groupAccounts(
     [account("w", { quota_only: true, state: "reauth_required" }), account("v", { quota_only: true })],
