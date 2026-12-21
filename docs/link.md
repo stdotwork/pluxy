@@ -83,8 +83,13 @@ connected yet, the waiting requests, the providers a device lacks and the accoun
 Choosing a device opens the same Remove and missing-provider details the list shows. Each device
 also shows what it last reported of itself, folded under one line ("Reported 2m ago: 3 accounts and
 2 packages"): its accounts, with the ones the home lends marked as such, their state, and its
-packages. It is read-only, and a home shows it only for a device that reports it. A device does
-not tell its home its requests yet, so the map keeps a place for them and shows none.
+packages. It is read-only, and a home shows it only for a device that reports it.
+
+The list and each device's details show how many requests the home has recorded for that device
+in the last hour and today. Today starts at midnight on the home computer. For past UTC days,
+pluxy counts whole hours. If midnight falls at 13:30 UTC, for example, the count for today can
+include requests from 13:00 UTC once that UTC day ends. Choose View usage to open Usage filtered
+to that device. Usage has its own time range.
 
 ### Finding your home
 

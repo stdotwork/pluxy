@@ -289,6 +289,20 @@ export function speedText(
 export const usageKeyName = (id: string, keys?: ClientKey[], label?: string): string =>
   keyName(id, keys, label) ?? t(keys ? "keyElsewhere" : "keyUnread", { id: id.slice(0, 6) });
 
+function EmptyDeviceFilter(props: { id: string; onRemove: () => void }) {
+  const { api } = useKit();
+  const linked = useLoad(api.devices);
+  const device = linked.data?.devices.find((d) => d.id === props.id);
+  return (
+    <FilterChip
+      part="usage-chip"
+      kind={t("device")}
+      name={device?.name || props.id}
+      onRemove={props.onRemove}
+    />
+  );
+}
+
 export function UsagePage() {
   const { api } = useKit();
   const [address, setAddress] = useAddressQuery();
@@ -378,12 +392,16 @@ export function UsagePage() {
         <div class="usage-filter">
           {picked && (
             <>
-              <FilterChip
-                part="usage-chip"
-                kind={kindWord(picked)}
-                name={nameOf(picked, value)}
-                onRemove={() => setAddress("")}
-              />
+              {picked === "device" && u && devices.length === 0 ? (
+                <EmptyDeviceFilter id={value} onRemove={() => setAddress("")} />
+              ) : (
+                <FilterChip
+                  part="usage-chip"
+                  kind={kindWord(picked)}
+                  name={nameOf(picked, value)}
+                  onRemove={() => setAddress("")}
+                />
+              )}
               <a href={`#/requests?${queryOf({ ...NO_FILTERS, [picked]: value })}`}>{t("seeThese")}</a>
             </>
           )}
