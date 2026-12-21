@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"bufio"
+	"context"
 	"io"
 	"net/http"
 	"regexp"
@@ -151,5 +153,84 @@ func TestAccessLog(t *testing.T) {
 	logs.mu.Unlock()
 	if strings.Contains(all, "SECRET") {
 		t.Fatalf("the log holds the query string's secret:\n%s", all)
+	}
+}
+
+func TestAccessLogClientLeavingBeforeTheReply(t *testing.T) {
+	t.Parallel()
+	u := newUpstream(t)
+	arrived := make(chan struct{})
+	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		close(arrived)
+		<-r.Context().Done()
+		close(u.cancelled)
+	}
+	base, logs := startCoreLogged(t, u)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sent := make(chan error, 1)
+	go func() {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/responses",
+			strings.NewReader(`{"model":"gpt-test","stream":true,"input":"hi"}`))
+		if err != nil {
+			sent <- err
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+clientKey)
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			resp.Body.Close()
+		}
+		sent <- err
+	}()
+	select {
+	case <-arrived:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request did not reach the upstream")
+	}
+	cancel()
+	if err := <-sent; err == nil {
+		t.Fatal("the request finished although its client left")
+	}
+	select {
+	case <-u.cancelled:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the upstream request was not cancelled")
+	}
+
+	lines := accessLinesSettled(t, base, logs, 1)
+	if e := lines[0]; e.status != "499" || e.warn || e.path != "/v1/responses" || e.trace == "-" {
+		t.Fatalf("a request its client left before the reply: %+v; want a 499 line that is not a warning", e)
+	}
+}
+
+func TestAccessLogClientLeavingMidStreamKeepsTheSentStatus(t *testing.T) {
+	t.Parallel()
+	u := newUpstream(t)
+	u.respond = u.streamReply
+	base, logs := startCoreLogged(t, u)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	resp := postPath(t, ctx, base, "/v1/responses", clientKey, `{"model":"gpt-test","stream":true,"input":"hi"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	r := bufio.NewReader(resp.Body)
+	for data := ""; !strings.Contains(data, "Hello"); {
+		data = readData(t, r)
+	}
+	cancel()
+	resp.Body.Close()
+	select {
+	case <-u.cancelled:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the upstream request was not cancelled")
+	}
+
+	lines := accessLinesSettled(t, base, logs, 1)
+	if e := lines[0]; e.status != "200" || e.warn {
+		t.Fatalf("a stream its client left after the reply began: %+v; want the 200 it was sent", e)
 	}
 }

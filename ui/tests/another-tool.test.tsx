@@ -191,6 +191,7 @@ test("shows address per API, local vs network reach line, and link to Settings â
   const card = byPart(local.root, "connection-card")[0] as FakeNode;
   expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317/v1");
   expect(local.root.textContent).toContain("Only programs on this computer can reach it.");
+  expect(local.root.textContent).not.toContain("firewall");
 
   await pickRadio(card, "claude");
   expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317");
@@ -203,12 +204,22 @@ test("shows address per API, local vs network reach line, and link to Settings â
   const toolsLink = all(local.root, "a").find((a) => a.textContent.trim() === "Back to Tools");
   expect(toolsLink && attribute(toolsLink, "href")).toBe("#/tools");
 
-  const net = await open(world({ address: "http://127.0.0.1:8317", reachableFromNetwork: true }));
-  expect(net.root.textContent).toContain("Other computers on your network can reach it too.");
+  const net = await open(
+    world({ listen: "0.0.0.0:7589", address: "http://127.0.0.1:7589", reachableFromNetwork: true }),
+  );
+  expect(net.root.textContent).not.toContain("Other computers on your network can reach it too.");
+  expect(net.root.textContent).toContain("Check Remote access for an address to try from another computer.");
+  const remoteLink = all(net.root, "a").find((a) => a.textContent === "Remote access");
+  expect(remoteLink && attribute(remoteLink, "href")).toBe("#/settings/remote");
+  expect(net.root.textContent).toContain("A firewall or your network settings may block the connection.");
 
-  const remote = await open(world({ address: "https://pluxy.example.com", reachableFromNetwork: true }));
+  const remote = await open(
+    world({ listen: "0.0.0.0:7589", address: "https://pluxy.example.com", reachableFromNetwork: true }),
+  );
   expect(remote.root.textContent).not.toContain("Only programs on this computer can reach it.");
   expect(remote.root.textContent).not.toContain("Other computers on your network can reach it too.");
+  expect(remote.root.textContent).not.toContain("Remote access");
+  expect(remote.root.textContent).not.toContain("firewall");
 });
 
 test("shows placeholder before a key is chosen, and Make a key fills every example", async () => {

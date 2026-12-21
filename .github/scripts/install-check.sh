@@ -62,7 +62,7 @@ check_recipe() {
       }
     }
     reading { block = block $0 ORS }
-    END { printf "%s", label == "Latest" || !pinned ? latest : pinned }
+    END { printf "%s", (label == "Latest" || !pinned ? latest : pinned) }
   ' "$repo/docs/install.md")
   [ -n "$recipe" ] || fail "no install recipe in docs/install.md"
   recipe=${recipe/version=1.2.3-beta.1/version=$expected}

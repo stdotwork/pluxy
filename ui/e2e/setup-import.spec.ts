@@ -12,6 +12,8 @@ interface Accounts {
 }
 
 interface SetupBody {
+  scanning: boolean;
+  scanned_at?: string;
   found: {
     imports: {
       config: string;
@@ -55,6 +57,33 @@ const card = (page: Page, mode: "switch" | "copy") =>
 const openRail = (page: Page, step: string) =>
   page.locator(`[data-part="setup-rail"] li[data-step="${step}"] button`).click();
 
+const openForCopy = async (page: Page) => {
+  await openPanel(page, core);
+  let previous: string | undefined;
+  await expect
+    .poll(async () => {
+      const { body } = await core.mgmt<SetupBody>("GET", "/setup");
+      previous = body.scanned_at;
+      return body.scanning;
+    })
+    .toBe(false);
+  const refreshed = page.waitForResponse(async (response) => {
+    if (!response.url().endsWith("/v0/management/setup") || !response.ok()) return false;
+    const setup: unknown = await response.json();
+    return (
+      typeof setup === "object" &&
+      setup !== null &&
+      "scanning" in setup &&
+      setup.scanning === false &&
+      "scanned_at" in setup &&
+      typeof setup.scanned_at === "string" &&
+      setup.scanned_at !== previous
+    );
+  });
+  await Promise.all([refreshed, signIn(page, core)]);
+  await expect(screen(page, "found").getByRole("button", { name: "Look again" })).toBeEnabled();
+};
+
 const openSwitch = async (page: Page) => {
   await page.goto(`${page.url().split("/panel/")[0]}/panel/#/setup`);
   await openRail(page, "switch");
@@ -62,9 +91,7 @@ const openSwitch = async (page: Page) => {
 };
 
 test("a setup core refuses or can no longer read says why, and changes nothing", async ({ page }) => {
-  await openPanel(page, core);
-  await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/setup`);
+  await openForCopy(page);
   await openRail(page, "switch");
   const step = switchStep(page);
   const file = join(dirname(core.config), "home", ".cli-proxy-api", "config.yaml");
@@ -96,8 +123,7 @@ test("a setup core refuses or can no longer read says why, and changes nothing",
 test("a found CLIProxyAPI setup is previewed, copied, and the kind its accounts need is ticked in Install", async ({
   page,
 }) => {
-  await openPanel(page, core);
-  await signIn(page, core);
+  await openForCopy(page);
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
   await expect(screen(page, "found")).toContainText("CLIProxyAPI");
   await expect(screen(page, "found")).toContainText("2 accounts, not running");

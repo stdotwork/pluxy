@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { canDo, type Trust, trustAbout } from "../../ui/kit/extensions/catalog";
 import { TrustBadge } from "../../ui/kit/extensions/look";
-import { Phases } from "../../ui/kit/parts";
+import { Phases, RefreshButton } from "../../ui/kit/parts";
 import type { PageDef } from "../../ui/kit/shell";
 import { strings } from "../../ui/kit/strings";
 import {
@@ -38,7 +38,6 @@ const t = strings("addons", {
   readFailed: "Could not read the add-ons on this computer",
   intro:
     "Add-ons add pages and coding-tool connections to this app. They run on this computer, apart from pluxy's own extensions.",
-  refresh: "Refresh",
   installFile: "Install from file…",
   safeMode:
     "Safe mode is on: add-on pages and coding-tool add-ons are paused. Turn off or remove the one that caused trouble, then quit the app and open it again the usual way.",
@@ -451,15 +450,13 @@ export function DevicePage(props: { onChanged: () => void }) {
         title={t("title")}
         actions={
           <>
-            <Button
+            <RefreshButton
               onClick={() => {
                 catalog.reload();
                 registries.reload();
               }}
               disabled={catalog.loading || registries.loading}
-            >
-              {t("refresh")}
-            </Button>
+            />
             <Button
               variant="primary"
               disabled={file.busy}

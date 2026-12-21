@@ -1,4 +1,56 @@
 @layer kit {
+  .refresh-action {
+    display: contents;
+  }
+
+  .refresh-action .b-button[data-size="small"] {
+    display: inline-grid;
+    grid-auto-flow: column;
+    padding-inline: calc(var(--b-s) * 2);
+  }
+
+  .refresh-action .icon,
+  .refresh-action .b-button-spinner {
+    grid-area: 1 / 1;
+    justify-self: center;
+  }
+
+  .refresh-action .b-button-spinner {
+    position: static;
+  }
+
+  .refresh-action [aria-busy] .icon {
+    visibility: hidden;
+    transition: visibility 0s 150ms;
+  }
+
+  @media (max-width: 540px) {
+    .b-header:has(.refresh-action + .b-segmented) :is(.b-header-right, .b-header-action, .frame-actions) {
+      display: contents;
+    }
+
+    .refresh-action + .b-segmented {
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .refresh-action + .b-segmented .b-segment {
+      flex: 1 0 auto;
+      justify-content: center;
+    }
+  }
+
+  @media (max-width: 384px) {
+    .b-header:has(.refresh-action) {
+      column-gap: var(--b-s);
+    }
+
+    .refresh-action + .b-segmented .b-segment {
+      padding-inline: var(--b-s);
+    }
+  }
+
   .group-mark {
     display: inline-flex;
     flex: none;

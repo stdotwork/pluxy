@@ -22,6 +22,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/internal/testenv"
 )
 
 type fakeLocalAPI struct {
@@ -78,8 +80,7 @@ func newTailnetRig(t *testing.T, listenedByTailscaled bool) *tailnetRig {
 
 func newTailnetRigWith(t *testing.T, listenedByTailscaled bool, cfg *Config) *tailnetRig {
 	t.Helper()
-	dir := t.TempDir()
-	sock := filepath.Join(dir, "tailscaled.sock")
+	sock := filepath.Join(testenv.Dir(t), "tailscaled.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)

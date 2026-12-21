@@ -233,17 +233,92 @@ test("Appearance: a stored file it cannot use, a load that failed, and a refused
   await expect(lost).toHaveCount(0);
 });
 
-test("in a small window Settings fills it, its sections wrap above the page, and each opens", async ({
+test("in a small window Settings keeps the section, search and close together above the page", async ({
   page,
 }) => {
   await open(page, "", "light", SIZES[1]);
-  await nav(page).getByRole("link", { name: "Settings", exact: true }).click();
+  await nav(page).getByRole("link", { name: "Settings", exact: true }).press("Enter");
   const modal = settingsModal(page);
-  const box = await modal.boundingBox();
-  expect(box && box.width === SIZES[1].width && box.height === SIZES[1].height).toBe(true);
-  await modal.getByRole("link", { name: "Appearance", exact: true }).click();
-  await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Appearance");
+  const title = modal.getByRole("heading", { level: 1 });
+  const close = modal.getByRole("button", { name: "Close settings" });
+  const search = modal.getByRole("combobox", { name: "Search settings" });
+  await expect(title).toBeFocused();
+  for (const size of [SIZES[1], { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(size);
+    await expect(modal).toHaveCSS("width", `${size.width}px`);
+    await expect(modal).toHaveCSS("height", `${size.height}px`);
+    for (const control of [close, title, search]) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+      expect((await control.boundingBox())?.y).toBeLessThan(64);
+    }
+  }
+  const sections = modal.getByRole("navigation", { name: "Settings" });
+  const picker = sections.getByRole("button", { name: /Settings section/ });
+  await expect(sections.getByRole("link")).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(picker).toBeFocused();
+  await picker.press("Enter");
+  await expect(sections.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Tab");
+  await expect(sections.getByRole("link", { name: "General" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeFocused();
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await picker.click();
+  await sections.getByRole("link", { name: "Appearance", exact: true }).click();
+  await expect(title).toHaveText("Appearance");
+  await expect(picker).toHaveText("Appearance");
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await search.fill("e");
+  await search.press("ArrowUp");
+  const last = sections.getByRole("option").last();
+  await expect(last).toHaveAttribute("aria-selected", "true");
+  await expect(last).toBeInViewport({ ratio: 0.98 });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await search.press("Escape");
+  await expect(search).toBeFocused();
+  await search.fill("session affinity");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/#\/settings\/routing\/rules$/);
+  await expect(picker).toHaveText("Routing");
+  await expect(modal.getByRole("tab", { name: "Rules" })).toHaveAttribute("aria-selected", "true");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await close.click();
+  await expect(modal).toHaveCount(0);
+});
+
+test("Settings keeps the current section visible and keyboard focus inside when changing width", async ({
+  page,
+}) => {
+  const phone = { width: 320, height: 480 };
+  await open(page, "pluxy/paper", "light", phone);
+  await goTo(page, "Remote access");
+  const modal = settingsModal(page);
+  const picker = modal.getByRole("button", { name: "Settings section, Remote access" });
+  const link = modal
+    .getByRole("navigation", { name: "Settings" })
+    .getByRole("link", { name: "Remote access" });
+  await picker.press("Enter");
+  await expect(link).toBeInViewport({ ratio: 1 });
+  await expect(link).toHaveAttribute("aria-current", "page");
+  await page.setViewportSize(SIZES[0]);
+  await expect(picker).toHaveCount(0);
+  await expect(modal.getByRole("heading", { level: 1 })).toBeFocused();
+  await link.focus();
+  await page.setViewportSize(phone);
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await expect(modal.getByRole("heading", { level: 1 })).toBeFocused();
+  const search = modal.getByRole("combobox", { name: "Search settings" });
+  await search.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Search pluxy" }).getByRole("combobox");
+  await expect(palette).toBeFocused();
+  await page.setViewportSize(SIZES[0]);
+  await expect(picker).toHaveCount(0);
+  await expect(palette).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
 });
 
 test("Settings search jumps to an Appearance row and the page keeps the gallery, Save/Remove and file controls", async ({

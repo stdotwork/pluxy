@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -28,16 +27,18 @@ var (
 
 func buildClientAddOns() {
 	addOnsOnce.Do(func() {
-		target := filepath.Join(os.TempDir(), "pluxy-apptools-target")
-		if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
-			target = filepath.Join(strings.TrimSpace(string(out)), "pluxy-apptools-target")
+		workspace, err := filepath.Abs(filepath.Join("..", "..", "coding-tools"))
+		if err != nil {
+			addOnsErr = err
+			return
 		}
+		target := filepath.Join(workspace, "target")
 		args := []string{"build", "--release", "--locked"}
 		for _, pkg := range clientAddOnPackages {
 			args = append(args, "-p", pkg)
 		}
 		cmd := exec.CommandContext(addOnsCtx, "cargo", args...)
-		cmd.Dir = filepath.Join("..", "..", "coding-tools")
+		cmd.Dir = workspace
 		cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+target)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			addOnsErr, addOnsBuilt = err, string(out)

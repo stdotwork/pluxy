@@ -24,7 +24,7 @@ For the desktop app with its own core, follow the [local build guide](desktop/RE
 
 In a Linux or macOS terminal, use [Git](https://git-scm.com/downloads),
 [Go](https://go.dev/dl/) 1.26.12 or newer, [Bun](https://bun.sh) 1.4.3
-and [Rust](https://rustup.rs) 1.89 or newer.
+and [Rust](https://rustup.rs) 1.90 or newer.
 
 ```bash
 git clone https://github.com/stdotwork/pluxy.git pluxy-src

@@ -69,23 +69,24 @@ type Revision = management.Revision
 
 type snapshot struct {
 	server.Generation
-	revision   uint64
-	hash       string
-	fileTLS    server.TLSFiles
-	fileListen string
-	exts       map[string]*host.Managed
-	loaded     map[string]string
-	offInfo    map[string]*host.Checked
-	themes     []packageTheme
-	pkgs       packages.State
-	failed     map[string]string
-	pprof      *pprofListener
-	rules      []packageRules
-	hooks      []packageHooks
-	pieces     []packagePieces
-	routers    []packageRouters
-	commands   []packageCommands
-	routedAt   time.Time
+	revision          uint64
+	hash              string
+	fileTLS           server.TLSFiles
+	fileListen        string
+	pagesFollowListen bool
+	exts              map[string]*host.Managed
+	loaded            map[string]string
+	offInfo           map[string]*host.Checked
+	themes            []packageTheme
+	pkgs              packages.State
+	failed            map[string]string
+	pprof             *pprofListener
+	rules             []packageRules
+	hooks             []packageHooks
+	pieces            []packagePieces
+	routers           []packageRouters
+	commands          []packageCommands
+	routedAt          time.Time
 }
 
 type packageHooks struct {
@@ -584,18 +585,22 @@ func (c *Core) keepListen(cfg *server.Config, prev *snapshot) {
 	if prev == nil || cfg.Listen == prev.Config.Listen {
 		return
 	}
-	followed := func(listen, pages string) bool {
-		host, _, err := net.SplitHostPort(listen)
-		return err == nil && pages == net.JoinHostPort(host, "0")
-	}
-	if followed(cfg.Listen, cfg.ExtensionPages.Listen) && followed(prev.Config.Listen, prev.Config.ExtensionPages.Listen) {
-		cfg.ExtensionPages.Listen = prev.Config.ExtensionPages.Listen
-	}
 	if c.takenAddress(cfg.Listen) {
 		return
 	}
 	log.Printf("config: listen %q waits for a restart; core keeps serving on %q", cfg.Listen, prev.Config.Listen)
 	cfg.Listen = prev.Config.Listen
+}
+
+func pagesFollowListen(cfg *server.Config) bool {
+	host, _, err := net.SplitHostPort(cfg.Listen)
+	return err == nil && cfg.ExtensionPages.Listen == net.JoinHostPort(host, "0")
+}
+
+func keepPages(cfg *server.Config, prev *snapshot) {
+	if prev != nil && prev.pagesFollowListen && pagesFollowListen(cfg) {
+		cfg.ExtensionPages.Listen = prev.Config.ExtensionPages.Listen
+	}
 }
 
 func tlsChanged(a, b server.TLSFiles) bool {
@@ -644,14 +649,15 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if prev != nil {
 		cfg.NoteClientKeysMatchingHashedManagementKey()
 	}
-	fileTLS, fileListen := cfg.TLS, cfg.Listen
+	fileTLS, fileListen, pagesFollow := cfg.TLS, cfg.Listen, pagesFollowListen(cfg)
+	keepPages(cfg, prev)
 	c.keepListen(cfg, prev)
 	if err := c.fixed(cfg, prev); err != nil {
 		return nil, err
 	}
 	c.keepTLS(cfg, prev)
 
-	next := &snapshot{revision: rev, hash: hash, fileTLS: fileTLS, fileListen: fileListen, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
+	next := &snapshot{revision: rev, hash: hash, fileTLS: fileTLS, fileListen: fileListen, pagesFollowListen: pagesFollow, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
 	want := map[string]extensionSpec{}
 	if cfg.Extension.Manifest != "" {
 		m, err := host.LoadManifest(cfg.Extension.Manifest)
@@ -1460,7 +1466,8 @@ func (c *Core) Status() Status {
 	}
 	c.mu.Unlock()
 	if cur != nil {
-		s.Listen, _ = c.setupCoreTarget()
+		listen, _ := c.networkListen()
+		s.Listen = c.shownListen(listen)
 		s.ListenAfterRestart = pendingListen(cur, s.Listen)
 		s.CanRestart = c.canRestart.Load()
 		var undone []string

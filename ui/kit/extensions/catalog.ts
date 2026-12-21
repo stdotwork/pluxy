@@ -475,16 +475,16 @@ export interface Filter {
   slot?: string;
 }
 
-const words = (s: string) => s.toLowerCase().split(/\s+/).filter(Boolean);
+const searchText = (s: string) => s.normalize("NFC").toLowerCase();
 
 export function matches(e: Entry, f: Filter): boolean {
   if (f.group && !groupsOf(e.kinds).includes(f.group)) return false;
   if (f.slot && !e.slots.includes(f.slot)) return false;
-  const want = words(f.query);
+  const want = searchText(f.query).split(/\s+/).filter(Boolean);
   if (want.length === 0) return true;
-  const hay = [e.title, e.summary, e.publisher, e.id, ...e.kinds.map(kindLabel), ...e.categories]
-    .join(" ")
-    .toLowerCase();
+  const hay = searchText(
+    [e.title, e.summary, e.publisher, e.id, ...e.kinds.map(kindLabel), ...e.categories].join(" "),
+  );
   return want.every((w) => hay.includes(w));
 }
 

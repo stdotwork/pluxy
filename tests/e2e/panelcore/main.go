@@ -741,7 +741,7 @@ func buildClientPrograms(root, dir string) (string, error) {
 			bins = append(bins, strings.TrimSuffix(filepath.Base(prog), exe))
 		}
 	}
-	target := filepath.Join(goCache(), "pluxy-apptools-target")
+	target := filepath.Join(root, "coding-tools", "target")
 	args := []string{"build", "--release", "--locked"}
 	for _, b := range bins {
 		args = append(args, "--bin", b)

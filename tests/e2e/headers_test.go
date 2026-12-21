@@ -495,7 +495,7 @@ api-keys:
 	}
 	bundled := bundledRegistry(t, map[string]string{
 		"pluxy/openai-compatible": "openai-compatible",
-		"pluxy/claude":            filepath.Join("claude", "claude"),
+		"pluxy/claude":            filepath.Join("claude", "pluxy-claude"),
 		"pluxy/kimi":              filepath.Join("kimi", "kimi"),
 	})
 	base, _, logs := startOnFreePort(t, filepath.Join(binDir, "pluxy"), path, cfg, "-bundled", bundled)

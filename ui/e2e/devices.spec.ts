@@ -176,3 +176,58 @@ for (const scheme of ["light", "dark"] as const) {
     });
   }
 }
+
+test("idle request counts expire while Devices is open without a new device event", async ({ page }) => {
+  let requests = { last_hour: 1, today: 3 };
+  await page.clock.install();
+  await page.route("**/v0/management/devices", async (route) => {
+    const reply = await route.fetch();
+    const body = await reply.json();
+    const device = {
+      id: "e1".repeat(16),
+      name: "studio",
+      linked_at: new Date().toISOString(),
+      online: false,
+      match: "one-two-three",
+      requests,
+    };
+    await route.fulfill({ response: reply, json: { ...body, devices: [device] } });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Devices");
+  const modal = settingsModal(page);
+  await modal.getByRole("radio", { name: "List", exact: true }).check();
+  await expect(modal.getByText("1 request in the last hour")).toBeVisible();
+  await expect(modal.getByText("3 requests today")).toBeVisible();
+  requests = { last_hour: 0, today: 3 };
+  await page.clock.runFor(61_000);
+  await expect(modal.getByText("0 requests in the last hour")).toBeVisible();
+  requests = { last_hour: 0, today: 0 };
+  await page.clock.runFor(61_000);
+  await expect(modal.getByText("0 requests today")).toBeVisible();
+});
+
+test("View usage keeps the device name when it has no requests", async ({ page }) => {
+  await core.mgmt("POST", "/devices/linking", {});
+  const request = await askToLink(core, "laptop", "c4".repeat(16));
+  const linked = await core.mgmt<{ device: { id: string } }>(
+    "POST",
+    `/devices/requests/${request.id}/approve`,
+  );
+  expect(linked.status).toBe(200);
+  const id = linked.body.device.id;
+  try {
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Devices");
+    const modal = settingsModal(page);
+    await modal.getByRole("radio", { name: "List", exact: true }).check();
+    await modal.getByRole("link", { name: "View usage for laptop" }).click();
+    await expect(page).toHaveURL(`${core.base}/panel/#/usage?device=${id}`);
+    await expect(page.locator('[data-part="usage-chip"]')).toContainText("Device: laptop");
+  } finally {
+    await core.mgmt("DELETE", `/devices/${id}`);
+    await core.mgmt("DELETE", "/devices/linking");
+  }
+});

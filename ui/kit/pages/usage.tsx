@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { type ClientKey, problem, type UsageGroup, type UsageSummary } from "../api";
+import { SegmentedControl } from "../base";
 import { Slot } from "../extensions/slot";
-import { keyName, Phases, providerName, StatePane, timeTaken, useNaming } from "../parts";
+import { keyName, Phases, providerName, RefreshButton, StatePane, timeTaken, useNaming } from "../parts";
 import { exactMoney, money } from "../parts/cost";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
@@ -34,7 +35,6 @@ import { UsagePrices } from "./usagePrices";
 const t = strings("usage", {
   fromExtensions: "From extensions",
   title: "Usage",
-  refresh: "Refresh",
   range: "Range",
   h24: "24 hours",
   d7: "7 days",
@@ -289,6 +289,20 @@ export function speedText(
 export const usageKeyName = (id: string, keys?: ClientKey[], label?: string): string =>
   keyName(id, keys, label) ?? t(keys ? "keyElsewhere" : "keyUnread", { id: id.slice(0, 6) });
 
+function EmptyDeviceFilter(props: { id: string; onRemove: () => void }) {
+  const { api } = useKit();
+  const linked = useLoad(api.devices);
+  const device = linked.data?.devices.find((d) => d.id === props.id);
+  return (
+    <FilterChip
+      part="usage-chip"
+      kind={t("device")}
+      name={device?.name || props.id}
+      onRemove={props.onRemove}
+    />
+  );
+}
+
 export function UsagePage() {
   const { api } = useKit();
   const [address, setAddress] = useAddressQuery();
@@ -349,59 +363,60 @@ export function UsagePage() {
   ];
   const total = Math.max(1, u?.total_requests ?? 0);
 
-  if (u && !u.enabled) {
+  const recordingOff = u && !u.enabled;
+  const head = (
+    <PageHead
+      title={t("title")}
+      actions={
+        <>
+          <RefreshButton onClick={refresh} disabled={summary.loading} />
+          {!recordingOff && (
+            <SegmentedControl<Range>
+              label={t("range")}
+              value={range}
+              choices={[
+                { value: "24h", label: t("h24") },
+                { value: "7d", label: t("d7") },
+                { value: "30d", label: t("d30") },
+              ]}
+              onChange={setRange}
+            />
+          )}
+        </>
+      }
+    />
+  );
+  if (recordingOff) {
     return (
       <div class="activity" data-part="activity">
-        <PageHead
-          title={t("title")}
-          actions={
-            <Button onClick={refresh} disabled={summary.loading}>
-              {t("refresh")}
-            </Button>
-          }
-        />
+        {head}
         <RecordOff />
       </div>
     );
   }
   return (
     <div class="activity" data-part="activity">
-      <PageHead
-        title={t("title")}
-        actions={
-          <Button onClick={refresh} disabled={summary.loading}>
-            {t("refresh")}
-          </Button>
-        }
-      />
-      <div class="usage-top">
+      {head}
+      {(picked || record) && (
         <div class="usage-filter">
           {picked && (
             <>
-              <FilterChip
-                part="usage-chip"
-                kind={kindWord(picked)}
-                name={nameOf(picked, value)}
-                onRemove={() => setAddress("")}
-              />
+              {picked === "device" && u && devices.length === 0 ? (
+                <EmptyDeviceFilter id={value} onRemove={() => setAddress("")} />
+              ) : (
+                <FilterChip
+                  part="usage-chip"
+                  kind={kindWord(picked)}
+                  name={nameOf(picked, value)}
+                  onRemove={() => setAddress("")}
+                />
+              )}
               <a href={`#/requests?${queryOf({ ...NO_FILTERS, [picked]: value })}`}>{t("seeThese")}</a>
             </>
           )}
           {record && <p class="usage-note">{t("starts", { when: record })}</p>}
         </div>
-        <div class="usage-range">
-          <Choices
-            label={t("range")}
-            value={range}
-            choices={[
-              { value: "24h", label: t("h24") },
-              { value: "7d", label: t("d7") },
-              { value: "30d", label: t("d30") },
-            ]}
-            onChange={(v) => setRange(v)}
-          />
-        </div>
-      </div>
+      )}
       <p class="usage-figures sr-only" aria-live="polite">
         {figures}
       </p>

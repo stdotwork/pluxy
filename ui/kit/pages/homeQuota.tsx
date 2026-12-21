@@ -60,9 +60,11 @@ const t = strings("home.quota", {
   gain: "+{n}%",
   gainTitle: "What {provider}'s {window} limit gets back, across its accounts",
   nothingComing: "Nothing to come back: every account has its full quota.",
+  partialReadings: "Reported limits are full. Some quota readings are unavailable.",
   noResetTimes: "No account has said when its quota resets.",
   noReadings: "No account reports its quota, so pluxy cannot say when it comes back.",
   nowLeft: "{n}% left",
+  nowPartial: "{n}% left across {count} of {total} accounts",
   left: "left",
   allOut: "All out",
   plansMore: "+{count}",
@@ -141,7 +143,7 @@ function MainPool(props: {
   pool: Pool;
   labelled: boolean;
   now: number;
-  requests: ReadonlyMap<string, number>;
+  requests?: ReadonlyMap<string, number>;
 }) {
   const { provider, pool, now } = props;
   const live = pool.members.filter((m) => m.condition.group !== "off");
@@ -177,11 +179,14 @@ function MainPool(props: {
               </li>
             ))}
           </ul>
-          <p class="hq-quiet">
-            {pool.access === "key"
-              ? requestsLine(live, props.requests)
-              : `${t("noWindows", { provider: provider.name })} ${requestsLine(live, props.requests)}.`}
-          </p>
+          {pool.access === "key" ? (
+            props.requests && <p class="hq-quiet">{requestsLine(live, props.requests)}</p>
+          ) : (
+            <p class="hq-quiet">
+              {t("noWindows", { provider: provider.name })}
+              {props.requests && ` ${requestsLine(live, props.requests)}.`}
+            </p>
+          )}
         </>
       )}
     </div>
@@ -203,7 +208,7 @@ function StandingBy(props: { provider: Provider; pool: Pool; serving?: Access })
   );
 }
 
-function ByProvider(props: { providers: Provider[]; now: number; requests: ReadonlyMap<string, number> }) {
+function ByProvider(props: { providers: Provider[]; now: number; requests?: ReadonlyMap<string, number> }) {
   return (
     <div class="hq-providers">
       {props.providers.map((p) => {
@@ -313,7 +318,7 @@ function AccountCard(props: {
   pool: Pool;
   serving?: Access;
   now: number;
-  requests: ReadonlyMap<string, number>;
+  requests?: ReadonlyMap<string, number>;
 }) {
   const { member: m, pool, now } = props;
   const group = m.condition.group;
@@ -330,7 +335,6 @@ function AccountCard(props: {
   });
   const waitingBars =
     group === "waiting" && !m.unchecked && memberBars.some(({ member }) => member.usedPercent !== undefined);
-  const used = props.requests.get(m.account.id) ?? 0;
   const balances =
     bars && m.windows?.state === "read"
       ? m.windows.limits.filter(isBalanceLimit).map((l) => ({ id: l.id, ...balanceLabel(l) }))
@@ -352,10 +356,8 @@ function AccountCard(props: {
         memberBars.map(({ window: w, member: pm }) => (
           <MiniBar key={w.seconds} member={pm} label={w.label} now={now} />
         ))
-      ) : bars && pool.quotaOnly ? null : bars ? (
-        <p class="hq-quiet">
-          {used === 0 ? t("noRequestsWeek") : t("requestsWeek", { count: used, n: used.toLocaleString() })}
-        </p>
+      ) : bars ? (
+        !pool.quotaOnly && props.requests && <p class="hq-quiet">{requestsLine([m], props.requests)}</p>
       ) : (
         <>
           <div class="hq-card-state">
@@ -381,7 +383,7 @@ function AccountCard(props: {
   );
 }
 
-function ByAccount(props: { providers: Provider[]; now: number; requests: ReadonlyMap<string, number> }) {
+function ByAccount(props: { providers: Provider[]; now: number; requests?: ReadonlyMap<string, number> }) {
   return (
     <div class="hq-groups">
       {props.providers.map((p) => {
@@ -489,13 +491,20 @@ function NowStrip(props: { providers: Provider[]; now: number }) {
       {props.providers.map((p) => {
         const main = p.pools.find((x) => x.serves);
         const first = main?.windows[0];
-        const left = first ? poolMaths(first.members, props.now).left : undefined;
+        const members = first?.members ?? [];
+        const left = poolMaths(members, props.now).left;
+        const count = members.filter((m) => m.usedPercent !== undefined).length;
+        const remaining = count === members.length ? "nowLeft" : "nowPartial";
         return (
           <li key={p.extension} class="hq-now-item" data-out={p.out ? "" : undefined}>
             <ProviderMark extension={p.extension || undefined} size="small" />
             <span class="hq-now-name">{p.name}</span>
             <span class="hq-now-left num">
-              {p.out ? t("allOut") : left !== undefined ? t("nowLeft", { n: left }) : ""}
+              {p.out
+                ? t("allOut")
+                : left !== undefined
+                  ? t(remaining, { n: left, count, total: members.length })
+                  : ""}
             </span>
           </li>
         );
@@ -504,11 +513,18 @@ function NowStrip(props: { providers: Provider[]; now: number }) {
   );
 }
 
-function quietAgenda(providers: Provider[]): "noReadings" | "noResetTimes" | "nothingComing" {
-  const members = providers.flatMap((p) => p.pools.flatMap((pool) => pool.windows.flatMap((w) => w.members)));
+function quietAgenda(
+  providers: Provider[],
+): "noReadings" | "noResetTimes" | "partialReadings" | "nothingComing" {
+  const pools = providers.flatMap((p) => p.pools.filter((pool) => pool.serves || pool.quotaOnly));
+  const members = pools.flatMap((pool) => pool.windows.flatMap((w) => w.members));
   const read = members.filter((m) => m.usedPercent !== undefined);
   if (read.length === 0) return "noReadings";
-  return read.some((m) => (m.usedPercent ?? 0) > 0) ? "noResetTimes" : "nothingComing";
+  if (read.some((m) => (m.usedPercent ?? 0) > 0)) return "noResetTimes";
+  const missingPool = pools.some(
+    (p) => !p.windows.length && p.members.some((m) => m.condition.group !== "off"),
+  );
+  return missingPool || read.length < members.length ? "partialReadings" : "nothingComing";
 }
 
 function ByTime(props: { providers: Provider[]; now: number }) {
@@ -553,7 +569,7 @@ export function QuotaGlance(props: {
   view: QuotaView;
   providers: Provider[];
   now: number;
-  requests: ReadonlyMap<string, number>;
+  requests?: ReadonlyMap<string, number>;
 }) {
   switch (props.view) {
     case "provider":

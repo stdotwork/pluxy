@@ -245,12 +245,16 @@ export function SetupPage(props: { options?: SetupOptions }) {
 
   if (!setup || !accountList || !facts || !at) {
     const failed = (loaded.phase === "failed" && !setup) || (accounts.phase === "failed" && !accountList);
+    const retry = () => {
+      setMoved(true);
+      reload();
+    };
     const pane = failed ? (
       <StatePane
         kind="failed"
         title={t("failed")}
         details={loaded.error ?? accounts.error}
-        primary={{ label: tryAgainWord(), onClick: reload }}
+        primary={{ label: tryAgainWord(), onClick: retry }}
       />
     ) : (
       <StatePane kind="loading" title={t("loading")} />

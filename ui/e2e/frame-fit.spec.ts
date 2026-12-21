@@ -132,3 +132,49 @@ test("the sidebar resizes by drag and by keys, keeps its width, and resets on do
   await expect.poll(width).toBe(start);
   await expect(handle).toHaveAttribute("aria-valuenow", String(start));
 });
+
+test("the default frame uses its bundled font and aligns the heading with the page", async ({ page }) => {
+  await core.mgmt("PUT", "/theme", { id: "" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openAt(page);
+  const title = page.locator('[data-part="page-title"]').first();
+  await expect(title).toHaveText("Home");
+  const typography = await title.evaluate(async (el) => {
+    await document.fonts.ready;
+    return {
+      family: getComputedStyle(el).fontFamily.split(",")[0],
+      loaded: [...document.fonts].some(
+        (font) => font.family.includes("Inter Variable") && font.status === "loaded",
+      ),
+    };
+  });
+  expect.soft(typography.family).toContain("Inter Variable");
+  expect.soft(typography.loaded).toBe(true);
+  for (const width of [1280, 390, 540, 541]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect
+      .poll(async () => {
+        const left = await title.evaluate((el) => el.getBoundingClientRect().left);
+        const start = await page.locator("main .home").evaluate((el) => el.getBoundingClientRect().left);
+        return Math.abs(left - start);
+      })
+      .toBeLessThan(1);
+    await expectStripHolds(page, "Home");
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    const selected = page.getByRole("radio", { name: "By provider", exact: true });
+    await refresh.focus();
+    await page.keyboard.press("Tab");
+    await expect(selected).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(refresh).toBeFocused();
+    if (width === 390) {
+      const center = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return r.y + r.height / 2;
+      };
+      await expect
+        .poll(async () => Math.abs((await title.evaluate(center)) - (await refresh.evaluate(center))))
+        .toBeLessThan(1);
+    }
+  }
+});

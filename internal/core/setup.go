@@ -475,9 +475,9 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 	if scannedAt != nil {
 		found.SignIns = scanSignIns(userHomeDir())
 	}
-	listen, _ := c.setupCoreTarget()
+	listen, _ := c.networkListen()
 	if listen != "" {
-		found.Core = setupCoreInfo(listen)
+		found.Core = setupCoreInfo(c.shownListen(listen))
 	}
 	c.setup.markConnect(found.Clients)
 	regs := c.Registries(ctx)

@@ -2,7 +2,7 @@
   .settings-column,
   .settings-groups {
     display: grid;
-    gap: calc(var(--s) * 6);
+    gap: calc(var(--s) * 5);
     align-content: start;
     min-width: 0;
   }
@@ -31,9 +31,9 @@
 
   .setting-group-head h2 {
     margin: 0;
-    color: var(--px-color-text-muted);
+    color: var(--px-color-text);
     font-size: var(--px-font-size-small);
-    font-weight: var(--px-font-weight-medium);
+    font-weight: var(--px-font-weight-strong);
   }
 
   .setting-group-about {
@@ -135,12 +135,12 @@
   }
 
   @container (max-width: 40em) {
-    .setting-group-card > .setting-row .setting-grid:has(.switch) {
+    .setting-group-card > .setting-row .setting-grid:has(.switch):not(:has(.setting-why)) {
       grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
     }
 
-    .setting-group-card > .setting-row .setting-grid:has(.switch) .setting-control {
+    .setting-group-card > .setting-row .setting-grid:has(.switch):not(:has(.setting-why)) .setting-control {
       justify-content: flex-end;
     }
   }

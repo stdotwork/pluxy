@@ -45,14 +45,14 @@ func clientToolPrograms(t *testing.T) string {
 		t.Skip("cargo is not on PATH, so the coding-tool add-ons cannot be built")
 	}
 	clientToolsOnce.Do(func() {
-		target := filepath.Join(os.TempDir(), "pluxy-apptools-target")
-		goEnv := exec.Command("go", "env", "GOCACHE")
-		goEnv.Env = clientToolsEnv
-		if out, err := goEnv.Output(); err == nil && strings.TrimSpace(string(out)) != "" {
-			target = filepath.Join(strings.TrimSpace(string(out)), "pluxy-apptools-target")
+		workspace, err := filepath.Abs(filepath.Join("..", "..", "coding-tools"))
+		if err != nil {
+			clientToolsErr = err
+			return
 		}
+		target := filepath.Join(workspace, "target")
 		cmd := exec.Command("cargo", "build", "--release", "--locked", "-p", "codex-setup", "-p", "claude-code", "-p", "opencode", "-p", "pi-setup", "-p", "omp-setup", "-p", "hermes-setup", "-p", "grok-setup", "-p", "claude-desktop", "-p", "gemini-setup", "-p", "aider-setup", "-p", "crush-setup", "-p", "kilo-setup")
-		cmd.Dir = filepath.Join("..", "..", "coding-tools")
+		cmd.Dir = workspace
 		cmd.Env = append(clientToolsEnv, "CARGO_TARGET_DIR="+target)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			clientToolsErr = err

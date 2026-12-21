@@ -3,7 +3,16 @@ import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
 import type { ConfigHistoryEntry } from "../kit/api/config";
 import type { CoreSettings } from "../kit/api/settings";
-import { freePort, goTo, goToId, openPanel, pageTitle, settingsModal, signIn, useCore } from "./support";
+import {
+  chooseSettingsSection,
+  freePort,
+  goTo,
+  goToId,
+  openPanel,
+  pageTitle,
+  signIn,
+  useCore,
+} from "./support";
 
 const core = useCore();
 test.use({ trace: "off", screenshot: "off", video: "off" });
@@ -193,7 +202,7 @@ test("leaving with edits in the file asks on a link, Back, a typed address and a
   const original = await editor(page).inputValue();
   await editor(page).fill(`${original} `);
 
-  await settingsModal(page).getByRole("link", { name: "Appearance", exact: true }).click();
+  await chooseSettingsSection(page, "Appearance");
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Stay", exact: true }).click();
   await expect(editor(page)).toHaveValue(`${original} `);
@@ -203,7 +212,7 @@ test("leaving with edits in the file asks on a link, Back, a typed address and a
   await expect(page).toHaveURL(/#\/settings\/config-file$/);
   await page.getByRole("button", { name: "Stay", exact: true }).click();
 
-  await settingsModal(page).getByRole("link", { name: "Logs & history", exact: true }).click();
+  await chooseSettingsSection(page, "Logs & history");
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Stay", exact: true }).click();
   await expect(pageTitle(page)).toHaveText("Config file");
@@ -527,21 +536,84 @@ test.describe("Replace key", () => {
     await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
   });
 
-  test("a lost reply says how to find the key, and Replace key stays off", async ({ page }) => {
-    await openPanel(page, core);
+  const rotatePath = "/v0/management/management-key/rotate";
+
+  async function replaceWithoutReply(page: Page) {
+    await openPanel(page, core, "/panel/#/settings/access");
     await signIn(page, core);
-    await goTo(page, "Keys & access");
-    await page.route("**/management-key/rotate", async (route) => {
-      const response = await route.fetch();
-      core.key = (await response.json()).value;
-      await route.abort("failed");
+    const attempts: string[] = [];
+    await page.route(`**${rotatePath}`, (route) => {
+      attempts.push(route.request().method());
+      return route.abort("failed");
     });
     await page.getByRole("button", { name: "Replace key", exact: true }).click();
     await page.getByRole("button", { name: "Yes, replace key", exact: true }).click();
-    await expect(page.getByText(/^pluxy did not answer, so the key may have been replaced\./)).toContainText(
-      "run pluxy key rotate-management --show-key on the computer pluxy runs on",
+    return attempts;
+  }
+
+  test("a lost reply says how to find the key, and Replace key stays off", async ({ page }) => {
+    const attempts = await replaceWithoutReply(page);
+    const keys = page.getByRole("region", { name: "Managing pluxy", exact: true });
+    const notice = keys.getByRole("status");
+    await expect(notice).toBeVisible();
+    await expect(notice).toHaveText(
+      "pluxy did not answer, so the key may have been replaced. Sign in again with the old key. If it is refused, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new key and shows it once.",
     );
-    await expect(page.getByRole("button", { name: "Replace key", exact: true })).toBeDisabled();
+    await expect(keys.getByRole("button", { name: "Replace key", exact: true })).toBeDisabled();
+    expect(attempts).toEqual(["POST"]);
+  });
+
+  test("a rejected read after a lost reply shows recovery steps on Sign in without replacing again", async ({
+    page,
+  }) => {
+    const lost = page.waitForEvent("requestfailed", (request) => request.url().endsWith(rotatePath));
+    await page.route("**/v0/management/settings/schema", async (route) => {
+      await lost;
+      await route.fulfill({
+        status: 401,
+        json: { error: { code: "unauthorized", message: "Not signed in" } },
+      });
+    });
+    const attempts = await replaceWithoutReply(page);
+    await expect(page.getByRole("heading", { name: "Sign in to pluxy", exact: true })).toBeVisible();
+    const alert = page.getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert).toHaveText(
+      "pluxy no longer accepts the management key this page was using. Sign in with the current one.",
+    );
+    const hint = page.locator('[data-part="signin-where"]');
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveText(
+      "If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new key and shows it once, and the old one stops working.",
+    );
+    await expect(page.getByRole("button", { name: "Replace key", exact: true })).toHaveCount(0);
+    expect(attempts).toEqual(["POST"]);
+  });
+
+  test("core accepts one replacement and the new key works after a lost reply", async ({ page }) => {
+    await openPanel(page, core, "/panel/#/settings/access");
+    await signIn(page, core);
+    const attempts: string[] = [];
+    let status: number | undefined;
+    let replacement = "";
+    await page.route(`**${rotatePath}`, async (route) => {
+      attempts.push(route.request().method());
+      if (attempts.length === 1) {
+        const response = await route.fetch();
+        status = response.status();
+        if (status === 200) replacement = (await response.json()).value;
+      }
+      await route.abort("failed");
+    });
+    const lost = page.waitForEvent("requestfailed", (request) => request.url().endsWith(rotatePath));
+    await page.getByRole("button", { name: "Replace key", exact: true }).click();
+    await page.getByRole("button", { name: "Yes, replace key", exact: true }).click();
+    await lost;
+    expect(status).toBe(200);
+    expect(typeof replacement === "string" && replacement.length > 0 && replacement !== core.key).toBe(true);
+    core.key = replacement;
+    expect((await core.mgmt("GET", "/status")).status).toBe(200);
+    expect(attempts).toEqual(["POST"]);
   });
 });
 
@@ -685,7 +757,7 @@ for (const theme of THEMES) {
         await fits(page);
         await shot(page, "config-refresh-ask");
         await page.getByRole("button", { name: "Cancel", exact: true }).click();
-        await settingsModal(page).getByRole("link", { name: "Logs & history", exact: true }).click();
+        await chooseSettingsSection(page, "Logs & history");
         await expect(leaveQuestion(page)).toBeVisible();
         await shot(page, "config-leave-ask");
         await page.getByRole("button", { name: "Stay", exact: true }).click();

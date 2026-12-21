@@ -974,6 +974,7 @@ test("a linked device shows its home, the connection and when it linked, and Unl
   expect(m.text()).toContain("Online");
   expect(m.text()).toContain("At http://192.168.1.20:7589");
   expect(m.text()).toContain("Linked 5m ago");
+  expect(m.text()).not.toContain("pluxy keeps trying to reconnect");
   expect(m.text()).not.toContain("Let your other computers link");
   await w.click(button(m.root, "Unlink"));
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
@@ -981,6 +982,16 @@ test("a linked device shows its home, the connection and when it linked, and Unl
   expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
   expect(m.text()).toContain("Let your other computers link");
   expect(m.text()).not.toContain("could not be reached");
+});
+
+test("reconnect guidance clears when a device gets back online", async () => {
+  const w = world({ devices: standalone(), link: { ...linked, connection: "connecting" } });
+  const m = await w.mount();
+  expect(m.text()).toContain("pluxy keeps trying to reconnect");
+  w.state.link = linked;
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Online");
+  expect(m.text()).not.toContain("pluxy keeps trying to reconnect");
 });
 
 test("an offline device says the last error, and an unlink the home did not hear says so", async () => {
@@ -992,6 +1003,8 @@ test("an offline device says the last error, and an unlink the home did not hear
   const m = await w.mount();
   expect(m.text()).toContain("Offline");
   expect(m.text()).toContain("Last error: the home cannot be reached: connection refused");
+  expect(m.text()).toContain("pluxy keeps trying to reconnect");
+  expect(m.text()).toContain("Your home needs to be online to renew shared sign-ins.");
   await w.click(button(m.root, "Unlink"));
   await w.click(button(m.root, "Yes, unlink"));
   expect(m.text()).toContain("server could not be reached, so it still lists this pluxy");
@@ -1258,7 +1271,7 @@ for (const view of MAP_VIEWS) {
     expect(details.textContent).toContain("pluxy ext install <id> on studio");
     expect(details.textContent).toContain("Accounts it cannot use yet");
     expect(details.textContent).toContain("Work Codex");
-    expect(details.textContent).toContain("Not sent to the home yet");
+    expect(details.textContent).toContain("Request counts unavailable");
     await w.click(button(details, "Remove"));
     await w.click(button(m.root, "Yes, remove"));
     expect(w.calls.some((c) => c.method === "DELETE" && c.path === `/devices/${lackingBox.id}`)).toBe(true);
@@ -1323,7 +1336,7 @@ test("a device's request count shows where the map keeps room for it, and never 
   for (const view of ["timeline", "cards"] as const) {
     const m = await w.mountTree(<DevicesMap map={counted} view={view} details={() => null} />);
     const slots = all(m.root, "span").filter((s) => attr(s, "data-part") === "device-usage");
-    expect(slots.map((s) => s.textContent)).toEqual(["42 requests", "–Not sent to the home yet"]);
+    expect(slots.map((s) => s.textContent)).toEqual(["42 requests", "–Request counts unavailable"]);
   }
 });
 
@@ -1343,16 +1356,36 @@ test("the timeline keeps a device's full name in a tooltip, beside the chip nami
   expect(chip?.textContent).toContain("Lacks ChatGPT (Codex)");
 });
 
-test("a device's requests in the last hour fill its map slot, and its details link to its usage", async () => {
-  const w = world({ devices: standalone() });
-  const reported = { ...laptop, requests: { last_hour: 3, today: 12 } };
-  const map = coreMap("server", { devices: [reported], requests: [], accounts: [] }, []);
-  expect(map.devices[0]?.requests).toBe(3);
-  const m = await w.mountTree(<DevicesMap map={map} view="cards" details={() => null} />);
-  expect(nodeOf(m.root, `device:${laptop.id}`).textContent).toContain("3 requests");
-  await w.click(nodeOf(m.root, `device:${laptop.id}`));
-  const link = all(region(m.root) as FakeNode, "a").find((a) => a.textContent === "3 requests");
-  expect(attr(link as FakeNode, "href")).toBe(`#/usage?device=${laptop.id}`);
+for (const view of [...MAP_VIEWS, "list"]) {
+  test(`${view}: device details show both request counts and open usage for that device`, async () => {
+    const reported = { ...laptop, requests: { last_hour: 3, today: 12 } };
+    const w = world({ devices: { ...standalone(), devices: [reported] }, view });
+    const m = await w.mount();
+    if (view !== "list") {
+      const node = nodeOf(m.root, `device:${laptop.id}`);
+      if (view === "cards") expect(node.textContent).toContain("3 requests");
+      await w.click(node);
+    }
+    const row = view === "list" ? m.root : region(m.root);
+    if (!row) throw new Error("missing device details");
+    expect(row.textContent).toContain("3 requests in the last hour");
+    expect(row.textContent).toContain("12 requests today");
+    expect(m.text()).toContain("Today starts at midnight on your home computer.");
+    const links = all(row, "a").filter((a) => a.textContent === "View usage");
+    expect(links.map((a) => attr(a, "href"))).toEqual([`#/usage?device=${laptop.id}`]);
+  });
+}
+
+test("the list distinguishes zero requests from missing counts and follows updates", async () => {
+  const w = world({ devices: { ...standalone(), devices: [laptop] } });
+  const m = await w.mount();
+  expect(m.text()).not.toContain("0 requests");
+  expect(m.text()).not.toContain("View usage");
+  w.state.devices.devices = [{ ...laptop, requests: { last_hour: 1, today: 0 } }];
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("1 request in the last hour");
+  expect(m.text()).toContain("0 requests today");
+  expect(m.text()).toContain("View usage");
 });
 
 test("the home's wires leave from ports spread along its edge, centred, and never wider than the node", () => {

@@ -164,15 +164,31 @@ test("a working button keeps its label and width, shows a mark after a moment an
     await held;
     await route.fallback();
   });
-  await watchBusyMarks(page);
   const button = turnOff(page);
   const before = await button.boundingBox();
+  const initialMark = await button.evaluateHandle((element) => {
+    const initial = { opacity: "", delay: 0 };
+    const observer = new MutationObserver(() => {
+      const mark = element.querySelector(".b-button-spinner");
+      if (!mark) return;
+      observer.disconnect();
+      initial.opacity = getComputedStyle(mark).opacity;
+      const show = mark
+        .getAnimations()
+        .find((a) => a instanceof CSSAnimation && a.animationName === "b-show");
+      initial.delay = show?.effect?.getTiming().delay ?? 0;
+    });
+    observer.observe(element, { childList: true, subtree: true });
+    return initial;
+  });
   await button.click();
   await expect(button).toHaveAttribute("aria-busy", "true");
   await expect(button).toHaveText("Turn off");
   const mark = button.locator(".b-button-spinner");
   await expect(mark).toHaveCount(1);
-  expect(await mark.evaluate((m) => getComputedStyle(m).opacity)).toBe("0");
+  const { opacity, delay } = await initialMark.jsonValue();
+  expect(opacity).toBe("0");
+  expect(delay).toBeGreaterThan(0);
   await expect
     .poll(() => mark.evaluate((m) => Number.parseFloat(getComputedStyle(m).opacity)))
     .toBeGreaterThan(0);

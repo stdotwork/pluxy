@@ -470,14 +470,16 @@ type TestRequest struct {
 }
 
 type TestResult struct {
-	OK           bool       `json:"ok"`
-	Model        string     `json:"model"`
-	Served       string     `json:"served_model,omitempty"`
-	LatencyMS    int64      `json:"latency_ms"`
-	Reply        string     `json:"reply,omitempty"`
-	FinishReason string     `json:"finish_reason,omitempty"`
-	Usage        *llm.Usage `json:"usage,omitempty"`
-	Error        *llm.Error `json:"error,omitempty"`
+	QuotaCheck   bool                  `json:"quota_check,omitempty"`
+	Limits       []protocol.QuotaLimit `json:"limits,omitempty"`
+	OK           bool                  `json:"ok"`
+	Model        string                `json:"model"`
+	Served       string                `json:"served_model,omitempty"`
+	LatencyMS    int64                 `json:"latency_ms"`
+	Reply        string                `json:"reply,omitempty"`
+	FinishReason string                `json:"finish_reason,omitempty"`
+	Usage        *llm.Usage            `json:"usage,omitempty"`
+	Error        *llm.Error            `json:"error,omitempty"`
 }
 
 type TestReply struct {

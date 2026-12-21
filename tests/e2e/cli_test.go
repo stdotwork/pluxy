@@ -185,8 +185,9 @@ func TestCLIExitCodes(t *testing.T) {
 func TestCLIServe(t *testing.T) {
 	t.Parallel()
 	u := newUpstream(t)
+	saved := fmt.Sprintf("127.0.0.1:%d", freePort(t))
 	cfg := map[string]any{
-		"listen":         "127.0.0.1:0",
+		"listen":         saved,
 		"client_keys":    []string{clientKey},
 		"management_key": managementKeyHash,
 		"extension": map[string]any{
@@ -204,12 +205,13 @@ func TestCLIServe(t *testing.T) {
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	base, _, err := startCoreArgv(t, filepath.Join(binDir, "pluxy"), "serve", "--config", path)
+	base, _, err := startCoreArgv(t, filepath.Join(binDir, "pluxy"), "serve", "--config", path, "-listen", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := runCLI(t, nil, "status", "--url", base, "--key", managementKey); r.code != 0 {
-		t.Errorf("status of a core started with pluxy serve: %s", r)
+	want := "answers at " + strings.TrimPrefix(base, "http://") + "; " + saved + " is saved for the next restart"
+	if r := runCLI(t, nil, "status", "--url", base, "--key", managementKey); r.code != 0 || !strings.Contains(r.stdout, want) {
+		t.Errorf("status of a core started with pluxy serve -listen: %s; want %q", r, want)
 	}
 }
 

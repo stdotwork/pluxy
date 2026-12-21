@@ -220,8 +220,11 @@ Errors go to standard error as `{"error":{"code","message"}}`, with the exit cod
 
 ### `pluxy version`
 
-Prints `pluxy <version> (<commit>, <date>)` and exits. A build made without the version recorded
-prints `pluxy dev (no commit or build date recorded)`. With `--json`, prints
+Prints `pluxy <version> (<commit>, <date>)` and exits. A build from a git checkout that no release
+stamped, such as `go build ./cmd/pluxy` or `make build`, reports Go's version for the commit, such as
+`v0.0.0-20261220043126-f4c4e4fd379e`, with `+dirty` added when the tree had changes, and the commit
+and its time. A build made without the version recorded, such as one from a folder with no git
+history, prints `pluxy dev (no commit or build date recorded)`. With `--json`, prints
 `{"version":"...","commit":"...","built":"..."}` and exits 0. `pluxy -version` (with `--json` too)
 does the same.
 
@@ -390,13 +393,14 @@ These commands work on this computer's own pluxy, found through its config file,
 Installs the service for the config file (`--config`, else the config in pluxy's home), writing a first config when there is none, and starts it. On Linux it writes the
 systemd user unit `pluxy.service` in `~/.config/systemd/user/` (`$XDG_CONFIG_HOME/systemd/user/`
 when that is set), with the `PATH` the command ran with, so the coding tools setup looks for are
-found. To start before anyone signs in it turns on lingering for your user
+found, less duplicate folders and temporary ones (under `/tmp`, `/var/tmp`, `/dev/shm`, `/run/user`,
+`/var/folders` or the folder `TMPDIR` names). To start before anyone signs in it turns on lingering for your user
 (`loginctl enable-linger`); when the system refuses, the service starts at sign-in instead, which
 needs nothing more, and the command ends with an optional line naming the `sudo` command that turns
 lingering on. On Windows it registers the sign-in task
 `pluxy-<your user's SID>` for your user only, which runs whether or not the computer is on battery.
 On macOS it writes the launch agent `~/Library/LaunchAgents/dev.pluxy.core.plist`, with the `PATH`
-the command ran with, and loads it into your sign-in session (`launchctl bootstrap gui/<uid>`, or
+the command ran with (less the same folders), and loads it into your sign-in session (`launchctl bootstrap gui/<uid>`, or
 `user/<uid>` when nobody is signed in at the screen, as over SSH); launchd's own messages about it go
 to `logs/launchd.log` beside the config.
 It waits until core answers at the config's `listen` address, or prints the service's last log
@@ -1047,11 +1051,13 @@ Forget what routing holds against an account.
 
 ### `pluxy account test <id>`
 
-Send one small request through an account. An account that only shows its quota (`quota_only`) takes none: core refuses it and the command exits 2. A test that works also ends a `needs_login` ban routing put on the account; a `banned` one stays.
+For a Claude OAuth subscription, pluxy asks for fresh usage limits and shows how much is left. A successful check means Anthropic returned usage information. It does not confirm that a model can answer or clear a sign-in ban. Some setup tokens cannot read usage.
+
+To send a small request instead, specify a model with `--model`. Other accounts send a request by default. An account that only shows its quota (`quota_only`) takes none: core refuses it and the command exits 2. A model reply also ends a `needs_login` ban routing put on the account; a `banned` one stays.
 
 | Flag | What it does |
 | --- | --- |
-| `--model <value>` | the model to ask (default: one the account serves) |
+| `--model <value>` | send a request to this model even for a Claude subscription |
 
 ### `pluxy account quota <id>`
 
@@ -1497,10 +1503,10 @@ It needs no core. `--kind` says what the package adds:
 - `provider`: a Go module with `pluxy-extension.json` (programs under `bin/` for this platform and
   the other common ones, the protocol this core speaks), `main.go` (a provider on pluxy's SDK that
   answers its one model, `<name>-model`, with a fixed reply and calls no upstream) and `main_test.go`
-  (pluxy's conformance kit; `go test` runs it). Its `go.mod` requires pluxy's SDK at the commit this
-  `pluxy` was built from; with `--sdk`, or when the build does not know its commit, it builds against
-  a pluxy checkout instead (without `--sdk` it then refuses, exit 2). It then runs `go mod tidy`; when
-  that fails, it says why and how to go on, and the files stay.
+  (run `go test` for pluxy's conformance kit). Its `go.mod` requires pluxy's SDK at this build's Go
+  module version, the release tag or Go's pseudo-version for an untagged commit. Use `--sdk` to
+  build against a checkout instead. A build without a module version requires `--sdk` (exit 2 if
+  omitted). If `go mod tidy` fails, the files stay and pluxy explains how to continue.
 - `theme`: a package with one theme, `themes/<name>.json`, that installs as it is.
 - `hook`: a Go module like `provider`'s (the same `go.mod`, `--sdk` and `go mod tidy`), with
   `pluxy-extension.json` (one `request` `gate` hook, `blocked-word`, that asks only for the last message,
@@ -1524,7 +1530,7 @@ It needs no core. `--kind` says what the package adds:
 | --- | --- |
 | `--id <value>` | the package's ID, publisher/name (default: `local/` and the folder's name, in lower case) |
 | `--kind <value>` | what the package adds: `provider`, `theme`, `rules`, `hook`, `router` or `command` |
-| `--sdk <value>` | pluxy's repository root, for a provider, hook, router or command to build against instead of this build's commit |
+| `--sdk <value>` | pluxy's repository root, for a provider, hook, router or command to build against instead of this build's Go module version |
 | `--json` | print the package's ID, kind, folder and next steps as one JSON object on standard output; errors go to standard error as `{"error":{"code","message"}}` |
 
 With `--json` it prints one JSON object on standard output and nothing on standard error:

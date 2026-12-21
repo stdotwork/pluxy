@@ -780,6 +780,7 @@ test("pluxy not answering puts a pane with Try again on a settings page", async 
 test("remote management and listen rows say what they are in plain words, with their place in the file", async () => {
   const acc = await world().access();
   const remote = row(acc.root, "Let other computers manage pluxy");
+  expect(remote.textContent).toContain("from any computer that can reach it");
   expect(remote.textContent).toContain("only the computer pluxy runs on can");
   expect(remote.textContent).toContain("Takes effect at once");
   expect(withClass(remote, "setting-key")[0]?.textContent).toBe("management_allow_remote");
@@ -821,6 +822,9 @@ test("Open to other computers reflects the saved address and toggles 0.0.0.0 / 1
   const emptyHost = world(undefined, undefined, false, { settings: { listen: ":8443" } });
   const m2 = await emptyHost.network();
   expect(openSwitch(m2.root).checked).toBe(true);
+  expect(row(m2.root, "Open to other computers").textContent).toContain(
+    "A firewall or your network settings may block the connection.",
+  );
   await toggle(openSwitch(m2.root), false);
   await settle();
   expect(patchesIn(emptyHost.calls)).toEqual([{ listen: "127.0.0.1:8443" }]);
@@ -1034,12 +1038,12 @@ test("a new port saves without asking when the host follows the core's address f
   expect(patchesIn(w.calls)).toEqual([{ listen: "127.0.0.1:9000" }, { listen: "localhost:9001" }]);
 });
 
-test("an address other computers can open says they cannot sign in while remote management is off", async () => {
+test("a network listener warns about remote sign-in without promising access", async () => {
   const { root } = await world(() => undefined, undefined, false, {
     settings: { listen: "0.0.0.0:8317", management_allow_remote: false },
   }).network();
   expect(row(root, "Address and port").textContent).toContain(
-    "cannot sign in until Let other computers manage pluxy is on",
+    "Other computers cannot sign in until Let other computers manage pluxy is on.",
   );
   const on = await world(() => undefined, undefined, false, {
     settings: { listen: "0.0.0.0:8317", management_allow_remote: true },
@@ -1057,7 +1061,7 @@ test("a saved address that waits for a restart still says other computers cannot
   }).network();
   const text = row(root, "Address and port").textContent;
   expect(text).toContain("Saved. Until pluxy restarts, it answers at 127.0.0.1:8317.");
-  expect(text).toContain("cannot sign in until Let other computers manage pluxy is on");
+  expect(text).toContain("Other computers cannot sign in until Let other computers manage pluxy is on.");
 });
 
 const HISTORY = {

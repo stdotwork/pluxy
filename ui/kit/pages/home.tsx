@@ -6,7 +6,7 @@ import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import { Button, clockText, Empty, LinkButton, SegmentedControl } from "../base";
 import { Slot } from "../extensions/slot";
-import type { Reply } from "../host";
+import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
   accountCondition,
@@ -14,6 +14,7 @@ import {
   accountReason,
   type Outcome,
   ProviderMark,
+  RefreshButton,
   StaleNotice,
   StatePane,
   tryAgainWord,
@@ -41,7 +42,7 @@ import {
   weekStart,
 } from "./home.helpers";
 import { Activity } from "./homeActivity";
-import { InFlightNow } from "./homeInFlight";
+import { InFlightNow, READ_MS } from "./homeInFlight";
 import { isQuotaView, QuotaGlance, type QuotaView, quotaViewChoices, quotaViewLabel } from "./homeQuota";
 import { StaleToolsNotice } from "./network";
 import { NotSignedIn, notSignedIn } from "./notSignedIn";
@@ -52,9 +53,10 @@ const HOME_KINDS = 4;
 
 const t = strings("home", {
   title: "Home",
-  refresh: "Refresh",
   updated: "Updated {when}",
   checking: "Checking pluxy…",
+  readLate: "pluxy did not answer in time.",
+  noReply: "pluxy sent an empty reply.",
   unreachable: "Cannot reach pluxy.",
   unreachableHelp: "Check that pluxy is running, then try again.",
   noList: "pluxy could not list its accounts.",
@@ -99,10 +101,10 @@ const LOADING: Round = {
   last: { phase: "loading" },
 };
 
-function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body?: B) => T, at: number): Read<T> {
+function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T> {
   const error = problem(r);
-  if (error === undefined) return { phase: "ready", data: pick(r.body), at };
-  return { phase: "failed", data: prev.data, error, status: r.status, at: prev.at };
+  if (error === undefined && r.body != null) return { phase: "ready", data: pick(r.body), at: Date.now() };
+  return { phase: "failed", data: prev.data, error: error ?? t("noReply"), status: r.status, at: prev.at };
 }
 
 const unreachable = (): Reply<never> => ({ status: 0, error: { code: "unreachable", message: "" } });
@@ -120,24 +122,37 @@ function useRound() {
   }, []);
   const run = useCallback((): Promise<void> => {
     if (inflight.current) return inflight.current;
+    setRound((prev) => ({
+      ...prev,
+      week: { ...prev.week, phase: "loading" },
+      failed: { ...prev.failed, phase: "loading" },
+      last: prev.last.data?.length ? prev.last : { ...prev.last, phase: "loading" },
+    }));
+    let refused = false;
+    const read = async <T,>(
+      request: Promise<Reply<T>>,
+      update: (prev: Round, r: Reply<T>) => Partial<Round>,
+    ) => {
+      const reply = await answerWithin(request, READ_MS, t("readLate")).catch(unreachable);
+      if (!live.current || refused) return;
+      if (reply.status === 401) {
+        refused = true;
+        return unauthorized();
+      }
+      setRound((prev) => ({ ...prev, ...update(prev, reply) }));
+    };
     const p = (async () => {
-      const [a, s, w, f, l] = await Promise.all([
-        api.accounts().catch(unreachable),
-        api.status().catch(unreachable),
-        api.usage(usageQuery()).catch(unreachable),
-        api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ).catch(unreachable),
-        api.usageEventsBefore({}, 0, 1).catch(unreachable),
+      await Promise.all([
+        read(api.accounts(), (prev, r) => ({ accounts: settle(prev.accounts, r, (b) => b.accounts ?? []) })),
+        read(api.status(), (prev, r) => ({ status: settle(prev.status, r, (b) => b) })),
+        read(api.usage(usageQuery()), (prev, r) => ({ week: settle(prev.week, r, (b) => b) })),
+        read(api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ), (prev, r) => ({
+          failed: settle(prev.failed, r, (b) => b.events ?? []),
+        })),
+        read(api.usageEventsBefore({}, 0, 1), (prev, r) => ({
+          last: settle(prev.last, r, (b) => b.events ?? []),
+        })),
       ]);
-      if (!live.current) return;
-      if ([a, s, w, f, l].some((r) => r.status === 401)) return unauthorized();
-      const at = Date.now();
-      setRound((prev) => ({
-        accounts: settle(prev.accounts, a, (b) => b?.accounts ?? [], at),
-        status: settle(prev.status, s, (b) => b as Status, at),
-        week: settle(prev.week, w, (b) => b as UsageSummary, at),
-        failed: settle(prev.failed, f, (b) => b?.events ?? [], at),
-        last: settle(prev.last, l, (b) => b?.events ?? [], at),
-      }));
     })().finally(() => {
       inflight.current = undefined;
     });
@@ -146,7 +161,7 @@ function useRound() {
   }, [api, unauthorized]);
   const again = useCallback(async () => {
     await inflight.current;
-    await run();
+    if (live.current) await run();
   }, [run]);
   useEffect(() => {
     void run();
@@ -378,7 +393,8 @@ export function HomePage() {
   const list = accounts.data;
   const running = runningExtensions(status.data);
   const statusFailed = status.phase === "failed" && status.data === undefined;
-  const grouped = list && groupAccounts(list, running, now, statusFailed);
+  const grouped =
+    list && status.phase !== "loading" ? groupAccounts(list, running, now, statusFailed) : undefined;
   const windows = useWindows(
     grouped && [
       ...grouped.groups.waiting,
@@ -409,6 +425,7 @@ export function HomePage() {
       actions={
         <>
           <Freshness at={accounts.at} />
+          <RefreshButton onClick={refresh} />
           {hasAccounts && (
             <SegmentedControl
               label={quotaViewLabel()}
@@ -417,15 +434,12 @@ export function HomePage() {
               onChange={setView}
             />
           )}
-          <Button variant="ghost" icon="refresh" onClick={refresh}>
-            {t("refresh")}
-          </Button>
         </>
       }
     />
   );
 
-  if (accounts.phase === "loading") {
+  if (accounts.phase === "loading" || (hasAccounts && status.phase === "loading")) {
     return (
       <>
         {head}
@@ -445,7 +459,7 @@ export function HomePage() {
           kind="failed"
           title={nothing ? t("unreachable") : t("noList")}
           details={accounts.error}
-          primary={{ label: tryAgainWord(), onClick: run }}
+          primary={{ label: tryAgainWord(), onClick: again }}
         >
           {nothing && t("unreachableHelp")}
         </StatePane>
@@ -489,7 +503,11 @@ export function HomePage() {
   const lastAt = last.data?.[0]?.timestamp;
   const facts = countsLine({
     counts: grouped.counts,
-    last: lastAt ? relativeTime(new Date(lastAt), Math.max(now, Date.parse(lastAt))) : undefined,
+    last: lastAt
+      ? relativeTime(new Date(lastAt), Math.max(now, Date.parse(lastAt)))
+      : last.phase === "ready" && week.phase === "ready"
+        ? undefined
+        : null,
     verdict: verdict.kind,
     back: grouped.firstBack === undefined ? undefined : clockText(grouped.firstBack, now),
   });
@@ -498,7 +516,9 @@ export function HomePage() {
   const refusedConfig =
     config && config.desired.revision !== config.active.revision ? config.desired : undefined;
   const ids = list.flatMap(accountIdentities);
-  const requests = new Map((record?.accounts ?? []).map((g) => [g.name, g.total_requests]));
+  const requests = record?.enabled
+    ? new Map(record.accounts.map((g) => [g.name, g.total_requests]))
+    : undefined;
 
   return (
     <>
@@ -507,7 +527,7 @@ export function HomePage() {
       <div class="home" data-stale={stale ? "" : undefined}>
         <StatusLine verdict={verdict} facts={facts} />
         {stale ? (
-          <StaleNotice at={stale.at} error={stale.error} onRetry={run} />
+          <StaleNotice at={stale.at} error={stale.error} onRetry={again} />
         ) : (
           refusedConfig &&
           config && (
@@ -533,7 +553,6 @@ export function HomePage() {
           pollMs={HOME_POLL_MS}
         />
         <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
-        <NotSignedIn services={notSignedIn(packages, list)} />
         <section class="home-quota" data-part="home-quota" data-view={view} aria-label={t("quota")}>
           <header class="home-section-head">
             <h2 class="home-section-title">{t("quota")}</h2>
@@ -546,15 +565,15 @@ export function HomePage() {
         </section>
         <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
         <Activity
-          week={record}
-          weekFailed={week.phase === "failed" && !record ? week.error : undefined}
-          failed={failed.data}
+          week={week}
+          failed={failed}
           failedRead={FAILED_READ}
           accounts={list}
           keys={keys}
           clients={setup?.found.clients}
-          onRetry={run}
+          onRetry={again}
         />
+        <NotSignedIn services={notSignedIn(packages, list)} />
       </div>
     </>
   );

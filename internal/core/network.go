@@ -30,11 +30,14 @@ const (
 )
 
 func (c *Core) networkListen() (string, bool) {
-	listen := c.ListenAddr()
-	if listen == "" {
-		listen, _ = c.setupCoreTarget()
+	cfg := c.Config()
+	if bound := c.takenBound(cfg.Listen); bound != "" {
+		return bound, cfg.TLS.Enable
 	}
-	return listen, c.Config().TLS.Enable
+	if bound := c.ListenAddr(); bound != "" {
+		return bound, cfg.TLS.Enable
+	}
+	return c.setupCoreTarget()
 }
 
 func networkMethods(configPath string, getenv func(string) string, listen func() (string, bool), shown func(string) string, logf func(string, ...any), shareEnded func()) network.Methods {
