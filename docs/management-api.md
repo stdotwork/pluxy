@@ -263,6 +263,13 @@ as passed on, and its wrong keys go on the same count of 50.
   that takes no body ignores one. Times are RFC 3339, in UTC except `desired.at` and `active.at` in
   `GET /status`, which carry the server's own offset. Durations are whole milliseconds in fields
   ending `_ms`.
+- **Compression.** A JSON reply of 1 KiB or more is sent gzip-compressed (`Content-Encoding: gzip`,
+  with `Vary: Accept-Encoding`) when the call's `Accept-Encoding` allows gzip; a smaller reply, and
+  every reply to a call that does not allow gzip, is sent as it is. A reply's `ETag` is the same
+  either way, so it can go back in `If-Match`. The streams (`GET /events`, a `stream` run of
+  `POST /extensions/commands/run`, the JSON lines of `GET /usage/export`) and log file downloads are
+  never compressed, and each event or line arrives as soon as core writes it. Browsers, Go's
+  `net/http` and `curl --compressed` decode a gzip reply on their own.
 - **Unknown fields.** These calls refuse a field they do not know, and anything after the one JSON
   object, with 400 `invalid_request`: `POST /models/refresh`, `POST /config/validate`, `PUT /config`,
   `PATCH /settings`, `POST /setup/apply`, `POST /setup/skip`, `POST /setup/import`, `POST /setup/switch`,

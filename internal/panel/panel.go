@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/gzipped"
 	"github.com/stdotwork/pluxy/internal/mediatype"
 )
 
@@ -49,10 +50,12 @@ func Built(assets fs.FS) bool {
 }
 
 type file struct {
-	body  []byte
-	etag  string
-	kind  string
-	cache string
+	body       []byte
+	etag       string
+	zipped     []byte
+	zippedETag string
+	kind       string
+	cache      string
 }
 
 var contentHashed = regexp.MustCompile(`-[0-9a-z]{8}\.[0-9a-z]+$`)
@@ -76,7 +79,12 @@ func Handler(assets fs.FS, pagesOrigin func(*http.Request) string) http.Handler 
 		if contentHashed.MatchString(path.Base(name)) {
 			cache = "public, max-age=31536000, immutable"
 		}
-		files[name] = file{body: body, etag: `"` + hex.EncodeToString(sum[:12]) + `"`, kind: kind, cache: cache}
+		tag := hex.EncodeToString(sum[:12])
+		f := file{body: body, etag: `"` + tag + `"`, kind: kind, cache: cache}
+		if z, ok := gzipped.Compress(body); ok {
+			f.zipped, f.zippedETag = z, `"`+tag+`-gzip"`
+		}
+		files[name] = f
 		return nil
 	})
 	_, built := files["index.html"]
@@ -118,9 +126,17 @@ func Handler(assets fs.FS, pagesOrigin func(*http.Request) string) http.Handler 
 			http.NotFound(w, r)
 			return
 		}
+		body, etag := f.body, f.etag
+		if f.zipped != nil {
+			h.Add("Vary", "Accept-Encoding")
+			if gzipped.Accepted(r.Header) {
+				body, etag = f.zipped, f.zippedETag
+				h.Set("Content-Encoding", "gzip")
+			}
+		}
 		h.Set("Content-Type", f.kind)
-		h.Set("ETag", f.etag)
+		h.Set("ETag", etag)
 		h.Set("Cache-Control", f.cache)
-		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.body))
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
 	})
 }
