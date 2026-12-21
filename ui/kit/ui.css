@@ -59,6 +59,16 @@
     font-variant-numeric: tabular-nums;
   }
 
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (pointer: coarse) {
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+      font-size: 16px;
+    }
+  }
+
   *,
   *::before,
   *::after {
