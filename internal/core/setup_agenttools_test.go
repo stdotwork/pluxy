@@ -479,8 +479,8 @@ func TestAgentToolsFollowTheProgramCoreRunsFromAndLeaveAMatchingEntryAlone(t *te
 	if code, off, body := agentToolsCall(t, second.Management(), "claude-code", `{"on":false}`); code != http.StatusOK || off.Client.AgentTools != management.AgentToolsOff {
 		t.Fatalf("agent tools off after the move = %d %s", code, body)
 	}
-	if got := readFileOr(user); strings.Contains(got, "pluxy") {
-		t.Errorf("the user file after agent tools off:\n%s", got)
+	if _, err := os.Lstat(user); !os.IsNotExist(err) {
+		t.Errorf("expected the user file created by Connect to be removed after agent tools were turned off, got %v", err)
 	}
 	if code, _, body := agentToolsCall(t, second.Management(), "claude-code", `{"on":true}`); code != http.StatusOK {
 		t.Fatalf("agent tools on after the move = %d %s", code, body)
