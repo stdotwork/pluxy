@@ -6,10 +6,10 @@
   "summary": "Claude models with a Claude subscription or an Anthropic API key.",
   "protocol": [0],
   "programs": {
-    "linux/amd64": "claude",
-    "linux/arm64": "claude",
-    "darwin/amd64": "claude",
-    "darwin/arm64": "claude",
-    "windows/amd64": "claude.exe"
+    "linux/amd64": "pluxy-claude",
+    "linux/arm64": "pluxy-claude",
+    "darwin/amd64": "pluxy-claude",
+    "darwin/arm64": "pluxy-claude",
+    "windows/amd64": "pluxy-claude.exe"
   }
 }

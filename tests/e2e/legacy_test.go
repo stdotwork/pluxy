@@ -276,8 +276,8 @@ openai-compatibility:
 	bundled := bundledRegistry(t, map[string]string{
 		"pluxy/openai-compatible": "openai-compatible",
 		"pluxy/kimi":              filepath.Join("kimi", "kimi"),
-		"pluxy/codex":             filepath.Join("codex", "codex"),
-		"pluxy/claude":            filepath.Join("claude", "claude"),
+		"pluxy/codex":             filepath.Join("codex", "pluxy-codex"),
+		"pluxy/claude":            filepath.Join("claude", "pluxy-claude"),
 	})
 	core := filepath.Join(t.TempDir(), "config.json")
 	base, logs := startJSONCore(t, core, "-bundled", bundled)

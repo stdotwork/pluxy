@@ -51,7 +51,7 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 			"settings":   map[string]any{"base_url": codex.URL},
 			"credential": map[string]any{"kind": "api_key", "api_key": codex.IssueToken("text")},
 		}}}},
-	}, "-bundled", bundledRegistry(t, map[string]string{"pluxy/codex": filepath.Join("codex", "codex")}))
+	}, "-bundled", bundledRegistry(t, map[string]string{"pluxy/codex": filepath.Join("codex", "pluxy-codex")}))
 	logs.waitFor(t, "config revision 1 active")
 	installBundled(t, base, "pluxy/codex")
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
@@ -195,7 +195,7 @@ func TestNeedsLoginKeepsTheProvider(t *testing.T) {
 			"settings":   map[string]any{"base_url": codex.URL},
 			"credential": map[string]any{"kind": "api_key", "api_key": codex.IssueToken("text")},
 		}}}},
-	}, "-bundled", bundledRegistry(t, map[string]string{"pluxy/codex": filepath.Join("codex", "codex")}))
+	}, "-bundled", bundledRegistry(t, map[string]string{"pluxy/codex": filepath.Join("codex", "pluxy-codex")}))
 	logs.waitFor(t, "config revision 1 active")
 	installBundled(t, base, "pluxy/codex")
 
@@ -266,7 +266,7 @@ func TestDisabledFreeCodexLoginKeepsProModelOnClaude(t *testing.T) {
 				"settings": map[string]any{"base_url": claude.URL}, "credential": map[string]any{"kind": "api_key", "api_key": "sk-ant-api-e2e"}},
 		}},
 		"extensions": map[string]any{"pluxy/codex": map[string]any{"accounts": []any{}}},
-	}, "-bundled", bundledRegistry(t, map[string]string{"pluxy/codex": filepath.Join("codex", "codex")}))
+	}, "-bundled", bundledRegistry(t, map[string]string{"pluxy/codex": filepath.Join("codex", "pluxy-codex")}))
 	logs.waitFor(t, "config revision 1 active")
 	installBundled(t, base, "pluxy/codex")
 
