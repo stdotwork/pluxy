@@ -175,13 +175,14 @@ fn read_back_says_what_the_file_holds_never_the_key() {
     let v = read_back(Some(CONFIG.as_bytes()), None).unwrap();
     assert_eq!(
         v,
-        json!({"state": "not-configured", "base_url": null, "key_set": false,
+        json!({"state": "not-configured", "base_url": null, "key_set": false, "key_sha256": null,
             "provider": "ollama-local", "model": null, "legacy": true})
     );
     let v = read_back(Some(APPLIED.as_bytes()), Some("http://127.0.0.1:41999")).unwrap();
     assert_eq!(
         v,
         json!({"state": "configured", "base_url": "http://127.0.0.1:41999/v1", "key_set": true,
+            "key_sha256": "7c35c5a1785d20704e44d5de4beb81c1fce91b6fe48ed7c3159af6f7f832078b",
             "provider": "custom:pluxy", "model": "gpt-6.1-sol", "legacy": true})
     );
     assert!(!v.to_string().contains("k-1"));
