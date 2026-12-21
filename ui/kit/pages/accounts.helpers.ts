@@ -8,7 +8,6 @@ import type { Windows } from "../parts/hooks";
 import { isQuotaOnly } from "../parts/quotaOnly";
 import { type AccountStatus, accountStatus } from "../parts/status";
 import { strings } from "../strings";
-import { clockText } from "../time";
 import { type Access, providersOf } from "./home.helpers";
 import { groupTiers, servingKind } from "./routing.helpers";
 
@@ -20,22 +19,17 @@ const t = strings("accounts.words", {
   first: "First among {provider} accounts",
   backup: "Backup {count}",
   tooLong: "Use at most 64 characters.",
-  accounts: { one: "{count} account", other: "{count} accounts" },
-  services: { one: "across {count} AI service", other: "across {count} AI services" },
-  needYou: { one: "{count} needs you", other: "{count} need you" },
-  serving: "{count} serving",
-  waiting: "{count} waiting",
-  waitingUntil: "{count} waiting until {clock}",
-  waitingFirst: "{count} waiting, the first until {clock}",
-  notChecked: "{count} not checked",
-  aside: "{count} kept aside",
-  quotaOnly: "{count} quota only",
-  turnedOff: "{count} turned off",
+  needYou: "Needs you",
+  serving: "Serving",
+  waiting: "Waiting",
+  notChecked: "Not checked",
+  aside: "Kept aside",
+  quotaOnly: "Quota only",
+  turnedOff: "Turned off",
   subscriptions: { one: "Subscription", other: "Subscriptions" },
   keys: { one: "API key", other: "API keys" },
   others: { one: "Account", other: "Accounts" },
-  pooled: "{kind} · pooled",
-  keptAside: "{kind} · kept aside",
+  keptAside: "{kind}, kept aside",
   quotaGroup: "Quota only",
   sharesWork: "pluxy shares {provider} requests between them and moves on when one runs out.",
   asideHint:
@@ -206,7 +200,7 @@ export function sectionsOf(input: SectionInput): Section[] {
             ? {
                 key: "main",
                 access: pool.access,
-                title: count > 1 ? t("pooled", { kind: word }) : word,
+                title: word,
                 hint: live > 1 ? t("sharesWork", { provider: p.name }) : undefined,
                 lines: rest,
               }
@@ -292,13 +286,7 @@ export interface Fact {
   show?: Show;
 }
 
-export function factsLine(input: {
-  lines: readonly Line[];
-  services: number;
-  now: number;
-  showing?: Show;
-}): Fact[] {
-  const { lines, services, now, showing } = input;
+export function factsLine(input: { lines: readonly Line[]; showing?: Show }): Fact[] {
   const n: Record<Show, number> = {
     needs: 0,
     serving: 0,
@@ -308,38 +296,21 @@ export function factsLine(input: {
     quota: 0,
     off: 0,
   };
-  for (const l of lines) n[showOf(l)]++;
-  const backs = lines
-    .filter((l) => l.status.group === "waiting" && l.status.until !== undefined && l.status.until > now)
-    .map((l) => l.status.until as number);
-  const first = backs.length > 0 ? Math.min(...backs) : undefined;
+  for (const l of input.lines) n[showOf(l)]++;
   const words: Record<Show, string> = {
-    needs: t("needYou", { count: n.needs }),
-    serving: t("serving", { count: n.serving }),
-    waiting:
-      first === undefined || n.waiting === 0
-        ? t("waiting", { count: n.waiting })
-        : t(n.waiting === 1 ? "waitingUntil" : "waitingFirst", {
-            count: n.waiting,
-            clock: clockText(first, now),
-          }),
-    unchecked: t("notChecked", { count: n.unchecked }),
-    aside: t("aside", { count: n.aside }),
-    quota: t("quotaOnly", { count: n.quota }),
-    off: t("turnedOff", { count: n.off }),
+    needs: t("needYou"),
+    serving: t("serving"),
+    waiting: t("waiting"),
+    unchecked: t("notChecked"),
+    aside: t("aside"),
+    quota: t("quotaOnly"),
+    off: t("turnedOff"),
   };
-  const total = t("accounts", { count: lines.length });
-  return [
-    {
-      text: services > 0 ? `${total} ${t("services", { count: services })}` : total,
-      count: lines.length,
-    },
-    ...SHOWS.filter((show) => n[show] > 0 || show === showing).map((show) => ({
-      text: words[show],
-      count: n[show],
-      show,
-    })),
-  ];
+  return SHOWS.filter((show) => n[show] > 0 || show === input.showing).map((show) => ({
+    text: words[show],
+    count: n[show],
+    show,
+  }));
 }
 
 export const SORTS = ["order", "name", "needs"] as const;

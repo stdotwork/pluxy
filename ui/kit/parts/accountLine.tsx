@@ -1,14 +1,11 @@
 import { useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
-import { Button, LinkButton, PlanPill, StateChip } from "../base";
+import { Button, LinkButton, Meter, PlanPill, StateChip } from "../base";
 import type { PoolMember } from "../base/pool";
 import type { PlanLook } from "../base/tiers";
-import { resetText } from "../base/when";
 import { Icon } from "../icons";
-import { useThresholds } from "../meter";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { clockText } from "../time";
 import { useKit } from "../ui";
 import { accountHref } from "./account";
 import { keepWindow, type Outcome, useOutcome } from "./hooks";
@@ -16,17 +13,13 @@ import { providerId } from "./providers";
 import { type AccountStatus, type FixRun, type StatusFix, statusTone } from "./status";
 
 const t = strings("parts.accountLine", {
-  resets: "resets",
-  left: "left",
   checked: "Checked just now",
-  resetsTitle: "Resets {when}",
   paidPerUse: "Paid per use",
   fromHome: "From your home",
   moving: "Moving to your home: not refreshed until it confirms",
   movingKey: "Moving to your home: waiting for it to confirm",
   requestsWeek: { one: "{n} request this week", other: "{n} requests this week" },
   noRequestsWeek: "No requests this week",
-  notRead: "Not read",
   notReadYet: "Quota not read yet",
   reading: "Reading quota…",
   fixFor: "{fix}: {name}",
@@ -148,52 +141,13 @@ export function StatusMark(props: { group: AccountStatus["group"] }) {
   );
 }
 
-export function MiniWindow(props: { label: string; member?: PoolMember; now: number }) {
+export function MiniWindow(props: { label?: string; member?: PoolMember; now: number }) {
   const m = props.member;
-  const thresholds = useThresholds();
-  const left = m?.usedPercent === undefined ? undefined : Math.round(100 - m.usedPercent);
+  const left = m?.usedPercent === undefined ? undefined : 100 - m.usedPercent;
   const at = m?.resetsAt !== undefined && m.resetsAt > props.now ? m.resetsAt : undefined;
-  const level =
-    left === undefined ? undefined : left <= 0 ? "out" : left < thresholds.low ? "low" : undefined;
   return (
-    <span
-      class="al-window"
-      data-part="account-window"
-      data-level={level}
-      data-low={left !== undefined && left <= 20 ? "" : undefined}
-      data-unread={left === undefined ? "" : undefined}
-    >
-      <span class="al-window-label">{props.label}</span>
-      {left === undefined ? (
-        <span class="al-window-track" data-empty="">
-          {t("notRead")}
-        </span>
-      ) : (
-        <span class="al-window-track" aria-hidden="true">
-          {left > 0 && <span class="al-window-fill" style={{ width: `${left}%` }} />}
-        </span>
-      )}
-      <span class="al-window-left num">
-        {left !== undefined && (
-          <>
-            {left}
-            <span class="al-window-unit">%</span>
-            <span class="sr-only"> {t("left")}</span>
-          </>
-        )}
-      </span>
-      <span
-        class="al-window-reset"
-        title={at !== undefined ? t("resetsTitle", { when: resetText(at, props.now) }) : undefined}
-      >
-        {at !== undefined && (
-          <>
-            <Icon name="refresh" size={12} />
-            <span class="sr-only">{t("resets")} </span>
-            {clockText(at, props.now)}
-          </>
-        )}
-      </span>
+    <span class="al-window" data-part="account-window" data-unread={left === undefined ? "" : undefined}>
+      <Meter label={props.label} left={left} resetsAt={at} now={props.now} />
     </span>
   );
 }
@@ -204,17 +158,16 @@ export interface LineWindow {
   member?: PoolMember;
 }
 
+const SAID = new Set<AccountStatus["group"]>(["needs", "waiting", "unchecked"]);
+
 export function StatusLine(props: { status: AccountStatus; ids: readonly string[]; chip?: boolean }) {
   const p = usePrivacy();
   const s = props.status;
+  const sentence = s.sentence ? p.text(s.sentence, props.ids) : undefined;
   return (
-    <span class="al-status" data-part="account-status">
+    <span class="al-status" data-part="account-status" title={sentence}>
       {props.chip !== false && <StateChip tone={statusTone(s.group)}>{s.word}</StateChip>}
-      {s.sentence && (
-        <span class="al-sentence" title={p.text(s.sentence, props.ids)}>
-          {p.text(s.sentence, props.ids)}
-        </span>
-      )}
+      {sentence && SAID.has(s.group) && <span class="al-sentence">{sentence}</span>}
     </span>
   );
 }

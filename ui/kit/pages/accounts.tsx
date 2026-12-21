@@ -1,7 +1,7 @@
-import { type ComponentChildren, Fragment } from "preact";
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions } from "../api";
-import { Button, Empty, LinkButton, PlanPill, Search, SegmentedControl, Select, StateChip } from "../base";
+import { Button, Empty, LinkButton, PlanPill, Search, Select, StateChip } from "../base";
 import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
@@ -24,7 +24,7 @@ import {
   useShownAfter,
   useWindows,
 } from "../parts";
-import { type AccountStatus, routingFix } from "../parts/status";
+import type { AccountStatus } from "../parts/status";
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
@@ -61,9 +61,8 @@ const t = strings("accounts", {
   emptySentence:
     "Add a subscription or an API key. pluxy pools your accounts and moves on when one runs out.",
   find: "Find an account",
-  view: "Show accounts as",
-  viewList: "List",
-  viewCards: "Cards",
+  show: "Show",
+  all: "All",
   noMatch: 'No account matches "{search}".',
   clearSearch: "Clear search",
   noneShown: "No account is in this list now.",
@@ -207,35 +206,7 @@ export function RoundNotice(props: {
 
 const SEARCH_ABOVE = 6;
 
-export const ACCOUNTS_VIEW_KEY = "pluxy.accounts.view";
-
 type View = "list" | "cards";
-
-function accountsStorage(): Storage | undefined {
-  try {
-    return (
-      (typeof window !== "undefined" ? (window as { localStorage?: Storage }).localStorage : undefined) ??
-      globalThis.localStorage
-    );
-  } catch {
-    return undefined;
-  }
-}
-
-function readStoredView(): View | undefined {
-  try {
-    const value = accountsStorage()?.getItem(ACCOUNTS_VIEW_KEY);
-    return value === "list" || value === "cards" ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function writeStoredView(view: View): void {
-  try {
-    accountsStorage()?.setItem(ACCOUNTS_VIEW_KEY, view);
-  } catch {}
-}
 
 function AccountsSkeleton() {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
@@ -356,7 +327,7 @@ const lineSelect = (select: Selection | undefined, line: Line): LineSelect | und
 
 function GroupBlock(props: {
   group: PoolGroup;
-  section: string;
+  labelled: boolean;
   view: View;
   now: number;
   requests: (id: string) => number | undefined;
@@ -365,57 +336,25 @@ function GroupBlock(props: {
   select?: Selection;
 }) {
   const { group, now, select } = props;
-  const routing = group.key === "aside" ? routingFix() : undefined;
-  const link = routing?.kind === "link" ? { href: routing.href, label: routing.label } : undefined;
-  const heads = headsOf(group.lines);
-  const hintId = `${props.section}-${group.key}-${group.access}-hint`;
-  const [open, setOpen] = useState(false);
+  const heads = props.view === "list" ? headsOf(group.lines) : [];
   return (
     <div class="accounts-pool" data-part="account-pool" data-pool={group.key}>
-      <div class="accounts-pool-head">
-        <span class="accounts-pool-label">
-          <h3 class="accounts-pool-title">{group.title}</h3>
-          <span class="accounts-pool-count num" aria-hidden="true">
-            {group.lines.length}
-          </span>
-          {group.hint && (
-            <button
-              type="button"
-              class="accounts-help"
-              aria-label={t("about", { title: group.title })}
-              aria-expanded={open ? "true" : "false"}
-              aria-controls={hintId}
-              title={group.hint}
-              onClick={() => setOpen(!open)}
-            >
-              <Icon name="info" size={14} />
-            </button>
-          )}
-        </span>
-        {props.view === "list" && heads.length > 0 && (
-          <span class="al-head" aria-hidden="true">
-            <span class="al-head-windows">
+      {(props.labelled || heads.length > 0) && (
+        <div class="accounts-pool-head">
+          <h3 class="accounts-pool-title" title={group.hint}>
+            {props.labelled ? group.title : ""}
+          </h3>
+          {heads.length > 0 && (
+            <span class="al-head" aria-hidden="true">
               {heads.map((w) => (
                 <span class="al-head-window" key={w.seconds}>
-                  <span>{t("windowLeft", { window: w.label })}</span>
-                  <span class="al-head-reset">{t("resetsHead")}</span>
+                  {w.label}
                 </span>
               ))}
             </span>
-          </span>
-        )}
-        {group.hint && (
-          <p class="accounts-pool-hint" id={hintId} hidden={!open}>
-            {group.hint}
-            {link && (
-              <>
-                {" "}
-                <a href={link.href}>{link.label}</a>
-              </>
-            )}
-          </p>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       {props.view === "cards" ? (
         <ul class="ac-cards">
           {group.lines.map((line) => (
@@ -463,67 +402,19 @@ function headsOf(lines: Line[]): Line["windows"] {
   return lines.every(fits) ? heads : [];
 }
 
-function Emphasised(props: { text: string; figure: string; class: string }) {
-  const at = props.text.indexOf(props.figure);
-  if (at < 0) return <>{props.text}</>;
-  return (
-    <>
-      {props.text.slice(0, at)}
-      <span class={props.class}>{props.figure}</span>
-      {props.text.slice(at + props.figure.length)}
-    </>
-  );
-}
-
 function SectionBlock(props: { section: Section; children: ComponentChildren }) {
   const s = props.section;
   const id = sectionId(s);
   return (
-    <section
-      class="accounts-section"
-      data-part="account-provider"
-      aria-labelledby={id}
-      style={{ "--b-colour": providerColour(s.extension) }}
-    >
+    <section class="accounts-section" data-part="account-provider" aria-labelledby={id}>
       <header class="accounts-section-head">
-        <span class="accounts-section-tile" aria-hidden="true">
-          <ProviderMark extension={s.extension || undefined} />
+        <ProviderMark extension={s.extension || undefined} />
+        <h2 class="accounts-section-name" id={id}>
+          {s.name}
+        </h2>
+        <span class="accounts-section-meta">
+          {s.serving < s.total ? t("sectionServing", { serving: s.serving, total: s.total }) : s.total}
         </span>
-        <span class="accounts-section-who">
-          <h2 class="accounts-section-name" id={id}>
-            {s.name}
-          </h2>
-          <span class="accounts-section-meta">
-            <span class="num">{t("sectionServing", { serving: s.serving, total: s.total })}</span>
-            {s.plans.length > 0 && (
-              <span class="accounts-section-plans">
-                {s.plans.map((plan) => (
-                  <PlanPill key={plan.name} name={plan.name} step={plan.step} about={plan.about} />
-                ))}
-              </span>
-            )}
-          </span>
-        </span>
-        {s.summary && (
-          <span class="accounts-section-pool">
-            {s.pool && (
-              <span
-                class="accounts-section-meter"
-                data-level={s.pool.left <= 0 ? "out" : undefined}
-                aria-hidden="true"
-              >
-                <span style={{ width: `${s.pool.left}%` }} />
-              </span>
-            )}
-            <span class="accounts-section-sum">
-              {s.pool ? (
-                <Emphasised text={s.summary} figure={`${s.pool.left}%`} class="accounts-section-left num" />
-              ) : (
-                s.summary
-              )}
-            </span>
-          </span>
-        )}
         {s.extension && (
           <a
             class="accounts-section-add"
@@ -568,45 +459,41 @@ const SHOW_GROUP: Record<Show, AccountStatus["group"]> = {
   off: "off",
 };
 
-function Facts(props: { facts: Fact[]; showing?: Show; onShow: (show?: Show) => void }) {
+function Facts(props: { facts: Fact[]; total: number; showing?: Show; onShow: (show?: Show) => void }) {
+  const kinds = props.facts.filter((f) => f.show !== undefined);
+  if (kinds.length < 2 && props.showing === undefined) return null;
   return (
-    <p class="accounts-facts" data-part="account-facts">
-      {props.facts.map((fact, i) => {
-        const show = fact.show;
-        const on = show !== undefined && show === props.showing;
-        const words = <Emphasised text={fact.text} figure={String(fact.count)} class="accounts-fact-n num" />;
+    <fieldset class="accounts-filter" data-part="account-facts">
+      <legend class="sr-only">{t("show")}</legend>
+      <button
+        type="button"
+        class="accounts-fact"
+        aria-pressed={props.showing === undefined ? "true" : "false"}
+        onClick={() => props.onShow(undefined)}
+      >
+        {t("all")}
+        <span class="accounts-fact-n">{props.total}</span>
+      </button>
+      {kinds.map((fact) => {
+        const show = fact.show as Show;
+        const on = show === props.showing;
         return (
-          <Fragment key={fact.text}>
-            {show === undefined ? (
-              <span class="accounts-fact" data-total="">
-                {words}
-              </span>
-            ) : (
-              <button
-                type="button"
-                class="accounts-fact"
-                data-part="account-fact"
-                data-show={show}
-                aria-pressed={on ? "true" : "false"}
-                title={on ? t("showAll") : t("showOnly")}
-                onClick={() => props.onShow(on ? undefined : show)}
-              >
-                <StatusMark group={SHOW_GROUP[show]} />
-                {words}
-              </button>
-            )}
-            {i < props.facts.length - 1 && (
-              <>
-                <span class="sr-only">, </span>
-                <span class="accounts-fact-sep" aria-hidden="true">
-                  {" · "}
-                </span>
-              </>
-            )}
-          </Fragment>
+          <button
+            key={show}
+            type="button"
+            class="accounts-fact"
+            data-part="account-fact"
+            data-show={show}
+            aria-pressed={on ? "true" : "false"}
+            onClick={() => props.onShow(on ? undefined : show)}
+          >
+            <StatusMark group={SHOW_GROUP[show]} />
+            {fact.text}
+            <span class="accounts-fact-n">{fact.count}</span>
+          </button>
         );
       })}
-    </p>
+    </fieldset>
   );
 }
 
@@ -694,14 +581,7 @@ export function AccountsPage() {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState(false);
   const [report, setReport] = useState<Report>();
-  const themeList = themes?.resolved?.layout?.list;
-  const [storedView, setStoredView] = useState<View | undefined>(readStoredView);
-  const view: View = storedView ?? (themeList === "cards" ? "cards" : "list");
-  const switchView = (next: View) => {
-    if (next === view) return;
-    setStoredView(next);
-    writeStoredView(next);
-  };
+  const view: View = themes?.resolved?.layout?.list === "cards" ? "cards" : "list";
   const fix = useFix(again);
 
   useEffect(() => {
@@ -794,26 +674,13 @@ export function AccountsPage() {
     <PageHead
       title={t("title")}
       actions={
-        <>
-          {hasAccounts && (
-            <SegmentedControl
-              label={t("view")}
-              choices={[
-                { value: "list", label: t("viewList") },
-                { value: "cards", label: t("viewCards") },
-              ]}
-              value={view}
-              onChange={switchView}
-            />
-          )}
-          <LinkButton
-            href="#/add-account"
-            icon="plus"
-            variant={hasAccounts && firstRepairId === undefined ? "primary" : "secondary"}
-          >
-            {t("add")}
-          </LinkButton>
-        </>
+        <LinkButton
+          href="#/add-account"
+          icon="plus"
+          variant={hasAccounts && firstRepairId === undefined ? "primary" : "secondary"}
+        >
+          {t("add")}
+        </LinkButton>
       }
     />
   );
@@ -870,12 +737,7 @@ export function AccountsPage() {
     statusFailed ? t("statusUnread") : "",
     week.phase === "failed" && week.data === undefined ? t("weekUnread") : "",
   ].filter(Boolean);
-  const facts = factsLine({
-    lines: all,
-    services: sections.filter((s) => s.extension).length,
-    now,
-    showing: address.show,
-  });
+  const facts = factsLine({ lines: all, showing: address.show });
   const select = selecting
     ? { checked, busy, tick, label: (name: string) => t("selectOne", { name }) }
     : undefined;
@@ -891,7 +753,12 @@ export function AccountsPage() {
         data-stale={stale ? "" : undefined}
       >
         <div class="accounts-top">
-          <Facts facts={facts} showing={address.show} onShow={(show) => setAddress({ ...address, show })} />
+          <Facts
+            facts={facts}
+            total={all.length}
+            showing={address.show}
+            onShow={(show) => setAddress({ ...address, show })}
+          />
           <div class="accounts-tools">
             {(list.length > SEARCH_ABOVE || query !== "") && (
               <span class="accounts-find">
@@ -954,7 +821,7 @@ export function AccountsPage() {
                 {section.groups.map((group) => (
                   <GroupBlock
                     key={group.key + group.access}
-                    section={sectionId(section)}
+                    labelled={section.groups.length > 1}
                     group={group}
                     view={view}
                     now={now}

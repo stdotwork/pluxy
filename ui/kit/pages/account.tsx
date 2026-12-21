@@ -71,7 +71,7 @@ import { methodWords, payKind } from "./addAccount";
 import { BankedResets } from "./bankedResets";
 import { ConfigDialog } from "./configDialog";
 import { believableReset, planOf } from "./home.helpers";
-import { groupTiers, servingKind } from "./routing.helpers";
+import { servingKind } from "./routing.helpers";
 
 const MOVE_POLL_MS = 500;
 const MOVE_WAIT_MS = 20_000;
@@ -125,10 +125,7 @@ const t = strings("account", {
   useChoice: "What pluxy does with it",
   useLabel: "Use",
   pool: "Pool",
-  poolHow: "pluxy shares {provider} requests between them and moves on when one runs out.",
   poolAlone: "Only this account",
-  onlyOne: "pluxy sends {provider} requests to it.",
-  backupTier: "It is a backup: pluxy uses it when the accounts before it can't take a request.",
   routing: "Change in Routing",
   limits: "Quota",
   noLimit: "No limit",
@@ -196,8 +193,6 @@ const t = strings("account", {
   tryAgain: "Try again",
   useForRequests: "Use for requests",
   onlyQuota: "Only show its quota",
-  useForRequestsHelp: "pluxy sends your coding tools' requests through it and shows its quota.",
-  onlyQuotaHelp: "pluxy shows its quota and sends it no requests.",
   readerOnly: "{provider} only reads quota, so pluxy shows this account's quota and sends it no requests.",
 });
 
@@ -537,23 +532,12 @@ function Loaded(props: {
         )}
         {!broken && (
           <>
-            <HowUsed
-              account={a}
-              status={s}
-              all={props.all}
-              kind={kind}
-              nameOf={props.nameOf}
-              reader={reader}
-              busy={act.busy}
-              onUse={(quotaOnly) => act.run(() => api.setAccount(a.id, { quota_only: quotaOnly }))}
-            />
             {w && (
               <section class="account-section account-limits-card" aria-labelledby="account-limits">
                 <div class="account-section-head">
                   <h2 id="account-limits">{t("limits")}</h2>
                   {w.at !== undefined && a.kind !== "api_key" && (
-                    <span class="account-read muted">
-                      <span>{t("readAt", { time: clockText(w.at, now) })}</span>
+                    <span class="account-read" title={t("readAt", { time: clockText(w.at, now) })}>
                       <RefreshButton
                         onClick={() => {
                           forgetWindow(a.id);
@@ -578,6 +562,16 @@ function Loaded(props: {
                 />
               </section>
             )}
+            <HowUsed
+              account={a}
+              status={s}
+              all={props.all}
+              kind={kind}
+              nameOf={props.nameOf}
+              reader={reader}
+              busy={act.busy}
+              onUse={(quotaOnly) => act.run(() => api.setAccount(a.id, { quota_only: quotaOnly }))}
+            />
             {hasLatest ? (
               <div class="account-columns">
                 {weekCard}
@@ -728,7 +722,6 @@ function HowUsed(props: {
   const p = usePrivacy();
   const { account: a, status: s } = props;
   const ids = accountIdentities(a);
-  const provider = providerName(a.extension);
   const aside = s.kind === "kept_aside";
   const pooling = s.kind !== "off" && !aside && !isQuotaOnly(a) && !keptAside(a, props.kind);
   const pool = pooling
@@ -744,9 +737,6 @@ function HowUsed(props: {
         .map((x) => ({ id: x.id, name: props.nameOf(x) }))
         .sort((x, y) => x.name.localeCompare(y.name))
     : [];
-  const tiers = groupTiers(props.all.filter((x) => x.extension === a.extension && !isQuotaOnly(x)));
-  const backup =
-    pooling && tiers.length > 1 && tiers.findIndex((tier) => tier.accounts.some((x) => x.id === a.id)) > 0;
   return (
     <section class="account-section card account-use-card" aria-labelledby="account-use">
       <h2 id="account-use">{t("use")}</h2>
@@ -757,16 +747,13 @@ function HowUsed(props: {
       )}
       <dl class="account-facts">
         {a.extension && (
-          <Fact
-            label={t("order")}
-            sub={backup ? <span class="account-use-line">{t("backupTier")}</span> : undefined}
-          >
+          <Fact label={t("order")}>
             <a href="#/settings/routing">{orderWord(a, props.all)}</a>
           </Fact>
         )}
         {pooling &&
           (pool.length > 0 ? (
-            <Fact label={t("pool")} sub={<span class="account-use-line">{t("poolHow", { provider })}</span>}>
+            <Fact label={t("pool")}>
               <ul class="account-pool">
                 {pool.map((x) => (
                   <li key={x.id}>
@@ -778,9 +765,7 @@ function HowUsed(props: {
               </ul>
             </Fact>
           ) : (
-            <Fact label={t("pool")} sub={<span class="account-use-line">{t("onlyOne", { provider })}</span>}>
-              {t("poolAlone")}
-            </Fact>
+            <Fact label={t("pool")}>{t("poolAlone")}</Fact>
           ))}
         {a.source === "login" && (
           <Fact label={t("useLabel")}>
@@ -1358,7 +1343,6 @@ function UseFor(props: {
           if (next !== value) props.onChange(next === "quota");
         }}
       />
-      <p class="muted">{t(value === "quota" ? "onlyQuotaHelp" : "useForRequestsHelp")}</p>
     </div>
   );
 }

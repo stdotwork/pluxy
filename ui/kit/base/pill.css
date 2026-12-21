@@ -185,9 +185,7 @@
     align-items: center;
     gap: calc(var(--b-s) * 1.5);
     height: 20px;
-    padding: 0 calc(var(--b-s) * 1.75);
-    border-radius: var(--px-shape-radius-chip);
-    background: var(--b-tone-bg);
+    padding: 0;
     color: var(--b-tone-fg);
     font-size: var(--px-font-size-small);
     font-weight: var(--px-font-weight-medium);
