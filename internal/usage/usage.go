@@ -178,6 +178,10 @@ type Store struct {
 	closedQueuedSeq atomic.Uint64
 	incompleteDay   map[string]bool
 
+	todayMu    sync.Mutex
+	todayCache *todaySummary
+	appended   atomic.Uint64
+
 	sumMu     sync.Mutex
 	summaries map[string]*daySummaryFile
 }
@@ -531,10 +535,14 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 	evicted := s.evicted
 	openSeq := s.openSeq
 	incompleteToday := s.incompleteToday(todayDay)
+	incremental := incompleteToday && bucket == time.Hour && buckets == 0 && f.coversToday(todayStart)
 	var ringEvents []Event
 	if dir == "" {
 		ringEvents = s.events()
 	} else {
+		if incremental {
+			ringEvents = make([]Event, 0, s.n)
+		}
 		for i := range s.n {
 			e := s.ring[(s.head+i)%len(s.ring)]
 			if !e.Timestamp.Before(todayStart) {
@@ -571,7 +579,7 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 				}
 			}
 		}
-		if f.Until.IsZero() || f.Until.After(todayStart) {
+		if !incremental && (f.Until.IsZero() || f.Until.After(todayStart)) {
 			todayEvents = s.collectTodayEvents(todayDay, todayStart, incompleteToday, openSeq, ringEvents)
 			for i := range todayEvents {
 				updateOldest(todayEvents[i].Timestamp)
@@ -580,32 +588,9 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 	}
 
 	bucket, buckets, first := resolveSeriesWindow(f, nowUTC, oldest, bucket, buckets)
-	sum := Summary{
-		BucketSeconds: int64(bucket / time.Second),
-		Series:        make([]Bucket, buckets),
-		Oldest:        oldest,
-		Evicted:       evicted,
-		Dropped:       s.dropped.Load(),
-		WriteErrors:   s.writeErrs.Load(),
-	}
-	for i := range sum.Series {
-		sum.Series[i].Start = first.Add(time.Duration(i) * bucket).UTC()
-	}
-
-	groups := [5]map[string]*Group{{}, {}, {}, {}, {}}
-	groupFor := func(g int, name, provider, device string) *Group {
-		grp := groups[g][name]
-		if grp == nil {
-			grp = &Group{Name: name}
-			if g == 2 {
-				grp.Provider = provider
-			}
-			groups[g][name] = grp
-		}
-		if g == 4 && device != "" {
-			grp.Label = device
-		}
-		return grp
+	state := summaryState{Series: make([]Bucket, buckets), groups: [5]map[string]*Group{{}, {}, {}, {}, {}}}
+	for i := range state.Series {
+		state.Series[i].Start = first.Add(time.Duration(i) * bucket).UTC()
 	}
 
 	for _, ds := range daySummaries {
@@ -619,12 +604,12 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 			if !f.matchSummaryRow(r, hourStart, hourEnd) {
 				continue
 			}
-			sum.Totals.addRow(r)
+			state.Totals.addRow(r)
 			for g, name := range [5]string{r.Model, r.Provider, r.Account, r.KeyID, r.Device} {
 				if name == "" {
 					continue
 				}
-				groupFor(g, name, r.Provider, r.DeviceName).addRow(r)
+				state.groupFor(g, name, r.Provider, r.DeviceName).addRow(r)
 			}
 			b := -1
 			switch {
@@ -634,45 +619,37 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 				b = 0
 			}
 			if b >= 0 && b < buckets {
-				sum.Series[b].Requests += r.Requests
+				state.Series[b].Requests += r.Requests
 				if r.Failed {
-					sum.Series[b].Failure += r.Requests
+					state.Series[b].Failure += r.Requests
 				}
-				sum.Series[b].Tokens += r.Total
-				sum.Series[b].CostUSD += r.CostUSD
-				sum.Series[b].SubscriptionCostUSD += r.SubscriptionCostUSD
+				state.Series[b].Tokens += r.Total
+				state.Series[b].CostUSD += r.CostUSD
+				state.Series[b].SubscriptionCostUSD += r.SubscriptionCostUSD
 			}
 		}
 	}
 
+	if incremental {
+		state, todayEvents = s.summarizeToday(todayDay, todayStart, state, openSeq, ringEvents, updateOldest)
+		for i := range todayEvents {
+			updateOldest(todayEvents[i].Timestamp)
+		}
+	}
 	for i := range todayEvents {
-		e := &todayEvents[i]
-		if !f.match(e) {
-			continue
+		if e := &todayEvents[i]; f.match(e) {
+			state.addEvent(e, first, bucket)
 		}
-		sum.Totals.add(e)
-		for g, name := range [5]string{e.Model, e.Provider, e.Account, e.KeyID, e.Device} {
-			if name == "" {
-				continue
-			}
-			groupFor(g, name, e.Provider, e.DeviceName).add(e)
-		}
-		if !e.Timestamp.Before(first) {
-			if b := int(e.Timestamp.Sub(first) / bucket); b >= 0 && b < buckets {
-				sum.Series[b].Requests++
-				if e.Failed {
-					sum.Series[b].Failure++
-				}
-				sum.Series[b].Tokens += deref(e.Tokens.Total)
-				if e.CostUSD != nil {
-					if e.Subscription() {
-						sum.Series[b].SubscriptionCostUSD += *e.CostUSD
-					} else {
-						sum.Series[b].CostUSD += *e.CostUSD
-					}
-				}
-			}
-		}
+	}
+
+	sum := Summary{
+		BucketSeconds: int64(bucket / time.Second),
+		Totals:        state.Totals,
+		Series:        state.Series,
+		Oldest:        oldest,
+		Evicted:       evicted,
+		Dropped:       s.dropped.Load(),
+		WriteErrors:   s.writeErrs.Load(),
 	}
 
 	sum.Totals.finish()
@@ -681,9 +658,9 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 		sum.Series[i].SubscriptionCostUSD = roundUSD(sum.Series[i].SubscriptionCostUSD)
 	}
 	out := [5][]Group{}
-	for g := range groups {
+	for g := range state.groups {
 		out[g] = []Group{}
-		for _, grp := range groups[g] {
+		for _, grp := range state.groups[g] {
 			grp.finish()
 			out[g] = append(out[g], *grp)
 		}
@@ -693,6 +670,53 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 	}
 	sum.Models, sum.Providers, sum.Accounts, sum.Keys, sum.Devices = out[0], out[1], out[2], out[3], out[4]
 	return sum
+}
+
+type summaryState struct {
+	Totals
+	Series []Bucket
+	groups [5]map[string]*Group
+}
+
+func (state *summaryState) groupFor(g int, name, provider, device string) *Group {
+	grp := state.groups[g][name]
+	if grp == nil {
+		grp = &Group{Name: name}
+		if g == 2 {
+			grp.Provider = provider
+		}
+		state.groups[g][name] = grp
+	}
+	if g == 4 && device != "" {
+		grp.Label = device
+	}
+	return grp
+}
+
+func (state *summaryState) addEvent(e *Event, first time.Time, bucket time.Duration) {
+	state.Totals.add(e)
+	for g, name := range [5]string{e.Model, e.Provider, e.Account, e.KeyID, e.Device} {
+		if name == "" {
+			continue
+		}
+		state.groupFor(g, name, e.Provider, e.DeviceName).add(e)
+	}
+	if !e.Timestamp.Before(first) {
+		if b := int(e.Timestamp.Sub(first) / bucket); b >= 0 && b < len(state.Series) {
+			state.Series[b].Requests++
+			if e.Failed {
+				state.Series[b].Failure++
+			}
+			state.Series[b].Tokens += deref(e.Tokens.Total)
+			if e.CostUSD != nil {
+				if e.Subscription() {
+					state.Series[b].SubscriptionCostUSD += *e.CostUSD
+				} else {
+					state.Series[b].CostUSD += *e.CostUSD
+				}
+			}
+		}
+	}
 }
 
 func (f Filter) matchSummaryRow(r summaryRow, hourStart, hourEnd time.Time) bool {

@@ -689,6 +689,23 @@ func TestTodayRingOverflowReadsTodayFile(t *testing.T) {
 	if sum.Requests != 7 || sum.Tokens.Total != 7*15 {
 		t.Fatalf("today overflow summary = %+v, want 7 requests and 105 tokens", sum)
 	}
+
+	home := Filter{Since: now.Add(-7 * 24 * time.Hour)}
+	s.Summarize(home, time.Hour, 0)
+	reads := 0
+	s.onReadRaw = func(string) { reads++ }
+	for i := range 3 {
+		if i != 0 {
+			s.Add(Event{Timestamp: now.Add(-time.Hour), Model: "late", Tokens: TokensOf(&llm.Usage{InputTokens: &in})})
+		}
+		got := s.Summarize(home, time.Hour, 0)
+		if got.Requests != int64(7+i) || got.Tokens.Total != int64(105+10*i) {
+			t.Fatalf("after %d late events: %+v", i, got)
+		}
+		if reads != 0 {
+			t.Errorf("after %d late events: replayed today's file %d times after warmup", i, reads)
+		}
+	}
 }
 
 func TestLateClosedDayEventInvalidatesSummary(t *testing.T) {
