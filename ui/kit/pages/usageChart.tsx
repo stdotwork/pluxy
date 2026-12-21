@@ -25,8 +25,6 @@ const t = strings("usage.chart", {
   sumOne: "1 request in the last {range}, {failed} failed",
   sumThrough: "{percent} went through in the last {range}",
   sumTokens: "{tokens} tokens in the last {range}",
-  perHour: "1 hour per bar",
-  perDay: "1 day per bar",
   today: "Today",
   showNumbers: "Show the numbers",
   hideNumbers: "Hide the numbers",
@@ -247,7 +245,6 @@ export function UsageChart(props: {
         <p class="usage-readout" aria-hidden="true">
           {readout}
         </p>
-        <p class="usage-step">{unit === "hour" ? t("perHour") : t("perDay")}</p>
       </div>
       <div class="usage-chart-box" ref={box}>
         {/* biome-ignore lint/a11y/useSemanticElements: an SVG cannot be a fieldset; the group names the whole chart */}

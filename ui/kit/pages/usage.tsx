@@ -8,7 +8,6 @@ import { keyName, Phases, ProviderMark, providerColour, providerName, timeTaken,
 import { exactMoney, money } from "../parts/cost";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { formatTime } from "../time";
 import { type Loaded, PageHead, TableFrame, useKit, useLoad, usePoll } from "../ui";
 import {
   type Bar,
@@ -22,7 +21,6 @@ import {
   queryOf,
   type Range,
   rangeDays,
-  rangeStart,
   shortCount,
   succeededPercent,
   usageSince,
@@ -46,7 +44,6 @@ const t = strings("usage", {
   loading: "Adding up requests…",
   failed: "Could not add up the requests.",
   none: "No requests in the last {range}.",
-  starts: "History starts {when}",
   noneText: "Send a request through pluxy to see token counts and costs here.",
   connect: "Connect a tool",
   by: "By",
@@ -180,50 +177,6 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
   return { phase: "ready", data: mine.data, updated: mine.updated, loading, reload };
 }
 
-function Trend(props: { bars: Bar[]; metric: Metric; oldest?: Date }) {
-  const values = props.bars.map((bar, i) => {
-    const end = props.bars[i + 1]?.start;
-    if (end && props.oldest && end <= props.oldest) return undefined;
-    switch (props.metric) {
-      case "requests":
-        return bar.requests;
-      case "through":
-        return bar.requests ? (bar.requests - bar.failed) / bar.requests : undefined;
-      case "tokens":
-        return bar.tokens;
-      case "spend":
-        return bar.cost;
-      default: {
-        const exhaustive: never = props.metric;
-        return exhaustive;
-      }
-    }
-  });
-  const peak = Math.max(...values.map((v) => v ?? 0));
-  if (!peak || values.length < 2) return null;
-  let path = "";
-  let connected = false;
-  for (const [i, value] of values.entries()) {
-    if (value === undefined) continue;
-    const line = values[i - 1] !== undefined;
-    connected ||= line;
-    path += `${line ? "L" : "M"}${((i * 70) / (values.length - 1) + 1).toFixed(2)},${(21 - (value / peak) * 19).toFixed(2)}`;
-  }
-  if (!connected) return null;
-  return (
-    <svg class="usage-trend" viewBox="0 0 72 22" aria-hidden="true">
-      <path
-        d={path}
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linejoin="round"
-        stroke-linecap="round"
-      />
-    </svg>
-  );
-}
-
 function UsageTiles(props: {
   bars: Bar[];
   oldest?: Date;
@@ -251,7 +204,6 @@ function UsageTiles(props: {
       </span>
       <span class="usage-value-line">
         <span class="usage-tile-value">{value}</span>
-        {value !== "—" && <Trend bars={props.bars} metric={metric} oldest={props.oldest} />}
       </span>
       <span
         class="usage-tile-sub"
@@ -445,7 +397,7 @@ function Breakdown(props: {
                 <th scope="col" class="num">
                   {t("paid")}
                 </th>
-                <th scope="col" class="num usage-covered-col">
+                <th scope="col" class="num usage-covered-col" title={t("costNote")}>
                   {t("covered")}
                 </th>
                 <th scope="col" class="num usage-time-col">
@@ -532,12 +484,6 @@ function Breakdown(props: {
           </table>
         </TableFrame>
       </div>
-      {rows.some((g) => (g.subscription_cost_usd ?? 0) > 0) && (
-        <p class="usage-cost-note">
-          <Icon name="info" size={14} />
-          {t("costNote")}
-        </p>
-      )}
       {groups.length > TOP && (
         <Button variant="ghost" onClick={onToggleAll}>
           {all ? t("showTop") : t("showAll", { count: groups.length })}
@@ -587,11 +533,6 @@ export function UsagePage() {
   const bars: Bar[] = u ? (range === "24h" ? hourBars(u.series) : localDays(u.series, rangeDays(range))) : [];
   const figures = u?.enabled ? figuresOf(u, timeTaken) : "";
   const oldest = u?.oldest ? new Date(u.oldest) : undefined;
-  const starts = rangeStart(range);
-  const record =
-    oldest && !Number.isNaN(oldest.getTime()) && oldest.getTime() > starts.getTime()
-      ? formatTime(oldest, "longDay")
-      : undefined;
   const hotspot = u ? hotspotOf(u) : undefined;
 
   const recordingOff = u && !u.enabled;
@@ -611,21 +552,7 @@ export function UsagePage() {
       </div>
     ),
   });
-  const head = (
-    <PageHead
-      title={t("title")}
-      actions={
-        <Button
-          size="small"
-          variant="ghost"
-          icon="refresh"
-          label={t("refresh")}
-          onClick={refresh}
-          disabled={summary.loading}
-        />
-      }
-    />
-  );
+  const head = <PageHead title={t("title")} />;
   if (recordingOff) {
     return (
       <div class="activity usage" data-part="activity">
@@ -637,7 +564,7 @@ export function UsagePage() {
   return (
     <div class="activity usage" data-part="activity">
       {head}
-      {(picked || record) && (
+      {picked && (
         <div class="usage-filter">
           {picked && (
             <>
@@ -660,12 +587,6 @@ export function UsagePage() {
                 {t("seeThese")}
               </LinkButton>
             </>
-          )}
-          {record && (
-            <p class="usage-note">
-              <Icon name="history" size={14} />
-              {t("starts", { when: record })}
-            </p>
           )}
         </div>
       )}
