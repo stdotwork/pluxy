@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/sse"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -119,8 +120,9 @@ func relayFrames(ctx context.Context, body io.Reader, send EventSender, dec Stre
 			}
 			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: dec.Usage()}
 		default:
+			data := []byte(e.Data)
 			if failure != nil {
-				if status, raw := streamFailure([]byte(e.Data)); raw != nil {
+				if status, raw := streamFailure(data); raw != nil {
 					fe := failure(status, raw)
 					if fe.Usage == nil {
 						fe.Usage = dec.Usage()
@@ -128,7 +130,7 @@ func relayFrames(ctx context.Context, body io.Reader, send EventSender, dec Stre
 					return streamFailed{fe}
 				}
 			}
-			events, err = dec.Decode([]byte(e.Data))
+			events, err = dec.Decode(data)
 			if err != nil {
 				return llm.MarkContextOverflow(err)
 			}
@@ -277,6 +279,13 @@ func reportLosses(dec StreamDecoder, bodyReaches bool) {
 }
 
 func streamFailure(data []byte) (status int, body []byte) {
+	if !mayBeFailure(data) {
+		return 0, nil
+	}
+	return parsedFailure(data)
+}
+
+func parsedFailure(data []byte) (status int, body []byte) {
 	var head struct {
 		Type  string          `json:"type"`
 		Error json.RawMessage `json:"error"`
@@ -298,6 +307,27 @@ func streamFailure(data []byte) (status int, body []byte) {
 		return 0, nil
 	}
 	return failureStatus(body), body
+}
+
+func mayBeFailure(data []byte) bool {
+	var space [16]jsonscan.Member
+	members, ok := jsonscan.AppendObject(space[:0], data)
+	if !ok {
+		return true
+	}
+	typ, known := jsonscan.FieldValue(members, "type")
+	if !known {
+		return true
+	}
+	if typ == nil {
+		errValue, _ := jsonscan.FieldValue(members, "error")
+		return errValue != nil
+	}
+	switch string(typ) {
+	case `""`, `"error"`, `"response.failed"`:
+		return true
+	}
+	return !jsonscan.IsPlainString(typ)
 }
 
 func failureStatus(body []byte) int {

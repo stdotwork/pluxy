@@ -391,3 +391,22 @@ func TestRelayStreamReleasesTheHeldStartInTime(t *testing.T) {
 		t.Errorf("err %+v; want the overload, not retryable, since the start already went out", err)
 	}
 }
+
+func FuzzStreamFailureSkipsOnlyFramesThatAreNotFailures(f *testing.F) {
+	for _, s := range []string{
+		quotaFailure, failedResponse, responseCreated, anthropicFailure("overloaded_error"), `[DONE]`, `{"error":null}`, `{"error":{"code":1}}`,
+		`{"type":"\u0065rror"}`, `{"typ\u0065":"error"}`, `{"TYPE":"error"}`, `{"type":"ping","type":"error"}`, `{"\u0065rror":{}}`, `{"type":null,"error":{}}`,
+		`{"type":"response.failed","response":{"error":{"code":429}}}`, `{"type":"","error":{}}`, `{"type":1}`, `{"t":"error"}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if mayBeFailure(data) {
+			return
+		}
+		if status, body := parsedFailure(data); body != nil {
+			t.Errorf("%q skipped, but it is a failure (status %d)", data, status)
+		}
+	})
+}

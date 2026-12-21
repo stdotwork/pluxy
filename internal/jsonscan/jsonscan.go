@@ -320,6 +320,49 @@ func Unquote(s []byte) (text string, ok bool) {
 
 func IsString(v []byte) bool { return len(v) > 0 && v[0] == '"' }
 
+func IsPlainString(v []byte) bool { return IsString(v) && bytes.IndexByte(v, '\\') < 0 }
+
+func FieldValue(members []Member, name string) (value []byte, known bool) {
+	for _, m := range members {
+		key := m.Key[1 : len(m.Key)-1]
+		if !plainASCII(key) {
+			return nil, false
+		}
+		if asciiEqualFold(key, name) {
+			value = m.Value
+		}
+	}
+	return value, true
+}
+
+func plainASCII(s []byte) bool {
+	for _, c := range s {
+		if c >= utf8.RuneSelf || c == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiEqualFold(s []byte, t string) bool {
+	if len(s) != len(t) {
+		return false
+	}
+	for i := range len(s) {
+		if asciiLower(s[i]) != asciiLower(t[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiLower(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
+}
+
 func IsNull(v []byte) bool { return len(v) > 0 && v[0] == 'n' }
 
 func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
