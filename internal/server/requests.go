@@ -197,6 +197,7 @@ func cancelledBeforeRouting(w http.ResponseWriter, r *http.Request, f clientForm
 	if r.Context().Err() == nil {
 		return false
 	}
+	noteClientLeft(r)
 	e := cancelledError()
 	m.fail(e, f.writeError(w, e))
 	return true
