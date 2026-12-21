@@ -604,7 +604,7 @@ pub struct Connection {
     keyring_pending: bool,
     home: Option<Home>,
     shows_home: bool,
-    home_refused: Option<String>,
+    home_left: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -663,6 +663,11 @@ impl Shared {
 
     pub fn grab(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn follow_listen_when_idle(&self, from: &str, listen: &str) -> Option<View> {
+        let mut c = self.when_idle().ok()?;
+        matches!(c.follow_listen(from, listen), Ok(true)).then(|| c.view())
     }
 
     pub(crate) fn when_idle(&self) -> Result<MutexGuard<'_, Connection>, String> {
@@ -1284,7 +1289,7 @@ impl Connection {
             keyring_pending: false,
             home: None,
             shows_home: false,
-            home_refused: None,
+            home_left: false,
         };
         if let Ok(store) = c.store() {
             store.clear_staging();
@@ -1648,7 +1653,7 @@ impl Connection {
             keyring_pending: self.keyring_pending,
             home: self.home.clone(),
             shows_home: self.shows_home,
-            home_refused: self.home_refused.clone(),
+            home_left: self.home_left,
         };
         Ok(std::mem::replace(self, placeholder))
     }
@@ -2668,7 +2673,7 @@ impl Connection {
             client: target.client,
             key: ManagementKey::given(key.to_owned()),
         });
-        self.home_refused = None;
+        self.home_left = false;
         self.shows_home = true;
         self.revision += 1;
         if let Some(KeptIn::File(file, refusal)) = kept {
@@ -2739,15 +2744,12 @@ impl Connection {
                 }
             }
         };
-        if self.home_refused.as_deref() == Some(key_digest(&kept.key.current()).as_str()) {
-            self.home = None;
-            return Ok(None);
-        }
         Ok(Some(kept))
     }
 
     pub(crate) fn show_kept_home(
         &mut self,
+        held: &Held,
         address: &str,
         id: &str,
         name: &str,
@@ -2758,7 +2760,10 @@ impl Connection {
         same_home(&kept.client, &kept.id)?;
         match check_key_within(&kept.client, &kept.key.current(), Some(HOME_WAIT)) {
             Ok(()) => self.show_kept(kept, name).map(|()| true),
-            Err(why) if why == KEY_REFUSED => self.refuse_kept(&kept).map(|()| false),
+            Err(why) if why == KEY_REFUSED => {
+                held.drop_key();
+                self.refuse_kept(&kept).map(|()| false)
+            }
             Err(why) => Err(why),
         }
     }
@@ -2787,9 +2792,40 @@ impl Connection {
         }
         let removed = self.forget_home_key();
         if removed.is_err() {
-            self.home_refused = Some(key_digest(&kept.key.current()));
+            self.leave_home_key(&kept.key.current());
         }
         removed
+    }
+
+    fn leave_home_key(&mut self, key: &str) {
+        let Some(home) = self.settings.home.as_mut() else {
+            return;
+        };
+        let keyring = std::mem::take(&mut home.keyring);
+        home.key = None;
+        let account = home.account();
+        if keyring {
+            self.settings
+                .keyring_removals
+                .retain(|r| r.account != account);
+            self.settings.keyring_removals.push(KeyringRemoval {
+                account,
+                sha256: Some(key_digest(key)),
+            });
+        }
+        self.home_left = true;
+    }
+
+    fn settle_left_home_key(&mut self) -> Result<(), String> {
+        if !self.home_left {
+            return Ok(());
+        }
+        self.retry_keyring_removals();
+        self.settings
+            .save(&self.dirs.settings())
+            .map_err(|e| format!("the home's kept key could not be removed: {e}"))?;
+        self.home_left = false;
+        Ok(())
     }
 
     fn read_home_key(&mut self) -> Option<ManagementKey> {
@@ -2841,7 +2877,7 @@ impl Connection {
         let held = self.home.take().map(|h| h.key.current());
         self.shows_home = false;
         let Some(was) = self.settings.home.clone().filter(HomeSettings::keeps_key) else {
-            return Ok(());
+            return self.settle_left_home_key();
         };
         let mut next = self.settings.clone();
         next.home = Some(HomeSettings {
@@ -2871,13 +2907,13 @@ impl Connection {
             }
         }
         if let Err(e) = next.save(&self.dirs.settings()) {
-            if was.key.is_some() || refused.is_some() {
+            if was.key.is_some() || refused.is_some() || self.home_left {
                 return Err(format!("the home's kept key could not be removed: {e}"));
             }
             eprintln!("pluxy-app: the home's key is out of the keyring, but {e}");
         }
         self.settings = next;
-        self.home_refused = None;
+        self.home_left = false;
         if let Some((account, refusal)) = refused {
             self.note_removal(&account, &refusal);
         }
@@ -3676,26 +3712,25 @@ pub(crate) fn show_home_planned<K: AsRef<str>>(
     address: &str,
     id: &str,
     name: &str,
-    route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
+    recover: impl FnOnce(RecoveryPlan),
     ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
 ) -> (Entry, View, RecoveryPlan) {
     let shown = conn.long_viewed_waiting(Duration::from_secs(60), |c| {
-        c.show_kept_home(address, id, name)
+        c.show_kept_home(held, address, id, name)
     });
-    let first = match shown {
+    match shown {
         Ok((Ok(true), view, plan)) => return (Entry::SignedIn, view, plan),
-        Ok((Ok(false), _, plan)) => plan,
+        Ok((Ok(false), _, plan)) => recover(plan),
         Ok((Err(why), view, plan)) => return (Entry::Failed(why), view, plan),
         Err(busy) => return (Entry::Failed(busy), conn.read(), None),
-    };
-    let (entry, view, plan) = enter_key_for(
+    }
+    enter_key_for(
         conn,
         held,
         |c| c.prepare_home_key(address, id, name),
-        route,
+        KeyTarget::route,
         ask,
-    );
-    (entry, view, plan.or(first))
+    )
 }
 
 fn enter_key_for<K: AsRef<str>>(
@@ -7355,7 +7390,7 @@ mod tests {
                 &self.home,
                 id,
                 "server",
-                KeyTarget::route,
+                |_| {},
                 ask,
             );
             (entry, view)
@@ -7804,7 +7839,7 @@ mod tests {
             &failing,
             HOME_ID,
             "server",
-            KeyTarget::route,
+            |_| {},
             typed("typed-for-the-home", false),
         );
         assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
@@ -7815,15 +7850,8 @@ mod tests {
             Ok(None)
         };
         *answers_as.lock().unwrap() = other.to_owned();
-        let (entry, _, _) = show_home_planned(
-            &l.conn,
-            &l.held,
-            &failing,
-            other,
-            "server",
-            KeyTarget::route,
-            cancel,
-        );
+        let (entry, _, _) =
+            show_home_planned(&l.conn, &l.held, &failing, other, "server", |_| {}, cancel);
         assert_eq!(entry, Entry::Cancelled);
         assert_eq!(
             asked.get(),
@@ -7836,7 +7864,7 @@ mod tests {
             &failing,
             HOME_ID,
             "server",
-            KeyTarget::route,
+            |_| {},
             typed("typed-for-the-home", false),
         );
         assert_eq!(entry, Entry::Failed(ANOTHER_HOME.into()));
@@ -7847,7 +7875,7 @@ mod tests {
             &failing,
             HOME_ID,
             "server",
-            KeyTarget::route,
+            |_| {},
             typed("typed-for-the-home", false),
         );
         assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
@@ -7968,15 +7996,8 @@ mod tests {
         let (dir, conn) = unchosen();
         let held = Held::default();
         let started = Instant::now();
-        let (entry, _, _) = show_home_planned(
-            &conn,
-            &held,
-            &base,
-            HOME_ID,
-            "server",
-            KeyTarget::route,
-            never_asked,
-        );
+        let (entry, _, _) =
+            show_home_planned(&conn, &held, &base, HOME_ID, "server", |_| {}, never_asked);
         assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
         assert!(
             started.elapsed() < HOME_WAIT * 3,
@@ -8076,6 +8097,114 @@ mod tests {
             "sign-out left the home's key in the keyring"
         );
         assert!(!l.saved().home.unwrap().keeps_key());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_refused_home_key_left_on_disk_is_not_saved_again_or_sent_after_a_restart() {
+        use std::os::unix::fs::PermissionsExt;
+        let l = Linked::signed_in("home-refused-saved", false);
+        l.keyring
+            .refuse_with(Some(KeyringRefusal::Absent("no Secret Service".into())));
+        assert_eq!(l.show_home(typed(&l.home_key, true)).0, Entry::SignedIn);
+        l.show_device();
+        *l.home_accepts.lock().unwrap() = crate::managed::random_key();
+        fs::set_permissions(&l.dirs.config, fs::Permissions::from_mode(0o500)).unwrap();
+        let (entry, _) = l.show_home(never_asked);
+        fs::set_permissions(&l.dirs.config, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
+        let (entry, _) = enter_key(
+            &l.conn,
+            &l.held,
+            None,
+            KeyTarget::route,
+            typed(&l.device_key, true),
+        );
+        assert_eq!(entry, Entry::SignedIn);
+        assert_eq!(
+            l.saved().home.and_then(|h| h.key),
+            None,
+            "a later save wrote the refused key back"
+        );
+
+        let refused = Some(format!("Bearer {}", l.home_key));
+        let before = l.home_seen.lock().unwrap().len();
+        let reopened = Shared::new(open_keyring(&l.dirs, &l.keyring));
+        let asked = std::cell::Cell::new(false);
+        let (entry, _, _) = show_home_planned(
+            &reopened,
+            &Held::default(),
+            &l.home,
+            HOME_ID,
+            "server",
+            |_| {},
+            |_, _| -> Typed {
+                asked.set(true);
+                Ok(None)
+            },
+        );
+        assert_eq!(entry, Entry::Cancelled);
+        assert!(asked.get());
+        let sent = l.home_seen.lock().unwrap()[before..]
+            .iter()
+            .filter(|a| **a == refused)
+            .count();
+        assert_eq!(sent, 0, "the reopened app sent the refused key");
+    }
+
+    #[test]
+    fn a_key_held_for_a_retry_is_not_sent_after_the_home_refuses_the_same_kept_key() {
+        let l = Linked::signed_in("home-held-refused", false);
+        assert_eq!(l.show_home(typed(&l.home_key, true)).0, Entry::SignedIn);
+        *l.home_accepts.lock().unwrap() = "!fail".into();
+        let (entry, _) = enter_key(
+            &l.conn,
+            &l.held,
+            None,
+            KeyTarget::route,
+            typed(&l.home_key, true),
+        );
+        assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
+        assert!(l.held.holds_for(&l.home));
+        l.show_device();
+        *l.home_accepts.lock().unwrap() = crate::managed::random_key();
+        let refused = Some(format!("Bearer {}", l.home_key));
+        let before = l.home_seen.lock().unwrap().len();
+        let asked = std::cell::Cell::new(false);
+        let (entry, _) = l.show_home(|_, _| {
+            asked.set(true);
+            Ok(None)
+        });
+        assert_eq!(entry, Entry::Cancelled);
+        assert!(asked.get(), "the held key was sent instead of asking");
+        let sent = l.home_seen.lock().unwrap()[before..]
+            .iter()
+            .filter(|a| **a == refused)
+            .count();
+        assert_eq!(sent, 1, "the refused key was sent again");
+    }
+
+    #[test]
+    fn the_recovery_plan_is_handed_over_before_the_home_key_is_asked_for() {
+        let l = Linked::signed_in("home-recover-first", false);
+        assert_eq!(l.show_home(typed(&l.home_key, true)).0, Entry::SignedIn);
+        l.show_device();
+        *l.home_accepts.lock().unwrap() = crate::managed::random_key();
+        let order = std::cell::RefCell::new(Vec::new());
+        let (entry, _, _) = show_home_planned(
+            &l.conn,
+            &l.held,
+            &l.home,
+            HOME_ID,
+            "server",
+            |_| order.borrow_mut().push("recover"),
+            |_, _| -> Typed {
+                order.borrow_mut().push("ask");
+                Ok(None)
+            },
+        );
+        assert_eq!(entry, Entry::Cancelled);
+        assert_eq!(*order.borrow(), ["recover", "ask"]);
     }
 
     #[test]

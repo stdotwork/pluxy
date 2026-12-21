@@ -825,8 +825,10 @@ async fn view_home(
     id: String,
     name: String,
 ) -> Result<KeyEntryResult, String> {
-    native_key_entry(webview, move |conn, held, route, ask| {
-        conn::show_home_planned(conn, held, &address, &id, &name, route, ask)
+    let app = webview.app_handle().clone();
+    native_key_entry(webview, move |conn, held, _, ask| {
+        let recover = |plan| recovery::schedule(app, plan);
+        conn::show_home_planned(conn, held, &address, &id, &name, recover, ask)
     })
     .await
 }
@@ -984,13 +986,9 @@ async fn core_call(
                 if !pending {
                     if let Some(listen) = body.get("listen").and_then(Value::as_str) {
                         let st = app.state::<App>();
-                        let moved = {
-                            let mut conn = st.conn.grab();
-                            match from.as_deref().map(|from| conn.follow_listen(from, listen)) {
-                                Some(Ok(true)) => Some(conn.view()),
-                                _ => None,
-                            }
-                        };
+                        let moved = from
+                            .as_deref()
+                            .and_then(|from| st.conn.follow_listen_when_idle(from, listen));
                         if let Some(v) = moved {
                             show_status(&app, &v);
                             let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());

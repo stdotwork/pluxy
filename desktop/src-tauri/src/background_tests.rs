@@ -709,6 +709,35 @@ fn showing_the_home_leaves_the_apps_own_pluxy_and_its_service_running() {
 }
 
 #[test]
+fn a_port_change_answered_while_the_app_checks_the_home_is_followed_once_the_check_ends() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    let device = c.view().target.unwrap();
+    let shared = Shared::new(c);
+    let (started, checking) = std::sync::mpsc::channel();
+    let moved = std::thread::scope(|s| {
+        s.spawn(|| {
+            shared
+                .long(|_| {
+                    started.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(300));
+                })
+                .unwrap();
+        });
+        checking.recv().unwrap();
+        shared.follow_listen_when_idle(&device, "127.0.0.1:1")
+    });
+    assert_eq!(
+        moved.and_then(|v| v.target).as_deref(),
+        Some("http://127.0.0.1:1")
+    );
+}
+
+#[test]
 fn while_the_home_is_shown_quitting_still_says_it_stops_the_apps_own_pluxy() {
     let p = place();
     let a = p.version(1);
