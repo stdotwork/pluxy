@@ -93,6 +93,7 @@ const shownPath = (e: UsageEvent) => (e.endpoint && !e.package ? e.endpoint : un
 export function RequestPane(props: {
   event: UsageEvent;
   name: (account: string, stored?: string) => string;
+  choiceName: (account: string) => string;
   idOf: (account: string) => string;
   editable: (account: string) => boolean;
   keys?: ClientKey[];
@@ -143,7 +144,7 @@ export function RequestPane(props: {
           <p key={line}>{line}</p>
         ))}
         {story.noServe && (
-          <NoServeHelp model={e.model} name={name} idOf={props.idOf} editable={props.editable} />
+          <NoServeHelp model={e.model} name={props.choiceName} idOf={props.idOf} editable={props.editable} />
         )}
         {story.leftOut.length > 0 && tried.length > 0 && <p>{t("notTried")}</p>}
         {story.leftOut.length > 0 && (

@@ -92,6 +92,7 @@ const t = strings("requests", {
   list: "Requests",
   colTime: "Time",
   colRequest: "Request",
+  accountProvider: "{account} · {provider}",
   colTokens: "Tokens",
   colCost: "Cost",
   colTaken: "Took",
@@ -349,10 +350,19 @@ export function RequestsPage() {
     s.options.find((o) => o.value === s.value)?.label ??
     (s.filter === "provider" ? providerName(s.value) : s.value);
   const lost = (summary.data?.dropped ?? 0) + (summary.data?.write_errors ?? 0);
-  const idOf = (account: string) =>
-    accounts.data?.accounts.find((a) => a.id === account || a.public_id === account)?.id ?? account;
-  const editable = (account: string) =>
-    accounts.data?.accounts.find((a) => a.id === account || a.public_id === account)?.source !== "config";
+  const accountFor = (id: string) => accounts.data?.accounts.find((a) => a.id === id || a.public_id === id);
+  const idOf = (id: string) => accountFor(id)?.id ?? id;
+  const editable = (id: string) => accountFor(id)?.source !== "config";
+  const choiceName = (id: string) => {
+    const account = accountFor(id);
+    const name = naming.byId(id);
+    if (
+      !account?.extension ||
+      !accounts.data?.accounts.some((a) => a.id !== account.id && naming.of(a) === name)
+    )
+      return name;
+    return t("accountProvider", { account: name, provider: providerName(account.extension) });
+  };
   const last = shown?.rows[shown.rows.length - 1];
   const oldest = summary.data?.oldest ? Date.parse(summary.data.oldest) : Number.NaN;
   const usageOlder = !!last && !Number.isNaN(oldest) && oldest < Date.parse(last.timestamp);
@@ -491,7 +501,7 @@ export function RequestsPage() {
         <MasterDetail
           list={
             <div class="activity-list">
-              {subscriptionCosts && <p class="req-cost-note">{t("costNote")}</p>}
+              {subscriptionCosts && <p class="req-cost-note req-subscription-note">{t("costNote")}</p>}
               {table(matching)}
               {search.trim() !== "" && shown.more && (
                 <p class="req-cost-note">{t("searchLoaded", { count: shown.rows.length })}</p>
@@ -525,6 +535,7 @@ export function RequestsPage() {
                 key={opened.seq}
                 event={opened}
                 name={naming.byId}
+                choiceName={choiceName}
                 idOf={idOf}
                 editable={editable}
                 keys={keys.data?.keys}
