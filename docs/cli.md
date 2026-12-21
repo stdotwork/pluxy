@@ -390,13 +390,14 @@ These commands work on this computer's own pluxy, found through its config file,
 Installs the service for the config file (`--config`, else the config in pluxy's home), writing a first config when there is none, and starts it. On Linux it writes the
 systemd user unit `pluxy.service` in `~/.config/systemd/user/` (`$XDG_CONFIG_HOME/systemd/user/`
 when that is set), with the `PATH` the command ran with, so the coding tools setup looks for are
-found. To start before anyone signs in it turns on lingering for your user
+found, less duplicate folders and temporary ones (under `/tmp`, `/var/tmp`, `/dev/shm`, `/run/user`,
+`/var/folders` or the folder `TMPDIR` names). To start before anyone signs in it turns on lingering for your user
 (`loginctl enable-linger`); when the system refuses, the service starts at sign-in instead, which
 needs nothing more, and the command ends with an optional line naming the `sudo` command that turns
 lingering on. On Windows it registers the sign-in task
 `pluxy-<your user's SID>` for your user only, which runs whether or not the computer is on battery.
 On macOS it writes the launch agent `~/Library/LaunchAgents/dev.pluxy.core.plist`, with the `PATH`
-the command ran with, and loads it into your sign-in session (`launchctl bootstrap gui/<uid>`, or
+the command ran with (less the same folders), and loads it into your sign-in session (`launchctl bootstrap gui/<uid>`, or
 `user/<uid>` when nobody is signed in at the screen, as over SSH); launchd's own messages about it go
 to `logs/launchd.log` beside the config.
 It waits until core answers at the config's `listen` address, or prints the service's last log
