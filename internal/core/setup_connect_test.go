@@ -20,8 +20,10 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/host"
+	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const (
@@ -1208,5 +1210,60 @@ func TestClaudeCodeModelsAnswersWhatConnectWouldPickWithoutTheAddOn(t *testing.T
 	}
 	if code, _, body := ask("codex", `{"settings":{"state":"not-configured"}}`); code != http.StatusNotFound {
 		t.Errorf("another tool = %d %s, want 404", code, body)
+	}
+}
+
+func TestClaudeCodeModelsTakeTheNearestTierThePoolServes(t *testing.T) {
+	ask := func(t *testing.T, models, settings string) management.ClaudeCodeModels {
+		t.Helper()
+		h, _ := startManagementCore(t, `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","extensions":{"pluxy/fake":{"accounts":[{"id":"acc-1","models":`+
+			models+`,"credential":{"kind":"api_key","api_key":"fake-0"}}]}}}`)
+		rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/models", `{"settings":`+settings+`}`)
+		var got management.ClaudeCodeModels
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+			t.Fatalf("models = %d %s", rec.Code, rec.Body)
+		}
+		return got
+	}
+	t.Run("a tier filled from another tier is not a served tier", func(t *testing.T) {
+		got := ask(t, `["claude-fable-5-1","claude-haiku-4-5"]`, `{"state":"needs-update","sonnet":"sonnet"}`)
+		want := management.ClaudeCodeModels{
+			Models:      map[string]string{"opus": "claude-fable-5-1", "sonnet": "claude-haiku-4-5", "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-1"},
+			Replaced:    []management.ClientModelChange{{What: "sonnet", From: "sonnet", To: "claude-haiku-4-5"}},
+			Preselected: "claude-fable-5-1",
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v, want %+v: Haiku is one tier from Sonnet, Fable two", got, want)
+		}
+	})
+	t.Run("an alias the pool serves in another letter case", func(t *testing.T) {
+		got := ask(t, `["opus","claude-haiku-4-5"]`, `{"state":"configured","opus":"OPUS","sonnet":"OPUS","haiku":"claude-haiku-4-5","startup_model":"opus"}`)
+		want := management.ClaudeCodeModels{
+			Models:       map[string]string{"opus": "OPUS", "sonnet": "OPUS", "haiku": "claude-haiku-4-5", "fable": ""},
+			StartupModel: "opus",
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v, want %+v: pluxy serves OPUS as opus", got, want)
+		}
+	})
+}
+
+func TestClaudeCodeTiersPassOverModelsThatDoNotAnswerChat(t *testing.T) {
+	served := []route.ServedModel{
+		{Model: protocol.Model{ID: "claude-fable-5-1", OutputModalities: []string{"audio"}}, Extension: "pluxy/fake"},
+		{Model: protocol.Model{ID: "claude-haiku-4-5"}, Extension: "pluxy/fake"},
+	}
+	ids, own := claudeCodeServed(served)
+	choice, err := claudeCodeChoice(claudeCodeFirstRun, ids, own, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range claudeRoles {
+		if m := choice.models[r]; m == "claude-fable-5-1" {
+			t.Errorf("the %s tier = %s, a model that does not answer chat", r, m)
+		}
+	}
+	if choice.models["opus"] != "claude-haiku-4-5" {
+		t.Errorf("the Opus tier = %q, want claude-haiku-4-5, the only chat model", choice.models["opus"])
 	}
 }

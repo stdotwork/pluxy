@@ -506,11 +506,8 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		chosen, _ := input["model"].(string)
 		return input, chosen, nil, nil
 	case "claude-code":
-		ids := make([]string, len(served))
-		for i, m := range served {
-			ids[i] = m.ID
-		}
-		input, changes, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, ownModels("claude-code", served), model)
+		ids, own := claudeCodeServed(served)
+		input, changes, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, own, model)
 		if err != nil {
 			return nil, "", nil, err
 		}
@@ -527,8 +524,8 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 }
 
 func (c *Core) ClaudeCodeModels(ctx context.Context, settings json.RawMessage) (management.ClaudeCodeModels, error) {
-	served := c.ServedModels(ctx)
-	choice, err := claudeCodeChoice(settings, modelIDs(served), ownModels("claude-code", served), "")
+	ids, own := claudeCodeServed(c.ServedModels(ctx))
+	choice, err := claudeCodeChoice(settings, ids, own, "")
 	if err != nil {
 		return management.ClaudeCodeModels{}, err
 	}

@@ -910,7 +910,7 @@ Optional query parameters:
   one of the aliases Claude Code resolves itself (`opus`, `sonnet`, `haiku`, `fable`, `best`,
   `opusplan`), and a served model or one of those with Claude Code's `[1m]` suffix. With an alias, the
   four tier settings name the model a first `connect` gives each tier, and the Fable tier the Sonnet
-  tier's when core serves no Fable model, because Claude Code sends a tier's setting as it is written; a
+  tier's when that finds no Fable model, because Claude Code sends a tier's setting as it is written; a
   model core serves under the alias's own name goes in every tier, and with no chat model served the tiers
   hold `<model-id>`. For
   `claude-desktop`, a served model whose name is not a Claude one (it holds none of `claude`,
@@ -959,7 +959,8 @@ back.
   pluxy (its file names no address, or another one, such as another proxy's) gets Claude Code's own models; for each role whose model core does not serve, it takes the
   nearest tier core does serve (Fable, Opus, Sonnet, Haiku in that order, the more capable tier on a
   tie), or, when it serves none of Claude Code's, the best match (see `model` of the paste call above); the
-  Fable role, which Claude Code's own models leave empty, takes a served Fable model when there is one. A model
+  Fable role, which Claude Code's own models leave empty, takes a served Fable model when there is one,
+  from the models of `pluxy/claude` while it serves a chat model, else from all of them, as every role does. A model
   the settings file already names is kept unless `model` asks for another. Connecting Claude Code again (its
   file already points at pluxy, or at another address pluxy pointed it at) keeps each model core serves; a
   role's model core does not serve takes a served one by the same tier rule, and a start or subagent model
