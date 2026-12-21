@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { ConfigDocument } from "../api/config";
 import { lineDiff } from "../diff";
+import { RefreshButton } from "../parts";
 import { usePrivacy } from "../privacy";
 import { Button, Notice, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
@@ -213,16 +214,14 @@ export function ConfigSource(props: ConfigSourceProps) {
             {t("reviewSave")}
           </Button>
         )}
-        <Button
+        <RefreshButton
           disabled={busy}
           onClick={() => {
             if (dirty) return setRefreshAsk(true);
             clear();
             props.reload();
           }}
-        >
-          {t("refresh")}
-        </Button>
+        />
         {dirty && (
           <Button
             disabled={busy}

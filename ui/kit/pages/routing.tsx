@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Account, problem, runningExtensions } from "../api";
 import type { Reply } from "../host";
-import { Icon } from "../icons";
 import {
   expireWindows,
   type Outcome,
-  refreshWord,
+  RefreshButton,
   StaleNotice,
   StatePane,
   tryAgainWord,
@@ -16,7 +15,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { fullTime, relativeTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Button, type Loaded, Notice, PageHead, useKit } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice, PageHead, useKit } from "../ui";
 import { Fallbacks } from "./routingFallbacks";
 import { AccountOrder } from "./routingOrder";
 import { RoutePreview } from "./routingPreview";
@@ -209,10 +208,7 @@ export function RoutingPage() {
         actions={
           <>
             <Freshness at={lastAt} />
-            <Button variant="quiet" onClick={reloadAll}>
-              <Icon name="refresh" size={14} />
-              {refreshWord()}
-            </Button>
+            <RefreshButton onClick={reloadAll} />
           </>
         }
       />

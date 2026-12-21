@@ -3,11 +3,11 @@ import type { Status } from "../api/status";
 import { BrandLockup } from "../brand";
 import { MANAGEMENT_API, mismatchOf } from "../compat";
 import type { Reply } from "../host";
-import { Phases, SettingRow } from "../parts";
+import { Phases, RefreshButton, SettingRow } from "../parts";
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { Button, Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
+import { Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
 import { CopyButton } from "./copyButton";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
 import { LinkRow } from "./settingRows";
@@ -32,7 +32,6 @@ const t = strings("about", {
   aboutFailed: "Could not read pluxy's version",
   aboutFailedHelp: "Check that pluxy is still running, then try again.",
   copyUrl: "Copy {url}",
-  refresh: "Refresh",
   startWithComputer: "Start with the computer",
   startWithComputerAbout:
     "pluxy starts again after this computer restarts only when it runs as a service. On the computer pluxy runs on, run this once:",
@@ -85,11 +84,7 @@ export function AboutPage(props: { options?: AboutOptions }) {
     <>
       <PageHead
         title={t("title")}
-        actions={
-          <Button disabled={status.loading} onClick={status.reload}>
-            {t("refresh")}
-          </Button>
-        }
+        actions={<RefreshButton disabled={status.loading} onClick={status.reload} />}
       />
       <SettingsColumn search>
         <div class="about-brand">

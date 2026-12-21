@@ -1,7 +1,15 @@
 import { useEffect, useState } from "preact/hooks";
 import { type Api, problem, type ServedModel } from "../api";
 import type { Reply } from "../host";
-import { Phases, ProviderMark, providerName, StatePane, tryAgainWord, useNaming } from "../parts";
+import {
+  Phases,
+  ProviderMark,
+  providerName,
+  RefreshButton,
+  StatePane,
+  tryAgainWord,
+  useNaming,
+} from "../parts";
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
@@ -90,7 +98,6 @@ const t = strings("models", {
   pool: "Pool: {models}",
   accounts: "Accounts",
   copyModel: "Copy {model}",
-  refresh: "Refresh",
 });
 
 export interface ModelRow {
@@ -228,7 +235,7 @@ export function ModelsPage() {
       <PageHead
         title={t("title")}
         actions={
-          <Button
+          <RefreshButton
             disabled={models.loading}
             onClick={() => {
               models.reload();
@@ -237,9 +244,7 @@ export function ModelsPage() {
               accounts.reload();
               core.reload();
             }}
-          >
-            {t("refresh")}
-          </Button>
+          />
         }
       />
       <CoreSettingsFrame state={core} search>

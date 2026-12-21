@@ -5,6 +5,7 @@ import {
   keyName,
   ProviderMark,
   providerName,
+  RefreshButton,
   requestSource,
   StaleNotice,
   StatePane,
@@ -50,7 +51,6 @@ import { RequestPane } from "./requestPane";
 
 const t = strings("requests", {
   title: "Requests",
-  refresh: "Refresh",
   save: "Save as spreadsheet",
   showOlder: "Show older",
   clearFilters: "Clear filters",
@@ -545,9 +545,7 @@ export function RequestsPage() {
         title={t("title")}
         actions={
           <>
-            <Button onClick={refresh} disabled={reading}>
-              {t("refresh")}
-            </Button>
+            <RefreshButton onClick={refresh} disabled={reading} />
             <span title={recordOff ? recordOffReason() : undefined}>
               <Button
                 onClick={save}

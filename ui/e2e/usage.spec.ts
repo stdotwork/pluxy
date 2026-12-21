@@ -285,6 +285,40 @@ test("Usage adds the requests up, by range and by name; a name filters, and its 
   await expect(page.locator(".usage-figures")).toContainText("requests");
 });
 
+test("Usage keeps price fields together on desktop and chart dates apart on a phone", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Usage");
+  const prices = page.getByRole("region", { name: "Prices you set" });
+  const rates = prices.getByRole("spinbutton");
+  await expect(rates).toHaveCount(5);
+  await page.evaluate(() => document.fonts.ready);
+  const rows = await rates.evaluateAll((fields) => fields.map((field) => field.getBoundingClientRect().y));
+  expect.soft(rows.every((y) => rows.filter((other) => other === y).length > 1)).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(prices.getByRole("button", { name: "Save price" })).toBeVisible();
+  expect(await prices.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  const chart = page.locator('[data-part="usage-chart"]');
+  const bars = chart.getByRole("img");
+  await expect(bars).toHaveCount(8);
+  await expect(bars.last()).toContainText("Today");
+  await expect
+    .poll(() =>
+      bars.locator("text").evaluateAll((labels) => {
+        let prev = -Infinity;
+        let gap = Infinity;
+        for (const label of labels) {
+          const { left, right } = label.getBoundingClientRect();
+          gap = Math.min(gap, left - prev);
+          prev = right;
+        }
+        return labels.length < 2 ? 0 : gap;
+      }),
+    )
+    .toBeGreaterThanOrEqual(5);
+});
+
 test("the Usage tiles are the chart's tabs: the chart shows the figure that is chosen", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);

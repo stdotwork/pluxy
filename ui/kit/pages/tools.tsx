@@ -16,7 +16,7 @@ import {
   Phases,
   ProviderMark,
   providerName,
-  refreshWord,
+  RefreshButton,
   StaleNotice,
   StatePane,
   toolState,
@@ -881,7 +881,7 @@ export function ToolListView(
             : t("summaryUnread", { installed: shown.length, connected: groups.connected.length })}
           {remote && <> {t("elsewhere")}</>}
         </span>
-        {props.refresh && <Button onClick={props.refresh}>{refreshWord()}</Button>}
+        {props.refresh && <RefreshButton onClick={props.refresh} />}
       </p>
     ) : null;
 
@@ -1673,15 +1673,7 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
   );
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={
-          <Button onClick={refresh}>
-            <Icon name="refresh" size={14} />
-            {refreshWord()}
-          </Button>
-        }
-      />
+      <PageHead title={t("title")} actions={<RefreshButton onClick={refresh} />} />
       <div class="tools">
         <ToolListView
           toolAction={options?.toolAction}

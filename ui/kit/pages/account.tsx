@@ -37,6 +37,7 @@ import {
   providerColour,
   providerId,
   providerName,
+  RefreshButton,
   RequestRow,
   StatePane,
   statusTone,
@@ -132,7 +133,6 @@ const t = strings("account", {
   gauge: "{account}, {name}",
   subscriptionEnds: "Subscription ends {date}",
   readAt: "Read at {time}",
-  refresh: "Refresh",
   notRead: "pluxy reads its quota while it can take requests.",
   reading: "Reading quota…",
   none: "No quota reported",
@@ -539,17 +539,12 @@ function Loaded(props: {
                   {w.at !== undefined && a.kind !== "api_key" && (
                     <span class="account-read muted">
                       {t("readAt", { time: clockText(w.at, now) })}
-                      <BaseButton
-                        variant="ghost"
-                        size="small"
-                        icon="refresh"
+                      <RefreshButton
                         onClick={() => {
                           forgetWindow(a.id);
                           setRefreshed((n) => n + 1);
                         }}
-                      >
-                        {t("refresh")}
-                      </BaseButton>
+                      />
                     </span>
                   )}
                 </div>
