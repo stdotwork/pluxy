@@ -974,6 +974,7 @@ test("a linked device shows its home, the connection and when it linked, and Unl
   expect(m.text()).toContain("Online");
   expect(m.text()).toContain("At http://192.168.1.20:7589");
   expect(m.text()).toContain("Linked 5m ago");
+  expect(m.text()).not.toContain("pluxy keeps trying to reconnect");
   expect(m.text()).not.toContain("Let your other computers link");
   await w.click(button(m.root, "Unlink"));
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
@@ -981,6 +982,16 @@ test("a linked device shows its home, the connection and when it linked, and Unl
   expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
   expect(m.text()).toContain("Let your other computers link");
   expect(m.text()).not.toContain("could not be reached");
+});
+
+test("reconnect guidance clears when a device gets back online", async () => {
+  const w = world({ devices: standalone(), link: { ...linked, connection: "connecting" } });
+  const m = await w.mount();
+  expect(m.text()).toContain("pluxy keeps trying to reconnect");
+  w.state.link = linked;
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Online");
+  expect(m.text()).not.toContain("pluxy keeps trying to reconnect");
 });
 
 test("an offline device says the last error, and an unlink the home did not hear says so", async () => {
@@ -992,6 +1003,8 @@ test("an offline device says the last error, and an unlink the home did not hear
   const m = await w.mount();
   expect(m.text()).toContain("Offline");
   expect(m.text()).toContain("Last error: the home cannot be reached: connection refused");
+  expect(m.text()).toContain("pluxy keeps trying to reconnect");
+  expect(m.text()).toContain("Your home needs to be online to renew shared sign-ins.");
   await w.click(button(m.root, "Unlink"));
   await w.click(button(m.root, "Yes, unlink"));
   expect(m.text()).toContain("server could not be reached, so it still lists this pluxy");
