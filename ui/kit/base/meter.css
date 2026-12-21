@@ -26,7 +26,6 @@
     overflow: hidden;
     color: var(--px-color-text-muted);
     font-size: 12px;
-    font-variant-numeric: normal;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

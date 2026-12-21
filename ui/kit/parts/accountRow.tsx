@@ -138,7 +138,7 @@ export function LimitLine(props: { limit: QuotaLimit; account: string; now?: num
   const left = leftPercent(l);
   const reset = resetsIn(l, now);
   return (
-    <span class="limit" title={props.account}>
+    <span class="limit">
       <BaseMeter
         label={props.long ? name : windowShort(l)}
         left={l.unlimited ? 100 : left}

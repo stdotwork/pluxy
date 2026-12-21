@@ -1043,9 +1043,10 @@
     display: inline-grid;
     flex: none;
     place-items: center;
-    width: 24px;
-    height: 24px;
-    margin-block: -4px;
+    width: var(--px-size-control);
+    height: var(--px-size-control);
+    margin-block: calc((var(--px-size-control) - 20px) / -2);
+    margin-inline: -4px;
     padding: 0;
     border: 0;
     border-radius: var(--px-shape-radius);

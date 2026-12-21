@@ -1,7 +1,5 @@
 import type { Account, Chain, Package } from "../api";
-import type { PoolMember } from "../base/pool";
-import { poolMaths } from "../base/pool";
-import { type PlanLook, TIER_STEPS } from "../base/tiers";
+import type { PlanLook } from "../base/tiers";
 import { accountName, providerName } from "../parts/account";
 import type { LineWindow, WindowsState } from "../parts/accountLine";
 import type { Windows } from "../parts/hooks";
@@ -41,8 +39,6 @@ const t = strings("accounts.words", {
   othersWord: "other accounts",
   quotaHint: "pluxy shows their quota and sends them no requests.",
   quotaHintOne: "pluxy shows its quota and sends it no requests.",
-  pooledLeft: "{left}% of {window} left across {count}",
-  pooledLeftOne: "{left}% of {window} left",
 });
 
 export const NAME_MAX = 64;
@@ -96,19 +92,10 @@ export interface PoolGroup {
   lines: Line[];
 }
 
-export interface PoolLeft {
-  left: number;
-  window: string;
-  count: number;
-}
-
 export interface Section {
   extension: string;
   name: string;
   servingKind?: string | null;
-  summary: string;
-  pool?: PoolLeft;
-  plans: PlanLook[];
   serving: number;
   total: number;
   groups: PoolGroup[];
@@ -226,46 +213,16 @@ export function sectionsOf(input: SectionInput): Section[] {
         });
     }
     groups.sort((x, y) => RANK[x.key] - RANK[y.key]);
-    const main = groups.find((g) => g.key === "main");
-    const pool = poolLeftOf(main, now);
     const lines = groups.flatMap((g) => g.lines);
     return {
       extension: p.extension,
       name: p.name,
       servingKind: kind,
-      summary: summaryOf(pool),
-      pool,
-      plans: plansOf(lines),
       serving: lines.filter((l) => l.status.group === "serving").length,
       total: lines.length,
       groups,
     };
   });
-}
-
-const tierRank = (plan: PlanLook) => (plan.step ? TIER_STEPS.indexOf(plan.step) : TIER_STEPS.length);
-
-function plansOf(lines: readonly Line[]): PlanLook[] {
-  const seen = new Map<string, PlanLook>();
-  for (const l of lines) if (l.plan && !seen.has(l.plan.name)) seen.set(l.plan.name, l.plan);
-  return [...seen.values()].sort((x, y) => tierRank(x) - tierRank(y));
-}
-
-function poolLeftOf(main: PoolGroup | undefined, now: number): PoolLeft | undefined {
-  const first = main?.lines[0]?.windows[0];
-  if (!main || !first) return undefined;
-  const members = main.lines
-    .map((l) => l.windows.find((w) => w.seconds === first.seconds)?.member)
-    .filter((m): m is PoolMember => m !== undefined && m.usedPercent !== undefined);
-  const left = poolMaths(members, now).left;
-  return left === undefined ? undefined : { left, window: first.label.toLowerCase(), count: members.length };
-}
-
-function summaryOf(pool: PoolLeft | undefined): string {
-  if (!pool) return "";
-  return pool.count > 1
-    ? t("pooledLeft", { left: pool.left, window: pool.window, count: pool.count })
-    : t("pooledLeftOne", { left: pool.left, window: pool.window });
 }
 
 export const SHOWS = ["needs", "serving", "waiting", "unchecked", "aside", "quota", "off"] as const;
