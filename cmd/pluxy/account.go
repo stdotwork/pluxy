@@ -1446,6 +1446,42 @@ func accountShown(id, name string) string {
 	return name + " (" + id + ")"
 }
 
+type namedAccount struct{ id, name, provider string }
+
+func distinctNames(accounts []namedAccount) map[string]string {
+	var unique []namedAccount
+	at := map[string]int{}
+	for _, a := range accounts {
+		if i, ok := at[a.id]; ok {
+			unique[i].name = cmpOr(unique[i].name, a.name)
+			unique[i].provider = cmpOr(unique[i].provider, a.provider)
+			continue
+		}
+		at[a.id] = len(unique)
+		unique = append(unique, a)
+	}
+	names := map[string]int{}
+	pairs := map[[2]string]int{}
+	for _, a := range unique {
+		name := cmpOr(a.name, a.id)
+		names[name]++
+		pairs[[2]string{name, a.provider}]++
+	}
+	labels := make(map[string]string, len(unique))
+	for _, a := range unique {
+		name := cmpOr(a.name, a.id)
+		switch {
+		case names[name] == 1:
+			labels[a.id] = name
+		case a.provider != "" && pairs[[2]string{name, a.provider}] == 1:
+			labels[a.id] = name + " (" + a.provider + ")"
+		default:
+			labels[a.id] = accountShown(a.id, name)
+		}
+	}
+	return labels
+}
+
 var accountSetJSON = map[string]bool{
 	"disabled":         true,
 	"label":            false,

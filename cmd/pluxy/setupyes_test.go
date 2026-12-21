@@ -90,6 +90,25 @@ func TestSetupYesConnectsToolsAndFinishesOnceAnAccountWorks(t *testing.T) {
 	}
 }
 
+func TestSetupYesNamesTheProviderOfWorkingAccountsThatShareAName(t *testing.T) {
+	f := freshWalk(t)
+	f.pick("pluxy/claude")["installed"] = true
+	f.pick("pluxy/codex")["installed"] = true
+	ok := map[string]any{"state": "ok"}
+	f.accounts = []map[string]any{
+		{"id": "a1", "name": "sam@example.com", "extension": "pluxy/claude", "state": "active", "health": ok},
+		{"id": "a2", "name": "sam@example.com", "extension": "pluxy/codex", "state": "active", "health": ok},
+		{"id": "a3", "name": "Work", "extension": "pluxy/codex", "state": "active", "health": ok},
+	}
+	rep, out, errOut, code := f.yes()
+	if code != exitOK {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	if st := stepOf(t, rep, "accounts"); st.Text != "working accounts: sam@example.com (pluxy/claude), sam@example.com (pluxy/codex) and Work" {
+		t.Errorf("accounts = %q", st.Text)
+	}
+}
+
 func TestSetupYesHumanOutputSaysEachStep(t *testing.T) {
 	f := freshWalk(t)
 	out, errOut, code := runWithTerminalsTTY(f.srv, false, false, false, nil, "setup", "--yes")
