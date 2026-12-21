@@ -236,14 +236,6 @@
     color: var(--px-color-secondary-label);
   }
 
-  .limit[data-tone="warn"] .limit-left {
-    color: var(--px-color-warn);
-  }
-
-  .limit[data-tone="danger"] .limit-left {
-    color: var(--px-color-danger);
-  }
-
   .meter[data-mode="left"] {
     display: inline-block;
     flex: none;
@@ -490,10 +482,6 @@
 
   .account-row .limit .b-meter-label {
     min-width: 1.5rem;
-  }
-
-  .account-row .limit-left {
-    font-weight: var(--px-font-weight-medium);
   }
 
   .account-row .meter[data-mode="left"] {

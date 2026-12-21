@@ -1141,9 +1141,4 @@
   .tool-key-note {
     font-size: var(--px-font-size-small);
   }
-
-  .tools-once {
-    padding: calc(var(--s) * 2.5) calc(var(--s) * 3.5);
-    font-size: var(--px-font-size-small);
-  }
 }

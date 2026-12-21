@@ -28,8 +28,7 @@
     min-width: 0;
   }
 
-  [data-part="provider-tile"],
-  .provider-more {
+  [data-part="provider-tile"] {
     display: flex;
     align-items: center;
     gap: calc(var(--s) * 3);
@@ -48,19 +47,16 @@
       transform 160ms var(--px-motion-easing);
   }
 
-  [data-part="provider-tile"]:hover,
-  .provider-more:hover {
+  [data-part="provider-tile"]:hover {
     background: var(--px-color-row-hover);
   }
 
-  [data-part="provider-tile"]:focus-visible,
-  .provider-more:focus-visible {
+  [data-part="provider-tile"]:focus-visible {
     outline: 2px solid var(--px-color-focus);
     outline-offset: 1px;
   }
 
-  [data-part="provider-tile"]:active,
-  .provider-more:active {
+  [data-part="provider-tile"]:active {
     transform: scale(var(--px-motion-press-scale));
   }
 
@@ -90,18 +86,6 @@
     color: var(--px-color-icon-muted);
   }
 
-  .provider-more-item {
-    grid-column: 1 / -1;
-  }
-
-  .provider-more {
-    min-height: 56px;
-    padding-block: calc(var(--s) * 2.5);
-    background: color-mix(in srgb, var(--px-color-card) 50%, transparent);
-    box-shadow: none;
-  }
-
-  .provider-more-mark,
   .way-icon {
     flex: none;
     display: inline-grid;

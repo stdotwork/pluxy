@@ -44,9 +44,7 @@
     gap: calc(var(--s) * 2) calc(var(--s) * 3);
   }
 
-  .usage-note,
   .usage-facts,
-  .usage-cost-note,
   .usage-unpriced,
   .usage-history-note,
   .usage-history-progress,
@@ -58,12 +56,6 @@
     color: var(--px-color-text-muted);
   }
 
-  .usage-filter .usage-note {
-    margin-inline-start: auto;
-  }
-
-  .usage-note,
-  .usage-cost-note,
   .usage-facts > span,
   .usage-tile-label {
     display: flex;
@@ -71,7 +63,7 @@
     gap: calc(var(--s) * 1.5);
   }
 
-  .usage :is(.usage-note, .usage-cost-note, .usage-facts, .usage-hotspot) .icon {
+  .usage :is(.usage-facts, .usage-hotspot) .icon {
     flex: none;
   }
 
@@ -178,8 +170,7 @@
     color: var(--px-color-text);
   }
 
-  .usage-tile-label .icon,
-  .usage-tile:has(:checked) .usage-trend {
+  .usage-tile-label .icon {
     color: var(--px-color-info-foreground);
   }
 
@@ -199,13 +190,6 @@
     line-height: 1.2;
     letter-spacing: -0.025em;
     overflow-wrap: anywhere;
-  }
-
-  .usage-trend {
-    flex: 0 1 72px;
-    width: 32%;
-    min-width: 0;
-    color: var(--px-color-text-muted);
   }
 
   .usage-tile-sub {
@@ -317,7 +301,6 @@
     overflow-wrap: anywhere;
   }
 
-  .usage-step,
   .usage-chart .chart-legend {
     color: var(--px-color-text-muted);
   }
@@ -521,11 +504,6 @@
     min-width: 3.5em;
     text-align: end;
     font-size: var(--px-font-size-small);
-  }
-
-  .usage-cost-note {
-    border-top: var(--usage-line);
-    padding: calc(var(--s) * 3) calc(var(--usage-pad) - var(--s) * 2) var(--s);
   }
 
   .usage-prices,
@@ -833,12 +811,6 @@
       align-items: start;
       flex-direction: column;
     }
-
-    .usage-tile .usage-trend {
-      width: 100%;
-      max-width: 70px;
-      flex: none;
-    }
   }
 
   @media (max-width: 550px) {
@@ -872,10 +844,6 @@
 
     .usage-tile-value {
       font-size: 21px;
-    }
-
-    .usage-trend {
-      max-width: 30%;
     }
 
     .usage-by-head .b-segmented {

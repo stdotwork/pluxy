@@ -70,10 +70,6 @@
     --models-tone-bg: var(--px-tone-warn-surface);
   }
 
-  .models-unchanged {
-    color: var(--px-color-text-subtle);
-  }
-
   .models-kind {
     display: inline-grid;
     place-items: center;

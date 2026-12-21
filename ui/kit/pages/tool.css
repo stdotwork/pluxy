@@ -101,8 +101,7 @@
     overflow-wrap: anywhere;
   }
 
-  .tool-hero-place,
-  .tool-hero-path {
+  .tool-hero-place {
     display: inline-flex;
     align-items: center;
     gap: calc(var(--s) * 1.5);
@@ -111,18 +110,9 @@
     color: var(--px-color-text-muted);
   }
 
-  .tool-hero-place > [data-part="icon"],
-  .tool-hero-path > [data-part="icon"] {
+  .tool-hero-place > [data-part="icon"] {
     flex: none;
     color: var(--px-color-icon-muted);
-  }
-
-  .tool-hero-path > .mono {
-    min-width: 0;
-    overflow: hidden;
-    font-size: var(--px-font-size-small);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .tool-hero > .tool-actions {
@@ -521,12 +511,6 @@
     gap: 1px;
     min-width: 0;
     font-weight: var(--px-font-weight-medium);
-  }
-
-  .tool-fact-sub {
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    font-weight: normal;
   }
 
   .tool-fact-value {

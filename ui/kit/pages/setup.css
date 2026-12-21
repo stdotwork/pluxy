@@ -503,68 +503,6 @@
     }
   }
 
-  .setup-trail {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: calc(var(--s) * 1.5);
-    margin: 0 0 calc(var(--s) * -1);
-    padding: 0;
-    list-style: none;
-  }
-
-  .setup-trail-item {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(var(--s) * 1.5);
-    min-height: 26px;
-    padding: 0 calc(var(--s) * 2.5) 0 calc(var(--s) * 1.5);
-    border: var(--px-shape-border) solid var(--px-color-border);
-    border-radius: 999px;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    white-space: nowrap;
-  }
-
-  .setup-trail-item[data-kind="machine"],
-  .setup-trail-item[data-on] {
-    color: var(--px-color-text);
-  }
-
-  .setup-trail-item > svg {
-    width: 14px;
-    height: 14px;
-    color: var(--px-color-text-muted);
-  }
-
-  .setup-trail-item .tool-mark-tile {
-    width: 18px;
-    height: 18px;
-    border: 0;
-    border-radius: var(--r-chip);
-    background: transparent;
-  }
-
-  .setup-trail-item .tool-mark-tile > svg {
-    width: 14px;
-    height: 14px;
-  }
-
-  .setup-trail-item .tool-mark-tile > .provider-mark svg {
-    width: 13px;
-    height: 13px;
-  }
-
-  .setup-trail-tick {
-    display: inline-flex;
-    color: var(--px-color-success);
-  }
-
-  .setup-trail-count {
-    color: var(--px-color-text-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
   .setup-turn {
     display: grid;
     gap: calc(var(--s) * 4);
@@ -1451,13 +1389,6 @@
     display: grid;
     gap: calc(var(--s) * 1.5);
     min-width: 0;
-  }
-
-  .setup-try-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--s) * 1.5);
-    margin: 0;
   }
 
   .setup-passed {
