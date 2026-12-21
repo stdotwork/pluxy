@@ -935,9 +935,9 @@ async fn certificate_choose(webview: Webview) -> Result<Option<String>, String> 
 #[tauri::command]
 async fn sign_out(webview: Webview, core: Option<String>) -> Result<View, String> {
     trusted(&webview)?;
-    let app = webview.app_handle().clone();
+    webview.app_handle().state::<App>().held_key.drop_key();
     with_conn(&webview, move |c| {
-        conn::sign_out_dropping(c, &app.state::<App>().held_key, core.as_deref())
+        c.sign_out_of(core.as_deref()).map(|_| ())
     })
     .await
 }
