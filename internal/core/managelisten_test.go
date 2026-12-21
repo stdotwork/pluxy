@@ -153,6 +153,7 @@ func TestListenChangeWaitsForARestartWhereCoreCannotRebind(t *testing.T) {
 	t.Run("a listener another program handed over", func(t *testing.T) {
 		e := startListenEnv(t, nil)
 		e.c.SetInheritedListen(true)
+		e.c.SetCanRestart(false)
 		next := freeLoopbackAddr(t)
 		if code, body := e.setListen(t, next); code != http.StatusOK {
 			t.Fatalf("PATCH listen = %d %s", code, body)
@@ -160,6 +161,9 @@ func TestListenChangeWaitsForARestartWhereCoreCannotRebind(t *testing.T) {
 		s := e.settings(t)
 		if s.Listen != e.addr || s.ListenAfterRestart != next {
 			t.Errorf("settings: listen %q, after restart %q; want %q and %q", s.Listen, s.ListenAfterRestart, e.addr, next)
+		}
+		if st := e.status(t); st.Listen != e.addr || st.ListenAfterRestart != next || st.CanRestart {
+			t.Errorf("status: listen %q, after restart %q, can restart %v; want %q, %q, false", st.Listen, st.ListenAfterRestart, st.CanRestart, e.addr, next)
 		}
 		if len(e.ln.listened()) != 0 {
 			t.Errorf("core opened %v on an inherited listener", e.ln.listened())
