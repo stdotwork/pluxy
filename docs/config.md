@@ -345,8 +345,8 @@ subscription sign-in as the request's own error: the client gets a 400 `invalid_
 saying to send it from Claude Code or use an Anthropic API key account, the request does not move to
 another account, and nothing cools, so Claude Code's requests on that account and model go on. The
 shape is the only sign pluxy has, so a real limit that came back in it, or through a gateway that
-removes those headers, does not cool either. A 429 with a `Retry-After`, one of those headers, or
-any other message is a usage or rate limit, and blocks the account or model.
+removes those headers, does not cool either. Every other 429 keeps the handling this section
+describes.
 
 Without a chain, a model is served by one provider's accounts of one kind of access, never a mix:
 accounts signed in to a subscription (`credential.kind` `oauth`), API keys (`api_key`), or a kind of
