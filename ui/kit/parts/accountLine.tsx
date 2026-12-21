@@ -8,7 +8,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { useKit } from "../ui";
 import { accountHref } from "./account";
-import { keepWindow, type Outcome, useOutcome } from "./hooks";
+import { keepWindow, type Outcome, useOutcome, windowsGeneration } from "./hooks";
 import { providerId } from "./providers";
 import { type AccountStatus, type FixRun, type StatusFix, statusTone } from "./status";
 
@@ -43,7 +43,9 @@ export function useFix(done: () => unknown): RunFix {
         r = await api.resetCooldown(a.id);
         break;
       case "checkQuota": {
+        const from = windowsGeneration();
         const reply = await api.quota(a.id);
+        if (from !== windowsGeneration()) return undefined;
         keepWindow(a.id, reply);
         r = reply;
         break;

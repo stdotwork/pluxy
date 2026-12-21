@@ -65,6 +65,8 @@ export function expireWindows() {
   }
 }
 
+export const windowsGeneration = () => generation;
+
 export function forgetWindows() {
   generation++;
   kept.clear();

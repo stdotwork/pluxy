@@ -111,7 +111,10 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     },
     [changed],
   );
-  const host = useMemo(() => appHost(conn, changed, refreshed), [conn, changed, refreshed]);
+  const host = useMemo(
+    () => appHost(conn, changed, refreshed, () => latest.current === conn),
+    [conn, changed, refreshed],
+  );
   const [keepsRunning, setKeepsRunning] = useState(false);
   useEffect(() => {
     if (conn.mode !== "managed") return;

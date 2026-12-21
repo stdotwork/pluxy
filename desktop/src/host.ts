@@ -192,6 +192,7 @@ export function appHost(
   conn: Connection,
   changed: (c: Connection) => void,
   refreshed: (c: Connection) => void = () => {},
+  current: () => boolean = () => true,
 ): Host {
   let signed = conn.signed_in;
   const core = conn.target ?? null;
@@ -246,6 +247,7 @@ export function appHost(
       return result.status === "signed_in" ? undefined : (result.connection.error ?? "Sign-in cancelled");
     },
     signOut() {
+      if (!current()) return;
       signed = false;
       flushSync(() => changed({ ...conn, signed_in: false }));
       signingOut = invoke<Connection>("sign_out", { core }).then(changed, (e) =>
