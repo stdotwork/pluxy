@@ -106,6 +106,29 @@ func TestListenChangeAppliesWithoutARestartWhereCoreOwnsItsListener(t *testing.T
 	}
 }
 
+func TestSettingsKeepApplyingAfterAListenChangeToAnotherHost(t *testing.T) {
+	e := startListenEnv(t, nil)
+	next := "0.0.0.0:" + strings.TrimPrefix(freeLoopbackAddr(t), "127.0.0.1:")
+	if code, body := e.setListen(t, next); code != http.StatusOK {
+		t.Fatalf("PATCH listen = %d %s", code, body)
+	}
+	rec := manageCall(t, e.h, http.MethodPatch, "/settings", `{"packages":{"update_check":true}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH after the listen change = %d %s", rec.Code, rec.Body)
+	}
+	if s := e.settings(t); s.Listen != next || !s.Packages.UpdateCheck {
+		t.Errorf("settings: listen %q, packages.update_check %v; want %q and true", s.Listen, s.Packages.UpdateCheck, next)
+	}
+	var doc management.Config
+	if rec := manageCall(t, e.h, http.MethodGet, "/config", ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &doc) != nil {
+		t.Fatalf("GET /config = %d %s", rec.Code, rec.Body)
+	}
+	content, _ := json.Marshal(map[string]string{"content": doc.Content})
+	if rec := manageCall(t, e.h, http.MethodPost, "/config/validate", string(content)); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"valid":true`) {
+		t.Errorf("validating the file as it is = %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestListenChangeWaitsForARestartWhereCoreCannotRebind(t *testing.T) {
 	t.Run("same port, other host", func(t *testing.T) {
 		port := strings.TrimPrefix(freeLoopbackAddr(t), "127.0.0.1:")

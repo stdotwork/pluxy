@@ -1304,6 +1304,27 @@ func TestManageSettingsListenAppliesAtOnce(t *testing.T) {
 	}
 }
 
+func TestManageSettingsKeepApplyingAfterAListenChangeToAnotherHost(t *testing.T) {
+	t.Parallel()
+	for _, f := range formats() {
+		t.Run(f.name, func(t *testing.T) {
+			c := startManaged(t, f.yaml)
+			port := strconv.Itoa(freePort(t))
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "0.0.0.0:`+port+`"}`)
+			c.base = "http://127.0.0.1:" + port
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"packages": {"update_check": true}}`)
+			var got struct {
+				Packages struct {
+					UpdateCheck bool `json:"update_check"`
+				} `json:"packages"`
+			}
+			if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/settings", nil), &got); err != nil || !got.Packages.UpdateCheck {
+				t.Errorf("packages.update_check %v, %v; want true after the listen change", got.Packages.UpdateCheck, err)
+			}
+		})
+	}
+}
+
 func TestManageSettingsExtended(t *testing.T) {
 	t.Parallel()
 	type extendedSettings struct {
