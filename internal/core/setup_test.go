@@ -481,6 +481,16 @@ func TestClientPasteStartsEachToolOnItsBestMatchNotItsFirstName(t *testing.T) {
 			},
 		},
 		{
+			name: "a served Fable model is the nearest tier to Opus",
+			accounts: []string{
+				account("pluxy/claude", "c1", "claude-fable-5-1", "claude-haiku-4-5"),
+			},
+			want: map[string]string{
+				"claude-code":    "claude-fable-5-1",
+				"claude-desktop": "claude-fable-5-1",
+			},
+		},
+		{
 			name: "no Claude model served, so Claude Code keeps to the main provider",
 			accounts: []string{
 				account("pluxy/codex", "x1", "gpt-6.1"),
@@ -534,6 +544,57 @@ func TestClientPasteGivesClaudeCodesTiersServedModelsForAnAlias(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestClientPasteAliasTiersFollowWhatThePoolServes(t *testing.T) {
+	tiers := func(t *testing.T, config, asked string) (string, map[string]string) {
+		t.Helper()
+		setTestHome(t)
+		h, _ := startManagementCore(t, config)
+		rec := manageCall(t, h, http.MethodGet, "/setup/clients/claude-code/paste?model="+asked, "")
+		var p management.ClientPaste
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &p) != nil {
+			t.Fatalf("paste with %s = %d %s", asked, rec.Code, rec.Body)
+		}
+		var got struct {
+			Model string
+			Env   map[string]string
+		}
+		if err := json.Unmarshal([]byte(p.Files[0].Content), &got); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, tier := range []string{"OPUS", "SONNET", "HAIKU", "FABLE"} {
+			out[tier] = got.Env["ANTHROPIC_DEFAULT_"+tier+"_MODEL"]
+		}
+		return got.Model, out
+	}
+	serving := func(models ...string) string {
+		b, _ := json.Marshal(models)
+		return `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","extensions":{"pluxy/fake":{"accounts":[{"id":"acc-1","models":` +
+			string(b) + `,"credential":{"kind":"api_key","api_key":"fake-0"}}]}}}`
+	}
+	t.Run("a served Fable model", func(t *testing.T) {
+		model, got := tiers(t, serving("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"), "fable")
+		want := map[string]string{"OPUS": "claude-opus-5-5", "SONNET": "claude-sonnet-5-5", "HAIKU": "claude-haiku-5-5", "FABLE": "claude-fable-5-2"}
+		if model != "fable" || !maps.Equal(got, want) {
+			t.Errorf("fable starts on %q with tiers %v, want fable with %v", model, got, want)
+		}
+	})
+	t.Run("a model served under the alias's own name", func(t *testing.T) {
+		model, got := tiers(t, serving("opus", "claude-haiku-5-5"), "opus")
+		want := map[string]string{"OPUS": "opus", "SONNET": "opus", "HAIKU": "opus", "FABLE": "opus"}
+		if model != "opus" || !maps.Equal(got, want) {
+			t.Errorf("opus starts on %q with tiers %v, want opus in every tier, which the pool serves", model, got)
+		}
+	})
+	t.Run("no model served", func(t *testing.T) {
+		model, got := tiers(t, `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`, "opus")
+		want := map[string]string{"OPUS": ModelPlaceholder, "SONNET": ModelPlaceholder, "HAIKU": ModelPlaceholder, "FABLE": ModelPlaceholder}
+		if model != "opus" || !maps.Equal(got, want) {
+			t.Errorf("opus with nothing served starts on %q with tiers %v, want %v", model, got, want)
+		}
+	})
 }
 
 func TestClientPasteAliasesPickToolModel(t *testing.T) {

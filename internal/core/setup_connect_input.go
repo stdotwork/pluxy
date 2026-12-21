@@ -307,11 +307,8 @@ func nearestServed(models map[string]string, served, own []string, open func(rol
 	var live []int
 	for i, r := range claudeTiers {
 		m := bareModel(models[r])
-		if m == "" {
-			continue
-		}
 		if !open(r) {
-			if slices.Contains(served, m) {
+			if m != "" && slices.Contains(served, m) {
 				live = append(live, i)
 			}
 			continue
@@ -370,7 +367,7 @@ func claudeCodeStart(served, own []string) string {
 }
 
 func claudeCodeAliasTiers(asked string, served, own []string) map[string]string {
-	if !claudeCodeAlias(asked) {
+	if !claudeCodeAlias(asked) || tierServed(served, asked) {
 		return nil
 	}
 	choice, err := claudeCodeChoice(claudeCodeFirstRun, served, own, asked)
@@ -462,7 +459,10 @@ func claudeCodeChoice(settings json.RawMessage, served, own []string, model stri
 	choice := claudeChoice{models: models, oneM: oneM, window: window, pct: pct, disable: rb.DisableAutoCompact}
 	if rb.State != "configured" {
 		before := maps.Clone(models)
-		nearestServed(models, served, own, func(r string) bool { return models[r] == claudeDefaultModels[r] || claudeCodeAlias(models[r]) })
+		fresh := rb.State == "not-configured"
+		nearestServed(models, served, own, func(r string) bool {
+			return models[r] == claudeDefaultModels[r] || fresh && claudeCodeAlias(models[r]) && !tierServed(served, models[r])
+		})
 		if !maps.Equal(before, models) {
 			choice.preselected, choice.preselecting = models["opus"], true
 		}

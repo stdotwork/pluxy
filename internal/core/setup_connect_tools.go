@@ -148,7 +148,8 @@ func chosenModel(tool, asked string, current *string, served []route.ServedModel
 }
 
 func (c *Core) requireModel(ctx context.Context, id, name, asked string, connected bool) error {
-	if asked != "" || connected || id == "codex" {
+	named := asked != "" && (id != "claude-code" || !claudeCodeAlias(asked))
+	if named || connected || id == "codex" {
 		return nil
 	}
 	if len(usableModels(id, c.ServedModels(ctx))) > 0 {

@@ -910,7 +910,9 @@ Optional query parameters:
   one of the aliases Claude Code resolves itself (`opus`, `sonnet`, `haiku`, `fable`, `best`,
   `opusplan`), and a served model or one of those with Claude Code's `[1m]` suffix. With an alias, the
   four tier settings name the model a first `connect` gives each tier, and the Fable tier the Sonnet
-  tier's when core serves no Fable model, because Claude Code sends a tier's setting as it is written. For
+  tier's when core serves no Fable model, because Claude Code sends a tier's setting as it is written; a
+  model core serves under the alias's own name goes in every tier, and with no chat model served the tiers
+  hold `<model-id>`. For
   `claude-desktop`, a served model whose name is not a Claude one (it holds none of `claude`,
   `anthropic`, `sonnet`, `opus`, `haiku`, `fable` and `mythos`) is 422 `refused` too, and the message
   says how to give it a Claude name: an alias on the account that serves it. Without `model`, core chooses the best match among the
@@ -956,14 +958,15 @@ back.
   not changed by it. Without `model`, the tool keeps the models it has, and a tool not yet pointed at
   pluxy (its file names no address, or another one, such as another proxy's) gets Claude Code's own models; for each role whose model core does not serve, it takes the
   nearest tier core does serve (Fable, Opus, Sonnet, Haiku in that order, the more capable tier on a
-  tie), or, when it serves none of Claude Code's, the best match (see `model` of the paste call above). A model
+  tie), or, when it serves none of Claude Code's, the best match (see `model` of the paste call above); the
+  Fable role, which Claude Code's own models leave empty, takes a served Fable model when there is one. A model
   the settings file already names is kept unless `model` asks for another. Connecting Claude Code again (its
   file already points at pluxy, or at another address pluxy pointed it at) keeps each model core serves; a
   role's model core does not serve takes a served one by the same tier rule, and a start or subagent model
   core does not serve becomes the alias of its tier (`opus` for a name with `opus` in it) or the best
   match, each listed in the reply's `replaced`. A role that names one of Claude Code's aliases (such as
-  `opus`) counts as a model core does not serve on every connect, because Claude Code sends a role's model
-  as it is written; the start and subagent models resolve an alias themselves and keep it. When core serves no chat model, the models stay as they
+  `opus`) counts as a model core does not serve on every connect, unless core serves a model of that name,
+  because Claude Code sends a role's model as it is written; the start and subagent models resolve an alias themselves and keep it. When core serves no chat model, the models stay as they
   are. Every connect of Claude Code also lists, in its `/model` picker (the `modelPicker` setting,
   Claude Code 2.1.242 and later), each chat model core serves whose name holds neither `claude` nor
   `anthropic`, which Claude Code's own model discovery leaves out, labelled with its name and
@@ -992,8 +995,8 @@ back.
   other models itself, from core's model list, and `gemini-cli` and `aider` take another one with their `-m` or
   `--model` flag; `gemini-cli` is given a Gemini model first when core serves one, and takes only names its
   `.env` file can hold: no spaces, quotes, `#`, `$` or `\`). For
-  all but `codex`, a first connect when core serves no model and `model` names none is
-  422 `refused` ("add an account first"), before anything is written.
+  all but `codex`, a first connect when core serves no model and `model` names none, or for `claude-code`
+  one of its aliases, is 422 `refused` ("add an account first"), before anything is written.
 - The files, in the home folder of the user core runs as: `claude-code` `~/.claude/settings.json`,
   `codex` `~/.codex/config.toml` and `~/.codex/auth.json`, `opencode` `~/.config/opencode/opencode.jsonc` (or
   `.json`), `pi` `~/.pi/agent` (`pluxy.json`, `settings.json`, `pluxy-models.json`, and pluxy's Pi plugin in `pluxy-provider`), `omp`

@@ -1102,6 +1102,10 @@ func TestConnectClaudeCodeWithNoModelServedRefusesAndWritesNothing(t *testing.T)
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "pluxy serves no model yet, and Claude Code needs one to start with: add an account first") {
 		t.Errorf("connect with no model served = %d %s, want 422 saying to add an account", code, body)
 	}
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/connect", `{"model":"opus"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "add an account first") {
+		t.Errorf("connect with the opus alias and no model served = %d %s, want 422 saying to add an account", rec.Code, rec.Body)
+	}
 	if _, err := os.Stat(settings); !os.IsNotExist(err) {
 		t.Errorf("connect with no model served wrote %s (%v)", settings, err)
 	}
@@ -1180,6 +1184,20 @@ func TestClaudeCodeModelsAnswersWhatConnectWouldPickWithoutTheAddOn(t *testing.T
 	}
 	if code != http.StatusOK || !reflect.DeepEqual(got, want) {
 		t.Errorf("a configured file naming a model pluxy does not serve = %d %s, want %+v", code, body, want)
+	}
+
+	code, got, body = ask("claude-code", `{"settings":{"state":"needs-update","opus":"opus","sonnet":"opus","haiku":"opus","startup_model":"opus"}}`)
+	want = management.ClaudeCodeModels{
+		Models:       map[string]string{"opus": "claude-sonnet-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-sonnet-5-5", "fable": ""},
+		StartupModel: "opus",
+		Replaced: []management.ClientModelChange{
+			{What: "opus", From: "opus", To: "claude-sonnet-5-5"},
+			{What: "sonnet", From: "opus", To: "claude-sonnet-5-5"},
+			{What: "haiku", From: "opus", To: "claude-sonnet-5-5"},
+		},
+	}
+	if code != http.StatusOK || !reflect.DeepEqual(got, want) {
+		t.Errorf("a file at another address whose tiers hold an alias = %d %s, want %+v", code, body, want)
 	}
 
 	if code, _, body := ask("claude-code", `{"settings":{"state":"refused","reason":"not ours"}}`); code != http.StatusUnprocessableEntity || !strings.Contains(body, "not ours") {
