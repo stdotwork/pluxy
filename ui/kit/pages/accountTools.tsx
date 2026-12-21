@@ -187,7 +187,8 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
           <p class="hint" data-part="account-test-hint">
             {quotaCheck ? quotaCheckText("hint") : t("costs")}
           </p>
-          {limits && (
+          {limits && limits.length === 0 && <Notice tone="warn">{quotaCheckText("empty")}</Notice>}
+          {limits && limits.length > 0 && (
             <div class="account-test-result" data-part="account-test-result" aria-live="polite">
               <span class="request-result" data-result="ok">
                 <Icon name="check" />

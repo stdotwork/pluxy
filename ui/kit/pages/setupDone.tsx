@@ -121,7 +121,10 @@ function TryIt() {
           {quotaCheck ? quotaCheckText("check") : outcome ? t("testAgain") : t("test")}
         </Button>
       </div>
-      {outcome?.kind === "quota-checked" && (
+      {outcome?.kind === "quota-checked" && outcome.limits.length === 0 && (
+        <Notice tone="warn">{quotaCheckText("empty")}</Notice>
+      )}
+      {outcome?.kind === "quota-checked" && outcome.limits.length > 0 && (
         <div class="setup-quota-checked" role="status">
           <p class="setup-passed">
             <Icon name="check" size={14} />

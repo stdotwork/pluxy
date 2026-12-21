@@ -538,3 +538,34 @@ func TestClaudeSubscriptionAccountCheck(t *testing.T) {
 		t.Fatalf("disabled check: status %d, want conflict without a quota read", code)
 	}
 }
+
+func TestClaudeSubscriptionCheckPreservesRateLimit(t *testing.T) {
+	t.Parallel()
+	srv := claudetest.New(t)
+	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
+		w.Header().Set("Retry-After", "600")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"rate limited"}}`)
+	}
+	base := startClaudeCore(t)
+	subscriptionLogin(t, base, srv, "max")
+	if code, body := postClaudeCode(t, base); code != http.StatusTooManyRequests {
+		t.Fatalf("prime rate limit: %d %s", code, body)
+	}
+	cooldown := func() json.RawMessage {
+		t.Helper()
+		var list struct {
+			Accounts []struct{ Cooldowns []json.RawMessage }
+		}
+		if code := manage(t, base, "GET", "/accounts", nil, &list); code != http.StatusOK || len(list.Accounts) != 1 || len(list.Accounts[0].Cooldowns) != 1 {
+			t.Fatalf("want one active cooldown, got %d %+v", code, list)
+		}
+		return list.Accounts[0].Cooldowns[0]
+	}
+	before, messages := cooldown(), len(srv.Requests())
+	check := runCLI(t, nil, "account", "test", "max", "--url", base, "--key", managementKey)
+	if after := cooldown(); check.code != 0 || !bytes.Equal(before, after) || len(srv.Requests()) != messages {
+		t.Fatalf("quota check %+v: cooldown %s became %s, messages %d became %d", check, before, after, messages, len(srv.Requests()))
+	}
+}

@@ -1256,3 +1256,16 @@ test("an account that never comes back after a move is reported as not in pluxy 
   await settle();
   expect(page.text()).toContain("This account is not in pluxy.");
 });
+
+test("a Claude subscription without readable quota windows shows why no percentage is available", async () => {
+  const page = await open(account(), undefined, {
+    reply: (c) =>
+      c.method === "GET" && c.path === "/accounts/acc-1/quota"
+        ? { status: 200, body: { quota: { limits: [] }, fetched_at: new Date().toISOString() } }
+        : undefined,
+  });
+  await click(button(page.root, "Check subscription quota"));
+  expect(page.text()).toContain("No readable usage limits");
+  expect(page.text()).not.toContain("Quota checked");
+  expect(page.changes()).toEqual([]);
+});

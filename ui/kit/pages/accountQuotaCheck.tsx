@@ -5,6 +5,7 @@ import { strings } from "../strings";
 export const quotaCheckText = strings("accountQuotaCheck", {
   check: "Check subscription quota",
   checked: "Quota checked",
+  empty: "No readable usage limits were returned.",
   hint: "Reads usage limits without sending a message.",
   denied: "Quota access denied",
   missing: "pluxy sent back no usage limits. Try again.",
@@ -27,11 +28,12 @@ export async function checkSubscriptionQuota(api: Api, id: string): Promise<Quot
   if (message) return { kind: "failed", code: r.error?.code, status: r.status, message };
   const quota = r.body?.quota;
   if (!quota) return { kind: "failed", status: r.status, message: quotaCheckText("missing") };
-  return { kind: "quota-checked", limits: quota.limits ?? [] };
+  const limits = rowWindows(quota.limits ?? []).filter((limit) => leftPercent(limit) !== undefined);
+  return { kind: "quota-checked", limits };
 }
 
-export function CheckedLimits({ limits }: { limits?: QuotaLimit[] }) {
-  return rowWindows(limits ?? []).map((limit) => {
+export function CheckedLimits({ limits }: { limits: QuotaLimit[] }) {
+  return limits.map((limit) => {
     const percent = leftPercent(limit);
     return percent === undefined ? null : (
       <span key={limit.id}>{quotaCheckText("left", { name: windowName(limit), percent })}</span>
