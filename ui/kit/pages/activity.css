@@ -18,8 +18,7 @@
     container-type: inline-size;
   }
 
-  .activity-filters .choices > .label,
-  .usage-range .choices > .label {
+  .activity-filters .choices > .label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -651,14 +650,6 @@
     overflow-wrap: anywhere;
   }
 
-  .usage-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: calc(var(--s) * 2) calc(var(--s) * 4);
-  }
-
   .usage-hotspot {
     margin: 0;
     padding: calc(var(--s) * 2.5) calc(var(--s) * 3);
@@ -995,13 +986,7 @@
   }
 
   .usage-prices {
-    display: grid;
-    gap: var(--s);
-  }
-
-  .usage-prices h2 {
-    margin: 0;
-    font-size: var(--px-font-size-base);
+    container-type: inline-size;
   }
 
   .usage-price-list {
@@ -1010,6 +995,7 @@
     margin: 0;
     padding: 0;
     list-style: none;
+    overflow-wrap: anywhere;
   }
 
   .usage-price-list li {
@@ -1020,14 +1006,32 @@
   }
 
   .usage-price-form {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: end;
-    gap: var(--s);
+    gap: calc(var(--s) * 3);
+  }
+
+  .usage-price-form > button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  @container (max-width: 520px) {
+    .usage-price-form {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container (max-width: 320px) {
+    .usage-price-form {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .usage-price-field {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.25rem;
     font-size: var(--px-font-size-small);
   }
@@ -1077,6 +1081,7 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .usage-prices,
   .usage-history {
     display: grid;
     gap: calc(var(--s) * 2.5);
@@ -1088,6 +1093,7 @@
     box-shadow: var(--px-shadow-raised);
   }
 
+  .usage-prices h2,
   .usage-history h2 {
     margin: 0;
     font-size: 14px;

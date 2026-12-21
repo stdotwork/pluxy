@@ -24,6 +24,33 @@
     transition: visibility 0s 150ms;
   }
 
+  @media (max-width: 540px) {
+    .b-header:has(.refresh-action + .b-segmented) :is(.b-header-right, .b-header-action, .frame-actions) {
+      display: contents;
+    }
+
+    .refresh-action + .b-segmented {
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .refresh-action + .b-segmented .b-segment {
+      flex: 1 0 auto;
+      justify-content: center;
+    }
+  }
+
+  @media (max-width: 384px) {
+    .b-header:has(.refresh-action) {
+      column-gap: var(--b-s);
+    }
+
+    .refresh-action + .b-segmented .b-segment {
+      padding-inline: var(--b-s);
+    }
+  }
+
   .group-mark {
     display: inline-flex;
     flex: none;

@@ -7,23 +7,8 @@
   }
 
   @media (max-width: 540px) {
-    .b-header:has(.home-fresh) :is(.b-header-right, .b-header-action, .frame-actions) {
-      display: contents;
-    }
-
     .home-fresh {
       margin-inline-start: auto;
-    }
-
-    .home-fresh ~ .b-segmented {
-      flex-basis: 100%;
-      flex-wrap: wrap;
-      min-width: 0;
-    }
-
-    .home-fresh ~ .b-segmented .b-segment {
-      flex: 1 0 auto;
-      justify-content: center;
     }
   }
 
