@@ -335,6 +335,23 @@ func FieldValue(members []Member, name string) (value []byte, known bool) {
 	return value, true
 }
 
+func RepeatedField(members []Member, name string) bool {
+	seen := false
+	for _, m := range members {
+		key := m.Key[1 : len(m.Key)-1]
+		if !plainASCII(key) {
+			return true
+		}
+		if asciiEqualFold(key, name) {
+			if seen {
+				return true
+			}
+			seen = true
+		}
+	}
+	return false
+}
+
 func plainASCII(s []byte) bool {
 	for _, c := range s {
 		if c >= utf8.RuneSelf || c == '\\' {

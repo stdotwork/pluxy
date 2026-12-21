@@ -60,10 +60,12 @@ func TestRememberSearchResultsReadsKeysAsJSONDoes(t *testing.T) {
 		`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","type":"citations_delta","citation":{"encrypted_index":"idx-repeated"}}}`,
 		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","type":"text_delta","citation":{"encrypted_index":"idx-text"}}}`,
 		`{"type":"content_block_delta","type":"message_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"idx-message"}}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"idx-repeated-delta"}},"delta":{}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"idx-repeated-delta-case"}},"Delta":{}}`,
 	} {
 		rememberSearchResults(json.RawMessage(raw), "account-a")
 	}
-	for _, enc := range []string{"enc-escaped-type", "enc-capitals", "idx-escaped-type", "idx-escaped-key", "idx-escaped-delta", "idx-escaped-delta-type", "idx-capitals", "idx-repeated"} {
+	for _, enc := range []string{"enc-escaped-type", "enc-capitals", "idx-escaped-type", "idx-escaped-key", "idx-escaped-delta", "idx-escaped-delta-type", "idx-capitals", "idx-repeated", "idx-repeated-delta", "idx-repeated-delta-case"} {
 		if searchOwners.mintedBy(enc, "account-b") {
 			t.Errorf("%s: not recorded for the account that received it", enc)
 		}
@@ -86,6 +88,8 @@ func FuzzSearchResultsSkipsOnlyEventsWithoutThem(f *testing.F) {
 		`{"t\u0079pe":"content_block_delta","delta":{"type":"citations_delta","citation":{"encrypted_index":"i"}}}`,
 		`{"Type":"content_block_delta","DELTA":{"tYpe":"citations_delta","citation":{"encrypted_index":"i"}}}`,
 		`{"type":"content_block_delta","delta":{"type":"text_delta","type":"citations_delta","citation":{"encrypted_index":"i"}}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"i"}},"delta":{}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"encrypted_index":"i"}},"Delta":{}}`,
 		`{"type":"message_stop"}`, `{"type":null}`, `{"type":"content_block_delta","delta":null}`, `not json`,
 	} {
 		f.Add([]byte(s))
