@@ -60,6 +60,7 @@ type Server struct {
 	ModelList      string
 	ProfileStatus  int
 	InferenceOnly  bool
+	ClaudeCodeOnly bool
 	DenySignIn     bool
 	TokenDown      bool
 	HoldRefresh    bool
@@ -311,12 +312,21 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, prefix string)
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
 	ok := s.apiKeys[r.Header.Get("X-Api-Key")]
+	subscription := false
 	if bearer, found := wirecase.Bearer(r.Header.Get("Authorization")); found {
-		ok = ok || s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
+		subscription = s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
+		ok = ok || subscription
 	}
 	s.mu.Unlock()
 	if !ok {
 		apiError(w, http.StatusUnauthorized, "authentication_error", "invalid credential")
+		return
+	}
+	if s.ClaudeCodeOnly && subscription && firstSystemText(body) != ClaudeCodeSystem {
+		w.Header().Set("X-Should-Retry", "true")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"Error"},"request_id":"req_claudetest_refused"}`)
 		return
 	}
 	if s.Messages != nil {
@@ -335,6 +345,26 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, prefix string)
 	io.WriteString(w, `{"id":"msg_claudetest","type":"message","role":"assistant","model":"claude-test",`+
 		`"content":[{"type":"text","text":"Hello"}],"stop_reason":"end_turn","stop_sequence":null,`+
 		`"usage":{"input_tokens":11,"output_tokens":7}}`)
+}
+
+const ClaudeCodeSystem = "You are Claude Code, Anthropic's official CLI for Claude."
+
+func firstSystemText(body []byte) string {
+	var in struct {
+		System json.RawMessage `json:"system"`
+	}
+	_ = json.Unmarshal(body, &in)
+	var text string
+	if json.Unmarshal(in.System, &text) == nil {
+		return text
+	}
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(in.System, &blocks) == nil && len(blocks) > 0 {
+		return blocks[0].Text
+	}
+	return ""
 }
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request) {
