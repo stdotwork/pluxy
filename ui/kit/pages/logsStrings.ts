@@ -34,7 +34,7 @@ export const t = strings("logs", {
   turnOnFailed: "Could not turn on file logging: {error}",
 
   intro:
-    "pluxy keeps the full log of its latest requests that failed at an account. A request pluxy turned away without trying an account, such as while every account cools down, is only in pluxy's log.",
+    "pluxy keeps a log of its latest requests that failed at an account. A request pluxy turned away without trying an account, such as while every account cools down, gets none here: pluxy's log has a line for it.",
   everyRequest:
     "Log every request is on, so failed requests are not listed here. Open a request's log by its trace ID.",
   traceId: "Trace ID",

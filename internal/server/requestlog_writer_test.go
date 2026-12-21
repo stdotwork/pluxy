@@ -75,6 +75,40 @@ func logEntry(path, id string, at time.Time) *requestEntry {
 		body: []byte("{}"), status: http.StatusOK, replyTitle: "RESPONSE"}
 }
 
+func TestRequestLogWritesAnErrorLogOnlyForAFailureAtAnAccount(t *testing.T) {
+	cases := []struct {
+		name     string
+		all      bool
+		status   int
+		attempts int
+		failed   bool
+		panicked bool
+		want     int
+	}{
+		{name: "an account's failure", status: http.StatusBadGateway, attempts: 1, want: 1},
+		{name: "a stream that failed after its 200", status: http.StatusOK, attempts: 1, failed: true, want: 1},
+		{name: "an account's success", status: http.StatusOK, attempts: 1},
+		{name: "a cooldown refusal", status: http.StatusTooManyRequests},
+		{name: "an internal error before routing", status: http.StatusInternalServerError},
+		{name: "a panic before routing", panicked: true, want: 1},
+		{name: "a refusal while every request is logged", all: true, status: http.StatusTooManyRequests, want: 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			l := &RequestLog{Dir: dir, All: c.all, Redact: protocol.NewRedactor()}
+			e := logEntry("/v1/chat/completions", newTrace().id, time.Now())
+			e.status, e.panicked = c.status, c.panicked
+			e.trace.attempts, e.trace.failed = c.attempts, c.failed
+			l.write(e)
+			l.Wait()
+			if files, _ := filepath.Glob(filepath.Join(dir, "*.log")); len(files) != c.want {
+				t.Fatalf("logs written: %v, want %d", files, c.want)
+			}
+		})
+	}
+}
+
 func TestRequestLogTrimsOncePerBatch(t *testing.T) {
 	dir := t.TempDir()
 	var trims atomic.Int32
