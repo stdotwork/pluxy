@@ -96,6 +96,9 @@ characters after the dot vary). To restore it by hand, first make sure no instal
 its `install.json` names your installation and there is no file, folder or link at `pluxy-core`.
 Move that `previous` folder back to `pluxy-core`. Leave other attempts alone.
 
+Run one installer at a time. Two installers started together for the same folders can both report
+success while only one of the two installs ends up in place.
+
 `pluxy uninstall` takes pluxy off the computer ([cli.md](cli.md#pluxy-uninstall)): after the
 coding tools, extensions, service and data, it removes the link and the program folder that
 `install.sh` placed, as `install.json` lists them, and nothing it did not place.
