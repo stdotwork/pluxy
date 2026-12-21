@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { useHeadSlot } from "./appFrame";
+import { useHeadSlot, useMedia } from "./appFrame";
 import { Tabs } from "./base";
 import { type Command, rank } from "./commands";
 import { HostedContext } from "./hosted";
@@ -11,6 +11,7 @@ import { HeadContext } from "./ui";
 
 const t = strings("settingsModal", {
   close: "Close settings",
+  section: "Settings section, {section}",
   closeTip: "Close (Esc)",
   search: "Search settings",
   searchPlaceholder: "Search",
@@ -85,12 +86,14 @@ export function SettingsModal(props: {
 }) {
   const { nav, route } = props;
   const id = useId();
+  const compact = useMedia("(max-width: 767.98px)");
+  const [expanded, setExpanded] = useState(false);
+  const picker = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [target, setTarget] = useState<{ title: string; n: number }>();
   const box = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLInputElement>(null);
   const pressed = useRef(false);
   const slot = useHeadSlot();
 
@@ -98,9 +101,23 @@ export function SettingsModal(props: {
   const at = Math.min(active, Math.max(0, results.length - 1));
   usePulse(body, target?.title, `${route.section.id}/${route.view.id}/${target?.n ?? 0}`);
 
+  const focusTitle = () => box.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  useLayoutEffect(focusTitle, []);
+
   useLayoutEffect(() => {
-    box.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
-  }, []);
+    setExpanded(false);
+    if (document.activeElement === document.body) focusTitle();
+  }, [compact, route.section.id, route.view.id]);
+
+  useLayoutEffect(() => {
+    if (expanded)
+      box.current?.querySelector('.sm-link[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [expanded]);
+
+  const collapse = () => {
+    setExpanded(false);
+    picker.current?.focus();
+  };
 
   const go = (c: Command) => {
     setQuery("");
@@ -120,7 +137,9 @@ export function SettingsModal(props: {
     if (results.length === 0) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      setActive((at + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length);
+      const next = (at + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length;
+      setActive(next);
+      document.getElementById(`${id}-r${next}`)?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter") {
       e.preventDefault();
       const c = results[at];
@@ -132,7 +151,8 @@ export function SettingsModal(props: {
     if (e.key !== "Escape" || e.defaultPrevented) return;
     if (box.current?.querySelector('dialog[open], [data-part="popover"]')) return;
     e.preventDefault();
-    props.onClose();
+    if (expanded) collapse();
+    else props.onClose();
   };
 
   const section = route.section;
@@ -143,6 +163,76 @@ export function SettingsModal(props: {
       ? t("viewHeading", { section: section.label, view: view.label })
       : undefined;
   const searching = query.trim() !== "";
+
+  const title = (
+    <h1 id={`${id}-title`} data-part="page-title" tabIndex={-1} aria-label={heading ?? section.label}>
+      {compact ? (
+        <button
+          type="button"
+          class="sm-picker"
+          ref={picker}
+          aria-label={t("section", { section: section.label })}
+          aria-expanded={expanded}
+          aria-controls={expanded ? `${id}-sections` : undefined}
+          onClick={() => {
+            setQuery("");
+            setExpanded(!expanded);
+          }}
+        >
+          <Icon name={section.icon} />
+          <span>{section.label}</span>
+          <Icon name="chevron" size={14} />
+        </button>
+      ) : (
+        section.label
+      )}
+    </h1>
+  );
+  const close = (
+    <button
+      type="button"
+      class="sm-close"
+      aria-label={t("close")}
+      title={t("closeTip")}
+      onClick={props.onClose}
+    >
+      <Icon name="close" size={14} />
+    </button>
+  );
+  const links = !searching && (!compact || expanded) && (
+    <div class="sm-sections" id={`${id}-sections`}>
+      {SETTINGS_GROUPS.map((group) => {
+        const list = nav.sections.filter((s) => s.group === group);
+        if (list.length === 0) return null;
+        const label = groupLabel(group);
+        return (
+          <div class="sm-group" key={group} data-group={group}>
+            {label && (
+              <h2 class="sm-group-label" id={`${id}-${group}`}>
+                {label}
+              </h2>
+            )}
+            <ul class="sm-list" aria-labelledby={label ? `${id}-${group}` : undefined}>
+              {list.map((s) => (
+                <li key={s.id}>
+                  <a
+                    class="sm-link"
+                    data-part="settings-link"
+                    href={`#/${s.address}`}
+                    onClick={compact ? collapse : undefined}
+                    aria-current={s.id === section.id ? "page" : undefined}
+                  >
+                    <Icon name={s.icon} />
+                    <span>{s.label}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div
@@ -166,10 +256,11 @@ export function SettingsModal(props: {
         onKeyDown={onKey}
       >
         <nav class="sm-nav" aria-label={settingsLabel()}>
+          {compact && title}
+          {compact && links}
           <label class="sm-search">
             <Icon name="search" size={14} />
             <input
-              ref={field}
               type="text"
               data-slot="input"
               role="combobox"
@@ -183,14 +274,16 @@ export function SettingsModal(props: {
               spellcheck={false}
               value={query}
               onInput={(e) => {
+                setExpanded(false);
                 setQuery(e.currentTarget.value);
                 setActive(0);
               }}
               onKeyDown={onFieldKey}
             />
           </label>
-          {searching ? (
-            results.length === 0 ? (
+          {compact && close}
+          {searching &&
+            (results.length === 0 ? (
               <p class="sm-none" role="status">
                 {t("none")}
               </p>
@@ -218,44 +311,12 @@ export function SettingsModal(props: {
                   </div>
                 ))}
               </div>
-            )
-          ) : (
-            SETTINGS_GROUPS.map((group) => {
-              const list = nav.sections.filter((s) => s.group === group);
-              if (list.length === 0) return null;
-              const label = groupLabel(group);
-              return (
-                <div class="sm-group" key={group} data-group={group}>
-                  {label && (
-                    <h2 class="sm-group-label" id={`${id}-${group}`}>
-                      {label}
-                    </h2>
-                  )}
-                  <ul class="sm-list" aria-labelledby={label ? `${id}-${group}` : undefined}>
-                    {list.map((s) => (
-                      <li key={s.id}>
-                        <a
-                          class="sm-link"
-                          data-part="settings-link"
-                          href={`#/${s.address}`}
-                          aria-current={s.id === section.id ? "page" : undefined}
-                        >
-                          <Icon name={s.icon} />
-                          <span>{s.label}</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })
-          )}
+            ))}
+          {!compact && links}
         </nav>
         <div class="sm-main">
           <header class="sm-head">
-            <h1 id={`${id}-title`} data-part="page-title" tabIndex={-1} aria-label={heading}>
-              {section.label}
-            </h1>
+            {!compact && title}
             {views.length > 1 && (
               <Tabs
                 label={t("views", { section: section.label })}
@@ -271,15 +332,7 @@ export function SettingsModal(props: {
               <slot.Actions />
             </div>
             {props.end}
-            <button
-              type="button"
-              class="sm-close"
-              aria-label={t("close")}
-              title={t("closeTip")}
-              onClick={props.onClose}
-            >
-              <Icon name="close" size={14} />
-            </button>
+            {!compact && close}
           </header>
           <div class="sm-body" ref={body} data-pane data-section={section.id}>
             <HeadContext.Provider value={slot.head}>
