@@ -288,11 +288,11 @@ function AddonDetail(props: { p: DevicePackage; onClose: () => void; onChanged: 
       <div class="addon-block">
         <p class="addon-line">
           <strong>{t(tool ? "toolKind" : "pageKind")}</strong>
-          <Info label={t(tool ? "toolKind" : "pageKind")}>
-            {!unchecked && <span>{t(tool ? "toolKindAbout" : "pageKindAbout")}</span>}
-            {tool && p.trust !== "bundled" && !isOn(p) && <span>{t("toolConfirmAbout")}</span>}
-          </Info>
+          {tool && p.trust !== "bundled" && !isOn(p) && (
+            <Info label={t(tool ? "toolKind" : "pageKind")}>{t("toolConfirmAbout")}</Info>
+          )}
         </p>
+        {!unchecked && <p class="addon-about">{t(tool ? "toolKindAbout" : "pageKindAbout")}</p>}
         {unchecked && <p>{unverifiedProgramAbout()}</p>}
         <p class="addon-line">
           <TrustBadge trust={trust} />

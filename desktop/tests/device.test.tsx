@@ -273,7 +273,6 @@ test("bundled and unverified coding-tool add-ons show the right trust badge and 
   expect(m.text()).not.toContain("Comes with pluxy");
   await open(m, "pluxy/bundled-tool");
   expect(m.text()).toContain("Comes with pluxy");
-  await openInfo(m.root, "Coding-tool add-on");
   expect(m.text()).toContain("Runs as its own program on this computer, as you.");
   expect(m.text()).not.toContain("Turning it on opens a confirmation window");
   expect(m.text()).not.toContain("It could read your files");
