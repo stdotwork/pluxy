@@ -11,7 +11,7 @@ import {
   type RouteStep,
   type ServedModel,
 } from "../api";
-import { PlanPill, Select, StateChip } from "../base";
+import { Info, PlanPill, Select, StateChip } from "../base";
 import { Icon, type IconName } from "../icons";
 import {
   accountHref,
@@ -46,9 +46,7 @@ import {
 const t = strings("routing.preview", {
   heading: "Where would a request go?",
   intro:
-    "Pick a model to see which accounts a request for it would reach, in what order, and why the others sit out.",
-  badge: "Preview · sends nothing",
-  idle: "Pick a model to see which account would answer it.",
+    "Pick a model to see which accounts a request for it would reach, in what order, and why the others sit out. Nothing is sent.",
   tryThese: "Try",
   tryModel: "Preview {model}",
   model: "Model",
@@ -823,12 +821,8 @@ export function RoutePreview(props: {
     <section class="routing-preview" aria-labelledby="routing-preview-h">
       <header class="routing-section-head">
         <h2 id="routing-preview-h">{t("heading")}</h2>
-        <span class="route-badge">
-          <Icon name="eye" size={12} />
-          {t("badge")}
-        </span>
+        <Info label={t("heading")}>{t("intro")}</Info>
       </header>
-      <p class="routing-section-intro">{t("intro")}</p>
       <div class="route card" data-part="route-preview">
         <form
           class="route-ask"
@@ -885,7 +879,6 @@ export function RoutePreview(props: {
         </form>
         {state.kind === "idle" && (
           <div class="route-idle">
-            <p>{t("idle")}</p>
             {suggestions.length > 0 && (
               <div class="route-try">
                 <span class="route-try-label">{t("tryThese")}</span>

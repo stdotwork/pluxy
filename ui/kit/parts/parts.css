@@ -233,9 +233,8 @@
   }
 
   .limit {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(var(--s) * 1.5);
+    display: inline-block;
+    min-width: 10rem;
   }
 
   .limit-name {
@@ -494,9 +493,12 @@
   }
 
   .account-row .limit {
-    display: inline-grid;
-    grid-template-columns: var(--lim-name) var(--lim-bar) var(--lim-left) var(--lim-reset);
-    gap: var(--lim-gap);
+    display: block;
+    width: 11rem;
+  }
+
+  .account-row .limit .b-meter-label {
+    min-width: 1.5rem;
   }
 
   .account-row .limit-left {

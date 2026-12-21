@@ -37,6 +37,9 @@
   }
 
   .setting-group-head h2 {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
     margin: 0;
     color: var(--px-color-text);
     font-size: var(--px-font-size-title);
@@ -120,6 +123,12 @@
 
   .setting-group-card .setting-note {
     color: var(--px-color-text-subtle);
+  }
+
+  .b-info-body .setting-description {
+    color: var(--px-color-text);
+    font-size: 13px;
+    line-height: 18px;
   }
 
   .setting-group-card .setting-key {

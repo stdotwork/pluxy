@@ -1,12 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
 import type { QuotaLimit } from "../api/quota";
+import { Meter as BaseMeter } from "../base/meter";
 import { ProviderPlanPill } from "../base/pill";
 import { Icon, type IconName } from "../icons";
-import { Meter, meterTone, useThresholds } from "../meter";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { shortDuration } from "../time";
 import { Button } from "../ui";
 import {
   accountCondition,
@@ -32,8 +31,6 @@ import { ProviderMark } from "./providerMark";
 import { isQuotaOnly, QuotaOnlyChip, quotaOnlyState } from "./quotaOnly";
 
 const t = strings("parts.accountRow", {
-  left: "{percent}% left",
-  usedUp: "Used up",
   noLimit: "No limit",
   reading: "Reading limits…",
   none: "No limits reported",
@@ -41,11 +38,6 @@ const t = strings("parts.accountRow", {
   unavailable: "Limits unavailable",
   notRead: "Limits not read",
   notReadTitle: "Open the account to see its limits.",
-  titleLeft: "{name}: {percent}% left",
-  titleUsedUp: "{name}: used up",
-  titleNoLimit: "{name}: no limit",
-  titleResets: "{title}, resets in {duration}",
-  gauge: "{account}, {name}",
   week: "{count} this week",
 });
 
@@ -142,45 +134,19 @@ export function Limits(props: {
 export function LimitLine(props: { limit: QuotaLimit; account: string; now?: number; long?: boolean }) {
   const l = props.limit;
   const now = props.now ?? Date.now();
-  const thresholds = useThresholds();
   const name = windowName(l);
   const left = leftPercent(l);
   const reset = resetsIn(l, now);
-  const countdown = reset === undefined ? undefined : shortDuration(reset / 1000);
-  const said = l.unlimited
-    ? t("titleNoLimit", { name })
-    : left === undefined
-      ? name
-      : left === 0
-        ? t("titleUsedUp", { name })
-        : t("titleLeft", { name, percent: left });
-  const title = countdown ? t("titleResets", { title: said, duration: countdown }) : said;
-  const word = l.unlimited
-    ? t("noLimit")
-    : left === undefined
-      ? ""
-      : left === 0
-        ? t("usedUp")
-        : t("left", { percent: left });
   return (
-    <span
-      class="limit"
-      title={title}
-      data-tone={left === undefined ? undefined : meterTone(left, thresholds)}
-    >
-      <span class="limit-name">{props.long ? windowName(l) : windowShort(l)}</span>
-      {left !== undefined ? (
-        <Meter
-          mode="left"
-          percent={left}
-          label={t("gauge", { account: props.account, name })}
-          valueText={word}
-        />
-      ) : (
-        <span class="meter" data-mode="left" data-tone="none" aria-hidden="true" />
-      )}
-      <span class="limit-left">{word}</span>
-      {countdown && <span class="limit-reset">{countdown}</span>}
+    <span class="limit" title={props.account}>
+      <BaseMeter
+        label={props.long ? name : windowShort(l)}
+        left={l.unlimited ? 100 : left}
+        note={l.unlimited ? t("noLimit") : undefined}
+        tone={l.unlimited ? "ok" : undefined}
+        resetsAt={reset === undefined ? undefined : now + reset}
+        now={now}
+      />
     </span>
   );
 }

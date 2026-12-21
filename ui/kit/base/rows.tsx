@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useId } from "preact/hooks";
 import { useRowTag } from "./group";
+import { Info } from "./info";
 
 export function ControlRow(props: {
   title: ComponentChildren;
@@ -19,8 +20,10 @@ export function ControlRow(props: {
       <span class="b-row-main">
         <span class="b-row-title" id={id}>
           {props.title}
+          {props.description !== undefined && (
+            <Info label={typeof props.title === "string" ? props.title : "?"}>{props.description}</Info>
+          )}
         </span>
-        {props.description !== undefined && <span class="b-row-sub">{props.description}</span>}
       </span>
       <span class="b-row-end">{props.children}</span>
     </Tag>
@@ -36,13 +39,14 @@ export function ToggleRow(props: {
 }) {
   const Tag = useRowTag();
   const id = useId();
-  const about = props.disabled ?? props.description;
+  const about = props.disabled;
   return (
     <Tag class="b-row b-toggle-row" data-part="toggle-row" data-disabled={props.disabled ? "" : undefined}>
       <label class="b-toggle-label">
         <span class="b-row-main">
           <span class="b-row-title" id={`${id}-name`}>
             {props.title}
+            {props.description !== undefined && <Info label={props.title}>{props.description}</Info>}
           </span>
           {about !== undefined && (
             <span class="b-row-sub" id={`${id}-about`}>

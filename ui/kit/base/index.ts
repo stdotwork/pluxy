@@ -7,6 +7,7 @@ export { Group, GroupLabel, GroupRow } from "./group";
 export { PageHeader } from "./header";
 export { CardHeader, SectionHeading } from "./heading";
 export { Hero } from "./hero";
+export { Info } from "./info";
 export { KeyRow, Sparkline, sparkPoints } from "./keyRow";
 export type { Timers } from "./loading";
 export { MenuButton, type MenuItem } from "./menu";

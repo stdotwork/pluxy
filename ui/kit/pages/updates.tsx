@@ -16,8 +16,6 @@ const t = strings("updates.checks", {
   title: "Updates",
   pluxy: "pluxy",
   running: "This pluxy",
-  runningAbout:
-    "New versions come from pluxy's releases and are checked against pluxy's release key before they are installed. Your config, sign-ins and extensions stay as they are.",
   upToDate: "Up to date",
   available: "{version} is out",
   notChecked: "Not checked yet",
@@ -228,7 +226,7 @@ function PluxyVersion(props: { children: ComponentChildren }) {
     lastNotice,
   ].filter((n) => n !== null);
   const why = !view.install.updatable && view.install.why ? sentence(view.install.why) : undefined;
-  const shown = !search || matchesSearch(search, t("running"), t("runningAbout"), view.version);
+  const shown = !search || matchesSearch(search, t("running"), view.version);
   return (
     <SettingGroup title={t("pluxy")}>
       {shown && (
@@ -242,7 +240,6 @@ function PluxyVersion(props: { children: ComponentChildren }) {
               <span class="update-version">{view.version}</span>
               {status}
             </div>
-            <p class="update-about">{t("runningAbout")}</p>
             {(why || view.checked_at) && (
               <p class="update-meta">
                 {view.checked_at && (

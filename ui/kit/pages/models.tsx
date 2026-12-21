@@ -179,7 +179,7 @@ const FILTER_FROM = 6;
 
 function ServiceChanges(props: { entry: ModelNamesEntry | undefined }) {
   const c = modelNamesCounts(props.entry);
-  if (c.renamed === 0 && c.hidden === 0) return <span class="models-unchanged">{t("nothingChanged")}</span>;
+  if (c.renamed === 0 && c.hidden === 0) return null;
   return (
     <span class="models-badges">
       {c.renamed > 0 && (

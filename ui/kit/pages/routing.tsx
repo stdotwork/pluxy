@@ -193,15 +193,6 @@ export function RoutingPage() {
         <SettingsColumn width="full" class="routing-page">
           {stale && <StaleNotice at={stale.at} error={stale.error} onRetry={reloadAll} />}
           <div class="routing-main">
-            {accounts.data !== undefined && (
-              <RoutePreview
-                accounts={list}
-                windows={windows}
-                models={models.data?.models}
-                chains={chains.data?.chains}
-                version={`${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`}
-              />
-            )}
             <section class="routing-order" aria-labelledby="routing-order-h">
               <header class="routing-section-head">
                 <h2 id="routing-order-h">{t("orderHeading")}</h2>
@@ -240,6 +231,15 @@ export function RoutingPage() {
               onOpenChange={setEditorOpen}
               onRetry={reloadAll}
             />
+            {accounts.data !== undefined && (
+              <RoutePreview
+                accounts={list}
+                windows={windows}
+                models={models.data?.models}
+                chains={chains.data?.chains}
+                version={`${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`}
+              />
+            )}
           </div>
         </SettingsColumn>
       )}

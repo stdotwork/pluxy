@@ -28,8 +28,6 @@ import {
 
 const t = strings("routing.order", {
   heading: "Account order",
-  intro:
-    "pluxy tries the first group of a provider's accounts first, and a backup only when every account above it is busy, cooling down or out. Subscriptions and API keys never back each other up: for each model, the kind in the first group serves, and API keys give way when both are there. To use API keys once subscriptions run out, add a fallback.",
   providerCount: { one: "1 account · {serving} serving", other: "{count} accounts · {serving} serving" },
   single: "One account each, so nothing to order: {providers}.",
   nothing:
@@ -408,7 +406,6 @@ export function AccountOrder(props: OrderProps) {
       class="order"
       aria-busy={props.busy ? "true" : undefined}
     >
-      <p class="order-intro">{t("intro")}</p>
       {sections.length === 0 ? (
         <div class="order-empty card">
           <Empty

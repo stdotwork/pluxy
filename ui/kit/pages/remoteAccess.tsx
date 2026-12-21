@@ -7,7 +7,7 @@ import { Group, GroupRow, LinkButton, SkeletonRows, StateChip, type Tone } from 
 import { Icon } from "../icons";
 import { StatePane } from "../parts";
 import type { PageDef } from "../shell";
-import { rich, strings } from "../strings";
+import { strings } from "../strings";
 import { Notice, PageHead, Switch, useKit, useLoad, usePoll } from "../ui";
 import { CopyButton } from "./copyButton";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
@@ -15,7 +15,6 @@ import { LinkRow, useWarningDialog } from "./settingRows";
 
 const t = strings("remoteAccess", {
   title: "Remote access",
-  intro: "To let another computer use this pluxy's accounts, link it in {devices}.",
   devices: "Devices",
   loading: "Reading how other computers reach pluxy…",
   failed: "Could not read how other computers reach pluxy",
@@ -491,9 +490,6 @@ export function RemoteAccessPage(props: { options?: RemoteAccessOptions }) {
     <>
       <PageHead title={t("title")} />
       <SettingsColumn class="remote-access">
-        <p class="setting-group-about">
-          {rich(t("intro"), { devices: <a href="#/settings/devices">{t("devices")}</a> })}
-        </p>
         {!status ? (
           load.phase === "failed" ? (
             <StatePane

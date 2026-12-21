@@ -1,5 +1,6 @@
 import { type ComponentChildren, createContext } from "preact";
 import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
+import { Info } from "../base/info";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -12,6 +13,7 @@ const t = strings("parts.settingRow", {
   changed: "Changed",
   changedFrom: "Changed from the default: {value}",
   restart: "Takes effect when pluxy restarts",
+  about: "About {name}",
 });
 
 export const SettingsSearchContext = createContext("");
@@ -168,15 +170,19 @@ export function SettingRow(props: {
                 <Icon name="refresh" size={12} label={t("restart")} />
               </span>
             )}
+            {(props.description || props.configKey) && (
+              <Info label={t("about", { name: props.name })}>
+                {props.description && <span class="setting-description">{props.description}</span>}
+                {props.configKey && <code class="setting-key">{props.configKey}</code>}
+              </Info>
+            )}
           </span>
-          {props.description && <span class="setting-description">{props.description}</span>}
           {props.note && (
             <span class="setting-note">
               {props.note}
               {props.noteAction && <> {props.noteAction}</>}
             </span>
           )}
-          {props.configKey && <span class="setting-key">{props.configKey}</span>}
         </div>
         <div class="setting-control">
           <fieldset

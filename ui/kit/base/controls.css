@@ -1038,4 +1038,45 @@
     outline: 2px solid var(--px-color-focus);
     outline-offset: 2px;
   }
+
+  .b-info {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-block: -4px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--px-shape-radius);
+    background: none;
+    color: var(--px-color-text-muted);
+    vertical-align: middle;
+    cursor: pointer;
+  }
+
+  .b-info:hover,
+  .b-info[aria-expanded="true"] {
+    background: var(--px-color-row-hover);
+    color: var(--px-color-text);
+  }
+
+  .b-info:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: 1px;
+  }
+
+  .b-info-body {
+    display: grid;
+    gap: calc(var(--b-s) * 1.5);
+    max-width: 20rem;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .b-info-body code {
+    color: var(--px-color-text-muted);
+    font-family: var(--px-font-mono);
+    font-size: 12px;
+  }
 }
