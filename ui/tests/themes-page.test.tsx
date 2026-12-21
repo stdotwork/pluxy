@@ -6,7 +6,7 @@ import { TIER_STEPS } from "../kit/base/tiers";
 import { ThemesPage } from "../kit/pages/themes";
 import { PrivacyState } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
 import { setup, stubStyleSheets } from "./themeHarness";
 
 let restoreSheets = () => {};
@@ -188,6 +188,8 @@ test("Layout has a row and a sentence for each choice, and Reset layout puts the
     "Lists",
     "Custom CSS",
   ]);
+  expect(m.text()).not.toContain("The page on a panel inset from the window, or flush with it.");
+  await openInfo(m.root);
   for (const sentence of [
     "The page on a panel inset from the window, or flush with it.",
     "Where the main pages are listed.",
@@ -213,10 +215,13 @@ test("the words of the page are the plain ones", async () => {
   for (const word of ["Export", "Safe mode", "Privacy", "data-part hooks'", "Refresh"]) {
     expect(text).not.toContain(word);
   }
-  expect(text).toContain(
+  expect(text).not.toContain("pluxy keeps the theme");
+  await openInfo(m.root);
+  const opened = m.text();
+  expect(opened).toContain(
     "pluxy keeps the theme, light or dark, plan badges, density and layout, so every panel and app window connected to it looks the same.",
   );
-  expect(text).toContain("A pluxy, T3 Code or VS Code theme file (.json).");
+  expect(opened).toContain("A pluxy, T3 Code or VS Code theme file (.json).");
   expect(text).toContain("Or paste a theme file");
   expect(buttons(m.root)).toContain("Save theme file");
 });

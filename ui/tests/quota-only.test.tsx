@@ -121,10 +121,9 @@ test("the Accounts page counts quota-only accounts apart from those serving, and
     now: NOW,
     mask: (name) => name,
   });
-  expect(factsLine({ lines: linesOf(sections), services: 1, now: NOW }).map((f) => f.text)).toEqual([
-    "2 accounts across 1 AI service",
-    "1 serving",
-    "1 quota only",
+  expect(factsLine({ lines: linesOf(sections) }).map((f) => [f.text, f.count])).toEqual([
+    ["Serving", 1],
+    ["Quota only", 1],
   ]);
   expect(sections[0]?.groups.map((g) => [g.title, g.lines.map((l) => l.account.id)])).toEqual([
     ["Subscription", ["a"]],

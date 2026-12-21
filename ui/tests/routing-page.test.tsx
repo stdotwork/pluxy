@@ -7,7 +7,7 @@ import { RoutingPage } from "../kit/pages/routing";
 import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
 import { forgetWindows } from "../kit/parts";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, button, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 afterEach(() => {
@@ -284,6 +284,8 @@ test("Rules groups the rules in five sections, keeps More closed, and links Subs
 
 test("Rules rows show JSON or YAML config keys matching the file format", async () => {
   const json = await mountRules();
+  expect(json.text()).not.toContain("routing.strategy");
+  await openInfo(json.root);
   expect(json.text()).toContain("routing.strategy");
   expect(json.text()).toContain("routing.session_affinity.enabled");
   expect(json.text()).toContain("routing.disable_cooling");
@@ -294,6 +296,7 @@ test("Rules rows show JSON or YAML config keys matching the file format", async 
   expect(json.text()).toContain("routing.quota_response_mode");
 
   const yaml = await mountRules({ "GET /config": ok({ format: "yaml", hash: "x", content: "" }) });
+  await openInfo(yaml.root);
   expect(yaml.text()).toContain("routing.session-affinity");
   expect(yaml.text()).toContain("routing.cooldown.disable-cooling");
   expect(yaml.text()).toContain("routing.retry.request-retry");
@@ -305,6 +308,7 @@ test("the provider pause, tries per AI service and waiting-answer rules show cor
   const tries = byLabel(page.root, "input", "Tries at one AI service per round");
   const keepalive = byLabel(page.root, "input", "Keep a waiting answer open (seconds)");
   expect([pause.value, tries.value, keepalive.value]).toEqual(["5", "3", "15"]);
+  await openInfo(page.root);
   for (const key of [
     "routing.pause_provider_after",
     "routing.max_provider_attempts",
@@ -353,6 +357,7 @@ test("upstream time limits show defaults when absent and saved values when set",
   const idle = byLabel(defaults.root, "input", "Longest pause while an answer is coming in (seconds)");
   const total = byLabel(defaults.root, "input", "Longest total time for an answer (seconds)");
   expect([header.value, idle.value, total.value]).toEqual(["60", "300", "600"]);
+  await openInfo(defaults.root);
   for (const key of ["routing.timeouts.header_ms", "routing.timeouts.idle_ms", "routing.timeouts.total_ms"])
     expect(defaults.text()).toContain(key);
   await defaults.unmount();
@@ -421,6 +426,8 @@ test("with a config.yaml the upstream time limit rows are shown turned off, sayi
 test("a core on Soonest reset first shows that choice and its sentence", async () => {
   const page = await mountRules({ "GET /settings": ok(settings({ strategy: "soonest-reset" })) });
   expect(page.text()).toContain("Soonest reset first");
+  expect(page.text()).not.toContain("Spends the limit that resets soonest first");
+  await openInfo(page.root, "About How a group shares requests");
   expect(page.text()).toContain("Spends the limit that resets soonest first, so less of it goes unused.");
 });
 
@@ -1097,7 +1104,11 @@ test("account rows use the shared AccountRow with live limits, plan pill and at 
   const rows = all(page.root, "div").filter((n) => attr(n, "data-part") === "account-row");
   expect(rows).toHaveLength(4);
   expect(page.text()).toContain("Ultra");
-  expect(page.text()).toContain("58% left");
+  expect(
+    all(page.root, "span")
+      .filter((n) => attr(n, "role") === "meter")
+      .map((n) => attr(n, "aria-label")),
+  ).toEqual(["5h: 58% left"]);
   const fixes = all(page.root, "a").filter((n) => n.textContent === "Sign in again");
   expect(fixes.map((n) => attr(n, "data-variant"))).toEqual(["primary", "quiet"]);
   await act(async () => {

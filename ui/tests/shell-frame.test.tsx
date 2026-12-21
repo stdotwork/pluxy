@@ -1,10 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
+import { act } from "preact/test-utils";
 import { AppFrame, type PageFrame, type PageWidth, usePageFrame } from "../kit/appFrame";
+import { homePanel } from "../kit/homeLink";
 import { Icon, type IconName } from "../kit/icons";
 import { needsYouBadge } from "../kit/shell";
-import { type NavLink, Sidebar } from "../kit/sidebar";
+import { type CoreStatus, type NavLink, Sidebar } from "../kit/sidebar";
 import type { ThemeState } from "../kit/theme/state";
-import { all, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 import { attribute, descend, withPart } from "./setupWorld";
 
 afterEach(restoreDom);
@@ -162,4 +165,99 @@ test("a page puts its view switch in the header, beside the crumbs back and the 
   const back = all(header, "a").find((a) => attribute(a, "aria-label") === "Back to Home");
   expect(back?.textContent).toBe("Home");
   expect(withPart(header, "page-title").map((t) => t.textContent)).toEqual(["Accounts"]);
+});
+
+const linked: CoreStatus = {
+  state: "running",
+  word: "Device of server",
+  where: "Online",
+  href: "#/settings/devices",
+  home: { name: "server", panel: "http://192.168.1.20:7589/panel/" },
+};
+
+async function linkedSidebar(link?: CoreStatus, switcher?: ComponentChildren) {
+  return mountIn(
+    <Sidebar
+      brand="pluxy"
+      places={places()}
+      extensions={[]}
+      extensionsLabel="From extensions"
+      icons={false}
+      link={link}
+      switcher={switcher}
+    />,
+  );
+}
+
+const click = async (node: FakeNode) => {
+  await act(async () => {
+    node.dispatchEvent(new Event("click"));
+  });
+  await settle();
+};
+
+test("a linked device's sidebar says it shows This device, and its menu offers its home's panel", async () => {
+  const { root } = await linkedSidebar(linked);
+  const [view] = withPart(root, "view-switch");
+  expect(view).toBeDefined();
+  const button = view as FakeNode;
+  expect(button.localName).toBe("button");
+  expect(button.textContent).toBe("This device");
+  expect(attribute(button, "aria-label")).toBe("Showing This device. Change");
+  expect(attribute(button, "aria-haspopup")).toBe("dialog");
+  expect(attribute(button, "aria-expanded")).toBe("false");
+  expect(withPart(root, "view-menu")).toHaveLength(0);
+
+  await click(button);
+  expect(attribute(button, "aria-expanded")).toBe("true");
+  const dialog = withPart(root, "popover")[0] as FakeNode;
+  expect(attribute(dialog, "aria-label")).toBe("Views");
+  const menu = withPart(dialog, "view-menu")[0] as FakeNode;
+  const here = descend(menu).find((n) => attribute(n, "aria-current") === "true");
+  expect(here?.textContent).toBe("This device");
+  const home = withPart(menu, "view-home")[0] as FakeNode;
+  expect(home.localName).toBe("a");
+  expect(home.textContent).toBe("Home · server");
+  expect(attribute(home, "href")).toBe("http://192.168.1.20:7589/panel/");
+
+  await click(button);
+  expect(withPart(root, "view-menu")).toHaveLength(0);
+});
+
+test("Escape closes the view menu and puts focus back on the switch", async () => {
+  const m = await linkedSidebar(linked);
+  const button = withPart(m.root, "view-switch")[0] as FakeNode;
+  await click(button);
+  expect(withPart(m.root, "view-menu")).toHaveLength(1);
+  await act(async () => {
+    m.document.dispatch("keydown", Object.assign(new Event("keydown"), { key: "Escape" }));
+  });
+  await settle();
+  expect(withPart(m.root, "view-menu")).toHaveLength(0);
+  expect(attribute(button, "aria-expanded")).toBe("false");
+  expect(m.document.activeElement).toBe(button);
+});
+
+test("there is no view switch without a home panel to go to, and the desktop app's own switcher takes its place", async () => {
+  const alone = await linkedSidebar();
+  expect(withPart(alone.root, "view-switch")).toHaveLength(0);
+  expect(
+    attribute(withPart(alone.root, "brand")[0]?.parentNode as FakeNode, "data-switcher"),
+  ).toBeUndefined();
+  restoreDom();
+  const waiting = await linkedSidebar({ ...linked, home: undefined });
+  expect(withPart(waiting.root, "view-switch")).toHaveLength(0);
+  restoreDom();
+  const app = await linkedSidebar(linked, <button type="button" data-part="app-switcher" />);
+  expect(withPart(app.root, "view-switch")).toHaveLength(0);
+  expect(withPart(app.root, "app-switcher")).toHaveLength(1);
+  restoreDom();
+  const shown = await linkedSidebar(linked);
+  expect(attribute(withPart(shown.root, "brand")[0]?.parentNode as FakeNode, "data-switcher")).toBe("");
+});
+
+test("a home's panel address is its address with /panel/, with http:// added when it has no scheme", () => {
+  expect(homePanel("192.168.1.20:7589")).toBe("http://192.168.1.20:7589/panel/");
+  expect(homePanel("https://home.example:7589/")).toBe("https://home.example:7589/panel/");
+  expect(homePanel("HTTP://box:8330//")).toBe("HTTP://box:8330/panel/");
 });

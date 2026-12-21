@@ -118,6 +118,10 @@ export class FakeNode {
   showModal() {}
   close() {}
 
+  getBoundingClientRect() {
+    return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
+  }
+
   focus() {
     this.ownerDocument.activeElement = this;
   }
@@ -160,7 +164,7 @@ export class FakeDocument {
   documentElement = { dataset: {} as Record<string, string> };
   body = new FakeNode(this, "body");
   activeElement: FakeNode = this.body;
-  private listeners = new Map<string, Set<() => void>>();
+  private listeners = new Map<string, Set<(event: Event) => void>>();
 
   get hidden() {
     return this.visibilityState !== "visible";
@@ -178,13 +182,13 @@ export class FakeDocument {
     return new FakeText(this, data);
   }
 
-  addEventListener(name: string, listener: () => void) {
+  addEventListener(name: string, listener: (event: Event) => void) {
     const set = this.listeners.get(name) ?? new Set();
     set.add(listener);
     this.listeners.set(name, set);
   }
 
-  removeEventListener(name: string, listener: () => void) {
+  removeEventListener(name: string, listener: (event: Event) => void) {
     this.listeners.get(name)?.delete(listener);
   }
 
@@ -192,12 +196,16 @@ export class FakeDocument {
     return this.listeners.get(name)?.size ?? 0;
   }
 
-  dispatch(name: string) {
-    for (const listener of [...(this.listeners.get(name) ?? [])]) listener();
+  dispatch(name: string, event: Event = new Event(name)) {
+    for (const listener of [...(this.listeners.get(name) ?? [])]) listener(event);
   }
 }
 
 export class FakeWindow {
+  innerWidth = 1280;
+  innerHeight = 800;
+  setTimeout = (run: () => void, ms?: number) => globalThis.setTimeout(run, ms);
+  clearTimeout = (id?: ReturnType<typeof globalThis.setTimeout>) => globalThis.clearTimeout(id);
   private listeners = new Map<string, Set<() => void>>();
 
   addEventListener(name: string, listener: () => void) {
@@ -265,6 +273,25 @@ export function all(root: FakeNode, tag: string): FakeNode[] {
 export function button(root: FakeNode, label: string) {
   const found = all(root, "button").find((node) => node.textContent === label);
   if (!found) throw new Error(`no button labelled ${label}`);
+  return found;
+}
+
+export const infoButtons = (root: FakeNode) =>
+  all(root, "button").filter((node) =>
+    node.attributes.some((a) => a.name === "data-part" && a.value === "info"),
+  );
+
+export async function openInfo(root: FakeNode, label?: string) {
+  const found = infoButtons(root).filter(
+    (node) =>
+      label === undefined || node.attributes.some((a) => a.name === "aria-label" && a.value === label),
+  );
+  if (found.length === 0) throw new Error(label ? `no info button labelled ${label}` : "no info button");
+  for (const node of found)
+    await act(async () => {
+      node.dispatchEvent(new Event("click"));
+    });
+  await settle();
   return found;
 }
 

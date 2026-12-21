@@ -8,7 +8,7 @@ import { SettingRow } from "../kit/parts";
 import { PrivacyState } from "../kit/privacy";
 import { NamesHiddenButton } from "../kit/shell";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, type FakeNode, infoButtons, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
 import { setup, stubStyleSheets } from "./themeHarness";
 
 let restoreSheets = () => {};
@@ -66,6 +66,8 @@ test("Sign out is a row only where the host can sign out and the build keeps it"
     const w = world(features);
     const m = await w.mount(<GeneralPage options={options} />);
     expect(buttons(m.root).includes("Sign out")).toBe(shown);
+    expect(infoButtons(m.root).some((b) => attribute(b, "aria-label") === "About Sign out")).toBe(shown);
+    if (shown) await openInfo(m.root, "About Sign out");
     expect(m.text().includes("This browser forgets the management key")).toBe(shown);
     await m.unmount();
     restoreDom();
@@ -95,6 +97,7 @@ test("one press of Sign out asks; only Yes, sign out signs out, and Cancel does 
 test("Hide names is a switch that hides names at once, with nothing to save", async () => {
   const w = world();
   const m = await w.mount(<GeneralPage />);
+  await openInfo(m.root, "About Hide names");
   expect(m.text()).toContain(
     "Hides account e-mail addresses and names on every page, for sharing your screen.",
   );

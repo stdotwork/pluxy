@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { api, type ClientTest, type Setup, type SetupClient } from "../kit/api";
+import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Feature, Host, Method, Reply } from "../kit/host";
 import { buildNav, routeOf } from "../kit/nav";
 import { corePages } from "../kit/pages/core";
@@ -147,6 +148,7 @@ function world(
     }
     return { status: 404, error: { code: "not_found", message: "not mocked" } };
   };
+  const stream: { on?: (event: CoreEvent) => void } = {};
   const host: Host = {
     address: init.address ?? "http://127.0.0.1:8317",
     signedIn: () => true,
@@ -156,6 +158,12 @@ function world(
     features: new Set<Feature>(),
     call: async <T,>(method: Method, path: string, body?: unknown) =>
       answer({ method, path, body }) as Reply<T>,
+    events: (_types, on) => {
+      stream.on = on;
+      return () => {
+        stream.on = undefined;
+      };
+    },
   };
   const kit = {
     host,
@@ -163,9 +171,17 @@ function world(
     privacy: prefsPrivacy(host),
     unauthorized: () => {},
     extensionsChanged: () => {},
+    events: createEventHub(host),
   } as Kit;
+  const emit = async (event: Omit<CoreEvent, "id" | "at">) => {
+    await act(async () => {
+      stream.on?.({ id: 1, at: "2026-12-15T10:00:00Z", ...event });
+    });
+    await settle();
+  };
   return {
     calls,
+    emit,
     kit,
     privacyOn: init.privacy ?? false,
     setClients: (next: SetupClient[]) => {
@@ -223,6 +239,10 @@ const fact = (root: FakeNode, label: string) => {
   return found;
 };
 const factValue = (root: FakeNode, label: string) => all(fact(root, label), "dd")[0]?.textContent ?? "";
+const factLabels = (root: FakeNode) =>
+  descend(root)
+    .filter((n) => hasClass(n, "tool-fact"))
+    .map((row) => all(row, "dt")[0]?.textContent);
 const combobox = (root: FakeNode, name: string) =>
   buttons(root).find((b) => attribute(b, "role") === "combobox" && attribute(b, "aria-label") === name);
 const options = (root: FakeNode) => descend(root).filter((n) => attribute(n, "role") === "option");
@@ -297,7 +317,6 @@ test("hero shows the chip word and tone for every tool state, plus version and l
     const hero = byPart(m.root, "tool-hero")[0];
     expect(hero?.textContent).toContain("1.2.3");
     expect(hero?.textContent).toContain("On this computer");
-    expect(hero?.textContent).toContain(c.client.config);
     await m.unmount();
   }
 
@@ -321,16 +340,10 @@ test("changes list names base_url, path and model from paste, and model select c
   });
   const m = await open("#/tools/claude-code", w);
   expect(m.root.textContent).toContain("What Connect changes");
+  expect(factLabels(m.root)).toEqual(["Address", "Settings file", "Model"]);
   expect(factValue(m.root, "Address")).toBe("http://127.0.0.1:8317");
-  expect(fact(m.root, "Settings file").textContent).toContain("pluxy writes the address and a key here");
   expect(factValue(m.root, "Settings file")).toBe("~/.claude/settings.json");
-  expect(factValue(m.root, "Key")).toBe("A new key, “Claude Code”");
-  expect(fact(m.root, "Key").textContent).toContain("Its requests show under that name");
-  expect(fact(m.root, "Model").textContent).toContain("Claude Code starts with it");
   expect(factValue(m.root, "Model")).toContain("claude-sonnet-4-5");
-  expect(factValue(m.root, "Takes effect")).toBe("Next time you start Claude Code");
-  expect(factValue(m.root, "Backup")).toBe("A copy of the file as it was");
-  expect(fact(m.root, "Backup").textContent).toContain("Disconnect puts it back");
 
   await pickModel(m.root, "Model Claude Code starts with", "claude-opus-4-5");
   expect(factValue(m.root, "Model")).toContain("claude-opus-4-5");
@@ -371,7 +384,6 @@ test("changes list shows the no-models sentence when paste has no model", async 
   const w = world({ models: [] });
   const m = await open("#/tools/claude-code", w);
   expect(factValue(m.root, "Model")).toBe("The one Claude Code picks");
-  expect(fact(m.root, "Model").textContent).toContain("pluxy serves no models yet");
   const changesSection = all(m.root, "section").find((s) => s.textContent.includes("What Connect changes"));
   expect(all(changesSection as FakeNode, "select")).toHaveLength(0);
   expect(combobox(changesSection as FakeNode, "Model Claude Code starts with")).toBeUndefined();
@@ -385,8 +397,7 @@ test("Disconnect is offered only when connected_by_pluxy, and Test button varian
   const m1 = await open("#/tools/claude-code", byPluxy);
   expect(byPart(m1.root, "tool-callout")).toHaveLength(0);
   expect(m1.root.textContent).toContain("What pluxy changed");
-  expect(factValue(m1.root, "Key")).toBe("Its own key");
-  expect(fact(m1.root, "Key").textContent).toContain("Its requests show under its name");
+  expect(factLabels(m1.root)).toEqual(["Address", "Settings file", "Model"]);
   expect(buttons(m1.root).map((b) => b.textContent.trim())).toContain("Disconnect");
   expect(attribute(button(m1.root, "Disconnect"), "data-variant")).toBe("danger");
   expect(attribute(button(m1.root, "Send a test request"), "data-variant")).toBe("secondary");
@@ -694,7 +705,6 @@ test("changes list shows the client's moved config path when its folder was move
   });
   const w = world({ clients: [moved], baseUrl: "http://127.0.0.1:8317" });
   const m = await open("#/tools/claude-code", w);
-  expect(byPart(m.root, "tool-hero")[0]?.textContent).toContain("/srv/claude/settings.json");
   expect(factValue(m.root, "Address")).toBe("http://127.0.0.1:8317");
   expect(factValue(m.root, "Settings file")).toBe("/srv/claude/settings.json");
 });
@@ -712,7 +722,7 @@ function testReason(line: FakeNode): string {
 
 const agentSection = (root: FakeNode) => byPart(root, "tool-agent-section")[0];
 
-test("a connectable tool's page explains agent tools, ticks them for Connect, and sends the choice", async () => {
+test("a connectable tool's page says what agent tools do, ticks them for Connect, and sends the choice", async () => {
   const fresh = { ...CLAUDE, agent_tools: "off" as const };
   const w = world({
     clients: [fresh],
@@ -728,10 +738,7 @@ test("a connectable tool's page explains agent tools, ticks them for Connect, an
   const section = agentSection(m.root) as FakeNode;
   expect(section.textContent).toContain("Agent tools");
   expect(section.textContent).toContain(
-    "pluxy adds itself to Claude Code as an MCP server, so Claude Code's agent can look up quota, models, routes and failed requests without leaving the chat.",
-  );
-  expect(section.textContent).toContain(
-    "Those lookups run without asking. Changing a tool's model asks you first. Only the command that starts pluxy goes in Claude Code's files, never a key.",
+    "Claude Code's agent can ask pluxy about quota, models, routes and failed requests.",
   );
   const box = all(section, "input")[0] as FakeNode;
   expect(attribute(box, "type")).toBe("checkbox");
@@ -788,4 +795,162 @@ test("a tool that cannot have agent tools, or one set up outside pluxy, has no a
   expect(agentSection((await open("#/tools/opencode", cannot)).root)).toBeUndefined();
   const outside = world({ clients: [{ ...CLAUDE, state: "configured", agent_tools: "off" }] });
   expect(agentSection((await open("#/tools/claude-code", outside)).root)).toBeUndefined();
+});
+
+const agentSwitch = (root: FakeNode) => all(agentSection(root) as FakeNode, "input")[0] as FakeNode;
+const turnSwitch = async (root: FakeNode, on: boolean) => {
+  const sw = agentSwitch(root);
+  sw.checked = on;
+  await act(async () => {
+    sw.dispatchEvent(new Event("change"));
+  });
+  await settle();
+};
+const connectedClaude = (on: boolean): SetupClient => ({
+  ...CLAUDE,
+  state: "configured",
+  connected_by_pluxy: true,
+  agent_tools: on ? "on" : "off",
+});
+
+test("the agent tools switch shows on or off for each tool pluxy connected, and is absent for one that cannot have them or does not say", async () => {
+  const codex = client("codex", "Codex", {
+    can_connect: true,
+    state: "configured",
+    connected_by_pluxy: true,
+    agent_tools: "off",
+  });
+  const pi = client("pi", "Pi", {
+    can_connect: true,
+    state: "configured",
+    connected_by_pluxy: true,
+    agent_tools: "unsupported",
+  });
+  const omp = client("omp", "Oh My Pi", { can_connect: true, state: "configured", connected_by_pluxy: true });
+  const w = world({ clients: [connectedClaude(true), codex, pi, omp] });
+  const claude = await open("#/tools/claude-code", w);
+  const line = byPart(claude.root, "tool-agent")[0] as FakeNode;
+  expect(attribute(line, "data-state")).toBe("on");
+  expect(attribute(agentSwitch(claude.root), "role")).toBe("switch");
+  expect(agentSwitch(claude.root).checked).toBe(true);
+  const describedBy = (root: FakeNode, box: FakeNode) =>
+    descend(root).find((n) => attribute(n, "id") === attribute(box, "aria-describedby"))?.textContent;
+  expect(describedBy(claude.root, agentSwitch(claude.root))).toBe(
+    "Claude Code's agent can ask pluxy about quota, models, routes and failed requests.",
+  );
+  const off = await open("#/tools/codex", w);
+  expect(attribute(byPart(off.root, "tool-agent")[0] as FakeNode, "data-state")).toBe("off");
+  expect(attribute(agentSwitch(off.root), "role")).toBe("switch");
+  expect(agentSwitch(off.root).checked).toBe(false);
+  expect(agentSection((await open("#/tools/pi", w)).root)).toBeUndefined();
+  expect(agentSection((await open("#/tools/omp", w)).root)).toBeUndefined();
+});
+
+test("turning agent tools off then on reads the tools again and says to start the tool again; a refusal says why and leaves it on", async () => {
+  let on = true;
+  const w = world({
+    clients: [connectedClaude(true)],
+    setup: () => ({
+      status: 200,
+      body: {
+        first_run: false,
+        scanning: false,
+        scanned_at: SCANNED,
+        found: {
+          clients: [connectedClaude(on)],
+          sign_ins: [],
+          imports: [],
+          core: { listen: "127.0.0.1:8317", reachable_from_network: false },
+        },
+        picks: [],
+        pools: [],
+        skipped: [],
+      },
+    }),
+    agentTools: (call) => {
+      on = (call.body as { on: boolean }).on;
+      return {
+        status: 200,
+        body: { client: connectedClaude(on), files: [{ path: "~/.claude.json", change: "changed" }] },
+      };
+    },
+  });
+  const m = await open("#/tools/claude-code", w);
+  const before = w.calls.length;
+  await turnSwitch(m.root, false);
+  const sent = w.calls.slice(before);
+  expect(sent[0]).toEqual({
+    method: "POST",
+    path: "/setup/clients/claude-code/agent-tools",
+    body: { on: false },
+  });
+  expect(sent.some((c) => c.method === "GET" && c.path === "/setup")).toBe(true);
+  expect(attribute(byPart(m.root, "tool-agent")[0] as FakeNode, "data-state")).toBe("off");
+  expect(agentSwitch(m.root).checked).toBe(false);
+  expect((agentSection(m.root) as FakeNode).textContent).toContain(
+    "Agent tools are off. Start Claude Code again so it reads the change.",
+  );
+
+  await turnSwitch(m.root, true);
+  expect(w.calls.filter((c) => c.path.endsWith("/agent-tools")).map((c) => c.body)).toEqual([
+    { on: false },
+    { on: true },
+  ]);
+  expect(agentSwitch(m.root).checked).toBe(true);
+  expect((agentSection(m.root) as FakeNode).textContent).toContain(
+    "Agent tools are on. Start Claude Code again so it reads the change.",
+  );
+
+  const refused = world({
+    clients: [connectedClaude(true)],
+    agentTools: () => ({
+      status: 409,
+      error: { code: "conflict", message: "pluxy did not connect Claude Code: connect it first." },
+    }),
+  });
+  const r = await open("#/tools/claude-code", refused);
+  await turnSwitch(r.root, false);
+  expect((agentSection(r.root) as FakeNode).textContent).toContain(
+    "Could not turn off agent tools for Claude Code. pluxy did not connect Claude Code: connect it first.",
+  );
+  expect(agentSwitch(r.root).checked).toBe(true);
+});
+
+test("agent tools turned off elsewhere show off on the open tool page once core says the tool changed", async () => {
+  const w = world({ clients: [connectedClaude(true)] });
+  const m = await open("#/tools/claude-code", w);
+  expect(agentSwitch(m.root).checked).toBe(true);
+  w.setClients([connectedClaude(false)]);
+  await w.emit({
+    type: "client.changed",
+    data: {
+      id: "claude-code",
+      name: "Claude Code",
+      state: "configured",
+      connected_by_pluxy: true,
+      agent_tools: "off",
+    },
+  });
+  expect(attribute(byPart(m.root, "tool-agent")[0] as FakeNode, "data-state")).toBe("off");
+  expect(agentSwitch(m.root).checked).toBe(false);
+});
+
+test("a tool connected another way whose agent tools are on shows the switch, so they can be turned off", async () => {
+  const byTheApp: SetupClient = {
+    ...CLAUDE,
+    state: "configured",
+    connected_by_pluxy: false,
+    agent_tools: "on",
+  };
+  const w = world({
+    clients: [byTheApp],
+    agentTools: () => ({ status: 200, body: { client: { ...byTheApp, agent_tools: "off" }, files: [] } }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  expect(attribute(byPart(m.root, "tool-agent")[0] as FakeNode, "data-state")).toBe("on");
+  expect(attribute(agentSwitch(m.root), "role")).toBe("switch");
+  await turnSwitch(m.root, false);
+  expect(
+    w.calls.filter((c) => c.path === "/setup/clients/claude-code/agent-tools").map((c) => c.body),
+  ).toEqual([{ on: false }]);
 });

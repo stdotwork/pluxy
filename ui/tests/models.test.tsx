@@ -421,7 +421,7 @@ test("Model names: hidden patterns add and save", async () => {
   });
   const { root } = await w.mount();
   const geminiRow = rowByName(root, "Gemini");
-  expect(geminiRow.textContent).toContain("Nothing changed");
+  expect(geminiRow.textContent).toBe("GeminiEdit");
 
   await press(buttonByText(geminiRow, "Edit"));
   const dialog = must(all(root, "dialog")[0], "dialog");
@@ -865,7 +865,7 @@ test("Model names lists every installed AI service, also one that serves no mode
   });
   const { root } = await w.mount();
   const claudeRow = rowByName(root, "Claude");
-  expect(claudeRow.textContent).toContain("Nothing changed");
+  expect(claudeRow.textContent).toBe("ClaudeEdit");
   expect(root.textContent).not.toContain("No AI services installed yet.");
   expect(root.textContent).not.toContain("acme/theme");
 });

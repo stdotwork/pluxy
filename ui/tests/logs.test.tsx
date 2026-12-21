@@ -401,7 +401,7 @@ test("with Log every request on, Failed requests says why its list is empty and 
   restoreDom();
   const off = world((c) => (c.path === "/settings" ? settings(false) : undefined));
   const b = await off.mount("failed");
-  expect(b.text()).toContain("pluxy keeps the full log of its latest failed requests.");
+  expect(b.text()).toContain("No failed requests.");
   expect(b.text()).not.toContain(words);
 });
 
@@ -537,7 +537,6 @@ const failedList = {
 test("a failed request shows the request its file name gives, its time and its trace", async () => {
   const w = world((c) => (c.path === "/request-error-logs" ? failedList : undefined));
   const m = await w.mount("failed");
-  expect(m.text()).toContain("pluxy keeps the full log of its latest failed requests.");
   const row = withPart(m.root, "item")[0] as FakeNode;
   const cells = all(row, "th")
     .concat(all(row, "td"))

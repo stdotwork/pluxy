@@ -9,7 +9,7 @@ import { groupModels, ModelsPage } from "../kit/pages/models";
 import { NetworkPage, programAddresses } from "../kit/pages/network";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -272,6 +272,7 @@ test("About shows Start with the computer with pluxy service install, links to W
   const w = world();
   const m = await w.about();
   expect(m.text()).toContain("Start with the computer");
+  await openInfo(m.root, "About Start with the computer");
   expect(m.text()).toContain(
     "pluxy starts again after this computer restarts only when it runs as a service. On the computer pluxy runs on, run this once:",
   );
@@ -283,6 +284,7 @@ test("About shows Start with the computer with pluxy service install, links to W
 
   const withoutHint = await world().about({ startWithComputer: "app" });
   expect(withoutHint.text()).toContain("Start with the computer");
+  await openInfo(withoutHint.root, "About Start with the computer");
   expect(withoutHint.text()).toContain(
     "Turn on Keep pluxy running when the app is closed, under Where pluxy runs.",
   );
@@ -339,6 +341,7 @@ test("the five addresses for other programs, for http://127.0.0.1:8317", async (
     ["Codex with an API key", "http://127.0.0.1:8317/v1", "Copy"],
     ["Codex signed in with ChatGPT", "http://127.0.0.1:8317/backend-api/codex", "Copy"],
   ]);
+  await openInfo(m.root, "Addresses for other programs");
   expect(addresses.textContent).toContain(
     "Coding tools are set up in Tools. Other programs take the base URL for the API they speak and a key from Tools.",
   );

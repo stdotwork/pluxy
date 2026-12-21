@@ -35,7 +35,7 @@ import {
 import { DevicesMap, ports, rove, summaryText } from "../kit/pages/devicesMap";
 import { PrivacyState } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, button, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
 
 function parts(root: FakeNode, name: string): FakeNode[] {
   return [
@@ -461,6 +461,8 @@ test("a waiting request shows its phrase and where it comes from, and Approve li
   });
   const m = await w.mount();
   expect(m.text()).toContain("prairie-dune-quill");
+  expect(m.text()).not.toContain("Check that your device shows the same three words");
+  await openInfo(m.root, "Waiting for you");
   expect(m.text()).toContain("Check that your device shows the same three words");
   expect(m.text()).toContain("from 192.168.1.31");
   expect(m.text()).toContain("Linux");
@@ -1047,6 +1049,7 @@ test("the sidebar says this pluxy is a device of its home, with the connection",
     where: "Online",
     address: "http://192.168.1.20:7589",
     href: "#/settings/devices",
+    home: { name: "server", panel: "http://192.168.1.20:7589/panel/" },
   });
   expect(homeLinkStatus({ ...linked, connection: "connecting" })?.state).toBe("unknown");
   expect(homeLinkStatus({ ...linked, connection: "offline" })).toMatchObject({

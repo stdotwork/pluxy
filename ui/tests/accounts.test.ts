@@ -55,20 +55,20 @@ test("sections follow the AI services; inside one, the pool serving requests com
   expect(sections.map((s) => s.name)).toEqual(["Claude", "Gemini"]);
   expect(sections[0]?.groups.map((g) => [g.key, g.title])).toEqual([
     ["main", "Subscription"],
-    ["aside", "API key · kept aside"],
+    ["aside", "API key, kept aside"],
     ["quota", "Quota only"],
   ]);
   expect(sections[1]?.groups.map((g) => g.title)).toEqual(["Subscription"]);
 });
 
-test("a pool of several accounts is titled pooled, and rows come by priority, then name", () => {
+test("a pool of several accounts is titled by its kind, its hint says pluxy shares the work, and rows come by priority, then name", () => {
   const sections = sectionsFor([
     account("zeta", { kind: "oauth" }),
     account("alpha", { kind: "oauth", label: "Work" }),
     account("top", { kind: "oauth", priority: 5 }),
   ]);
   const group = sections[0]?.groups[0];
-  expect(group?.title).toBe("Subscriptions · pooled");
+  expect(group?.title).toBe("Subscriptions");
   expect(group?.hint).toBe("pluxy shares Claude requests between them and moves on when one runs out.");
   expect(group?.lines.map((l) => l.account.id)).toEqual(["top", "alpha", "zeta"]);
 });
@@ -143,38 +143,35 @@ test("showOf puts each line in one list: kept aside and quota only apart, not ch
 });
 
 test("the facts line leaves out every zero count", () => {
-  const facts = (list: Account[], services: number, statusFailed = false) =>
-    factsLine({ lines: linesOf(sectionsFor(list, { statusFailed })), services, now: NOW }).map((f) => f.text);
+  const facts = (list: Account[], statusFailed = false) =>
+    factsLine({ lines: linesOf(sectionsFor(list, { statusFailed })) }).map((f) => [f.text, f.count]);
   expect(
-    facts(
-      [
-        account("a"),
-        account("b", { extension: "pluxy/gemini" }),
-        account("c", { state: "reauth_required" }),
-        account("d", { disabled: true }),
-      ],
-      2,
-    ),
-  ).toEqual(["4 accounts across 2 AI services", "1 needs you", "2 serving", "1 turned off"]);
-  expect(facts([account("a")], 1)).toEqual(["1 account across 1 AI service", "1 serving"]);
-  expect(
-    facts(
-      [
-        account("a", { state: "reauth_required" }),
-        account("b", { health: { state: "banned" } }),
-        account("c", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(5) }] }),
-      ],
-      1,
-    ),
+    facts([
+      account("a"),
+      account("b", { extension: "pluxy/gemini" }),
+      account("c", { state: "reauth_required" }),
+      account("d", { disabled: true }),
+    ]),
   ).toEqual([
-    "3 accounts across 1 AI service",
-    "2 need you",
-    `1 waiting until ${clockText(NOW + 5 * 60_000, NOW)}`,
+    ["Needs you", 1],
+    ["Serving", 2],
+    ["Turned off", 1],
   ]);
-  expect(facts([account("a"), account("b")], 0, true)).toEqual(["2 accounts", "2 not checked"]);
+  expect(facts([account("a")])).toEqual([["Serving", 1]]);
+  expect(
+    facts([
+      account("a", { state: "reauth_required" }),
+      account("b", { health: { state: "banned" } }),
+      account("c", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(5) }] }),
+    ]),
+  ).toEqual([
+    ["Needs you", 2],
+    ["Waiting", 1],
+  ]);
+  expect(facts([account("a"), account("b")], true)).toEqual([["Not checked", 2]]);
 });
 
-test("the facts line counts kept aside and quota only apart, and gives the first return among several waiting", () => {
+test("the facts line counts kept aside and quota only apart, and counts every account waiting", () => {
   const list = [
     account("sub", { kind: "oauth" }),
     account("key", { kind: "api_key" }),
@@ -182,30 +179,27 @@ test("the facts line counts kept aside and quota only apart, and gives the first
     account("w1", { kind: "oauth", cooldowns: [{ scope: "account", kind: "rate_limit", until: at(30) }] }),
     account("w2", { kind: "oauth", cooldowns: [{ scope: "account", kind: "rate_limit", until: at(10) }] }),
   ];
-  expect(factsLine({ lines: linesOf(sectionsFor(list)), services: 1, now: NOW }).map((f) => f.text)).toEqual([
-    "5 accounts across 1 AI service",
-    "1 serving",
-    `2 waiting, the first until ${clockText(NOW + 10 * 60_000, NOW)}`,
-    "1 kept aside",
-    "1 quota only",
+  expect(factsLine({ lines: linesOf(sectionsFor(list)) }).map((f) => [f.text, f.count])).toEqual([
+    ["Serving", 1],
+    ["Waiting", 2],
+    ["Kept aside", 1],
+    ["Quota only", 1],
   ]);
 });
 
 test("each count in the facts line names the list it shows, and the list being shown stays at zero", () => {
   const list = [account("a"), account("b", { state: "reauth_required" }), account("c", { disabled: true })];
   const lines = linesOf(sectionsFor(list));
-  expect(factsLine({ lines, services: 1, now: NOW })).toEqual([
-    { text: "3 accounts across 1 AI service", count: 3 },
-    { text: "1 needs you", count: 1, show: "needs" },
-    { text: "1 serving", count: 1, show: "serving" },
-    { text: "1 turned off", count: 1, show: "off" },
+  expect(factsLine({ lines })).toEqual([
+    { text: "Needs you", count: 1, show: "needs" },
+    { text: "Serving", count: 1, show: "serving" },
+    { text: "Turned off", count: 1, show: "off" },
   ]);
   const fixed = linesOf(sectionsFor([account("a"), account("c", { disabled: true })]));
-  expect(factsLine({ lines: fixed, services: 1, now: NOW, showing: "needs" }).map((f) => f.text)).toEqual([
-    "2 accounts across 1 AI service",
-    "0 need you",
-    "1 serving",
-    "1 turned off",
+  expect(factsLine({ lines: fixed, showing: "needs" })).toEqual([
+    { text: "Needs you", count: 0, show: "needs" },
+    { text: "Serving", count: 1, show: "serving" },
+    { text: "Turned off", count: 1, show: "off" },
   ]);
 });
 

@@ -40,13 +40,7 @@ const NUMBER_ALLOWLIST: string[] = [
   ".another-tool-step-n :: step number of a tool setup",
   ".setup-later-mark :: step numeral of setup",
   ".setup-rail-mark :: counter numeral of setup rail",
-  ".b-meter-left :: left meter value, a number",
-  ".b-meter-pace :: meter pace figure, a number",
-  ".b-segment-left :: segment left value, a number",
-  ".b-member-line :: member usage figure line, a number",
   ".pc-meter-reset :: meter reset time",
-  ".hq-group-sum :: group sum figure",
-  ".hq-balance :: balance figure, a money amount",
   ".activity-day-meta :: day count of activity",
   ".logs-counts :: line, warning and error counts in the Logs footer",
   ".dmap-usage :: device usage figure",
@@ -61,9 +55,6 @@ const NUMBER_ALLOWLIST: string[] = [
   ".order-tier-priority :: priority number in the routing order",
   ".fallback-n :: step number of a fallback chain",
   'input[type="number"] :: number setting input, a typed number',
-  ".hl-axis :: time axis labels of the Home timeline",
-  ".hl-step :: refill figure on the Home timeline, +N%",
-  '[data-part="page-title"] :: page titles that carry counts and ids; lists.spec asserts their digits stay tabular',
 ];
 
 function parseAllowlist(): Map<string, string> {

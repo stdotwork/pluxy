@@ -156,6 +156,18 @@ const parts = (root: FakeNode, part: string): FakeNode[] => {
   return found;
 };
 
+const classed = (root: FakeNode, name: string): FakeNode | undefined =>
+  root.attributes.some((a) => a.name === "class" && a.value === name)
+    ? root
+    : root.childNodes.map((n) => classed(n, name)).find(Boolean);
+
+const meters = (root: FakeNode) =>
+  parts(root, "meter").map((m) => [
+    classed(m, "b-meter-bar")?.attributes.find((a) => a.name === "aria-label")?.value,
+    classed(m, "b-meter-value")?.textContent,
+    classed(m, "b-meter-reset")?.textContent,
+  ]);
+
 test("the address names the account and the part of its page", () => {
   expect(accountAddress("#/accounts/acc_1a2b3c4d")).toEqual({ id: "acc_1a2b3c4d", part: "" });
   expect(accountAddress("#/accounts/a%2Fb/sign-in")).toEqual({ id: "a/b", part: "sign-in" });
@@ -674,9 +686,10 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
   expect(all(page.root, "h2").map((h) => h.textContent)).toEqual(
     expect.arrayContaining(["How pluxy uses it", "Quota", "This week"]),
   );
-  expect(page.text()).toContain("18%left");
-  expect(page.text()).toContain("80%left");
-  expect(page.text()).toContain("resets in 2h");
+  expect(meters(page.root)).toEqual([
+    ["5-hour limit: 18% left", "18%", "2h"],
+    ["Weekly limit: 80% left", "80%", "3d"],
+  ]);
   expect(page.text()).toContain("At this pace it runs out");
   expect(page.text()).not.toContain("At this pace it lasts until reset.");
   expect(page.text()).toContain("$42.10 left");
@@ -684,11 +697,6 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
     n.attributes.some((a) => a.name === "class" && a.value === "account-limit-pace"),
   );
   expect(paceLines).toHaveLength(1);
-  expect(parts(page.root, "window-meter")).toHaveLength(2);
-  const ticks = all(page.root, "span").filter((n) =>
-    n.attributes.some((a) => a.name === "class" && a.value === "b-bar-tick"),
-  );
-  expect(ticks).toHaveLength(2);
 });
 
 test("an exhausted account keeps both limits and makes no pace predictions", async () => {
@@ -710,8 +718,10 @@ test("an exhausted account keeps both limits and makes no pace predictions", asy
     }),
   );
   expect(page.text()).toContain("Limit used up");
-  expect(page.text()).toContain("0%left");
-  expect(page.text()).toContain("10%left");
+  expect(meters(page.root)).toEqual([
+    ["5-hour limit: 0% left", "0%", "1h"],
+    ["Weekly limit: 10% left", "10%", "3d"],
+  ]);
   expect(page.text()).not.toContain("At this pace it runs out");
   expect(page.text()).not.toContain("Running out fast");
 });
@@ -807,7 +817,6 @@ test("a quota-only account's page shows the chip, and its switch sends quota_onl
   const page = await open(account({ quota_only: true }));
   await painted();
   expect(page.text()).toContain("Quota only");
-  expect(page.text()).toContain("pluxy shows its quota and sends it no requests.");
   const [use] = parts(page.root, "account-use");
   if (!use) throw new Error("no quota switch");
   const [requests, quota] = all(use, "input");

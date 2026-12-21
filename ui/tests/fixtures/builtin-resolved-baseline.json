@@ -266,8 +266,8 @@
       "motion.easing-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
       "motion.press-scale": "0.97",
       "grain.opacity": "0.03",
-      "meter.mid-below": "70",
-      "meter.low-below": "30"
+      "meter.mid-below": "20",
+      "meter.low-below": "5"
     },
     "dark": {
       "color.bg": "#0b0b0d",
@@ -535,8 +535,8 @@
       "motion.easing-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
       "motion.press-scale": "0.97",
       "grain.opacity": "0.035",
-      "meter.mid-below": "70",
-      "meter.low-below": "30"
+      "meter.mid-below": "20",
+      "meter.low-below": "5"
     }
   },
   "pluxy/paper": {
@@ -806,8 +806,8 @@
       "motion.easing-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
       "motion.press-scale": "0.97",
       "grain.opacity": "0.03",
-      "meter.mid-below": "70",
-      "meter.low-below": "30"
+      "meter.mid-below": "20",
+      "meter.low-below": "5"
     },
     "dark": {
       "color.bg": "#1c1814",
@@ -1075,8 +1075,8 @@
       "motion.easing-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
       "motion.press-scale": "0.97",
       "grain.opacity": "0.035",
-      "meter.mid-below": "70",
-      "meter.low-below": "30"
+      "meter.mid-below": "20",
+      "meter.low-below": "5"
     }
   },
   "pluxy/terminal": {
@@ -1346,8 +1346,8 @@
       "motion.easing-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
       "motion.press-scale": "1",
       "grain.opacity": "0.035",
-      "meter.mid-below": "70",
-      "meter.low-below": "30"
+      "meter.mid-below": "20",
+      "meter.low-below": "5"
     },
     "dark": {
       "color.bg": "#0b0f0c",
@@ -1615,8 +1615,8 @@
       "motion.easing-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
       "motion.press-scale": "1",
       "grain.opacity": "0.035",
-      "meter.mid-below": "70",
-      "meter.low-below": "30"
+      "meter.mid-below": "20",
+      "meter.low-below": "5"
     }
   },
   "pluxy/atelier": {
@@ -1886,8 +1886,8 @@
       "motion.easing-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
       "motion.press-scale": "0.97",
       "grain.opacity": "0.04",
-      "meter.mid-below": "70",
-      "meter.low-below": "30"
+      "meter.mid-below": "20",
+      "meter.low-below": "5"
     },
     "dark": {
       "color.bg": "#111010",
@@ -2155,8 +2155,8 @@
       "motion.easing-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
       "motion.press-scale": "0.97",
       "grain.opacity": "0.045",
-      "meter.mid-below": "70",
-      "meter.low-below": "30"
+      "meter.mid-below": "20",
+      "meter.low-below": "5"
     }
   },
   "pluxy/midnight": {
@@ -2426,8 +2426,8 @@
       "motion.easing-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
       "motion.press-scale": "0.97",
       "grain.opacity": "0",
-      "meter.mid-below": "70",
-      "meter.low-below": "30"
+      "meter.mid-below": "20",
+      "meter.low-below": "5"
     },
     "dark": {
       "color.bg": "#0f1013",
@@ -2695,8 +2695,8 @@
       "motion.easing-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
       "motion.press-scale": "0.97",
       "grain.opacity": "0",
-      "meter.mid-below": "70",
-      "meter.low-below": "30"
+      "meter.mid-below": "20",
+      "meter.low-below": "5"
     }
   }
 }
