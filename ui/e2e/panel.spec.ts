@@ -70,19 +70,13 @@ test("panel shows core, switches layout and theme live, and recovers from custom
     ["Local", ["local-1"]],
     ["Alpha", ["alpha-1", "alpha-2"]],
   ] as const) {
-    await expect(
-      page.locator('[data-part="home-quota"]').getByRole("region", { name: provider, exact: true }),
-    ).toContainText(`${ids.length} of ${ids.length} serving`);
-  }
-  await page
-    .getByRole("group", { name: "Show quota" })
-    .getByRole("radio", { name: "By account", exact: true })
-    .check();
-  for (const id of ["local-1", "alpha-1", "alpha-2"]) {
-    const card = page.locator('[data-part="home-account"]').filter({
-      has: page.locator(`a[href="#/accounts/${id}"]`),
+    const row = page.locator('[data-part="home-quota"] [data-part="home-provider"]').filter({
+      has: page.locator(".hq-name", { hasText: new RegExp(`^${provider}`) }),
     });
-    await expect(card).toHaveAttribute("data-group", "serving");
+    await expect(row).toHaveAttribute("data-state", "ok");
+    await expect(row.locator(".hq-meta")).toHaveText(
+      ids.length === 1 ? "1 account" : `${ids.length} accounts`,
+    );
   }
 
   await goTo(page, "Accounts");
@@ -90,7 +84,7 @@ test("panel shows core, switches layout and theme live, and recovers from custom
 
   await goTo(page, "Extensions");
   await expect(extensionRow(page, "test/alpha")).toBeVisible();
-  await expect(extensionState(extensionRow(page, "test/alpha"))).toHaveText("On");
+  await expect(extensionState(extensionRow(page, "test/alpha"))).toHaveCount(0);
   await expect(extensionState(extensionRow(page, "test/beta"))).toHaveText("Turned off");
 
   await goTo(page, "Appearance");
@@ -525,7 +519,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
   expect(box.width).toBeGreaterThan(300);
   expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThan(2);
   await expect(page.locator('main[data-part="main"]')).toContainText(
-    "add ?safe to the end of the address in your browser's address bar and press Enter.",
+    "Page blank or unreadable? Add ?safe to the end of the address.",
   );
 
   await signIn(page, core);
@@ -546,9 +540,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
   expect(Math.abs(again.y + again.height / 2 - 400)).toBeLessThan(2);
 
   await page.setViewportSize({ width: 1280, height: 420 });
-  const safeHint = page.getByText(
-    "add ?safe to the end of the address in your browser's address bar and press Enter.",
-  );
+  const safeHint = page.getByText("Page blank or unreadable? Add ?safe to the end of the address.");
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(safeHint).toBeInViewport({ ratio: 1 });
   const [mainBox, hintBox] = await Promise.all([

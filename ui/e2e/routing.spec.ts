@@ -392,6 +392,7 @@ test("More is closed at first; a rule saves at once, and a refused one goes back
     page.getByRole("combobox", { name: "How a group shares requests", exact: true }),
     "Soonest reset first",
   );
+  await page.getByRole("button", { name: "About How a group shares requests", exact: true }).click();
   await expect(
     page.getByText("Spends the limit that resets soonest first, so less of it goes unused."),
   ).toBeVisible();
@@ -521,21 +522,23 @@ for (const appearance of ["light", "dark"] as const) {
       });
     });
     await open(page);
-    await expect(settingsModal(page).getByText("50% left")).toBeVisible();
-    await expect(settingsModal(page).getByText("10% left")).toBeVisible();
+    await expect(settingsModal(page).getByRole("meter", { name: /: 50% left$/ })).toBeVisible();
+    await expect(settingsModal(page).getByRole("meter", { name: /: 10% left$/ })).toBeVisible();
     failAccounts = true;
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(page.getByText(/Could not refresh\./)).toBeVisible();
-    await expect(settingsModal(page).getByText("50% left")).toBeVisible();
-    await expect(settingsModal(page).getByText("10% left")).toBeVisible();
+    await expect(settingsModal(page).getByRole("meter", { name: /: 50% left$/ })).toBeVisible();
+    await expect(settingsModal(page).getByRole("meter", { name: /: 10% left$/ })).toBeVisible();
 
     const textParts = page.locator(
       [
-        ".order-intro",
+        ".order-provider-meta",
         ".order-provider-count",
         ".order-tier-priority",
         ".order-row .account-word",
-        ".order-row .limit-left",
+        ".order-row .b-meter-label",
+        ".order-row .b-meter-value",
+        ".order-row .b-meter-reset",
       ].join(", "),
     );
     const measured = await measureContrast(textParts);
@@ -549,7 +552,7 @@ for (const appearance of ["light", "dark"] as const) {
 
     const opacities = await page.evaluate(() => ({
       order: getComputedStyle(document.querySelector(".order") as Element).opacity,
-      meter: getComputedStyle(document.querySelector(".order .meter") as Element).opacity,
+      meter: getComputedStyle(document.querySelector(".order .b-meter-bar") as Element).opacity,
       accountMark: getComputedStyle(document.querySelector(".order .account-mark") as Element).opacity,
       providerMark: getComputedStyle(
         document.querySelector(".order-provider-head > .provider-mark") as Element,

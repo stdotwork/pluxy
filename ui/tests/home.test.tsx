@@ -638,9 +638,13 @@ const good: Round = {
 };
 const count = (text: string, part: string) => text.split(part).length - 1;
 const weekOf = (root: FakeNode) => parts(root, "home-activity")[0];
+const modelOf = (link: FakeNode) => {
+  const model = all(link, "span").find((span) => attr(span, "class") === "ha-row-model");
+  return model?.textContent.replace(/^ · /, "");
+};
 const reasons = (root: FakeNode) => {
   const week = weekOf(root);
-  return week ? all(week, "a").flatMap((a) => (attr(a, "title") ? [attr(a, "title")] : [])) : [];
+  return week ? all(week, "a").flatMap((a) => modelOf(a) ?? []) : [];
 };
 const allFailed = (root: FakeNode) => {
   const week = weekOf(root);
@@ -1169,7 +1173,7 @@ describe("the page", () => {
     expect(week.textContent).toContain("80%");
     const tool = all(week, "a").find((a) => a.textContent === "Claude Code2 failed10");
     expect(tool && attr(tool, "href")).toBe("#/requests?key=k1");
-    const reason = all(week, "a").find((a) => attr(a, "title") === "m");
+    const reason = all(week, "a").find((a) => modelOf(a) === "m");
     expect(reason && attr(reason, "href")).toBe("#/requests?failed=1&reason=rate_limit&model=m");
     expect(allFailed(page.root)).toEqual(["All failed requests2", "#/requests?failed=1"]);
     await page.unmount();
@@ -1219,7 +1223,7 @@ describe("the page", () => {
       lost: false,
     });
     const page = await mount([{ ...good, usage, events }]);
-    const reason = all(weekOf(page.root) as FakeNode, "a").find((a) => attr(a, "title") === "m");
+    const reason = all(weekOf(page.root) as FakeNode, "a").find((a) => modelOf(a) === "m");
     expect(reason?.textContent).toMatch(new RegExp(`${FAILED_READ}$`));
     expect(allFailed(page.root)).toEqual(["All failed requests500", "#/requests?failed=1"]);
   });

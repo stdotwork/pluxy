@@ -62,8 +62,14 @@ const SAMPLE_USAGE = {
   models: [],
 };
 
-async function openAccounts(page: Page, theme: string, appearance: (typeof APPEARANCES)[number]) {
+async function openAccounts(
+  page: Page,
+  theme: string,
+  appearance: (typeof APPEARANCES)[number],
+  view: "list" | "cards",
+) {
   await core.mgmt("PUT", "/theme", { id: theme });
+  await core.mgmt("PATCH", "/appearance", { layout: { list: view === "list" ? "table" : "cards" } });
   await page.emulateMedia({ colorScheme: appearance });
   await openPanel(page, core);
   await signIn(page, core);
@@ -105,7 +111,7 @@ for (const theme of THEMES) {
         });
       });
 
-      await openAccounts(page, theme, appearance);
+      await openAccounts(page, theme, appearance, "list");
       const turnOn = page.getByRole("button", { name: "Turn on: Local paused" });
       await expect(turnOn).toBeVisible();
 
@@ -115,18 +121,17 @@ for (const theme of THEMES) {
 
       const textParts = page.locator(
         [
-          ".accounts-facts",
+          '[data-part="account-facts"]',
           ".accounts-section-name",
-          ".accounts-section-sum",
           ".accounts-section-meta",
           ".accounts-pool-title",
-          ".accounts-pool-hint",
           ".al-name",
           ".al-sentence",
           ".al-plain",
-          ".al-window-label",
-          ".al-window-left",
-          ".al-head-windows span",
+          ".b-meter-label",
+          ".b-meter-value",
+          ".b-meter-reset",
+          ".al-head-window",
           ".stale-notice",
           '[data-part="state-chip"]',
         ].join(", "),
@@ -147,9 +152,7 @@ for (const theme of THEMES) {
       for (const opacity of faded) expect(opacity).toBeCloseTo(0.6, 2);
     });
 
-    test(`rows that need you or wait stay at 4.5:1 in both List and Cards views: ${name}`, async ({
-      page,
-    }) => {
+    test(`rows that need you or wait stay at 4.5:1 in the List view: ${name}`, async ({ page }) => {
       await page.route("**/v0/management/accounts", async (route) => {
         if (route.request().method() !== "GET") return route.continue();
         return route.fulfill({
@@ -166,33 +169,63 @@ for (const theme of THEMES) {
         });
       });
 
-      await openAccounts(page, theme, appearance);
-      const selector = ["needs", "waiting"]
-        .map(
-          (group) =>
-            `[data-group="${group}"] :is(.al-name, .ac-card-name, [data-part="state-chip"], .al-sentence, [data-part="account-fix"] .b-button-text)`,
-        )
-        .join(", ");
-      const viewSwitch = page.getByRole("group", { name: "Show accounts as" });
+      await openAccounts(page, theme, appearance, "list");
+      await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "list");
+      await expect(page.locator('[data-part="account-row"]')).toHaveCount(SAMPLE_ACCOUNTS.length);
+      const parts = page.locator(
+        ["needs", "waiting"]
+          .map(
+            (group) =>
+              `[data-group="${group}"] :is(.al-name, [data-part="state-chip"], .al-sentence, [data-part="account-fix"] .b-button-text)`,
+          )
+          .join(", "),
+      );
+      const measured = await measureContrast(parts);
+      const texts = await parts.allTextContents();
+      expect(measured.length).toBeGreaterThanOrEqual(8);
+      const low = measured
+        .map((m, i) => ({ text: texts[i]?.trim().slice(0, 30), ...m }))
+        .filter((m) => m.ratio < AA)
+        .map((m) => `"${m.text}": ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
+      expect(low).toEqual([]);
+    });
 
-      for (const mode of ["list", "cards"] as const) {
-        await viewSwitch
-          .getByRole("radio", { name: mode === "list" ? "List" : "Cards", exact: true })
-          .check();
-        await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", mode);
-        await expect(
-          page.locator(mode === "list" ? '[data-part="account-row"]' : '[data-part="account-card"]'),
-        ).toHaveCount(SAMPLE_ACCOUNTS.length);
-        const parts = page.locator(selector);
-        const measured = await measureContrast(parts);
-        const texts = await parts.allTextContents();
-        expect(measured.length).toBeGreaterThanOrEqual(8);
-        const low = measured
-          .map((m, i) => ({ text: texts[i]?.trim().slice(0, 30), ...m }))
-          .filter((m) => m.ratio < AA)
-          .map((m) => `${mode} "${m.text}": ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
-        expect(low).toEqual([]);
-      }
+    test(`rows that need you or wait stay at 4.5:1 in the Cards view: ${name}`, async ({ page }) => {
+      await page.route("**/v0/management/accounts", async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ accounts: SAMPLE_ACCOUNTS }),
+        });
+      });
+      await page.route("**/v0/management/usage*", async (route) => {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(SAMPLE_USAGE),
+        });
+      });
+
+      await openAccounts(page, theme, appearance, "cards");
+      await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "cards");
+      await expect(page.locator('[data-part="account-card"]')).toHaveCount(SAMPLE_ACCOUNTS.length);
+      const parts = page.locator(
+        ["needs", "waiting"]
+          .map(
+            (group) =>
+              `li[data-part="account-card"][data-group="${group}"] :is(.ac-card-name, [data-part="state-chip"], .ac-card-note, .ac-card-quiet, .ac-card-fix .b-button-text)`,
+          )
+          .join(", "),
+      );
+      const measured = await measureContrast(parts);
+      const texts = await parts.allTextContents();
+      expect(measured.length).toBeGreaterThanOrEqual(8);
+      const low = measured
+        .map((m, i) => ({ text: texts[i]?.trim().slice(0, 30), ...m }))
+        .filter((m) => m.ratio < AA)
+        .map((m) => `"${m.text}": ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
+      expect(low).toEqual([]);
     });
   }
 }

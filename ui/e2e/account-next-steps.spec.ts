@@ -42,7 +42,8 @@ test("Home with every account out says so and leads to each fix", async ({ page 
   });
   await openPanel(page, core);
   await signIn(page, core);
-  await expect(page.getByRole("heading", { level: 2, name: "Nothing is serving." })).toBeVisible();
+  const status = page.locator('[data-part="home-status"][data-verdict="nothing-serving"]');
+  await expect(status).toContainText("Nothing is serving.");
   const band = page.getByRole("region", { name: "Needs you", exact: true });
   await expect(band.getByRole("listitem")).toHaveCount(2);
   const entry = (id: string) =>

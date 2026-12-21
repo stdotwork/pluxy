@@ -11,6 +11,7 @@ import {
   GroupLabel,
   GroupRow,
   Hero,
+  Info,
   KeyRow,
   LIST_COLUMNS,
   MenuButton,
@@ -129,6 +130,7 @@ function Base() {
             <Meter label="Daily" left={14} resetsAt={now + 9 * HOUR} now={now} />
             <Meter label="5-hour" now={now} />
             <Meter label="Weekly" note="Out until 3:07 PM" tone="danger" resetsAt={now + HOUR} now={now} />
+            <Info label="About Claude Max">Shared by 3 accounts. Resets at 14:20.</Info>
           </div>
         </Section>
 

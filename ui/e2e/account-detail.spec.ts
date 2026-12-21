@@ -126,19 +126,19 @@ test("limits show on an account's row and on its page", async ({ page }) => {
   await row.getByRole("link", { name: "alpha-1", exact: true }).click();
   const limits = page.getByRole("region", { name: "Quota" });
   await expect(limits.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
-  await expect(limits).toContainText(/\d+%\s*left/);
+  await expect(limits.getByRole("meter").first()).toHaveAttribute("aria-label", /\d+% left/);
   await expect(limits.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
 
   await openAccount(page, "limits-oauth");
   const oauth = page.getByRole("region", { name: "Quota" });
   await expect(oauth.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
-  await expect(oauth).toContainText(/Read at \d{1,2}:\d\d/);
+  await expect(oauth.locator(".account-read")).toHaveAttribute("title", /Read at \d{1,2}:\d\d/);
   const read = page.waitForRequest(
     (r) => r.method() === "GET" && new URL(r.url()).pathname.endsWith("/accounts/limits-oauth/quota"),
   );
   await oauth.getByRole("button", { name: "Refresh", exact: true }).click();
   await read;
-  await expect(oauth).toContainText(/Read at \d{1,2}:\d\d/);
+  await expect(oauth.locator(".account-read")).toHaveAttribute("title", /Read at \d{1,2}:\d\d/);
 });
 
 test("an account from the settings file leads to it; a signed-in one renews and signs in again", async ({
@@ -316,14 +316,16 @@ test.describe("with the clock fixed at midday", () => {
     await expect(pill).toHaveAttribute("data-tier", "200");
 
     const limits = page.getByRole("region", { name: "Quota" });
-    await expect(limits).toContainText(/18%\s*left/);
-    await expect(limits).toContainText(/82%\s*left/);
-    await expect(limits).toContainText(/resets in 2h · \d{1,2}:\d\d(?:\s?[AP]M)?/);
+    await expect(limits.getByRole("meter", { name: "5-hour limit: 18% left", exact: true })).toHaveCount(1);
+    await expect(limits.getByRole("meter", { name: "Weekly limit: 82% left", exact: true })).toHaveCount(1);
+    await expect(limits.getByRole("meter", { name: "5-hour limit: 18% left", exact: true })).toHaveAttribute(
+      "aria-valuetext",
+      /Resets in 2h, \d{1,2}:\d\d(?:\s?[AP]M)?/,
+    );
     await expect(limits).toContainText(/At this pace it runs out .* before it resets\./);
     await expect(limits).not.toContainText("At this pace it lasts until reset.");
     await expect(limits.locator(".account-limit-pace")).toHaveCount(1);
     await expect(limits).toContainText("$42.10 left");
-    await expect(limits.locator(".b-bar-tick")).toHaveCount(2);
 
     for (const width of [1440, 820, 560]) {
       await page.setViewportSize({ width, height: 900 });

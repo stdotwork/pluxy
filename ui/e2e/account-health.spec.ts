@@ -55,7 +55,9 @@ test("an account its provider closed shows Closed with its reason, and Turn back
   await expect(row).toHaveAttribute("data-group", "needs");
   await expect(row.locator('[data-part="state-chip"]')).toHaveText("Closed by provider");
   await expect(row).toContainText("Local closed or suspended it. It was refused 3 times in a row.");
-  await expect(page.locator('[data-part="account-facts"]')).toContainText("1 needs you");
+  const needsFact = page.locator('[data-part="account-fact"][data-show="needs"]');
+  await expect(needsFact).toContainText("Needs you");
+  await expect(needsFact.locator(".accounts-fact-n")).toHaveText("1");
   const turnOn = row.getByRole("button", { name: "Turn back on: shut-out-1", exact: true });
   await expect(turnOn).toHaveAttribute("data-variant", "secondary");
   await turnOn.click();

@@ -63,7 +63,11 @@ test("About shows the build and service command, Models the served models, and N
     new RegExp(`^Codex signed in with ChatGPT${core.base}/backend-api/codex`),
   ]);
   await expect(page.getByText("chatgpt_base_url")).toHaveCount(0);
-  await addresses(page).getByRole("link", { name: "Tools", exact: true }).click();
+  await page.getByRole("button", { name: "Addresses for other programs", exact: true }).click();
+  await page
+    .locator('[data-part="popover"][role="dialog"]')
+    .getByRole("link", { name: "Tools", exact: true })
+    .click();
   await expect(pageTitle(page)).toHaveText("Tools");
 });
 

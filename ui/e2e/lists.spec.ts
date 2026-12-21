@@ -88,7 +88,7 @@ for (const [navLayout, shownFrame] of NAV_LAYOUTS) {
   });
 }
 
-test("numbers line up: digits of one width, and a numeric column set against the end edge", async ({
+test("numbers line up: digits of one width, and a numeric column set against the end edge; a page title keeps proportional figures", async ({
   page,
 }) => {
   await errorLogsAre(page, 2);
@@ -110,7 +110,7 @@ test("numbers line up: digits of one width, and a numeric column set against the
   await expect(cell).toContainText("7");
   expect(await cell.evaluate(style)).toEqual(["end", "tabular-nums"]);
   expect((await table.locator("thead th").nth(0).evaluate(style))[0]).toBe("start");
-  expect((await pageTitle(page).evaluate(style))[1]).toBe("tabular-nums");
+  expect((await pageTitle(page).evaluate(style))[1]).toBe("normal");
 });
 
 async function openOwnAccount(page: Page, id: string) {

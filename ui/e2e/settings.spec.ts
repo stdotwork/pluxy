@@ -23,7 +23,7 @@ async function open(page: Page, theme: string, appearance: string, size: { width
 }
 
 const scrollToHeading = (page: Page, heading: string) =>
-  page.getByRole("heading", { level: 2, name: heading, exact: true }).evaluate((e) => {
+  page.getByRole("region", { name: heading, exact: true }).evaluate((e) => {
     let pane = e.parentElement;
     while (pane && !/(auto|scroll)/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
     if (pane) pane.scrollTop += e.getBoundingClientRect().top - pane.getBoundingClientRect().top;
@@ -357,7 +357,11 @@ test("Settings search jumps to an Appearance row and the page keeps the gallery,
   await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Appearance");
   await expect(page.getByRole("region", { name: "Layout", exact: true })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Appearance" }).getByRole("radio")).toHaveCount(3);
-  await expect(page.getByText("Light, dark, or whatever your system uses.")).toBeVisible();
+  await page.getByRole("button", { name: "About Appearance", exact: true }).click();
+  await expect(page.locator('[data-part="popover"][role="dialog"]')).toContainText(
+    "Light, dark, or whatever your system uses.",
+  );
+  await page.keyboard.press("Escape");
   await expect(page.locator(".setting-name", { hasText: /^Width$/ })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
   await expect(page.getByLabel("Choose files", { exact: true })).toBeVisible();
