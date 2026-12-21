@@ -12,14 +12,14 @@ import (
 const maxDepth = 10000
 
 func Valid(data []byte) bool {
-	known, key := checked(data)
+	known, sum := checked(data)
 	if known {
 		return true
 	}
 	if !validWithin(data, 0) {
 		return false
 	}
-	rememberChecked(key)
+	rememberChecked(data, sum)
 	return true
 }
 
@@ -43,13 +43,13 @@ func AppendObject(dst []Member, data []byte) ([]Member, bool) {
 	if i >= len(data) || data[i] != '{' {
 		return nil, false
 	}
-	known, key := checked(data)
+	known, sum := checked(data)
 	if known {
 		return AppendMembers(dst, data), true
 	}
 	members, ok := appendValidObject(dst, data, i)
 	if ok {
-		rememberChecked(key)
+		rememberChecked(data, sum)
 	}
 	return members, ok
 }

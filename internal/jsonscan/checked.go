@@ -1,46 +1,63 @@
 package jsonscan
 
 import (
+	"bytes"
 	"hash/maphash"
 	"sync"
 )
 
-const checkedMin = 32 << 10
+const (
+	checkedMin    = 32 << 10
+	checkedMax    = 4 << 20
+	checkedBudget = 16 << 20
+)
 
-type checkedKey struct {
-	n   int
-	sum uint64
+type checkedBody struct {
+	sum  uint64
+	body []byte
 }
 
 var checkedBodies struct {
 	sync.Mutex
-	keys [64]checkedKey
-	next int
+	kept []checkedBody
+	size int
 }
 
 var checkedSeed = maphash.MakeSeed()
 
-func checked(data []byte) (bool, checkedKey) {
-	if len(data) < checkedMin {
-		return false, checkedKey{}
+func checked(data []byte) (bool, uint64) {
+	if len(data) < checkedMin || len(data) > checkedMax {
+		return false, 0
 	}
-	key := checkedKey{n: len(data), sum: maphash.Bytes(checkedSeed, data)}
+	sum := maphash.Bytes(checkedSeed, data)
+	var same [][]byte
 	checkedBodies.Lock()
-	defer checkedBodies.Unlock()
-	for _, k := range checkedBodies.keys {
-		if k == key {
-			return true, key
+	for _, k := range checkedBodies.kept {
+		if k.sum == sum && len(k.body) == len(data) {
+			same = append(same, k.body)
 		}
 	}
-	return false, key
+	checkedBodies.Unlock()
+	for _, body := range same {
+		if bytes.Equal(body, data) {
+			return true, sum
+		}
+	}
+	return false, sum
 }
 
-func rememberChecked(key checkedKey) {
-	if key.n == 0 {
+func rememberChecked(data []byte, sum uint64) {
+	if len(data) < checkedMin || len(data) > checkedMax {
 		return
 	}
+	kept := checkedBody{sum: sum, body: bytes.Clone(data)}
 	checkedBodies.Lock()
-	checkedBodies.keys[checkedBodies.next] = key
-	checkedBodies.next = (checkedBodies.next + 1) % len(checkedBodies.keys)
-	checkedBodies.Unlock()
+	defer checkedBodies.Unlock()
+	checkedBodies.kept = append(checkedBodies.kept, kept)
+	checkedBodies.size += len(kept.body)
+	for checkedBodies.size > checkedBudget {
+		checkedBodies.size -= len(checkedBodies.kept[0].body)
+		checkedBodies.kept[0] = checkedBody{}
+		checkedBodies.kept = checkedBodies.kept[1:]
+	}
 }

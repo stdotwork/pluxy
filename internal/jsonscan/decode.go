@@ -20,16 +20,8 @@ func Unmarshal(data []byte, v any) error {
 	if dec == nil || !e.IsZero() {
 		return json.Unmarshal(data, v)
 	}
-	known, key := checked(data)
-	if known {
-		if dec(e, data, false) == decoded {
-			return nil
-		}
-		e.SetZero()
-	}
 	switch dec(e, data, true) {
 	case decoded:
-		rememberChecked(key)
 		return nil
 	case mismatch:
 		return &typeError{data: data, t: e.Type()}
