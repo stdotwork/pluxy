@@ -23,10 +23,11 @@ connects to in local mode, when it finds that core's config: the one in pluxy's 
 `PLUXY_HOME` names, else `pluxy` in `%LOCALAPPDATA%` on Windows, in `~/Library/Application Support`
 on macOS, and in `$XDG_DATA_HOME` or `~/.local/share` on Linux), or, when that config is not for
 the address, the one pluxy's background service runs (`pluxy service install`), which the app reads
-with `pluxy service status` from a version of pluxy it has installed. It sends the key beside a
-config only to the address that config's `listen` and `tls` name, and uses it only once the core
-there accepts it, so a key left by a core that stopped, or another pluxy on that port, leaves the
-app asking for a key. When core starts again and writes a new local key, the app reads the new one.
+with `pluxy service status` from a version of pluxy it has installed (with none installed, it does
+not look there). It reads only a JSON config: a core run on a `config.yaml` leaves the app asking for
+a key. It sends the key beside a config only to the address that config's `listen` and `tls` name,
+and uses it only once the core there accepts it, so a key left by a core that stopped, or another
+pluxy on that port, leaves the app asking for a key. When core starts again and writes a new local key, the app reads the new one.
 A config that keeps its management key in clear gives that key instead. Such a key is never kept in
 `connection.json` or the keyring, a kept key the person typed for that address comes first, and
 after Sign out the app finds it again at the next sign-in or start.

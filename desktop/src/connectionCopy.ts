@@ -46,7 +46,7 @@ export const FORM = {
   waiting: "Waiting for the key…",
   note: "Next, a small window asks for its management key. pluxy shows it once, in the terminal where it first starts. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
   noteHere:
-    "The app signs in by itself when this is the pluxy in pluxy's home folder or the one its background service runs. Otherwise a small window asks for its management key: pluxy key rotate-management --show-key on this computer makes a new one and shows it once.",
+    "The app signs in by itself when it finds this pluxy's config on this computer. Otherwise a small window asks for its management key: pluxy key rotate-management --show-key on this computer makes a new one and shows it once.",
 };
 
 export const HINT = {
