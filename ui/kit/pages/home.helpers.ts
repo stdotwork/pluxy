@@ -56,16 +56,7 @@ const t = strings("home.logic", {
   noAccounts: "pluxy has no accounts yet.",
   serving: "{count} serving",
   waiting: "{count} waiting",
-  waitingUntil: "{count} waiting until {when}",
-  waitingFirst: "{count} waiting, the first until {when}",
   needs: "{count} needs you",
-  needsMany: "{count} need you",
-  notChecked: "{count} not checked",
-  keptAside: "{count} kept aside",
-  quotaOnlyCount: "{count} quota only",
-  turnedOff: "{count} turned off",
-  lastRequest: "last request {when}",
-  noRequestYet: "no requests yet",
   connected: "{names} {verb} connected to pluxy.",
   installed: "{names} {verb} installed but not connected to pluxy.",
   noTool: "No coding tool is connected to pluxy yet.",
@@ -464,108 +455,6 @@ export function verdictOf(input: {
   return { kind: "serving", tone: "good", headline: t("everythingServing") };
 }
 
-export function countsLine(input: {
-  counts: Counts;
-  last?: string | null;
-  verdict?: VerdictKind;
-  back?: string;
-}): string {
-  const { counts, last, verdict, back } = input;
-  const parts: string[] = [];
-  if (counts.serving > 0) parts.push(t("serving", { count: counts.serving }));
-  if (counts.waiting > 0)
-    parts.push(
-      back === undefined
-        ? t("waiting", { count: counts.waiting })
-        : t(counts.waiting === 1 ? "waitingUntil" : "waitingFirst", { count: counts.waiting, when: back }),
-    );
-  if (counts.needs > 0 && verdict !== "needs-you")
-    parts.push(t(counts.needs === 1 ? "needs" : "needsMany", { count: counts.needs }));
-  if (counts.unchecked && counts.unchecked > 0) parts.push(t("notChecked", { count: counts.unchecked }));
-  if (counts.aside && counts.aside > 0) parts.push(t("keptAside", { count: counts.aside }));
-  if (counts.quotaOnly && counts.quotaOnly > 0 && verdict !== "quota-only")
-    parts.push(t("quotaOnlyCount", { count: counts.quotaOnly }));
-  if (counts.off > 0) parts.push(t("turnedOff", { count: counts.off }));
-  if (last !== null) parts.push(last === undefined ? t("noRequestYet") : t("lastRequest", { when: last }));
-  return parts.join(" · ");
-}
-
-export interface Comeback {
-  at: number;
-  extension: string;
-  provider: string;
-  what: "back" | "reset";
-  names: string[];
-  window?: string;
-  gain?: number;
-}
-
-const minuteOf = (ms: number) => Math.round(ms / 60_000);
-
-export function comebacks(providers: Provider[], now: number): Comeback[] {
-  const out = new Map<string, Comeback>();
-  const add = (key: string, item: Comeback) => {
-    const had = out.get(key);
-    out.set(key, {
-      ...item,
-      at: Math.min(had?.at ?? item.at, item.at),
-      names: [...(had?.names ?? []), ...item.names],
-      gain: item.gain === undefined ? had?.gain : (had?.gain ?? 0) + item.gain,
-    });
-  };
-  for (const p of providers) {
-    for (const pool of p.pools) {
-      if (!pool.serves && !pool.quotaOnly) continue;
-      const own = pool.quotaOnly ? "quota-only" : pool.access;
-      const back = new Map<string, number>();
-      for (const m of pool.members) {
-        const until = m.condition.until;
-        if (m.condition.group === "waiting" && until !== undefined && until > now)
-          back.set(m.account.id, until);
-      }
-      const covered = new Set<string>();
-      for (const w of pool.windows) {
-        const known = w.members.filter((x) => x.usedPercent !== undefined).length;
-        for (const x of w.members) {
-          if (
-            x.usedPercent === undefined ||
-            x.usedPercent <= 0 ||
-            x.resetsAt === undefined ||
-            x.resetsAt <= now
-          )
-            continue;
-          const until = back.get(x.id);
-          const returns = until !== undefined && minuteOf(until) === minuteOf(x.resetsAt);
-          if (returns && covered.has(x.id)) continue;
-          if (returns) covered.add(x.id);
-          const what = returns ? "back" : "reset";
-          add(`${what} ${p.extension} ${own} ${w.seconds} ${minuteOf(x.resetsAt)}`, {
-            at: x.resetsAt,
-            extension: p.extension,
-            provider: p.name,
-            what,
-            names: [x.name],
-            window: w.label,
-            gain: known > 0 && !pool.quotaOnly ? x.usedPercent / known : undefined,
-          });
-        }
-      }
-      for (const m of pool.members) {
-        const until = back.get(m.account.id);
-        if (until === undefined || covered.has(m.account.id)) continue;
-        add(`back ${p.extension} ${own} ${minuteOf(until)}`, {
-          at: until,
-          extension: p.extension,
-          provider: p.name,
-          what: "back",
-          names: [m.name],
-        });
-      }
-    }
-  }
-  return [...out.values()].sort((a, b) => a.at - b.at || a.provider.localeCompare(b.provider));
-}
-
 export interface Share {
   id: string;
   name: string;
@@ -589,20 +478,6 @@ export function byTool(
   }));
   const named = groups.some((g) => !!keys?.find((k) => k.id === g.name)?.label?.trim());
   return { shares, named };
-}
-
-export function byAccount(groups: UsageGroup[], accounts: Account[]): Share[] {
-  return groups.map((g) => {
-    const a = accounts.find((x) => x.id === g.name || x.public_id === g.name);
-    return {
-      id: g.name,
-      name: a ? accountName(a) : g.label?.trim() || g.name,
-      requests: g.total_requests,
-      failed: g.failure_count,
-      extension: a?.extension ?? g.provider,
-      href: `#/requests?account=${encodeURIComponent(a?.id ?? g.name)}`,
-    };
-  });
 }
 
 export interface FailureGroup {
@@ -773,38 +648,6 @@ export function glanceOf(
   const used = week?.get(provider.extension);
   if (used) glance.week = used;
   return glance;
-}
-
-export interface Outage {
-  waiting: Member[];
-  carriers: Member[];
-  back?: number;
-}
-
-const untilOf = (m: Member) => m.condition.until ?? Number.POSITIVE_INFINITY;
-
-export function outageOf(g: ProviderGlance): Outage | undefined {
-  const members = g.main.flatMap((x) => x.members).filter((m) => !m.unchecked);
-  const waiting = members
-    .filter((m) => m.condition.group === "waiting")
-    .sort((a, b) => untilOf(a) - untilOf(b));
-  if (waiting.length === 0) return undefined;
-  const carriers = members.filter((m) => m.condition.group === "serving");
-  const outage: Outage = { waiting, carriers };
-  if (g.provider.back !== undefined) outage.back = g.provider.back;
-  return outage;
-}
-
-export function weekByProvider(groups: UsageGroup[]): Map<string, { requests: number; failed: number }> {
-  const out = new Map<string, { requests: number; failed: number }>();
-  for (const g of groups) {
-    const had = out.get(g.name);
-    out.set(g.name, {
-      requests: (had?.requests ?? 0) + g.total_requests,
-      failed: (had?.failed ?? 0) + g.failure_count,
-    });
-  }
-  return out;
 }
 
 export interface DayCount {
