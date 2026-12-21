@@ -10,7 +10,7 @@ ARG ALPINE_VERSION=3.23
 FROM --platform=$BUILDPLATFORM oven/bun:${BUN_VERSION}-alpine AS panel
 WORKDIR /src/ui
 COPY ui/package.json ui/bun.lock ./
-RUN bun install --frozen-lockfile
+RUN bun install --frozen-lockfile --omit=dev
 COPY ui ./
 # build.ts writes to ../internal/panel/dist.
 RUN bun run build
