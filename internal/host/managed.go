@@ -948,7 +948,6 @@ type Status struct {
 	ActiveRequests int        `json:"active_requests"`
 }
 
-// Failing reports whether the extension is down because of LastError; in any other state LastError is history.
 func (s Status) Failing() bool {
 	return s.State == StateCrashed || s.State == StateQuarantined || s.State == StateStopped
 }
