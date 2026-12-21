@@ -2718,9 +2718,18 @@ impl Connection {
                 key,
             });
         }
-        if let Some(home) = self.home.as_mut() {
-            same_home(&home.client, &home.id)?;
-            home.name = name.to_owned();
+        let Some(home) = self.home.as_mut() else {
+            return Ok(false);
+        };
+        same_home(&home.client, &home.id)?;
+        home.name = name.to_owned();
+        match check_key_within(&home.client, &home.key.current(), Some(HOME_WAIT)) {
+            Ok(()) => {}
+            Err(why) if why == KEY_REFUSED => {
+                self.forget_home_key()?;
+                return Ok(false);
+            }
+            Err(why) => return Err(why),
         }
         self.shows_home = true;
         self.revision += 1;
@@ -3433,7 +3442,8 @@ pub(crate) fn finish_key_unlocked(
     key: &str,
     remember: bool,
 ) -> (Result<(), String>, View, RecoveryPlan) {
-    let checked = check_key(&target.client, key);
+    let limit = target.home.as_ref().map(|_| HOME_WAIT);
+    let checked = check_key_within(&target.client, key, limit);
     settle_key(conn, |c| {
         c.ensure_current(&target)
             .and(checked)
@@ -3478,6 +3488,7 @@ pub(crate) struct Held {
     slot: Arc<Mutex<Option<HeldKey>>>,
     hold_for: Duration,
     holds: AtomicU64,
+    dropped: AtomicU64,
 }
 
 impl Default for Held {
@@ -3492,11 +3503,19 @@ impl Held {
             slot: Arc::default(),
             hold_for,
             holds: AtomicU64::new(0),
+            dropped: AtomicU64::new(0),
         }
     }
 
     pub(crate) fn drop_key(&self) {
-        self.slot.lock().unwrap().take();
+        let mut slot = self.slot.lock().unwrap();
+        self.dropped.fetch_add(1, Ordering::SeqCst);
+        slot.take();
+    }
+
+    fn ticket(&self) -> u64 {
+        let _slot = self.slot.lock().unwrap();
+        self.dropped.load(Ordering::SeqCst)
     }
 
     fn keep_only(&self, origin: &str, ca_file: Option<&str>, home: Option<&str>) {
@@ -3530,11 +3549,16 @@ impl Held {
         }
     }
 
-    fn hold(&self, mut k: HeldKey) {
+    fn hold(&self, mut k: HeldKey, ticket: u64) {
+        let mut held = self.slot.lock().unwrap();
+        if self.dropped.load(Ordering::SeqCst) != ticket {
+            return;
+        }
         let id = self.holds.fetch_add(1, Ordering::SeqCst) + 1;
         k.id = id;
         let wait = k.until.saturating_duration_since(Instant::now());
-        *self.slot.lock().unwrap() = Some(k);
+        *held = Some(k);
+        drop(held);
         let slot = Arc::clone(&self.slot);
         std::thread::spawn(move || {
             std::thread::sleep(wait);
@@ -3620,6 +3644,7 @@ fn enter_key_for<K: AsRef<str>>(
     route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
     ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
 ) -> (Entry, View, RecoveryPlan) {
+    let ticket = held.ticket();
     let prepared = conn.when_idle().and_then(|c| prepare(&c));
     let target = match prepared {
         Ok(t) => t,
@@ -3636,7 +3661,7 @@ fn enter_key_for<K: AsRef<str>>(
         Ok(t) => t,
         Err(why) => return (Entry::Failed(why), conn.read(), None),
     };
-    if let Err(why) = reach(&target.client) {
+    if let Err(why) = reach(&target.client, home.as_ref().map(|_| HOME_WAIT)) {
         return (Entry::Failed(why), conn.read(), None);
     }
     if let Some(id) = &home {
@@ -3680,16 +3705,19 @@ fn enter_key_for<K: AsRef<str>>(
             Entry::Failed(why)
         }
         Err(why) => {
-            held.hold(HeldKey {
-                id: 0,
-                origin,
-                ca_file,
-                home,
-                key,
-                remember,
-                trusted,
-                until,
-            });
+            held.hold(
+                HeldKey {
+                    id: 0,
+                    origin,
+                    ca_file,
+                    home,
+                    key,
+                    remember,
+                    trusted,
+                    until,
+                },
+                ticket,
+            );
             Entry::Failed(why)
         }
     };
@@ -3859,12 +3887,18 @@ fn reports(
     }
 }
 
+const HOME_WAIT: Duration = Duration::from_secs(10);
+
 fn check_key(client: &Client, key: &str) -> Result<(), String> {
-    answered(client.call(key, "GET", "/status", None))
+    check_key_within(client, key, None)
 }
 
-fn reach(client: &Client) -> Result<(), String> {
-    let r = client.call("", "GET", "/status", None);
+fn check_key_within(client: &Client, key: &str, limit: Option<Duration>) -> Result<(), String> {
+    answered(client.send(key, "GET", "/status", Payload::Empty, limit))
+}
+
+fn reach(client: &Client, limit: Option<Duration>) -> Result<(), String> {
+    let r = client.send("", "GET", "/status", Payload::Empty, limit);
     if r.status == 401 {
         return Ok(());
     }
@@ -4342,7 +4376,7 @@ mod tests {
             trusted: false,
             until: Instant::now() + HOLD_FOR,
         };
-        held.hold(key(Some("/home/me/ca.pem")));
+        held.hold(key(Some("/home/me/ca.pem")), held.ticket());
         assert!(held
             .take(
                 "https://pluxy.example",
@@ -4357,10 +4391,13 @@ mod tests {
         held.keep_only("https://pluxy.example", Some("/home/me/other.pem"), None);
         assert!(!held.holds_for("https://pluxy.example"));
         let brief = Held::lasting(Duration::from_millis(50));
-        brief.hold(HeldKey {
-            until: Instant::now() + brief.hold_for,
-            ..key(None)
-        });
+        brief.hold(
+            HeldKey {
+                until: Instant::now() + brief.hold_for,
+                ..key(None)
+            },
+            brief.ticket(),
+        );
         assert!(brief.holds_for("https://pluxy.example"));
         std::thread::sleep(Duration::from_millis(400));
         assert!(
@@ -7154,7 +7191,10 @@ mod tests {
         core_id: Arc<Mutex<String>>,
     ) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
         status_pluxy_as(Arc::new(AtomicBool::new(true)), core_id, move |k| {
-            if k == accepted.lock().unwrap().as_str() {
+            let accepted = accepted.lock().unwrap();
+            if accepted.as_str() == "!fail" {
+                "fail"
+            } else if k == accepted.as_str() {
                 "ok"
             } else {
                 "wrong"
@@ -7801,6 +7841,88 @@ mod tests {
             !l.home_seen.lock().unwrap()[before..].contains(&Some(format!("Bearer {second_key}"))),
             "a call made for the first home was sent again with the second home's key"
         );
+    }
+
+    #[test]
+    fn a_sign_out_while_a_home_key_entry_settles_leaves_no_key_held() {
+        let l = Linked::signed_in("home-settling", false);
+        let (entry, _) = l.show_home(|_, _| {
+            l.held.drop_key();
+            l.conn.grab().working = true;
+            Ok(Some((l.home_key.clone(), false)))
+        });
+        l.conn.grab().working = false;
+        assert_eq!(entry, Entry::Failed(BUSY.into()));
+        assert!(!l.held.holds_for(&l.home), "the key outlived the sign-out");
+        assert!(
+            matches!(l.show_home(never_asked).0, Entry::Failed(why) if why == "the key was asked for again")
+        );
+    }
+
+    #[test]
+    fn a_remembered_home_key_the_home_now_refuses_is_asked_for_again() {
+        let l = Linked::signed_in("home-revoked", false);
+        assert_eq!(l.show_home(typed(&l.home_key, true)).0, Entry::SignedIn);
+        l.show_device();
+        let fresh = crate::managed::random_key();
+        *l.home_accepts.lock().unwrap() = fresh.clone();
+        let asked = std::cell::Cell::new(false);
+        let (entry, view) = l.show_home(|_, _| {
+            asked.set(true);
+            Ok(Some((fresh.clone(), true)))
+        });
+        assert_eq!(entry, Entry::SignedIn);
+        assert!(
+            asked.get(),
+            "the switch was reported done with a refused key"
+        );
+        assert_eq!(view.home.as_deref(), Some("server"));
+        assert_eq!(l.home_entry(), Some(fresh.clone()));
+
+        l.show_device();
+        *l.home_accepts.lock().unwrap() = "!fail".into();
+        let (entry, view) = l.show_home(never_asked);
+        let Entry::Failed(why) = entry else {
+            panic!("{entry:?}")
+        };
+        assert!(why.contains("500"), "{why}");
+        assert!(view.home.is_none());
+        assert_eq!(
+            l.home_entry(),
+            Some(fresh),
+            "a passing failure removed the kept key"
+        );
+    }
+
+    #[test]
+    fn a_home_that_never_answers_ends_the_switch_within_seconds() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut open = Vec::new();
+            for stream in listener.incoming().flatten() {
+                open.push(stream);
+            }
+        });
+        let (dir, conn) = unchosen();
+        let held = Held::default();
+        let started = Instant::now();
+        let (entry, _, _) = show_home_planned(
+            &conn,
+            &held,
+            &base,
+            HOME_ID,
+            "server",
+            KeyTarget::route,
+            never_asked,
+        );
+        assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
+        assert!(
+            started.elapsed() < HOME_WAIT * 3,
+            "the switch waited {:?}",
+            started.elapsed()
+        );
+        fs::remove_dir_all(dir).ok();
     }
 
     #[test]
