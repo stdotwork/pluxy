@@ -166,7 +166,9 @@ Namespace limits and fork guards).
 
 ## How changes flow
 
-- `main` is the only long-lived branch. Work on a task branch and open a PR against `main`.
+- Work lands on `dev` first. Start a task branch from `dev` and open a PR against `dev`, which
+  requires the `gate` check and has no merge queue. `main` keeps the merge queue and takes its
+  changes from `dev`.
 - One concern per PR. A change in behaviour goes in its own PR, and the PR title says so.
 - Use Conventional Commits for commit messages and PR titles. Scope product changes to the
   component they affect, for example `fix(core)`, `feat(desktop)`, `fix(ui)`, `feat(extensions)`
