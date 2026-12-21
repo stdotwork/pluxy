@@ -453,14 +453,7 @@
     padding: calc(var(--b-s) * 3.5) calc(var(--b-s) * 4);
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--px-shape-radius-card);
-    background:
-      linear-gradient(
-        180deg,
-        color-mix(in srgb, var(--b-colour) 8%, transparent),
-        color-mix(in srgb, var(--b-colour) 0%, transparent) 64px
-      ),
-      var(--px-color-card);
-    box-shadow: var(--px-shadow-card);
+    background: var(--px-color-card);
     transition: border-color var(--px-motion-duration) var(--px-motion-easing);
   }
 
@@ -474,13 +467,7 @@
 
   .ac-card[data-group="needs"] {
     border-color: color-mix(in srgb, var(--px-tone-bad) 30%, var(--px-color-card-border));
-    background:
-      linear-gradient(
-        180deg,
-        color-mix(in srgb, var(--px-tone-bad) 7%, transparent),
-        color-mix(in srgb, var(--px-tone-bad) 0%, transparent) 64px
-      ),
-      var(--px-color-card);
+    background: var(--px-color-card);
   }
 
   .ac-card[data-selected] {

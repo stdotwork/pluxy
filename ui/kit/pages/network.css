@@ -35,7 +35,6 @@
     align-items: center;
     gap: calc(var(--s) * 3);
     padding-block: calc(var(--s) * 4);
-    background: linear-gradient(115deg, var(--px-color-info-surface), transparent 75%);
     border-radius: var(--r-card) var(--r-card) 0 0;
   }
 
