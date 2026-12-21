@@ -896,9 +896,9 @@ account of the same kind would share the work with.
 `omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush`, `kilo`) or another name
 for it (`claude`, `oh-my-pi`, `codex-cli`, `grok`, `hermes-agent`, `gemini`, `kilo-cli`, `kilocode`, or a
 setup package's ID such as `pluxy/pi-setup`, with the `/` written `%2F`), in any letter case. Every
-tool's text names a model: Claude Code's `model` and its three `ANTHROPIC_DEFAULT_OPUS_MODEL`,
-`ANTHROPIC_DEFAULT_SONNET_MODEL` and `ANTHROPIC_DEFAULT_HAIKU_MODEL` settings, Codex's `model`, and the
-model each other tool starts with. The text is what a first `connect` of the tool writes, for a tool
+tool's text names a model: Claude Code's `model` and its four `ANTHROPIC_DEFAULT_OPUS_MODEL`,
+`ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_DEFAULT_FABLE_MODEL`
+settings, Codex's `model`, and the model each other tool starts with. The text is what a first `connect` of the tool writes, for a tool
 with no settings yet: for a tool that has some, merge it into them.
 
 Optional query parameters:
@@ -908,13 +908,16 @@ Optional query parameters:
   characters, else 400 `invalid_request`). It is a chat model core serves, else 422 `refused` ("pluxy
   does not serve ...: pluxy model list shows the models it serves"); for `claude-code` it may also be
   one of the aliases Claude Code resolves itself (`opus`, `sonnet`, `haiku`, `fable`, `best`,
-  `opusplan`), and a served model or one of those with Claude Code's `[1m]` suffix. For
+  `opusplan`), and a served model or one of those with Claude Code's `[1m]` suffix. With an alias, the
+  four tier settings name the model a first `connect` gives each tier, and the Fable tier the Sonnet
+  tier's when core serves no Fable model, because Claude Code sends a tier's setting as it is written. For
   `claude-desktop`, a served model whose name is not a Claude one (it holds none of `claude`,
   `anthropic`, `sonnet`, `opus`, `haiku`, `fable` and `mythos`) is 422 `refused` too, and the message
   says how to give it a Claude name: an alias on the account that serves it. Without `model`, core chooses the best match among the
-  models `GET /models` lists (sorted by name): a model made for the tool (for Claude Code, one whose
+  models `GET /models` lists: a model made for the tool (for Claude Code, one whose
   name holds `claude-opus`, `claude-sonnet` or `claude`; for Codex, `codex` or
-  `gpt-`), else the most capable chat model (not an embedding, image, audio, speech, moderation or
+  `gpt-`; the first of those words that a name holds, and the most capable of the names that hold it, by the
+  rule below), else the most capable chat model (not an embedding, image, audio, speech, moderation or
   realtime model, and not one whose listed `generation_methods` name neither `generateContent` nor
   `streamGenerateContent`): a name with a top-tier word (`fable`, `opus`, `pro`, `max`, `ultra`,
   `large`) before one with none, and both before one with a small-tier word (`mini`, `nano`, `lite`,
@@ -924,7 +927,8 @@ Optional query parameters:
   all the models. OpenCode, Pi, Oh My Pi, Hermes, Aider, Crush and Kilo CLI have no provider of their own. Where core knows which
   accounts serve each model (connect and paste do; a name list alone does not), a tool that takes the best match among
   all the models first keeps to the provider whose chat models the most accounts serve (on a tie Claude, Codex, xAI,
-  Antigravity, then the others by extension ID). When core serves no chat
+  Antigravity, then the others by extension ID). Claude Code starts on the model a first `connect` gives
+  its Opus tier (see below), the best match only when core serves no model of Claude Code's tiers. When core serves no chat
   model, `model` is left out and the files hold `<model-id>`.
 
 Errors: 400 `invalid_request` for a caller on another machine whose `Host` header core cannot use.
@@ -957,7 +961,9 @@ back.
   file already points at pluxy, or at another address pluxy pointed it at) keeps each model core serves; a
   role's model core does not serve takes a served one by the same tier rule, and a start or subagent model
   core does not serve becomes the alias of its tier (`opus` for a name with `opus` in it) or the best
-  match, each listed in the reply's `replaced`. When core serves no chat model, the models stay as they
+  match, each listed in the reply's `replaced`. A role that names one of Claude Code's aliases (such as
+  `opus`) counts as a model core does not serve on every connect, because Claude Code sends a role's model
+  as it is written; the start and subagent models resolve an alias themselves and keep it. When core serves no chat model, the models stay as they
   are. Every connect of Claude Code also lists, in its `/model` picker (the `modelPicker` setting,
   Claude Code 2.1.242 and later), each chat model core serves whose name holds neither `claude` nor
   `anthropic`, which Claude Code's own model discovery leaves out, labelled with its name and

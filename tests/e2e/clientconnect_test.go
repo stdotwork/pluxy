@@ -300,6 +300,115 @@ func TestClientConnectKeepsLineEndings(t *testing.T) {
 	}
 }
 
+func TestClaudeCodeTiersNameServedModelsAfterPasteAndConnect(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	env := isolatedSetupEnv(home, t.TempDir())
+	srv := oauthtest.New(t)
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg, _ := json.Marshal(map[string]any{
+		"listen":          "127.0.0.1:0",
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKeyHash,
+		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
+			"accounts": []any{map[string]any{
+				"id": "walk", "models": []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"},
+				"settings":   map[string]string{"base_url": srv.URL},
+				"credential": map[string]any{"kind": "oauth", "access_token": srv.IssueToken("text")},
+			}},
+		},
+	})
+	if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base, _, _, err := startCoreEnv(t, env, filepath.Join(binDir, "pluxy"), "serve", "-config", cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &mgmt.Client{URL: base, Key: managementKey}
+	ctx := context.Background()
+	installClientAddOns(t, base, "claude-code")
+
+	type claudeSettings struct {
+		Model string            `json:"model"`
+		Env   map[string]string `json:"env"`
+	}
+	tiersServed := func(what string, s claudeSettings, key string) {
+		t.Helper()
+		for _, tier := range []string{"OPUS", "SONNET", "HAIKU", "FABLE"} {
+			model := s.Env["ANTHROPIC_DEFAULT_"+tier+"_MODEL"]
+			resp := postPath(t, ctx, base, "/v1/messages", key,
+				`{"model":"`+model+`","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`)
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("%s: a request for the %s tier's model %q: status %d: %s", what, tier, model, resp.StatusCode, raw)
+			}
+		}
+	}
+
+	p, err := client.ClientPaste(ctx, "claude-code", "", "opus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pasted claudeSettings
+	if err := json.Unmarshal([]byte(p.Files[0].Content), &pasted); err != nil {
+		t.Fatal(err)
+	}
+	if p.Model != "opus" || pasted.Model != "opus" {
+		t.Errorf("the paste text for opus starts Claude Code on %q (reply %q), want opus", pasted.Model, p.Model)
+	}
+	tiersServed("the paste text for opus", pasted, clientKey)
+
+	settings := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	aliased, _ := json.MarshalIndent(map[string]any{
+		"model": "opus",
+		"env": map[string]string{
+			"ANTHROPIC_BASE_URL":                         base,
+			"ANTHROPIC_AUTH_TOKEN":                       clientKey,
+			"ANTHROPIC_DEFAULT_OPUS_MODEL":               "opus",
+			"ANTHROPIC_DEFAULT_SONNET_MODEL":             "opus",
+			"ANTHROPIC_DEFAULT_HAIKU_MODEL":              "opus",
+			"CLAUDE_CODE_AUTO_MODE_SERVER":               "0",
+			"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
+		},
+	}, "", "  ")
+	if err := os.WriteFile(settings, aliased, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := client.ConnectClient(ctx, "claude-code", "", "claude-opus-5-5")
+	if err != nil {
+		t.Fatalf("connect claude-code: %v", err)
+	}
+	b, _ := os.ReadFile(settings)
+	var connected claudeSettings
+	if err := json.Unmarshal(b, &connected); err != nil {
+		t.Fatal(err)
+	}
+	if connected.Model != "claude-opus-5-5" {
+		t.Errorf("connect starts Claude Code on %q, want the model asked, claude-opus-5-5", connected.Model)
+	}
+	for tier, want := range map[string]string{"OPUS": "claude-opus-5-5", "SONNET": "claude-sonnet-5-5", "HAIKU": "claude-haiku-5-5"} {
+		if got := connected.Env["ANTHROPIC_DEFAULT_"+tier+"_MODEL"]; got != want {
+			t.Errorf("after connect the %s tier = %q, want %q, the served model of that tier", tier, got, want)
+		}
+	}
+	wantReplaced := []mgmt.ClientModelChange{
+		{What: "opus", From: "opus", To: "claude-opus-5-5"},
+		{What: "sonnet", From: "opus", To: "claude-sonnet-5-5"},
+		{What: "haiku", From: "opus", To: "claude-haiku-5-5"},
+	}
+	if !slices.Equal(conn.Replaced, wantReplaced) {
+		t.Errorf("connect replaced %+v, want %+v", conn.Replaced, wantReplaced)
+	}
+	tiersServed("the settings Connect wrote", connected, connected.Env["ANTHROPIC_AUTH_TOKEN"])
+}
+
 func TestClientConnectWritesServedModel(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

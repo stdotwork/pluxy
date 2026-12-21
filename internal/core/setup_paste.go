@@ -86,7 +86,7 @@ func ClientSnippetForPool(tool, baseURL, key, model string, pool []string) (Clie
 	if model == "" {
 		model = ModelPlaceholder
 	}
-	return clientSnippet(tool, baseURL, key, model, pool)
+	return clientSnippet(tool, baseURL, key, model, pool, nil)
 }
 
 func clientSnippetID(tool string) (string, bool) {
@@ -94,7 +94,7 @@ func clientSnippetID(tool string) (string, bool) {
 	return id, ok
 }
 
-func clientSnippet(tool, baseURL, key, model string, pool []string) (ClientSnippet, bool) {
+func clientSnippet(tool, baseURL, key, model string, pool []string, tiers map[string]string) (ClientSnippet, bool) {
 	id, ok := clientSnippetID(tool)
 	if !ok {
 		return ClientSnippet{}, false
@@ -113,9 +113,9 @@ func clientSnippet(tool, baseURL, key, model string, pool []string) (ClientSnipp
 		doc := map[string]any{"env": env}
 		if model != "" {
 			doc["model"] = model
-			env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
-			env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
-			env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model
+			for _, r := range claudeRoles {
+				env["ANTHROPIC_DEFAULT_"+strings.ToUpper(r)+"_MODEL"] = cmp.Or(tiers[r], model)
+			}
 		}
 		s.Files = []ClientSnippetFile{{displayPath("~/.claude/settings.json"), prettyJSON(doc)}}
 	case "codex":
