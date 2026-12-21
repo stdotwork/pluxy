@@ -710,7 +710,7 @@ the files do not load, and otherwise saved and used at the next start; see [Relo
 | --- | --- | --- | --- |
 | `to_file` | bool | `false` | Also writes core's log to `logs/main.log`, rotated at 10 MiB. |
 | `max_total_size_mb` | whole number | `0` | Most the `.log` files in the logs folder may take; the oldest go first, `main.log` never. `0`: no cap. At most `1048576`. |
-| `request_log` | bool | `false` | Writes every client request and its reply to a file in the logs folder. Off, only failed requests are written, as `error-*.log`. A request or reply body over 1 MiB keeps its first 256 KiB and last 768 KiB (in error logs, over 128 KiB: the first 32 KiB and last 96 KiB). Each turn of a Responses WebSocket is its own log, under the trace ID of the socket's handshake. |
+| `request_log` | bool | `false` | Writes every client request and its reply to a file in the logs folder. Off, only requests that failed at an account, or whose handling panicked in core, are written, as `error-*.log`. A request core turns away without trying an account (every account cooling down, a paused provider, a model no account offers, a body it cannot read) gets no error log, so a burst of those cannot push the upstream failures out of `error_logs_max_files`; core's log has a line for it. A request or reply body over 1 MiB keeps its first 256 KiB and last 768 KiB (in error logs, over 128 KiB: the first 32 KiB and last 96 KiB). Each turn of a Responses WebSocket is its own log, under the trace ID of the socket's handshake. |
 | `error_logs_max_files` | whole number | `10` | Error logs kept, the newest. `0`: keeps all. At most `1000000`. |
 
 ### `pprof`

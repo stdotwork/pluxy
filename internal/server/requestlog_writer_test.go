@@ -191,7 +191,7 @@ func TestRequestLogCapsErrorLogsOfABatchThatEndsWithAFullLog(t *testing.T) {
 	held.write(logEntry("/v1/responses", newTrace().id, time.Now()))
 	for range 2 {
 		e := logEntry("/v1/responses", newTrace().id, time.Now())
-		e.status = http.StatusBadGateway
+		e.status, e.trace.attempts = http.StatusBadGateway, 1
 		errorsOnly.write(e)
 	}
 	full.write(logEntry("/v1/responses", newTrace().id, time.Now()))

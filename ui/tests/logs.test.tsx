@@ -295,7 +295,7 @@ test("with Log every request on, Failed requests says why its list is empty and 
   const off = world((c) => (c.path === "/settings" ? settings(false) : undefined));
   const b = await off.mount();
   await openFailed(b);
-  expect(b.text()).toContain("pluxy keeps the full log of its latest failed requests.");
+  expect(b.text()).toContain("pluxy keeps the full log of its latest requests that failed at an account.");
   expect(b.text()).not.toContain(words);
 });
 
@@ -427,7 +427,7 @@ test("a failed request shows the request its file name gives, its time and its t
   const w = world((c) => (c.path === "/request-error-logs" ? failedList : undefined));
   const m = await w.mount();
   await openFailed(m);
-  expect(m.text()).toContain("pluxy keeps the full log of its latest failed requests.");
+  expect(m.text()).toContain("pluxy keeps the full log of its latest requests that failed at an account.");
   const row = withPart(m.root, "item")[0] as FakeNode;
   const cells = all(row, "th")
     .concat(all(row, "td"))
@@ -650,7 +650,7 @@ test("a trace that has no log, and one that is too big, say so", async () => {
   );
   const a = await missing.mount();
   expect(notices(a.root)).toEqual([
-    "No log is kept for this request. pluxy keeps logs of its latest failed requests, and of every request only while Log every request is on. Logging settings",
+    "No log is kept for this request. pluxy keeps logs of its latest requests that failed at an account, and of every request only while Log every request is on. Logging settings",
   ]);
   await a.unmount();
   unmounts.pop();

@@ -218,7 +218,7 @@ test("a trace with no log says what pluxy keeps and where to switch more on", as
   await signIn(page, core);
   const detail = page.getByRole("complementary", { name: `Details: ${UNKNOWN_TRACE}` });
   await expect(detail).toContainText(
-    "No log is kept for this request. pluxy keeps logs of its latest failed requests, and of every request only while Log every request is on.",
+    "No log is kept for this request. pluxy keeps logs of its latest requests that failed at an account, and of every request only while Log every request is on.",
   );
   await detail.getByRole("link", { name: "Logging settings", exact: true }).click();
   await expect(page).toHaveURL(/#\/settings\/logging$/);

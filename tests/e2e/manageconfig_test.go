@@ -41,9 +41,21 @@ func formats() []struct {
 	}{{"json", false}, {"yaml", true}}
 }
 
+const upstreamRejectsModel = "upstream-rejects"
+
 func startManaged(t *testing.T, isYAML bool, keys ...string) *mcore {
 	t.Helper()
-	u := answeringUpstream(t)
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
+		if bytes.Contains(body, []byte(`"model":"`+upstreamRejectsModel)) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":{"message":"the upstream rejects this model","type":"invalid_request_error"}}`)
+			return
+		}
+		u.streamReply(w, r, body)
+	}
+	close(u.release)
 	if len(keys) == 0 {
 		keys = []string{clientKey, secondClientKey}
 	}
