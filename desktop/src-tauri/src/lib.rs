@@ -937,10 +937,7 @@ async fn sign_out(webview: Webview, core: Option<String>) -> Result<View, String
     trusted(&webview)?;
     let app = webview.app_handle().clone();
     with_conn(&webview, move |c| {
-        if c.sign_out_of(core.as_deref())? {
-            app.state::<App>().held_key.drop_key();
-        }
-        Ok(())
+        conn::sign_out_dropping(c, &app.state::<App>().held_key, core.as_deref())
     })
     .await
 }
