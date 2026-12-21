@@ -160,7 +160,7 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
                 }}
               >
                 {connect.fields}
-                <p class="first-note">{FORM.note}</p>
+                <p class="first-note">{connect.note}</p>
                 <div class="first-there-foot">
                   <Button type="submit" variant="primary" disabled={busy || !connect.ready}>
                     {busy ? FORM.waiting : FORM.connect}

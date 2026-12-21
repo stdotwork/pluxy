@@ -302,6 +302,10 @@ test("On another computer grows the address under it, with the hint following wh
   expect((m.button("Connect") as FakeNode).disabled).toBe(true);
   await m.input("Address", "http://127.0.0.1:8317");
   expect(m.text()).toContain("On this computer. It runs on its own; the app only connects to it.");
+  expect(m.text()).toContain(
+    "The app signs in by itself when this is the pluxy in pluxy's home folder or the one its background service runs.",
+  );
+  expect(m.text()).not.toContain("Next, a small window asks for its management key.");
   expect((m.button("Connect") as FakeNode).disabled).toBe(false);
   expect(m.text()).not.toContain("It uses a certificate I made myself");
   await m.input("Address", "https://pluxy.example");

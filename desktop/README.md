@@ -18,9 +18,22 @@ a tray icon. It shows core's pages as the web panel does and adds its own.
 ## Where the app keeps a management key
 
 For a core the app runs itself, it keeps no management key: it uses the local key core writes for
-this computer. For a core it connects to, on this computer or another, it asks for the management
-key in a window of its own. With "Keep the key on this device" ticked, the key goes to the
-computer's keyring: the Secret Service on Linux (such as GNOME Keyring or KWallet), the Keychain on
+this computer. It does the same, as the `pluxy` command does, for a core on this computer that it
+connects to in local mode, when it finds that core's config: the one in pluxy's home (the folder
+`PLUXY_HOME` names, else `pluxy` in `%LOCALAPPDATA%` on Windows, in `~/Library/Application Support`
+on macOS, and in `$XDG_DATA_HOME` or `~/.local/share` on Linux), or, when that config is not for
+the address, the one pluxy's background service runs (`pluxy service install`), which the app reads
+with `pluxy service status` from a version of pluxy it has installed. It sends the key beside a
+config only to the address that config's `listen` and `tls` name, and uses it only once the core
+there accepts it, so a key left by a core that stopped, or another pluxy on that port, leaves the
+app asking for a key. When core starts again and writes a new local key, the app reads the new one.
+A config that keeps its management key in clear gives that key instead. Such a key is never kept in
+`connection.json` or the keyring, a kept key the person typed for that address comes first, and
+after Sign out the app finds it again at the next sign-in or start.
+
+For any other core, on this computer or another, the app asks for the management key in a window
+of its own. With "Keep the key on this device" ticked, the key goes to the computer's keyring: the
+Secret Service on Linux (such as GNOME Keyring or KWallet), the Keychain on
 macOS, the Credential Manager on Windows, as an item named after the core's mode and address, of a
 service named after the app's identifier (`dev.pluxy.desktop`, or `dev.pluxy.desktop.local` for
 the local build), so the two never share a key. `connection.json` then says only that the key is in

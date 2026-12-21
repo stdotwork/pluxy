@@ -662,7 +662,8 @@ fn signing_in_to_another_pluxy_while_on_removes_the_service() {
             ..Change::default()
         }))
         .unwrap();
-    c.commit_key(target, "another-key", false).unwrap();
+    c.commit_key(target, ManagementKey::given("another-key".into()), false)
+        .unwrap();
     let s = sd.lock().unwrap();
     assert_eq!(s.calls.last(), Some(&("remove".to_string(), p.program(&a))));
     assert!(s.unit.is_none() && s.core.is_none());
@@ -854,4 +855,183 @@ fn the_setups_background_choice_waits_while_another_pluxy_holds_the_slot_and_run
     ));
     c.set_background(false).unwrap();
     c.stop_core();
+}
+
+fn pluxy_of_its_own(p: &Place, folder: &str) -> PathBuf {
+    let config = p.dir.join(folder).join("config.json");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let cfg = serde_json::json!({
+        "listen": format!("127.0.0.1:{}", unpooled_port()),
+        "management_key": format!("$2a$10${}", "h".repeat(53)),
+    });
+    fs::write(&config, cfg.to_string()).unwrap();
+    config
+}
+
+fn local_mode_at(p: &Place, config: &Path) {
+    let addr = crate::managed::listen_addr(config).unwrap();
+    Settings {
+        mode: Some(Mode::Local),
+        url: Some(format!("http://{addr}")),
+        ..Settings::default()
+    }
+    .save(&p.dirs.settings())
+    .unwrap();
+}
+
+fn opened_with_home(p: &Place, sd: &Fake, home: PathBuf) -> Connection {
+    let mut c = p.open(sd, false);
+    c.home_config = Some(home);
+    c.connect();
+    c
+}
+
+fn local_key_beside(config: &Path) -> String {
+    fs::read_to_string(crate::managed::local_key_path(config))
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+fn never_asked(_: String, _: bool) -> Result<Option<(String, bool)>, String> {
+    panic!("the app asked for a key")
+}
+
+#[test]
+fn local_mode_signs_in_with_the_local_key_of_the_pluxy_in_pluxys_home() {
+    let p = place();
+    let home = pluxy_of_its_own(&p, "home");
+    let sd = Fake::default();
+    let core = FakeCore::start(&home).unwrap();
+    let first = local_key_beside(&home);
+    local_mode_at(&p, &home);
+
+    let c = opened_with_home(&p, &sd, home.clone());
+    assert!(c.signed_in() && c.holds_local_key(), "{:?}", c.error);
+    assert_eq!(answers(&c), 200);
+    let saved = Settings::load(&p.dirs.settings()).unwrap();
+    assert!(saved.key.is_none() && !saved.keyring, "{saved:?}");
+
+    drop(core);
+    let _core = FakeCore::start(&home).unwrap();
+    assert_ne!(local_key_beside(&home), first);
+    assert_eq!(
+        answers(&c),
+        200,
+        "the key core wrote at its restart was not read"
+    );
+}
+
+#[test]
+fn local_mode_asks_for_a_key_when_the_pluxy_answering_is_not_the_one_of_the_config_found() {
+    let p = place();
+    let home = pluxy_of_its_own(&p, "home");
+    let other = pluxy_of_its_own(&p, "other");
+    fs::copy(&home, &other).unwrap();
+    let sd = Fake::default();
+    let _core = FakeCore::start(&other).unwrap();
+    let stale = crate::managed::local_key_path(&home);
+    fs::create_dir_all(stale.parent().unwrap()).unwrap();
+    fs::write(&stale, "from-a-pluxy-that-stopped\n").unwrap();
+    local_mode_at(&p, &home);
+
+    let conn = Shared::new(opened_with_home(&p, &sd, home.clone()));
+    assert!(!conn.grab().signed_in());
+    let asked = std::cell::Cell::new(0);
+    let typed = local_key_beside(&other);
+    let (entry, view) = enter_key(&conn, &Held::default(), None, KeyTarget::route, |_, _| {
+        asked.set(asked.get() + 1);
+        Ok(Some((typed.clone(), false)))
+    });
+    assert_eq!(entry, Entry::SignedIn);
+    assert_eq!(asked.get(), 1, "the key was not asked for");
+    assert!(view.signed_in && !view.local_key, "{view:?}");
+}
+
+#[test]
+fn local_mode_signs_in_with_the_local_key_of_the_config_the_background_service_runs() {
+    let p = place();
+    let v = p.version(1);
+    p.select(&v);
+    let config = pluxy_of_its_own(&p, "service");
+    let sd = Fake::default();
+    {
+        let mut s = sd.lock().unwrap();
+        s.unit = Some((p.program(&v), config.clone()));
+        s.core = Some(FakeCore::start(&config).unwrap());
+    }
+    local_mode_at(&p, &config);
+
+    let c = opened_with_home(&p, &sd, p.dir.join("no-home").join("config.json"));
+    assert!(c.signed_in() && c.holds_local_key(), "{:?}", c.error);
+    assert_eq!(answers(&c), 200);
+    assert!(sd.lock().unwrap().verbs().contains(&"status"));
+
+    let conn = Shared::new(c);
+    conn.grab().sign_out().unwrap();
+    assert!(!conn.grab().signed_in());
+    let (entry, view) = enter_key(&conn, &Held::default(), None, KeyTarget::route, never_asked);
+    assert_eq!(entry, Entry::SignedIn);
+    assert!(view.signed_in && view.local_key, "{view:?}");
+
+    sd.lock().unwrap().run(
+        &p.program(&v),
+        &[
+            OsStr::new("service"),
+            OsStr::new("restart"),
+            OsStr::new("--config"),
+            config.as_os_str(),
+            OsStr::new("--json"),
+        ],
+    );
+    assert_eq!(
+        answers(&conn.grab()),
+        200,
+        "the key core wrote at its restart was not read"
+    );
+}
+
+#[test]
+fn local_mode_signs_in_to_a_real_pluxy_in_pluxys_home_and_follows_its_restart() {
+    let p = place();
+    let program = crate::managed::real_core();
+    let home = p.dir.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let config = crate::managed::first_config_on_a_free_port(&home);
+    let start =
+        || ManagedCore::start(File::open(&program).unwrap(), &program, &home, None).unwrap();
+    let mut core = start();
+    Settings {
+        mode: Some(Mode::Local),
+        url: Some(core.base().to_string()),
+        ..Settings::default()
+    }
+    .save(&p.dirs.settings())
+    .unwrap();
+    let sd = Fake::default();
+
+    let conn = Shared::new(opened_with_home(&p, &sd, config.clone()));
+    assert!(
+        conn.grab().holds_local_key(),
+        "{:?}",
+        conn.grab().view().error
+    );
+    assert_eq!(answers(&conn.grab()), 200);
+    let first = local_key_beside(&config);
+
+    core.stop();
+    drop(core);
+    let mut core = start();
+    assert_ne!(local_key_beside(&config), first);
+    assert_eq!(
+        answers(&conn.grab()),
+        200,
+        "the key core wrote at its restart was not read"
+    );
+
+    conn.grab().sign_out().unwrap();
+    let (entry, view) = enter_key(&conn, &Held::default(), None, KeyTarget::route, never_asked);
+    assert_eq!(entry, Entry::SignedIn);
+    assert!(view.signed_in && view.local_key, "{view:?}");
+    core.stop();
 }

@@ -101,6 +101,7 @@ export interface Connect {
   busy: boolean;
   problem?: string;
   current: boolean;
+  note: string;
 }
 
 function originOf(address?: string): string | undefined {
@@ -189,7 +190,8 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
       )}
     </>
   );
-  return { fields, submit, ready: kind.ok, busy, problem, current };
+  const note = kind.mode === "local" ? FORM.noteHere : FORM.note;
+  return { fields, submit, ready: kind.ok, busy, problem, current, note };
 }
 
 export function ConnectForm(props: {
@@ -218,7 +220,7 @@ export function ConnectForm(props: {
           {form.busy ? FORM.waiting : form.current ? FORM.connected : props.submit}
         </Button>
       </div>
-      {!form.current && <p class="connect-note">{FORM.note}</p>}
+      {!form.current && <p class="connect-note">{form.note}</p>}
     </form>
   );
 }

@@ -686,7 +686,9 @@ core embeds it and serves it at `/panel/`. The desktop app (`desktop`) runs the 
 window: its webview never holds the management key, and the Rust side (`core_call` in
 `desktop/src-tauri/src`) adds the key and sends only to `<core>/v0/management/...`. The app either
 runs a core it installed (`cores.rs`, `managed.rs`), and then sends core's local key in place of the
-management key (`ManagementKey` in `managed.rs`), connects to one on this computer, or connects to
+management key (`ManagementKey` in `managed.rs`), connects to one on this computer (with that
+core's local key too when the app finds its config: in pluxy's home or as the background service's,
+`local_core.rs`), or connects to
 a remote core over `https://`, plain `http://` over Tailscale, or a network the user marked trusted
 (`conn.rs`). Plain `http://` counts as over Tailscale only to a machine on the tailnet (a peer in
 `tailscale status --json`, read at most a second earlier, while Tailscale runs) from a computer with

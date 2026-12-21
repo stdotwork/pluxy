@@ -238,7 +238,9 @@ as passed on, and its wrong keys go on the same count of 50.
   clean stop. Core takes it as a management key only in a call from this machine, as above; from
   another machine it is a wrong key, counted like any other. It is never written into the config or
   logged, and a new management key does not change it. The `pluxy` command uses it when it is given
-  no key and the config holds only a hash, and the desktop app uses it for the pluxy it runs itself.
+  no key and the config holds only a hash, and the desktop app uses it for the pluxy it runs itself
+  and for a pluxy on this computer it connects to whose config it finds
+  ([desktop/README.md](../desktop/README.md#where-the-app-keeps-a-management-key)).
   The panel holds it only when the app opened the panel signed in
   ([Opening the panel signed in](#opening-the-panel-signed-in)).
 - **What this protects.** Apart from the two cases above where core keeps a key in clear (a key over
