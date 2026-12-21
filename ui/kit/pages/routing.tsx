@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Account, problem, runningExtensions } from "../api";
-import { usePageFrame } from "../appFrame";
 import type { Reply } from "../host";
 import {
   expireWindows,
@@ -113,14 +112,7 @@ export function RoutingPage() {
   const [saving, setSaving] = useState(0);
   const read = useRef(accounts.data);
   read.current = accounts.data;
-
   const allLoads = [accounts, settings, chains, models, config, status];
-  const primaryTimes = [accounts, settings, chains]
-    .map((l) => l.at)
-    .filter((at): at is number => at !== undefined);
-  const allTimes = allLoads.map((l) => l.at).filter((at): at is number => at !== undefined);
-  const lastAt = primaryTimes.length > 0 ? Math.min(...allTimes) : undefined;
-  usePageFrame({ updated: lastAt });
 
   const list = useMemo(
     () =>

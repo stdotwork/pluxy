@@ -13,7 +13,6 @@ export function PageHeader(props: {
   crumbs?: Crumb[];
   lead?: ComponentChildren;
   scope?: ComponentChildren;
-  freshness?: ComponentChildren;
   controls?: ComponentChildren;
   view?: ComponentChildren;
   action?: ComponentChildren;
@@ -56,11 +55,6 @@ export function PageHeader(props: {
         )}
       </div>
       <div class="b-header-right">
-        {props.freshness && (
-          <span class="b-header-freshness" data-part="freshness" aria-live="polite">
-            {props.freshness}
-          </span>
-        )}
         {props.action && <span class="b-header-action">{props.action}</span>}
         {props.controls && <span class="b-header-controls">{props.controls}</span>}
         {props.view && (

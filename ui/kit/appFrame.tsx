@@ -7,7 +7,6 @@ import { Icon, type IconName } from "./icons";
 import { type CoreStatus, type NavLink, type SearchButton, Sidebar, TabBar } from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
-import { fullTime, relativeTime } from "./time";
 import { HeadContext, type HeadSlot } from "./ui";
 
 const t = strings("appFrame", {
@@ -15,7 +14,6 @@ const t = strings("appFrame", {
   viewHeading: "{place}: {view}",
   resize: "Sidebar width",
   resizeTip: "Drag to resize, double-click to reset",
-  updated: "Updated {when}",
   moreActions: "More actions",
   menu: "Menu",
   closeMenu: "Close menu",
@@ -50,36 +48,6 @@ export function useTabTrap(box: { current: HTMLElement | null }) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [box]);
-}
-
-const FRESH_TICK_MS = 30_000;
-
-function useNow(on: boolean): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!on) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), FRESH_TICK_MS);
-    return () => clearInterval(timer);
-  }, [on]);
-  return now;
-}
-
-export function frameFreshness(frame: PageFrame | undefined): ComponentChildren {
-  if (!frame) return undefined;
-  if (frame.freshness !== undefined && frame.freshness !== null && frame.freshness !== false)
-    return frame.freshness;
-  return frame.updated === undefined ? undefined : <UpdatedAt at={frame.updated} />;
-}
-
-function UpdatedAt(props: { at: number }) {
-  const now = useNow(true);
-  const at = new Date(props.at);
-  return (
-    <span title={fullTime(at)}>
-      {t("updated", { when: relativeTime(at, Math.max(now, Date.now(), props.at)) })}
-    </span>
-  );
 }
 
 const WIDTH_KEY = "pluxy.sidebar-width";
@@ -235,8 +203,6 @@ export type PageWidth = "wide" | "reading" | "full";
 
 export interface PageFrame {
   width?: PageWidth;
-  updated?: number;
-  freshness?: ComponentChildren;
   view?: ComponentChildren;
 }
 
@@ -505,7 +471,6 @@ export function AppFrame(props: {
             lead={props.head.lead}
             titleLabel={label}
             focusable
-            freshness={frameFreshness(pageFrame)}
             controls={props.head.controls}
             view={phone ? undefined : pageFrame?.view}
             end={props.head.end}

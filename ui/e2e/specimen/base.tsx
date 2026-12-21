@@ -14,9 +14,9 @@ import {
   KeyRow,
   LIST_COLUMNS,
   MenuButton,
+  Meter,
   PageHeader,
   PlanPill,
-  type PoolMember,
   ProviderPlanPill,
   Search,
   SectionHeading,
@@ -31,7 +31,6 @@ import {
   Toasts,
   ToggleRow,
   TraceId,
-  WindowMeter,
 } from "../../kit/base";
 import { StatePane } from "../../kit/parts/statePane";
 import { Badge, Choices, ConfirmButton, Notice, Button as OldButton, Switch } from "../../kit/ui";
@@ -39,68 +38,8 @@ import { Badge, Choices, ConfirmButton, Notice, Button as OldButton, Switch } fr
 const now = Date.now();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-const FIVE = 5 * HOUR;
-const WEEK = 7 * 24 * HOUR;
 
 const held: Timers = { set: () => 0, clear: () => {}, now: () => now };
-
-const CLAUDE = "var(--px-color-provider-claude)";
-const CODEX = "var(--px-color-provider-codex)";
-const GEMINI = "var(--px-color-provider-gemini)";
-
-const claude: PoolMember[] = [
-  {
-    id: "c1",
-    name: "Claude Max",
-    plan: { name: "Ultra", step: "200" },
-    email: "work@example.com",
-    usedPercent: 22,
-    resetsAt: now + 3 * HOUR + 12 * MIN,
-    windowMs: FIVE,
-    windows: [
-      { label: "5-hour", reading: { usedPercent: 22, resetsAt: now + 3 * HOUR + 12 * MIN, windowMs: FIVE } },
-      { label: "Weekly", reading: { usedPercent: 41, resetsAt: now + 3 * 24 * HOUR, windowMs: WEEK } },
-    ],
-  },
-  {
-    id: "c2",
-    name: "Claude Max 2",
-    plan: { name: "Max", step: "100" },
-    email: "home@example.com",
-    usedPercent: 74,
-    resetsAt: now + 48 * MIN,
-    windowMs: FIVE,
-  },
-  {
-    id: "c3",
-    name: "Claude Pro",
-    plan: { name: "Pro", step: "20" },
-    usedPercent: 100,
-    resetsAt: now + 2 * HOUR,
-    windowMs: FIVE,
-  },
-];
-
-const codex: PoolMember[] = Array.from({ length: 6 }, (_, i) => ({
-  id: `x${i}`,
-  name: i === 0 ? "Codex Pro" : `Codex Plus ${i + 1}`,
-  plan: i === 0 ? { name: "Pro", step: "200" } : { name: "Plus", step: "20" },
-  usedPercent: [12, 55, 90, 33, 100, 64][i],
-  resetsAt: now + (i + 1) * 40 * MIN,
-  windowMs: FIVE,
-}));
-
-const gemini: PoolMember[] = [
-  {
-    id: "g1",
-    name: "Gemini",
-    plan: { name: "API", step: "api" },
-    usedPercent: 8,
-    resetsAt: now + 20 * HOUR,
-    windowMs: 24 * HOUR,
-  },
-  { id: "g2", name: "Gemini 2", plan: { name: "Free", step: "free" } },
-];
 
 const LADDER = [
   { name: "Max 20x", step: "500" },
@@ -162,7 +101,6 @@ function Base() {
       <PageHeader
         title="Accounts"
         scope="All accounts"
-        freshness="Updated 12 s ago"
         controls={
           <SegmentedControl
             label="Range"
@@ -184,68 +122,13 @@ function Base() {
       />
 
       <div class="sb-body">
-        <Section title="Quota windows" wide>
-          <div class="sb-grid">
-            <WindowMeter
-              label="5-hour"
-              colour={CLAUDE}
-              now={now}
-              source={{
-                kind: "one",
-                reading: { usedPercent: 42, resetsAt: now + 2 * HOUR + 14 * MIN, windowMs: FIVE },
-              }}
-            />
-            <WindowMeter
-              label="Weekly"
-              colour={CODEX}
-              now={now}
-              source={{
-                kind: "one",
-                reading: { usedPercent: 94, resetsAt: now + 4 * 24 * HOUR, windowMs: WEEK },
-              }}
-            />
-            <WindowMeter
-              label="5-hour"
-              colour={GEMINI}
-              now={now}
-              unreported="Not reported by Gemini"
-              source={{ kind: "one", reading: {} }}
-            />
-            <WindowMeter
-              label="Weekly"
-              colour={CLAUDE}
-              now={now}
-              stale="Last seen 3 min ago · core is not answering"
-              source={{
-                kind: "one",
-                reading: { usedPercent: 30, resetsAt: now + 2 * 24 * HOUR, windowMs: WEEK },
-              }}
-            />
-          </div>
-        </Section>
-
-        <Section title="Pooled accounts" wide>
+        <Section title="Quota" wide>
           <div class="sb-stack">
-            <WindowMeter
-              label="Claude · 5-hour"
-              colour={CLAUDE}
-              now={now}
-              source={{ kind: "pool", members: claude }}
-            />
-            <div class="sb-grid">
-              <WindowMeter
-                label="Codex · 5-hour"
-                colour={CODEX}
-                now={now}
-                source={{ kind: "pool", members: codex }}
-              />
-              <WindowMeter
-                label="Gemini · Daily"
-                colour={GEMINI}
-                now={now}
-                source={{ kind: "pool", members: gemini }}
-              />
-            </div>
+            <Meter label="5-hour" left={58} resetsAt={now + 2 * HOUR + 14 * MIN} now={now} />
+            <Meter label="Weekly" left={6} resetsAt={now + 4 * 24 * HOUR} now={now} />
+            <Meter label="Daily" left={14} resetsAt={now + 9 * HOUR} now={now} />
+            <Meter label="5-hour" now={now} />
+            <Meter label="Weekly" note="Out until 3:07 PM" tone="danger" resetsAt={now + HOUR} now={now} />
           </div>
         </Section>
 

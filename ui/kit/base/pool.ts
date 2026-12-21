@@ -1,3 +1,5 @@
+import type { TierStep } from "./tiers";
+
 export interface WindowReading {
   usedPercent?: number;
   resetsAt?: number;
@@ -7,6 +9,19 @@ export interface WindowReading {
 
 export interface PoolInput extends WindowReading {
   id: string;
+}
+
+export interface MemberWindow {
+  label: string;
+  reading: WindowReading;
+}
+
+export interface PoolMember extends PoolInput {
+  name: string;
+  plan?: { name: string; step?: TierStep; about?: string };
+  email?: string;
+  windows?: MemberWindow[];
+  note?: string;
 }
 
 export type Pace = "ahead" | "on" | "under";

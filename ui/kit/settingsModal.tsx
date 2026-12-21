@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { FrameContext, frameFreshness, useFrameSlot, useHeadSlot, useMedia, useTabTrap } from "./appFrame";
+import { FrameContext, useFrameSlot, useHeadSlot, useMedia, useTabTrap } from "./appFrame";
 import { Tabs } from "./base";
 import { type Command, rank } from "./commands";
 import { HostedContext } from "./hosted";
@@ -98,7 +98,6 @@ export function SettingsModal(props: {
   const pressed = useRef(false);
   const slot = useHeadSlot();
   const framed = useFrameSlot();
-  const freshness = frameFreshness(framed.frame);
 
   const results = findSettings(query, props.commands);
   const at = Math.min(active, Math.max(0, results.length - 1));
@@ -330,11 +329,6 @@ export function SettingsModal(props: {
                   if (v) location.hash = `#/${v.address}`;
                 }}
               />
-            )}
-            {freshness !== undefined && (
-              <span class="b-header-freshness" data-part="freshness" aria-live="polite">
-                {freshness}
-              </span>
             )}
             <div class="sm-actions" data-part="header-actions">
               <slot.Actions />

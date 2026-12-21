@@ -186,12 +186,6 @@
     white-space: nowrap;
   }
 
-  .b-header-freshness {
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    white-space: nowrap;
-  }
-
   .b-header .b-button[data-variant="secondary"] {
     background: var(--px-color-toolbar-control);
     color: var(--px-color-toolbar-control-foreground);

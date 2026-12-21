@@ -4,7 +4,7 @@ import type { QuotaLimit } from "../api/quota";
 import type { SetupClient } from "../api/setup";
 import type { UsageBucket, UsageGroup } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
-import type { MemberWindow, PoolMember } from "../base/meter";
+import type { MemberWindow, PoolMember } from "../base/pool";
 import { type Pace, poolMaths } from "../base/pool";
 import { type PlanLook, planAbout, planLook } from "../base/tiers";
 import {
@@ -636,6 +636,8 @@ export function failureGroups(events: UsageEvent[]): FailureGroup[] {
   }
   return [...out.values()].sort((a, b) => b.count - a.count || b.at - a.at);
 }
+
+export const READ_MS = 15_000;
 
 export const DAYS = 7;
 

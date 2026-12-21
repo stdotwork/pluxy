@@ -16,8 +16,7 @@ import {
 } from "../api";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEventsReply } from "../api/usageEvents";
-import { Button as BaseButton, PlanPill, SegmentedControl, StateChip, type Tone, WindowMeter } from "../base";
-import { MeterKey } from "../base/meter";
+import { Button as BaseButton, Meter, PlanPill, SegmentedControl, StateChip, type Tone } from "../base";
 import { suggestionFits } from "../extensions/applies";
 import { Slot } from "../extensions/slot";
 import type { Reply } from "../host";
@@ -1088,20 +1087,7 @@ function AccountLimit(props: {
   }
   return (
     <div class="account-limit" title={title}>
-      <WindowMeter
-        label={title}
-        source={{
-          kind: "one",
-          reading: {
-            usedPercent: 100 - left,
-            exhausted: props.exhausted,
-            resetsAt: believableReset(l, props.now),
-            windowMs: (l.window_seconds ?? 0) * 1000,
-          },
-        }}
-        now={props.now}
-        colour={props.colour}
-      />
+      <Meter label={title} left={left} resetsAt={believableReset(l, props.now)} now={props.now} />
       {pace?.text && (
         <p class="account-limit-pace" data-pace={pace.kind}>
           {pace.text}
@@ -1150,7 +1136,6 @@ function LimitList(props: {
   const hasFoot = w.endsAt !== undefined;
   return (
     <div class="account-limits" data-part="limits" data-state={w.state}>
-      <MeterKey />
       {w.state === "reading" && <LimitsEmpty icon="loader" text={t("reading")} busy />}
       {w.state === "none" && <LimitsEmpty icon={a.kind === "api_key" ? "coins" : "gauge"} text={noneText} />}
       {w.state === "failed" && (

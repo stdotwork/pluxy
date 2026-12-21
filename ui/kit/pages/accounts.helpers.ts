@@ -1,5 +1,5 @@
 import type { Account, Chain, Package } from "../api";
-import type { PoolMember } from "../base/meter";
+import type { PoolMember } from "../base/pool";
 import { poolMaths } from "../base/pool";
 import { type PlanLook, TIER_STEPS } from "../base/tiers";
 import { accountName, providerName } from "../parts/account";

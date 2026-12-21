@@ -151,13 +151,13 @@ test("the frame centres the page at the width its route asks for, and a page can
   expect(withPart(full.root, "content").map((c) => attribute(c, "data-width"))).toEqual(["full"]);
 });
 
-test("a page puts its freshness and view switch in the header, beside the crumbs back and the title", async () => {
+test("a page puts its view switch in the header, beside the crumbs back and the title", async () => {
   const m = await frame({
-    frame: { freshness: "Updated just now", view: <button type="button">Cards</button> },
+    frame: { view: <button type="button">Cards</button> },
   });
   const header = withPart(m.root, "page-header")[0];
   if (!header) throw new Error("no header");
-  expect(withPart(header, "freshness").map((f) => f.textContent)).toEqual(["Updated just now"]);
+  expect(withPart(header, "freshness")).toEqual([]);
   expect(withPart(header, "header-view").map((v) => v.textContent)).toEqual(["Cards"]);
   const back = all(header, "a").find((a) => attribute(a, "aria-label") === "Back to Home");
   expect(back?.textContent).toBe("Home");

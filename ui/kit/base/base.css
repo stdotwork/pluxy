@@ -51,7 +51,6 @@
     .b-member-line,
     .b-segment-left,
     .b-tab-count,
-    .b-header-freshness,
     .b-num
   ) {
     font-variant-numeric: tabular-nums;

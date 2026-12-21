@@ -842,10 +842,6 @@
   }
 
   @media (max-width: 550px) {
-    .b-header-right:has(.usage-range) .b-header-freshness {
-      display: none;
-    }
-
     .frame-body > .b-header:has(.usage-range) .b-header-right {
       display: contents;
     }

@@ -1,296 +1,89 @@
-import { Fragment } from "preact";
-import { useRef, useState } from "preact/hooks";
-import { useThresholds } from "../meter";
+import { meterTone, useThresholds } from "../meter";
 import { strings } from "../strings";
-import { PlanPill } from "./pill";
-import { type PoolInput, poolMaths, type SegmentMaths, segmentOf, type WindowReading } from "./pool";
-import { Popover, useHoverOpen } from "./popover";
-import type { TierStep } from "./tiers";
-import { backText, resetText } from "./when";
+import { clockText, shortDuration } from "../time";
 
 const t = strings("base.meter", {
-  left: "left",
-  aheadOfPace: "Running out fast",
-  aheadOfPaceWhy: "If you keep using quota at this rate it runs out before it resets.",
-  refill: "The lighter part shows what comes back at reset.",
-  pace: "The line shows how much would be left at an even pace.",
-  leftAcross: "left across {count} accounts",
-  leftAcrossOf: "left across {count} of {total} accounts",
-  percentLeft: "{n}% left",
+  percent: "{n}%",
   notRead: "Not read",
-  segment: "{name}: {n}% left",
-  segmentNotRead: "{name}: not read",
-  segmentNote: "{name}: {note}",
-  showEmail: "Show email",
-  hideEmail: "Hide email",
-  email: "Email",
-  pooled: "{label}, {n}% left across {count} of {total} accounts",
+  value: "{n}% left",
+  resets: "Resets in {duration}, {clock}",
+  resetNow: "Resets now",
+  named: "{label}: {value}",
 });
 
-export interface MemberWindow {
-  label: string;
-  reading: WindowReading;
+export type MeterTone = "ok" | "warn" | "danger" | "unread" | "off";
+
+const HOUR_MS = 3_600_000;
+
+export function resetShort(at: number, now: number): string {
+  const ms = Math.max(0, at - now);
+  return ms < 24 * HOUR_MS
+    ? shortDuration(ms / 1000)
+    : shortDuration(Math.round(ms / (24 * HOUR_MS)) * 86_400);
 }
 
-export interface PoolMember extends PoolInput {
-  name: string;
-  plan?: { name: string; step?: TierStep; about?: string };
-  email?: string;
-  windows?: MemberWindow[];
-  note?: string;
-}
-
-export type MeterSource = { kind: "one"; reading: WindowReading } | { kind: "pool"; members: PoolMember[] };
-
-export function MeterKey() {
-  return (
-    <p class="b-meter-key">
-      <span class="b-key-refill">{t("refill")}</span> <span class="b-key-pace">{t("pace")}</span>
-    </p>
-  );
-}
-
-function Fill(props: { segment: SegmentMaths }) {
-  const { left, refill, paceAt } = props.segment;
-  const hatch = left === undefined || left >= 100 ? 0 : Math.min(100 - left, refill);
-  const tick = paceAt === undefined ? undefined : `clamp(3px, ${paceAt}%, calc(100% - 3px))`;
-  return (
-    <>
-      <span
-        class="b-bar-clip"
-        data-paced={tick ? "" : undefined}
-        style={tick ? { "--b-tick": tick } : undefined}
-      >
-        {left !== undefined && left > 0 && <span class="b-bar-fill" style={{ width: `${left}%` }} />}
-        {hatch > 0 && <span class="b-bar-refill" style={{ width: `${hatch}%` }} />}
-      </span>
-      {tick && <span class="b-bar-tick" style={{ left: tick }} />}
-    </>
-  );
-}
-
-function Bar(props: { reading: WindowReading; now: number }) {
-  return (
-    <span class="b-bar" aria-hidden="true">
-      <Fill segment={segmentOf({ id: "one", ...props.reading }, props.now)} />
-    </span>
-  );
-}
-
-function Reveal(props: { email: string }) {
-  const [shown, setShown] = useState(false);
-  return (
-    <button
-      type="button"
-      class="b-reveal"
-      data-shown={shown ? "" : undefined}
-      aria-label={shown ? t("hideEmail") : t("showEmail")}
-      onClick={() => setShown(!shown)}
-    >
-      {shown ? props.email : t("showEmail")}
-    </button>
-  );
-}
-
-function windowLines(reading: WindowReading, now: number): string[] {
-  const left = segmentOf({ id: "w", ...reading }, now).left;
-  if (left === undefined) return [t("notRead")];
-  const lines = [t("percentLeft", { n: left })];
-  if (reading.resetsAt !== undefined) lines.push(resetText(reading.resetsAt, now));
-  return lines;
-}
-
-function MemberCard(props: { member: PoolMember; label: string; now: number }) {
-  const { member, now } = props;
-  const windows = member.windows ?? [{ label: props.label, reading: member }];
-  return (
-    <div class="b-member">
-      <div class="b-member-head">
-        <span class="b-member-name">{member.name}</span>
-        {member.plan && (
-          <PlanPill name={member.plan.name} step={member.plan.step} about={member.plan.about} />
-        )}
-      </div>
-      {member.note && <p class="b-member-note">{member.note}</p>}
-      {member.email && (
-        <div class="b-member-facts">
-          <span class="b-member-key">{t("email")}</span>
-          <Reveal email={member.email} />
-        </div>
-      )}
-      <div class="b-member-facts">
-        {windows.map((w) => (
-          <Fragment key={w.label}>
-            <span class="b-member-key">{w.label}</span>
-            <span class="b-member-value">
-              {windowLines(w.reading, now).map((line) => (
-                <span key={line} class="b-member-line">
-                  {line}
-                </span>
-              ))}
-            </span>
-          </Fragment>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Segment(props: { member: PoolMember; segment: SegmentMaths; label: string; now: number }) {
-  const { member, segment } = props;
-  const anchor = useRef<HTMLButtonElement>(null);
-  const hover = useHoverOpen();
-  const known = segment.left !== undefined;
-  const name = known
-    ? t("segment", { name: member.name, n: segment.left ?? 0 })
-    : member.note
-      ? t("segmentNote", { name: member.name, note: member.note })
-      : t("segmentNotRead", { name: member.name });
-  const reset = known && member.resetsAt !== undefined ? resetText(member.resetsAt, props.now) : undefined;
-  return (
-    <>
-      <button
-        ref={anchor}
-        type="button"
-        class="b-segment-bar"
-        data-part="pool-segment"
-        data-unread={known ? undefined : ""}
-        data-out={!known && member.note ? "" : undefined}
-        aria-label={reset ? `${name}, ${reset}` : name}
-        aria-haspopup="dialog"
-        aria-expanded={hover.open ? "true" : "false"}
-        onPointerEnter={hover.enter}
-        onPointerLeave={hover.leave}
-        onFocus={() => hover.setOpen(true)}
-        onBlur={(e) => {
-          const next = e.relatedTarget instanceof Element ? e.relatedTarget : null;
-          if (!next?.closest('[data-part="popover"]')) hover.setOpen(false);
-        }}
-        onClick={() => hover.setOpen(true)}
-      >
-        <span class="b-segment-label" aria-hidden="true">
-          <span class="b-segment-name">{member.name}</span>
-          <span class="b-segment-left">{known ? `${segment.left}%` : (member.note ?? t("notRead"))}</span>
-        </span>
-        <span class="b-segment-track" aria-hidden="true">
-          <Fill segment={segment} />
-        </span>
-      </button>
-      <Popover
-        anchor={anchor}
-        open={hover.open}
-        onClose={() => hover.setOpen(false)}
-        label={member.name}
-        onPointerEnter={hover.enter}
-        onPointerLeave={hover.leave}
-      >
-        <MemberCard member={member} label={props.label} now={props.now} />
-      </Popover>
-    </>
-  );
-}
-
-export function PooledBar(props: { label: string; members: PoolMember[]; now: number; colour?: string }) {
-  const maths = poolMaths(props.members, props.now);
-  return (
-    <div
-      class="b-pool"
-      data-part="pooled-bar"
-      style={props.colour ? { "--b-colour": props.colour } : undefined}
-    >
-      <ul
-        class="b-pool-grid"
-        aria-label={t("pooled", {
-          label: props.label,
-          n: maths.left ?? 0,
-          count: maths.segments.filter((x) => x.left !== undefined).length,
-          total: props.members.length,
-        })}
-      >
-        {props.members.map((member, i) => {
-          const segment = maths.segments[i];
-          return segment ? (
-            <li key={member.id} class="b-pool-item">
-              <Segment member={member} segment={segment} label={props.label} now={props.now} />
-            </li>
-          ) : null;
-        })}
-      </ul>
-    </div>
-  );
-}
-
-export function WindowMeter(props: {
-  label: string;
-  source: MeterSource;
+export function Meter(props: {
+  label?: string;
+  left?: number;
+  resetsAt?: number;
   now: number;
-  colour?: string;
-  unreported?: string;
-  stale?: string;
+  note?: string;
+  tone?: MeterTone;
 }) {
-  const { source, now } = props;
-  const members: PoolInput[] = source.kind === "one" ? [{ id: "one", ...source.reading }] : source.members;
-  const maths = poolMaths(members, now);
-  const left = maths.left;
-  const read = maths.segments.filter((x) => x.left !== undefined).length;
-  const resetsAt = source.kind === "one" ? source.reading.resetsAt : undefined;
-  const line =
-    props.stale ??
-    (maths.nextRefill && members.length > 1
-      ? backText(maths.nextRefill.gain, maths.nextRefill.at, now)
-      : resetsAt !== undefined
-        ? resetText(resetsAt, now)
-        : undefined);
-  const unreported = props.unreported !== undefined || left === undefined;
   const thresholds = useThresholds();
-  const level =
-    unreported || props.stale || left === undefined
+  const left = props.left === undefined ? undefined : Math.max(0, Math.min(100, Math.round(props.left)));
+  const level = left === undefined ? undefined : meterTone(left, thresholds);
+  const tone: MeterTone =
+    props.tone ??
+    (props.note
+      ? "off"
+      : level === undefined
+        ? "unread"
+        : level === "danger" || level === "warn"
+          ? level
+          : "ok");
+  const value = left === undefined ? t("notRead") : t("value", { n: left });
+  const resets =
+    props.resetsAt === undefined
       ? undefined
-      : left <= 0
-        ? "out"
-        : left < thresholds.low
-          ? "low"
-          : undefined;
+      : props.resetsAt <= props.now
+        ? t("resetNow")
+        : t("resets", {
+            duration: shortDuration((props.resetsAt - props.now) / 1000),
+            clock: clockText(props.resetsAt, props.now),
+          });
+  const label = props.label ? t("named", { label: props.label, value: props.note ?? value }) : value;
   return (
-    <div
-      class="b-meter"
-      data-part="window-meter"
-      data-stale={props.stale ? "" : undefined}
-      data-unreported={unreported ? "" : undefined}
-      data-level={level}
-      style={props.colour ? { "--b-colour": props.colour } : undefined}
-    >
-      <div class="b-meter-grid">
-        <div class="b-meter-head">
-          <span class="b-meter-label">{props.label}</span>
-          {unreported ? (
-            <span class="b-meter-unreported">{props.unreported ?? t("notRead")}</span>
-          ) : (
-            <span class="b-meter-big">
-              <span class="b-meter-number">{left}%</span>
-              <span class="b-meter-left">
-                {members.length > 1
-                  ? read === members.length
-                    ? t("leftAcross", { count: read })
-                    : t("leftAcrossOf", { count: read, total: members.length })
-                  : t("left")}
-              </span>
-              {maths.pace === "ahead" && (
-                <span class="b-meter-pace" title={t("aheadOfPaceWhy")}>
-                  {t("aheadOfPace")}
-                </span>
-              )}
-            </span>
-          )}
-          {!unreported && line && <span class="b-meter-line">{line}</span>}
-        </div>
-        {!unreported &&
-          (source.kind === "one" ? (
-            <Bar reading={source.reading} now={now} />
-          ) : (
-            <PooledBar label={props.label} members={source.members} now={now} />
-          ))}
-      </div>
+    <div class="b-meter" data-part="meter" data-tone={tone}>
+      {props.label && <span class="b-meter-label">{props.label}</span>}
+      {props.note ? (
+        <span class="b-meter-note" title={resets}>
+          {props.note}
+        </span>
+      ) : (
+        <>
+          {/* biome-ignore lint/a11y/useSemanticElements: <meter> cannot be styled the same in every webview the app runs in */}
+          <span
+            class="b-meter-bar"
+            role="meter"
+            aria-label={label}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={left ?? 0}
+            aria-valuetext={resets ? `${value}, ${resets}` : value}
+          >
+            {left !== undefined && left > 0 && <i style={{ width: `${left}%` }} />}
+          </span>
+          <span class="b-meter-value" aria-hidden="true">
+            {left === undefined ? "—" : t("percent", { n: left })}
+          </span>
+        </>
+      )}
+      {props.resetsAt !== undefined && props.resetsAt > props.now && (
+        <span class="b-meter-reset" title={resets} aria-hidden="true">
+          {resetShort(props.resetsAt, props.now)}
+        </span>
+      )}
     </div>
   );
 }

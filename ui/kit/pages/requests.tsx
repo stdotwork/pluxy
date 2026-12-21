@@ -843,7 +843,7 @@ export function RequestsPage() {
 }
 
 function PageFreshness(props: { at?: number; wide: boolean }) {
-  usePageFrame({ width: props.wide ? "full" : undefined, updated: props.at });
+  usePageFrame({ width: props.wide ? "full" : undefined });
   return null;
 }
 

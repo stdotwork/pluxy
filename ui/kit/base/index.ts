@@ -10,14 +10,16 @@ export { Hero } from "./hero";
 export { KeyRow, Sparkline, sparkPoints } from "./keyRow";
 export type { Timers } from "./loading";
 export { MenuButton, type MenuItem } from "./menu";
-export { type MemberWindow, type MeterSource, PooledBar, type PoolMember, WindowMeter } from "./meter";
+export { Meter, type MeterTone, resetShort } from "./meter";
 export { PlanPill, ProviderPlanPill, StateChip, type Tone } from "./pill";
 export {
   elapsedShare,
   leftOf,
+  type MemberWindow,
   type Pace,
   type PoolInput,
   type PoolMaths,
+  type PoolMember,
   paceOf,
   poolMaths,
   segmentOf,

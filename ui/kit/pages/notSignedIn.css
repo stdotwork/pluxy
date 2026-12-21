@@ -11,12 +11,6 @@
     font-weight: var(--px-font-weight-strong);
   }
 
-  .not-signed-in-about {
-    margin: 0;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-  }
-
   .not-signed-in-list {
     margin: 0;
     padding: 0;

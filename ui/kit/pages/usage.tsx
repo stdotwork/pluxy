@@ -596,7 +596,6 @@ export function UsagePage() {
 
   const recordingOff = u && !u.enabled;
   usePageFrame({
-    updated: summary.updated,
     view: !recordingOff && (
       <div class="usage-range">
         <SegmentedControl<Range>

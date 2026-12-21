@@ -711,8 +711,8 @@ export const TOKENS = {
   "motion.easing-drawer": { light: "cubic-bezier(0.32, 0.72, 0, 1)" },
   "motion.press-scale": { light: "0.97" },
   "grain.opacity": { light: "0.03", dark: "0.035" },
-  "meter.mid-below": { light: "70" },
-  "meter.low-below": { light: "30" },
+  "meter.mid-below": { light: "20" },
+  "meter.low-below": { light: "5" },
 } as const satisfies Record<string, TokenDef>;
 
 const stepTokens = (): Partial<Record<TokenName, TokenDef>> =>

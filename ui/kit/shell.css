@@ -850,15 +850,6 @@
     min-width: 0;
   }
 
-  .frame-body > .b-header .b-header-freshness,
-  .sm-head .b-header-freshness {
-    color: var(--px-color-text-muted);
-    font-size: 12px;
-    line-height: 16px;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-
   .b-header-view,
   .b-header-end {
     display: inline-flex;
@@ -1786,10 +1777,6 @@
       flex: none;
       flex-wrap: nowrap;
       gap: calc(var(--s) * 1);
-    }
-
-    .b-header-freshness {
-      display: none;
     }
 
     .frame-body > .b-header .b-header-action {

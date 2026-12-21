@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
 import { Button, LinkButton, PlanPill, StateChip } from "../base";
-import type { PoolMember } from "../base/meter";
+import type { PoolMember } from "../base/pool";
 import type { PlanLook } from "../base/tiers";
 import { resetText } from "../base/when";
 import { Icon } from "../icons";
