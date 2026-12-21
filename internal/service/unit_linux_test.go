@@ -46,3 +46,39 @@ func TestRenderRefuses(t *testing.T) {
 		}
 	}
 }
+
+func TestUnitPathKeepsToolFoldersOnly(t *testing.T) {
+	t.Setenv("TMPDIR", "/home/a/scratch")
+	u := Unit{Program: "/usr/bin/pluxy", Config: "/home/a/config.json", Path: []string{
+		"/tmp/go-build123/b001/exe",
+		"/home/a/.local/bin",
+		"/usr/bin",
+		"/var/tmp/shell-1",
+		"/run/user/1000/snap/bin",
+		"/dev/shm/x",
+		"/tmp.d/bin",
+		"/home/a/scratch/run7/bin",
+		"/usr/bin/",
+		"/home/a/.local/bin",
+		"/usr/local/bin",
+	}}
+	data, err := u.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "Environment=PATH=/home/a/.local/bin:/usr/bin:/tmp.d/bin:/usr/local/bin\n"
+	if !strings.Contains(string(data), want) {
+		t.Errorf("unit lacks %q:\n%s", want, data)
+	}
+}
+
+func TestUnitOmitsPathWhenOnlyTransientFoldersRemain(t *testing.T) {
+	u := Unit{Program: "/usr/bin/pluxy", Config: "/home/a/config.json", Path: []string{"/tmp/a", "/var/tmp/b"}}
+	data, err := u.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "Environment=") {
+		t.Errorf("unit sets an environment from temporary folders only:\n%s", data)
+	}
+}
