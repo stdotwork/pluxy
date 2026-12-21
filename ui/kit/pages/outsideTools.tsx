@@ -12,7 +12,6 @@ import { FreshKey, type MadeKey, NoteLine, type RowNote, ToolMark } from "./tool
 const t = strings("outsideTools", {
   fromHome: "From your home",
   title: "Outside tools",
-  hint: "Tools that show pluxy's quota, such as T3 Code. Their keys read the quota and nothing else.",
   connected: "Shows pluxy's quota",
   installed: "Installed on the computer pluxy runs on",
   missing: "Not found on the computer pluxy runs on",
@@ -24,8 +23,7 @@ const t = strings("outsideTools", {
   disconnectedNote: "Disconnected. {tool} no longer reads pluxy's quota.",
   keyRemoved: "Its quota key is removed.",
   agentLabel: "Agent tools",
-  agentHint:
-    "{tool}'s agents can ask pluxy about quota, models, routes and failed requests. No key goes in its settings.",
+  agentHint: "{tool}'s agents can ask pluxy about quota, models, routes and failed requests.",
   agentOn: "Agent tools are on. Start a new {tool} session so its agent reads the change.",
   agentOff: "Agent tools are off.",
   agentFailedOn: "Could not turn on agent tools for {tool}. {reason}",
@@ -33,8 +31,8 @@ const t = strings("outsideTools", {
   connectFailed: "Could not connect {tool}. {reason}",
   disconnectFailed: "Could not disconnect {tool}. {reason}",
   other: "Any other tool",
-  otherHint:
-    "Give a tool this address and a quota key, sent as a bearer token. In T3 Code on another computer: Settings, Providers, Usage providers, Add HTTP source.",
+  otherHint: "Give a tool this address and a quota key.",
+  otherWhere: "In T3 Code on another computer: Settings, Providers, Usage providers, Add HTTP source.",
   address: "Address",
   copy: "Copy",
   copied: "Copied",
@@ -378,7 +376,6 @@ export function OutsideTools() {
           <h2 id="tools-outside" class="tools-heading">
             {t("title")}
           </h2>
-          <p class="tools-subtitle muted">{t("hint")}</p>
         </div>
       </header>
       <div class="tool-rows">
@@ -389,7 +386,9 @@ export function OutsideTools() {
       <div class="tools-card-body">
         <div class="tools-card-title">
           <h3 class="tools-heading">{t("other")}</h3>
-          <p class="tools-subtitle muted">{t("otherHint")}</p>
+          <p class="tools-subtitle muted" title={t("otherWhere")}>
+            {t("otherHint")}
+          </p>
         </div>
         {source.data && <Address url={source.data.url} />}
         {source.phase === "failed" && !source.data && <Notice tone="danger">{t("sourceFailed")}</Notice>}

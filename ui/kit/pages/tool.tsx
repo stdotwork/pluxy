@@ -60,22 +60,9 @@ const t = strings("tool", {
   changesReading: "Reading settings…",
   factAddress: "Address",
   factFile: "Settings file",
-  factFileSub: "pluxy writes the address and a key here",
-  factKey: "Key",
-  factKeyNew: "A new key, “{tool}”",
-  factKeyNewSub: "Its requests show under that name",
-  factKeyOwn: "Its own key",
-  factKeyOwnSub: "Its requests show under its name",
   factModel: "Model",
-  factModelSub: "{tool} starts with it",
   factModelNone: "The one {tool} picks",
-  factModelNoneSub: "pluxy serves no models yet",
   modelLabel: "Model {tool} starts with",
-  factRestart: "Takes effect",
-  factRestartValue: "Next time you start {tool}",
-  factBackup: "Backup",
-  factBackupValue: "A copy of the file as it was",
-  factBackupSub: "Disconnect puts it back",
   testOkTitle: "Test request answered",
   testSeconds: "{seconds} s",
   testModel: "Model",
@@ -294,15 +281,11 @@ export function TestLine(props: { outcome: TestOutcome; tool: string }) {
   );
 }
 
-function Fact(props: { icon: IconName; label: string; sub?: string; children?: ComponentChildren }) {
+function Fact(props: { label: string; children?: ComponentChildren }) {
   return (
     <div class="tool-fact">
-      <span class="tool-fact-icon" aria-hidden="true">
-        <Icon name={props.icon} size={15} />
-      </span>
       <dt class="tool-fact-label">
         <span>{props.label}</span>
-        {props.sub && <span class="tool-fact-sub">{props.sub}</span>}
       </dt>
       <dd class="tool-fact-value">{props.children}</dd>
     </div>
@@ -352,19 +335,16 @@ function ChangesSection(props: {
         </div>
       ) : (
         <dl class="tool-facts">
-          <Fact icon="link" label={t("factAddress")}>
+          <Fact label={t("factAddress")}>
             <span class="mono tool-fact-code">{data.base_url}</span>
           </Fact>
-          <Fact icon="file" label={t("factFile")} sub={t("factFileSub")}>
+          <Fact label={t("factFile")}>
             <span class="mono tool-fact-code" title={path}>
               {path}
             </span>
           </Fact>
-          <Fact icon="key" label={t("factKey")} sub={byPluxy ? t("factKeyOwnSub") : t("factKeyNewSub")}>
-            {byPluxy ? t("factKeyOwn") : t("factKeyNew", { tool })}
-          </Fact>
           {activeModel ? (
-            <Fact icon="sparkles" label={t("factModel")} sub={t("factModelSub", { tool })}>
+            <Fact label={t("factModel")}>
               {models.length > 1 ? (
                 <Select
                   label={t("modelLabel", { tool })}
@@ -377,16 +357,8 @@ function ChangesSection(props: {
               )}
             </Fact>
           ) : (
-            <Fact icon="sparkles" label={t("factModel")} sub={t("factModelNoneSub")}>
-              {t("factModelNone", { tool })}
-            </Fact>
+            <Fact label={t("factModel")}>{t("factModelNone", { tool })}</Fact>
           )}
-          <Fact icon="refresh" label={t("factRestart")}>
-            {t("factRestartValue", { tool })}
-          </Fact>
-          <Fact icon="history" label={t("factBackup")} sub={t("factBackupSub")}>
-            {t("factBackupValue")}
-          </Fact>
         </dl>
       )}
     </section>
@@ -631,12 +603,6 @@ function ToolView(props: { id: string }) {
               <Icon name={remote ? "server" : "computer"} size={14} />
               <span>{remote ? t("onPluxyComputer") : t("onThisComputer")}</span>
             </span>
-            {path && (
-              <span class="tool-hero-path" title={path}>
-                <Icon name="file" size={14} />
-                <span class="mono">{path}</span>
-              </span>
-            )}
           </p>
         </div>
         {showActions && (

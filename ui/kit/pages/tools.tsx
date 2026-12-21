@@ -33,7 +33,6 @@ import {
   type Loaded,
   Notice,
   PageHead,
-  Time,
   useAction,
   useCopy,
   useCoreEvents,
@@ -41,14 +40,7 @@ import {
   useLoad,
   usePoll,
 } from "../ui";
-import {
-  AgentToolsAbout,
-  AgentToolsLine,
-  agentToolsProblemText,
-  choiceFor,
-  showsAgentTools,
-  useAgentToolsChoice,
-} from "./agentTools";
+import { agentToolsProblemText, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
 import { OutsideTools } from "./outsideTools";
 import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
@@ -76,16 +68,11 @@ const t = strings("tools", {
     "This pluxy cannot look for coding tools. For the address and a key to put in your tool's settings, open {link}.",
   scopeHere: "This computer",
   scopeThere: "The computer pluxy runs on",
-  scopeHereSub: "Connect changes the settings files of the tools on this computer.",
-  statInstalled: "installed",
-  statConnected: "connected",
-  statChecked: "checked",
   baseUrl: "Base URL",
   openaiNote: "OpenAI-compatible",
   key: "Key",
   keyFor: "Key · {name}",
   copyThing: "Copy {thing}",
-  elsewhere: "Detected on the computer pluxy runs on.",
   none: "No coding tools found. After you install one, press Refresh.",
   appTools: "Claude Desktop, Grok Build and Hermes Agent are set up from the desktop app.",
   localPages: "Set up a tool on this computer:",
@@ -134,7 +121,6 @@ const t = strings("tools", {
 
   keys: "Keys",
   keysCount: "Keys ({count})",
-  keysHint: "Every tool sends one of these keys with its requests.",
   newKey: "New key",
   name: "Name",
   namePlaceholder: "e.g. Script on my laptop",
@@ -163,7 +149,6 @@ const t = strings("tools", {
   renameFailed: "Could not rename the key. {reason}",
   keyChanged:
     "This key was changed somewhere else since the list was read, so nothing was done. The list now shows it as it is.",
-  once: "To see a key again, open its … menu and choose Show key.",
 });
 
 export interface ToolsOptions {
@@ -899,42 +884,6 @@ function AnotherToolCard(props: {
   );
 }
 
-function ToolsScope(props: { remote: boolean; installed: number; connected: number; checkedAt?: string }) {
-  return (
-    <section class="tools-scope" data-part="tools-scope" aria-labelledby="tools-scope-title">
-      <span class="tools-scope-tile" aria-hidden="true">
-        <Icon name={props.remote ? "server" : "computer"} size={18} />
-      </span>
-      <div class="tools-scope-text">
-        <h2 id="tools-scope-title" class="tools-scope-title">
-          {props.remote ? t("scopeThere") : t("scopeHere")}
-        </h2>
-        <p class="tools-scope-sub">{props.remote ? t("elsewhere") : t("scopeHereSub")}</p>
-      </div>
-      <p class="tools-stats" data-part="tools-stats">
-        <span class="tools-stat">
-          <span class="tools-stat-num num">{props.installed}</span> <span>{t("statInstalled")}</span>
-        </span>
-        <span class="tools-stat" data-tone={props.connected > 0 ? "ok" : undefined}>
-          <span class="tools-stat-num num">{props.connected}</span> <span>{t("statConnected")}</span>
-          {props.installed > 0 && props.installed <= 12 && (
-            <span class="tools-pips" aria-hidden="true">
-              {Array.from({ length: props.installed }, (_, i) => (
-                <i key={i} data-on={i < props.connected ? "" : undefined} />
-              ))}
-            </span>
-          )}
-        </span>
-        {props.checkedAt && (
-          <span class="tools-stat tools-stat-when">
-            <span>{t("statChecked")}</span> <Time value={props.checkedAt} />
-          </span>
-        )}
-      </p>
-    </section>
-  );
-}
-
 export interface ToolListProps {
   toolAction?: ToolsOptions["toolAction"];
   toolConnectable?: ToolsOptions["toolConnectable"];
@@ -993,16 +942,6 @@ export function ToolListView(
   const data = setup.data;
   const stale = Boolean(data?.scanned_at) && (setup.phase === "failed" || Boolean(state.scanError));
   const groups = data?.scanned_at ? groupTools(data.found.clients, props.extraTools) : undefined;
-  const shown = groups ? [...groups.connected, ...groups.installed] : undefined;
-  const scope =
-    groups && shown ? (
-      <ToolsScope
-        remote={remote}
-        installed={shown.length}
-        connected={groups.connected.length}
-        checkedAt={data?.scanned_at}
-      />
-    ) : null;
 
   const body = () => {
     if ((setup.phase === "failed" && !data) || (data && !data.scanned_at && state.scanError)) {
@@ -1050,13 +989,13 @@ export function ToolListView(
   };
   return (
     <div class="tools-list-wrap">
-      {scope}
       {noAccount && <div class="tools-account">{account}</div>}
       <section class="tools-coding" aria-labelledby="tools-coding">
-        <header class="tools-section-head">
+        <header class="tools-section-head" data-part="tools-scope">
           <h2 id="tools-coding" class="tools-heading">
             {t("codingTools")}
           </h2>
+          <span class="tools-scope-word">{remote ? t("scopeThere") : t("scopeHere")}</span>
           {props.refresh && <RefreshButton onClick={props.refresh} />}
         </header>
         <div class="tools-list">{body()}</div>
@@ -1081,7 +1020,6 @@ function ToolRows(props: {
 }) {
   const { groups } = props;
   const choice = useAgentToolsChoice();
-  const aboutId = useId();
   const shown = [...groups.connected, ...groups.installed];
   const notes = props.notes?.([...shown, ...groups.other]);
   const firstConnectId = props.primaryConnect
@@ -1096,9 +1034,8 @@ function ToolRows(props: {
       (byPluxy || (client.can_connect === true && client.installed && client.state !== "configured"));
     return { custom, hasCustom, connect, agent: client.installed && showsAgentTools(client, connect) };
   };
-  const offersAgentTools = shown.some((c) => rowParts(c).agent);
   const row = (client: SetupClient) => {
-    const { custom, hasCustom, connect, agent } = rowParts(client);
+    const { custom, hasCustom, connect } = rowParts(client);
     const note = props.noteOf(client.id);
     const action = hasCustom ? (
       custom
@@ -1125,18 +1062,6 @@ function ToolRows(props: {
         unchecked={isUnchecked(client) && client.installed}
         action={action}
         extraInline
-        extra={
-          agent && (
-            <AgentToolsLine
-              client={client}
-              choice={connect ? choice : undefined}
-              hint={false}
-              describedBy={aboutId}
-              onDone={(n) => props.setRowNote(client.id, n)}
-              onChanged={props.onConnected}
-            />
-          )
-        }
       >
         {note && <NoteLine note={note} testHref={toolHref(client.id)} />}
       </ToolRowItem>
@@ -1164,7 +1089,6 @@ function ToolRows(props: {
   return (
     <>
       {notes?.above && <div class="tools-card-note">{notes.above}</div>}
-      {offersAgentTools && <AgentToolsAbout id={aboutId} />}
       {shown.length === 0 && <p class="tools-none">{t("none")}</p>}
       {shown.length > 0 && <div class="tool-rows">{shown.map(row)}</div>}
       {groups.other.length > 0 && (
@@ -1700,7 +1624,6 @@ function KeysSection(props: {
           <h2 id="tools-keys" class="tools-heading">
             {list ? t("keysCount", { count: list.length }) : t("keys")}
           </h2>
-          <p class="tools-subtitle muted">{t("keysHint")}</p>
         </div>
         {list && list.length > 0 && newKey}
       </header>
@@ -1783,7 +1706,6 @@ function KeysSection(props: {
                 ),
               )}
             </ul>
-            <p class="muted tools-once">{t("once")}</p>
           </>
         )}
       </Phases>

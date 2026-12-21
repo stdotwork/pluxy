@@ -51,138 +51,6 @@
     margin: 0;
   }
 
-  .tools-scope {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: calc(var(--s) * 3) calc(var(--s) * 4);
-    padding: calc(var(--s) * 4) calc(var(--s) * 4.5);
-    border: var(--px-shape-border) solid var(--px-color-card-border);
-    border-radius: var(--r-card);
-    background: var(--px-color-card);
-    box-shadow: var(--px-shadow-card);
-    min-width: 0;
-  }
-
-  .tools-scope-tile {
-    display: inline-grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    border: var(--px-shape-border) solid var(--px-color-border);
-    border-radius: var(--r-card);
-    background: var(--px-color-surface-raised);
-    color: var(--px-color-text-muted);
-  }
-
-  .tools-scope-text {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .tools-scope-title {
-    margin: 0;
-    font-size: var(--px-font-size-title);
-    font-weight: var(--px-font-weight-strong);
-    letter-spacing: -0.01em;
-  }
-
-  .tools-scope-sub {
-    margin: 0;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-  }
-
-  .tools-stats {
-    display: flex;
-    align-items: start;
-    margin: 0;
-    min-width: 0;
-  }
-
-  .tools-stat {
-    position: relative;
-    display: grid;
-    grid-template-rows: auto auto;
-    align-content: start;
-    justify-items: start;
-    gap: 2px;
-    min-width: 0;
-    padding-inline: calc(var(--s) * 4);
-    border-inline-start: var(--px-shape-border) solid var(--tools-hair);
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    white-space: nowrap;
-  }
-
-  .tools-stat:first-child {
-    border-inline-start: 0;
-    padding-inline-start: 0;
-  }
-
-  .tools-stat:last-child {
-    padding-inline-end: 0;
-  }
-
-  .tools-stat-num {
-    color: var(--px-color-text);
-    font-size: 26px;
-    font-weight: var(--px-font-weight-strong);
-    line-height: 1.1;
-    letter-spacing: -0.02em;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .tools-stat[data-tone="ok"] .tools-stat-num {
-    color: var(--px-tone-good-text);
-  }
-
-  .tools-pips {
-    position: absolute;
-    inset-block-start: 100%;
-    inset-inline-start: calc(var(--s) * 4);
-    display: flex;
-    gap: 3px;
-    margin-block-start: 5px;
-  }
-
-  .tools-pips > i {
-    width: 10px;
-    height: 4px;
-    border-radius: 2px;
-    background: var(--px-color-surface-raised);
-    box-shadow: inset 0 0 0 1px var(--px-color-border);
-  }
-
-  .tools-pips > i[data-on] {
-    background: var(--px-tone-good);
-    box-shadow: none;
-  }
-
-  .tools-stat-when {
-    align-self: stretch;
-    align-content: end;
-    color: var(--px-color-text-subtle);
-  }
-
-  @container (max-width: 44em) {
-    .tools-scope {
-      grid-template-columns: auto minmax(0, 1fr);
-      padding: calc(var(--s) * 3.5);
-    }
-
-    .tools-stats {
-      grid-column: 1 / -1;
-      padding-block-start: calc(var(--s) * 3);
-      border-block-start: var(--px-shape-border) solid var(--tools-hair);
-    }
-
-    .tools-stat-when {
-      margin-inline-start: auto;
-    }
-  }
-
   .tools-coding {
     display: grid;
     gap: calc(var(--s) * 2.5);
@@ -191,37 +59,19 @@
 
   .tools-section-head {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
+    align-items: baseline;
     gap: calc(var(--s) * 2);
     min-height: var(--px-size-control);
-    padding-inline: calc(var(--s) * 1);
+  }
+
+  .tools-scope-word {
+    flex: 1;
+    color: var(--px-color-text-muted);
+    font-size: 13px;
   }
 
   .tools-section-head .tools-heading {
     font-size: var(--px-font-size-title);
-  }
-
-  .tool-agent-about {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 2.5);
-    margin: 0;
-    padding: calc(var(--s) * 2.5) var(--tools-pad);
-    border-bottom: var(--px-shape-border) solid var(--tools-hair);
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-  }
-
-  .tool-agent-about-tile {
-    display: inline-grid;
-    place-items: center;
-    flex: none;
-    width: 22px;
-    height: 22px;
-    border-radius: var(--r-small);
-    background: var(--px-tone-info-surface);
-    color: var(--px-tone-info-text);
   }
 
   .tools-another {

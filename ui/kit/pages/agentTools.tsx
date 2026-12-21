@@ -1,7 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useState } from "preact/hooks";
 import { problem, type SetupClient } from "../api";
-import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { useKit } from "../ui";
@@ -10,14 +9,8 @@ import { agentToolsOf } from "./tools.helpers";
 
 const t = strings("agentTools", {
   label: "Agent tools",
-  hint: "{tool}'s agent can ask pluxy about quota, models, routes and failed requests. No key goes in its files.",
-  aboutAll:
-    "Agent tools let a tool's agent ask pluxy about quota, models, routes and failed requests. No key goes in its files.",
+  hint: "{tool}'s agent can ask pluxy about quota, models, routes and failed requests.",
   heading: "Agent tools",
-  about:
-    "pluxy adds itself to {tool} as an MCP server, so {tool}'s agent can look up quota, models, routes and failed requests without leaving the chat.",
-  asks: "Those lookups run without asking. Changing a tool's model asks you first.",
-  secret: "Only the command that starts pluxy goes in {tool}'s files, never a key.",
   on: "Agent tools are on. Start {tool} again so it reads the change.",
   off: "Agent tools are off. Start {tool} again so it reads the change.",
   failedOn: "Could not turn on agent tools for {tool}. {reason}",
@@ -158,17 +151,6 @@ interface AgentToolsProps {
   onChanged: () => void;
 }
 
-export function AgentToolsAbout(props: { id: string }) {
-  return (
-    <p id={props.id} class="tool-agent-about" data-part="tool-agent-about">
-      <span class="tool-agent-about-tile" aria-hidden="true">
-        <Icon name="sparkles" size={14} />
-      </span>
-      <span>{t("aboutAll")}</span>
-    </p>
-  );
-}
-
 export function AgentToolsLine(props: AgentToolsProps & { hint?: boolean; describedBy?: string }) {
   const hint = props.hint !== false;
   const view = agentToolsOf(props.client, props.connected);
@@ -204,19 +186,13 @@ export function AgentToolsLine(props: AgentToolsProps & { hint?: boolean; descri
 
 export function AgentToolsSection(props: AgentToolsProps & { children?: ComponentChildren }) {
   if (!showsAgentTools(props.client, props.choice !== undefined, props.connected)) return null;
-  const tool = props.client.name;
   return (
     <section class="tool-section card" aria-labelledby="tool-agent-tools" data-part="tool-agent-section">
       <h2 id="tool-agent-tools">{t("heading")}</h2>
-      <p>{t("about", { tool })}</p>
-      <p class="muted">
-        {t("asks")} {t("secret", { tool })}
-      </p>
       <AgentToolsLine
         client={props.client}
         connected={props.connected}
         choice={props.choice}
-        hint={false}
         onDone={props.onDone}
         onChanged={props.onChanged}
       />
