@@ -185,7 +185,8 @@ export function AgentToolsLine(props: AgentToolsProps & { hint?: boolean; descri
 }
 
 export function AgentToolsSection(props: AgentToolsProps & { children?: ComponentChildren }) {
-  if (!showsAgentTools(props.client, props.choice !== undefined, props.connected)) return null;
+  if (!showsAgentTools(props.client, props.choice !== undefined, props.connected))
+    return props.children ? <>{props.children}</> : null;
   return (
     <section class="tool-section card" aria-labelledby="tool-agent-tools" data-part="tool-agent-section">
       <h2 id="tool-agent-tools">{t("heading")}</h2>

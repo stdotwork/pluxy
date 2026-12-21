@@ -400,7 +400,8 @@ test("a person turns an extension on and off, removes it, and installs it again"
   await page.getByRole("tab", { name: /^Add more/ }).click();
   await page.getByRole("button", { name: "Install Beta", exact: true }).click();
   await page.getByRole("tab", { name: /^Installed/ }).click();
-  await expect(extensionState(row)).toHaveText("On");
+  await expect(row).toBeVisible();
+  await expect(extensionState(row)).toHaveCount(0);
   expect((await packageState("test/beta"))?.enabled).toBe(true);
   await shot(page, "extensions.png");
 });

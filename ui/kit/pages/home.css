@@ -31,6 +31,7 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
+    min-height: 24px;
     color: var(--px-color-text-muted);
     font-size: 13px;
     text-decoration: none;

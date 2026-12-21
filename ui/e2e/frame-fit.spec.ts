@@ -160,33 +160,33 @@ test("the default frame uses its bundled font and aligns the heading with the pa
       })
       .toBeLessThan(1);
     await expectStripHolds(page, "Home");
-    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-    const selected = page.getByRole("radio", { name: "By provider", exact: true });
-    await refresh.focus();
-    await page.keyboard.press("Tab");
+    await goTo(page, "Accounts");
+    const add = page
+      .locator('[data-part="header-actions"]')
+      .getByRole("link", { name: "Add an account", exact: true });
+    const more = page.getByRole("button", { name: "More actions", exact: true });
     if (width < 640) {
-      const more = page.getByRole("button", { name: "More actions", exact: true });
-      await expect(selected).toBeHidden();
-      await expect(more).toBeFocused();
+      await expect(add).toBeHidden();
+      await more.focus();
       await page.keyboard.press("Enter");
       await expect(more).toHaveAttribute("aria-expanded", "true");
-      await expect(selected).toBeVisible();
+      await expect(add).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(selected).toBeHidden();
+      await expect(add).toBeHidden();
       await expect(more).toBeFocused();
     } else {
-      await expect(selected).toBeFocused();
+      await expect(add).toBeVisible();
+      await expect(more).toBeHidden();
     }
-    await page.keyboard.press("Shift+Tab");
-    await expect(refresh).toBeFocused();
     if (width === 390) {
       const center = (el: Element) => {
         const r = el.getBoundingClientRect();
         return r.y + r.height / 2;
       };
       await expect
-        .poll(async () => Math.abs((await title.evaluate(center)) - (await refresh.evaluate(center))))
+        .poll(async () => Math.abs((await title.evaluate(center)) - (await more.evaluate(center))))
         .toBeLessThan(1);
     }
+    await goTo(page, "Home");
   }
 });

@@ -311,12 +311,17 @@
   }
 
   .al-body ~ .al-note {
+    grid-row: 2;
+    grid-column: body / -1;
+    justify-content: flex-start;
+  }
+
+  .al-body ~ .al-note .al-status {
     display: none;
   }
 
-  .al-body ~ .al-note:has(.al-moving) {
-    display: flex;
-    grid-column: act;
+  .al-row[data-group="waiting"] .al-body ~ .al-note:not(:has(.al-moving)) {
+    display: none;
   }
 
   .accounts-page[data-selecting] .al-note .al-act {
@@ -388,6 +393,7 @@
     .al-body,
     .al-note,
     .al-body ~ .al-note {
+      grid-row: auto;
       grid-column: who / -1;
     }
 

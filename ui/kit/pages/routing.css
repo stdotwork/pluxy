@@ -12,7 +12,7 @@
   .routing-page
     .stale-notice
     + *
-    :is(.meter, .account-mark, .order-provider-head > .provider-mark, .fallback-chip > .provider-mark) {
+    :is(.b-meter-bar, .account-mark, .order-provider-head > .provider-mark, .fallback-chip > .provider-mark) {
     opacity: 0.6;
   }
 

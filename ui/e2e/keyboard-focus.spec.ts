@@ -105,7 +105,6 @@ test("Tab goes through the frame in reading order: the places, the extension pag
     `Running, ${host}`,
     "Settings",
     "Sidebar width",
-    "List",
     "Add an account",
   ]);
   expect(await page.evaluate(() => document.activeElement?.closest("main") !== null)).toBe(true);
@@ -250,24 +249,18 @@ test("opening the panel is not a page change, so it moves no focus", async ({ pa
   await expect(page.getByRole("link", { name: "Skip to main content", exact: true })).toBeFocused();
 });
 
-test("Home's quota switch and pooled bars take focus, and the log text scrolls from the keyboard", async ({
+test("Home's provider rows and activity rows take focus, and the log text scrolls from the keyboard", async ({
   page,
 }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Home");
-  const views = page.getByRole("group", { name: "Show quota" });
-  const byProvider = views.getByRole("radio", { name: "By provider", exact: true });
-  await byProvider.focus();
-  await expect(byProvider).toBeFocused();
-  await page.keyboard.press("ArrowRight");
-  await expect(views.getByRole("radio", { name: "By account", exact: true })).toBeChecked();
-  await expect(page.locator('[data-part="home-quota"]')).toHaveAttribute("data-view", "account");
-  await byProvider.check();
-  const segment = page.locator('[data-part="home-quota"] [data-part="home-segment"]').first();
-  await segment.focus();
-  await expect(segment).toBeFocused();
-  await expect(segment).toHaveAccessibleName(/: \d+% left$/);
+  const provider = page.locator('[data-part="home-quota"] [data-part="home-provider"]').first();
+  await provider.focus();
+  await expect(provider).toBeFocused();
+  const activity = page.locator('[data-part="home-activity"] a.ha-row').first();
+  await activity.focus();
+  await expect(activity).toBeFocused();
 
   await goTo(page, "Logs");
   const coreLog = page.getByRole("region", { name: "pluxy's log", exact: true });

@@ -69,72 +69,45 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
     });
 
-    test(`Home's status, quota views and week are readable: ${name}`, async ({ page }) => {
+    test(`Home's status, quota and week are readable: ${name}`, async ({ page }) => {
+      await page.route("**/v0/management/accounts", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const out = { source: "login", refreshable: false, extension: "test/alpha" };
+        await route.fulfill({
+          json: {
+            accounts: [
+              { ...out, id: "a", state: "active", health: { state: "banned" } },
+              { ...out, id: "b", state: "reauth_required" },
+            ],
+          },
+        });
+      });
       await open(page, theme, appearance);
       await goTo(page, "Home");
-      await expect(page.locator('[data-part="home-status"]')).toBeVisible();
+      await expect(page.locator('[data-part="home-status"][data-verdict="nothing-serving"]')).toBeVisible();
       await expect(page.locator('[data-part="home-activity"]')).toBeVisible();
+      await expect(page.locator('[data-part="home-quota"]')).toBeVisible();
       const parts = page.locator(
         [
-          ".home-headline",
-          ".home-facts",
+          '[data-part="home-status"] .notice',
           ".home-section-title",
           ".home-section-link",
-          ".hq-provider-name",
-          ".hq-provider-count",
-          ".hm-win-label",
-          ".hm-win-left",
-          ".hm-win-when",
-          ".ha-title",
-          ".ha-link",
+          ".hq-name",
+          ".hq-meta",
           ".ha-col-title",
-          ".ha-kpis dt",
-          ".ha-share-name",
-          ".ha-share-count",
+          ".ha-figures dt",
+          ".ha-row-name",
+          ".ha-row-count",
         ].join(", "),
       );
       const measured = await measureContrast(parts);
       const texts = await parts.allTextContents();
-      expect(measured.length).toBeGreaterThanOrEqual(15);
+      expect(measured.length).toBeGreaterThanOrEqual(10);
       const low = measured
         .map((m, i) => ({ text: texts[i]?.trim().slice(0, 30), ...m }))
         .filter((m) => m.ratio < AA)
         .map((m) => `"${m.text}": ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
       expect(low).toEqual([]);
-
-      const views = page.getByRole("group", { name: "Show quota" });
-      await views.getByRole("radio", { name: "By account", exact: true }).check();
-      await expect(page.locator('[data-part="home-quota"]')).toHaveAttribute("data-view", "account");
-      const cards = page.locator(
-        [
-          ".hq-group-name",
-          ".hq-group-sum",
-          ".hq-card-name",
-          ".hq-mini-label",
-          ".hq-mini-left",
-          ".hq-mini-reset",
-        ].join(", "),
-      );
-      const cardMeasured = await measureContrast(cards);
-      const cardTexts = await cards.allTextContents();
-      expect(cardMeasured.length).toBeGreaterThanOrEqual(10);
-      const cardLow = cardMeasured
-        .map((m, i) => ({ text: cardTexts[i]?.trim().slice(0, 30), ...m }))
-        .filter((m) => m.ratio < AA)
-        .map((m) => `"${m.text}": ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
-      expect(cardLow).toEqual([]);
-
-      await views.getByRole("radio", { name: "By time", exact: true }).check();
-      await expect(page.locator('[data-part="home-quota"]')).toHaveAttribute("data-view", "time");
-      const agenda = page.locator(".hq-now-name, .hq-now-left, .hq-quiet, .hq-agenda-day, .hq-agenda-time");
-      const agendaMeasured = await measureContrast(agenda);
-      const agendaTexts = await agenda.allTextContents();
-      expect(agendaMeasured.length).toBeGreaterThanOrEqual(3);
-      const agendaLow = agendaMeasured
-        .map((m, i) => ({ text: agendaTexts[i]?.trim().slice(0, 30), ...m }))
-        .filter((m) => m.ratio < AA)
-        .map((m) => `"${m.text}": ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
-      expect(agendaLow).toEqual([]);
     });
 
     test(`segment labels, theme names and setting words are readable on the Appearance page: ${name}`, async ({

@@ -14,7 +14,7 @@
   }
 
   .account-page[data-stale] .account-hero .provider-mark,
-  .account-page[data-stale] .account-limit .b-meter,
+  .account-page[data-stale] .account-limit .b-meter-bar,
   .account-page[data-stale] .account-bar-track,
   .account-page[data-stale] .account-week-split {
     opacity: 0.6;

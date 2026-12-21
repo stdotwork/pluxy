@@ -291,93 +291,53 @@ for (const theme of THEMES) {
       await page.evaluate(() => {
         const box = document.querySelector("#look-samples .card");
         const host = document.querySelector("#look-samples");
-        const track = (
-          parent: Element | null | undefined,
-          kind: string,
-          colour: string,
-          parts = { track: "hq-mini-track", fill: "hq-mini-fill" },
-        ) => {
+        const meter = (parent: Element | null | undefined, kind: string, tone: string) => {
+          const root = document.createElement("span");
+          root.className = "b-meter";
+          root.dataset.part = "meter";
+          root.dataset.tone = tone;
+          root.dataset.sample = kind;
+          root.style.width = "200px";
           const bar = document.createElement("span");
-          bar.className = parts.track;
-          bar.dataset.sample = kind;
-          bar.style.display = "block";
-          bar.style.width = "100px";
-          bar.style.setProperty("--b-colour", colour);
-          const fill = document.createElement("span");
-          fill.className = parts.fill;
+          bar.className = "b-meter-bar";
+          const fill = document.createElement("i");
           fill.style.width = "50%";
           bar.append(fill);
-          parent?.append(bar);
-          return bar;
+          root.append(bar);
+          parent?.append(root);
         };
-        for (const provider of ["claude", "codex", "gemini", "kimi"])
-          track(box, provider, `var(--px-color-provider-${provider}, var(--px-quota-fallback))`);
-        track(box, "other", "var(--px-quota-fallback)");
-        const home = document.createElement("div");
-        home.className = "home";
-        box?.append(home);
-        const segment = { track: "hm-seg-track", fill: "hm-seg-fill" };
-        for (const provider of ["claude", "codex", "gemini", "kimi"])
-          track(
-            home,
-            `segment ${provider}`,
-            `var(--px-color-provider-${provider}, var(--px-quota-fallback))`,
-            segment,
-          );
-        const low = document.createElement("span");
-        low.className = "hm-seg";
-        low.dataset.low = "";
-        home.append(low);
-        track(low, "segment low", "var(--px-quota-fallback)", segment);
+        for (const tone of ["ok", "warn", "danger"]) meter(box, `quota ${tone}`, tone);
         const stale = document.createElement("div");
         stale.className = "home";
         stale.dataset.stale = "";
         host?.append(stale);
-        track(stale, "stale", "var(--px-quota-fallback)");
-        const share = document.createElement("span");
-        share.className = "ha-share-track";
-        share.style.display = "block";
-        share.style.width = "100px";
-        const shareFill = document.createElement("span");
-        shareFill.className = "ha-share-fill";
-        shareFill.style.width = "50%";
-        share.append(shareFill);
-        box?.append(share);
-        for (const tone of ["good", "warn", "bad"]) {
-          const status = document.createElement("header");
-          status.className = "home-status";
-          status.dataset.tone = tone;
-          const icon = document.createElement("span");
-          icon.className = "home-status-icon";
-          status.append(icon);
-          host?.append(status);
-        }
+        meter(stale, "stale", "ok");
+        const day = document.createElement("span");
+        day.className = "ha-day-bar";
+        day.dataset.sample = "activity day";
+        day.style.width = "24px";
+        day.style.height = "24px";
+        box?.append(day);
       });
       const results = await page.evaluate(`(() => {
         ${rgbScript()}
         const out = [];
         const shown = (el, under) => over(withOpacity(rgb(getComputedStyle(el).backgroundColor), effOpacity(el)), under);
-        for (const track of document.querySelectorAll("#look-samples [data-sample]")) {
-          const under = bgOf(track.parentElement);
-          const trackColour = shown(track, under);
-          const fill = shown(track.firstElementChild, trackColour);
-          out.push({ what: "quota fill (" + track.dataset.sample + ") on its track", ratio: ratio(fill, trackColour) });
-        }
-        const card = document.querySelector("#look-samples .card");
-        const shareTrack = document.querySelector("#look-samples .ha-share-track");
-        const shareColour = shown(shareTrack, bgOf(card));
-        out.push({ what: "activity share fill on its track", ratio: ratio(shown(shareTrack.firstElementChild, shareColour), shareColour) });
-        for (const status of document.querySelectorAll("#look-samples .home-status")) {
-          const ground = bgOf(status);
-          const icon = status.firstElementChild;
-          const tile = shown(icon, ground);
-          const shape = over(withOpacity(rgb(getComputedStyle(icon).color), effOpacity(icon)), tile);
-          out.push({ what: "status shape " + status.dataset.tone + " on its tile", ratio: ratio(shape, tile) });
+        for (const sample of document.querySelectorAll("#look-samples [data-sample]")) {
+          const bar = sample.classList.contains("b-meter") ? sample.querySelector(".b-meter-bar") : sample;
+          const under = bgOf(bar.parentElement);
+          const trackColour = shown(bar, under);
+          if (sample.classList.contains("b-meter")) {
+            const fill = shown(bar.firstElementChild, trackColour);
+            out.push({ what: "quota fill (" + sample.dataset.sample + ") on its track", ratio: ratio(fill, trackColour) });
+          } else {
+            out.push({ what: sample.dataset.sample + " on its card", ratio: ratio(trackColour, under) });
+          }
         }
         return out;
       })()`);
       const list = results as { what: string; ratio: number }[];
-      expect(list).toHaveLength(15);
+      expect(list).toHaveLength(5);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });

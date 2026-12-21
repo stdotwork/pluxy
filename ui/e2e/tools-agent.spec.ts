@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { goTo, openPanel, pageTitle, signIn, useCore } from "./support";
 
 test.setTimeout(300_000);
 const core = useCore({ tools: "claude" });
@@ -14,6 +14,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const row = (page: Page, tool: string) => page.locator('[data-part="tool-row"]').filter({ hasText: tool });
+const hint = "Claude Code's agent can ask pluxy about quota, models, routes and failed requests.";
 
 function pluxyServer(): unknown {
   const file = join(dirname(core.config), "home", ".claude.json");
@@ -22,12 +23,30 @@ function pluxyServer(): unknown {
   return user.mcpServers?.pluxy;
 }
 
+interface Client {
+  id: string;
+  state?: string;
+  agent_tools?: string;
+  connected_by_pluxy?: boolean;
+}
+
+async function claudeCode(): Promise<Client | undefined> {
+  const r = await core.mgmt<{ found: { clients: Client[] } }>("GET", "/setup");
+  return r.body.found.clients.find((c) => c.id === "claude-code");
+}
+
 async function agentTools(): Promise<string | undefined> {
-  const r = await core.mgmt<{ found: { clients: { id: string; agent_tools?: string }[] } }>("GET", "/setup");
-  return r.body.found.clients.find((c) => c.id === "claude-code")?.agent_tools;
+  return (await claudeCode())?.agent_tools;
+}
+
+async function openToolPage(page: Page) {
+  await row(page, "Claude Code").getByRole("link", { name: "Claude Code", exact: true }).click();
+  await expect(pageTitle(page)).toHaveText("Claude Code");
+  return page.getByRole("region", { name: "Agent tools" });
 }
 
 async function disconnect(page: Page) {
+  await goTo(page, "Tools");
   const claude = row(page, "Claude Code");
   await claude.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(claude.locator(".tools-row-status")).toHaveText("Not connected", { timeout: 60_000 });
@@ -38,32 +57,28 @@ test("Connect adds agent tools by default, the switch takes them out and puts th
   page,
 }) => {
   const claude = row(page, "Claude Code");
-  const box = claude.getByRole("checkbox", { name: "Agent tools" });
-  await expect(box).toBeChecked();
-  const about =
-    "Agent tools let a tool's agent ask pluxy about quota, models, routes and failed requests. No key goes in its files.";
-  await expect(page.locator('[data-part="tool-agent-about"]')).toHaveText(about);
-  await expect(box).toHaveAccessibleDescription(about);
   await claude.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(claude).toContainText("Connected. Start Claude Code again so it reads the new settings.", {
     timeout: 60_000,
   });
 
-  const turned = claude.getByRole("switch", { name: "Agent tools" });
+  const section = await openToolPage(page);
+  const turned = section.getByRole("switch", { name: "Agent tools" });
   await expect(turned).toBeChecked();
   expect(await agentTools()).toBe("on");
   expect(pluxyServer()).toMatchObject({ type: "stdio", args: expect.arrayContaining(["mcp"]) });
   expect(JSON.stringify(pluxyServer())).not.toContain(core.key);
+  const connected = (await claudeCode())?.state;
 
   await turned.click();
-  await expect(claude).toContainText("Agent tools are off. Start Claude Code again so it reads the change.");
+  await expect(section).toContainText("Agent tools are off. Start Claude Code again so it reads the change.");
   await expect(turned).not.toBeChecked();
   expect(await agentTools()).toBe("off");
   expect(pluxyServer()).toBeUndefined();
-  await expect(claude.locator(".tools-row-status")).toHaveText("Connected");
+  expect(await claudeCode()).toMatchObject({ state: connected, connected_by_pluxy: true });
 
   await turned.click();
-  await expect(claude).toContainText("Agent tools are on. Start Claude Code again so it reads the change.");
+  await expect(section).toContainText("Agent tools are on. Start Claude Code again so it reads the change.");
   await expect(turned).toBeChecked();
   expect(await agentTools()).toBe("on");
   expect(pluxyServer()).toMatchObject({ type: "stdio" });
@@ -79,13 +94,17 @@ test("Connect adds agent tools by default, the switch takes them out and puts th
 });
 
 test("unticking Agent tools before Connect connects the tool without them", async ({ page }) => {
-  const claude = row(page, "Claude Code");
-  await claude.getByRole("checkbox", { name: "Agent tools" }).uncheck();
-  await claude.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect(claude).toContainText("Connected. Start Claude Code again so it reads the new settings.", {
-    timeout: 60_000,
-  });
-  await expect(claude.getByRole("switch", { name: "Agent tools" })).not.toBeChecked();
+  const section = await openToolPage(page);
+  const box = section.getByRole("checkbox", { name: "Agent tools" });
+  await expect(box).toBeChecked();
+  await expect(box).toHaveAccessibleDescription(hint);
+  await box.uncheck();
+  await page
+    .locator('[data-part="tool-actions"]')
+    .getByRole("button", { name: "Connect", exact: true })
+    .click();
+  await expect(section.getByRole("switch", { name: "Agent tools" })).toBeVisible({ timeout: 60_000 });
+  await expect(section.getByRole("switch", { name: "Agent tools" })).not.toBeChecked();
   expect(await agentTools()).toBe("off");
   expect(pluxyServer()).toBeUndefined();
   await disconnect(page);
@@ -94,12 +113,8 @@ test("unticking Agent tools before Connect connects the tool without them", asyn
 test("the tool's page explains agent tools and turns them off and on", async ({ page }) => {
   await row(page, "Claude Code").getByRole("button", { name: "Connect", exact: true }).click();
   await expect(row(page, "Claude Code")).toContainText("Connected.", { timeout: 60_000 });
-  await row(page, "Claude Code").getByRole("link", { name: "Claude Code", exact: true }).click();
-  const section = page.getByRole("region", { name: "Agent tools" });
-  await expect(section).toContainText("pluxy adds itself to Claude Code as an MCP server");
-  await expect(section).toContainText(
-    "Only the command that starts pluxy goes in Claude Code's files, never a key.",
-  );
+  const section = await openToolPage(page);
+  await expect(section).toContainText(hint);
   const turned = section.getByRole("switch", { name: "Agent tools" });
   await expect(turned).toBeChecked();
   await turned.click();
@@ -133,8 +148,9 @@ test("a tool set up outside pluxy's Connect, as the desktop app sets it up, gets
     2,
   )}\n`;
   writeFileSync(settings, byTheApp);
-  const claude = row(page, "Claude Code");
-  await expect(claude.getByRole("switch", { name: "Agent tools" })).toHaveCount(0);
+  const section = await openToolPage(page);
+  const turned = section.getByRole("switch", { name: "Agent tools" });
+  await expect(turned).toHaveCount(0);
 
   const on = await core.mgmt<{ client: { agent_tools?: string; connected_by_pluxy?: boolean } }>(
     "POST",
@@ -144,12 +160,13 @@ test("a tool set up outside pluxy's Connect, as the desktop app sets it up, gets
   expect(on.status).toBe(200);
   expect(on.body.client).toMatchObject({ agent_tools: "on" });
   expect(on.body.client.connected_by_pluxy).toBeFalsy();
-  const turned = claude.getByRole("switch", { name: "Agent tools" });
   await expect(turned).toBeChecked({ timeout: 30_000 });
   expect(pluxyServer()).toMatchObject({ type: "stdio", args: expect.arrayContaining(["mcp"]) });
 
   await turned.click();
-  await expect(claude).toContainText("Agent tools are off. Start Claude Code again so it reads the change.");
+  await expect(page.getByRole("main")).toContainText(
+    "Agent tools are off. Start Claude Code again so it reads the change.",
+  );
   expect(await agentTools()).toBe("off");
   expect(pluxyServer()).toBeUndefined();
   expect(readFileSync(settings, "utf8")).toBe(byTheApp);
@@ -164,5 +181,5 @@ test("a tool set up outside pluxy's Connect, as the desktop app sets it up, gets
   expect(gone.body.client.connected_by_pluxy).toBeFalsy();
   expect(pluxyServer()).toBeUndefined();
   expect(readFileSync(settings, "utf8")).toBe(byTheApp);
-  await expect(claude.getByRole("switch", { name: "Agent tools" })).toHaveCount(0);
+  await expect(turned).toHaveCount(0);
 });

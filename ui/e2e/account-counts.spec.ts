@@ -25,11 +25,7 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
-  await expect
-    .poll(() => factsShown(page))
-    .toMatch(
-      /^6 accounts across 2 AI services · 2 need you · 2 serving · 1 waiting until .+ · 1 turned off$/,
-    );
+  await expect.poll(() => factsShown(page)).toMatch(/^All6Needs you2Serving2Waiting1Turned off1$/);
   await expect(page.locator('[data-part="account-row"][data-group="needs"]')).toHaveCount(2);
   const ghost = accountRow(page, "ghost-1");
   await expect(ghost).toHaveAttribute("data-status", "service_stopped");
@@ -45,10 +41,6 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   );
 
   await goTo(page, "Home");
-  await expect(page.getByRole("heading", { level: 2, name: "Gone has nothing serving." })).toBeVisible();
-  await expect(page.locator('[data-part="home-status"]')).toContainText(
-    /2 serving · 1 waiting until .+ · 2 need you · 1 turned off/,
-  );
   const band = page.locator('[data-part="needs-band"]');
   await expect(band).toHaveAttribute("aria-label", "Needs you");
   await expect(band.getByRole("listitem")).toHaveCount(2);
@@ -56,26 +48,10 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
     await expect(band.getByRole("link", { name: id, exact: true })).toBeVisible();
   await expect(band.getByRole("listitem").filter({ hasText: "ghost-1" })).toContainText("Open Extensions");
   const quota = page.locator('[data-part="home-quota"]');
-  await expect(quota.getByRole("region", { name: "Alpha", exact: true })).toContainText("2 of 5 serving");
-  await expect(quota.getByRole("region", { name: "Gone", exact: true })).toContainText("0 of 1 serving");
-
-  await page
-    .getByRole("group", { name: "Show quota" })
-    .getByRole("radio", { name: "By account", exact: true })
-    .check();
-  const cards = quota
-    .getByRole("region", { name: "Alpha", exact: true })
-    .locator('[data-part="home-account"]');
-  await expect(cards).toHaveCount(5);
-  const expected = [
-    ["ok-1", "serving"],
-    ["err-1", "serving"],
-    ["cool-1", "waiting"],
-    ["banned-1", "needs"],
-    ["off-1", "off"],
-  ] as const;
-  for (const [i, [id, group]] of expected.entries()) {
-    await expect(cards.nth(i).locator(`a[href="#/accounts/${id}"]`)).toBeVisible();
-    await expect(cards.nth(i)).toHaveAttribute("data-group", group);
-  }
+  await expect(quota.locator('[data-part="home-provider"]').filter({ hasText: "Alpha" })).toContainText(
+    "2 of 5 serving",
+  );
+  await expect(quota.locator('[data-part="home-provider"]').filter({ hasText: "Gone" })).toContainText(
+    "0 of 1 serving",
+  );
 });

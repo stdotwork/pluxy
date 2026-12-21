@@ -113,7 +113,9 @@ function ShowSetting(props: { name: string; n: number }) {
     );
     if (!row) return;
     row.scrollIntoView?.({ block: "center" });
-    row.querySelector<HTMLElement>("input, select, textarea, button")?.focus({ preventScroll: true });
+    row
+      .querySelector<HTMLElement>(".setting-control :is(input, select, textarea, button)")
+      ?.focus({ preventScroll: true });
     row.dataset.pulse = "";
     const timer = setTimeout(() => delete row.dataset.pulse, PULSE_MS);
     return () => {

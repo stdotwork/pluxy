@@ -60,14 +60,14 @@ test("the Search field opens it, Escape closes it and focus goes back to the fie
 test("Control K opens it from anywhere, and the same keys close it with focus back where it was", async ({
   page,
 }) => {
-  const refresh = page.locator('[data-part="header-actions"]').getByRole("button", { name: "Refresh" });
-  await refresh.focus();
+  const accounts = nav(page).getByRole("link", { name: "Accounts", exact: true });
+  await accounts.focus();
   await page.keyboard.press("Control+k");
   await expect(menu(page)).toBeVisible();
   await expect(input(page)).toBeFocused();
   await page.keyboard.press("Control+k");
   await expect(menu(page)).toHaveCount(0);
-  await expect(refresh).toBeFocused();
+  await expect(accounts).toBeFocused();
 });
 
 test("a click on a heading or the footer leaves focus in the field, so Escape still closes it", async ({

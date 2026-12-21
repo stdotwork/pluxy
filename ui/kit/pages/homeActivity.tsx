@@ -181,7 +181,10 @@ export function Activity(props: {
           { id: "", name: t("noKey"), requests: keyRest, failed: keyRestFailed, href: "#/usage" },
         ]
       : tools.shares;
-  const kept = week.failure_count > 0 && props.failed.phase !== "loading" ? (props.failed.data ?? []) : [];
+  const kept =
+    week.failure_count > 0 && props.week.phase === "ready" && props.failed.phase !== "loading"
+      ? (props.failed.data ?? [])
+      : [];
   const failures = failureGroups(kept).slice(0, FAILURES_SHOWN);
   const tokens = week.tokens?.total_tokens;
   return (

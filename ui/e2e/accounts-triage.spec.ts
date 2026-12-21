@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { factsShown, goTo, inHeader, openPanel, signIn, useCore } from "./support";
+import { factsShown, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -32,8 +32,8 @@ async function serve(page: Page) {
 }
 
 const rows = (page: Page) => page.locator('[data-part="account-row"] .al-name');
-const fact = (page: Page, text: string) =>
-  page.locator('[data-part="account-facts"]').getByRole("button", { name: text, exact: true });
+const fact = (page: Page, show: string) =>
+  page.locator(`[data-part="account-facts"] [data-part="account-fact"][data-show="${show}"]`);
 
 test("Home's needs list opens Accounts on those that need you; the facts line filters and Sort orders", async ({
   page,
@@ -46,17 +46,16 @@ test("Home's needs list opens Accounts on those that need you; the facts line fi
   await band.getByRole("link", { name: "2 more on Accounts", exact: true }).click();
   await expect(page).toHaveURL(/#\/accounts\?show=needs$/);
   await expect(rows(page)).toHaveText(["out-1", "out-2", "out-3", "out-4", "out-5"]);
-  await expect(fact(page, "5 need you")).toHaveAttribute("aria-pressed", "true");
+  await expect(fact(page, "needs")).toHaveAttribute("aria-pressed", "true");
+  await expect(fact(page, "needs").locator(".accounts-fact-n")).toHaveText("5");
 
-  await fact(page, "2 serving").click();
+  await fact(page, "serving").click();
   await expect(rows(page)).toHaveText(["ok-b", "ok-a"]);
   await expect(page).toHaveURL(/#\/accounts\?show=serving$/);
-  await fact(page, "2 serving").click();
+  await fact(page, "serving").click();
   await expect(rows(page)).toHaveCount(8);
   await expect(page).toHaveURL(/#\/accounts$/);
-  await expect
-    .poll(() => factsShown(page))
-    .toBe("8 accounts across 1 AI service · 5 need you · 2 serving · 1 turned off");
+  await expect.poll(() => factsShown(page)).toBe("All8Needs you5Serving2Turned off1");
 
   const sort = page.getByRole("combobox", { name: "Sort", exact: true });
   await expect(sort).toHaveText(/Order pluxy uses/);
@@ -78,30 +77,40 @@ test("Home's needs list opens Accounts on those that need you; the facts line fi
   await expect(page.getByRole("combobox", { name: "Sort", exact: true })).toHaveText(/Name/);
 });
 
-test("Select works in Cards, and the choice carries over to List", async ({ page }) => {
+test("Select works on the list, and the selection holds at 560 px wide", async ({ page }) => {
   await serve(page);
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
-  await page
-    .getByRole("group", { name: "Show accounts as" })
-    .getByRole("radio", { name: "Cards", exact: true })
-    .check();
-  await expect(page.locator('[data-part="account-card"]')).toHaveCount(8);
   await page.getByRole("button", { name: "Select", exact: true }).click();
   const bar = page.getByRole("toolbar", { name: "Actions for the selected accounts" });
   for (const id of ["out-1", "off-1"])
     await page.getByRole("checkbox", { name: `Select ${id}`, exact: true }).check();
   await expect(bar).toContainText("2 selected");
-  await expect(page.locator('[data-part="account-card"][data-selected]')).toHaveCount(2);
   await page.setViewportSize({ width: 560, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
-  await (
-    await inHeader(
-      page,
-      page.getByRole("group", { name: "Show accounts as" }).getByRole("radio", { name: "List", exact: true }),
-    )
-  ).check();
   await expect(bar).toContainText("2 selected");
   await expect(page.getByRole("checkbox", { name: "Select out-1", exact: true })).toBeChecked();
+});
+
+test("Select works in Cards, chosen in Appearance, and fits at 560 px wide", async ({ page }) => {
+  await serve(page);
+  await core.mgmt("PATCH", "/appearance", { layout: { list: "cards" } });
+  try {
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Accounts");
+    await expect(page.locator('[data-part="account-card"]')).toHaveCount(8);
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    const bar = page.getByRole("toolbar", { name: "Actions for the selected accounts" });
+    for (const id of ["out-1", "off-1"])
+      await page.getByRole("checkbox", { name: `Select ${id}`, exact: true }).check();
+    await expect(bar).toContainText("2 selected");
+    await expect(page.locator('[data-part="account-card"][data-selected]')).toHaveCount(2);
+    await page.setViewportSize({ width: 560, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+    await expect(bar).toContainText("2 selected");
+  } finally {
+    await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
+  }
 });

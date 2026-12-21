@@ -56,6 +56,10 @@ test("a quota-only account shows its quota with a chip, stays out of the pool, a
   await expect(accountRow(alphaPool(page, "main"), "watch-1")).toHaveCount(0);
   await expect(row.locator('[data-part="account-window"]')).toHaveCount(2);
   await expect(chip(accountRow(page, "alpha-1"))).toHaveCount(0);
+  await expect(alphaPool(page, "quota").locator(".accounts-pool-title")).toHaveAttribute(
+    "title",
+    "pluxy shows its quota and sends it no requests.",
+  );
 
   const pooled = await alphaInPool();
   await expect(alphaPool(page, "main").locator('[data-part="account-row"]')).toHaveCount(pooled);
@@ -65,7 +69,6 @@ test("a quota-only account shows its quota with a chip, stays out of the pool, a
   await expect(chip(opening)).toHaveCount(1);
   const use = page.locator('[data-part="account-use"]');
   await expect(use.getByRole("radio", { name: "Only show its quota" })).toBeChecked();
-  await expect(use).toContainText("pluxy shows its quota and sends it no requests.");
   await use.getByText("Use for requests", { exact: true }).click();
   await expect.poll(() => quotaOnlyOf("watch-1")).toBe(false);
   await expect(chip(opening)).toHaveCount(0);
@@ -96,21 +99,18 @@ test("a quota-only account's row has Use for requests, which puts it back in the
   await expect(chip(accountRow(page, "watch-3"))).toHaveCount(0);
 });
 
-test("Home shows a quota-only account's quota apart from the pool, with its chip", async ({ page }) => {
+test("Home's provider row stays serving with a quota-only account beside its pool, and shows its meters", async ({
+  page,
+}) => {
   await addAlpha("watch-2", true);
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Home");
-  const alpha = page.locator('[data-part="home-provider"][aria-label="Alpha"]');
-  const watched = alpha.locator('[data-part="home-quota-only"]');
-  await expect(watched).toContainText("Shown for its quota only: pluxy sends it no requests.");
-  const card = watched.locator('[data-part="home-account"]').filter({ hasText: "watch-2" });
-  await expect(chip(card)).toHaveCount(1);
-  await expect(card.locator(".hq-mini").first()).toBeVisible();
-  const segments = alpha.locator('[data-part="home-window"] [data-part="home-segment"]');
-  await expect(segments.first()).toBeVisible();
-  await expect(segments.first()).toHaveAttribute("aria-label", /^[^:]+: /);
-  await expect(segments.and(page.locator('[aria-label^="watch-2:"]'))).toHaveCount(0);
+  const alpha = page
+    .locator('[data-part="home-provider"]')
+    .filter({ has: page.locator(".hq-name", { hasText: "Alpha" }) });
+  await expect(alpha).toHaveAttribute("data-state", "ok");
+  await expect(alpha.locator('[data-part="meter"]').first()).toBeVisible();
 });
 
 test("Add an account offers Only show its quota, unticked, and a ticked box adds the account as quota only", async ({

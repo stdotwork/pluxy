@@ -13,7 +13,6 @@ const IMPORTED = "bob.jones+work@example.com";
 const IMPORTED_ID = "claude-bob.jones-work-example.com";
 const IMPORTED_MASKED = "bo***@e***.com";
 const TWINS = ["aaaa_example_com", "aabb_example_com"];
-const TWIN = "aaaa@example.com";
 const TWIN_MASKED = "a***@e***.com";
 const AMP_MASKED = "$&***77";
 const AT_MASKED = "***";
@@ -231,34 +230,17 @@ test("the panel's other tabs follow hiding names", async ({ page, context }) => 
   await expect(other.getByRole("link", { name: EMAIL, exact: true })).toBeVisible();
 });
 
-test("Home hides account names and the failed request's names while names are hidden", async ({ page }) => {
+test("Home hides the failed request's names while names are hidden", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Home");
-  const exactly = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
-  const inQuota = (name: string) =>
-    page
-      .locator('[data-part="home-quota"]')
-      .getByRole("button", { name: exactly(`${name}: `) })
-      .first();
-  const inWeek = (name: string) =>
-    page
-      .getByRole("region", { name: "Requests by account", exact: true })
-      .getByRole("link", { name: exactly(name) });
-  await expect(inQuota(EMAIL)).toBeVisible();
-  await expect(inWeek(TWIN)).toBeVisible();
-  await expect(page.getByRole("link", { name: /server-error/ }).first()).toBeVisible();
+  await expect(page.locator('a[href*="model=server-error"]').first()).toBeVisible();
   await hideNames(page, true);
   await goTo(page, "Home");
   await expect(hidden(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(inQuota(EMAIL_MASKED)).toBeVisible();
-  await expect(inWeek(TWIN_MASKED)).toBeVisible();
-  await expect(inQuota(EMAIL)).toHaveCount(0);
-  await expect(inWeek(TWIN)).toHaveCount(0);
   await expectMasked(page);
   await hidden(page).click();
-  await expect(inQuota(EMAIL)).toBeVisible();
-  await expect(inWeek(TWIN)).toBeVisible();
+  await expect(hidden(page)).toHaveCount(0);
 });
 
 test("with names hidden, Requests and Logs say that a saved file holds the real text", async ({ page }) => {

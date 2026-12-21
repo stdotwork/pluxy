@@ -585,7 +585,7 @@ test.describe("Replace key", () => {
     const hint = page.locator('[data-part="signin-where"]');
     await expect(hint).toBeVisible();
     await expect(hint).toHaveText(
-      "If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new key and shows it once, and the old one stops working.",
+      "Lost it? Run pluxy key rotate-management --show-key on the computer pluxy runs on.",
     );
     await expect(page.getByRole("button", { name: "Replace key", exact: true })).toHaveCount(0);
     expect(attempts).toEqual(["POST"]);
@@ -1017,7 +1017,9 @@ test("Check for mistakes names the line and column of a mistake in the file", as
 test("the log size row says that 0 means no limit", async ({ page }) => {
   await openPanel(page, core, "/panel/#/settings/logging");
   await signIn(page, core);
-  await expect(row(page, "Largest log size (MB)")).toContainText("0 means no limit");
+  const size = row(page, "Largest log size (MB)");
+  await size.getByRole("button", { name: "About Largest log size (MB)", exact: true }).click();
+  await expect(page.locator('[data-part="popover"][role="dialog"]')).toContainText("0 means no limit");
 });
 
 for (const theme of THEMES) {
