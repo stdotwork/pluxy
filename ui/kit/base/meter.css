@@ -10,7 +10,6 @@
     min-width: 0;
     font-size: 13px;
     line-height: 18px;
-    font-variant-numeric: tabular-nums;
   }
 
   .b-meter[data-tone="warn"] {

@@ -55,8 +55,7 @@
     background-color: var(--px-color-scrollbar-hover);
   }
 
-  :is(time, .num, .mono),
-  [data-part="page-title"] {
+  :is(time, .num, .mono) {
     font-variant-numeric: tabular-nums;
   }
 
