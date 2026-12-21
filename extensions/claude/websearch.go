@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -79,9 +80,13 @@ type citation struct {
 }
 
 func rememberSearchResults(raw json.RawMessage, account string) {
-	if account == "" || len(raw) == 0 {
+	if account == "" || len(raw) == 0 || !mayCarrySearchResults(raw) {
 		return
 	}
+	rememberParsedSearchResults(raw, account)
+}
+
+func rememberParsedSearchResults(raw json.RawMessage, account string) {
 	var ev replyEvent
 	if json.Unmarshal(raw, &ev) != nil {
 		return
@@ -104,6 +109,35 @@ func rememberSearchResults(raw json.RawMessage, account string) {
 	case ev.Type == "content_block_delta" && ev.Delta.Type == "citations_delta":
 		searchOwners.remember(ev.Delta.Citation.EncryptedIndex, account)
 	}
+}
+
+func mayCarrySearchResults(raw []byte) bool {
+	var space [8]jsonscan.Member
+	members, ok := jsonscan.AppendObject(space[:0], raw)
+	if !ok {
+		return true
+	}
+	typ, known := jsonscan.FieldValue(members, "type")
+	switch {
+	case !known:
+		return true
+	case typ == nil:
+		return false
+	case string(typ) == `"content_block_delta"`:
+		delta, _ := jsonscan.FieldValue(members, "delta")
+		return delta != nil && mayCite(delta)
+	}
+	return string(typ) == `"content_block_start"` || !jsonscan.IsPlainString(typ)
+}
+
+func mayCite(delta []byte) bool {
+	var space [4]jsonscan.Member
+	members, ok := jsonscan.AppendObject(space[:0], delta)
+	if !ok {
+		return true
+	}
+	typ, known := jsonscan.FieldValue(members, "type")
+	return !known || typ != nil && (string(typ) == `"citations_delta"` || !jsonscan.IsPlainString(typ))
 }
 
 var foreignSearchRefusals = []string{
