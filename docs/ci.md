@@ -75,6 +75,13 @@ request ran only the fast checks unless it had `full-ci`. Merge through the queu
 
 ## Release builds
 
+On PRs and merge-queue groups, `ci.yml` selects `release-check` for the Release workflow's
+PR paths, core self-update and version code, and the core and desktop version files.
+It runs even without `full-ci`. It checks the shell scripts, compares the installer's first
+download with the updater's using a fake downloader, validates both versions and tests archive
+packing and interrupted updates with a fake core. The existing `gate` requires this job whenever
+selected. The separate Release workflow still runs the full rehearsal on its own triggers.
+
 To check the packages without pushing a tag, select **Release** in Actions and choose
 the branch under **Run workflow**. [GitHub enables manual runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 once the workflow on `main` includes `workflow_dispatch`. Manual runs and pull requests build

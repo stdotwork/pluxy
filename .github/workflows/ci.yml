@@ -30,6 +30,7 @@ jobs:
       comment-check: ${{ steps.paths.outputs.comment-check }}
       workflow-lint: ${{ steps.paths.outputs.workflow-lint }}
       docs-check: ${{ steps.paths.outputs.docs-check }}
+      release-check: ${{ steps.paths.outputs.release-check }}
       full: ${{ steps.paths.outputs.full }}
     steps:
       - name: Checkout
@@ -79,7 +80,7 @@ jobs:
             return 0
           }
           declare -A run=()
-          for w in core desktop desktop-platforms coding-tools-platforms coding-tools-wsl coding-tools-pack docs-check; do run[$w]=false; done
+          for w in core desktop desktop-platforms coding-tools-platforms coding-tools-wsl coding-tools-pack docs-check release-check; do run[$w]=false; done
           run[comment-check]=true
           run[workflow-lint]=false
           native=false
@@ -103,6 +104,15 @@ jobs:
             case $path in .github/workflows/desktop.yml | .github/actions/apt-install/*) run[desktop]=true ;; esac
             case $path in .github/*) run[workflow-lint]=true ;; esac
             case $path in .github/workflows/docs-check.yml) run[docs-check]=true ;; esac
+            case $path in
+              Dockerfile | .dockerignore | compose.example.yaml | cmd/pluxy-pack/* | cmd/pluxy/uninstall*.go | \
+                desktop/package.ts | desktop/native/appimage.ts | desktop/src-tauri/tauri.linux.conf.json | \
+                install.sh | .github/scripts/install-check.sh | .github/workflows/release.yml | \
+                internal/selfupdate/* | internal/core/selfupdate*.go | cmd/pluxy/selfupdate*.go | \
+                internal/buildinfo/* | internal/host/version*.go | tests/e2e/selfupdate*.go | tests/e2e/buildinfo_test.go | \
+                desktop/core-release.json | desktop/src-tauri/tauri.conf.json | .github/scripts/test_release_check.py)
+                run[release-check]=true ;;
+            esac
             case $path in
               desktop/* | ui/* | sdk/protocol/testdata/app-manifests/* | go.mod | go.sum | \
                 .github/workflows/desktop-platforms.yml | coding-tools/execution/* | \
@@ -288,6 +298,39 @@ jobs:
     if: needs.changes.outputs.docs-check == 'true'
     uses: ./.github/workflows/docs-check.yml
 
+  release-check:
+    name: Release check
+    needs: changes
+    if: needs.changes.outputs.release-check == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check the installer, updater, versions and archive without publishing
+        run: |
+          set -euo pipefail
+          shellcheck --shell=sh install.sh
+          shellcheck .github/scripts/install-check.sh
+          dash -n install.sh
+          bash --posix -n install.sh
+          tests=(TestInstallerAndUpdaterAgreeOnRelease TestReleaseKeyIsTheInstallers
+                 TestReleaseVersionTakesOnlyVersionsCoreCanCompare TestFormat
+                 TestRecoverFinishesOrUndoesACutOffSwap
+                 TestPackCoreArchiveHoldsCoreItsBundledFolderAndTheNotices)
+          pattern=$(IFS='|'; echo "${tests[*]}")
+          go test -count=1 -timeout 2m -v -run "^($pattern)$" ./internal/selfupdate ./internal/buildinfo ./cmd/pluxy-pack | tee "$RUNNER_TEMP/release-tests"
+          for name in "${tests[@]}"; do
+            grep -q "^--- PASS: $name " "$RUNNER_TEMP/release-tests" || { echo "::error::$name did not run"; exit 1; }
+          done
+
   gate:
     if: always()
     needs:
@@ -302,6 +345,7 @@ jobs:
       - comment-check
       - workflow-lint
       - docs-check
+      - release-check
     runs-on: ${{ github.event_name == 'merge_group' && vars.PLUXY_GATE_RUNNER && fromJSON(vars.PLUXY_GATE_RUNNER) || 'ubuntu-latest' }}
     steps:
       - name: Every chosen workflow passed
