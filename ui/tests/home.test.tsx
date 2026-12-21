@@ -1019,7 +1019,7 @@ describe("the page", () => {
   });
 
   test("by time, quota is called full only when every reading says so", async () => {
-    const byTime = async (usedPercent?: number) => {
+    const byTime = async (usedPercent?: number, extra: Account[] = []) => {
       forgetWindows();
       const quota =
         usedPercent === undefined
@@ -1029,13 +1029,26 @@ describe("the page", () => {
               fetched_at: new Date().toISOString(),
             };
       const page = await mount(
-        [{ ...good, accounts: list(account("work-1", { extension: claude, kind: "oauth", quota })) }],
+        [
+          {
+            ...good,
+            accounts: list(account("work-1", { extension: claude, kind: "oauth", quota }), ...extra),
+          },
+        ],
         { prefs: new Map([["home-view", "time"]]) },
       );
       const text = page.text();
       await page.unmount();
       return text;
     };
+    const unknown = account("work-2", { extension: claude, kind: "oauth" });
+    const mixed = await byTime(0, [unknown]);
+    expect(mixed).not.toContain("every account has its full quota");
+    expect(mixed).toContain("100% left across 1 of 2 accounts");
+    expect(mixed).toContain("Some quota readings are unavailable.");
+    const separate = await byTime(0, [{ ...unknown, extension: codex }]);
+    expect(separate).not.toContain("every account has its full quota");
+    expect(separate).toContain("Some quota readings are unavailable.");
     const partly = await byTime(40);
     expect(partly).toContain("60% left");
     expect(partly).toContain("No account has said when its quota resets.");
