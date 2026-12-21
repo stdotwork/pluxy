@@ -694,6 +694,10 @@ a Tailscale network interface of its own (`tailnet.rs`); any other address in Ta
 a plain network's. A management key the user asks the app to keep for such a core goes to the system
 keyring (`kept_key.rs`: Secret Service, Keychain or Credential Manager); where there is none the app
 can use, it stays in the app's `connection.json`, readable by the user only, and the app says so.
+When the core the app shows is a device linked to a home (`GET /v0/management/link`), the app's
+switcher also shows the home: `conn.rs` holds a second connection to the home's address, keeps its
+key the same way, sends the window's calls there while Home is shown, and leaves the device's core
+running.
 The app shows the kit's Remote access page, where core shares itself on the tailnet
 (`POST /network/tailscale/share`), so the share outlives the app. Where core runs on this computer,
 the app adds its own Tailscale row to that page (`desktop/src/tailscaleSetup.tsx`): Tailscale's

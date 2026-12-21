@@ -31,6 +31,7 @@ export interface Connection {
   };
   error?: string;
   link?: "https" | "here" | "tailscale" | "tailscale_off" | "plain";
+  home?: string;
 }
 
 export interface ConnectionChange {
@@ -87,6 +88,9 @@ export interface KeyEntryResult {
 }
 export const keyEntry = (change?: ConnectionChange) =>
   afterSignOut<KeyEntryResult>("key_entry", { change: change ?? null });
+export const viewHome = (home: { address: string; name: string }) =>
+  afterSignOut<KeyEntryResult>("view_home", home);
+export const viewDevice = () => afterSignOut<Connection>("view_device", {});
 export const certificateChoose = () => invoke<string | null>("certificate_choose");
 export const canChooseFiles = () =>
   typeof navigator !== "undefined" &&

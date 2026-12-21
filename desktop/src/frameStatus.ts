@@ -1,6 +1,6 @@
 import type { CoreStatus } from "../../ui/kit/sidebar";
-import { noAnswer, WHERE } from "./connectionCopy";
-import { type Connection, coreRestart } from "./host";
+import { noAnswer, plainError, WHERE } from "./connectionCopy";
+import { type Connection, coreRestart, viewDevice, viewHome } from "./host";
 
 export type SwitcherItem =
   | { kind: "address"; value: string }
@@ -48,6 +48,40 @@ export function connectionMenu(c: Connection, onChange: (c: Connection) => void 
     });
   menu.push({ kind: "link", label: WHERE.title, href: OPEN });
   return menu;
+}
+
+export interface Views {
+  current: "device" | "home";
+  home: string;
+  show(view: Views["current"]): Promise<void>;
+}
+
+export function viewsOf(
+  c: Connection,
+  link: CoreStatus | undefined,
+  onChange: (c: Connection) => void,
+): Views | undefined {
+  const toDevice = async () => onChange(await viewDevice());
+  if (c.home !== undefined)
+    return {
+      current: "home",
+      home: c.home,
+      show: (view) => (view === "device" ? toDevice() : Promise.resolve()),
+    };
+  const address = link?.address;
+  if (!link?.home || !address) return undefined;
+  const home = { address, name: link.home.name };
+  return {
+    current: "device",
+    home: home.name,
+    async show(view) {
+      if (view === "device") return;
+      const result = await viewHome(home);
+      if (result.status === "signed_in") onChange(result.connection);
+      else if (result.status !== "cancelled")
+        throw new Error(plainError(result.connection.error) ?? "The home could not be shown.");
+    },
+  };
 }
 
 export function connectionStatus(c: Connection): CoreStatus {

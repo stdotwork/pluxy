@@ -1,11 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { AppFrame, type PageFrame, type PageWidth, usePageFrame } from "../kit/appFrame";
 import { homePanel } from "../kit/homeLink";
 import { Icon, type IconName } from "../kit/icons";
 import { needsYouBadge } from "../kit/shell";
-import { type CoreStatus, type NavLink, Sidebar } from "../kit/sidebar";
+import { type CoreStatus, type NavLink, Sidebar, type Switcher } from "../kit/sidebar";
 import type { ThemeState } from "../kit/theme/state";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 import { attribute, descend, withPart } from "./setupWorld";
@@ -175,7 +174,7 @@ const linked: CoreStatus = {
   home: { name: "server", panel: "http://192.168.1.20:7589/panel/" },
 };
 
-async function linkedSidebar(link?: CoreStatus, switcher?: ComponentChildren) {
+async function linkedSidebar(link?: CoreStatus, switcher?: Switcher) {
   return mountIn(
     <Sidebar
       brand="pluxy"
@@ -238,7 +237,7 @@ test("Escape closes the view menu and puts focus back on the switch", async () =
   expect(m.document.activeElement).toBe(button);
 });
 
-test("there is no view switch without a home panel to go to, and the desktop app's own switcher takes its place", async () => {
+test("there is no view switch without a home panel to go to, and the desktop app's own switcher, handed the link, takes its place", async () => {
   const alone = await linkedSidebar();
   expect(withPart(alone.root, "view-switch")).toHaveLength(0);
   expect(
@@ -248,9 +247,14 @@ test("there is no view switch without a home panel to go to, and the desktop app
   const waiting = await linkedSidebar({ ...linked, home: undefined });
   expect(withPart(waiting.root, "view-switch")).toHaveLength(0);
   restoreDom();
-  const app = await linkedSidebar(linked, <button type="button" data-part="app-switcher" />);
+  const handed: (CoreStatus | undefined)[] = [];
+  const app = await linkedSidebar(linked, (link) => {
+    handed.push(link);
+    return <button type="button" data-part="app-switcher" />;
+  });
   expect(withPart(app.root, "view-switch")).toHaveLength(0);
   expect(withPart(app.root, "app-switcher")).toHaveLength(1);
+  expect(handed.at(-1)).toBe(linked);
   restoreDom();
   const shown = await linkedSidebar(linked);
   expect(attribute(withPart(shown.root, "brand")[0]?.parentNode as FakeNode, "data-switcher")).toBe("");

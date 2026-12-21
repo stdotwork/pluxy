@@ -1010,6 +1010,22 @@ test("for a pluxy the app only connects to, Starting pluxy is not drawn, and its
   );
 });
 
+test("while the app shows its home, Where pluxy runs describes the home and offers no change of where pluxy runs", async () => {
+  const home = view({
+    mode: "remote",
+    url: "http://100.101.102.103:7589",
+    target: "http://100.101.102.103:7589",
+    signed_in: true,
+    remembered: true,
+    home: "server",
+  });
+  const m = await mount(page(home), settings());
+  expect(m.text()).toContain("Connected to 100.101.102.103:7589");
+  expect(whereRadios(m)).toEqual([]);
+  expect(all(m.root, "form")).toEqual([]);
+  expect(m.text()).not.toContain("Connect to a pluxy that is already running");
+});
+
 test("a failed action's message sits beside it and the page keeps its fields", async () => {
   const stopped = managed({ state: "stopped", version: "0.1.0" });
   const m = await mount(

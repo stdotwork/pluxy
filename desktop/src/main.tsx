@@ -22,7 +22,7 @@ import { CoreSwitcher } from "./coreSwitcher";
 import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./device";
 import { DevicePage, devicePage } from "./devicePage";
 import { FirstLaunch, NotRunning } from "./firstLaunch";
-import { connectionMenu, connectionStatus } from "./frameStatus";
+import { connectionMenu, connectionStatus, viewsOf } from "./frameStatus";
 import {
   appHost,
   backgroundGet,
@@ -282,7 +282,13 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
           privacy={privacy}
           pages={pages}
           status={connectionStatus(shown)}
-          switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
+          switcher={(link) => (
+            <CoreSwitcher
+              connection={shown}
+              items={connectionMenu(shown, changed)}
+              views={viewsOf(shown, link, changed)}
+            />
+          )}
           surface="app"
           versionActions={(mismatch) => <VersionActions connection={shown} mismatch={mismatch} />}
           extensionPages

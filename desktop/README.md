@@ -45,6 +45,14 @@ the app says so once, lists the entry in `connection.json` (its name and a SHA-2
 it held, never the key) and removes it the next time it can use the keyring. The native test's build
 (the `native-test` feature) always keeps the key in the file.
 
+When the pluxy the app shows is a device linked to a home, the switcher at the top of the sidebar
+offers This device and Home · <name>, the home's name. Home shows the home's pages in the app, and
+the app's own pluxy keeps running; This device switches back. The first time, the app asks for the
+home's management key in the same window, and keeps it as it keeps a core's key, as an item named
+`home:<address>`, so switching either way asks for no key again. Signing out while Home is shown
+removes the home's key and shows this device; signing out of this device, switching to another
+core or removing pluxy removes the home's key too. The app always opens on This device.
+
 At start the app opens its window and tray first and reads a kept key from the keyring afterwards,
 so a keyring that waits for its unlock prompt never holds the window back: until the keyring
 answers, the window and the tray say the app is waiting for this computer's keyring.

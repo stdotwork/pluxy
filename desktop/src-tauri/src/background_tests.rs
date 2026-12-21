@@ -672,6 +672,40 @@ fn signing_in_to_another_pluxy_while_on_removes_the_service() {
 }
 
 #[test]
+fn showing_the_home_leaves_the_apps_own_pluxy_and_its_service_running() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    let device = c.view().target.unwrap();
+    let home = "http://127.0.0.1:1234";
+    let target = c.prepare_home_key(home, "server").unwrap();
+    c.commit_key(target, "the-home-key", false).unwrap();
+    let s = sd.lock().unwrap();
+    assert_ne!(
+        s.calls.last().map(|(verb, _)| verb.as_str()),
+        Some("remove")
+    );
+    assert!(s.unit.is_some() && s.core.is_some());
+    drop(s);
+    assert!(c.background);
+    assert_eq!(c.mode(), Some(Mode::Managed));
+    let view = c.view();
+    assert_eq!(view.target.as_deref(), Some(home));
+    assert_eq!(view.home.as_deref(), Some("server"));
+    assert!(view.core.is_none() && !view.local_key);
+    assert_eq!(c.follow_listen("127.0.0.1:1"), Ok(false));
+
+    c.show_device().unwrap();
+    assert_eq!(c.view().target, Some(device));
+    assert_eq!(answers(&c), 200);
+    let core = core_of(&mut c);
+    assert!(core.state == "running" && core.background, "{core:?}");
+}
+
+#[test]
 fn a_service_that_cannot_start_is_taken_out_again_and_pluxy_says_why() {
     let p = place();
     let a = p.version(1);

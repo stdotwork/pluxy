@@ -4,7 +4,7 @@ import { PageHeader } from "./base";
 import type { Crumb } from "./base/header";
 import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
-import { type CoreStatus, type NavLink, type SearchButton, Sidebar, TabBar } from "./sidebar";
+import { type CoreStatus, type NavLink, type SearchButton, Sidebar, type Switcher, TabBar } from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
 import { HeadContext, type HeadSlot } from "./ui";
@@ -339,7 +339,7 @@ export function AppFrame(props: {
   themes: ThemeState;
   brand: string;
   home?: string;
-  switcher?: ComponentChildren;
+  switcher?: Switcher;
   search?: SearchButton;
   places: NavLink[];
   extensions: NavLink[];

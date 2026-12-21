@@ -47,6 +47,58 @@ pub struct Settings {
     pub trust_network: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyring_removals: Vec<KeyringRemoval>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<HomeSettings>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HomeSettings {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keyring: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trust_network: bool,
+}
+
+impl HomeSettings {
+    fn account(&self) -> String {
+        home_account(&self.url)
+    }
+
+    fn keeps_key(&self) -> bool {
+        self.keyring || self.key.is_some()
+    }
+}
+
+fn home_account(url: &str) -> String {
+    format!("home:{url}")
+}
+
+#[derive(Clone)]
+struct Home {
+    mode: Mode,
+    name: String,
+    client: Client,
+    key: ManagementKey,
+}
+
+fn home_origin(address: &str) -> Result<(Mode, String), String> {
+    let address = address.trim();
+    let address = if address.contains("://") {
+        address.to_owned()
+    } else {
+        format!("http://{address}")
+    };
+    match local_origin(&address) {
+        Ok(origin) => Ok((Mode::Local, origin)),
+        Err(_) => remote_origin(&address).map(|origin| (Mode::Remote, origin)),
+    }
+}
+
+fn same_core(a: &Settings, b: &Settings) -> bool {
+    a.mode == b.mode && a.url == b.url
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +238,8 @@ pub struct View {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<Link>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
     #[serde(skip)]
     pub version: u64,
     #[serde(skip)]
@@ -211,6 +265,7 @@ impl PartialEq for View {
             core,
             error,
             link,
+            home,
             version: _,
             working: _,
         } = self;
@@ -232,7 +287,7 @@ impl PartialEq for View {
             core_source,
             core,
             error,
-            link,
+            (link, home),
         ) == (
             &other.mode,
             &other.target,
@@ -251,7 +306,7 @@ impl PartialEq for View {
             &other.core_source,
             &other.core,
             &other.error,
-            &other.link,
+            (&other.link, &other.home),
         )
     }
 }
@@ -504,6 +559,8 @@ pub struct Connection {
     notices: Vec<String>,
     file_key_reason: Option<FileKeyReason>,
     keyring_pending: bool,
+    home: Option<Home>,
+    shows_home: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -704,6 +761,7 @@ pub(crate) struct KeyTarget {
     previous: Option<String>,
     link: Option<Link>,
     tailscale_shaped: bool,
+    home: Option<String>,
 }
 
 impl KeyTarget {
@@ -767,7 +825,12 @@ impl KeyTarget {
             }
             _ => {}
         }
-        if self.previous.as_deref() != Some(base) {
+        if let Some(name) = &self.home {
+            summary.push_str(&format!(
+                "\nShows Home · {} in this app. This device's pluxy keeps running.",
+                shown_path(name)
+            ));
+        } else if self.previous.as_deref() != Some(base) {
             summary.push_str(&match &self.previous {
                 Some(p) => format!("\nSwitches from {p} to {base}"),
                 None => format!("\nConnects this app to {base}"),
@@ -1170,6 +1233,8 @@ impl Connection {
             notices: Vec::new(),
             file_key_reason: None,
             keyring_pending: false,
+            home: None,
+            shows_home: false,
         };
         if let Ok(store) = c.store() {
             store.clear_staging();
@@ -1329,21 +1394,32 @@ impl Connection {
         let account = next
             .keyring_account()
             .ok_or("the app keeps a key only for a local or remote core")?;
-        match self.keyring.store_key(&account, key) {
-            Ok(()) => {
+        let kept = self.keep_at(&account, key)?;
+        match &kept {
+            KeptIn::Keyring => {
                 next.key = None;
                 next.keyring = true;
+                next.keyring_removals.retain(|r| r.account != account);
+            }
+            KeptIn::File(..) => {
+                next.key = Some(key.to_owned());
+                next.keyring = false;
+            }
+        }
+        Ok(kept)
+    }
+
+    fn keep_at(&mut self, account: &str, key: &str) -> Result<KeptIn, String> {
+        match self.keyring.store_key(account, key) {
+            Ok(()) => {
                 self.settings
                     .keyring_removals
                     .retain(|r| r.account != account);
-                next.keyring_removals.retain(|r| r.account != account);
                 self.retry_keyring_removals();
                 Ok(KeptIn::Keyring)
             }
             Err(KeyringRefusal::Absent(why)) => {
                 eprintln!("pluxy-app: the management key is kept in its file: {why}");
-                next.key = Some(key.to_owned());
-                next.keyring = false;
                 Ok(KeptIn::File(
                     self.dirs.settings(),
                     KeyringRefusal::Absent(why),
@@ -1413,6 +1489,10 @@ impl Connection {
             if let Some(in_use) = self.settings.keyring_account() {
                 pending.retain(|r| r.account != in_use);
             }
+        }
+        if let Some(home) = self.settings.home.as_ref().filter(|h| h.keyring) {
+            let in_use = home.account();
+            pending.retain(|r| r.account != in_use);
         }
         let mut pending = pending.into_iter();
         let mut left = Vec::new();
@@ -1515,6 +1595,8 @@ impl Connection {
             notices: Vec::new(),
             file_key_reason: self.file_key_reason.clone(),
             keyring_pending: self.keyring_pending,
+            home: self.home.clone(),
+            shows_home: self.shows_home,
         };
         Ok(std::mem::replace(self, placeholder))
     }
@@ -1826,6 +1908,9 @@ impl Connection {
         let mut accounts: Vec<String> = Vec::new();
         if self.settings.keyring {
             accounts.extend(self.settings.keyring_account());
+        }
+        if let Some(home) = self.settings.home.as_ref().filter(|h| h.keyring) {
+            accounts.push(home.account());
         }
         accounts.extend(
             self.settings
@@ -2262,7 +2347,7 @@ impl Connection {
     }
 
     pub fn follow_listen(&mut self, listen: &str) -> Result<bool, String> {
-        if self.working || self.settings.mode != Some(Mode::Managed) {
+        if self.working || self.shows_home || self.settings.mode != Some(Mode::Managed) {
             return Ok(false);
         }
         let next_addr: SocketAddr = if let Ok(a) = listen.parse() {
@@ -2300,6 +2385,9 @@ impl Connection {
     }
 
     pub(crate) fn prepare_key(&self, change: Option<Change>) -> Result<KeyTarget, String> {
+        if let (None, Some(home)) = (&change, self.shown_home()) {
+            return self.prepare_home_key(home.client.base(), &home.name);
+        }
         let ch = change.unwrap_or_else(|| Change {
             mode: self.settings.mode,
             url: self.settings.url.clone(),
@@ -2322,10 +2410,11 @@ impl Connection {
             )?),
             None => None,
         };
-        let previous = match self.settings.mode {
-            Some(Mode::Local | Mode::Remote) => self.settings.url.clone(),
-            Some(Mode::Managed) => Some("the pluxy this app runs".into()),
-            None => None,
+        let previous = match (self.shown_home(), self.settings.mode) {
+            (Some(home), _) => Some(home.client.base().to_owned()),
+            (None, Some(Mode::Local | Mode::Remote)) => self.settings.url.clone(),
+            (None, Some(Mode::Managed)) => Some("the pluxy this app runs".into()),
+            (None, None) => None,
         };
         let client = Client::routed(&base, certs.clone(), unresolved_route(&base, trust_network));
         Ok(KeyTarget {
@@ -2335,6 +2424,7 @@ impl Connection {
             certs,
             previous,
             tailscale_shaped: false,
+            home: None,
             settings: Settings {
                 mode: Some(mode),
                 url: Some(base),
@@ -2343,6 +2433,35 @@ impl Connection {
                 ..Settings::default()
             },
         })
+    }
+
+    pub(crate) fn prepare_home_key(&self, address: &str, name: &str) -> Result<KeyTarget, String> {
+        let (mode, base) = home_origin(address)?;
+        let trust_network = self.trusts_home(&base);
+        let client = Client::routed(&base, None, unresolved_route(&base, trust_network));
+        Ok(KeyTarget {
+            link: Link::of(&client).filter(|l| *l != Link::TailscaleOff),
+            client,
+            revision: self.revision,
+            certs: None,
+            previous: None,
+            tailscale_shaped: false,
+            home: Some(name.to_owned()),
+            settings: Settings {
+                mode: Some(mode),
+                url: Some(base),
+                trust_network,
+                ..Settings::default()
+            },
+        })
+    }
+
+    fn trusts_home(&self, base: &str) -> bool {
+        self.settings
+            .home
+            .as_ref()
+            .is_some_and(|h| h.url == base && h.trust_network)
+            && Url::parse(base).is_ok_and(|u| plain_elsewhere(&u))
     }
 
     fn trusts(&self, mode: Mode, base: &str) -> bool {
@@ -2379,6 +2498,13 @@ impl Connection {
         remember: bool,
     ) -> Result<(), String> {
         self.ensure_current(&target)?;
+        if let Some(name) = target.home.take() {
+            return self.commit_home(target, name, key, remember);
+        }
+        let same = same_core(&self.settings, &target.settings);
+        if same {
+            target.settings.home = self.settings.home.clone();
+        }
         let kept = if remember {
             Some(self.keep_key(&mut target.settings, key)
                 .map_err(|why| format!("The key was not kept: {why}. Sign in again and allow the keyring, or leave \"Keep the key on this device\" unticked to use the key until the app quits."))?)
@@ -2402,6 +2528,7 @@ impl Connection {
         }
         let stale = Self::stale_entry(&self.settings, &target.settings);
         let stale_key = self.held_key();
+        let was_home = self.settings.home.clone();
         self.stop_core();
         self.gone = None;
         self.revision += 1;
@@ -2409,6 +2536,7 @@ impl Connection {
         self.client = Some(target.client);
         self.key = Some(ManagementKey::given(key.to_owned()));
         self.error = None;
+        self.shows_home = false;
         if let Some(KeptIn::File(file, refusal)) = kept {
             self.notices.push(format!(
                 "The app keeps this management key in {}, a file only you can read, {}.",
@@ -2420,6 +2548,211 @@ impl Connection {
         if let Some(account) = stale {
             self.forget_entry(account, stale_key);
         }
+        if !same {
+            self.forget_home_entry(was_home);
+        }
+        Ok(())
+    }
+
+    fn commit_home(
+        &mut self,
+        target: KeyTarget,
+        name: String,
+        key: &str,
+        remember: bool,
+    ) -> Result<(), String> {
+        let mode = target.settings.mode.ok_or("the home has no mode")?;
+        let mut next = HomeSettings {
+            url: target
+                .settings
+                .url
+                .clone()
+                .ok_or("the home has no address")?,
+            trust_network: target.settings.trust_network,
+            ..HomeSettings::default()
+        };
+        let kept = if remember {
+            Some(self.keep_at(&next.account(), key)
+                .map_err(|why| format!("The key was not kept: {why}. Switch to Home again and allow the keyring, or leave \"Keep the key on this device\" unticked to use the key until the app quits."))?)
+        } else {
+            None
+        };
+        match &kept {
+            Some(KeptIn::Keyring) => next.keyring = true,
+            Some(KeptIn::File(..)) => next.key = Some(key.to_owned()),
+            None => {}
+        }
+        let was = self.settings.home.clone();
+        let mut settings = self.settings.clone();
+        settings.home = Some(next.clone());
+        if let Err(e) = settings.save(&self.dirs.settings()) {
+            if next.keyring && !was.as_ref().is_some_and(|w| w.keyring && w.url == next.url) {
+                self.forget_entry(next.account(), Some(key.to_owned()));
+            }
+            return Err(e);
+        }
+        let stale = was
+            .filter(|w| w.keyring && !(next.keyring && w.url == next.url))
+            .map(|w| w.account());
+        let stale_key = self.home.as_ref().map(|h| h.key.current());
+        self.settings = settings;
+        self.home = Some(Home {
+            mode,
+            name,
+            client: target.client,
+            key: ManagementKey::given(key.to_owned()),
+        });
+        self.shows_home = true;
+        self.revision += 1;
+        if let Some(KeptIn::File(file, refusal)) = kept {
+            self.notices.push(format!(
+                "The app keeps the home's management key in {}, a file only you can read, {}.",
+                shown_path(&file.display().to_string()),
+                kept_in_file_because(&refusal)
+            ));
+        }
+        if let Some(account) = stale {
+            self.forget_entry(account, stale_key);
+        }
+        Ok(())
+    }
+
+    fn shown_home(&self) -> Option<&Home> {
+        self.home.as_ref().filter(|_| self.shows_home)
+    }
+
+    pub fn show_device(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
+        if std::mem::take(&mut self.shows_home) {
+            self.revision += 1;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn show_kept_home(&mut self, address: &str, name: &str) -> Result<bool, String> {
+        self.ensure_idle()?;
+        let (mode, base) = home_origin(address)?;
+        let elsewhere = self.settings.home.as_ref().is_some_and(|h| h.url != base)
+            || self.home.as_ref().is_some_and(|h| h.client.base() != base);
+        if elsewhere {
+            self.forget_home();
+        }
+        if self.home.is_none() {
+            let Some(key) = self.read_home_key() else {
+                return Ok(false);
+            };
+            let trust = self.trusts_home(&base);
+            self.home = Some(Home {
+                mode,
+                name: String::new(),
+                client: Client::routed(&base, None, unresolved_route(&base, trust)),
+                key,
+            });
+        }
+        if let Some(home) = self.home.as_mut() {
+            home.name = name.to_owned();
+        }
+        self.shows_home = true;
+        self.revision += 1;
+        Ok(true)
+    }
+
+    fn read_home_key(&mut self) -> Option<ManagementKey> {
+        let home = self.settings.home.clone()?;
+        if !home.keyring {
+            return home.key.map(ManagementKey::given);
+        }
+        match self.keyring.load_key(&home.account()) {
+            Ok(Some(key)) => Some(ManagementKey::given(key)),
+            Ok(None) => {
+                if let Some(h) = self.settings.home.as_mut() {
+                    h.keyring = false;
+                }
+                if let Err(e) = self.settings.save(&self.dirs.settings()) {
+                    eprintln!("pluxy-app: {e}");
+                }
+                None
+            }
+            Err(refusal) => {
+                eprintln!(
+                    "pluxy-app: the home's kept management key could not be read from the keyring: {}",
+                    refusal.reason()
+                );
+                None
+            }
+        }
+    }
+
+    fn forget_home(&mut self) {
+        let was = self.settings.home.take();
+        if was.is_some() {
+            if let Err(e) = self.settings.save(&self.dirs.settings()) {
+                eprintln!("pluxy-app: {e}");
+            }
+        }
+        self.forget_home_entry(was);
+    }
+
+    fn forget_home_entry(&mut self, was: Option<HomeSettings>) {
+        let held = self.home.take().map(|h| h.key.current());
+        self.shows_home = false;
+        if let Some(home) = was.filter(|h| h.keyring) {
+            self.forget_entry(home.account(), held);
+        }
+    }
+
+    fn forget_home_key(&mut self) {
+        let held = self.home.take().map(|h| h.key.current());
+        self.shows_home = false;
+        let Some(home) = self.settings.home.as_mut().filter(|h| h.keeps_key()) else {
+            return;
+        };
+        let (account, keyring) = (home.account(), home.keyring);
+        home.key = None;
+        home.keyring = false;
+        if let Err(e) = self.settings.save(&self.dirs.settings()) {
+            eprintln!("pluxy-app: {e}");
+        }
+        if keyring {
+            self.forget_entry(account, held);
+        }
+    }
+
+    fn sign_out_home(&mut self) -> Result<(), String> {
+        let Some(home) = self.settings.home.clone() else {
+            self.home = None;
+            self.shows_home = false;
+            return Ok(());
+        };
+        if home.keyring {
+            self.keyring.erase_key(&home.account()).map_err(|r| {
+                format!(
+                    "the kept key could not be removed from the keyring: {}",
+                    r.reason()
+                )
+            })?;
+        }
+        if home.keeps_key() {
+            let mut next = self.settings.clone();
+            next.home = Some(HomeSettings {
+                key: None,
+                keyring: false,
+                ..home.clone()
+            });
+            match next.save(&self.dirs.settings()) {
+                Ok(()) => self.settings = next,
+                Err(e) if home.key.is_some() => {
+                    return Err(format!("the kept key could not be removed: {e}"))
+                }
+                Err(e) => {
+                    eprintln!("pluxy-app: the kept key is out of the keyring, but {e}");
+                    self.settings = next;
+                }
+            }
+        }
+        self.home = None;
+        self.shows_home = false;
+        self.retry_keyring_removals();
         Ok(())
     }
 
@@ -2478,6 +2811,10 @@ impl Connection {
                 let client =
                     Client::routed(&base, certs, unresolved_route(&base, next.trust_network));
                 let session = if same { self.key.clone() } else { None };
+                let same_address = same_core(&self.settings, &next);
+                if same_address {
+                    next.home = self.settings.home.clone();
+                }
                 next.keyring = same && self.settings.keyring;
                 next.key = if same {
                     self.settings.key.as_ref().map(|kept| {
@@ -2501,6 +2838,7 @@ impl Connection {
                 }
                 let stale = Self::stale_entry(&self.settings, &next);
                 let stale_key = self.held_key();
+                let was_home = self.settings.home.clone();
                 self.stop_core();
                 self.gone = None;
                 self.revision += 1;
@@ -2508,18 +2846,31 @@ impl Connection {
                 self.client = Some(client);
                 self.key = session;
                 self.error = None;
+                self.shows_home = false;
                 if let Some(account) = stale {
                     self.forget_entry(account, stale_key);
+                }
+                if !same_address {
+                    self.forget_home_entry(was_home);
                 }
                 return Ok(());
             }
         }
+        let same = self.settings.mode == Some(Mode::Managed);
+        if same {
+            next.home = self.settings.home.clone();
+        }
         self.save_next(&mut next)?;
         let stale = Self::stale_entry(&self.settings, &next);
+        let was_home = self.settings.home.clone();
         self.revision += 1;
         self.settings = next;
+        self.shows_home = false;
         if let Some(account) = stale {
             self.forget_entry(account, self.held_key());
+        }
+        if !same {
+            self.forget_home_entry(was_home);
         }
         self.connect();
         self.error.clone().map_or(Ok(()), Err)
@@ -2532,18 +2883,17 @@ impl Connection {
 
     pub(crate) fn prepare_rotation(&self) -> Result<RotationTarget, Reply> {
         let base = self
-            .client
-            .as_ref()
+            .shown_client()
             .map(|c| c.base().to_string())
             .ok_or_else(|| Reply::failed(0, "unavailable", "the app is not connected to a core"))?;
-        if self.key.is_none() {
+        if self.shown_key().is_none() {
             return Err(Reply::failed(401, "unauthorized", "not signed in"));
         }
-        let local = self.key.as_ref().is_some_and(ManagementKey::is_local);
-        let kept = match self.settings.mode {
+        let local = self.holds_local_key();
+        let kept = match self.shown_mode() {
             Some(Mode::Managed) if local => "Core keeps only a hash of the new key, and the app goes on managing its core with core's local key.",
             Some(Mode::Managed) => "The app's core saves the new key in its config file.",
-            _ if self.settings.keeps_key() => {
+            _ if self.shown_keeps_key() => {
                 "The app keeps the new key on this device, as it kept the old one."
             }
             _ => "The app uses the new key until it quits; like the old one, it is not kept on this device.",
@@ -2570,9 +2920,9 @@ impl Connection {
         let reply = self
             .caller()
             .send("POST", ROTATE, Payload::Empty, Some(ROTATION_TIMEOUT));
-        let local = self.key.as_ref().is_some_and(ManagementKey::is_local);
+        let local = self.holds_local_key();
         let lost = || {
-            let recover = match self.settings.mode {
+            let recover = match self.shown_mode() {
                 Some(Mode::Managed) if local => "The app goes on managing its core with core's local key. To get a key for other programs, run pluxy key rotate-management --show-key on this computer: it makes a new key and shows it once.",
                 Some(Mode::Managed) => "Restart the core on the Connection page: the app then reads the current key from its config file.",
                 _ => "Run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new key and shows it once. Sign in with that key before rotating again.",
@@ -2604,6 +2954,10 @@ impl Connection {
             .filter(|k| usable_key(k))
             .map(str::to_owned)
             .ok_or_else(lost)?;
+        if self.shows_home {
+            let kept = self.rotated_home(&key);
+            return Ok(Rotation { key, kept });
+        }
         self.revision += 1;
         let stale_key = self.held_key();
         if !local {
@@ -2654,6 +3008,56 @@ impl Connection {
         Ok(Rotation { key, kept })
     }
 
+    fn rotated_home(&mut self, key: &str) -> Kept {
+        self.revision += 1;
+        let old = self
+            .home
+            .as_mut()
+            .map(|h| std::mem::replace(&mut h.key, ManagementKey::given(key.to_owned())).current());
+        let Some(was) = self.settings.home.clone().filter(HomeSettings::keeps_key) else {
+            return Kept::Session;
+        };
+        let mut next = HomeSettings {
+            key: None,
+            keyring: false,
+            ..was.clone()
+        };
+        let kept = self.keep_at(&next.account(), key).and_then(|place| {
+            match &place {
+                KeptIn::Keyring => next.keyring = true,
+                KeptIn::File(..) => next.key = Some(key.to_owned()),
+            }
+            if next == was {
+                return Ok(place);
+            }
+            let mut settings = self.settings.clone();
+            settings.home = Some(next.clone());
+            match settings.save(&self.dirs.settings()) {
+                Ok(()) => {
+                    self.settings = settings;
+                    Ok(place)
+                }
+                Err(e) => {
+                    if next.keyring && !was.keyring {
+                        self.forget_entry(next.account(), Some(key.to_owned()));
+                    }
+                    Err(e)
+                }
+            }
+        });
+        match kept {
+            Ok(place) => {
+                if was.keyring && !next.keyring {
+                    self.forget_entry(was.account(), old);
+                }
+                Kept::Device(place)
+            }
+            Err(e) => Kept::NotSaved(format!(
+                "The management key was rotated, but the new key could not be kept on this device ({e}). The app uses it until it quits; the kept key no longer works. Copy the new key now, fix the problem, then switch to Home again and enter the new key with \"Keep the key on this device\"."
+            )),
+        }
+    }
+
     pub fn rotate_key(&mut self) -> Result<Rotation, Reply> {
         let target = self.prepare_rotation()?;
         self.finish_rotation(target)
@@ -2662,7 +3066,11 @@ impl Connection {
     pub fn sign_out(&mut self) -> Result<(), String> {
         self.ensure_idle()?;
         self.revision += 1;
+        if self.shows_home {
+            return self.sign_out_home();
+        }
         if self.settings.mode == Some(Mode::Managed) {
+            self.forget_home_key();
             return Ok(());
         }
         self.key = None;
@@ -2687,6 +3095,7 @@ impl Connection {
                 return Err(format!("the kept key could not be removed: {e}"));
             }
         }
+        self.forget_home_key();
         Ok(())
     }
 
@@ -2696,27 +3105,68 @@ impl Connection {
     }
 
     pub fn signed_in(&self) -> bool {
-        self.key.is_some()
+        self.shown_key().is_some()
     }
 
     pub fn holds_local_key(&self) -> bool {
-        self.key.as_ref().is_some_and(ManagementKey::is_local)
+        self.shown_key().is_some_and(ManagementKey::is_local)
     }
 
     #[cfg(native_stack)]
     pub fn target(&self) -> Option<crate::vault::CoreTarget> {
         Some(crate::vault::CoreTarget {
-            mode: self.settings.mode?,
-            origin: self.client.as_ref()?.base().to_string(),
+            mode: self.shown_mode()?,
+            origin: self.shown_client()?.base().to_string(),
         })
     }
 
     pub fn serves_events_of(&self, was: &(String, Option<ManagementKey>)) -> bool {
         self.working
-            || (self.client.as_ref().is_some_and(|c| c.base() == was.0) && self.key == was.1)
+            || (self.shown_client().is_some_and(|c| c.base() == was.0)
+                && self.shown_key() == was.1.as_ref())
+    }
+
+    fn shown_client(&self) -> Option<&Client> {
+        match self.shown_home() {
+            Some(home) => Some(&home.client),
+            None => self.client.as_ref(),
+        }
+    }
+
+    fn shown_key(&self) -> Option<&ManagementKey> {
+        match self.shown_home() {
+            Some(home) => Some(&home.key),
+            None => self.key.as_ref(),
+        }
+    }
+
+    fn shown_mode(&self) -> Option<Mode> {
+        match self.shown_home() {
+            Some(home) => Some(home.mode),
+            None => self.settings.mode,
+        }
+    }
+
+    fn shown_keeps_key(&self) -> bool {
+        match self.shown_home() {
+            Some(_) => self
+                .settings
+                .home
+                .as_ref()
+                .is_some_and(HomeSettings::keeps_key),
+            None => self.settings.keeps_key(),
+        }
     }
 
     pub fn caller(&self) -> Caller {
+        if let Some(home) = self.shown_home() {
+            return Caller {
+                client: Some(home.client.clone()),
+                key: Some(home.key.clone()),
+                gone: None,
+                _hold: None,
+            };
+        }
         Caller {
             client: self.client.clone(),
             key: self.key.clone(),
@@ -2747,6 +3197,9 @@ impl Connection {
     }
 
     pub fn view(&mut self) -> View {
+        if let Some(home) = self.shown_home().cloned() {
+            return self.home_view(home);
+        }
         let core = if self.settings.mode == Some(Mode::Managed) && self.working {
             Some(CoreView {
                 state: "recovering",
@@ -2861,6 +3314,38 @@ impl Connection {
             core,
             error: self.error.clone(),
             link: self.client.as_ref().and_then(Link::of),
+            home: None,
+            version: {
+                self.views += 1;
+                self.views
+            },
+            working: self.working,
+        }
+    }
+
+    fn home_view(&mut self, home: Home) -> View {
+        let kept = self.settings.home.as_ref();
+        let target = home.client.base().to_string();
+        View {
+            mode: Some(home.mode),
+            target: Some(target.clone()),
+            signed_in: true,
+            local_key: false,
+            remembered: kept.is_some_and(HomeSettings::keeps_key),
+            keyring_pending: self.keyring_pending,
+            key_file: kept
+                .and_then(|h| h.key.as_ref())
+                .map(|_| self.dirs.settings().display().to_string()),
+            key_refused: None,
+            key_save_failed: None,
+            url: Some(target),
+            ca_file: None,
+            core_path: None,
+            core_source: None,
+            core: None,
+            error: None,
+            link: Link::of(&home.client),
+            home: Some(home.name),
             version: {
                 self.views += 1;
                 self.views
@@ -3018,7 +3503,43 @@ pub(crate) fn enter_key_planned<K: AsRef<str>>(
     route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
     ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
 ) -> (Entry, View, RecoveryPlan) {
-    let prepared = conn.when_idle().and_then(|c| c.prepare_key(change));
+    enter_key_for(conn, held, |c| c.prepare_key(change), route, ask)
+}
+
+pub(crate) fn show_home_planned<K: AsRef<str>>(
+    conn: &Shared,
+    held: &Held,
+    address: &str,
+    name: &str,
+    route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
+    ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
+) -> (Entry, View, RecoveryPlan) {
+    let shown =
+        conn.long_viewed_waiting(Duration::from_secs(60), |c| c.show_kept_home(address, name));
+    let first = match shown {
+        Ok((Ok(true), view, plan)) => return (Entry::SignedIn, view, plan),
+        Ok((Ok(false), _, plan)) => plan,
+        Ok((Err(why), view, plan)) => return (Entry::Failed(why), view, plan),
+        Err(busy) => return (Entry::Failed(busy), conn.read(), None),
+    };
+    let (entry, view, plan) = enter_key_for(
+        conn,
+        held,
+        |c| c.prepare_home_key(address, name),
+        route,
+        ask,
+    );
+    (entry, view, plan.or(first))
+}
+
+fn enter_key_for<K: AsRef<str>>(
+    conn: &Shared,
+    held: &Held,
+    prepare: impl FnOnce(&Connection) -> Result<KeyTarget, String>,
+    route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
+    ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
+) -> (Entry, View, RecoveryPlan) {
+    let prepared = conn.when_idle().and_then(|c| prepare(&c));
     let target = match prepared {
         Ok(t) => t,
         Err(why) => {
@@ -6498,6 +7019,412 @@ mod tests {
         c.bundled = None;
         c.refuse_bundled(&program).unwrap();
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn seeing(key: &str) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
+        let accepted = key.to_owned();
+        status_pluxy(Arc::new(AtomicBool::new(true)), move |k| {
+            if k == accepted {
+                "ok"
+            } else {
+                "wrong"
+            }
+        })
+    }
+
+    fn last_key(seen: &Mutex<Vec<Option<String>>>) -> Option<String> {
+        seen.lock().unwrap().last().cloned().flatten()
+    }
+
+    type Typed = Result<Option<(String, bool)>, String>;
+
+    fn typed(key: &str, keep: bool) -> impl FnOnce(String, bool) -> Typed {
+        let key = key.to_owned();
+        move |_, _| Ok(Some((key, keep)))
+    }
+
+    fn never_asked(_: String, _: bool) -> Typed {
+        Err("the key was asked for again".into())
+    }
+
+    struct Linked {
+        dir: PathBuf,
+        dirs: Dirs,
+        keyring: Arc<crate::kept_key::MemoryKeyring>,
+        conn: Shared,
+        held: Held,
+        device: String,
+        device_key: String,
+        device_seen: Arc<Mutex<Vec<Option<String>>>>,
+        home: String,
+        home_key: String,
+        home_seen: Arc<Mutex<Vec<Option<String>>>>,
+    }
+
+    impl Linked {
+        fn signed_in(name: &str, keep_device: bool) -> Linked {
+            let device_key = crate::managed::random_key();
+            let home_key = crate::managed::random_key();
+            let (device, device_seen) = seeing(&device_key);
+            let (home, home_seen) = seeing(&home_key);
+            let (dir, dirs) = keyring_dirs(name);
+            let keyring = crate::kept_key::MemoryKeyring::shared();
+            let conn = Shared::new(open_keyring(&dirs, &keyring));
+            let held = Held::default();
+            let (entry, _) = enter_key(
+                &conn,
+                &held,
+                Some(local(&device)),
+                KeyTarget::route,
+                typed(&device_key, keep_device),
+            );
+            assert_eq!(entry, Entry::SignedIn);
+            Linked {
+                dir,
+                dirs,
+                keyring,
+                conn,
+                held,
+                device,
+                device_key,
+                device_seen,
+                home,
+                home_key,
+                home_seen,
+            }
+        }
+
+        fn show_home(&self, ask: impl FnOnce(String, bool) -> Typed) -> (Entry, View) {
+            let (entry, view, _) = show_home_planned(
+                &self.conn,
+                &self.held,
+                &self.home,
+                "server",
+                KeyTarget::route,
+                ask,
+            );
+            (entry, view)
+        }
+
+        fn show_device(&self) -> View {
+            let (shown, view, _) = self.conn.long_viewed(|c| c.show_device()).unwrap();
+            shown.unwrap();
+            view
+        }
+
+        fn sign_out(&self) -> View {
+            let (out, view, _) = self.conn.long_viewed(|c| c.sign_out()).unwrap();
+            out.unwrap();
+            view
+        }
+
+        fn home_entry(&self) -> Option<String> {
+            self.keyring.entry_for(&format!("home:{}", self.home))
+        }
+
+        fn device_entry(&self) -> Option<String> {
+            self.keyring.entry_for(&format!("local:{}", self.device))
+        }
+
+        fn saved(&self) -> Settings {
+            Settings::load(&self.dirs.settings()).unwrap()
+        }
+
+        fn answers_with(&self) -> (Option<String>, Option<String>) {
+            let status = self
+                .conn
+                .grab()
+                .caller()
+                .call("GET", "/status", None)
+                .status;
+            assert_eq!(status, 200);
+            (last_key(&self.device_seen), last_key(&self.home_seen))
+        }
+    }
+
+    impl Drop for Linked {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn the_home_is_shown_beside_the_device_and_each_key_is_asked_for_once() {
+        let l = Linked::signed_in("home-both", true);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let home_key = l.home_key.clone();
+        let (entry, view) = l.show_home(|summary, _| {
+            asked.borrow_mut().push(summary);
+            Ok(Some((home_key, true)))
+        });
+        assert_eq!(entry, Entry::SignedIn);
+        assert_eq!(view.target.as_deref(), Some(l.home.as_str()));
+        assert_eq!(view.home.as_deref(), Some("server"));
+        assert_eq!(view.mode, Some(Mode::Local));
+        assert!(view.signed_in && view.remembered && view.core.is_none());
+        let summary = asked.borrow().join("\n");
+        assert!(
+            summary.contains(&format!("Key for {}", l.home))
+                && summary.contains(
+                    "Shows Home · server in this app. This device's pluxy keeps running."
+                )
+                && !summary.contains("Switches from"),
+            "{summary}"
+        );
+        assert_eq!(l.home_entry(), Some(l.home_key.clone()));
+        assert_eq!(l.device_entry(), Some(l.device_key.clone()));
+        let text = fs::read_to_string(l.dirs.settings()).unwrap();
+        assert!(
+            !text.contains(&l.home_key) && !text.contains(&l.device_key),
+            "{text}"
+        );
+        let saved = l.saved();
+        assert_eq!(saved.mode, Some(Mode::Local));
+        assert_eq!(saved.url.as_deref(), Some(l.device.as_str()));
+        assert_eq!(
+            saved.home,
+            Some(HomeSettings {
+                url: l.home.clone(),
+                keyring: true,
+                ..HomeSettings::default()
+            })
+        );
+        let home_bearer = Some(format!("Bearer {}", l.home_key));
+        let device_bearer = Some(format!("Bearer {}", l.device_key));
+        assert_eq!(l.answers_with().1, home_bearer);
+
+        let view = l.show_device();
+        assert_eq!(view.target.as_deref(), Some(l.device.as_str()));
+        assert!(view.signed_in && view.home.is_none());
+        let before = l.home_seen.lock().unwrap().len();
+        assert_eq!(l.answers_with().0, device_bearer);
+        assert_eq!(l.home_seen.lock().unwrap().len(), before);
+
+        let (entry, view) = l.show_home(never_asked);
+        assert_eq!(entry, Entry::SignedIn);
+        assert_eq!(view.target.as_deref(), Some(l.home.as_str()));
+        assert_eq!(asked.borrow().len(), 1);
+
+        *l.conn.grab() = open_keyring(&l.dirs, &l.keyring);
+        assert_eq!(l.conn.read().target.as_deref(), Some(l.device.as_str()));
+        assert_eq!(l.conn.read().home, None);
+        let (entry, view) = l.show_home(never_asked);
+        assert_eq!(entry, Entry::SignedIn);
+        assert_eq!(view.home.as_deref(), Some("server"));
+        assert_eq!(l.answers_with().1, home_bearer);
+
+        assert_eq!(l.conn.grab().erase_kept_keys(), Ok(2));
+        assert!(l.keyring.accounts().is_empty());
+    }
+
+    #[test]
+    fn signing_out_of_the_home_removes_its_key_and_signing_out_of_the_device_removes_both() {
+        let l = Linked::signed_in("home-out", true);
+        assert_eq!(l.show_home(typed(&l.home_key, true)).0, Entry::SignedIn);
+        let view = l.sign_out();
+        assert_eq!(view.target.as_deref(), Some(l.device.as_str()));
+        assert!(view.signed_in && view.home.is_none());
+        assert_eq!(l.home_entry(), None);
+        assert_eq!(l.device_entry(), Some(l.device_key.clone()));
+        assert!(!l.saved().home.unwrap().keeps_key());
+        assert!(matches!(l.show_home(never_asked).0, Entry::Failed(_)));
+        assert_eq!(l.conn.read().target.as_deref(), Some(l.device.as_str()));
+
+        assert_eq!(l.show_home(typed(&l.home_key, true)).0, Entry::SignedIn);
+        l.show_device();
+        let view = l.sign_out();
+        assert!(!view.signed_in && view.home.is_none());
+        assert!(
+            l.keyring.accounts().is_empty(),
+            "{:?}",
+            l.keyring.accounts()
+        );
+        let saved = l.saved();
+        assert!(!saved.keeps_key() && !saved.home.unwrap().keeps_key());
+        assert!(l.conn.grab().home.is_none());
+    }
+
+    #[test]
+    fn a_home_key_the_keyring_will_not_erase_at_sign_out_is_kept_for_removal() {
+        let l = Linked::signed_in("home-erase", false);
+        assert_eq!(l.show_home(typed(&l.home_key, true)).0, Entry::SignedIn);
+        l.show_device();
+        l.keyring
+            .refuse_erase_with(Some(KeyringRefusal::Locked("the keyring is locked".into())));
+        l.sign_out();
+        assert_eq!(l.home_entry(), Some(l.home_key.clone()));
+        assert_eq!(removals(&l.dirs), [format!("home:{}", l.home)]);
+        assert_eq!(
+            l.conn.grab().take_keyring_notices(),
+            [format!("The app could not remove the management key it kept for {} from this computer's keyring (the keyring is locked). It tries again the next time it can use the keyring.", l.home)]
+        );
+        l.keyring.refuse_erase_with(None);
+        assert_eq!(l.conn.grab().erase_kept_keys(), Ok(1));
+        assert!(l.keyring.accounts().is_empty());
+    }
+
+    #[test]
+    fn connecting_the_app_to_another_core_forgets_the_home_and_its_kept_key() {
+        let forgotten = |l: &Linked, view: &View, other: &str| {
+            assert_eq!(view.target.as_deref(), Some(other));
+            assert!(view.home.is_none());
+            assert_eq!(l.home_entry(), None);
+            assert_eq!(l.device_entry(), None);
+            assert_eq!(l.saved().home, None);
+            assert!(l.conn.grab().home.is_none());
+        };
+
+        let l = Linked::signed_in("home-change", true);
+        assert_eq!(l.show_home(typed(&l.home_key, true)).0, Entry::SignedIn);
+        let (changed, view, _) = l.conn.long_viewed(|c| c.change(local(&l.device))).unwrap();
+        changed.unwrap();
+        assert_eq!(view.target.as_deref(), Some(l.device.as_str()));
+        assert!(view.home.is_none());
+        assert_eq!(l.home_entry(), Some(l.home_key.clone()));
+        assert_eq!(l.show_home(never_asked).0, Entry::SignedIn);
+        let other = accepting(&crate::managed::random_key());
+        let (changed, view, _) = l.conn.long_viewed(|c| c.change(local(&other))).unwrap();
+        changed.unwrap();
+        forgotten(&l, &view, &other);
+
+        let l = Linked::signed_in("home-enter", true);
+        assert_eq!(l.show_home(typed(&l.home_key, true)).0, Entry::SignedIn);
+        let other_key = crate::managed::random_key();
+        let other = accepting(&other_key);
+        let (entry, view) = enter_key(
+            &l.conn,
+            &l.held,
+            Some(local(&other)),
+            KeyTarget::route,
+            typed(&other_key, true),
+        );
+        assert_eq!(entry, Entry::SignedIn);
+        forgotten(&l, &view, &other);
+    }
+
+    #[test]
+    fn with_no_keyring_the_home_key_stays_in_the_private_file() {
+        let l = Linked::signed_in("home-file", false);
+        l.keyring
+            .refuse_with(Some(KeyringRefusal::Absent("no Secret Service".into())));
+        let (entry, view) = l.show_home(typed(&l.home_key, true));
+        assert_eq!(entry, Entry::SignedIn);
+        assert_eq!(view.key_file, Some(l.dirs.settings().display().to_string()));
+        assert!(view.remembered);
+        let saved = l.saved();
+        assert_eq!(
+            saved.home.as_ref().unwrap().key.as_deref(),
+            Some(l.home_key.as_str())
+        );
+        assert!(!saved.home.unwrap().keyring && saved.key.is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(l.dirs.settings())
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert_eq!(
+            l.conn.grab().take_keyring_notices(),
+            [format!(
+                "The app keeps the home's management key in {}, a file only you can read, because this computer has no keyring the app can use.",
+                l.dirs.settings().display()
+            )]
+        );
+        l.show_device();
+        assert_eq!(l.show_home(never_asked).0, Entry::SignedIn);
+        l.sign_out();
+        let text = fs::read_to_string(l.dirs.settings()).unwrap();
+        assert!(!text.contains(&l.home_key), "{text}");
+    }
+
+    #[test]
+    fn a_home_key_the_keyring_refuses_or_the_home_refuses_changes_nothing() {
+        let l = Linked::signed_in("home-refused", false);
+        let before = l.conn.read();
+        l.keyring.refuse_with(Some(KeyringRefusal::Locked(
+            "the unlock prompt was closed".into(),
+        )));
+        let (entry, view) = l.show_home(typed(&l.home_key, true));
+        let Entry::Failed(why) = entry else {
+            panic!("{entry:?}")
+        };
+        assert!(
+            why.starts_with(
+                "The key was not kept: the unlock prompt was closed. Switch to Home again"
+            ),
+            "{why}"
+        );
+        assert_eq!(view, before);
+        assert!(l.keyring.accounts().is_empty());
+        assert_eq!(l.saved().home, None);
+
+        l.keyring.refuse_with(None);
+        l.held.drop_key();
+        let (entry, view) = l.show_home(typed("not the home's key", true));
+        assert_eq!(entry, Entry::WrongKey(KEY_REFUSED.into()));
+        assert_eq!(view, before);
+        assert!(l.keyring.accounts().is_empty());
+        assert_eq!(l.saved().home, None);
+    }
+
+    #[test]
+    fn a_rotation_while_the_home_is_shown_replaces_the_homes_kept_key() {
+        let new = crate::managed::random_key();
+        let (home, _done, server) = one_rotation(Some(format!(r#"{{"value":"{new}"}}"#)));
+        let (dir, dirs) = keyring_dirs("home-rotate");
+        let keyring = crate::kept_key::MemoryKeyring::shared();
+        let mut c = open_keyring(&dirs, &keyring);
+        let target = c.prepare_home_key(&home, "server").unwrap();
+        c.commit_key(target, "the-old-home-key", true).unwrap();
+        let rotation = c.rotate_key().unwrap();
+        server.join().unwrap();
+        assert_eq!(rotation.key, new);
+        assert_eq!(rotation.kept, Kept::Device(KeptIn::Keyring));
+        assert_eq!(
+            keyring.entry_for(&format!("home:{home}")),
+            Some(new.clone())
+        );
+        assert_eq!(c.home.as_ref().map(|h| h.key.current()), Some(new));
+        assert_eq!(c.view().home.as_deref(), Some("server"));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_homes_name_cannot_add_lines_to_the_key_window() {
+        let (dir, conn) = unchosen();
+        let target = conn
+            .grab()
+            .prepare_home_key("http://127.0.0.1:7589", "server\nKey for https://elsewhere")
+            .unwrap();
+        let summary = target.summary();
+        assert_eq!(
+            summary.lines().collect::<Vec<_>>(),
+            [
+                "Key for http://127.0.0.1:7589",
+                "Shows Home · server\\u{a}Key for https://elsewhere in this app. This device's pluxy keeps running.",
+            ]
+        );
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_home_address_is_on_this_computer_or_another() {
+        assert_eq!(
+            home_origin("127.0.0.1:7589").unwrap(),
+            (Mode::Local, "http://127.0.0.1:7589".into())
+        );
+        assert_eq!(
+            home_origin("http://100.101.102.103:7589/").unwrap(),
+            (Mode::Remote, "http://100.101.102.103:7589".into())
+        );
+        assert_eq!(
+            home_origin("https://home.example").unwrap(),
+            (Mode::Remote, "https://home.example".into())
+        );
+        assert!(home_origin("http://100.101.102.103:7589/panel/").is_err());
     }
 }
 

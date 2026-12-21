@@ -971,6 +971,10 @@
     padding: 0;
   }
 
+  .shell[data-frame="rail"] .switcher[data-view] > .switcher-name + .icon {
+    display: none;
+  }
+
   .shell[data-frame="rail"] .switcher-name {
     position: absolute;
     width: 1px;
@@ -1046,6 +1050,28 @@
 
   :is(.switcher-copy, .switcher-item):hover {
     background: color-mix(in srgb, var(--px-color-text) 7%, transparent);
+  }
+
+  button.sb-view-item {
+    width: 100%;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  button.sb-view-item:hover {
+    background: var(--px-color-row-hover);
+  }
+
+  button.sb-view-item:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: -2px;
+  }
+
+  .switcher-menu > .sb-view-menu {
+    margin-bottom: calc(var(--s) * 1);
   }
 
   .switcher-note,
