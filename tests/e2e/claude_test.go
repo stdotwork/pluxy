@@ -263,6 +263,11 @@ func TestClaudeSetupTokenIsCheckedAndAddedOnce(t *testing.T) {
 	if state, code, _ := signIn("setup", token); state != "done" {
 		t.Fatalf("a working setup token ended %s (%s)", state, code)
 	}
+	before := len(srv.Requests())
+	check := runCLI(t, nil, "account", "test", "setup", "--url", base, "--key", managementKey)
+	if check.code == 0 || !strings.Contains(check.stderr, "quota check failed") || len(srv.Requests()) != before {
+		t.Fatalf("inference-only token: %+v, want a failed quota check without a message", check)
+	}
 	if state, code, sameAs := signIn("setup-again", token); state != "failed" || code != "same_account" || sameAs != "setup" {
 		t.Errorf("the same setup token again ended %s (%s, same as %q), want same_account naming setup", state, code, sameAs)
 	}
@@ -319,6 +324,10 @@ func TestClaudeSetupTokenStoredAsAKeyIsASubscription(t *testing.T) {
 			if a := list.Accounts[0]; a.ID != "stored" || a.Kind != "oauth" {
 				t.Errorf("account = %+v, want the setup token listed as oauth", a)
 			}
+			check := runCLI(t, nil, "account", "test", "stored", "--url", base, "--key", managementKey)
+			if check.code != 0 || !strings.Contains(check.stdout, "quota checked") || len(srv.Requests()) != 0 {
+				t.Fatalf("stored setup token: %+v, want a quota check without a message", check)
+			}
 			if code, body := postClaudeCode(t, base); code != http.StatusOK {
 				t.Fatalf("Claude Code request: status %d: %s", code, body)
 			}
@@ -369,6 +378,10 @@ func TestClaudeAPIKey(t *testing.T) {
 	}
 	if v := got.Header.Get("Anthropic-Beta"); v != "claude-code-20250219,interleaved-thinking-2025-05-14" {
 		t.Errorf("upstream Anthropic-Beta = %q, want the client's", v)
+	}
+	check := runCLI(t, nil, "account", "test", "key", "--url", base, "--key", managementKey)
+	if check.code != 0 || !strings.Contains(check.stdout, "answered") || len(srv.Requests()) != 2 {
+		t.Fatalf("API key test: %+v, want a model reply", check)
 	}
 }
 
@@ -494,5 +507,34 @@ func TestSignInPageSaysWhenTheAccountIsAlreadyAdded(t *testing.T) {
 	}
 	if strings.Contains(string(page), "Signed in.") {
 		t.Errorf("the page the browser got says signed in: %q", page)
+	}
+}
+
+func TestClaudeSubscriptionAccountCheck(t *testing.T) {
+	t.Parallel()
+	srv := claudetest.New(t)
+	base := startClaudeCore(t)
+	subscriptionLogin(t, base, srv, "max")
+	for range 2 {
+		before := len(srv.OAuthRequests())
+		r := runCLI(t, nil, "account", "test", "max", "--url", base, "--key", managementKey)
+		if r.code != 0 || !strings.Contains(r.stdout, "quota") || !strings.Contains(r.stdout, "63%") {
+			t.Fatalf("account test: %+v", r)
+		}
+		calls := srv.OAuthRequests()[before:]
+		if len(calls) == 0 || calls[0].Prefix != "/api/oauth/usage" || len(srv.Requests()) != 0 {
+			t.Fatalf("got %d OAuth calls and %d messages, want fresh usage and no messages", len(calls), len(srv.Requests()))
+		}
+	}
+	r := runCLI(t, nil, "account", "test", "max", "--model", "claude-opus-4-6", "--url", base, "--key", managementKey)
+	if r.code != 0 || !strings.Contains(r.stdout, "answered") || len(srv.Requests()) != 1 {
+		t.Fatalf("explicit model test: %+v, want one message", r)
+	}
+	if code := manage(t, base, "PATCH", "/accounts/max", map[string]any{"disabled": true}, nil); code != http.StatusOK {
+		t.Fatalf("disable: status %d", code)
+	}
+	before := len(srv.OAuthRequests())
+	if code := manage(t, base, "POST", "/accounts/max/test", nil, nil); code != http.StatusConflict || len(srv.OAuthRequests()) != before {
+		t.Fatalf("disabled check: status %d, want conflict without a quota read", code)
 	}
 }

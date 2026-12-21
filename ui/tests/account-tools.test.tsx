@@ -239,7 +239,7 @@ test("Cancel on a sign-in with one way to sign in stops it and leaves the sign-i
 });
 
 test("Send a test request sends the model chosen in Test with", async () => {
-  const page = await open(account());
+  const page = await open(account({ kind: "api_key" }));
   const select = all(page.root, "select")[0];
   if (!select) throw new Error("no Test with select");
   expect(page.text()).toContain("Uses one request.");
@@ -254,11 +254,25 @@ test("Send a test request sends the model chosen in Test with", async () => {
   expect(page.text()).toContain("420 ms");
 });
 
+test("a Claude subscription quota check reports missing permissions without asking for sign-in", async () => {
+  const page = await open(account(), undefined, {
+    reply: (c) =>
+      c.method === "GET" && c.path === "/accounts/acc-1/quota"
+        ? { status: 502, error: { code: "permission", message: "This token cannot read usage." } }
+        : undefined,
+  });
+  await click(button(page.root, "Check subscription quota"));
+  expect(page.text()).toContain("Quota access denied. This token cannot read usage.");
+  expect(page.text()).not.toContain("Sign-in refused");
+  expect(page.changes()).toEqual([]);
+});
+
 test("a turned-off account's page does not ask for its models, and says to turn it on to see them", async () => {
   const page = await open(account({ disabled: true }));
   await painted();
   expect(page.calls.some((c) => c.path === "/accounts/acc-1/models")).toBe(false);
   expect(page.text()).toContain("It is turned off. Turn it on to see the models it serves.");
+  expect(button(page.root, "Check subscription quota").disabled).toBe(true);
 });
 
 const savedInFile =
@@ -411,7 +425,7 @@ test("privacy mode masks the owner's address in model names: the week's bars, th
     latency_ms: 300,
     failed: false,
   };
-  const page = await open(account({ label: "alice.smith@example.com" }), undefined, {
+  const page = await open(account({ kind: "api_key", label: "alice.smith@example.com" }), undefined, {
     privacy: true,
     models: [model],
     usage: [
@@ -772,16 +786,22 @@ test("a quota-only account's page shows the chip, and its switch sends quota_onl
   expect(page.changes()).toEqual([{ method: "PATCH", path: "/accounts/acc-1", body: { quota_only: false } }]);
 });
 
-test("a quota-only account's page offers no test request; one that takes requests does", async () => {
+test("a quota-only account offers no test; a Claude subscription checks quota and an API key sends a request", async () => {
   const watched = await open(account({ quota_only: true }));
   await painted();
   expect(controls(watched.root, "Send a test request")).toHaveLength(0);
+  expect(controls(watched.root, "Check subscription quota")).toHaveLength(0);
   expect(watched.root.textContent).not.toContain("Test with");
   expect(watched.root.textContent).toContain("Models it serves");
   restoreDom();
-  const working = await open(account());
+  const working = await open(account({ kind: "api_key" }));
   await painted();
   expect(controls(working.root, "Send a test request")).toHaveLength(1);
+  restoreDom();
+  const subscription = await open(account());
+  await painted();
+  expect(controls(subscription.root, "Check subscription quota")).toHaveLength(1);
+  expect(subscription.root.textContent).not.toContain("Test with");
 });
 
 test("an account that takes requests can be switched to only show its quota, and has no chip", async () => {

@@ -325,9 +325,9 @@ var commands = []command{
 	accountSwitch("disable", true, "turn an account off"),
 	{words: "account clear", args: []string{"id"}, routes: []string{"POST /accounts/{id}/cooldown/reset"}, summary: "forget what routing holds against an account",
 		run: runAccountClear},
-	{words: "account test", args: []string{"id"}, routes: []string{"POST /accounts/{id}/test"}, summary: "send one small request through an account", readOnly: true,
+	{words: "account test", args: []string{"id"}, routes: []string{"POST /accounts/{id}/test"}, summary: "check Claude subscription quota or send one small request", readOnly: true,
 		flags: func(fs *flag.FlagSet, o *opts) {
-			fs.StringVar(&o.model, "model", "", "the model to ask (default: one the account serves)")
+			fs.StringVar(&o.model, "model", "", "send a request to this model even for a Claude subscription")
 		},
 		run: runAccountTest},
 	{words: "account quota", args: []string{"id"}, routes: []string{"GET /accounts/{id}/quota"}, summary: "an account's usage windows, as its provider reports them",
