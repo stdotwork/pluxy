@@ -1,0 +1,221 @@
+package sdk
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stdotwork/pluxy/internal/zstd/zstdtest"
+	"github.com/stdotwork/pluxy/sdk/payload"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+)
+
+type receivedBody struct {
+	encoding string
+	sent     int
+	body     string
+}
+
+func compressedUpstream(t *testing.T, refuse bool) (string, func() []receivedBody) {
+	t.Helper()
+	var mu sync.Mutex
+	var got []receivedBody
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil || int64(len(raw)) != r.ContentLength {
+			t.Errorf("read %d bytes of a Content-Length of %d: %v", len(raw), r.ContentLength, err)
+		}
+		rec := receivedBody{encoding: r.Header.Get("Content-Encoding"), sent: len(raw)}
+		plain := raw
+		switch rec.encoding {
+		case "gzip":
+			zr, err := gzip.NewReader(bytes.NewReader(raw))
+			if err != nil {
+				t.Errorf("the body is not gzip: %v", err)
+				return
+			}
+			if plain, err = io.ReadAll(zr); err != nil {
+				t.Errorf("the gzip body does not decode: %v", err)
+			}
+		case "zstd":
+			if plain, err = zstdtest.Decompress(raw); err != nil {
+				t.Errorf("the zstd body does not decode: %v", err)
+			}
+		}
+		rec.body = string(plain)
+		mu.Lock()
+		got = append(got, rec)
+		mu.Unlock()
+		if refuse && rec.encoding != "" {
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, func() []receivedBody {
+		mu.Lock()
+		defer mu.Unlock()
+		return got
+	}
+}
+
+func eachCoding(t *testing.T, test func(t *testing.T, name string, with func(context.Context) context.Context)) {
+	for name, with := range map[string]func(context.Context) context.Context{"gzip": WithGzipBody, "zstd": WithZstdBody} {
+		t.Run(name, func(t *testing.T) { test(t, name, with) })
+	}
+}
+
+func jsonOfSize(n int) string {
+	const open, end = `{"text":"`, `"}`
+	return open + strings.Repeat("the same words ", n/15+1)[:n-len(open)-len(end)] + end
+}
+
+func sendBody(t *testing.T, c *http.Client, ctx context.Context, url, body string, change func(*http.Request)) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if change != nil {
+		change(req)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestLargeJSONIsCompressed(t *testing.T) {
+	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
+		incompressible := make([]byte, minCompressedBody)
+		rng := rand.NewChaCha8([32]byte{1})
+		_, _ = rng.Read(incompressible)
+		for name, tc := range map[string]struct {
+			body       string
+			off        bool
+			change     func(*http.Request)
+			compressed bool
+		}{
+			"at the limit":        {body: jsonOfSize(minCompressedBody), compressed: true},
+			"large":               {body: jsonOfSize(300 << 10), compressed: true},
+			"below the limit":     {body: jsonOfSize(minCompressedBody - 1)},
+			"not asked for":       {body: jsonOfSize(300 << 10), off: true},
+			"does not compress":   {body: string(incompressible)},
+			"not JSON":            {body: jsonOfSize(300 << 10), change: func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }},
+			"already encoded":     {body: jsonOfSize(300 << 10), change: func(r *http.Request) { r.Header.Set("Content-Encoding", "br") }},
+			"cannot be read anew": {body: jsonOfSize(300 << 10), change: func(r *http.Request) { r.GetBody = nil }},
+		} {
+			t.Run(name, func(t *testing.T) {
+				url, received := compressedUpstream(t, false)
+				ctx := context.Background()
+				if !tc.off {
+					ctx = with(ctx)
+				}
+				var header http.Header
+				sendBody(t, NewClient(), ctx, url, tc.body, func(r *http.Request) {
+					if tc.change != nil {
+						tc.change(r)
+					}
+					header = r.Header
+				})
+				got := received()
+				if len(got) != 1 || got[0].body != tc.body {
+					t.Fatalf("the upstream got %d requests, or another body", len(got))
+				}
+				if (got[0].encoding == coding) != tc.compressed {
+					t.Fatalf("Content-Encoding %q, want %s: %v", got[0].encoding, coding, tc.compressed)
+				}
+				if tc.compressed && got[0].sent > len(tc.body)/2 {
+					t.Errorf("sent %d of %d bytes", got[0].sent, len(tc.body))
+				}
+				if header.Get("Content-Encoding") == coding {
+					t.Error("the caller's headers were changed")
+				}
+			})
+		}
+	})
+}
+
+func TestRefusedCompressedBodyIsSentPlainFromThenOn(t *testing.T) {
+	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
+		url, received := compressedUpstream(t, true)
+		c := NewClient()
+		body := jsonOfSize(100 << 10)
+		for range 2 {
+			if status := sendBody(t, c, with(context.Background()), url, body, nil); status != http.StatusOK {
+				t.Fatalf("status %d", status)
+			}
+		}
+		var encodings []string
+		for _, r := range received() {
+			if r.body != body {
+				t.Fatal("the upstream got another body")
+			}
+			encodings = append(encodings, r.encoding)
+		}
+		if fmt.Sprint(encodings) != "["+coding+"  ]" {
+			t.Fatalf("encodings %q, want one compressed attempt, its plain resend and a plain second request", encodings)
+		}
+	})
+}
+
+func TestCompressionComesAfterPayloadRulesAndCaptureStaysReadable(t *testing.T) {
+	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
+		url, received := compressedUpstream(t, false)
+		body := jsonOfSize(100 << 10)
+		rules := &payload.Rules{Override: []payload.Rule{{Models: []payload.Model{{}}, Params: map[string]any{"added": true}}}}
+		ruled, _ := payload.Apply(rules, []byte(body), payload.Input{Selected: true})
+		want := string(ruled)
+		if !strings.Contains(want, `"added"`) {
+			t.Fatal("the payload rule changed nothing")
+		}
+		ctx, capture := withUpstreamInfo(context.Background(), protocol.Call{Op: protocol.OpGenerate, Capture: true, Payload: rules})
+		sendBody(t, NewClient(), with(ctx), url, body, nil)
+		got := received()
+		if len(got) != 1 || got[0].encoding != coding || got[0].body != want {
+			t.Fatalf("the upstream got %d requests, want one compressed body with the payload rule applied", len(got))
+		}
+		d := capture.take()
+		if d == nil || len(d.Upstream) != 1 {
+			t.Fatal("nothing captured")
+		}
+		r := d.Upstream[0].Request
+		if r.BodySize != int64(len(want)) || r.BodyStopped || !strings.HasPrefix(want, r.Body) || !strings.HasSuffix(want, r.BodyEnd) {
+			t.Fatalf("captured %d bytes (stopped: %v) starting %.40q, want the %d plain bytes", r.BodySize, r.BodyStopped, r.Body, len(want))
+		}
+	})
+}
+
+func TestConcurrentCompressedRequestsKeepTheirOwnBodies(t *testing.T) {
+	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
+		url, received := compressedUpstream(t, false)
+		c := NewClient()
+		var wg sync.WaitGroup
+		want := map[string]bool{}
+		for i := range 16 {
+			body := fmt.Sprintf(`{"n":%d,"text":%q}`, i, strings.Repeat(fmt.Sprintf("words of %d ", i), 5000))
+			want[body] = true
+			wg.Go(func() { sendBody(t, c, with(context.Background()), url, body, nil) })
+		}
+		wg.Wait()
+		for _, r := range received() {
+			if r.encoding != coding || !want[r.body] {
+				t.Fatal("a request arrived with another request's body, or uncompressed")
+			}
+			delete(want, r.body)
+		}
+		if len(want) != 0 {
+			t.Fatalf("%d bodies never arrived", len(want))
+		}
+	})
+}
