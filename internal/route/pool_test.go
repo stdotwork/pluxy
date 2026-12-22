@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -384,6 +385,47 @@ func TestAPoolCountsOnceTowardTheProviderPause(t *testing.T) {
 	m.sent = nil
 	wantPaused(t, []llm.Event{m.ask(h.req("pub"))})
 	m.want()
+}
+
+func TestPoolRequestsCutTogetherCountAsOneFailure(t *testing.T) {
+	const streams = 30
+	r, err := New(noBlocks(Config{}), []Account{pooled("p", "m1", "m2", "m3")}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent, ended sync.WaitGroup
+	sent.Add(streams)
+	for range streams {
+		ended.Go(func() {
+			attempts := 0
+			c := r.Generate(context.Background(), Request{
+				LLM: llm.Request{Model: "pub"},
+				Attempt: func(context.Context, string, protocol.Account, llm.Request) Stream {
+					if attempts++; attempts == 1 {
+						sent.Done()
+						sent.Wait()
+					}
+					return &fakeStream{events: serverError()}
+				},
+			})
+			defer c.Close()
+			c.Next()
+			if attempts != 3 {
+				t.Errorf("a request tried %d members, want 3", attempts)
+			}
+		})
+	}
+	ended.Wait()
+	r.state.mu.Lock()
+	defer r.state.mu.Unlock()
+	for _, p := range r.state.pauses {
+		if p.fails != 1 || !p.until.IsZero() {
+			t.Errorf("counted %d failures, paused until %v; want 1 and no pause", p.fails, p.until)
+		}
+	}
+	if len(r.state.pauses) != 1 {
+		t.Errorf("%d pause records, want 1", len(r.state.pauses))
+	}
 }
 
 func TestAPoolAndAnotherAccountCountOnceEach(t *testing.T) {
