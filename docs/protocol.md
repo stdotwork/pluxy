@@ -704,14 +704,15 @@ decide. Two built-in extensions resend once, before any content has been sent to
 
 The Go SDK also sends a request once more by itself, below the handler, when it went out on a reused
 connection that then failed before any reply byte: usually the server, a load balancer or a NAT had
-dropped the idle connection. An HTTP/2 stream that failed by itself, as when the server
-reset it, is not sent again. The second send uses a connection
-of its own, within the same `timeouts`, and the call's capture shows the two as one exchange. An
-upstream that ran the first send and then closed the connection without a reply byte runs, and may
-bill, the request twice. So only calls that ask a model something are sent again: `generate`,
-`count_tokens`, session turns, and `endpoint` calls that compact, count input tokens or embed. Calls
-that make something upstream (images, videos, files, batches), other operations, requests sent
-through `sdk.TrackSend`, and requests that one of the `timeouts` ended or that were cancelled are not.
+dropped the idle connection. Having seen no reply byte does not prove that the provider did not run
+the request, so it may run it, and bill it, twice. The second send uses a connection of its own,
+within the same `timeouts`, and the call's capture shows the two as one exchange. Only calls that ask
+a model something are sent again: `generate`, `count_tokens`, session turns, and `endpoint` calls that
+compact, count input tokens or embed. These are not: calls that make something upstream (images,
+videos, files, batches), other operations, requests sent through `sdk.TrackSend`, requests that one of
+the `timeouts` ended or that were cancelled, requests whose own body could not be read, and an HTTP/2
+stream that failed by itself, as when the server reset it. The request's `GetBody` must return a new
+reader of the whole body each time.
 
 ### `count_tokens`
 

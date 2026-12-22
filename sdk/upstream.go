@@ -39,7 +39,20 @@ import (
 // passes it to ApplyPayload (protocol minor version 15). A call core asks to capture (protocol
 // minor version 13) records each request and what came back, without its secrets, and the SDK
 // reports them to core before the call's terminal event; a response body is recorded as it is
-// read, its start and end only. Use the handler's context on requests so the transport can
+// read, its start and end only.
+//
+// A model request whose reused connection failed before any reply byte is sent once more, on a
+// connection of its own made as for a tracked request: the server or something on the way had
+// usually dropped the idle connection. Having seen no reply byte does not prove that the provider
+// did not run the request, so it may run it, and bill it, twice. This covers a POST with GetBody in
+// a generate, count or session turn call and in an endpoint call that compacts, counts input tokens
+// or embeds. It never covers a tracked request, one that one of the call's timeouts ended, one that
+// was cancelled, one whose body could not be read or did not match its ContentLength, or an HTTP/2
+// stream that failed by itself, as when the server reset it. GetBody must return a new reader of
+// the whole body each time. Both sends share the call's timeouts and one entry in its capture. When
+// the second send fails too, the error wraps the first one's only.
+//
+// Use the handler's context on requests so the transport can
 // access UpstreamInfo and core's cancellation: a request without it uses no proxy, no headers
 // and no payload rules and is not recorded. A request tracked with TrackSend or TrackSendContext
 // goes through a copy of base made for it alone, through the account's proxy if it has one, with
@@ -47,16 +60,6 @@ import (
 // what it opened once the request failed or its response body is closed. The copies use
 // base.Clone, which does not carry protocols registered on base with RegisterProtocol: proxied
 // and tracked requests go without them.
-//
-// A model request whose reused connection failed before any reply byte is sent once more, on a
-// connection of its own made as for a tracked request: the server or something on the way had
-// usually dropped the idle connection. An HTTP/2 stream that failed by itself, as when the
-// server reset it, is not sent again. A server that ran the request and then closed the
-// connection without a reply gets it twice. This covers a POST with GetBody in a generate, count or
-// session turn call and in an endpoint call that compacts, counts input tokens or embeds, never a
-// tracked request, one that one of the call's timeouts ended or one that was cancelled. Both sends share the call's
-// timeouts and one entry in its capture. When the second send fails too, the error wraps the
-// first one's only.
 // base must be non-nil and must not be changed after use.
 func Upstream(base *http.Transport) http.RoundTripper {
 	upstreamUsed.Store(true)
@@ -106,16 +109,13 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if wantsNewConn(req.Context()) {
 		rt, err = t.oneShot(info.ProxyURL)
 	} else {
-		rt, err = t.transport(info.ProxyURL)
+		rt, err = t.reusing(info)
 	}
 	if err != nil {
 		if req.Body != nil {
 			req.Body.Close()
 		}
 		return nil, err
-	}
-	if asksModelOnly(info) && !wantsNewConn(req.Context()) {
-		rt = replayTransport{next: rt, newConn: func() (http.RoundTripper, error) { return t.oneShot(info.ProxyURL) }}
 	}
 	if sink := aliveFrom(req.Context()); sink != nil {
 		rt = aliveTransport{next: rt, sink: sink}

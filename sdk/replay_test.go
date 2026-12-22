@@ -268,6 +268,57 @@ func TestRequestThatMustNotBeSentAgainIsNot(t *testing.T) {
 	})
 }
 
+type brokenReader struct{ err error }
+
+func (r brokenReader) Read([]byte) (int, error) { return 0, r.err }
+
+func TestRequestWhoseOwnBodyFailsIsNotSentAgain(t *testing.T) {
+	socket := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
+	for name, body := range map[string]func() io.Reader{
+		"read error":        func() io.Reader { return io.MultiReader(strings.NewReader("half"), brokenReader{errors.New("disk")}) },
+		"socket read error": func() io.Reader { return io.MultiReader(strings.NewReader("half"), brokenReader{socket}) },
+		"too short":         func() io.Reader { return strings.NewReader("half") },
+		"too long":          func() io.Reader { return strings.NewReader("much too long") },
+	} {
+		for proto, http2 := range map[string]bool{"HTTP/1.1": false, "HTTP/2": true} {
+			t.Run(proto+" "+name, func(t *testing.T) {
+				s := newDroppingServer(t)
+				s.drop = func(_ http.ResponseWriter, r *http.Request) {
+					if _, err := io.Copy(io.Discard, r.Body); err != nil {
+						panic(http.ErrAbortHandler)
+					}
+					<-r.Context().Done()
+				}
+				s.EnableHTTP2 = http2
+				s.StartTLS()
+				req, _ := http.NewRequestWithContext(opCtx(protocol.OpGenerate, ""), http.MethodPost, s.URL, body())
+				req.ContentLength = 8
+				var again atomic.Int32
+				req.GetBody = func() (io.ReadCloser, error) {
+					again.Add(1)
+					return io.NopCloser(strings.NewReader("complete")), nil
+				}
+				if _, err := do(s.client(t, 1), req); err == nil || again.Load() != 0 || s.sent() > 1 {
+					t.Errorf("error %v, body asked for again %d times, %d sends; want one failed send", err, again.Load(), s.sent())
+				}
+			})
+		}
+	}
+}
+
+func TestModelRequestOnAConnectionClosedWithoutAReplyIsSentOnceMore(t *testing.T) {
+	s := newDroppingServer(t)
+	s.drop = func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		c, _, _ := http.NewResponseController(w).Hijack()
+		c.Close()
+	}
+	s.Start()
+	if got, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 1), s.URL, "{}"); err != nil || got != "answered" || s.sent() != 2 {
+		t.Errorf("reply %q, error %v, %d sends; want it answered by the second", got, err, s.sent())
+	}
+}
+
 type dyingConn struct {
 	net.Conn
 	dead atomic.Bool
