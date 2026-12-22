@@ -116,11 +116,11 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			return nil, err
 		}
 	}
-	if coding := codingFor(req); coding != nil {
-		rt = compressingTransport{next: rt, coding: coding, refused: t.plainHosts}
-	}
 	if hasTimeouts(info) {
 		rt = timeoutTransport{next: rt, info: info}
+	}
+	if coding := codingFor(req); coding != nil {
+		rt = compressingTransport{next: rt, coding: coding, refused: t.plainHosts}
 	}
 	if info.capture != nil {
 		return info.capture.roundTrip(rt, req)

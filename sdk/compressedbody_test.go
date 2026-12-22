@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/zstd/zstdtest"
 	"github.com/stdotwork/pluxy/sdk/payload"
@@ -113,6 +114,7 @@ func TestLargeJSONIsCompressed(t *testing.T) {
 			"does not compress":   {body: string(incompressible)},
 			"not JSON":            {body: jsonOfSize(300 << 10), change: func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }},
 			"already encoded":     {body: jsonOfSize(300 << 10), change: func(r *http.Request) { r.Header.Set("Content-Encoding", "br") }},
+			"encoded as identity": {body: jsonOfSize(300 << 10), change: func(r *http.Request) { r.Header.Set("Content-Encoding", "identity") }},
 			"cannot be read anew": {body: jsonOfSize(300 << 10), change: func(r *http.Request) { r.GetBody = nil }},
 		} {
 			t.Run(name, func(t *testing.T) {
@@ -165,6 +167,24 @@ func TestRefusedCompressedBodyIsSentPlainFromThenOn(t *testing.T) {
 		}
 		if fmt.Sprint(encodings) != "["+coding+"  ]" {
 			t.Fatalf("encodings %q, want one compressed attempt, its plain resend and a plain second request", encodings)
+		}
+	})
+}
+
+func TestTimeoutsCoverEachCompressedSendOnItsOwn(t *testing.T) {
+	eachCoding(t, func(t *testing.T, _ string, with func(context.Context) context.Context) {
+		const limit, answer = 500 * time.Millisecond, 300 * time.Millisecond
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			time.Sleep(answer)
+			if r.Header.Get("Content-Encoding") != "" {
+				w.WriteHeader(http.StatusUnsupportedMediaType)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		ctx := callCtx("acct", true, &protocol.Timeouts{HeaderMS: msPtr(limit.Milliseconds())})
+		if status := sendBody(t, NewClient(), with(ctx), srv.URL, jsonOfSize(100<<10), nil); status != http.StatusOK {
+			t.Fatalf("status %d", status)
 		}
 	})
 }
