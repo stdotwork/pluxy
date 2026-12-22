@@ -68,6 +68,27 @@ for (const [name, width] of [
     await expect(rows(page).first()).toBeInViewport();
   });
 
+test("a request that finishes just as the list is scrolled waits too", async ({ page }) => {
+  await page.addInitScript(() => {
+    const Real = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Real {
+      constructor(seen: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, self) => setTimeout(() => seen(entries, self), 2_000), options);
+      }
+    };
+  });
+  await open(page);
+  const read = page.locator("[data-seq]").nth(30);
+  await read.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  const at = async () => Math.round((await read.boundingBox())?.y ?? -1);
+  const before = await at();
+  const [top = 0] = await seqs(page);
+  await send("gpt-demo-mini");
+  await expect(newer(page)).toHaveText("1 new");
+  expect((await seqs(page))[0]).toBe(top);
+  expect(await at()).toBe(before);
+});
+
 test("a search that hides the list and brings it back leaves new requests showing at once", async ({
   page,
 }) => {

@@ -18,6 +18,7 @@ import {
 import { exactMoney, money, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { useSave } from "../save";
+import { isInView } from "../scroll";
 import type { PageDef } from "../shell";
 import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord, failureWord } from "../states";
 import { rich, strings } from "../strings";
@@ -321,7 +322,7 @@ export function RequestsPage() {
       setFailedSeen((s) => (s?.key === everyFailed ? { ...s, events: withNewer(s.events, [event]) } : s));
     if (!matchesFilters(event, coreFilter())) return;
     arrived.current?.push(event);
-    const free = atTop && open === undefined;
+    const free = isInView(listTop) && open === undefined;
     setList((l) => {
       if (l?.key !== key) return l;
       const next = { ...l, rows: withNewer(l.rows, [event]), at: Date.now() };
@@ -530,13 +531,13 @@ export function RequestsPage() {
     );
   const searching = search.trim() !== "";
   const runningNow = useRunning(!recordOff && !trace && !searching && !hasFilters(filters));
-  const held = useRef<{ key: string; top: number; running: ActiveRequest[] } | undefined>(undefined);
-  if (atTop || !shown) held.current = undefined;
-  else if (held.current?.key !== key)
-    held.current = { key, top: shown.rows[0]?.seq ?? 0, running: runningNow };
-  const running = held.current?.running ?? runningNow;
+  const newest = useRef<{ key: string; top: number; running: ActiveRequest[] } | undefined>(undefined);
+  if (atTop || newest.current?.key !== key)
+    newest.current = shown && { key, top: shown.rows[0]?.seq ?? 0, running: runningNow };
+  const held = atTop ? undefined : newest.current;
+  const running = held?.running ?? runningNow;
   const matches = shown ? shown.rows.filter(found) : [];
-  const heldTop = held.current?.top;
+  const heldTop = held?.top;
   const matching = heldTop === undefined ? matches : matches.filter((e) => e.seq <= heldTop);
   const newer = matches.length - matching.length;
   const subscriptionCosts = matching.some((e) => requestCost(e).kind === "subscription");

@@ -15,6 +15,7 @@ import {
 } from "../parts";
 import { isQuotaOnly } from "../parts/quotaOnly";
 import { keptAside } from "../parts/status";
+import { scrollParent } from "../scroll";
 import { strings } from "../strings";
 import { Button, Empty } from "../ui";
 import {
@@ -63,14 +64,6 @@ interface Grip {
   row: HTMLElement;
   moved: boolean;
   stop: () => void;
-}
-
-function scrollParent(from: HTMLElement): HTMLElement | undefined {
-  for (let at = from.parentElement; at; at = at.parentElement) {
-    const overflow = getComputedStyle(at).overflowY;
-    if ((overflow === "auto" || overflow === "scroll") && at.scrollHeight > at.clientHeight) return at;
-  }
-  return undefined;
 }
 
 function dropAt(g: Grip, x: number, y: number): { key: string; target: DropTarget } | undefined {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type ActiveRequest, problem, type UsageEvent, type UsageFilters } from "../api";
 import type { CoreEvent, EventSignal } from "../events";
 import { answerWithin } from "../host";
+import { isInView } from "../scroll";
 import { strings } from "../strings";
 import { useCoreEvents, useKit, usePoll } from "../ui";
 
@@ -138,14 +139,13 @@ export function useRunning(active: boolean): ActiveRequest[] {
   return active ? running : [];
 }
 
-export function useInView(el: Element | null): boolean {
-  const [seen, setSeen] = useState(true);
+export function useInView(el: HTMLElement | null): boolean {
+  const [, setSeen] = useState(true);
   useEffect(() => {
-    setSeen(true);
     if (!el || typeof IntersectionObserver === "undefined") return;
     const watch = new IntersectionObserver((entries) => setSeen(entries.at(-1)?.isIntersecting ?? true));
     watch.observe(el);
     return () => watch.disconnect();
   }, [el]);
-  return seen;
+  return isInView(el);
 }
