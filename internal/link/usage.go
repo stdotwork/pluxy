@@ -382,16 +382,26 @@ func (h *Home) setUsageSeq(device string, seq uint64) error {
 }
 
 func (h *Home) takeUsage(ctx context.Context, c *homeConn, device string, m usageMessage) error {
-	seq, ok := h.storeUsage(c, device, m)
+	seq, ok := h.storeUsage(device, m)
 	if !ok {
 		return nil
 	}
 	return c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq})
 }
 
-func (h *Home) storeUsage(c *homeConn, device string, m usageMessage) (seq uint64, ok bool) {
-	c.usageMu.Lock()
-	defer c.usageMu.Unlock()
+func (h *Home) storingOf(device string) *sync.Mutex {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.storing[device] == nil {
+		h.storing[device] = &sync.Mutex{}
+	}
+	return h.storing[device]
+}
+
+func (h *Home) storeUsage(device string, m usageMessage) (seq uint64, ok bool) {
+	storing := h.storingOf(device)
+	storing.Lock()
+	defer storing.Unlock()
 	have, name := h.usageSeq(device)
 	if name == "" {
 		return 0, false

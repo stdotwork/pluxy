@@ -72,6 +72,7 @@ type Home struct {
 	requests       map[string]*request
 	conns          map[string]*homeConn
 	statuses       map[string]management.DeviceStatus
+	storing        map[string]*sync.Mutex
 	lent           []json.RawMessage
 	lentRev        uint64
 	keep           []string
@@ -82,7 +83,7 @@ type Home struct {
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{},
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, storing: map[string]*sync.Mutex{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
 	return h
@@ -574,9 +575,6 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 	}
 	old := h.conns[d.ID]
 	h.conns[d.ID] = c
-	if old != nil {
-		c.usageMu = old.usageMu
-	}
 	devices := slices.Clone(h.devices.list)
 	devices[i].Version, devices[i].Address = hello.Version, c.address
 	seen := c.since

@@ -170,7 +170,6 @@ type homeConn struct {
 	cancel  context.CancelFunc
 	wake    chan struct{}
 	again   chan struct{}
-	usageMu *sync.Mutex
 }
 
 func (c *homeConn) poke() {
@@ -254,7 +253,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	now := h.stamp()
-	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), proxied: server.ThroughLocalProxy(r), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1), usageMu: &sync.Mutex{}}
+	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), proxied: server.ThroughLocalProxy(r), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1)}
 	hctx, hcancel := context.WithTimeout(ctx, helloWithin)
 	var hello message
 	err = wsjson.Read(hctx, ws, &hello)

@@ -135,6 +135,21 @@ func TestAReplacedConnectionCannotOverwriteWhatTheNewOneReported(t *testing.T) {
 }
 
 func TestUsageSentAgainOnANewConnectionIsStoredOnceWhileTheOldOneStillStoresIt(t *testing.T) {
+	for name, leave := range map[string]func(*Home){
+		"replaced by the new one": func(*Home) {},
+		"dropped before the new one": func(h *Home) {
+			h.mu.Lock()
+			h.conns[nodeID].proxied = true
+			h.mu.Unlock()
+			h.EndLocallyProxied()
+		},
+	} {
+		t.Run(name, func(t *testing.T) { storesUsageOnce(t, leave) })
+	}
+}
+
+func storesUsageOnce(t *testing.T, leave func(*Home)) {
+	t.Helper()
 	p := newPair(t)
 	var got usageLog
 	storing, release := make(chan struct{}, 2), make(chan struct{})
@@ -154,6 +169,7 @@ func TestUsageSentAgainOnANewConnectionIsStoredOnceWhileTheOldOneStillStoresIt(t
 		t.Fatal(err)
 	}
 	<-storing
+	leave(p.home)
 	second := connectWith(t, ctx, p, token)
 	readHelloAck(t, ctx, second)
 	if err := wsjson.Write(ctx, second, usage); err != nil {
