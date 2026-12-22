@@ -275,13 +275,6 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		c.end(EndedByHome)
 		return
 	}
-	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
-	if seq, _ := h.usageSeq(d.ID); c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
-		c.end("")
-		return
-	}
-	c.poke()
-	go h.sendShared(ctx, c, d.ID)
 	defer func() {
 		replaced := h.disconnected(d.ID, c)
 		c.end("")
@@ -289,6 +282,12 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 			log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
 		}
 	}()
+	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
+	if seq, _ := h.usageSeq(d.ID); c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
+		return
+	}
+	c.poke()
+	go h.sendShared(ctx, c, d.ID)
 	_ = c.serve(ctx, h.fromDevice(c, d.ID), func() { c.touch(h.stamp()) })
 }
 

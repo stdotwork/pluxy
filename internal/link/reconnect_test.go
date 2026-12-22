@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -187,5 +188,57 @@ func storesUsageOnce(t *testing.T, leave func(*Home)) {
 	}
 	if !slices.Equal(got.got(), records(1, 2)) {
 		t.Errorf("the home stored %q, want each record once", got.got())
+	}
+}
+
+func TestAConnectionWhoseFirstAcknowledgementFailsIsNotKept(t *testing.T) {
+	p := newPair(t)
+	token := approvedToken(t, p)
+	broke := make(chan struct{})
+	var once sync.Once
+	p.home.OnChange(func() {
+		if c := p.home.conns[nodeID]; c != nil {
+			once.Do(func() {
+				_ = c.ws.CloseNow()
+				close(broke)
+			})
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	connectWith(t, ctx, p, token)
+	<-broke
+	eventually(t, "the home forgets the connection it could not acknowledge", func() bool { return p.home.connOf(nodeID) == nil })
+	if d := list(t, p.home).Devices; len(d) != 1 || d[0].Online {
+		t.Errorf("the home lists %+v, want the device offline", d)
+	}
+}
+
+func TestStopDoesNotWaitForAnOldConnectionThatIsStillEnding(t *testing.T) {
+	p := newPair(t)
+	token := approvedToken(t, p)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	readHelloAck(t, ctx, connectWith(t, ctx, p, token))
+	old := p.home.connOf(nodeID)
+	readHelloAck(t, ctx, connectWith(t, ctx, p, token))
+	ended := make(chan struct{})
+	go func() {
+		old.end("")
+		close(ended)
+	}()
+	select {
+	case <-ended:
+		t.Fatal("the old connection ended although its device never answered the close")
+	case <-time.After(100 * time.Millisecond):
+	}
+	start := time.Now()
+	p.home.Stop()
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("Stop took %s, want under 2s", took)
+	}
+	<-ended
+	if c := p.home.connOf(nodeID); c != nil {
+		t.Error("the home still holds a connection after Stop")
 	}
 }
