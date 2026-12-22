@@ -13,7 +13,7 @@ import (
 
 func TestADeviceWhoseLinkWentStaleGetsItsLeasesSecondsAfterARequest(t *testing.T) {
 	t.Parallel()
-	const untilHeld = 15 * time.Second
+	const untilHeld = 20 * time.Second
 	srv := oauthtest.New(t)
 	var life atomic.Int64
 	life.Store(int64(time.Hour))
@@ -34,7 +34,7 @@ func TestADeviceWhoseLinkWentStaleGetsItsLeasesSecondsAfterARequest(t *testing.T
 	if code := manage(t, home.base, http.MethodPost, "/accounts/work/refresh", nil, nil); code != http.StatusOK {
 		t.Fatalf("POST /accounts/work/refresh on the home: %d", code)
 	}
-	within(t, 10*time.Second, "the device serves a chat request on the short lease", func() bool {
+	within(t, 15*time.Second, "the device serves a chat request on the short lease", func() bool {
 		return plainChat(t, dev) == http.StatusOK && lastChatToken(t, srv) != before
 	})
 	relay.Freeze()

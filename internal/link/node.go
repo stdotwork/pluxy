@@ -85,7 +85,8 @@ type Node struct {
 	pong    time.Duration
 	settle  time.Duration
 	nudges  time.Duration
-	nudged  atomic.Int64
+	awake   func() time.Duration
+	nudged  atomic.Pointer[nudgeTime]
 	nudge   chan struct{}
 
 	mu             sync.Mutex
@@ -120,6 +121,8 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
 		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery,
 		pong: pongWithin, settle: settleFor, nudges: nudgeEvery, nudge: make(chan struct{}, 1)}
+	started := time.Now()
+	n.awake = func() time.Duration { return time.Since(started) }
 	n.resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
 		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	}
@@ -272,9 +275,15 @@ func (n *Node) Ask(id string) bool {
 	return true
 }
 
+type nudgeTime struct {
+	awake time.Duration
+	wall  time.Time
+}
+
 func (n *Node) Nudge() {
-	now, last := n.now().UnixNano(), n.nudged.Load()
-	if since := time.Duration(now - last); since >= 0 && since < n.nudges || !n.nudged.CompareAndSwap(last, now) {
+	now, last := &nudgeTime{awake: n.awake(), wall: n.now().Round(0)}, n.nudged.Load()
+	recent := last != nil && now.awake-last.awake < n.nudges && now.wall.Sub(last.wall) < n.nudges
+	if recent || !n.nudged.CompareAndSwap(last, now) {
 		return
 	}
 	select {
@@ -745,7 +754,7 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 			case <-sctx.Done():
 				return
 			case <-n.nudge:
-				if time.Since(connected) < n.settle {
+				if check.Load() != nil || time.Since(connected) < n.settle {
 					continue
 				}
 				check.Store(time.AfterFunc(n.pong, func() { scancel(errHomeSilent) }))

@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
 	"github.com/stdotwork/pluxy/internal/testenv/halfopen"
 	"github.com/stdotwork/pluxy/management"
 )
@@ -104,6 +107,70 @@ func TestANudgeLeavesAConnectionJustMadeAlone(t *testing.T) {
 	}
 }
 
+func homeThatAnswersPingsWhenTold(connects *atomic.Int32, pings chan<- struct{}, answer <-chan struct{}) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		connects.Add(1)
+		var hello message
+		if wsjson.Read(r.Context(), ws, &hello) != nil || wsjson.Write(r.Context(), ws, message{Type: msgHello, CoreID: homeID}) != nil {
+			return
+		}
+		go func() {
+			<-answer
+			_ = wsjson.Write(r.Context(), ws, message{Type: msgPong})
+		}()
+		for {
+			var m message
+			if wsjson.Read(r.Context(), ws, &m) != nil {
+				return
+			}
+			if m.Type == msgPing {
+				pings <- struct{}{}
+			}
+		}
+	})
+	return mux
+}
+
+func TestAnAnsweredCheckKeepsTheConnectionWhenTheClockMoves(t *testing.T) {
+	t.Parallel()
+	for name, moved := range map[string]time.Duration{"back": -time.Hour, "ahead": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newPair(t)
+			p.approve(t, p.link(t).Match)
+			var connects atomic.Int32
+			var clock atomic.Int64
+			pings, answer := make(chan struct{}, 8), make(chan struct{})
+			restartNode(t, p, func(n *Node) {
+				quickCheck(n)
+				n.pong = 2 * time.Second
+				n.now = func() time.Time { return time.Now().Add(time.Duration(clock.Load())) }
+				p.serving.Store(homeThatAnswersPingsWhenTold(&connects, pings, answer))
+			})
+			eventually(t, "the device is online", func() bool { return online(p.node) })
+			p.node.Nudge()
+			<-pings
+			clock.Store(int64(moved))
+			p.node.Nudge()
+			select {
+			case <-pings:
+			case <-time.After(300 * time.Millisecond):
+			}
+			close(answer)
+			time.Sleep(p.node.pong + 500*time.Millisecond)
+			if got := connects.Load(); got != 1 || !online(p.node) {
+				t.Fatalf("the home answered, yet the device connected %d times and is online %v, want its one connection kept", got, online(p.node))
+			}
+		})
+	}
+}
+
 type refusingHome struct {
 	mu    sync.Mutex
 	down  bool
@@ -172,6 +239,7 @@ func TestABurstOfNudgesIsOneTry(t *testing.T) {
 		wg.Go(p.node.Nudge)
 	}
 	wg.Wait()
+	eventually(t, "the device tries its home", func() bool { return home.count() > before })
 	time.Sleep(500 * time.Millisecond)
 	if got := home.count() - before; got != 1 {
 		t.Fatalf("200 requests at once made the device try its home %d times, want once", got)
@@ -184,12 +252,42 @@ func TestABusyClientDoesNotHammerAnUnreachableHome(t *testing.T) {
 	p, home := waitingOutABackoff(t, every)
 	before := home.count()
 	calls := 0
-	for end := time.Now().Add(busy); time.Now().Before(end); calls++ {
+	start := time.Now()
+	for ; time.Since(start) < busy; calls++ {
 		p.node.Nudge()
 		time.Sleep(time.Millisecond)
 	}
 	got := home.count() - before
-	if most := int(busy/every) + 1; got < 2 || got > most {
+	if most := int(time.Since(start)/every) + 1; got < 2 || got > most {
 		t.Fatalf("%d requests in %s made the device try its home %d times, want between 2 and %d", calls, busy, got, most)
+	}
+}
+
+func TestNudgesAreSpacedByTheTimeAwakeOrAsleep(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		awake, wall time.Duration
+		want        int
+	}{
+		{"soon after", time.Second, time.Second, 0},
+		{"long after", nudgeEvery, nudgeEvery, 1},
+		{"soon after, the clock set back", time.Second, -time.Hour, 0},
+		{"long after, the clock set back", nudgeEvery, -time.Hour, 1},
+		{"after a sleep that stopped the monotonic clock", time.Second, time.Hour, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := newNodeIn(t.TempDir(), Self{CoreID: nodeID})
+			t.Cleanup(n.Stop)
+			awake, wall := time.Minute, time.Now()
+			n.awake, n.now = func() time.Duration { return awake }, func() time.Time { return wall }
+			n.Nudge()
+			<-n.nudge
+			awake, wall = awake+tc.awake, wall.Add(tc.wall)
+			n.Nudge()
+			if got := len(n.nudge); got != tc.want {
+				t.Fatalf("%d nudges got through, want %d", got, tc.want)
+			}
+		})
 	}
 }
