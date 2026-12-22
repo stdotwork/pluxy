@@ -140,7 +140,7 @@ func refusedByAccount(e *llm.Error) bool {
 }
 
 func continuesResponse(format string, body []byte) bool {
-	return slices.ContainsFunc(namedResources(format, body), func(b binding) bool { return b.kind == kindResponse })
+	return previousResponseID(format, body) != ""
 }
 
 type continuationMiss struct {

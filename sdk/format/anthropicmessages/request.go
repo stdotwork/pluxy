@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
@@ -150,12 +151,14 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	} else if sys != nil {
 		req.Items = append(req.Items, *sys)
 	}
+	items := slices.Grow(req.Items, len(in.Messages))
 	for i, raw := range in.Messages {
-		items, err := parseMessage(raw, fmt.Sprintf("messages[%d]", i))
-		if err != nil {
+		if items, err = appendMessage(items, raw, fmt.Sprintf("messages[%d]", i)); err != nil {
 			return llm.Request{}, invalid("messages[%d]: %v", i, err)
 		}
-		req.Items = append(req.Items, items...)
+	}
+	if len(items) > 0 {
+		req.Items = items
 	}
 	return req, nil
 }
@@ -329,7 +332,7 @@ func parseSystem(raw json.RawMessage) (*llm.Item, error) {
 		return nil, nil
 	}
 	var s string
-	if rawjson.Unmarshal(raw, &s) == nil {
+	if rawjson.UnmarshalValid(raw, &s) == nil {
 		if s == "" {
 			return nil, nil
 		}
@@ -337,7 +340,7 @@ func parseSystem(raw json.RawMessage) (*llm.Item, error) {
 			Content: []llm.Part{{Type: llm.PartText, Text: s}}, Origin: &llm.Origin{Format: format, Path: "system"}}, nil
 	}
 	var blocks []json.RawMessage
-	if err := rawjson.Unmarshal(raw, &blocks); err != nil {
+	if err := rawjson.UnmarshalValid(raw, &blocks); err != nil {
 		return nil, invalid("system must be a string or a list of text blocks")
 	}
 	it := &llm.Item{Type: llm.ItemTypeMessage, Role: llm.RoleSystem, Origin: &llm.Origin{Format: format, Path: "system"}}
@@ -370,7 +373,7 @@ type block struct {
 	Title string `json:"title"`
 }
 
-func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
+func appendMessage(items []llm.Item, raw json.RawMessage, path string) ([]llm.Item, error) {
 	var head struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
@@ -387,19 +390,18 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 	}
 	origin := rawjson.Origin(format, path, m, []string{"role", "content"}, nil)
 	var s string
-	if rawjson.Unmarshal(head.Content, &s) == nil {
+	if rawjson.UnmarshalValid(head.Content, &s) == nil {
 		it := llm.Item{Type: llm.ItemTypeMessage, Role: head.Role, TextContent: true, Origin: origin}
 		if s != "" {
 			it.Content = []llm.Part{{Type: llm.PartText, Text: s}}
 		}
-		return []llm.Item{it}, nil
+		return append(items, it), nil
 	}
 	var blocks []json.RawMessage
-	if err := rawjson.Unmarshal(head.Content, &blocks); err != nil {
+	if err := rawjson.UnmarshalValid(head.Content, &blocks); err != nil {
 		return nil, fmt.Errorf("content must be a string or a list of content blocks")
 	}
-	var items []llm.Item
-	msg := -1
+	first, msg := len(items), -1
 	messageOrigin := func() *llm.Origin {
 		if origin == nil || len(origin.Raw) == 0 {
 			return &llm.Origin{Format: format, Path: path}
@@ -409,7 +411,7 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 		return o
 	}
 	if len(blocks) == 0 {
-		return []llm.Item{{Type: llm.ItemTypeMessage, Role: head.Role, Origin: messageOrigin()}}, nil
+		return append(items, llm.Item{Type: llm.ItemTypeMessage, Role: head.Role, Origin: messageOrigin()}), nil
 	}
 	var leftOut map[int]bool
 	if head.Role == llm.RoleAssistant && (bytes.Contains(head.Content, []byte("web_search_tool_result")) || bytes.Contains(head.Content, []byte(`\u`))) {
@@ -479,7 +481,7 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 	if origin != nil && len(origin.Raw) > 0 {
 		it := llm.Item{Type: llm.ItemTypeMessage, Role: head.Role, Origin: origin}
 		if head.Role == llm.RoleAssistant {
-			items = append([]llm.Item{it}, items...)
+			items = slices.Insert(items, first, it)
 		} else {
 			items = append(items, it)
 		}
@@ -497,13 +499,15 @@ func parsePart(raw json.RawMessage, path string) (llm.Part, error) {
 }
 
 func partFromBlock(raw json.RawMessage, m map[string]json.RawMessage, b block, path string) llm.Part {
-	native := llm.Part{Type: llm.PartNative, Format: format, Data: append(json.RawMessage(nil), raw...), Origin: &llm.Origin{Format: format, Path: path}}
+	native := func() llm.Part {
+		return llm.Part{Type: llm.PartNative, Format: format, Data: append(json.RawMessage(nil), raw...), Origin: &llm.Origin{Format: format, Path: path}}
+	}
 	switch b.Type {
 	case "text":
 		return llm.Part{Type: llm.PartText, Text: b.Text, Origin: rawjson.Origin(format, path, m, []string{"type", "text"}, nil)}
 	case "image", "document":
 		if b.Source == nil {
-			return native
+			return native()
 		}
 		src := rawjson.Rest(rawjson.Object(m["source"]), "type", "media_type", "data", "url", "file_id")
 		nested := map[string]json.RawMessage{"source": src}
@@ -528,7 +532,7 @@ func partFromBlock(raw json.RawMessage, m map[string]json.RawMessage, b block, p
 				p = llm.Part{Type: llm.PartFile, FileID: b.Source.FileID}
 			}
 		default:
-			return native
+			return native()
 		}
 		if b.Type == "document" && b.Title != "" {
 			p.Filename = b.Title
@@ -537,7 +541,7 @@ func partFromBlock(raw json.RawMessage, m map[string]json.RawMessage, b block, p
 		p.Origin = rawjson.Origin(format, path, m, modelled, nested)
 		return p
 	}
-	return native
+	return native()
 }
 
 func textResult(raw json.RawMessage) (string, bool) {
@@ -545,11 +549,11 @@ func textResult(raw json.RawMessage) (string, bool) {
 		return "", true
 	}
 	var s string
-	if rawjson.Unmarshal(raw, &s) == nil {
+	if rawjson.UnmarshalValid(raw, &s) == nil {
 		return s, true
 	}
 	var blocks []json.RawMessage
-	if rawjson.Unmarshal(raw, &blocks) != nil {
+	if rawjson.UnmarshalValid(raw, &blocks) != nil {
 		return "", false
 	}
 	texts := make([]string, 0, len(blocks))
@@ -566,7 +570,7 @@ func textResult(raw json.RawMessage) (string, bool) {
 
 func partsResult(raw json.RawMessage, path string) ([]llm.Part, string, bool) {
 	var blocks []json.RawMessage
-	if rawjson.Unmarshal(raw, &blocks) != nil || len(blocks) == 0 {
+	if rawjson.UnmarshalValid(raw, &blocks) != nil || len(blocks) == 0 {
 		return nil, "", false
 	}
 	parts := make([]llm.Part, 0, len(blocks))

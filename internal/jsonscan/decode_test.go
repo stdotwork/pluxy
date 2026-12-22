@@ -128,7 +128,7 @@ func compare(t *testing.T, data []byte) {
 		if g, w := dump(got[i]), dump(want[i]); g != w {
 			t.Fatalf("Unmarshal(%q, %T) = %s, json.Unmarshal gives %s", data, got[i], g, w)
 		}
-		members, isObject, oerr := UnmarshalObject(data, inObject[i])
+		members, isObject, oerr := UnmarshalObject(nil, data, inObject[i])
 		if errText(oerr) != errText(werr) {
 			t.Fatalf("UnmarshalObject(%q, %T) error %q, json.Unmarshal %q", data, got[i], errText(oerr), errText(werr))
 		}
@@ -141,8 +141,12 @@ func compare(t *testing.T, data []byte) {
 		if !json.Valid(data) {
 			continue
 		}
+		unchecked := targets()
+		if uerr := UnmarshalValid(data, unchecked[i]); errText(uerr) != errText(werr) || dump(unchecked[i]) != dump(want[i]) {
+			t.Fatalf("UnmarshalValid(%q, %T) = %s, %q; json.Unmarshal gives %s, %q", data, got[i], dump(unchecked[i]), errText(uerr), dump(want[i]), errText(werr))
+		}
 		valid := targets()
-		members, isObject, verr := UnmarshalValidObject(data, valid[i])
+		members, isObject, verr := UnmarshalValidObject(nil, data, valid[i])
 		if errText(verr) != errText(werr) || dump(valid[i]) != dump(want[i]) {
 			t.Fatalf("UnmarshalValidObject(%q, %T) = %s, %q; json.Unmarshal gives %s, %q", data, got[i], dump(valid[i]), errText(verr), dump(want[i]), errText(werr))
 		}
