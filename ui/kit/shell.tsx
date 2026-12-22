@@ -10,7 +10,7 @@ import { CommandRun } from "./commandRun";
 import { isApple, openKeys, opensMenu, opensShortcuts, pageCommands, shortcutRows } from "./commands";
 import { type Mismatch, needsNewerPluxy, type Surface } from "./compat";
 import type { PageDef } from "./destinations";
-import { createEventHub } from "./events";
+import { createEventHub, PAGE_EVENTS } from "./events";
 import { ExtensionPage, type ExtensionPageProps } from "./extensions/page";
 import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
 import { useHomeLink } from "./homeLink";
@@ -39,6 +39,7 @@ import { SettingRow } from "./parts";
 import { expireWindows } from "./parts/hooks";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
 import { SettingsModal } from "./settingsModal";
+import { withSharedReads } from "./sharedReads";
 import { ShortcutsDialog } from "./shortcuts";
 import type { CoreStatus, NavBadge, NavLink } from "./sidebar";
 import { rich, strings } from "./strings";
@@ -474,16 +475,16 @@ export function Shell(props: {
     document.documentElement.dataset.privacy = privacyOn ? "on" : "off";
   }, [privacyOn]);
   const [signedIn, setSignedIn] = useState(props.host.signedIn());
-  const host = useMemo<Host>(
-    () => ({
-      ...props.host,
+  const host = useMemo<Host>(() => {
+    const shared = withSharedReads(props.host);
+    return {
+      ...shared,
       signOut() {
-        props.host.signOut();
+        shared.signOut();
         setSignedIn(false);
       },
-    }),
-    [props.host],
-  );
+    };
+  }, [props.host]);
   useEffect(() => markCurrentHost(host), [host]);
   useEffect(() => {
     document.documentElement.dataset.panelAnimations =
@@ -492,7 +493,7 @@ export function Shell(props: {
   const [reason, setReason] = useState(props.signInReason);
   const [uiVersion, setUiVersion] = useState(0);
   const [toasts] = useState(() => new Toasts());
-  const events = useMemo(() => createEventHub(host), [host]);
+  const events = useMemo(() => createEventHub(host, PAGE_EVENTS), [host]);
   const homeLink = useHomeLink(host, events, signedIn);
   const management = useMemo(() => api(host), [host]);
 

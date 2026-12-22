@@ -681,7 +681,8 @@ runs itself, then removes the keys and sign-in entry the app kept and deletes it
 including `~/Library/WebKit/<bundle identifier>`, where WebKit keeps the window's web data).
 
 The panel and the app are two builds of one UI kit, `ui/kit`, which calls the management API
-through `ui/kit/api`. The panel (`ui/panel`) runs in a browser with the management key;
+through `ui/kit/api`. A read that several parts ask for in the same turn is one request
+(`ui/kit/sharedReads.ts`). The panel (`ui/panel`) runs in a browser with the management key;
 core embeds it and serves it at `/panel/`. The desktop app (`desktop`) runs the same kit in a Tauri
 window: its webview never holds the management key, and the Rust side (`core_call` in
 `desktop/src-tauri/src`) adds the key and sends only to `<core>/v0/management/...`. The app either
@@ -700,7 +701,8 @@ the app adds its own Tailscale row to that page (`desktop/src/tailscaleSetup.tsx
 state as the app's `tailscale` CLI reads it, and the step that fixes it (sign in, open the
 Tailscale app, or a command to copy).
 The kit follows core's event stream (`GET /v0/management/events`) through one
-subscription per window (`ui/kit/events.ts`), so pages reload when core reports a change
+subscription per window (`ui/kit/events.ts`), opened once for every type a page follows
+(`PAGE_EVENTS`; a type outside it opens the stream again), so pages reload when core reports a change
 instead of polling: the panel reads the stream with `fetch` (`ui/panel/sse.ts`), the app through
 `core_events_open` (`desktop/src-tauri/src/core_events.rs`), which adds the key as `core_call` does.
 A new Tauri command goes in `command_names.rs`, `generate_handler!` in `lib.rs` and
