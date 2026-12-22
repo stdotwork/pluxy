@@ -44,9 +44,11 @@ import (
 // and no payload rules and is not recorded. A request tracked with TrackSend or TrackSendContext
 // goes through a copy of base made for it alone, through the account's proxy if it has one, with
 // keep-alives off: it dials its own connection, which no other request uses, and the copy closes
-// what it opened once the request failed or its response body is closed. The copies use
+// what it opened once the request failed or its response body is closed. When the machine slept
+// since the last request, which Upstream can tell on Linux and macOS, new requests go through a
+// fresh copy of base, so none uses a connection from before the sleep. The copies use
 // base.Clone, which does not carry protocols registered on base with RegisterProtocol: proxied
-// and tracked requests go without them.
+// and tracked requests, and those after a sleep, go without them.
 // base must be non-nil and must not be changed after use.
 func Upstream(base *http.Transport) http.RoundTripper {
 	upstreamUsed.Store(true)
@@ -212,9 +214,6 @@ func payloadRoot(ctx context.Context) string {
 }
 
 func (t upstreamTransport) transport(proxy string) (*http.Transport, error) {
-	if proxy == "" {
-		return t.base, nil
-	}
 	return t.proxies.get(t.base, proxy)
 }
 
@@ -324,13 +323,24 @@ func (t upstreamTransport) CloseIdleConnections() {
 const maxProxies = 32
 
 type proxyPool struct {
-	mu sync.Mutex
-	by map[string]*http.Transport
+	mu     sync.Mutex
+	by     map[string]*http.Transport
+	direct *http.Transport
+	sleep  sleepWatch
 }
 
 func (p *proxyPool) get(base *http.Transport, proxy string) (*http.Transport, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.sleep.slept() {
+		p.startAfresh(base)
+	}
+	if proxy == "" {
+		if p.direct != nil {
+			return p.direct, nil
+		}
+		return base, nil
+	}
 	if t := p.by[proxy]; t != nil {
 		return t, nil
 	}
@@ -357,6 +367,14 @@ func (p *proxyPool) get(base *http.Transport, proxy string) (*http.Transport, er
 	return t, nil
 }
 
+func (p *proxyPool) startAfresh(base *http.Transport) {
+	base.CloseIdleConnections()
+	p.closeIdleLocked()
+	p.by = nil
+	p.direct = base.Clone()
+	keepHTTP2(p.direct, base)
+}
+
 func keepHTTP2(c, base *http.Transport) {
 	if c.Protocols == nil && c.TLSNextProto == nil && !c.ForceAttemptHTTP2 && base.TLSNextProto["h2"] != nil {
 		c.ForceAttemptHTTP2 = true
@@ -374,6 +392,13 @@ func parseProxy(proxy string) (*url.URL, error) {
 func (p *proxyPool) closeIdle() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.closeIdleLocked()
+}
+
+func (p *proxyPool) closeIdleLocked() {
+	if p.direct != nil {
+		p.direct.CloseIdleConnections()
+	}
 	for _, t := range p.by {
 		t.CloseIdleConnections()
 	}

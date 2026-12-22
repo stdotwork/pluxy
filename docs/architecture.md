@@ -236,6 +236,14 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - Every upstream HTTP client, including login, refresh and WebSocket handshakes, is wrapped with
   `sdk.Upstream`, created before `sdk.Serve` runs. `TestExtensionUpstreamClients`
   (`sdk/upstream_clients_test.go`) enforces it.
+- A connection of `sdk.NewClient` whose network path died without a word (sleep, a Wi-Fi or VPN
+  change, a NAT timeout) fails once data sent on it has gone unacknowledged for about 10 seconds
+  (`sdk/unacked_linux.go`, `sdk/unacked_darwin.go`, `sdk/unacked_windows.go`), over HTTP/1.1,
+  HTTP/2 and WebSockets alike. The HTTP/2 ping (20 seconds of silence, then 10 for the reply) stays as the second line of defence.
+  The request on that connection is not sent again, since the provider may have received it. On
+  Linux and macOS, `sdk.Upstream` also notices that the machine slept, by the wall clock having moved
+  on without the monotonic one (`sdk/slept.go`), and sends no new request on a connection from
+  before the sleep. A WebSocket that a Codex session already holds is not replaced this way.
 - `sdk.NewClient` builds that client: the standard transport wrapped by `sdk.Upstream`. It follows
   a redirect only to the same origin (scheme, host without regard to case, and port, with 80 and 443
   as the defaults), and for a request whose context carries a key's address (`sdk.WithKeyAddress`)
