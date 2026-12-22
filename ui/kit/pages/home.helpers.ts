@@ -527,6 +527,7 @@ export function successPercent(success: number, total: number): string | undefin
 
 export interface ToolLine {
   text: string;
+  names?: string;
   link?: "connect" | "connectTool";
   state: "connected" | "installed" | "none";
 }
@@ -551,6 +552,7 @@ export function toolLine(clients: SetupClient[]): ToolLine {
   if (installed.length > 0) {
     return {
       state: "installed",
+      names: names(installed),
       link: "connect",
       text: t("installed", { names: names(installed), verb: installed.length === 1 ? t("is") : t("are") }),
     };

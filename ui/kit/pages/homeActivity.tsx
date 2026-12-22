@@ -33,7 +33,7 @@ const t = strings("home.activity", {
   recordOff: "pluxy is not keeping a record of requests.",
   recordOn: "Turn it on",
   noRequests: "No requests yet.",
-  connectIt: "Connect it",
+  connectNamed: "Connect {names}",
   connectTool: "Connect a tool",
   loading: "Loading…",
   readFailed: "Could not read the last 7 days.",
@@ -167,7 +167,9 @@ export function Activity(props: {
     return (
       <Quiet>
         {t("noRequests")}{" "}
-        {line?.link && <a href="#/tools">{line.link === "connect" ? t("connectIt") : t("connectTool")}</a>}
+        {line?.link && (
+          <a href="#/tools">{line.names ? t("connectNamed", { names: line.names }) : t("connectTool")}</a>
+        )}
       </Quiet>
     );
   }

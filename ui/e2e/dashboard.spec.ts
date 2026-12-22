@@ -344,7 +344,7 @@ test.describe("a core with accounts and requests", () => {
     await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(week(page).locator("p").filter({ hasText: "No requests yet." }).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: "Connect it", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "Connect Claude Code", exact: true })).toHaveAttribute(
       "href",
       "#/tools",
     );

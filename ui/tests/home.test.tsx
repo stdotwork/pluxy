@@ -1183,6 +1183,34 @@ describe("the page", () => {
     expect(weekOf(gone.root)?.textContent).not.toContain("None");
   });
 
+  test("with no requests yet, the line names the tools to connect", async () => {
+    const tool = (name: string, more: Partial<SetupClient> = {}): SetupClient => ({
+      id: name,
+      name,
+      installed: true,
+      config: "",
+      state: "not-configured",
+      ...more,
+    });
+    const line = async (...clients: SetupClient[]) => {
+      const page = await mount([{ ...good, usage: ok(usageBody(0)) }], { clients });
+      const week = weekOf(page.root) as FakeNode;
+      const said = parts(week, "ha-quiet", "class")[0]?.textContent;
+      const link = all(week, "a").find((n) => attr(n, "href") === "#/tools");
+      await page.unmount();
+      return [said, link?.textContent];
+    };
+    const [claudeCode, codexTool, openCode] = [tool("Claude Code"), tool("Codex"), tool("OpenCode")];
+    expect(await line(claudeCode)).toEqual(["No requests yet. Connect Claude Code", "Connect Claude Code"]);
+    expect((await line(claudeCode, codexTool))[1]).toBe("Connect Claude Code and Codex");
+    expect((await line(claudeCode, codexTool, openCode))[1]).toBe("Connect Claude Code and 2 other tools");
+    expect(await line(tool("Claude Code", { installed: false }))).toEqual([
+      "No requests yet. Connect a tool",
+      "Connect a tool",
+    ]);
+    expect((await line(tool("Claude Code", { state: "configured" }), codexTool))[1]).toBeUndefined();
+  });
+
   test("the week's tools past the first four are one others row with their requests", async () => {
     const group = (name: string, n: number) => ({
       name,
