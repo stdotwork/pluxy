@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, tes
 import { act } from "preact/test-utils";
 import { type Account, api, type UsageGroup } from "../kit/api";
 import type { SetupClient } from "../kit/api/setup";
+import type { UsageSummary } from "../kit/api/usage";
 import type { UsageEvent } from "../kit/api/usageEvents";
 import { poolMaths } from "../kit/base";
 import { type CoreEvent, createEventHub } from "../kit/events";
@@ -10,7 +11,6 @@ import { EVENT_SETTLE_MS, FAILED_READ, HOME_POLL_MS, HomePage } from "../kit/pag
 import {
   byTool,
   type Counts,
-  dailyCounts,
   failureGroups,
   glanceOf,
   groupAccounts,
@@ -21,6 +21,7 @@ import {
   verdictOf,
   windowGlance,
 } from "../kit/pages/home.helpers";
+import { Activity } from "../kit/pages/homeActivity";
 import type { Windows } from "../kit/parts/hooks";
 import { expireWindows, forgetWindows } from "../kit/parts/hooks";
 import { clockText, formatTime } from "../kit/time";
@@ -254,25 +255,6 @@ describe("a provider at a glance", () => {
     });
     expect(off[0] && glanceOf(off[0], NOW).state).toBe("off");
   });
-
-  test("the week's hourly steps add up by local day, today last", () => {
-    const today = new Date(NOW);
-    const at = (daysBack: number, hour: number) =>
-      new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysBack, hour).toISOString();
-    const bucket = (start: string, requests: number, failed = 0) => ({
-      start,
-      requests,
-      failure_count: failed,
-      total_tokens: 0,
-    });
-    const days = dailyCounts(
-      [bucket(at(0, 1), 4, 1), bucket(at(0, 0), 2), bucket(at(6, 23), 5), bucket(at(9, 3), 9)],
-      NOW,
-    );
-    expect(days).toHaveLength(7);
-    expect(days.map((d) => d.requests)).toEqual([5, 0, 0, 0, 0, 0, 6]);
-    expect(days[6]?.failed).toBe(1);
-  });
 });
 
 describe("the status line", () => {
@@ -358,12 +340,74 @@ describe("the last seven days", () => {
     expect(query.get("bucket")).toBe("1h");
   });
 
+  const everyHour = (now: string): UsageSummary => {
+    const last = Math.floor(Date.parse(now) / HOUR);
+    const first = Math.floor((Date.parse(now) - 7 * 24 * HOUR) / HOUR);
+    const series = Array.from({ length: last - first + 1 }, (_, i) => ({
+      start: new Date((first + i) * HOUR).toISOString(),
+      requests: 3,
+      failure_count: 1,
+      total_tokens: 0,
+    }));
+    const total = series.length * 3;
+    return usageBody(total, {
+      success_count: total - series.length,
+      failure_count: series.length,
+      series,
+    }) as unknown as UsageSummary;
+  };
+
   const group = (name: string, requests: number, failed = 0): UsageGroup => ({
     name,
     total_requests: requests,
     success_count: requests - failed,
     failure_count: failed,
     success_rate: 1,
+  });
+
+  test.each([
+    ["Australia/Sydney", "2026-11-25T03:30:00Z"],
+    ["America/New_York, clocks forward", "2026-03-10T12:00:00Z"],
+    ["America/New_York, clocks back", "2026-11-04T12:00:00Z"],
+    ["Asia/Kolkata, just after midnight", "2026-11-25T18:40:00Z"],
+    ["Asia/Kathmandu", "2026-11-25T18:20:00Z"],
+    ["UTC", "2026-11-25T00:00:05Z"],
+  ])("%s: the bars add up to the total, one for each day it touches", async (where, now) => {
+    process.env.TZ = where.split(",")[0];
+    const week = everyHour(now);
+    const page = await mountIn(
+      <Activity
+        week={{ phase: "ready", data: week, at: Date.parse(now) }}
+        failed={{ phase: "ready", data: [] }}
+        onRetry={() => {}}
+        now={Date.parse(now)}
+      />,
+    );
+    const days = parts(page.root, "ha-day", "class").map((d) => attr(d, "title") ?? "");
+    const sum = (what: RegExp) => days.reduce((n, d) => n + Number(what.exec(d)?.[1] ?? 0), 0);
+    expect(sum(/: (\d+) requests/)).toBe(week.total_requests);
+    expect(sum(/, (\d+) failed/)).toBe(week.failure_count);
+    expect(page.text()).toContain(`Requests${week.total_requests}`);
+    expect(days).toHaveLength(8);
+    expect(new Set(days.map((d) => d.split(":")[0])).size).toBe(8);
+    expect(days.at(-1)).toStartWith(`${formatTime(Date.parse(now), "day")}: `);
+  });
+
+  test("the bars keep the days of the reply they draw while later reads fail", async () => {
+    process.env.TZ = "Australia/Sydney";
+    const readAt = "2026-11-25T03:30:00Z";
+    const bars = async (now: number) => {
+      const page = await mountIn(
+        <Activity
+          week={{ phase: "failed", data: everyHour(readAt), at: Date.parse(readAt) }}
+          failed={{ phase: "ready", data: [] }}
+          onRetry={() => {}}
+          now={now}
+        />,
+      );
+      return parts(page.root, "ha-day", "class").map((d) => attr(d, "title"));
+    };
+    expect(await bars(Date.parse(readAt) + 48 * HOUR)).toEqual(await bars(Date.parse(readAt)));
   });
 
   test("tools are the client keys by their labels, and say nothing until one has a label", () => {

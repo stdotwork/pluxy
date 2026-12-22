@@ -2,7 +2,7 @@ import type { Account } from "../api/accounts";
 import type { ClientKey } from "../api/config";
 import type { QuotaLimit } from "../api/quota";
 import type { SetupClient } from "../api/setup";
-import type { UsageBucket, UsageGroup } from "../api/usage";
+import type { UsageGroup } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import type { MemberWindow, PoolMember } from "../base/pool";
 import { type Pace, poolMaths } from "../base/pool";
@@ -648,29 +648,4 @@ export function glanceOf(
   const used = week?.get(provider.extension);
   if (used) glance.week = used;
   return glance;
-}
-
-export interface DayCount {
-  day: number;
-  requests: number;
-  failed: number;
-}
-
-export function dailyCounts(series: UsageBucket[], now: number, days = DAYS): DayCount[] {
-  const today = new Date(now);
-  const out: DayCount[] = Array.from({ length: days }, (_, i) => ({
-    day: new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1 - i)).getTime(),
-    requests: 0,
-    failed: 0,
-  }));
-  for (const b of series) {
-    const at = Date.parse(b.start);
-    if (Number.isNaN(at)) continue;
-    let slot: DayCount | undefined;
-    for (const d of out) if (d.day <= at) slot = d;
-    if (!slot) continue;
-    slot.requests += b.requests;
-    slot.failed += b.failure_count;
-  }
-  return out;
 }

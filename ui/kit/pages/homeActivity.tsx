@@ -9,15 +9,8 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { formatTime } from "../time";
 import { Button } from "../ui";
-import {
-  byTool,
-  dailyCounts,
-  failureGroups,
-  type Read,
-  type Share,
-  successPercent,
-  toolLine,
-} from "./home.helpers";
+import { localDays } from "./activity";
+import { byTool, DAYS, failureGroups, type Read, type Share, successPercent, toolLine } from "./home.helpers";
 
 const t = strings("home.activity", {
   title: "Last 7 days",
@@ -85,18 +78,18 @@ function Shares(props: { shares: Share[] }) {
 }
 
 export function DayBars(props: { week: UsageSummary; now: number }) {
-  const days = dailyCounts(props.week.series, props.now);
+  const days = localDays(props.week.series, DAYS, new Date(props.now));
   const most = Math.max(1, ...days.map((d) => d.requests));
   return (
     <ol class="ha-days" aria-label={t("perDay")}>
       {days.map((d) => {
-        const name = formatTime(d.day, "weekday");
+        const name = formatTime(d.start, "day");
         const label =
           d.failed > 0
             ? t("dayFailed", { day: name, n: d.requests.toLocaleString(), failed: d.failed.toLocaleString() })
             : t("day", { day: name, n: d.requests.toLocaleString() });
         return (
-          <li key={d.day} class="ha-day" title={label}>
+          <li key={d.start.getTime()} class="ha-day" title={label}>
             <span class="sr-only">{label}</span>
             <span class="ha-day-bar" aria-hidden="true" style={{ "--ha-h": `${(d.requests / most) * 100}%` }}>
               {d.failed > 0 && (
@@ -208,7 +201,7 @@ export function Activity(props: {
               </div>
             )}
           </dl>
-          <DayBars week={week} now={props.now} />
+          <DayBars week={week} now={props.week.at ?? props.now} />
         </div>
         <div class="ha-cols">
           <section class="ha-col" aria-label={t("byTool")}>
