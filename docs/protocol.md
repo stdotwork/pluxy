@@ -2327,7 +2327,9 @@ after applying the turn's [payload rules](#payload-rules) to it.
 Core serves the client side, `GET /v1/responses` upgraded to a WebSocket, and pins one client
 socket to one session. Turns on an account that takes no sessions go out as separate `generate`
 calls, each carrying the whole conversation so far: core keeps the earlier input and output and
-removes `previous_response_id`.
+removes `previous_response_id`. A conversation that moves to an account that takes sessions, or
+whose last turn went out as a `generate` call, starts there with one turn that continues nothing
+and carries the whole conversation the same way; later turns continue that session.
 
 ## The attach connection
 

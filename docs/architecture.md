@@ -535,7 +535,11 @@ modalities, or an account that names its `models` itself, gets its images.
   (`internal/server/responses_ws.go`), so routing only prefers the client socket's account
   (`route.Request.Prefer`): while that account is busy and not blocked the turn is refused as busy
   rather than moved, and a turn the account refuses before any content moves to another account
-  over HTTP with the whole conversation. A fresh `response.create` after an upstream WebSocket turn
+  with the whole conversation. A turn that moves, or that follows a turn sent over HTTP, opens an
+  upstream WebSocket on its account and sends the whole conversation on it once; the turns after it
+  send only their new input. It goes over HTTP instead, whole each time, on an account that takes no
+  WebSocket, when the conversation holds an `item_reference`, and from the size at which a socket
+  refused it as too big. A fresh `response.create` after an upstream WebSocket turn
   starts the kept conversation again, as the upstream does. When a turn served on an upstream
   WebSocket leaves a conversation past 24 MiB, the request body limit, core drops its copy and the
   socket's later turns are pinned to that account. A 401 on a sign-in

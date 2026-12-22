@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -158,6 +159,11 @@ func foreignReasoning(e *llm.Error) bool {
 	}
 	msg := strings.ToLower(e.Message)
 	return strings.Contains(msg, "encrypted content") && (strings.Contains(msg, "could not be verified") || strings.Contains(msg, "could not be decrypted"))
+}
+
+func readsForeignReasoning(err error) bool {
+	var e *llm.Error
+	return errors.As(err, &e) && foreignReasoning(e)
 }
 
 func (u *upstreamRequest) dropForeignReasoning() ([]byte, bool) {

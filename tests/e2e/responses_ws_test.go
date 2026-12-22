@@ -28,7 +28,16 @@ type wsUpstream struct {
 	hold     chan struct{}
 	limited  map[string]int
 	silent   map[string]bool
+	takes    map[string]int64
+	sent     []wsSent
 }
+
+type wsSent struct {
+	key, over string
+	bytes     int
+}
+
+const foreignReasoningFrame = `{"type":"error","status":400,"error":{"type":"invalid_request_error","code":"invalid_encrypted_content","message":"The encrypted content could not be verified."}}`
 
 const usageLimitFrame = `{"type":"error","status":429,"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","resets_in_seconds":7200}}`
 
@@ -56,7 +65,21 @@ func newWSUpstream(t *testing.T) *wsUpstream {
 		u.mu.Lock()
 		u.posts = append(u.posts, body)
 		u.postKeys = append(u.postKeys, keyOf(r))
+		u.sent = append(u.sent, wsSent{keyOf(r), "http", len(b)})
+		posted := 0
+		for _, k := range u.postKeys {
+			if k == keyOf(r) {
+				posted++
+			}
+		}
+		limit, limited := u.limited[keyOf(r)]
 		u.mu.Unlock()
+		if limited && posted > limit {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			fmt.Fprint(w, usageLimitFrame)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, ev := range u.reply() {
 			fmt.Fprintf(w, "data: %s\n\n", ev)
@@ -96,6 +119,10 @@ func (u *wsUpstream) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.CloseNow()
+	c.SetReadLimit(-1)
+	if n := u.takes[keyOf(r)]; n > 0 {
+		c.SetReadLimit(n)
+	}
 	conn := &wsUpstreamConn{key: keyOf(r), header: r.Header.Clone(), closed: make(chan struct{})}
 	defer close(conn.closed)
 	u.mu.Lock()
@@ -111,11 +138,18 @@ func (u *wsUpstream) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(data, &m)
 		u.mu.Lock()
 		conn.messages = append(conn.messages, m)
+		u.sent = append(u.sent, wsSent{conn.key, "websocket", len(data)})
 		limit, limited := u.limited[conn.key]
 		refuse := limited && len(conn.messages) > limit
 		silent := u.silent[conn.key]
 		u.mu.Unlock()
 		if silent {
+			continue
+		}
+		if foreign := encryptedFor(m); foreign != "" && foreign != conn.key {
+			if c.Write(context.Background(), websocket.MessageText, []byte(foreignReasoningFrame)) != nil {
+				return
+			}
 			continue
 		}
 		if refuse {
@@ -592,40 +626,211 @@ func TestResponsesWebSocketTurnMovesToAnotherAccountWhenItsSocketRefuses(t *test
 		}
 		prev = responseID(m)
 	}
-	if conns := u.connections(); len(conns) != 1 || conns[0].key != "sk-a" || len(conns[0].messages) != 2 {
-		t.Errorf("upstream sockets %+v; want sk-a's socket to carry the first turn and the refused second", conns)
+	conns := u.connections()
+	if len(conns) != 3 || conns[0].key != "sk-a" || conns[1].key == "sk-a" || conns[2].key == "sk-a" || conns[1].key == conns[2].key {
+		t.Fatalf("upstream sockets use keys %v; want one on each account, sk-a first", keysOf(conns))
+	}
+	for i, want := range [][]string{{"one", "reply 1", "two"}, {"one", "reply 1", "two", "reply 2", "three"}} {
+		opening := conns[i+1].messages[0]
+		if got := inputTexts(opening); !slices.Equal(got, want) || opening["previous_response_id"] != nil {
+			t.Errorf("the socket on %s opened with %v continuing %v; want the whole conversation continuing nothing",
+				conns[i+1].key, got, opening["previous_response_id"])
+		}
+		if n := len(conns[i].messages); n != 2 {
+			t.Errorf("the socket on %s got %d messages, want an answered turn and a refused one", conns[i].key, n)
+		}
 	}
 	u.mu.Lock()
-	keys, posts := append([]string(nil), u.postKeys...), append([]map[string]any(nil), u.posts...)
-	u.mu.Unlock()
-	if len(keys) != 2 || keys[0] == "sk-a" || keys[1] != keys[0] {
-		t.Fatalf("HTTP requests went to %v; want the second and third turns on one other account", keys)
+	defer u.mu.Unlock()
+	if len(u.posts) != 0 {
+		t.Errorf("upstream got HTTP requests on %v, want none", u.postKeys)
 	}
-	moved := keys[0]
-	if got := inputTexts(posts[0]); !slices.Equal(got, []string{"one", "reply 1", "two"}) {
-		t.Errorf("second turn went to %s carrying %v; want the whole conversation", moved, got)
-	}
-	if got := inputTexts(posts[1]); !slices.Equal(got, []string{"one", "reply 1", "two", "reply 2", "three"}) {
-		t.Errorf("third turn went to %s carrying %v; want the whole conversation", moved, got)
+}
+
+func TestResponsesWebSocketSendsOnlyNewInputAfterAMove(t *testing.T) {
+	t.Parallel()
+	u := newWSUpstream(t)
+	u.limited = map[string]int{"sk-a": 2}
+	base := startWSCoreAccounts(t, u, true, func(i int, acct map[string]any) {
+		if i == 0 {
+			acct["priority"] = 10
+		}
+	}, "sk-a", "sk-b")
+
+	c := dialResponses(t, base)
+	first := strings.Repeat("x", 800<<10)
+	texts, prev := []string{first}, ""
+	var conversation []string
+	for turn := 1; turn <= 7; turn++ {
+		if turn > 1 {
+			texts = append(texts, fmt.Sprintf("turn %d ", turn)+strings.Repeat("y", 4<<10))
+		}
+		u.mu.Lock()
+		before := len(u.sent)
+		u.mu.Unlock()
+		m := wsTurn(t, c, wsCreate(texts[turn-1], prev))
+		if m["type"] != "response.completed" {
+			t.Fatalf("turn %d ended with %v", turn, m)
+		}
+		prev = responseID(m)
+		conversation = append(conversation, texts[turn-1], fmt.Sprintf("reply %d", turn))
+		u.mu.Lock()
+		sent := append([]wsSent(nil), u.sent[before:]...)
+		u.mu.Unlock()
+		for _, r := range sent {
+			t.Logf("turn %d: %d bytes to %s over %s", turn, r.bytes, r.key, r.over)
+		}
+		if last := sent[len(sent)-1]; turn > 3 && (len(sent) != 1 || last.key != "sk-b" || last.bytes > 16<<10) {
+			t.Errorf("turn %d, after the move, sent %+v; want one message to sk-b with only the new input", turn, sent)
+		}
 	}
 
-	four := wsTurn(t, c, wsCreate("four", ""))
-	five := wsTurn(t, c, wsCreate("five", responseID(four)))
-	if four["type"] != "response.completed" || five["type"] != "response.completed" {
-		t.Fatalf("turns four and five ended with %v and %v", four, five)
-	}
 	conns := u.connections()
-	if len(conns) != 2 || conns[1].key != moved || len(conns[1].messages) != 2 {
-		t.Fatalf("upstream sockets %+v; want a new socket on %s carrying the fresh fourth turn and the refused fifth", conns, moved)
+	if len(conns) != 2 || conns[1].key != "sk-b" || len(conns[1].messages) != 5 {
+		t.Fatalf("upstream sockets use keys %v; want sk-a's and one on sk-b carrying the last five turns", keysOf(conns))
+	}
+	var held []string
+	for i, m := range conns[1].messages {
+		answered := i + 3
+		if i > 0 && m["previous_response_id"] != fmt.Sprintf("resp_%d", answered-1) {
+			t.Errorf("turn %d continues %v, want the response of the turn before it", answered, m["previous_response_id"])
+		}
+		held = append(append(held, inputTexts(m)...), fmt.Sprintf("reply %d", answered))
+	}
+	if !slices.Equal(held, conversation) {
+		t.Errorf("sk-b's socket holds %d texts that differ from the client's conversation of %d", len(held), len(conversation))
+	}
+}
+
+func movedConversation(t *testing.T, u *wsUpstream, configure func(i int, acct map[string]any), turns int, item map[string]any) {
+	t.Helper()
+	base := startWSCoreAccounts(t, u, true, func(i int, acct map[string]any) {
+		if i == 0 {
+			acct["priority"] = 10
+		}
+		if configure != nil {
+			configure(i, acct)
+		}
+	}, "sk-a", "sk-b")
+	c := dialResponses(t, base)
+	prev := ""
+	for turn := 1; turn <= turns; turn++ {
+		msg := wsCreate(fmt.Sprintf("turn %d", turn), prev)
+		if item != nil && turn == 1 {
+			msg["input"] = append(msg["input"].([]any), item)
+		}
+		m := wsTurn(t, c, msg)
+		if m["type"] != "response.completed" {
+			t.Fatalf("turn %d ended with %v", turn, m)
+		}
+		prev = responseID(m)
+	}
+}
+
+func websocketsOffOn(account int) func(i int, acct map[string]any) {
+	return func(i int, acct map[string]any) {
+		if i == account {
+			acct["settings"].(map[string]any)["websockets"] = false
+		}
+	}
+}
+
+func wholeConversation(turn int) []string {
+	var texts []string
+	for i := 1; i < turn; i++ {
+		texts = append(texts, fmt.Sprintf("turn %d", i), fmt.Sprintf("reply %d", i))
+	}
+	return append(texts, fmt.Sprintf("turn %d", turn))
+}
+
+func TestResponsesWebSocketLeavesHTTPWhenItMovesToAnAccountWithWebSockets(t *testing.T) {
+	t.Parallel()
+	u := newWSUpstream(t)
+	u.limited = map[string]int{"sk-a": 2}
+	movedConversation(t, u, websocketsOffOn(0), 6, nil)
+	conns := u.connections()
+	if len(conns) != 1 || conns[0].key != "sk-b" || len(conns[0].messages) != 4 {
+		t.Fatalf("upstream sockets use keys %v; want one on sk-b carrying the last four turns", keysOf(conns))
+	}
+	opening := conns[0].messages[0]
+	if got := inputTexts(opening); !slices.Equal(got, wholeConversation(3)) || opening["previous_response_id"] != nil {
+		t.Errorf("the socket opened with %v continuing %v; want the whole conversation continuing nothing", got, opening["previous_response_id"])
+	}
+	for i, m := range conns[0].messages[1:] {
+		if got := inputTexts(m); !slices.Equal(got, []string{fmt.Sprintf("turn %d", i+4)}) || m["previous_response_id"] != fmt.Sprintf("resp_%d", i+3) {
+			t.Errorf("turn %d went up as %v continuing %v; want only its own input", i+4, got, m["previous_response_id"])
+		}
+	}
+}
+
+func TestResponsesWebSocketStaysOnHTTPWhereTheMovedConversationCannotLeaveIt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		configure func(i int, acct map[string]any)
+		takes     map[string]int64
+		item      map[string]any
+		sockets   []string
+	}{
+		{name: "account without WebSockets", configure: websocketsOffOn(1), sockets: []string{"sk-a"}},
+		{name: "conversation over the socket's message limit", takes: map[string]int64{"sk-b": 256}, sockets: []string{"sk-a", "sk-b"}},
+		{name: "conversation with a reference to a stored item", item: map[string]any{"type": "item_reference", "id": "msg_stored"}, sockets: []string{"sk-a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			u := newWSUpstream(t)
+			u.limited, u.takes = map[string]int{"sk-a": 1}, tc.takes
+			movedConversation(t, u, tc.configure, 5, tc.item)
+			if got := keysOf(u.connections()); !slices.Equal(got, tc.sockets) {
+				t.Errorf("upstream sockets use keys %v, want %v: no new attempt on each turn", got, tc.sockets)
+			}
+			u.mu.Lock()
+			defer u.mu.Unlock()
+			if len(u.posts) != 4 {
+				t.Fatalf("upstream got %d HTTP requests, want the four turns after the first", len(u.posts))
+			}
+			for i, body := range u.posts {
+				if got := inputTexts(body); u.postKeys[i] != "sk-b" || !slices.Equal(got, wholeConversation(i+2)) {
+					t.Errorf("turn %d went to %s with %v; want the whole conversation on sk-b", i+2, u.postKeys[i], got)
+				}
+			}
+		})
+	}
+}
+
+func encryptedFor(body map[string]any) string {
+	items, _ := body["input"].([]any)
+	for _, it := range items {
+		if m, _ := it.(map[string]any); m["type"] == "reasoning" {
+			key, _ := m["encrypted_content"].(string)
+			return key
+		}
+	}
+	return ""
+}
+
+func TestResponsesWebSocketMovesAConversationWithReasoningOfTheOtherAccount(t *testing.T) {
+	t.Parallel()
+	u := newWSUpstream(t)
+	u.limited = map[string]int{"sk-a": 1}
+	movedConversation(t, u, nil, 5, map[string]any{"type": "reasoning", "id": "rs_1", "summary": []any{}, "encrypted_content": "sk-a"})
+	conns := u.connections()
+	if len(conns) != 3 || len(conns[1].messages) != 1 || len(conns[2].messages) != 4 {
+		t.Fatalf("upstream sockets %+v; want sk-b to refuse the reasoning once, then carry the last four turns", conns)
+	}
+	opening := conns[2].messages[0]
+	if got := inputTexts(opening); !slices.Equal(got, wholeConversation(2)) || encryptedFor(opening) != "" || opening["previous_response_id"] != nil {
+		t.Errorf("sk-b's socket opened with %v; want the whole conversation without the other account's reasoning", opening)
+	}
+	for i, m := range conns[2].messages[1:] {
+		if got := inputTexts(m); !slices.Equal(got, []string{fmt.Sprintf("turn %d", i+3)}) {
+			t.Errorf("turn %d went up as %v; want only its own input", i+3, got)
+		}
 	}
 	u.mu.Lock()
-	keys, posts = append([]string(nil), u.postKeys...), append([]map[string]any(nil), u.posts...)
-	u.mu.Unlock()
-	if len(keys) != 3 || keys[2] == "sk-a" || keys[2] == moved {
-		t.Fatalf("HTTP requests went to %v; want the fifth turn on the third account", keys)
-	}
-	if got := inputTexts(posts[2]); !slices.Equal(got, []string{"four", "reply 4", "five"}) {
-		t.Errorf("fifth turn went to %s carrying %v; want only the conversation the fresh fourth turn started", keys[2], got)
+	defer u.mu.Unlock()
+	if len(u.posts) != 0 {
+		t.Errorf("upstream got %d HTTP requests, want none", len(u.posts))
 	}
 }
 
