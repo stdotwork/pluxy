@@ -51,8 +51,9 @@ func TuneTransport(tune func(*http.Transport)) ClientOption {
 // payload rules and capture apply.
 //
 // On Linux, macOS and Windows a connection fails once data sent on it has gone unacknowledged for
-// about 10 seconds, so a request on a connection whose network path died does not wait for the
-// HTTP/2 ping or a response timeout. An upstream that is only slow to answer still acknowledges
+// about 10 seconds (on Linux longer on a slow path, until it was sent again three times), so a
+// request on a connection whose network path died does not wait for the HTTP/2 ping or a response
+// timeout. An upstream that is only slow to answer still acknowledges
 // what it received and is not affected. A TuneTransport that replaces DialContext goes without this.
 //
 // It follows a redirect only to the same origin as the first request: same scheme, host (compared

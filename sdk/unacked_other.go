@@ -1,4 +1,4 @@
-//go:build !linux && !darwin && !windows
+//go:build (!linux && !darwin && !windows) || (linux && (386 || s390x))
 
 package sdk
 

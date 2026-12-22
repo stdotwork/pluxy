@@ -1,3 +1,5 @@
+//go:build !386 && !s390x
+
 package sdk
 
 import (
@@ -21,29 +23,6 @@ import (
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
-func userTimeout(t *testing.T, c *unackedConn) time.Duration {
-	t.Helper()
-	var ms int
-	var got error
-	if err := c.raw.Control(func(fd uintptr) {
-		ms, got = syscall.GetsockoptInt(int(fd), syscall.IPPROTO_TCP, tcpUserTimeout)
-	}); err != nil || got != nil {
-		t.Fatal(err, got)
-	}
-	return time.Duration(ms) * time.Millisecond
-}
-
-func waitUserTimeout(t *testing.T, c *unackedConn, want time.Duration) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for userTimeout(t, c) != want {
-		if time.Now().After(deadline) {
-			t.Fatalf("TCP_USER_TIMEOUT = %v, want %v", userTimeout(t, c), want)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
 func dialPair(t *testing.T) (client, server net.Conn) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -64,49 +43,73 @@ func dialPair(t *testing.T) (client, server net.Conn) {
 	return client, server
 }
 
-func TestDialUpstreamLimitsUnackedData(t *testing.T) {
-	client, _ := dialPair(t)
-	c := client.(*unackedConn)
-	if got := userTimeout(t, c); got != 0 {
-		t.Errorf("before a write TCP_USER_TIMEOUT = %v, want 0", got)
-	}
-	if _, err := c.Write([]byte("x")); err != nil {
-		t.Fatal(err)
-	}
-	if got := userTimeout(t, c); got != 10*time.Second {
-		t.Errorf("after a write TCP_USER_TIMEOUT = %v, want 10s", got)
+func (c *unackedConn) isWatching() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.watching
+}
+
+func waitUnwatched(t *testing.T, c *unackedConn) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for c.isWatching() {
+		if time.Now().After(deadline) {
+			t.Fatal("still watching a connection whose data is acknowledged")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
-func TestUnackedLimitEndsOnceDataIsAcked(t *testing.T) {
+func TestDialUpstreamLimitsUnackedData(t *testing.T) {
 	client, _ := dialPair(t)
-	const limit = 100 * time.Millisecond
-	c := limitUnacked(client.(*unackedConn).Conn, limit).(*unackedConn)
+	c := client.(*unackedConn)
+	if c.limit != 10*time.Second {
+		t.Errorf("limit = %v, want 10s", c.limit)
+	}
+	if c.isWatching() {
+		t.Error("watching a connection that sent nothing")
+	}
+}
+
+func TestUnackedWatchEndsOnceDataIsAcked(t *testing.T) {
+	client, _ := dialPair(t)
+	c := limitUnacked(client.(*unackedConn).Conn, 100*time.Millisecond).(*unackedConn)
 	for range 2 {
 		if _, err := c.Write([]byte("x")); err != nil {
 			t.Fatal(err)
 		}
-		waitUserTimeout(t, c, 0)
+		if !c.isWatching() {
+			t.Fatal("not watching after a write")
+		}
+		waitUnwatched(t, c)
 	}
 }
 
-func TestUnackedLimitStaysWhileDataIsUnacked(t *testing.T) {
+func TestPeerThatStopsReadingIsNotDead(t *testing.T) {
 	client, server := dialPair(t)
-	const limit = 2 * time.Second
+	const limit = 100 * time.Millisecond
 	c := limitUnacked(client.(*unackedConn).Conn, limit).(*unackedConn)
-	c.SetWriteDeadline(time.Now().Add(200 * time.Millisecond))
-	if _, err := c.Write(make([]byte, 64<<20)); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("write to a peer that does not read = %v, want a full buffer", err)
+	const size = 64 << 20
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := c.Write(make([]byte, size))
+		wrote <- err
+	}()
+	select {
+	case err := <-wrote:
+		t.Fatalf("write to a peer that does not read ended: %v", err)
+	case <-time.After(15 * limit):
 	}
-	c.mu.Lock()
-	c.wrote = time.Now().Add(-limit)
-	c.mu.Unlock()
-	c.unlimitOnceAcked()
-	if got := userTimeout(t, c); got != limit {
-		t.Errorf("with data unacknowledged TCP_USER_TIMEOUT = %v, want %v", got, limit)
+	if !c.isWatching() {
+		t.Error("not watching while data waits to be sent")
 	}
-	go io.Copy(io.Discard, server)
-	waitUserTimeout(t, c, 0)
+	if _, err := io.CopyN(io.Discard, server, size); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-wrote; err != nil {
+		t.Fatal(err)
+	}
+	waitUnwatched(t, c)
 }
 
 const deadPathChild = "SDK_TEST_DEAD_PATH_CHILD"
