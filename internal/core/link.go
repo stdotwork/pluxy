@@ -64,6 +64,7 @@ func (c *Core) startLink() {
 	c.node.OnHomeChange(c.setLeaseHome)
 	c.node.OnLeases(c.borrow)
 	c.creds.OnLeaseRefused(c.node.Ask)
+	c.creds.OnLeaseRanOut(c.node.Nudge)
 	c.node.OnOnline(func() {
 		c.creds.AskAgain()
 		go c.resumeMoves()

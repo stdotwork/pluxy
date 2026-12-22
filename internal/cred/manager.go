@@ -89,6 +89,7 @@ type Manager struct {
 	leaseHome          string
 	shareWake          chan struct{}
 	askHome            func(id string) bool
+	nudgeHome          func()
 	refused            map[string]refusal
 	leaseCh            chan struct{}
 	lapsing            map[string]chan struct{}
@@ -402,6 +403,7 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 	now := m.now()
 	if rec.Home != "" {
 		if rec.LeaseRanOut(now) {
+			m.nudge()
 			return nil, 0, leaseRanOutError()
 		}
 		c := rec.Credential

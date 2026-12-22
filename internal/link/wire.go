@@ -23,6 +23,9 @@ const (
 	devicePath      = Prefix + "device"
 	pingEvery       = 30 * time.Second
 	downAfter       = 90 * time.Second
+	pongWithin      = 3 * time.Second
+	nudgeEvery      = 5 * time.Second
+	settleFor       = 10 * time.Second
 	requestFor      = 10 * time.Minute
 	defaultOpen     = 10 * time.Minute
 	maxOpen         = time.Hour

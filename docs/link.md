@@ -182,7 +182,12 @@ side sends JSON messages:
 | `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and always right after `hello`: the device sends no `usage` until that first one comes ([below](#usage-a-device-sends-its-home)) |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
-to 60 seconds. When the home answers 401 or 404 to its token, the device reads the address's
+to 60 seconds. A request that meets a lent account whose token ran out makes the device check its
+link at once, at most once every 5 seconds however many requests come. While it waits to reconnect,
+it tries now, and later waits grow as before. While it is online it sends a ping, and closes the
+connection and reconnects when no message comes within 3 seconds; a connection made in the last 10
+seconds is left alone, as its first messages may still be on their way. The request itself never
+waits for this ([below](#accounts-a-home-lends)). When the home answers 401 or 404 to its token, the device reads the address's
 `/.well-known/pluxy`: when it is still the same home (the same core id), the home has forgotten the
 device, which then unlinks as if it had been told; when it is another pluxy, the device keeps its
 link and keeps trying. Any other answer, a closed connection or none, only makes it try again.

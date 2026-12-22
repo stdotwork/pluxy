@@ -82,6 +82,11 @@ type Node struct {
 	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	dialIP  func(ctx context.Context, network, address string) (net.Conn, error)
 	ping    time.Duration
+	pong    time.Duration
+	settle  time.Duration
+	nudges  time.Duration
+	nudged  atomic.Int64
+	nudge   chan struct{}
 
 	mu             sync.Mutex
 	link           *homeLink
@@ -113,7 +118,8 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
 		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
-		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery}
+		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery,
+		pong: pongWithin, settle: settleFor, nudges: nudgeEvery, nudge: make(chan struct{}, 1)}
 	n.resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
 		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	}
@@ -264,6 +270,17 @@ func (n *Node) Ask(id string) bool {
 		}
 	}()
 	return true
+}
+
+func (n *Node) Nudge() {
+	now, last := n.now().UnixNano(), n.nudged.Load()
+	if since := time.Duration(now - last); since >= 0 && since < n.nudges || !n.nudged.CompareAndSwap(last, now) {
+		return
+	}
+	select {
+	case n.nudge <- struct{}{}:
+	default:
+	}
 }
 
 func (n *Node) Start() {
@@ -634,12 +651,15 @@ func (n *Node) run(ctx context.Context, l *homeLink) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-n.nudge:
 		case <-time.After(backoff):
 		}
 		backoff = min(backoff*2, 60*time.Second)
 		n.setConnection(l, management.ConnectionConnecting, "")
 	}
 }
+
+var errHomeSilent = errors.New("the home did not answer when this pluxy checked the connection")
 
 type goneError struct{ why string }
 
@@ -709,13 +729,30 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 		}
 		n.mu.Unlock()
 	}()
+	var check atomic.Pointer[time.Timer]
+	heard := func() {
+		if t := check.Swap(nil); t != nil {
+			t.Stop()
+		}
+	}
+	defer heard()
 	go func() {
 		t := time.NewTicker(n.ping)
 		defer t.Stop()
+		connected := time.Now()
 		for {
 			select {
 			case <-sctx.Done():
 				return
+			case <-n.nudge:
+				if time.Since(connected) < n.settle {
+					continue
+				}
+				check.Store(time.AfterFunc(n.pong, func() { scancel(errHomeSilent) }))
+				if err := p.send(sctx, message{Type: msgPing}); err != nil {
+					scancel(nil)
+					return
+				}
 			case <-t.C:
 				if a := plainTo.Load(); a != nil && !n.plainAllowed(sctx, *a) {
 					scancel(errPlainRefused)
@@ -728,10 +765,14 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 			}
 		}
 	}()
-	err = p.serve(sctx, n.fromHome(p, l), nil)
+	err = p.serve(sctx, n.fromHome(p, l), heard)
 	if errors.Is(context.Cause(sctx), errPlainRefused) {
 		log.Printf("link: closed the connection to %s (%s): %v", l.HomeName, l.Address, errPlainRefused)
 		return true, errPlainRefused
+	}
+	if errors.Is(context.Cause(sctx), errHomeSilent) {
+		log.Printf("link: closed the connection to %s (%s): %v", l.HomeName, l.Address, errHomeSilent)
+		return true, errHomeSilent
 	}
 	if gone := (*goneError)(nil); errors.As(err, &gone) {
 		return true, err
