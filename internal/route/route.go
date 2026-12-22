@@ -524,6 +524,7 @@ type call struct {
 	last     bool
 
 	failedUpstream map[string]bool
+	cutAt          map[string]time.Time
 
 	pinnedTo   string
 	pinSession string
