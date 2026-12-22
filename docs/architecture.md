@@ -246,6 +246,12 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   use its one client, which follows same-origin redirects). Codex's token renewal and sign-in code
   exchange have no time limit of their own beyond the sign-in's or the call's, so a renewal the token
   endpoint answers slowly, after it already rotated the refresh token, is not lost.
+- `sdk.WithGzipBody` on a request's context says its upstream takes gzip-compressed request bodies:
+  `sdk.Upstream` then compresses a JSON body of 16 KiB or more (`sdk/gzipbody.go`), after the payload
+  rules and below the capture, so request logs keep the readable body. A host that answers 415 gets
+  the request again uncompressed, and no compressed body after that. Claude asks for it only at
+  `https://api.anthropic.com`, where Claude Code compresses its own large requests, and Gemini only
+  at Google's own Gemini API and Vertex AI hosts; any other `base_url` gets plain bodies.
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.

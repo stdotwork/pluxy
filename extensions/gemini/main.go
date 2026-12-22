@@ -191,7 +191,7 @@ func relayReply(ctx context.Context, resp *http.Response, send sender, req *llm.
 }
 
 func postBody(ctx context.Context, t target, body []byte, stream bool, model string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(sendContext(ctx, t.url), http.MethodPost, t.url, bytes.NewReader(body))
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
@@ -217,6 +217,17 @@ func postBody(ctx context.Context, t target, body []byte, stream bool, model str
 		return nil, e
 	}
 	return resp, nil
+}
+
+func sendContext(ctx context.Context, rawURL string) context.Context {
+	u, err := url.Parse(rawURL)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") {
+		return ctx
+	}
+	if strings.EqualFold(u.Hostname(), "generativelanguage.googleapis.com") || isVertexHost(u.Hostname()) {
+		return sdk.WithGzipBody(ctx)
+	}
+	return ctx
 }
 
 func takesServiceTier(s settings) bool {
