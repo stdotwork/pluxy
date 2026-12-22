@@ -90,7 +90,7 @@ type upstreamTransport struct {
 }
 
 func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	info, _ := UpstreamInfo(req.Context())
+	info, inCall := UpstreamInfo(req.Context())
 	var rt http.RoundTripper
 	var err error
 	if wantsNewConn(req.Context()) {
@@ -103,6 +103,9 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			req.Body.Close()
 		}
 		return nil, err
+	}
+	if inCall {
+		rt = neverSentTransport{next: rt}
 	}
 	if sink := aliveFrom(req.Context()); sink != nil {
 		rt = aliveTransport{next: rt, sink: sink}

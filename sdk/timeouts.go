@@ -71,10 +71,19 @@ func (e *timeoutError) Timeout() bool { return true }
 func (e *timeoutError) Temporary() bool { return true }
 
 // Retryable reports whether err from an upstream HTTP request happened before the upstream could
-// have processed or answered the request (a failed dial or a timeout before any response byte).
+// have processed or answered the request: a failed dial, a timeout before any response byte or,
+// for a request made through Upstream with a handler's context, any other failure to get it a
+// connection (a failed TLS handshake, a certificate that does not verify, a proxy that refused).
+// That last kind leaves out a request whose context ended first and one that follows a redirect,
+// since the server that redirected it may have run it. A request that was given a connection and
+// then failed, other than by a timeout, is not retryable.
 func Retryable(err error) bool {
 	var op *net.OpError
 	if errors.As(err, &op) && op.Op == "dial" {
+		return true
+	}
+	var unsent neverSentError
+	if errors.As(err, &unsent) {
 		return true
 	}
 	var te *timeoutError
