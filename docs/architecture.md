@@ -547,6 +547,10 @@ modalities, or an account that names its `models` itself, gets its images.
   model pool counts as one account),
   they take no requests until a single request is let through to try it again, and one
   request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
+  An attempt that fails to connect within 2 seconds (`neverConnected`: code `unavailable`, scope
+  `endpoint`, retryable, no `status`) is left out of that count and blocks its account for a fixed 2
+  seconds, so a short network outage ends when the network returns. A slower one counts as above:
+  trying it often would hold requests up.
 - A silent upstream or extension does not hold a request while another account is free. Before the
   first reply byte, each of these ends the attempt retry-safe, and a request moves on after a
   timeout, at most twice per upstream (then to its fallback chain's next step) and four times in all: `header_ms` (for a request that is not streamed too, when it is set or when routing could move the attempt on, `llm.Request.MayMoveOn`; on the Codex

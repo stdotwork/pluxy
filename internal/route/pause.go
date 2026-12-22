@@ -19,6 +19,7 @@ const (
 	defaultMaxProviderAttempts = 3
 	maxTimeoutsPerUpstream     = 2
 	maxTimeoutsPerRequest      = 4
+	noConnectionCooldown       = 2 * time.Second
 	ProviderPaused             = "provider_paused"
 	ScopeProvider              = "provider"
 )
@@ -124,6 +125,10 @@ func endpointFailure(e *llm.Error) bool {
 		return e.Scope == "" || e.Scope == llm.ScopeEndpoint
 	}
 	return false
+}
+
+func neverConnected(e *llm.Error) bool {
+	return e.Code == llm.CodeUnavailable && e.Retryable && e.Status == 0 && e.RetryAfterMS == 0 && endpointFailure(e)
 }
 
 func upstreamAnswered(e *llm.Error) bool {

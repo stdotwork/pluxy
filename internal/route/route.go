@@ -552,7 +552,7 @@ func (c *call) Next() llm.Event {
 		} else {
 			c.upstreamOutcome(c.at.a, c.seq, ev.Error)
 			if !c.at.a.Lent || !credentialRefused(ev.Error) {
-				c.r.failure(c.at.a, c.at.model, c.seq, ev.Error)
+				c.r.failure(c.at.a, c.at.model, c.seq, ev.Error, c.r.cfg.TransientErrorCooldown())
 			}
 			if u := c.usageLimit(ev.Error); u != nil {
 				ev.Error = u
@@ -1287,7 +1287,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		}
 		if e != nil {
 			if !a.Lent {
-				r.failure(a, t.model, seq, e)
+				r.failure(a, t.model, seq, e, r.cfg.TransientErrorCooldown())
 			}
 			r.state.end(a, seq)
 			return errorEvent(e), false
@@ -1318,11 +1318,19 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		call.Headers = at.Headers
 	}
 	c.sent = true
+	began := r.now()
 	s := attempt(c.ctx, a.Extension, call, req)
 	ev = s.Next()
 	if ev.Type == llm.EventError {
 		s.Close()
-		c.upstreamOutcome(a, seq, ev.Error)
+		transient := r.cfg.TransientErrorCooldown()
+		if neverConnected(ev.Error) && r.now().Sub(began) <= noConnectionCooldown {
+			if transient == 0 {
+				transient = noConnectionCooldown
+			}
+		} else {
+			c.upstreamOutcome(a, seq, ev.Error)
+		}
 		if a.Managed && c.creds != nil && credentialRefused(ev.Error) && !c.renewed[a.ID] {
 			if c.renewed == nil {
 				c.renewed = map[string]bool{}
@@ -1338,7 +1346,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 			r.state.end(a, seq)
 			return errorEvent(WaitingForHomeError("the provider refused the account's token and your home has not sent a new sign-in; waiting for your home to send one")), false
 		}
-		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error))
+		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error), transient)
 		r.state.end(a, seq)
 		return ev, false
 	}
@@ -1400,11 +1408,11 @@ func (r *Router) cooling(a *Account) bool {
 	return !r.cfg.DisableCooling
 }
 
-func (r *Router) failure(a *Account, model string, seq uint64, e *llm.Error) {
+func (r *Router) failure(a *Account, model string, seq uint64, e *llm.Error, transient time.Duration) {
 	if (e == nil || e.Code != llm.CodeAccountClosed) && !r.cooling(a) {
 		return
 	}
-	r.state.failure(a, model, seq, e, r.now(), r.cfg.TransientErrorCooldown())
+	r.state.failure(a, model, seq, e, r.now(), transient)
 }
 
 func (c *call) searchGoesOn(e *llm.Error) bool {
