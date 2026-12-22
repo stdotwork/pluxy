@@ -35,7 +35,7 @@ type bodyCodingKey struct{}
 // is 16 KiB or more and compressing it saves at least a tenth. Use it only for a host known to
 // accept such bodies. Payload rules, and a capture core asked for, see the body before it is
 // compressed. When the host answers 415, Upstream sends the request again uncompressed and
-// compresses nothing more for that host while the extension runs. The account's timeouts cover each
+// uses that coding no more for that host while the extension runs. The account's timeouts cover each
 // of those two sends on its own, and not the time spent compressing. A request with a
 // Content-Encoding of its own, one without GetBody, and one tracked with TrackSend or
 // TrackSendContext are sent as they are.
@@ -58,6 +58,11 @@ func codingFor(req *http.Request) *bodyCoding {
 	return coding
 }
 
+type refusedCoding struct {
+	host   string
+	coding *bodyCoding
+}
+
 type compressingTransport struct {
 	next    http.RoundTripper
 	coding  *bodyCoding
@@ -65,7 +70,8 @@ type compressingTransport struct {
 }
 
 func (t compressingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if _, refused := t.refused.Load(req.URL.Host); refused {
+	key := refusedCoding{host: req.URL.Host, coding: t.coding}
+	if _, refused := t.refused.Load(key); refused {
 		return t.next.RoundTrip(req)
 	}
 	compressed, err := t.coding.request(req)
@@ -82,7 +88,7 @@ func (t compressingTransport) RoundTrip(req *http.Request) (*http.Response, erro
 		return resp, err
 	}
 	resp.Body.Close()
-	t.refused.Store(req.URL.Host, true)
+	t.refused.Store(key, true)
 	return t.next.RoundTrip(req)
 }
 

@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -167,6 +168,34 @@ func TestRefusedCompressedBodyIsSentPlainFromThenOn(t *testing.T) {
 		}
 		if fmt.Sprint(encodings) != "["+coding+"  ]" {
 			t.Fatalf("encodings %q, want one compressed attempt, its plain resend and a plain second request", encodings)
+		}
+	})
+}
+
+func TestRefusingOneCodingLeavesTheOther(t *testing.T) {
+	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
+		var got []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			encoding := r.Header.Get("Content-Encoding")
+			got = append(got, encoding)
+			if encoding == coding {
+				w.WriteHeader(http.StatusUnsupportedMediaType)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		other, withOther := "gzip", WithGzipBody
+		if coding == "gzip" {
+			other, withOther = "zstd", WithZstdBody
+		}
+		c, body := NewClient(), jsonOfSize(100<<10)
+		for _, ctx := range []context.Context{with(context.Background()), withOther(context.Background()), with(context.Background())} {
+			if status := sendBody(t, c, ctx, srv.URL, body, nil); status != http.StatusOK {
+				t.Fatalf("status %d", status)
+			}
+		}
+		if want := []string{coding, "", other, ""}; !slices.Equal(got, want) {
+			t.Fatalf("encodings %q, want %q", got, want)
 		}
 	})
 }
