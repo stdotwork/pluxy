@@ -2,9 +2,10 @@
   .b-meter {
     --b-meter-fill: color-mix(in srgb, var(--px-color-text) 78%, transparent);
     --b-meter-track: color-mix(in srgb, var(--px-color-text) 10%, transparent);
+    --b-meter-value: 4.75ch;
     --b-meter-reset: 9.5ch;
     display: grid;
-    grid-template-columns: auto minmax(2.5rem, 1fr) 3.25ch minmax(var(--b-meter-reset), auto);
+    grid-template-columns: auto minmax(2.5rem, 1fr) var(--b-meter-value) minmax(var(--b-meter-reset), auto);
     grid-template-areas: "label bar value reset";
     align-items: center;
     column-gap: calc(var(--b-s) * 2);

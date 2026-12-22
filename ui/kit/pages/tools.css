@@ -998,7 +998,7 @@
   }
 
   .tool-key-used > span:last-child {
-    min-inline-size: 17ch;
+    min-inline-size: 21ch;
     text-align: end;
   }
 
