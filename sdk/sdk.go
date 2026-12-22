@@ -532,6 +532,8 @@ func unknownOp(conn net.Conn, op string) {
 	}}})
 }
 
+const endedCallGrace = 150 * time.Millisecond
+
 func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none string) {
 	ctx, cancel, ok := s.begin(conn)
 	if !ok {
@@ -542,12 +544,19 @@ func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none str
 	red := newRedaction(s.secretCredential(call.Account))
 	ctx = withRedaction(ctx, red)
 
+	out := &Stream{w: conn, capture: capture, red: red, rawParts: call.RawParts}
+	returned := ctx.Done()
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
+		if out.ending.Load() {
+			select {
+			case <-returned:
+			case <-time.After(endedCallGrace):
+			}
+		}
 		cancel()
 	}()
 
-	out := &Stream{w: conn, capture: capture, red: red, rawParts: call.RawParts}
 	if call.Alive {
 		out.startAlive()
 		sink := &aliveSink{}
@@ -1476,6 +1485,7 @@ type Stream struct {
 	rawParts bool
 	quota    *protocol.Quota
 	quotaAt  time.Time
+	ending   atomic.Bool
 }
 
 // Quota reports the serving account's quota as this reply showed it, such as from the upstream's
@@ -1583,6 +1593,9 @@ func (s *Stream) done() bool {
 func (s *Stream) write(ev llm.Event) error {
 	if s.broken {
 		return errors.New("sdk: connection to core is closed")
+	}
+	if ev.Terminal() {
+		s.ending.Store(true)
 	}
 	if s.turn != nil {
 		s.turn.writing(ev)
