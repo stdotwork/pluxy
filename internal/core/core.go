@@ -1138,8 +1138,12 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.pokePackageEvents()
 	c.pokePieceEvents()
 	c.pokeCatalogue()
-	if prev != nil && !c.keys.Same(prev.Config.ManagementKey, next.Config.ManagementKey) {
+	switch {
+	case prev == nil:
+	case !c.keys.Same(prev.Config.ManagementKey, next.Config.ManagementKey):
 		c.events.Disconnect()
+	case prev.Config.ManagementAllowRemote && !next.Config.ManagementAllowRemote:
+		c.events.DisconnectRemote()
 	}
 	c.calls.published(next)
 	c.pokeAccountEvents()

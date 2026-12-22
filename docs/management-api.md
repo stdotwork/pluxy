@@ -2292,8 +2292,9 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 - **`lost`.** A stream that is not read fast enough drops events rather than slow core down: at most
   1024 wait for each reader. The next event it does get has `lost` set to how many were dropped before
   it. A client that sees `lost`, or that reconnects, reads the state again with a normal call.
-- **The end.** The stream ends when the client goes away or core shuts down; the body just stops. A
-  client that wants to keep following connects again, after a pause that grows.
+- **The end.** The stream ends when the client goes away, core shuts down or the management key is
+  replaced, and a stream to another machine also when `management_allow_remote` is turned off; the
+  body just stops. A client that wants to keep following connects again, after a pause that grows.
 
 | `type` | `data` |
 | --- | --- |
