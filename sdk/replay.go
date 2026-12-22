@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"reflect"
 	"sync/atomic"
 
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -109,33 +110,18 @@ func (b *checkedBody) Read(p []byte) (int, error) {
 }
 
 func connectionFailed(err error, wroteHeaders bool) bool {
-	if socketFailed(err) {
+	var op *net.OpError
+	if errors.As(err, &op) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
 		return true
 	}
-	return wroteHeaders && !onlyStreamFailed(err) && !timedOut(err)
+	return wroteHeaders && untyped(err)
 }
 
-type http2StreamError struct {
-	StreamID uint32
-	Code     uint32
-	Cause    error
-}
+var untypedError = reflect.TypeOf(errors.New(""))
 
-func (e http2StreamError) Error() string {
-	return fmt.Sprintf("HTTP/2 stream %d failed with code %d", e.StreamID, e.Code)
-}
-
-func onlyStreamFailed(err error) bool {
-	var se http2StreamError
-	return errors.As(err, &se)
-}
-
-func socketFailed(err error) bool {
-	var op *net.OpError
-	return errors.As(err, &op)
-}
-
-func timedOut(err error) bool {
-	var ne net.Error
-	return errors.As(err, &ne) && ne.Timeout()
+func untyped(err error) bool {
+	for next := errors.Unwrap(err); next != nil; next = errors.Unwrap(next) {
+		err = next
+	}
+	return reflect.TypeOf(err) == untypedError
 }

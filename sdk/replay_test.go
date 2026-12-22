@@ -3,6 +3,8 @@ package sdk
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -319,6 +321,103 @@ func TestModelRequestOnAConnectionClosedWithoutAReplyIsSentOnceMore(t *testing.T
 	}
 }
 
+func h2Frame(kind, flags byte, stream uint32, payload ...byte) []byte {
+	f := binary.BigEndian.AppendUint32(nil, uint32(len(payload))<<8|uint32(kind))
+	f = append(f, flags)
+	return append(binary.BigEndian.AppendUint32(f, stream), payload...)
+}
+
+func h2Reply(stream uint32) []byte {
+	const headers, endStreamAndHeaders, status200 = 0x1, 0x5, 0x88
+	return h2Frame(headers, endStreamAndHeaders, stream, status200)
+}
+
+func startH2FrameServer(t *testing.T, second func(stream uint32) []byte) (*http.Client, string, *atomic.Int32) {
+	t.Helper()
+	certs := httptest.NewUnstartedServer(nil)
+	certs.StartTLS()
+	t.Cleanup(certs.Close)
+	l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: certs.TLS.Certificates, NextProtos: []string{"h2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	var requests atomic.Int32
+	serve := func(c net.Conn) {
+		defer c.Close()
+		const data, headers, settings, endStream, ack = 0x0, 0x1, 0x4, 0x1, 0x1
+		if _, err := io.CopyN(io.Discard, c, int64(len("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))); err != nil {
+			return
+		}
+		_, _ = c.Write(h2Frame(settings, 0, 0))
+		for {
+			head := make([]byte, 9)
+			if _, err := io.ReadFull(c, head); err != nil {
+				return
+			}
+			size := binary.BigEndian.Uint32(head) >> 8
+			kind, flags, stream := head[3], head[4], binary.BigEndian.Uint32(head[5:])
+			if _, err := io.CopyN(io.Discard, c, int64(size)); err != nil {
+				return
+			}
+			switch {
+			case kind == settings && flags&ack == 0:
+				_, _ = c.Write(h2Frame(settings, ack, 0))
+			case (kind == data || kind == headers) && flags&endStream != 0:
+				if requests.Add(1) == 2 {
+					_, _ = c.Write(second(stream))
+					return
+				}
+				_, _ = c.Write(h2Reply(stream))
+			}
+		}
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go serve(c)
+		}
+	}()
+	base := certs.Client().Transport.(*http.Transport).Clone()
+	base.ForceAttemptHTTP2 = true
+	t.Cleanup(base.CloseIdleConnections)
+	return &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}, "https://" + l.Addr().String(), &requests
+}
+
+func TestHTTP2ConnectionTheServerEnded(t *testing.T) {
+	const goAway, enhanceYourCalm, protocolViolation = 0x7, 0xb, 0x0
+	last := func(stream uint32, code byte) []byte {
+		return h2Frame(goAway, 0, 0, append(binary.BigEndian.AppendUint32(nil, stream), 0, 0, 0, code)...)
+	}
+	for _, c := range []struct {
+		name   string
+		second func(stream uint32) []byte
+		want   int32
+	}{
+		{"GOAWAY that covers the request", func(s uint32) []byte { return last(s, 0) }, 2},
+		{"GOAWAY with an error that covers the request", func(s uint32) []byte { return last(s, enhanceYourCalm) }, 2},
+		{"GOAWAY from before the request", func(s uint32) []byte { return last(s-2, 0) }, 3},
+		{"no GOAWAY", func(uint32) []byte { return nil }, 3},
+		{"a frame that breaks the protocol", func(uint32) []byte { return h2Frame(protocolViolation, 0, 0, 1) }, 2},
+		{"a frame that is too large", func(uint32) []byte { return []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 1} }, 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			client, url, requests := startH2FrameServer(t, c.second)
+			ctx := opCtx(protocol.OpGenerate, "")
+			if _, err := send(ctx, client, url, "{}"); err != nil {
+				t.Fatal(err)
+			}
+			_, err := send(ctx, client, url, "{}")
+			if got := requests.Load(); got != c.want || (err == nil) != (c.want == 3) {
+				t.Errorf("%d requests in all, error %v; want %d", got, err, c.want)
+			}
+		})
+	}
+}
+
 type dyingConn struct {
 	net.Conn
 	dead atomic.Bool
@@ -354,6 +453,8 @@ func TestModelRequestOnADeadConnectionIsSentOnceMore(t *testing.T) {
 		{"HTTP/2 TCP timeout", true, timeout},
 		{"HTTP/2 connection reset", true, &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}},
 		{"HTTP/2 end of connection", true, io.EOF},
+		{"HTTP/1.1 closed under TLS", false, net.ErrClosed},
+		{"HTTP/2 closed under TLS", true, net.ErrClosed},
 		{"HTTP/2 ping unanswered", true, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -48,7 +48,8 @@ import (
 // a generate, count or session turn call and in an endpoint call that compacts, counts input tokens
 // or embeds. It never covers a tracked request, one that one of the call's timeouts ended, one that
 // was cancelled, one whose body could not be read or did not match its ContentLength, or an HTTP/2
-// stream that failed by itself, as when the server reset it. GetBody must return a new reader of
+// request whose stream the server reset or whose connection it ended with a GOAWAY that covers the
+// request. GetBody must return a new reader of
 // the whole body each time. Both sends share the call's timeouts and one entry in its capture. When
 // the second send fails too, the error wraps the first one's only.
 //
