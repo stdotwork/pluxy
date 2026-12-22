@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type ClientKey, type Package, problem, type UsageEvent } from "../api";
+import { type ActiveRequest, type ClientKey, type Package, problem, type UsageEvent } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { Icon } from "../icons";
@@ -7,7 +7,6 @@ import {
   keyName,
   ProviderMark,
   providerName,
-  RefreshButton,
   ResultMark,
   requestSource,
   StaleNotice,
@@ -23,7 +22,7 @@ import type { PageDef } from "../shell";
 import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord, failureWord } from "../states";
 import { rich, strings } from "../strings";
 import { clockText, daysFrom, formatTime, fullTime, parseTime } from "../time";
-import { Notice, PageHead, TableFrame, useKit, useLoad } from "../ui";
+import { Notice, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import {
   accountValue,
   byDay,
@@ -51,6 +50,16 @@ import {
 import { FilterChip, type FilterChoice, FilterMenu, WordChip } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
 import { RequestPane } from "./requestPane";
+import {
+  caughtUp,
+  FOLLOW_POLL_MS,
+  finishedEvent,
+  matchesFilters,
+  useInView,
+  useRunning,
+  withNewer,
+} from "./requestsLive";
+import { RunningRows, SourceMark, slug } from "./requestsRunning";
 import { ToolMark } from "./tools";
 
 const t = strings("requests", {
@@ -103,6 +112,7 @@ const t = strings("requests", {
   noPrice: "No price: pluxy knows no price for this model",
   noValue: "—",
   noTokens: "No tokens reported",
+  newer: { one: "{count} new", other: "{count} new" },
   notCharged: "{amount} at API prices, covered by your subscription",
   charged: "{amount}, charged to an API key",
   costNote:
@@ -175,13 +185,6 @@ function focusFirst(targets: readonly (HTMLElement | null | undefined)[], block:
   }
 }
 
-const slug = (name: string) =>
-  name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-
 export function RequestsPage() {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -206,7 +209,9 @@ export function RequestsPage() {
   const [revision, setRevision] = useState(0);
   const [stamp, setStamp] = useState(0);
   const run = useRef(0);
+  const arrived = useRef<UsageEvent[] | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
+  const listTop = useRef<HTMLDivElement>(null);
   const grab = useRef(false);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [leaving, setLeaving] = useState(false);
@@ -236,6 +241,7 @@ export function RequestsPage() {
   useEffect(() => {
     if (accounts.phase === "loading") return;
     const mine = ++run.current;
+    arrived.current = [];
     setReading(true);
     setFailure(undefined);
     const read = (before: number, limit: number) => api.usageEventsBefore(coreFilter(), before, limit);
@@ -273,6 +279,8 @@ export function RequestsPage() {
         more = r.body.more;
       }
       setOff(enabled === false);
+      rows = withNewer(rows, arrived.current ?? []);
+      arrived.current = undefined;
       setList({ key, rows, more, at: Date.now(), found });
       grab.current = !!found;
       setOpen(found ? rows[rows.length - 1]?.seq : undefined);
@@ -285,6 +293,39 @@ export function RequestsPage() {
   }, [key, revision, accounts.phase]);
 
   useEffect(() => () => clearTimeout(leave.current), []);
+
+  const catchUp = async () => {
+    if (arrived.current || list?.key !== key) return;
+    const mine = run.current;
+    const r = await api.usageEventsBefore(coreFilter(), 0, SHOW);
+    if (mine !== run.current) return;
+    if (r.status === 401) return unauthorized();
+    const why = problem(r);
+    const { body } = r;
+    if (why !== undefined || !body) return setFailure(why ?? "");
+    setFailure(undefined);
+    setOff(body.enabled === false);
+    setList((l) => (l?.key === key ? { ...l, ...caughtUp(l, body), at: Date.now() } : l));
+  };
+  const following = useCoreEvents(["request.finished"], (signal) => {
+    if (signal.kind === "resync") return void catchUp();
+    const event = finishedEvent(signal.event);
+    if (!event) return;
+    if (
+      everyFailed &&
+      matchesFilters(event, coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts))
+    )
+      setFailedSeen((s) => (s?.key === everyFailed ? { ...s, events: withNewer(s.events, [event]) } : s));
+    if (!matchesFilters(event, coreFilter())) return;
+    arrived.current?.push(event);
+    setList((l) => (l?.key === key ? { ...l, rows: withNewer(l.rows, [event]), at: Date.now() } : l));
+  });
+  usePoll(catchUp, FOLLOW_POLL_MS, !following);
+  useCoreEvents(["config.changed"], (signal) => {
+    if (signal.kind !== "event") return;
+    settings.reload();
+    keys.reload();
+  });
 
   useLayoutEffect(() => {
     const seq = returnTo.current;
@@ -477,10 +518,20 @@ export function RequestsPage() {
       },
       providerName,
     );
-  const matching = shown ? shown.rows.filter(found) : [];
+  const searching = search.trim() !== "";
+  const runningNow = useRunning(!recordOff && !trace && !searching && !hasFilters(filters));
+  const atTop = useInView(listTop, shown !== undefined);
+  const held = useRef<{ key: string; top: number; running: ActiveRequest[] } | undefined>(undefined);
+  if (atTop || !shown) held.current = undefined;
+  else if (held.current?.key !== key)
+    held.current = { key, top: shown.rows[0]?.seq ?? 0, running: runningNow };
+  const running = held.current?.running ?? runningNow;
+  const matches = shown ? shown.rows.filter(found) : [];
+  const heldTop = held.current?.top;
+  const matching = heldTop === undefined ? matches : matches.filter((e) => e.seq <= heldTop);
+  const newer = matches.length - matching.length;
   const subscriptionCosts = matching.some((e) => requestCost(e).kind === "subscription");
   const priced = matching.some(isPriced);
-  const searching = search.trim() !== "";
 
   const step = (by: number, from: "row" | "pane") => {
     const at = matching.findIndex((e) => e.seq === open);
@@ -537,6 +588,15 @@ export function RequestsPage() {
             )}
           </tr>
         </thead>
+        {running.length > 0 && (
+          <RunningRows
+            requests={running}
+            name={naming.byId}
+            keys={keys.data?.keys}
+            packages={packages.data?.packages}
+            priced={priced}
+          />
+        )}
         {byDay(rows).flatMap((d) => {
           const failed = d.events.filter((e) => e.failed).length;
           return [
@@ -615,7 +675,7 @@ export function RequestsPage() {
         onRetry={older || shown.rows.length === 0 ? refresh : showOlder}
       />
     );
-    if (shown.rows.length === 0) {
+    if (shown.rows.length === 0 && running.length === 0) {
       if (hasFilters(filters))
         return (
           <>
@@ -683,6 +743,14 @@ export function RequestsPage() {
         {stale}
         {!shown.found && trace && <Notice tone="muted">{t("gone")}</Notice>}
         <div class="req-split" data-part="requests-split">
+          <div ref={listTop} class="req-top" />
+          {newer > 0 && (
+            <div class="req-new" data-part="requests-new">
+              <Button size="small" onClick={() => listTop.current?.scrollIntoView({ block: "center" })}>
+                {t("newer", { count: newer })}
+              </Button>
+            </div>
+          )}
           <div class="req-split-grid" data-open={opened ? "" : undefined}>
             <div class="activity-list req-list">
               <div class="req-card">{table(matching)}</div>
@@ -740,20 +808,17 @@ export function RequestsPage() {
       <PageHead
         title={t("title")}
         actions={
-          <>
-            <RefreshButton onClick={refresh} disabled={reading} />
-            <span title={recordOff ? recordOffReason() : undefined}>
-              <Button
-                size="small"
-                onClick={save}
-                disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
-                busy={saving}
-                icon="download"
-              >
-                {t("save")}
-              </Button>
-            </span>
-          </>
+          <span title={recordOff ? recordOffReason() : undefined}>
+            <Button
+              size="small"
+              onClick={save}
+              disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
+              busy={saving}
+              icon="download"
+            >
+              {t("save")}
+            </Button>
+          </span>
         }
       />
       <PageFreshness at={shown?.at} wide={opened !== undefined} />
@@ -845,31 +910,6 @@ export function RequestsPage() {
 function PageFreshness(props: { at?: number; wide: boolean }) {
   usePageFrame({ width: props.wide ? "full" : undefined });
   return null;
-}
-
-function SourceMark(props: { event: UsageEvent; keys?: ClientKey[]; name: string; kind: "key" | "package" }) {
-  const p = usePrivacy();
-  const e = props.event;
-  if (props.kind === "package") {
-    return (
-      <span class="req-mark" data-mark="package" aria-hidden="true">
-        <Icon name="extensions" size={12} />
-      </span>
-    );
-  }
-  const labelled = !!(e.label?.trim() || props.keys?.find((k) => k.id === e.key_id)?.label?.trim());
-  if (!labelled || p.on) {
-    return (
-      <span class="req-mark" data-mark="key" aria-hidden="true">
-        <Icon name="key" size={12} />
-      </span>
-    );
-  }
-  return (
-    <span class="req-mark" data-mark="tool">
-      <ToolMark id={slug(props.name)} name={props.name} />
-    </span>
-  );
 }
 
 function Nothing(props: { title: string }) {

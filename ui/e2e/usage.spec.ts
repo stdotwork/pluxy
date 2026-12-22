@@ -200,7 +200,6 @@ test("a row opens in the side pane to why it went where it did, and its trace li
   await expect(ok.getByRole("button", { expanded: false })).toBeFocused();
   try {
     await core.mgmt("PATCH", "/settings", { logs: { request_log: true } });
-    await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await row(page, trace.ok ?? "")
       .getByRole("button", { expanded: false })
       .click();

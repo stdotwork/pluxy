@@ -638,6 +638,50 @@
     background: color-mix(in srgb, var(--px-color-success) 55%, transparent);
   }
 
+  .req-started {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    min-height: 24px;
+  }
+
+  .activity-request .req-row[data-running] {
+    cursor: default;
+  }
+
+  .activity-request .req-row[data-running]:hover {
+    background: none;
+  }
+
+  .req-row[data-running] .req-dot {
+    background: var(--px-color-text-muted);
+    animation: req-running 1.6s ease-in-out infinite;
+  }
+
+  .req-row[data-running] .req-taken {
+    color: var(--px-color-text-muted);
+  }
+
+  @keyframes req-running {
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  .req-top {
+    height: 1px;
+    margin-block-end: -1px;
+  }
+
+  .req-new {
+    position: sticky;
+    z-index: 5;
+    inset-block-start: calc(var(--s) * 11);
+    display: flex;
+    justify-content: center;
+    height: 0;
+  }
+
   .req-time {
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
@@ -917,7 +961,8 @@
 
   @media (prefers-reduced-motion: reduce) {
     .req-pane.detail,
-    .req-pane.detail[data-leaving] {
+    .req-pane.detail[data-leaving],
+    .req-row[data-running] .req-dot {
       animation: none;
     }
   }

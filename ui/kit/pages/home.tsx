@@ -75,8 +75,10 @@ const t = strings("home", {
 });
 
 export const HOME_POLL_MS = 60_000;
-export const HOME_EVENTS = ["account.changed", "core.started"] as const;
+export const HOME_EVENTS = ["account.changed", "core.started", "quota.updated", "request.finished"] as const;
 export const EVENT_SETTLE_MS = 250;
+export const QUOTA_AFTER_MS = 1_000;
+export const COUNTS_AFTER_MS = 10_000;
 export const FAILED_READ = 200;
 const NEEDS_SHOWN = 3;
 
@@ -102,6 +104,9 @@ function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T>
 
 const unreachable = (): Reply<never> => ({ status: 0, error: { code: "unreachable", message: "" } });
 
+type Part = keyof Round;
+const PARTS: readonly Part[] = ["accounts", "status", "week", "failed"];
+
 function useRound() {
   const { api, unauthorized } = useKit();
   const [round, setRound] = useState<Round>(LOADING);
@@ -113,6 +118,44 @@ function useRound() {
       live.current = false;
     };
   }, []);
+  const asked = useRef<Record<Part, number>>({ accounts: 0, status: 0, week: 0, failed: 0 });
+  const readParts = useCallback(
+    async (parts: readonly Part[]): Promise<void> => {
+      let refused = false;
+      const read = async <T,>(
+        part: Part,
+        ask: () => Promise<Reply<T>>,
+        update: (prev: Round, r: Reply<T>) => Partial<Round>,
+      ) => {
+        if (!parts.includes(part)) return;
+        const mine = ++asked.current[part];
+        const reply = await answerWithin(ask(), READ_MS, t("readLate")).catch(unreachable);
+        if (!live.current || refused || mine !== asked.current[part]) return;
+        if (reply.status === 401) {
+          refused = true;
+          return unauthorized();
+        }
+        setRound((prev) => ({ ...prev, ...update(prev, reply) }));
+      };
+      await Promise.all([
+        read("accounts", api.accounts, (prev, r) => ({
+          accounts: settle(prev.accounts, r, (b) => b.accounts ?? []),
+        })),
+        read("status", api.status, (prev, r) => ({ status: settle(prev.status, r, (b) => b) })),
+        read(
+          "week",
+          () => api.usage(usageQuery()),
+          (prev, r) => ({ week: settle(prev.week, r, (b) => b) }),
+        ),
+        read(
+          "failed",
+          () => api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ),
+          (prev, r) => ({ failed: settle(prev.failed, r, (b) => b.events ?? []) }),
+        ),
+      ]);
+    },
+    [api, unauthorized],
+  );
   const run = useCallback((): Promise<void> => {
     if (inflight.current) return inflight.current;
     setRound((prev) => ({
@@ -120,34 +163,12 @@ function useRound() {
       week: { ...prev.week, phase: "loading" },
       failed: { ...prev.failed, phase: "loading" },
     }));
-    let refused = false;
-    const read = async <T,>(
-      request: Promise<Reply<T>>,
-      update: (prev: Round, r: Reply<T>) => Partial<Round>,
-    ) => {
-      const reply = await answerWithin(request, READ_MS, t("readLate")).catch(unreachable);
-      if (!live.current || refused) return;
-      if (reply.status === 401) {
-        refused = true;
-        return unauthorized();
-      }
-      setRound((prev) => ({ ...prev, ...update(prev, reply) }));
-    };
-    const p = (async () => {
-      await Promise.all([
-        read(api.accounts(), (prev, r) => ({ accounts: settle(prev.accounts, r, (b) => b.accounts ?? []) })),
-        read(api.status(), (prev, r) => ({ status: settle(prev.status, r, (b) => b) })),
-        read(api.usage(usageQuery()), (prev, r) => ({ week: settle(prev.week, r, (b) => b) })),
-        read(api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ), (prev, r) => ({
-          failed: settle(prev.failed, r, (b) => b.events ?? []),
-        })),
-      ]);
-    })().finally(() => {
+    const p = readParts(PARTS).finally(() => {
       inflight.current = undefined;
     });
     inflight.current = p;
     return p;
-  }, [api, unauthorized]);
+  }, [readParts]);
   const again = useCallback(async () => {
     await inflight.current;
     if (live.current) await run();
@@ -157,9 +178,27 @@ function useRound() {
   }, [run]);
   usePoll(run, HOME_POLL_MS);
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(settling.current), []);
+  const due = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(
+    () => () => {
+      clearTimeout(settling.current);
+      for (const timer of due.current.values()) clearTimeout(timer);
+    },
+    [],
+  );
+  const readAfter = (type: string, ms: number, parts: readonly Part[]) => {
+    if (due.current.has(type)) return;
+    const read = () => {
+      due.current.delete(type);
+      void readParts(parts);
+    };
+    due.current.set(type, setTimeout(read, ms));
+  };
   useCoreEvents(HOME_EVENTS, (signal) => {
     if (signal.kind !== "event" || document.visibilityState !== "visible") return;
+    const { type } = signal.event;
+    if (type === "quota.updated") return readAfter(type, QUOTA_AFTER_MS, ["accounts"]);
+    if (type === "request.finished") return readAfter(type, COUNTS_AFTER_MS, ["week", "failed"]);
     clearTimeout(settling.current);
     settling.current = setTimeout(() => void again(), EVENT_SETTLE_MS);
   });

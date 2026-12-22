@@ -352,7 +352,8 @@ test("Requests: no request leads to a tool, filters with no match can be cleared
       },
     }),
   );
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await goTo(page, "Home");
+  await goTo(page, "Requests");
   const none = page.locator('[data-part="state-pane"]');
   await expect(none).toContainText("No recent requests.");
   await none.getByRole("link", { name: "Connect a tool", exact: true }).click();
