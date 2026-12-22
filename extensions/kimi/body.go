@@ -272,6 +272,14 @@ func contiguousOutputs(input []any) []any {
 }
 
 func stripBillingBlock(m map[string]any) {
+	if text, ok := m["system"].(string); ok {
+		if rest, found := anthropicmessages.CutBillingLine(text); found && rest == "" {
+			delete(m, "system")
+		} else {
+			m["system"] = rest
+		}
+		return
+	}
 	sys, ok := m["system"].([]any)
 	if !ok {
 		return
@@ -279,8 +287,13 @@ func stripBillingBlock(m map[string]any) {
 	kept := sys[:0]
 	for _, b := range sys {
 		bm, _ := b.(map[string]any)
-		if text, _ := bm["text"].(string); bm["type"] == "text" && anthropicmessages.IsBillingLine(text) {
-			continue
+		if text, _ := bm["text"].(string); bm["type"] == "text" {
+			if rest, found := anthropicmessages.CutBillingLine(text); found {
+				if rest == "" {
+					continue
+				}
+				bm["text"] = rest
+			}
 		}
 		kept = append(kept, b)
 	}

@@ -24,6 +24,8 @@ func TestWithoutBillingLine(t *testing.T) {
 		{"first block", []llm.Item{message(llm.RoleSystem, line, "keep"), user}, []llm.Item{message(llm.RoleSystem, "keep"), user}},
 		{"leading space", []llm.Item{message(llm.RoleSystem, "\n "+line, "keep"), user}, []llm.Item{message(llm.RoleSystem, "keep"), user}},
 		{"only block", []llm.Item{message(llm.RoleSystem, line), user}, []llm.Item{user}},
+		{"one text", []llm.Item{message(llm.RoleSystem, line+"\r\n\nkeep\n more"), user}, []llm.Item{message(llm.RoleSystem, "keep\n more"), user}},
+		{"blank rest", []llm.Item{message(llm.RoleSystem, line+"\n \n"), user}, []llm.Item{user}},
 		{"named mid-text", []llm.Item{message(llm.RoleSystem, "about "+line), user}, []llm.Item{message(llm.RoleSystem, "about "+line), user}},
 		{"no system", []llm.Item{user, message(llm.RoleAssistant, line)}, []llm.Item{user, message(llm.RoleAssistant, line)}},
 	}

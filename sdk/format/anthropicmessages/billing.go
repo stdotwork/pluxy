@@ -9,45 +9,61 @@ import (
 
 const billingLinePrefix = "x-anthropic-billing-header:"
 
-// IsBillingLine reports whether a system text is the billing line Claude Code puts first in its
-// system prompt, which only Anthropic reads.
-func IsBillingLine(text string) bool {
-	return strings.HasPrefix(strings.TrimLeftFunc(text, unicode.IsSpace), billingLinePrefix)
+// CutBillingLine removes the billing line Claude Code puts first in its system prompt, which only
+// Anthropic reads, from the start of a system text. It returns the text after that line, and
+// whether the line was there.
+func CutBillingLine(text string) (rest string, found bool) {
+	trimmed := strings.TrimLeftFunc(text, unicode.IsSpace)
+	if !strings.HasPrefix(trimmed, billingLinePrefix) {
+		return text, false
+	}
+	_, rest, _ = strings.Cut(trimmed, "\n")
+	if strings.TrimSpace(rest) == "" {
+		return "", true
+	}
+	return strings.TrimLeft(rest, "\r\n"), true
 }
 
-// WithoutBillingLine returns items without the text parts of system messages that IsBillingLine
-// matches, for an upstream other than Anthropic. It leaves items as it is.
+// WithoutBillingLine returns items with CutBillingLine applied to the text parts of system
+// messages, for an upstream other than Anthropic. A part or message left empty is removed. The
+// items passed in are not modified.
 func WithoutBillingLine(items []llm.Item) []llm.Item {
 	var out []llm.Item
 	for i, it := range items {
-		if it.Type != llm.ItemTypeMessage || it.Role != llm.RoleSystem {
-			if out != nil {
-				out = append(out, it)
-			}
-			continue
-		}
-		kept := make([]llm.Part, 0, len(it.Content))
-		for _, p := range it.Content {
-			if p.Type != llm.PartText || !IsBillingLine(p.Text) {
-				kept = append(kept, p)
-			}
-		}
-		if len(kept) == len(it.Content) {
-			if out != nil {
-				out = append(out, it)
-			}
-			continue
-		}
-		if out == nil {
+		content, cut := cutBillingParts(it)
+		if cut && out == nil {
 			out = append(make([]llm.Item, 0, len(items)), items[:i]...)
 		}
-		if len(kept) > 0 {
-			it.Content = kept
-			out = append(out, it)
+		if out == nil || cut && len(content) == 0 {
+			continue
 		}
+		it.Content = content
+		out = append(out, it)
 	}
 	if out == nil {
 		return items
 	}
 	return out
+}
+
+func cutBillingParts(it llm.Item) ([]llm.Part, bool) {
+	if it.Type != llm.ItemTypeMessage || it.Role != llm.RoleSystem {
+		return it.Content, false
+	}
+	kept, cut := make([]llm.Part, 0, len(it.Content)), false
+	for _, p := range it.Content {
+		if p.Type == llm.PartText {
+			rest, found := CutBillingLine(p.Text)
+			cut = cut || found
+			if found && rest == "" {
+				continue
+			}
+			p.Text = rest
+		}
+		kept = append(kept, p)
+	}
+	if !cut {
+		return it.Content, false
+	}
+	return kept, true
 }
