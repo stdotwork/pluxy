@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { elapsedShare, leftOf, paceOf, poolMaths, segmentOf } from "../kit/base/pool";
+import { elapsedShare, leftOf, paceOf, poolMaths, runsOutAt, segmentOf } from "../kit/base/pool";
 
 const HOUR = 3_600_000;
 const FIVE_HOURS = 5 * HOUR;
@@ -118,5 +118,43 @@ describe("a pool of accounts", () => {
     const full = poolMaths([{ id: "a", usedPercent: 0, resetsAt: now + HOUR, windowMs: FIVE_HOURS }], now);
     expect(full.left).toBe(100);
     expect(full.nextRefill).toBeUndefined();
+  });
+});
+
+describe("when quota runs out", () => {
+  const at = (usedPercent: number, resetsInH: number, more = {}) => ({
+    usedPercent,
+    resetsAt: now + resetsInH * HOUR,
+    windowMs: FIVE_HOURS,
+    ...more,
+  });
+
+  test("one account burning faster than its window empties before the reset", () => {
+    expect(runsOutAt([at(75, 2)], now)).toBe(now + HOUR);
+  });
+
+  test("an account that reaches its reset with quota left has no run-out time", () => {
+    expect(runsOutAt([at(50, 2)], now)).toBeUndefined();
+    expect(runsOutAt([at(60, 2)], now)).toBeUndefined();
+  });
+
+  test("a window that has just started, is unused, used up or untimed says nothing", () => {
+    expect(runsOutAt([at(4, 4.95)], now)).toBeUndefined();
+    expect(runsOutAt([at(0, 2)], now)).toBeUndefined();
+    expect(runsOutAt([at(100, 2)], now)).toBeUndefined();
+    expect(runsOutAt([{ usedPercent: 90 }], now)).toBeUndefined();
+    expect(runsOutAt([{}], now)).toBeUndefined();
+    expect(runsOutAt([], now)).toBeUndefined();
+  });
+
+  test("accounts share the load: what the others have left carries the pool past one's reset", () => {
+    expect(runsOutAt([at(90, 2), at(10, 2)], now)).toBeUndefined();
+    expect(runsOutAt([at(90, 2), at(75, 2)], now)).toBe(now + (35 / 165) * 3 * HOUR);
+  });
+
+  test("the next refill counts as relief, and an account held out adds load but no quota", () => {
+    expect(runsOutAt([at(75, 2), at(75, 0.5)], now)).toBeUndefined();
+    const held = runsOutAt([at(60, 2, { exhausted: true }), at(60, 2)], now);
+    expect(held).toBe(now + HOUR);
   });
 });

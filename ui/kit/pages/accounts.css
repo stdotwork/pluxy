@@ -81,7 +81,9 @@
   }
 
   .accounts-find {
-    width: min(13rem, 100%);
+    flex: 0 1 13rem;
+    width: 13rem;
+    min-width: 0;
   }
 
   .accounts-sections {
@@ -168,6 +170,11 @@
     color: var(--px-color-text-muted);
     font-size: 12px;
     line-height: 16px;
+  }
+
+  .al-rows[data-headed] .b-meter {
+    grid-template-areas: "bar value reset";
+    grid-template-columns: minmax(2.5rem, 1fr) 3.25ch minmax(var(--b-meter-reset), auto);
   }
 
   .al-rows[data-headed] .b-meter-label {
@@ -384,6 +391,11 @@
 
     .al-head {
       display: none;
+    }
+
+    .al-rows[data-headed] .b-meter {
+      grid-template-areas: "label bar value reset";
+      grid-template-columns: auto minmax(2.5rem, 1fr) 3.25ch minmax(var(--b-meter-reset), auto);
     }
 
     .al-rows[data-headed] .b-meter-label {

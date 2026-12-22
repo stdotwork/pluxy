@@ -5,7 +5,7 @@ import type { SetupClient } from "../api/setup";
 import type { UsageBucket, UsageGroup } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import type { MemberWindow, PoolMember } from "../base/pool";
-import { type Pace, poolMaths } from "../base/pool";
+import { type Pace, poolMaths, runsOutAt } from "../base/pool";
 import { type PlanLook, planAbout, planLook } from "../base/tiers";
 import {
   accountCondition,
@@ -582,6 +582,7 @@ export interface WindowGlance {
   pace?: Pace;
   refill?: { at: number; gain: number };
   resetsAt?: number;
+  runsOutAt?: number;
 }
 
 export type ProviderState = "out" | "low" | "ok" | "off" | "watch";
@@ -612,6 +613,9 @@ export function windowGlance(w: PoolWindow, now: number): WindowGlance {
   if (maths.pace) glance.pace = maths.pace;
   if (maths.nextRefill && w.members.length > 1) glance.refill = maths.nextRefill;
   if (resetsAt !== undefined) glance.resetsAt = resetsAt;
+  const allRead = w.members.every((m) => m.usedPercent !== undefined || m.note !== undefined);
+  const out = allRead ? runsOutAt(w.members, now) : undefined;
+  if (out !== undefined) glance.runsOutAt = out;
   return glance;
 }
 

@@ -2,8 +2,9 @@
   .b-meter {
     --b-meter-fill: color-mix(in srgb, var(--px-color-text) 78%, transparent);
     --b-meter-track: color-mix(in srgb, var(--px-color-text) 10%, transparent);
+    --b-meter-reset: 9.5ch;
     display: grid;
-    grid-template-columns: auto minmax(2.5rem, 1fr) 3.25ch auto;
+    grid-template-columns: auto minmax(2.5rem, 1fr) 3.25ch minmax(var(--b-meter-reset), auto);
     grid-template-areas: "label bar value reset";
     align-items: center;
     column-gap: calc(var(--b-s) * 2);
@@ -80,9 +81,13 @@
 
   .b-meter-reset {
     grid-area: reset;
-    min-width: 5.5ch;
     color: var(--px-color-text-muted);
     font-size: 12px;
     white-space: nowrap;
+  }
+
+  .b-meter-reset[data-out] {
+    color: var(--px-color-warn);
+    font-weight: 500;
   }
 }

@@ -73,7 +73,14 @@ function Windows(props: { glance: ProviderGlance; now: number }) {
       {pool.windows.map((w) => {
         const glance = windowGlance(w, now);
         return (
-          <Meter key={w.seconds} label={w.label} left={glance.left} resetsAt={glance.resetsAt} now={now} />
+          <Meter
+            key={w.seconds}
+            label={w.label}
+            left={glance.left}
+            resetsAt={glance.resetsAt}
+            runsOutAt={g.live ? glance.runsOutAt : undefined}
+            now={now}
+          />
         );
       })}
     </span>

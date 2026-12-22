@@ -8,6 +8,9 @@ const t = strings("base.meter", {
   value: "{n}% left",
   resets: "Resets in {duration}, {clock}",
   resetNow: "Resets now",
+  outIn: "Out in {duration}",
+  runsOut: "Runs out at this pace in {duration}, {clock}",
+  both: "{out}. {resets}",
   named: "{label}: {value}",
 });
 
@@ -22,10 +25,17 @@ export function resetShort(at: number, now: number): string {
     : shortDuration(Math.round(ms / (24 * HOUR_MS)) * 86_400);
 }
 
+export function outShort(at: number, now: number): string {
+  const ms = Math.max(60_000, at - now);
+  const unit = ms < HOUR_MS ? 60_000 : ms < 24 * HOUR_MS ? HOUR_MS : 24 * HOUR_MS;
+  return t("outIn", { duration: shortDuration((Math.floor(ms / unit) * unit) / 1000) });
+}
+
 export function Meter(props: {
   label?: string;
   left?: number;
   resetsAt?: number;
+  runsOutAt?: number;
   now: number;
   note?: string;
   tone?: MeterTone;
@@ -43,15 +53,19 @@ export function Meter(props: {
           ? level
           : "ok");
   const value = left === undefined ? t("notRead") : t("value", { n: left });
-  const resets =
+  const ahead = (at: number) => ({
+    duration: shortDuration((at - props.now) / 1000),
+    clock: clockText(at, props.now),
+  });
+  const out = props.runsOutAt !== undefined && props.runsOutAt > props.now ? props.runsOutAt : undefined;
+  const reset =
     props.resetsAt === undefined
       ? undefined
       : props.resetsAt <= props.now
         ? t("resetNow")
-        : t("resets", {
-            duration: shortDuration((props.resetsAt - props.now) / 1000),
-            clock: clockText(props.resetsAt, props.now),
-          });
+        : t("resets", ahead(props.resetsAt));
+  const runsOut = out === undefined ? undefined : t("runsOut", ahead(out));
+  const resets = runsOut && reset ? t("both", { out: runsOut, resets: reset }) : (runsOut ?? reset);
   const label = props.label ? t("named", { label: props.label, value: props.note ?? value }) : value;
   return (
     <div class="b-meter" data-part="meter" data-tone={tone}>
@@ -80,8 +94,13 @@ export function Meter(props: {
         </>
       )}
       {props.resetsAt !== undefined && props.resetsAt > props.now && (
-        <span class="b-meter-reset" title={resets} aria-hidden="true">
-          {resetShort(props.resetsAt, props.now)}
+        <span
+          class="b-meter-reset"
+          data-out={out === undefined ? undefined : ""}
+          title={resets}
+          aria-hidden="true"
+        >
+          {out === undefined ? resetShort(props.resetsAt, props.now) : outShort(out, props.now)}
         </span>
       )}
     </div>

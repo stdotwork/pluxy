@@ -42,6 +42,10 @@ export interface PoolMaths {
 }
 
 const PACE_SLACK = 5;
+const MINUTE_MS = 60_000;
+const MIN_PACE_ELAPSED_MS = 5 * MINUTE_MS;
+const MIN_PACE_FRACTION = 0.02;
+const SHORT_WINDOW_PACE_FRACTION = 0.1;
 
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
 
@@ -61,6 +65,33 @@ export function paceOf(usedPercent: number, elapsed: number): Pace {
   if (gap > PACE_SLACK) return "ahead";
   if (gap < -PACE_SLACK) return "under";
   return "on";
+}
+
+export function paceKnownAfter(windowMs: number): number {
+  return Math.min(
+    Math.max(MIN_PACE_ELAPSED_MS, windowMs * MIN_PACE_FRACTION),
+    windowMs * SHORT_WINDOW_PACE_FRACTION,
+  );
+}
+
+function burnPerMs(reading: WindowReading, now: number): number {
+  const { usedPercent, windowMs } = reading;
+  const elapsed = elapsedShare(reading, now);
+  if (usedPercent === undefined || windowMs === undefined || elapsed === undefined) return 0;
+  const elapsedMs = elapsed * windowMs;
+  return elapsedMs < paceKnownAfter(windowMs) ? 0 : clamp(usedPercent, 0, 100) / elapsedMs;
+}
+
+export function runsOutAt(readings: readonly WindowReading[], now: number): number | undefined {
+  const known = readings.filter((r) => leftOf(r) !== undefined);
+  const left = known.reduce((sum, r) => sum + (r.exhausted ? 0 : (leftOf(r) ?? 0)), 0);
+  const burn = known.reduce((sum, r) => sum + burnPerMs(r, now), 0);
+  const refills = known.flatMap((r) =>
+    r.resetsAt !== undefined && r.resetsAt > now && leftOf(r) !== 100 ? [r.resetsAt] : [],
+  );
+  if (left <= 0 || burn <= 0 || refills.length === 0) return undefined;
+  const at = now + left / burn;
+  return at + MINUTE_MS <= Math.min(...refills) ? at : undefined;
 }
 
 export function segmentOf(member: PoolInput, now: number): SegmentMaths {

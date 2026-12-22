@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToString } from "preact-render-to-string";
-import { Meter, resetShort } from "../kit/base";
+import { Meter, outShort, resetShort } from "../kit/base";
 import { type Kit, KitContext } from "../kit/ui";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -97,4 +97,21 @@ test("the short reset counts hours and minutes under a day, and whole days after
   expect(resetShort(NOW + 3 * 24 * HOUR + 5 * HOUR, NOW)).toBe("3d");
   expect(resetShort(NOW + 3 * 24 * HOUR + 13 * HOUR, NOW)).toBe("4d");
   expect(resetShort(NOW - HOUR, NOW)).toBe("0s");
+});
+
+test("quota that runs out before it resets says when, in place of the reset time, and keeps both in words", () => {
+  const html = renderToString(
+    <Meter label="5h" left={25} resetsAt={NOW + 2 * HOUR} runsOutAt={NOW + 40 * 60_000} now={NOW} />,
+  );
+  expect(html).toMatch(/class="b-meter-reset" data-out[^>]*>Out in 40m</);
+  const words = attr(html, "aria-valuetext") ?? "";
+  expect(words).toContain("25% left, Runs out at this pace in 40m, ");
+  expect(words).toContain("Resets in 2h, ");
+});
+
+test("the run-out time is rounded down to the hour or day", () => {
+  expect(outShort(NOW + 59 * 60_000, NOW)).toBe("Out in 59m");
+  expect(outShort(NOW + 119 * 60_000, NOW)).toBe("Out in 1h");
+  expect(outShort(NOW + 47 * HOUR, NOW)).toBe("Out in 1d");
+  expect(outShort(NOW + 1_000, NOW)).toBe("Out in 1m");
 });

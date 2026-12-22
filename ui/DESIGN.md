@@ -60,7 +60,9 @@ pages use the names.
 - **List:** one card, rows split by hairlines, 44–52 px rows, hover tint, the whole row is the link.
   Identity first (mark, name, plan), facts in fixed columns, actions last.
 - **Meter:** label, a 6 px bar, the percentage left, the reset time. Fill is neutral; amber under 20 %, red
-  under 5 % (theme tokens `meter.mid-below`, `meter.low-below`), a dash when unread. No pace ticks, segments, hatching or legends.
+  under 5 % (theme tokens `meter.mid-below`, `meter.low-below`), a dash when unread. When quota runs out
+  before it resets, “Out in 40m” in amber takes the reset time's place, and the reset time moves to the
+  tooltip. No pace ticks, segments, hatching or legends.
 - **Settings:** grouped rows; the label on the left, the control on the right, no description unless
   the label cannot say what the control does.
 - **Empty and error states:** one line and one action.
