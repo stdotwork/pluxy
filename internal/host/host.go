@@ -44,6 +44,7 @@ type Options struct {
 	Timeouts        func() *protocol.Timeouts
 	Payload         func() *payload.Rules
 	SettingsSecrets func(settings []byte) []string
+	ConfigSecrets   func() *protocol.Redactor
 	Settings        func(m *Manifest) (Settings, error)
 	StateChanged    func()
 	Host            HostCalls
@@ -1288,6 +1289,9 @@ func (e *Extension) normalizeEvent(ev llm.Event) llm.Event {
 	}
 	if ev.Type != llm.EventError || ev.Error == nil {
 		return ev
+	}
+	if e.opts.ConfigSecrets != nil {
+		ev = e.opts.ConfigSecrets().Event(ev)
 	}
 	ev.Error = scrub.Error(ev.Error)
 	if e.info.ProtocolMinor < AccountClosedMinor && ev.Error.Code == llm.CodeAccountClosed {

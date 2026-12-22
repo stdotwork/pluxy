@@ -55,6 +55,10 @@ func serveEchoFake() {
 				return &llm.Error{Code: llm.CodeRateLimit, Message: "slow down", Status: 429, Scope: llm.ScopeCredential, RetryAfterMS: 1500}
 			}
 			seen, _ := json.Marshal(call.Request.Items)
+			if call.Request.Model == "quoting" {
+				raw, _ := json.Marshal(map[string]any{"error": map[string]any{"type": "none", "code": 7351, "message": "model test cannot read " + string(seen)}})
+				return &llm.Error{Code: llm.CodeRateLimit, Message: "7351 tokens > 1000 maximum for model test: " + string(seen), Status: 429, Scope: llm.ScopeCredential, RetryAfterMS: 1500, Raw: raw}
+			}
 			if err := appendLine(requestsLog, seen); err != nil {
 				return err
 			}

@@ -139,7 +139,8 @@ only (the modes above, or an access list on Windows):
 - core's local key, in `state/local-management-key`, while core runs.
 
 Core removes the keys and tokens it holds from its logs and request logs before it writes them, and
-the usage record holds none.
+the usage record holds none. A key of yours shorter than 16 characters, which core warns about, can
+stay where a provider's error quotes it, since it can be an ordinary word or number.
 
 Why they are not encrypted: core has to read them with nobody there to unlock anything (a
 background service started at boot, a container, a machine you manage from elsewhere), so any key

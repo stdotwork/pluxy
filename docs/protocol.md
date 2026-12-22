@@ -1336,7 +1336,9 @@ without whitespace there, it keeps up to and including the last character that c
 token, and keeps only `[redacted]` when there is none; a `raw` over 64 KiB is dropped. The same rule
 runs on what core keeps or shows of a provider's words: an account's health and saved routing state,
 a saved sign-in refusal (also when core loads a file written before), the lines `GET /logs` serves,
-and the title and body of a `notify` [host call](#host-calls).
+and the title and body of a `notify` [host call](#host-calls). From an error on a call or a login,
+core first removes the keys and credentials of 16 characters or more its config file holds, such as
+its client keys, whatever their shape; shorter ones can be ordinary words or numbers.
 
 The account's secrets for this rule are the credential's `api_key`, `access_token` and
 `refresh_token`, the value of each header named like a secret, the proxy's user name and

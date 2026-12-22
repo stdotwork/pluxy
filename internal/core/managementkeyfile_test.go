@@ -365,7 +365,7 @@ func TestRedactionKeepsLocalKeyOut(t *testing.T) {
 	if got := c.scrub("the key is " + key); strings.Contains(got, key) {
 		t.Errorf("scrub left the local key: %q", got)
 	}
-	if got := configSecrets(c.Config(), key, func(string) *protocol.CredentialShape { return nil }).String("the key is " + key); strings.Contains(got, key) {
+	if got := protocol.NewRedactor(configSecrets(c.Config(), key, func(string) *protocol.CredentialShape { return nil })...).String("the key is " + key); strings.Contains(got, key) {
 		t.Errorf("the request log's redactor left the local key: %q", got)
 	}
 	_ = server.IsKeyHash
