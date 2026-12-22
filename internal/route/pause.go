@@ -33,6 +33,7 @@ type pause struct {
 	provider string
 	fails    int
 	last     uint64
+	counted  uint64
 	answered uint64
 	since    time.Time
 	until    time.Time
@@ -202,6 +203,10 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 	if repeat {
 		return false
 	}
+	if seq <= p.counted {
+		return true
+	}
+	p.counted = s.seq
 	p.fails++
 	if after > 0 && p.fails >= after {
 		p.since, p.until = now, now.Add(pauseLength(p.level))

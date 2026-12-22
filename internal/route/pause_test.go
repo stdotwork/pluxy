@@ -2,6 +2,7 @@ package route
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -275,6 +276,92 @@ func upstreamFails(t *testing.T, s *State, a *Account, now time.Time, n int, e *
 }
 
 var upstream500 = &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint}
+
+func reserveMany(t *testing.T, s *State, a *Account, now time.Time, n int) []uint64 {
+	t.Helper()
+	seqs := make([]uint64, n)
+	for i := range seqs {
+		seq, ok := s.reserve(a, "m", now)
+		if !ok {
+			t.Fatalf("request %d of %d was refused", i+1, n)
+		}
+		seqs[i] = seq
+	}
+	return seqs
+}
+
+func TestRequestsCutTogetherCountAsOneFailure(t *testing.T) {
+	for _, n := range []int{4, 5, 30} {
+		for _, newestFirst := range []bool{false, true} {
+			s, now := NewState(), time.Unix(1_700_000_000, 0)
+			a, b := &Account{ID: "a", upstream: "x"}, &Account{ID: "b", upstream: "x", Lent: true}
+			accounts := []*Account{a, b}
+			seqs := reserveMany(t, s, a, now, n)
+			if newestFirst {
+				slices.Reverse(seqs)
+			}
+			for i, seq := range seqs {
+				if !s.upstreamOutcome(accounts[i%2], seq, upstream500, now, defaultPauseAfter, false) {
+					t.Errorf("%d cut, newest first %v: failure %d is not marked as part of the incident", n, newestFirst, i+1)
+				}
+			}
+			if got := s.pauses["x"].fails; got != 1 {
+				t.Errorf("%d cut, newest first %v: counted %d failures, want 1", n, newestFirst, got)
+			}
+			upstreamFails(t, s, a, now, defaultPauseAfter-1, upstream500)
+			if _, ok := s.reserve(a, "m", now); ok {
+				t.Errorf("%d cut, newest first %v: four more failures in a row did not pause the upstream", n, newestFirst)
+			}
+		}
+	}
+}
+
+func TestConcurrentRequestsToADeadUpstreamPauseItInFiveRoundTrips(t *testing.T) {
+	const streams = 30
+	for _, tc := range []struct {
+		name string
+		step int
+	}{
+		{"all fail at once", streams},
+		{"failures spread over the round trip", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, now := NewState(), time.Unix(1_700_000_000, 0)
+			a := &Account{ID: "a", upstream: "x"}
+			flying := reserveMany(t, s, a, now, streams)
+			for failures := 0; failures <= defaultPauseAfter*streams; failures += tc.step {
+				ended := flying[:tc.step]
+				flying = flying[tc.step:]
+				for _, seq := range ended {
+					s.upstreamOutcome(a, seq, upstream500, now, defaultPauseAfter, false)
+					s.end(a, seq)
+				}
+				for range ended {
+					seq, ok := s.reserve(a, "m", now)
+					if !ok {
+						return
+					}
+					flying = append(flying, seq)
+				}
+			}
+			t.Errorf("no pause after %d round trips of %d requests", defaultPauseAfter, streams)
+		})
+	}
+}
+
+func TestAnIncidentAfterAnAnswerIsCountedAnew(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	seqs := reserveMany(t, s, a, now, 6)
+	s.upstreamOutcome(a, seqs[0], upstream500, now, defaultPauseAfter, false)
+	s.upstreamOutcome(a, seqs[1], nil, now, defaultPauseAfter, false)
+	for _, seq := range seqs[2:] {
+		s.upstreamOutcome(a, seq, upstream500, now, defaultPauseAfter, false)
+	}
+	if got := s.pauses["x"].fails; got != 1 {
+		t.Errorf("counted %d failures after the answer, want 1", got)
+	}
+}
 
 func TestACancelledProbeEndsOnTheUpstreamItWasSentTo(t *testing.T) {
 	s, now := NewState(), time.Unix(1_700_000_000, 0)
