@@ -529,7 +529,9 @@ The reply is a stream of [events](#events).
 
 The Codex extension is an exception: it resends a turn the upstream refused before its reply. With
 or without `send_only_new_input`, it leaves out encrypted reasoning the account cannot read (a 400),
-unless `drop_policy` is `reject`. With it on, it also sends the whole conversation once more, on a
+unless `drop_policy` is `reject`. It remembers what an account refused for up to 24 hours after its
+last use, as hashes in memory, and leaves that out of the account's later turns before sending them.
+With `send_only_new_input` on, it also sends the whole conversation once more, on a
 new WebSocket, when the state the turn needed is gone: a turn that sent only new input on
 `previous_response_not_found`, and any turn on `websocket_connection_limit_reached`. It goes over HTTP
 when that limit is reached again, or when the upstream closes the WebSocket because the message is too
