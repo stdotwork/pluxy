@@ -838,7 +838,8 @@ func TestDetectionReadsThroughTheAddOns(t *testing.T) {
 		{"another port", claudeEnv("http://127.0.0.1:9999"), stateNeedsUpdate},
 		{"flags missing", `{"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8317", "ANTHROPIC_AUTH_TOKEN": "sk"}}`, stateNeedsUpdate},
 		{"not JSON", `{"env": `, stateRefused},
-		{"env not strings", `{"env": {"ANTHROPIC_BASE_URL": 1}}`, stateRefused},
+		{"a number in env", `{"env": {"ANTHROPIC_BASE_URL": "` + connectURL + `", "ANTHROPIC_AUTH_TOKEN": "sk", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": 1, "CLAUDE_CODE_AUTO_MODE_SERVER": 0}}`, stateConfigured},
+		{"an object in env", `{"env": {"ANTHROPIC_BASE_URL": {}}}`, stateRefused},
 		{"not an object", `[]`, stateRefused},
 	} {
 		if step.file == "" {
