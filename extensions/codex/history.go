@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -62,10 +63,16 @@ func (h *shaper) history() {
 			}
 		case "reasoning":
 			if enc, _ := str(o["encrypted_content"]); enc != "" {
-				if unsendableReasoning(o) {
+				key := h.owner.key(enc)
+				switch {
+				case unsendableReasoning(o):
 					h.lose(llm.LossDropped, path, "a reasoning item whose ID is over Codex's limit; its encrypted content cannot be read under another ID")
-				} else {
-					h.encryptedReasoning = append(h.encryptedReasoning, path)
+				case !h.ws && h.req.DropPolicy != llm.DropReject && seenReasoning.origin(key) == reasoningRefused:
+					h.lose(llm.LossDropped, path, "encrypted reasoning this account refused before (another account or provider made it); sent without it")
+					edited = true
+					continue
+				default:
+					h.encryptedReasoning = append(h.encryptedReasoning, sentReasoning{path: path, key: key})
 				}
 			}
 		}
@@ -160,24 +167,41 @@ func foreignReasoning(e *llm.Error) bool {
 	return strings.Contains(msg, "encrypted content") && (strings.Contains(msg, "could not be verified") || strings.Contains(msg, "could not be decrypted"))
 }
 
-func (u *upstreamRequest) dropForeignReasoning() ([]byte, bool) {
+type sentReasoning struct {
+	path string
+	key  reasoningKey
+}
+
+func (u *upstreamRequest) dropRefusedReasoning() ([]reasoningKey, bool) {
+	notMade := func(key reasoningKey) bool { return seenReasoning.origin(key) != reasoningMade }
+	if dropped, ok := u.dropReasoning(notMade); ok {
+		return dropped, true
+	}
+	return u.dropReasoning(func(reasoningKey) bool { return true })
+}
+
+func (u *upstreamRequest) dropReasoning(drop func(reasoningKey) bool) ([]reasoningKey, bool) {
 	var m map[string]json.RawMessage
 	var items []json.RawMessage
 	if json.Unmarshal(u.body, &m) != nil || json.Unmarshal(m["input"], &items) != nil {
 		return nil, false
 	}
 	kept := make([]json.RawMessage, 0, len(items))
+	var dropped []reasoningKey
 	for _, it := range items {
 		var o struct {
 			Type             string `json:"type"`
 			EncryptedContent string `json:"encrypted_content"`
 		}
 		if json.Unmarshal(it, &o) == nil && o.Type == "reasoning" && o.EncryptedContent != "" {
-			continue
+			if key := u.owner.key(o.EncryptedContent); drop(key) {
+				dropped = append(dropped, key)
+				continue
+			}
 		}
 		kept = append(kept, it)
 	}
-	if len(kept) == len(items) {
+	if len(dropped) == 0 {
 		return nil, false
 	}
 	m["input"] = raw(kept)
@@ -185,13 +209,12 @@ func (u *upstreamRequest) dropForeignReasoning() ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
-	paths := u.encryptedReasoning
-	if len(paths) == 0 {
-		paths = []string{"input"}
+	u.body = body
+	for _, r := range u.encryptedReasoning {
+		if slices.Contains(dropped, r.key) {
+			u.tr.Losses = llm.AddLoss(u.tr.Losses, llm.Loss{Kind: llm.LossDropped, Path: r.path,
+				Detail: "encrypted reasoning this account cannot read (another account or provider made it); sent again without it"})
+		}
 	}
-	for _, p := range paths {
-		u.tr.Losses = llm.AddLoss(u.tr.Losses, llm.Loss{Kind: llm.LossDropped, Path: p,
-			Detail: "encrypted reasoning this account cannot read (another account or provider made it); sent again without it"})
-	}
-	return body, true
+	return dropped, true
 }

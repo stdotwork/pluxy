@@ -176,7 +176,7 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 		rep.turnState = c.turnState
 	}
 	rep.followQuota(out, a)
-	err = s.relay(ctx, c, renamer{&reporting{Stream: out, tr: ur.tr}, ur.names}, rep)
+	err = s.relay(ctx, c, renamer{&reporting{Stream: out, tr: ur.tr, owner: ur.owner}, ur.names}, rep)
 	var e *llm.Error
 	if errors.As(err, &e) && e.ProviderCode != openairesponses.CodePreviousResponseNotFound {
 		s.drop(c)

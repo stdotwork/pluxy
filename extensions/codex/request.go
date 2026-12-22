@@ -21,7 +21,8 @@ type upstreamRequest struct {
 	sessionID          string
 	names              map[string]string
 	keepOutput         bool
-	encryptedReasoning []string
+	owner              reasoningOwner
+	encryptedReasoning []sentReasoning
 	modelLevelCooling  bool
 }
 
@@ -79,7 +80,7 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 	if err := json.Unmarshal(body, &m); err != nil || m == nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the request body is not a JSON object", Scope: llm.ScopeRequest}
 	}
-	sh := shaper{m: m, req: req, tr: tr, model: model, effort: effort, s: s, a: a, accountID: accountID, ws: ws}
+	sh := shaper{m: m, req: req, tr: tr, model: model, effort: effort, s: s, a: a, accountID: accountID, ws: ws, owner: ownerOf(accountID, s, a)}
 	nativeLite := sh.passthrough() && sh.lite()
 	if err := sh.shape(); err != nil {
 		return nil, err
@@ -94,7 +95,7 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 		return nil, err
 	}
 	return &upstreamRequest{body: out, tr: tr, model: model, sessionID: sh.sessionID, names: sh.names,
-		keepOutput: nativeLite && (ws || req.Stream), encryptedReasoning: sh.encryptedReasoning, modelLevelCooling: s.ModelLevelCooling}, nil
+		keepOutput: nativeLite && (ws || req.Stream), owner: sh.owner, encryptedReasoning: sh.encryptedReasoning, modelLevelCooling: s.ModelLevelCooling}, nil
 }
 
 func onOpenAIHost(s settings, a account) bool {
@@ -132,7 +133,8 @@ type shaper struct {
 
 	sessionID          string
 	names              map[string]string
-	encryptedReasoning []string
+	owner              reasoningOwner
+	encryptedReasoning []sentReasoning
 }
 
 var wsFields = []string{"previous_response_id", "generate"}

@@ -691,11 +691,15 @@ that blocking should reach your upstream read. This is how a slow client slows t
 instead of filling memory.
 
 Extensions do not retry on their own: report what happened with a structured error and let core
-decide. Two built-in extensions resend once, before any content has been sent to core:
+decide. Two built-in extensions resend, before any content has been sent to core:
 
 - Codex drops encrypted reasoning items and resends on an upstream HTTP 400 that refuses foreign
   encrypted reasoning (`invalid_encrypted_content`, or a message that the encrypted content could
-  not be verified or decrypted), unless `drop_policy` is `reject`.
+  not be verified or decrypted), unless `drop_policy` is `reject`. It keeps the items it saw this
+  account make, and drops those too only when the account refuses again. While it runs, it remembers
+  hashes of the items an account refused, for up to 24 hours after their last use, and leaves them
+  out of that account's later requests before the first upload. Each dropped item is reported as a
+  dropped loss.
 - Claude removes the web search calls, results and citations with encrypted content and resends on
   an upstream HTTP 400 whose message is one of Anthropic's three for search content it cannot
   decrypt (`Invalid encrypted_content in search_result block`, `Invalid encrypted_index in text
