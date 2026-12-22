@@ -55,6 +55,7 @@ import {
   FOLLOW_POLL_MS,
   finishedEvent,
   matchesFilters,
+  trimmed,
   useInView,
   useRunning,
   withNewer,
@@ -173,6 +174,7 @@ interface List {
   more: boolean;
   at: number;
   found?: boolean;
+  older?: boolean;
 }
 
 function focusFirst(targets: readonly (HTMLElement | null | undefined)[], block: ScrollLogicalPosition) {
@@ -211,7 +213,7 @@ export function RequestsPage() {
   const run = useRef(0);
   const arrived = useRef<UsageEvent[] | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
-  const listTop = useRef<HTMLDivElement>(null);
+  const [listTop, setListTop] = useState<HTMLDivElement | null>(null);
   const grab = useRef(false);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [leaving, setLeaving] = useState(false);
@@ -294,6 +296,7 @@ export function RequestsPage() {
 
   useEffect(() => () => clearTimeout(leave.current), []);
 
+  const atTop = useInView(listTop);
   const catchUp = async () => {
     if (arrived.current || list?.key !== key) return;
     const mine = run.current;
@@ -318,7 +321,12 @@ export function RequestsPage() {
       setFailedSeen((s) => (s?.key === everyFailed ? { ...s, events: withNewer(s.events, [event]) } : s));
     if (!matchesFilters(event, coreFilter())) return;
     arrived.current?.push(event);
-    setList((l) => (l?.key === key ? { ...l, rows: withNewer(l.rows, [event]), at: Date.now() } : l));
+    const free = atTop && open === undefined;
+    setList((l) => {
+      if (l?.key !== key) return l;
+      const next = { ...l, rows: withNewer(l.rows, [event]), at: Date.now() };
+      return free && !l.older && !l.found ? trimmed(next) : next;
+    });
   });
   usePoll(catchUp, FOLLOW_POLL_MS, !following);
   useCoreEvents(["config.changed"], (signal) => {
@@ -402,7 +410,9 @@ export function RequestsPage() {
     setFailure(undefined);
     const body = r.body;
     setList((l) =>
-      l && l.key === key ? { ...l, rows: [...l.rows, ...body.events], more: body.more, at: Date.now() } : l,
+      l?.key === key && l.rows[l.rows.length - 1]?.seq === last.seq
+        ? { ...l, rows: [...l.rows, ...body.events], more: body.more, older: true, at: Date.now() }
+        : l,
     );
   };
 
@@ -520,7 +530,6 @@ export function RequestsPage() {
     );
   const searching = search.trim() !== "";
   const runningNow = useRunning(!recordOff && !trace && !searching && !hasFilters(filters));
-  const atTop = useInView(listTop, shown !== undefined);
   const held = useRef<{ key: string; top: number; running: ActiveRequest[] } | undefined>(undefined);
   if (atTop || !shown) held.current = undefined;
   else if (held.current?.key !== key)
@@ -743,10 +752,10 @@ export function RequestsPage() {
         {stale}
         {!shown.found && trace && <Notice tone="muted">{t("gone")}</Notice>}
         <div class="req-split" data-part="requests-split">
-          <div ref={listTop} class="req-top" />
+          <div ref={setListTop} class="req-top" />
           {newer > 0 && (
             <div class="req-new" data-part="requests-new">
-              <Button size="small" onClick={() => listTop.current?.scrollIntoView({ block: "center" })}>
+              <Button size="small" onClick={() => listTop?.scrollIntoView({ block: "center" })}>
                 {t("newer", { count: newer })}
               </Button>
             </div>

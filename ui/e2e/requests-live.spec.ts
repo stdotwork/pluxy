@@ -68,6 +68,21 @@ for (const [name, width] of [
     await expect(rows(page).first()).toBeInViewport();
   });
 
+test("a search that hides the list and brings it back leaves new requests showing at once", async ({
+  page,
+}) => {
+  await open(page);
+  const find = page.getByLabel("Search requests");
+  await find.fill("nothing-like-this");
+  await expect(rows(page)).toHaveCount(0);
+  await find.fill("");
+  await expect(rows(page).first()).toBeVisible();
+  const [top = 0] = await seqs(page);
+  await send("gpt-demo-mini");
+  await expect.poll(async () => (await seqs(page))[0]).toBe(top + 1);
+  await expect(newer(page)).toHaveCount(0);
+});
+
 test("a running request is listed until it finishes", async ({ page }) => {
   let running: unknown[] = [
     { id: "run-1", started_at: new Date(Date.now() - 5_000).toISOString(), model: "claude-demo-sonnet" },

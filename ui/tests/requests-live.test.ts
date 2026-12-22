@@ -4,8 +4,10 @@ import type { CoreEvent } from "../kit/events";
 import {
   caughtUp,
   finishedEvent,
+  LIVE_ROWS,
   matchesFilters,
   startedRequest,
+  trimmed,
   withNewer,
 } from "../kit/pages/requestsLive";
 
@@ -75,6 +77,16 @@ describe("rows as requests arrive", () => {
     expect(seqs(withNewer(rows, [event(6), event(8), event(6), event(5)]))).toEqual([8, 6, 5, 4]);
     expect(withNewer(rows, [event(3)])).toBe(rows);
     expect(seqs(withNewer([], [event(1), event(2)]))).toEqual([2, 1]);
+  });
+
+  test("a list left open keeps the newest rows, and says there are more", () => {
+    const rows = Array.from({ length: LIVE_ROWS + 1 }, (_, i) => event(LIVE_ROWS + 1 - i));
+    const next = trimmed<{ rows: UsageEvent[]; more: boolean }>({ rows, more: false });
+    expect(next.rows).toHaveLength(LIVE_ROWS / 2);
+    expect(next.rows[0]?.seq).toBe(LIVE_ROWS + 1);
+    expect(next.more).toBe(true);
+    const short = { rows: rows.slice(1), more: false };
+    expect(trimmed(short)).toBe(short);
   });
 
   test("catching up keeps older rows already shown", () => {

@@ -1,4 +1,3 @@
-import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type ActiveRequest, problem, type UsageEvent, type UsageFilters } from "../api";
 import type { CoreEvent, EventSignal } from "../events";
@@ -12,6 +11,7 @@ const t = strings("requests.live", {
 
 export const RUNNING_SETTLE_MS = 500;
 export const FOLLOW_POLL_MS = 15_000;
+export const LIVE_ROWS = 200;
 const READ_MS = 15_000;
 const FINISHED_MEMORY_MS = 10_000;
 
@@ -49,6 +49,12 @@ export function withNewer(rows: UsageEvent[], arrived: readonly UsageEvent[]): U
   const top = rows[0]?.seq ?? 0;
   const newer = new Map(arrived.filter((e) => e.seq > top).map((e) => [e.seq, e]));
   return newer.size === 0 ? rows : [...[...newer.values()].sort((a, b) => b.seq - a.seq), ...rows];
+}
+
+export function trimmed<T extends { rows: UsageEvent[]; more: boolean }>(list: T): T {
+  return list.rows.length <= LIVE_ROWS
+    ? list
+    : { ...list, rows: list.rows.slice(0, LIVE_ROWS / 2), more: true };
 }
 
 export function caughtUp(
@@ -132,14 +138,14 @@ export function useRunning(active: boolean): ActiveRequest[] {
   return active ? running : [];
 }
 
-export function useInView(target: RefObject<Element | null>, ready: boolean): boolean {
+export function useInView(el: Element | null): boolean {
   const [seen, setSeen] = useState(true);
   useEffect(() => {
-    const el = target.current;
-    if (!ready || !el || typeof IntersectionObserver === "undefined") return setSeen(true);
+    setSeen(true);
+    if (!el || typeof IntersectionObserver === "undefined") return;
     const watch = new IntersectionObserver((entries) => setSeen(entries.at(-1)?.isIntersecting ?? true));
     watch.observe(el);
     return () => watch.disconnect();
-  }, [target, ready]);
+  }, [el]);
   return seen;
 }
