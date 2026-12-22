@@ -855,7 +855,8 @@ Take pluxy out of an outside tool's quota sources and MCP servers and remove the
 The coding tools pluxy knows, after core looks for them again (as `pluxy setup scan` does; it waits
 up to ten seconds, then shows the last look's result and says so), in a table of `TOOL`, `NAME`, `FOUND` (whether it is on core's computer), `CONNECTED` (`yes`; `yes, set
 up by hand` for a tool pointed at core outside pluxy, which pluxy has no copy to put back for;
-`points elsewhere`; `can't change`; `not checked`; or `no`), `MODEL` (the model a tool pluxy
+`partly or elsewhere` for a tool whose settings point at another address or are only part of what
+[`pluxy tool connect`](#pluxy-tool-connect-tool) writes, which connecting it completes; `can't change`; `not checked`; or `no`), `MODEL` (the model a tool pluxy
 connected starts with, read from its file), `AGENT TOOLS` (`on` when pluxy added [`pluxy mcp`](#pluxy-mcp) to
 the tool, `off`, or `-` for a tool it cannot add it to) and `CONFIG` (its config file). With `--json` it prints
 `{"clients": [...]}`, each tool with `id`, `name`, `found`, `connected`, `connected_by_pluxy`,

@@ -795,7 +795,8 @@ Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicCl
   for `0.0.0.0`, IPv6 for `::`) or of either family when the listener takes both, as Go's does where
   the system allows it; `localhost` counts only then. When core's own address is not known, no address
   counts.
-- `needs-update`: the tool's files hold pluxy's setup but it is not complete or not current. Two cases that look
+- `needs-update`: the tool's files hold pluxy's setup but it is not complete or not current: they point at another
+  address, or at this core's own without everything `connect` writes, as a tool set up by hand can. Two cases that look
   like something else: a Pi whose `settings.json` lists only the plugin folder an earlier pluxy named
   (`./pluxy-cliproxyapi-provider`), and an OpenCode file that holds `providers.pluxy` (OpenCode 2's own form of the
   provider), where `connect` refuses to write until it is removed.

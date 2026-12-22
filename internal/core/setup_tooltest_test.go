@@ -243,6 +243,26 @@ func TestToolTestWithManualLocalProxy(t *testing.T) {
 	}
 }
 
+func TestAToolSetUpByHandForThisPluxyIsNotSaidToPointElsewhere(t *testing.T) {
+	home := connectHome(t)
+	r := startEchoCore(t, func(doc map[string]any) {
+		doc["listen"] = "127.0.0.1:41999"
+		doc["extension"].(map[string]any)["accounts"].([]any)[0].(map[string]any)["models"] = []string{"claude-sonnet-5-5"}
+	})
+	h := r.core.Management()
+	installClientTools(t, h)
+	writeTestFile(t, filepath.Join(home, ".claude", "settings.json"),
+		`{"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:41999", "ANTHROPIC_AUTH_TOKEN": "`+r.core.Config().ClientKeys[0]+`"}, "model": "claude-sonnet-5-5"}`)
+
+	for path, body := range map[string]string{"test": "", "agent-tools": `{"on":true}`} {
+		rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/"+path, body)
+		msg := errorMessageOf(t, rec)
+		if strings.Contains(msg, "do not") || !strings.Contains(msg, "settings are incomplete for this pluxy") || !strings.Contains(msg, "pluxy tool connect claude-code") {
+			t.Errorf("%s = %d %q; want it to say the settings are incomplete and how to complete them", path, rec.Code, msg)
+		}
+	}
+}
+
 func TestToolTestChecksSavedConnectionForEveryTool(t *testing.T) {
 	home := connectHome(t)
 	r := startEchoCore(t, func(doc map[string]any) {
