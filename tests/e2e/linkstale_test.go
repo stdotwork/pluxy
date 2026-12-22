@@ -9,6 +9,7 @@ import (
 
 	"github.com/stdotwork/pluxy/examples/oauth/oauthtest"
 	"github.com/stdotwork/pluxy/internal/testenv/halfopen"
+	mgmt "github.com/stdotwork/pluxy/management"
 )
 
 func TestADeviceWhoseLinkWentStaleGetsItsLeasesSecondsAfterARequest(t *testing.T) {
@@ -46,13 +47,16 @@ func TestADeviceWhoseLinkWentStaleGetsItsLeasesSecondsAfterARequest(t *testing.T
 		return accountHealth(t, dev.base, "work").State == "waiting_for_home"
 	})
 
+	stale := dev.linkStatus(t)
 	start := time.Now()
 	wantWaitingForHomeReply(t, dev)
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("the 503 took %s: a request must not wait for the link", took)
+	refused := time.Since(start)
+	if now := dev.linkStatus(t); now.Connection != mgmt.ConnectionOnline || !now.Since.Equal(*stale.Since) {
+		t.Errorf("after the 503, which took %s, the link is %s since %s, want still the unchecked one online since %s: a request must not wait for the check",
+			refused, now.Connection, now.Since, stale.Since)
 	}
 	within(t, 20*time.Second, "the device serves requests again after the first one it refused", func() bool {
 		return plainChat(t, dev) == http.StatusOK
 	})
-	t.Logf("serving again %s after the first refused request", time.Since(start).Round(time.Millisecond))
+	t.Logf("the first refused request took %s; serving again %s after it was sent", refused.Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
 }
