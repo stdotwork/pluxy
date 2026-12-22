@@ -107,13 +107,6 @@
     gap: var(--b-s);
   }
 
-  .home-need-error {
-    max-width: 24rem;
-    color: var(--px-color-danger);
-    font-size: 12px;
-    text-align: end;
-  }
-
   .home-more {
     display: inline-block;
     margin-top: calc(var(--b-s) * 2);
