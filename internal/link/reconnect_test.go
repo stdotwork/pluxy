@@ -1,0 +1,175 @@
+package link
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
+	"github.com/stdotwork/pluxy/management"
+)
+
+func approvedToken(t *testing.T, p *pair) string {
+	t.Helper()
+	if _, err := p.home.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	_, b := linkCall(t, http.MethodPost, p.srv.URL+requestsPath, "", askBody{CoreID: nodeID, Name: "raw"})
+	var r askReply
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.home.Approve(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, ab := linkCall(t, http.MethodGet, p.srv.URL+requestsPath+"/"+r.ID, r.Secret, nil)
+	var ans answer
+	if err := json.Unmarshal(ab, &ans); err != nil || ans.Token == "" {
+		t.Fatalf("fetching the approval: %s", ab)
+	}
+	return ans.Token
+}
+
+func connectWith(t *testing.T, ctx context.Context, p *pair, token string) *websocket.Conn {
+	t.Helper()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(p.srv.URL, "http")+connectPath, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}, CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ws.CloseNow() })
+	if err := wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: nodeID, Name: "raw"}); err != nil {
+		t.Fatal(err)
+	}
+	var hello message
+	if err := wsjson.Read(ctx, ws, &hello); err != nil {
+		t.Fatal(err)
+	}
+	return ws
+}
+
+func (h *Home) connOf(id string) *homeConn {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.conns[id]
+}
+
+func TestAReconnectingDeviceDoesNotWaitForItsOldConnectionToClose(t *testing.T) {
+	p := newPair(t)
+	p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"a"}`)}, nil, nil)
+	token := approvedToken(t, p)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	silent := connectWith(t, ctx, p, token)
+	readHelloAck(t, ctx, silent)
+	old := p.home.connOf(nodeID)
+
+	start := time.Now()
+	ws := connectWith(t, ctx, p, token)
+	readHelloAck(t, ctx, ws)
+	var leases leasesMessage
+	if err := wsjson.Read(ctx, ws, &leases); err != nil || leases.Type != msgLeases || len(leases.Accounts) != 1 {
+		t.Fatalf("after the acknowledgement the home sent %+v, %v; want its leases", leases, err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("the leases took %s while the old connection never answered its close, want under 2s", took)
+	}
+
+	_ = silent.CloseNow()
+	old.end("")
+	if c := p.home.connOf(nodeID); c == nil || c == old {
+		t.Fatalf("once the old connection ended the home holds %p, want the new connection and not %p", c, old)
+	}
+	if err := wsjson.Write(ctx, ws, message{Type: msgPing}); err != nil {
+		t.Fatal(err)
+	}
+	var pong message
+	if err := wsjson.Read(ctx, ws, &pong); err != nil || pong.Type != msgPong {
+		t.Fatalf("once the old connection ended the new one answered a ping with %+v, %v", pong, err)
+	}
+}
+
+func TestAReplacedConnectionCannotOverwriteWhatTheNewOneReported(t *testing.T) {
+	p := newPair(t)
+	token := approvedToken(t, p)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	connectWith(t, ctx, p, token)
+	eventually(t, "the first connection is registered", func() bool { return p.home.connOf(nodeID) != nil })
+	old := p.home.connOf(nodeID)
+	connectWith(t, ctx, p, token)
+	eventually(t, "the second connection took its place", func() bool { return p.home.connOf(nodeID) != old })
+	report := func(c *homeConn, account, missing string) {
+		t.Helper()
+		hs := p.home.fromDevice(c, nodeID)
+		for typ, m := range map[string]any{
+			msgStatus:  statusMessage{Type: msgStatus, Accounts: []management.DeviceAccount{{ID: account, State: "ok"}}},
+			msgMissing: missingMessage{Type: msgMissing, Extensions: []string{missing}},
+		} {
+			raw, err := json.Marshal(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := hs[typ](ctx, raw); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	report(p.home.connOf(nodeID), "new", "acme/newer")
+	report(old, "old", "acme/older")
+
+	p.home.mu.Lock()
+	defer p.home.mu.Unlock()
+	if got := p.home.statuses[nodeID].Accounts; len(got) != 1 || got[0].ID != "new" {
+		t.Errorf("the home shows accounts %+v, want the new connection's", got)
+	}
+	if got := p.home.devices.list[0].Missing; !slices.Equal(got, []string{"acme/newer"}) {
+		t.Errorf("the home shows missing extensions %q, want the new connection's", got)
+	}
+}
+
+func TestUsageSentAgainOnANewConnectionIsStoredOnceWhileTheOldOneStillStoresIt(t *testing.T) {
+	p := newPair(t)
+	var got usageLog
+	storing, release := make(chan struct{}, 2), make(chan struct{})
+	p.home.OnUsage(func(device, name string, records []json.RawMessage) (int, error) {
+		storing <- struct{}{}
+		<-release
+		return got.take(device, name, records)
+	})
+	token := approvedToken(t, p)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	usage := usageMessage{Type: msgUsage, Seq: 1, Records: []json.RawMessage{record(1)(), record(2)()}}
+
+	first := connectWith(t, ctx, p, token)
+	readHelloAck(t, ctx, first)
+	if err := wsjson.Write(ctx, first, usage); err != nil {
+		t.Fatal(err)
+	}
+	<-storing
+	second := connectWith(t, ctx, p, token)
+	readHelloAck(t, ctx, second)
+	if err := wsjson.Write(ctx, second, usage); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-storing:
+		t.Error("the home stores the same usage from both connections at once")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	var ack usageAck
+	if err := wsjson.Read(ctx, second, &ack); err != nil || ack.Type != msgUsageAck || ack.Seq != 2 {
+		t.Fatalf("the new connection got %+v, %v; want an acknowledgement up to 2", ack, err)
+	}
+	if !slices.Equal(got.got(), records(1, 2)) {
+		t.Errorf("the home stored %q, want each record once", got.got())
+	}
+}

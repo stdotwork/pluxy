@@ -170,6 +170,7 @@ type homeConn struct {
 	cancel  context.CancelFunc
 	wake    chan struct{}
 	again   chan struct{}
+	usageMu *sync.Mutex
 }
 
 func (c *homeConn) poke() {
@@ -253,7 +254,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	now := h.stamp()
-	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), proxied: server.ThroughLocalProxy(r), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1)}
+	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), proxied: server.ThroughLocalProxy(r), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1), usageMu: &sync.Mutex{}}
 	hctx, hcancel := context.WithTimeout(ctx, helloWithin)
 	var hello message
 	err = wsjson.Read(hctx, ws, &hello)
@@ -283,9 +284,11 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	c.poke()
 	go h.sendShared(ctx, c, d.ID)
 	defer func() {
-		h.disconnected(d.ID, c)
+		replaced := h.disconnected(d.ID, c)
 		c.end("")
-		log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
+		if !replaced {
+			log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
+		}
 	}()
 	_ = c.serve(ctx, h.fromDevice(c, d.ID), func() { c.touch(h.stamp()) })
 }
@@ -301,12 +304,12 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 				}
 			}
 			slices.Sort(kept)
-			h.setMissing(device, kept)
+			h.setMissing(c, device, kept)
 			return nil
 		}),
 		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),
 		msgStatus: on(func(_ context.Context, m statusMessage) error {
-			h.takeStatus(device, m)
+			h.takeStatus(c, device, m)
 			return nil
 		}),
 		msgLeasesAgain: func(context.Context, json.RawMessage) error {

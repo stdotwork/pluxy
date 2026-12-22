@@ -802,38 +802,9 @@ func TestABrokenHomeRefusesToApprove(t *testing.T) {
 
 func dialAsDevice(t *testing.T, p *pair) *websocket.Conn {
 	t.Helper()
-	if _, err := p.home.Open(0); err != nil {
-		t.Fatal(err)
-	}
-	_, b := linkCall(t, http.MethodPost, p.srv.URL+requestsPath, "", askBody{CoreID: nodeID, Name: "raw"})
-	var r askReply
-	if err := json.Unmarshal(b, &r); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.home.Approve(r.ID); err != nil {
-		t.Fatal(err)
-	}
-	_, ab := linkCall(t, http.MethodGet, p.srv.URL+requestsPath+"/"+r.ID, r.Secret, nil)
-	var ans answer
-	if err := json.Unmarshal(ab, &ans); err != nil || ans.Token == "" {
-		t.Fatalf("fetching the approval: %s", ab)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(p.srv.URL, "http")+connectPath, &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + ans.Token}}, CompressionMode: websocket.CompressionDisabled})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ws.CloseNow() })
-	if err := wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: nodeID, Name: "raw"}); err != nil {
-		t.Fatal(err)
-	}
-	var hello message
-	if err := wsjson.Read(ctx, ws, &hello); err != nil {
-		t.Fatal(err)
-	}
-	return ws
+	return connectWith(t, ctx, p, approvedToken(t, p))
 }
 
 func TestTheHomeClosesOnAMessageOfTheWrongShape(t *testing.T) {
