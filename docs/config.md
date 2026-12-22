@@ -549,6 +549,7 @@ The `settings` of an account of `pluxy/codex`, a ChatGPT sign-in or an OpenAI AP
 | --- | --- |
 | `base_url` | Where requests go. Unset: `https://chatgpt.com/backend-api/codex` for a sign-in, the address the key was added with, else `https://api.openai.com/v1`. |
 | `websockets` | `true` sends Codex turns over an upstream WebSocket, as the Codex CLI does; `false` sends each over HTTP. Unset: on when `base_url` is on `chatgpt.com` or `api.openai.com`, off for any other host, because relays that mishandle the upgrade lose turns. |
+| `send_only_new_input` | `true` (experimental): a coding tool that speaks HTTP to pluxy, such as Claude Code or OpenCode, has its turns sent over an upstream WebSocket kept open per conversation, and from the second turn on only the new messages go up, with the instructions, tools and settings, instead of the whole conversation. A turn that changed anything earlier is sent whole, and one a WebSocket cannot take goes over HTTP. Default `false`: every turn is sent whole over HTTP. It needs `websockets` on, and does nothing for an account with a `proxy_url` or for the Codex CLI, which does this itself. See [Sending only new input](#sending-only-new-input). |
 | `codex_identity` | Default `true`: requests go out as the Codex CLI (its `User-Agent` and `Originator`). `false` sends the client's own `Originator`, or Codex's on a sign-in when the client sends none. |
 | `codex_client_version` | The Codex CLI version requests go out as, such as `0.170.0`. Unset: the version this pluxy was built with, or a newer one a connected Codex CLI has sent. |
 | `model_level_cooling` | `true`: a used-up limit blocks only the model it came from; `false` (the default): a limit shared by every model blocks the account. |
@@ -559,6 +560,24 @@ The `settings` of an account of `pluxy/codex`, a ChatGPT sign-in or an OpenAI AP
 | `prompt_cache_retention_passthrough` | `true` sends a client's `prompt_cache_retention` upstream; default `false` drops it, which the request's reported losses say. |
 | `callback_listen` | See [Browser sign-ins](#browser-sign-ins). |
 | `signin_with_chatgpt_identifier` | The name the sign-in with ChatGPT method gives OpenAI for pluxy. Default `pluxy`. |
+
+#### Sending only new input
+
+`send_only_new_input` on a `pluxy/codex` account is off by default because nobody has measured it on
+a real account yet. Each open conversation holds one WebSocket to the upstream, at most 64 for the
+whole extension, closed after 5 minutes without a turn. To compare the time to the first token with
+it on and off, note the time, turn it on, and work for a while with a tool that uses this account:
+
+```sh
+pluxy account set <id> 'settings={"send_only_new_input":true}'
+pluxy usage events --account <id> --since <time> --json
+```
+
+`pluxy account set` replaces the account's `settings` object, so name the settings it already has
+too. `ttft_ms` in each event is the time to the first token; compare turns with similar
+`input_tokens`, since long conversations gain the most. Then set it back to `false` and repeat. To
+see what each turn sent, turn on `logs.request_log`: the upstream request of a turn that sent only
+its new input has a `wss://` URL and a `previous_response_id`.
 
 #### Thinking suffixes
 

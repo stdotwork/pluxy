@@ -48,7 +48,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	resp, err := post(ctx, call.Request, ur, ur.body, s, a)
+	resp, err := send(ctx, call, ur, ur.body, s, a, out)
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		if !ok {
 			return e
 		}
-		if resp, err = post(ctx, call.Request, ur, body, s, a); err != nil {
+		if resp, err = send(ctx, call, ur, body, s, a, out); err != nil {
 			return err
 		}
 		reportQuota(out, a, resp.Header)

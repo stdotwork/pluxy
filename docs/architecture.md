@@ -541,6 +541,16 @@ modalities, or an account that names its `models` itself, gets its images.
   socket's later turns are pinned to that account. A 401 on a sign-in
   account first renews the credential and retries once, unless its provider already refused to
   renew it. A prompt over the context window fails that request alone and blocks nothing.
+- With an account's `send_only_new_input` on (off by default), the Codex extension sends a `generate`
+  call as a message on a WebSocket it keeps per conversation (`extensions/codex/heldsockets.go`), by
+  way of the same `sdk.Upstream` transport and relay as an HTTP call, so timeouts, capture, quota and
+  errors are the same code. `extensions/codex/newinput.go` decides whether a turn sends only its new
+  input: every other field is unchanged, the earlier input is byte for byte the same, and the last
+  reply's items came back with the same encrypted reasoning, text, and tool calls. It keeps hashes and
+  the response ID, never content, per client key, account, address, model and `prompt_cache_key`.
+  Anything else is sent whole, and a conversation whose socket is busy, or an upstream that refuses
+  the WebSocket (remembered for 10 minutes) or the message's size, gets the usual HTTP request. A turn
+  is sent again only when the upstream refused it before its reply; one whose connection was lost is not.
 - A provider whose upstream keeps failing is paused (`internal/route/pause.go`): after
   `routing.pause_provider_after` failures in a row across the accounts that send to the same
   upstream (an account's failures in one request count once until the upstream answers it, so a

@@ -275,6 +275,14 @@ func frameError(data []byte, err error, model string, modelLevelCooling bool) er
 	if !errors.As(err, &e) {
 		return err
 	}
+	status, header, body := frameReply(data)
+	if status == 0 {
+		return e
+	}
+	return statusError(status, header, body, model, modelLevelCooling)
+}
+
+func frameReply(data []byte) (status int, header http.Header, body []byte) {
 	var f struct {
 		Type       string          `json:"type"`
 		Status     int             `json:"status"`
@@ -285,12 +293,12 @@ func frameError(data []byte, err error, model string, modelLevelCooling bool) er
 		} `json:"body"`
 	}
 	_ = json.Unmarshal(data, &f)
-	status := f.Status
+	status = f.Status
 	if status == 0 {
 		status = f.StatusCode
 	}
 	if f.Type != "error" || status < 400 || status > 599 {
-		return e
+		return 0, nil, nil
 	}
 	errObj := f.Body.Error
 	if len(errObj) == 0 {
@@ -299,8 +307,8 @@ func frameError(data []byte, err error, model string, modelLevelCooling bool) er
 	if len(errObj) == 0 {
 		errObj, _ = json.Marshal(map[string]string{"type": "server_error", "message": http.StatusText(status)})
 	}
-	body, _ := json.Marshal(map[string]json.RawMessage{"error": errObj})
-	return statusError(status, frameHeaders(data), body, model, modelLevelCooling)
+	body, _ = json.Marshal(map[string]json.RawMessage{"error": errObj})
+	return status, frameHeaders(data), body
 }
 
 func frameHeaders(data []byte) http.Header {
@@ -324,15 +332,10 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	if err := a.keyAt(u); err != nil {
 		return nil, err
 	}
-	ws, rest, ok := "wss://", "", false
-	if rest, ok = wirecase.CutScheme(u, "https"); !ok {
-		ws = "ws://"
-		rest, ok = wirecase.CutScheme(u, "http")
-	}
+	u, ok := socketURL(u)
 	if !ok {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeCredential, Message: "bad base_url: not an http or https URL"}
 	}
-	u = ws + rest
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+a.token)
 	h.Set("OpenAI-Beta", openAIBeta)
@@ -385,6 +388,14 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	s.conn = c
 	s.mu.Unlock()
 	return c, nil
+}
+
+func socketURL(u string) (string, bool) {
+	if rest, ok := wirecase.CutScheme(u, "https"); ok {
+		return "wss://" + rest, true
+	}
+	rest, ok := wirecase.CutScheme(u, "http")
+	return "ws://" + rest, ok
 }
 
 func websocketsOn(s settings, a account) bool {

@@ -695,7 +695,9 @@ decide. Two built-in extensions resend once, before any content has been sent to
 
 - Codex drops encrypted reasoning items and resends on an upstream HTTP 400 that refuses foreign
   encrypted reasoning (`invalid_encrypted_content`, or a message that the encrypted content could
-  not be verified or decrypted), unless `drop_policy` is `reject`.
+  not be verified or decrypted), unless `drop_policy` is `reject`. With an account's
+  `send_only_new_input` on, a turn that sent only its new input and is refused with 400, 404 or 409
+  before the reply starts is also resent once, whole: the upstream did not run it.
 - Claude removes the web search calls, results and citations with encrypted content and resends on
   an upstream HTTP 400 whose message is one of Anthropic's three for search content it cannot
   decrypt (`Invalid encrypted_content in search_result block`, `Invalid encrypted_index in text
@@ -3104,7 +3106,10 @@ Rules:
 - A WebSocket handshake is an exchange: the `GET` request and the `101` response's status and
   headers, with no body. The messages on the socket are not captured. A turn that uses a socket an
   earlier turn opened makes no exchange, and a socket opened by the `session` call itself, before
-  any turn, is not captured.
+  any turn, is not captured. A `generate` call the Codex extension sends as a WebSocket message
+  (`send_only_new_input`) is captured as an exchange of its own, after the handshake if it made one:
+  the message as the request body, the reply's messages as an event stream, and status 200, or the
+  status of the `error` message that refused it.
 - A `diagnostic` frame is not an event and takes no part in the ordering rules. Send at most one
   per call or turn, at any point before its terminal event.
 
