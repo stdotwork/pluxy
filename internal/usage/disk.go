@@ -367,28 +367,33 @@ func readDayFile(path string, fn func(Event)) error {
 	}
 	defer f.Close()
 
-	_, err = readDayRecords(f, fn)
-	return err
+	return readDayRecords(f, fn)
 }
 
-func readDayRecords(f io.Reader, fn func(Event)) (complete bool, err error) {
+func readDayRecords(f io.Reader, fn func(Event)) error {
 	r := bufio.NewReaderSize(f, 64<<10)
 	for {
-		b, err := r.ReadBytes('\n')
-		line := bytes.TrimSpace(b)
-		if len(line) > 0 {
-			var row diskEvent
-			if uerr := json.Unmarshal(line, &row); uerr == nil && row.V == recordVersion {
-				fn(row.Event)
-			}
+		line, err := r.ReadBytes('\n')
+		if e, ok := decodeRecord(line); ok {
+			fn(e)
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
 		}
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return len(b) == 0, nil
-			}
-			return false, err
+			return err
 		}
 	}
+}
+
+func decodeRecord(line []byte) (Event, bool) {
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 {
+		return Event{}, false
+	}
+	var row diskEvent
+	err := json.Unmarshal(line, &row)
+	return row.Event, err == nil && row.V == recordVersion
 }
 
 func (s *Store) writerLoop(initialDay string) {
@@ -460,7 +465,6 @@ func (s *Store) writeEvent(w *dayWriter, e Event) error {
 	if err := w.append(day, b); err != nil {
 		return err
 	}
-	s.appended.Add(uint64(len(b)))
 	if day < s.now().UTC().Format(dayLayout) {
 		s.invalidateClosedSummary(day)
 	}
@@ -795,60 +799,11 @@ func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
 	if s.onReadRaw != nil {
 		s.onReadRaw(day)
 	}
-	var oldest *time.Time
-	rowsMap := map[summaryKey]*summaryRow{}
-	if err := readDayFile(rawPath, func(e Event) {
-		if !e.Timestamp.IsZero() && (oldest == nil || e.Timestamp.Before(*oldest)) {
-			cp := e.Timestamp
-			oldest = &cp
-		}
-		k := summaryKey{
-			Hour:       e.Timestamp.UTC().Hour(),
-			Model:      e.Model,
-			Provider:   e.Provider,
-			Account:    e.Account,
-			KeyID:      e.KeyID,
-			Device:     e.Device,
-			DeviceName: e.DeviceName,
-			Failed:     e.Failed,
-		}
-		r := rowsMap[k]
-		if r == nil {
-			r = &summaryRow{summaryKey: k}
-			rowsMap[k] = r
-		}
-		r.Requests++
-		r.LatencyMS += e.LatencyMS
-		r.Input += deref(e.Tokens.Input)
-		r.Output += deref(e.Tokens.Output)
-		r.Reasoning += deref(e.Tokens.Reasoning)
-		r.Cached += deref(e.Tokens.Cached)
-		r.CacheWrite += deref(e.Tokens.CacheWrite)
-		r.Total += deref(e.Tokens.Total)
-		if e.TTFTMS != nil {
-			r.TTFTMS += *e.TTFTMS
-			r.TTFTCount++
-		}
-		if e.CostUSD != nil {
-			if e.Subscription() {
-				r.SubscriptionCostUSD += *e.CostUSD
-			} else {
-				r.CostUSD += *e.CostUSD
-			}
-		}
-		if e.CostMissing == MissingPrice {
-			r.Unpriced++
-			if e.Subscription() {
-				r.UnpricedSubscription++
-			}
-		}
-	}); err != nil {
+	var hours hourRows
+	if err := readDayFile(rawPath, func(e Event) { hours.add(&e, e.Timestamp.UTC().Hour()) }); err != nil {
 		return nil
 	}
-	rows := make([]summaryRow, 0, len(rowsMap))
-	for _, r := range rowsMap {
-		rows = append(rows, *r)
-	}
+	rows := append([]summaryRow{}, hours.rows...)
 	slices.SortFunc(rows, func(a, b summaryRow) int {
 		return cmp.Or(
 			cmp.Compare(a.Hour, b.Hour),
@@ -861,7 +816,7 @@ func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
 			cmp.Compare(boolInt(a.Failed), boolInt(b.Failed)),
 		)
 	})
-	ds := &daySummaryFile{V: summaryVersion, Day: day, RawBytes: rawBytes, Oldest: oldest, Rows: rows}
+	ds := &daySummaryFile{V: summaryVersion, Day: day, RawBytes: rawBytes, Oldest: hours.oldest, Rows: rows}
 	if err := writeSummaryFileAtomic(filepath.Join(s.dir, summarySubdir), sumPath, ds); err != nil {
 		log.Printf("error: usage: writing the summary of %s failed: %v", day, err)
 	}
@@ -931,19 +886,19 @@ func (s *Store) readToday(day string, start time.Time, visit func(Event)) (uint6
 	return last, err == nil
 }
 
-func (s *Store) collectTodayEvents(todayDay string, todayStart time.Time, incompleteToday bool, openSeq uint64, ringEvents []Event) []Event {
-	if !incompleteToday {
-		return ringEvents
+func (s *Store) collectTodayEvents(snap ringSnapshot) []Event {
+	if !snap.incomplete {
+		return snap.events
 	}
 	var out []Event
-	maxFileSeq, ok := s.readToday(todayDay, todayStart, func(e Event) {
+	maxFileSeq, ok := s.readToday(snap.day, snap.start, func(e Event) {
 		out = append(out, e)
 	})
 	if !ok {
-		return ringEvents
+		return snap.events
 	}
-	for _, e := range ringEvents {
-		if e.Seq > openSeq && e.Seq > maxFileSeq {
+	for _, e := range snap.events {
+		if e.Seq > snap.openSeq && e.Seq > maxFileSeq {
 			out = append(out, e)
 		}
 	}

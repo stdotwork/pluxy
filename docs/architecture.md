@@ -573,7 +573,7 @@ modalities, or an account that names its `models` itself, gets its images.
   notes in the record (`renewing`) that one is out; while a note that got no clear answer stands,
   core keeps using the access token and sends the refresh token again only shortly before it expires
   ([protocol.md](protocol.md#refresh)).
-  Usage: `internal/usage` (events in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
+  Usage: `internal/usage` (events and today's hourly totals in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
   closed-day summaries in `usage/summary/`), metered in `internal/server/usage.go`. On a home,
   the records its devices send are added to the same store with the device's core id and name
   (`device`, `device_name`), so every read and day summary counts them and can filter by device;
