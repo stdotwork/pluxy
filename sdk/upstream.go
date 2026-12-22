@@ -47,6 +47,15 @@ import (
 // what it opened once the request failed or its response body is closed. The copies use
 // base.Clone, which does not carry protocols registered on base with RegisterProtocol: proxied
 // and tracked requests go without them.
+//
+// A model request that failed on a reused HTTP/1.1 connection before any reply byte is sent once
+// more, on a connection of its own made as for a tracked request: the server or something on the
+// way had usually dropped the idle connection. A server that ran the request and then closed the
+// connection without a reply gets it twice. This covers a POST with GetBody in a generate, count or
+// session turn call and in an endpoint call that compacts, counts input tokens or embeds, never a
+// tracked request, one that timed out or one that was cancelled. Both sends share the call's
+// timeouts and one entry in its capture. When the second send fails too, the error wraps the
+// first one's only.
 // base must be non-nil and must not be changed after use.
 func Upstream(base *http.Transport) http.RoundTripper {
 	upstreamUsed.Store(true)
@@ -103,6 +112,9 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			req.Body.Close()
 		}
 		return nil, err
+	}
+	if asksModelOnly(info) && !wantsNewConn(req.Context()) {
+		rt = replayTransport{next: rt, newConn: func() (http.RoundTripper, error) { return t.oneShot(info.ProxyURL) }}
 	}
 	if sink := aliveFrom(req.Context()); sink != nil {
 		rt = aliveTransport{next: rt, sink: sink}

@@ -1,0 +1,356 @@
+package sdk
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+)
+
+type droppingServer struct {
+	*httptest.Server
+	mu       sync.Mutex
+	served   map[string]bool
+	drop     func(w http.ResponseWriter, r *http.Request)
+	dropNew  bool
+	warming  sync.WaitGroup
+	arrivals int
+	bodies   []string
+	headers  []http.Header
+}
+
+func reset(w http.ResponseWriter, _ *http.Request) {
+	c, _, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		panic(err)
+	}
+	if t, ok := c.(interface{ NetConn() net.Conn }); ok {
+		c = t.NetConn()
+	}
+	_ = c.(*net.TCPConn).SetLinger(0)
+	c.Close()
+}
+
+func newDroppingServer(t *testing.T) *droppingServer {
+	t.Helper()
+	s := &droppingServer{served: map[string]bool{}, drop: reset}
+	s.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/warm" {
+			s.warming.Done()
+			s.warming.Wait()
+			s.mu.Lock()
+			s.served[r.RemoteAddr] = true
+			s.mu.Unlock()
+			_, _ = io.WriteString(w, "warm")
+			return
+		}
+		s.mu.Lock()
+		s.arrivals++
+		dead := s.served[r.RemoteAddr] || s.dropNew
+		s.mu.Unlock()
+		if dead {
+			s.drop(w, r)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		s.mu.Lock()
+		s.bodies = append(s.bodies, string(b))
+		s.headers = append(s.headers, r.Header.Clone())
+		s.mu.Unlock()
+		_, _ = io.WriteString(w, "answered")
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *droppingServer) client(t *testing.T, conns int) *http.Client {
+	t.Helper()
+	base := &http.Transport{MaxIdleConns: 100}
+	if s.TLS != nil {
+		base = s.Client().Transport.(*http.Transport).Clone()
+	}
+	t.Cleanup(base.CloseIdleConnections)
+	c := &http.Client{Transport: Upstream(base)}
+	s.warm(t, c, context.Background(), conns)
+	return c
+}
+
+func (s *droppingServer) warm(t *testing.T, c *http.Client, ctx context.Context, conns int) {
+	t.Helper()
+	s.warming.Add(conns)
+	var done sync.WaitGroup
+	for range conns {
+		done.Go(func() {
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.URL+"/warm", nil)
+			resp, err := c.Do(req)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+		})
+	}
+	done.Wait()
+}
+
+func (s *droppingServer) sent() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.arrivals
+}
+
+func opCtx(op, format string) context.Context {
+	return context.WithValue(context.Background(), upstreamInfoKey{}, Info{Operation: op, Format: format})
+}
+
+func send(ctx context.Context, c *http.Client, url, body string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	return do(c, req)
+}
+
+func do(c *http.Client, req *http.Request) (string, error) {
+	resp, err := c.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	return string(b), err
+}
+
+func TestModelRequestOnADroppedConnectionIsSentOnceMore(t *testing.T) {
+	for _, tls := range []bool{false, true} {
+		for name, size := range map[string]int{"small": 10, "large": 4 << 20} {
+			for _, idle := range []int{1, 5} {
+				t.Run(name+map[bool]string{true: " over TLS"}[tls]+map[int]string{5: " with five dropped connections"}[idle], func(t *testing.T) {
+					s := newDroppingServer(t)
+					if tls {
+						s.StartTLS()
+					} else {
+						s.Start()
+					}
+					body := strings.Repeat("x", size)
+					got, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, idle), s.URL, body)
+					if err != nil || got != "answered" {
+						t.Fatalf("reply %q, error %v; want it answered on a new connection", got, err)
+					}
+					if s.sent() != 2 || len(s.bodies) != 1 || s.bodies[0] != body {
+						t.Errorf("the server got the request %d times and answered %d; want 2 sends, the second with the whole body", s.sent(), len(s.bodies))
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestWhichCallsAreSentOnceMore(t *testing.T) {
+	for _, c := range []struct {
+		op, format string
+		want       int
+	}{
+		{protocol.OpGenerate, llm.FormatOpenAIChat, 2},
+		{protocol.OpCountTokens, "", 2},
+		{protocol.TypeSessionTurn, "", 2},
+		{protocol.OpEndpoint, llm.FormatOpenAIResponsesCompact, 2},
+		{protocol.OpEndpoint, llm.FormatOpenAIEmbeddings, 2},
+		{protocol.OpEndpoint, "openai.images.generations", 1},
+		{protocol.OpEndpoint, "xai.videos.generations", 1},
+		{protocol.OpEndpoint, "openai.rest", 1},
+		{protocol.OpEndpoint, "gemini.rest", 1},
+		{protocol.OpEndpoint, "gemini.interactions", 1},
+		{protocol.OpLogin, "", 1},
+		{protocol.OpRefresh, "", 1},
+		{protocol.OpUseReset, "", 1},
+		{"", "", 1},
+	} {
+		t.Run(c.op+" "+c.format, func(t *testing.T) {
+			s := newDroppingServer(t)
+			s.Start()
+			_, err := send(opCtx(c.op, c.format), s.client(t, 1), s.URL, "{}")
+			if s.sent() != c.want || (err == nil) != (c.want == 2) {
+				t.Errorf("sent %d times, error %v; want %d sends", s.sent(), err, c.want)
+			}
+		})
+	}
+}
+
+func TestRequestThatMustNotBeSentAgainIsNot(t *testing.T) {
+	t.Run("tracked", func(t *testing.T) {
+		s := newDroppingServer(t)
+		s.dropNew = true
+		s.Start()
+		req, sent := TrackSend(post(t, s.URL).WithContext(opCtx(protocol.OpGenerate, "")))
+		if _, err := do(s.client(t, 1), req); err == nil || !sent() || s.sent() != 1 {
+			t.Errorf("error %v, sent %v, %d sends; want one failed send", err, sent(), s.sent())
+		}
+	})
+	t.Run("on a new connection", func(t *testing.T) {
+		s := newDroppingServer(t)
+		s.dropNew = true
+		s.Start()
+		if _, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 0), s.URL, "{}"); err == nil || s.sent() != 1 {
+			t.Errorf("error %v, %d sends; want one failed send", err, s.sent())
+		}
+	})
+	t.Run("without GetBody", func(t *testing.T) {
+		s := newDroppingServer(t)
+		s.Start()
+		req, _ := http.NewRequestWithContext(opCtx(protocol.OpGenerate, ""), http.MethodPost, s.URL, io.MultiReader(strings.NewReader("{}")))
+		if _, err := do(s.client(t, 1), req); err == nil || s.sent() != 1 {
+			t.Errorf("error %v, %d sends; want one failed send", err, s.sent())
+		}
+	})
+	t.Run("after a reply byte", func(t *testing.T) {
+		s := newDroppingServer(t)
+		s.drop = func(w http.ResponseWriter, _ *http.Request) {
+			c, _, _ := http.NewResponseController(w).Hijack()
+			_, _ = c.Write([]byte("HTTP/1.1 2"))
+			c.Close()
+		}
+		s.Start()
+		if _, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 1), s.URL, "{}"); err == nil || s.sent() != 1 {
+			t.Errorf("error %v, %d sends; want one failed send", err, s.sent())
+		}
+	})
+	t.Run("cancelled", func(t *testing.T) {
+		s := newDroppingServer(t)
+		ctx, cancel := context.WithCancel(opCtx(protocol.OpGenerate, ""))
+		s.drop = func(_ http.ResponseWriter, r *http.Request) {
+			cancel()
+			<-r.Context().Done()
+		}
+		s.Start()
+		if _, err := send(ctx, s.client(t, 1), s.URL, ""); !errors.Is(err, context.Canceled) || s.sent() != 1 {
+			t.Errorf("error %v, %d sends; want one cancelled send", err, s.sent())
+		}
+	})
+	t.Run("past its header limit", func(t *testing.T) {
+		captureTimeoutLogs(t)
+		s := newDroppingServer(t)
+		s.drop = func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+		s.Start()
+		ctx := context.WithValue(context.Background(), upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, Stream: true,
+			Timeouts: &protocol.Timeouts{HeaderMS: msPtr(100)}})
+		if _, err := send(ctx, s.client(t, 1), s.URL, ""); !Retryable(err) || s.sent() != 1 {
+			t.Errorf("error %v, %d sends; want one send cut by the header limit", err, s.sent())
+		}
+	})
+	t.Run("on HTTP/2", func(t *testing.T) {
+		s := newDroppingServer(t)
+		s.drop = func(_ http.ResponseWriter, r *http.Request) {
+			if r.ProtoMajor != 2 {
+				t.Errorf("request came over %s", r.Proto)
+			}
+			panic(http.ErrAbortHandler)
+		}
+		s.EnableHTTP2 = true
+		s.StartTLS()
+		if _, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 1), s.URL, "{}"); err == nil || s.sent() != 1 {
+			t.Errorf("error %v, %d sends; want one failed send", err, s.sent())
+		}
+	})
+}
+
+func TestBothSendsShareOneHeaderLimit(t *testing.T) {
+	logs := captureTimeoutLogs(t)
+	s := newDroppingServer(t)
+	s.dropNew = true
+	const limit = 600 * time.Millisecond
+	first := true
+	s.drop = func(w http.ResponseWriter, r *http.Request) {
+		if first {
+			first = false
+			time.Sleep(limit / 2)
+			reset(w, r)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	}
+	s.Start()
+	c := s.client(t, 1)
+	ctx := context.WithValue(context.Background(), upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, Stream: true,
+		Timeouts: &protocol.Timeouts{HeaderMS: msPtr(limit.Milliseconds())}})
+	start := time.Now()
+	_, err := send(ctx, c, s.URL, "{}")
+	if took := time.Since(start); !Retryable(err) || s.sent() != 2 || took < limit || took >= limit*3/2 {
+		t.Errorf("error %v after %v and %d sends; want both sends cut together after %v", err, took, s.sent(), limit)
+	}
+	if n := strings.Count(logs.String(), "header limit"); n != 1 {
+		t.Errorf("%d timeouts logged, want 1: %s", n, logs)
+	}
+}
+
+func TestSecondSendThatFailsKeepsTheFirstError(t *testing.T) {
+	s := newDroppingServer(t)
+	s.drop = func(w http.ResponseWriter, r *http.Request) {
+		s.Listener.Close()
+		reset(w, r)
+	}
+	s.Start()
+	_, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 1), s.URL, "{}")
+	if err == nil || !strings.Contains(err.Error(), "; sent again on a new connection: dial ") {
+		t.Fatalf("error %v, want both failures named", err)
+	}
+	if Retryable(err) {
+		t.Error("the error counts as never sent, though the server got the first send")
+	}
+}
+
+func TestSecondSendGoesThroughTheProxyWithTheSameHeaders(t *testing.T) {
+	scheme, addr, proxyConns := startHTTPProxy(t, "pw")
+	s := newDroppingServer(t)
+	s.StartTLS()
+	c := s.client(t, 0)
+	ctx := context.WithValue(context.Background(), upstreamInfoKey{}, Info{Operation: protocol.OpGenerate,
+		ProxyURL: scheme + "://alice:pw@" + addr, Headers: map[string]string{"X-Account": "a"}})
+	s.warm(t, c, ctx, 1)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, strings.NewReader("{}"))
+	req.Header.Set("Idempotency-Key", "own")
+	if got, err := do(c, req); err != nil || got != "answered" {
+		t.Fatalf("reply %q, error %v", got, err)
+	}
+	if n := proxyConns(); n != 2 {
+		t.Errorf("%d connections through the proxy, want 2", n)
+	}
+	if h := s.headers[0]; h.Get("X-Account") != "a" || h.Get("Idempotency-Key") != "own" {
+		t.Errorf("second send's headers %v", h)
+	}
+}
+
+func TestCaptureShowsTheSendThatWasAnswered(t *testing.T) {
+	s := newDroppingServer(t)
+	s.Start()
+	log := &captureLog{}
+	var frames bytes.Buffer
+	out := &Stream{w: &frames}
+	out.startAlive()
+	sink := &aliveSink{}
+	sink.set(out)
+	ctx := context.WithValue(context.Background(), upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, capture: log})
+	if _, err := send(withAlive(ctx, sink), s.client(t, 1), s.URL, "the body"); err != nil {
+		t.Fatal(err)
+	}
+	d := log.take()
+	if len(d.Upstream) != 1 || d.Upstream[0].Error != "" || d.Upstream[0].Request.Body != "the body" ||
+		d.Upstream[0].Response == nil || d.Upstream[0].Response.Body != "answered" {
+		t.Errorf("captured %+v, want one answered exchange", d.Upstream)
+	}
+	if n := strings.Count(frames.String(), protocol.TypeAlive); n != 1 {
+		t.Errorf("%d alive frames, want 1", n)
+	}
+}
