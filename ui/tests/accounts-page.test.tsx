@@ -646,6 +646,42 @@ test("the view keeps at most one filled primary button: the first repair when on
   expect(primaries(healthy.root).map((el) => el.textContent.trim())).toEqual(["Add an account"]);
 });
 
+for (const [listLayout, part] of [
+  ["table", "account-row"],
+  ["cards", "account-card"],
+] as const)
+  test(`${listLayout}: a serving account says which model is paused, and one with nothing paused says nothing`, async () => {
+    const page = await mount(
+      [
+        reply(
+          account("half", {
+            cooldowns: [
+              {
+                scope: "model",
+                model: "acme-large",
+                kind: "quota",
+                until: new Date(Date.now() + 3_600_000).toISOString(),
+              },
+            ],
+          }),
+          account("whole"),
+        ),
+      ],
+      { listLayout },
+    );
+    const entries = all(page.root, "li").filter((n) => attr(n, "data-part") === part);
+    const said = entries.map((entry) =>
+      all(entry, "span")
+        .filter((n) => attr(n, "data-part") === "account-status")
+        .map(shown),
+    );
+    expect(entries.map((entry) => attr(entry, "data-status"))).toEqual(["serving", "serving"]);
+    expect(said).toEqual([
+      [expect.stringMatching(/^acme-large is paused until .+\. Its other models still work\.$/)],
+      [],
+    ]);
+  });
+
 test("a failed reload marks the page stale while keeping the rows", async () => {
   jest.useFakeTimers();
   const page = await mount([reply(account("work-01")), hiccup]);

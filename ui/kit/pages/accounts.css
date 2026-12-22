@@ -344,6 +344,10 @@
     white-space: nowrap;
   }
 
+  :is(.al-row, .ac-card)[data-group="serving"] .al-sentence {
+    white-space: normal;
+  }
+
   .al-act {
     display: flex;
     flex: none;

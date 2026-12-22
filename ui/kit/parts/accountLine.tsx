@@ -158,7 +158,7 @@ export interface LineWindow {
   member?: PoolMember;
 }
 
-const SAID = new Set<AccountStatus["group"]>(["needs", "waiting", "unchecked"]);
+const SAID = new Set<AccountStatus["group"]>(["needs", "waiting", "serving", "unchecked"]);
 
 export function StatusLine(props: { status: AccountStatus; ids: readonly string[]; chip?: boolean }) {
   const p = usePrivacy();
