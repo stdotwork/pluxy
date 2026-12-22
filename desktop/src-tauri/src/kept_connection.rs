@@ -19,7 +19,7 @@ impl Connector<Box<dyn Transport>> for Keep {
         Ok(chained.map(|inner| {
             Box::new(KeptConnection {
                 inner,
-                last_read: SystemTime::now(),
+                last_read_by_wall_clock: SystemTime::now(),
                 routes: details.addrs.iter().map(|a| Route::to(*a)).collect(),
             }) as Self::Out
         }))
@@ -53,8 +53,7 @@ impl Route {
 #[derive(Debug)]
 struct KeptConnection {
     inner: Box<dyn Transport>,
-    // Not an `Instant`, which ureq ages connections by: it stands still while Linux and macOS sleep.
-    last_read: SystemTime,
+    last_read_by_wall_clock: SystemTime,
     routes: Vec<Route>,
 }
 
@@ -69,12 +68,14 @@ impl Transport for KeptConnection {
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
         let read = self.inner.await_input(timeout);
-        self.last_read = SystemTime::now();
+        self.last_read_by_wall_clock = SystemTime::now();
         read
     }
 
     fn is_open(&mut self) -> bool {
-        self.last_read.elapsed().is_ok_and(|e| e < MAX_IDLE_AGE)
+        self.last_read_by_wall_clock
+            .elapsed()
+            .is_ok_and(|e| e < MAX_IDLE_AGE)
             && self.routes.iter().all(Route::unchanged)
             && self.inner.is_open()
     }
@@ -107,10 +108,10 @@ mod tests {
         }
     }
 
-    fn kept(last_read: SystemTime, routes: Vec<Route>) -> KeptConnection {
+    fn kept(last_read_by_wall_clock: SystemTime, routes: Vec<Route>) -> KeptConnection {
         KeptConnection {
             inner: Box::new(Open(LazyBuffers::new(1, 1))),
-            last_read,
+            last_read_by_wall_clock,
             routes,
         }
     }

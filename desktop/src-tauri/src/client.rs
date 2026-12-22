@@ -1315,6 +1315,21 @@ mod tests {
 
     type Answer = Arc<dyn Fn(&str) -> Vec<u8> + Send + Sync>;
 
+    fn bind_once_free(at: &str) -> std::net::TcpListener {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            match std::net::TcpListener::bind(at) {
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::AddrInUse
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
+                bound => return bound.unwrap(),
+            }
+        }
+    }
+
     struct CountingCore {
         addr: std::net::SocketAddr,
         opened: Arc<AtomicUsize>,
@@ -1327,7 +1342,7 @@ mod tests {
     impl CountingCore {
         fn start(at: &str, answer: Answer) -> CountingCore {
             use std::io::{Read, Write};
-            let listener = std::net::TcpListener::bind(at).unwrap();
+            let listener = bind_once_free(at);
             let addr = listener.local_addr().unwrap();
             let opened = Arc::<AtomicUsize>::default();
             let requests = Arc::<AtomicUsize>::default();
