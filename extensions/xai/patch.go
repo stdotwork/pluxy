@@ -403,7 +403,7 @@ func (b *patchBridge) Transform(ev llm.Event) ([]llm.Event, error) {
 			}
 		}
 	case llm.EventToolInputDelta:
-		if c := b.open[ev.Index]; c != nil {
+		if c := b.open[ev.Index]; c != nil && len(ev.Raw) > 0 {
 			return b.delta(c, ev)
 		}
 	case llm.EventItemEnd:

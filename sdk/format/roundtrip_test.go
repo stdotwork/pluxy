@@ -552,16 +552,6 @@ var knownReplyGaps = []replyGap{
 			return kind == llm.EventItemEnd && ok && extra != nil && !kept
 		},
 	},
-	{
-		name:   "a Responses stream whose response.completed has no output ends with stop after a function call",
-		format: llm.FormatOpenAIResponses,
-		field:  "finish.reason",
-		holds: func(before, after any) bool {
-			was, _ := atPath(before, "finish", "reason")
-			now, _ := atPath(after, "finish", "reason")
-			return was == llm.FinishStop && now == llm.FinishToolCalls
-		},
-	},
 }
 
 func knownReplyGap(f wireFormat, before, after any, d string) string {
