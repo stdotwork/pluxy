@@ -703,6 +703,9 @@ The kit follows core's event stream (`GET /v0/management/events`) through one
 subscription per window (`ui/kit/events.ts`), so pages reload when core reports a change
 instead of polling: the panel reads the stream with `fetch` (`ui/panel/sse.ts`), the app through
 `core_events_open` (`desktop/src-tauri/src/core_events.rs`), which adds the key as `core_call` does.
+A browser allows six connections to one address over HTTP/1.1, so a panel tab closes its stream once
+it has been hidden for 5 seconds, opens none while it starts hidden, and when shown opens one and
+re-reads its page (`ui/panel/browserHost.ts`). The app keeps its stream while its window is hidden.
 A new Tauri command goes in `command_names.rs`, `generate_handler!` in `lib.rs` and
 `capabilities/main.json`; unit tests check the three agree. The app's tray icon, its menu and the
 status line it shows are in `desktop/src-tauri/src/tray.rs`; the menu's remembered launches come
