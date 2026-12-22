@@ -544,8 +544,8 @@ modalities, or an account that names its `models` itself, gets its images.
 - A provider whose upstream keeps failing is paused (`internal/route/pause.go`): after
   `routing.pause_provider_after` failures in a row across the accounts that send to the same
   upstream (an account's failures in one request count once until the upstream answers it, so a
-  model pool counts as one account; requests already under way when a failure was counted add
-  nothing when they fail too),
+  model pool counts as one account; a request already under way when a failure was counted
+  adds nothing when it fails within `incidentWindow` of it, 3 seconds),
   they take no requests until a single request is let through to try it again, and one
   request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 - A silent upstream or extension does not hold a request while another account is free. Before the
