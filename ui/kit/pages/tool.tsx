@@ -43,6 +43,7 @@ const t = strings("tool", {
   stateRefused: "Can't change",
   stateNotInstalled: "Not installed",
   stateUnchecked: "Not checked",
+  stateChecking: "Checking…",
   configuredOutside:
     "{tool} already sends its requests to pluxy. It was set up outside this page, so pluxy has no copy to put back; Disconnect is not offered.",
   needsUpdate: "{tool}'s settings point at another address, not at this pluxy.",
@@ -112,12 +113,6 @@ function useAddress(): string {
   return id;
 }
 
-function useSeenAt(data: unknown): number {
-  const seen = useRef({ data, at: Date.now() });
-  if (seen.current.data !== data) seen.current = { data, at: Date.now() };
-  return seen.current.at;
-}
-
 export function toolStateChip(state: string): { word: string; tone: Tone } {
   switch (state) {
     case "configured":
@@ -130,6 +125,8 @@ export function toolStateChip(state: string): { word: string; tone: Tone } {
       return { word: t("stateRefused"), tone: "bad" };
     case "not_installed":
       return { word: t("stateNotInstalled"), tone: "muted" };
+    case "checking":
+      return { word: t("stateChecking"), tone: "muted" };
     default:
       return { word: t("stateUnchecked"), tone: "muted" };
   }
@@ -406,7 +403,8 @@ function ToolCallout(props: {
   connectActions?: ComponentChildren;
 }) {
   const { client, tool, state, tone, path, where } = props;
-  if (state === "not-configured" || (state === "configured" && client.connected_by_pluxy)) return null;
+  if (state === "checking" || state === "not-configured") return null;
+  if (state === "configured" && client.connected_by_pluxy) return null;
   if (state === "configured") {
     return (
       <Callout tone="info">
@@ -476,7 +474,6 @@ function ToolView(props: { id: string }) {
   const test = useToolTest(props.id);
   const agentChoice = useAgentToolsChoice();
   const stepsRef = useRef<HTMLElement>(null);
-  const seen = useSeenAt(state.setup.data);
 
   const setup = state.setup;
   const data = setup.data;
@@ -517,12 +514,13 @@ function ToolView(props: { id: string }) {
   }
 
   const name = client.name;
-  const status = toolState(client, isUnchecked(client) && client.installed);
+  const status = state.checking ? "checking" : toolState(client, isUnchecked(client) && client.installed);
   const chip = toolStateChip(status);
   const remote = !onThisMachine(host.address);
   const where = remote ? t("placePluxy") : t("placeThis");
   const path = client.config ? shownPath(client.config, p.on) : "";
-  const stale = Boolean(data?.scanned_at) && (setup.phase === "failed" || Boolean(state.scanError));
+  const scannedAt = data?.scanned_at;
+  const stale = scannedAt !== undefined && (setup.phase === "failed" || Boolean(state.scanError));
   const noAccount = state.accounts.phase === "ready" && state.accounts.data?.accounts.length === 0;
   const byPluxy = client.connected_by_pluxy === true;
   const canCoreConnect = Boolean(client.can_connect || byPluxy);
@@ -589,7 +587,13 @@ function ToolView(props: { id: string }) {
           {t("noAccount")} <a href="#/add-account">{t("addAccount")}</a>
         </Notice>
       )}
-      {stale && <StaleNotice at={seen} error={p.text(state.scanError ?? setup.error)} onRetry={state.scan} />}
+      {stale && (
+        <StaleNotice
+          at={Date.parse(scannedAt)}
+          error={p.text(state.scanError ?? setup.error)}
+          onRetry={state.scan}
+        />
+      )}
       <header class="tool-hero" data-part="tool-hero">
         <ToolMark id={client.id} name={name} size="large" />
         <div class="tool-hero-text">

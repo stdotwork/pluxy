@@ -4,7 +4,7 @@ import { Button, EmptyRecipe, LinkButton, SkeletonBars } from "../base";
 import { Icon, type IconName } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { formatTime } from "../time";
+import { clockText } from "../time";
 import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice } from "../ui";
 
 const t = strings("parts.statePane", {
@@ -133,7 +133,7 @@ export function StatePane(props: PaneProps) {
 }
 
 export const staleWords = (at?: number) =>
-  t("stale", { time: at === undefined ? "?" : formatTime(at, "clock") });
+  t("stale", { time: at === undefined ? "?" : clockText(at, Date.now()) });
 
 export function StaleNotice(props: { at?: number; error?: string; onRetry: () => unknown }) {
   const p = usePrivacy();

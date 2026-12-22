@@ -266,6 +266,10 @@ export async function settle() {
   });
 }
 
+export async function untilTheNextAct() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
 export function all(root: FakeNode, tag: string): FakeNode[] {
   return [...(root.localName === tag ? [root] : []), ...root.childNodes.flatMap((child) => all(child, tag))];
 }
