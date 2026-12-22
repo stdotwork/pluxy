@@ -20,7 +20,7 @@ build: panel ## Build core with the panel, bundled extensions and coding-tool ad
 dev: ## Watch ui, rebuild the panel and serve it from a demo core (PORT=8330)
 	@cd ui && bun install --frozen-lockfile --silent && exec bun dev.ts --port $(PORT)
 
-check: go-check ui app-check rust-fmt comment-check ## The light checks CI's gate runs (clippy and the heavy runs: make tools, make test, the devbox)
+check: go-check ui app-check rust-fmt comment-check ## The light checks CI's gate runs (clippy and the heavy runs: make tools, make test)
 
 go-check: staticcheck lint ## Go build, vet (for this system, Windows and macOS), gofmt, staticcheck and the source lints (fails if gofmt lists a file)
 	go build ./...

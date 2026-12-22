@@ -32,7 +32,7 @@ folder is named.
 | `examples` | Example extensions (`oauth`, `scripted`, `pieces`, `auto`, `weekly-pacing`, `count`) |
 | `ui` | The UI kit (`ui/kit`) and the web panel build (`ui/panel`) |
 | `desktop` | The desktop app: the UI kit in a Tauri 2 window, with Rust in `desktop/src-tauri` |
-| `coding-tools` | A separate cargo workspace of native programs the desktop app runs on demand |
+| `coding-tools` | A separate cargo workspace of native programs core and the desktop app run on demand |
 
 ## Core
 
@@ -163,12 +163,13 @@ it in a later request, to any account.
 
 ## Extensions
 
-An extension is a separate program core starts. Today every extension program is a provider: it takes a
-model request, calls one kind of upstream, streams the reply back, and may sign in to accounts and
-renew their credentials. The protocol is [protocol.md](protocol.md). Core starts each extension with
-a cleared environment (`PATH`, the protocol's variables, `TZ` when core has it, and `SYSTEMROOT` on Windows) and gives it
-only its own accounts' credentials; it is not a sandbox. The extension's stderr goes to core's
-stderr, each line prefixed with the package ID, not to `main.log`.
+An extension is a separate program core starts. Most are providers: one takes a model request, calls
+one kind of upstream, streams the reply back, and may sign in to accounts and renew their
+credentials. Others add hooks, routing strategies or commands. The protocol is
+[protocol.md](protocol.md). Core starts each extension with a cleared environment (`PATH`, the
+protocol's variables, `TZ` when core has it, and `SYSTEMROOT` on Windows) and gives it only its own
+accounts' credentials; it is not a sandbox. The extension's stderr goes to core's stderr, each line
+prefixed with the package ID, not to `main.log`.
 
 A package is a folder with `pluxy-extension.json` (for example
 `extensions/openai-compatible/pluxy-extension.json`). Core installs packages from a registry, a
@@ -223,8 +224,8 @@ restarts with backoff and is quarantined after repeated crashes; an idle one is 
 ([config.md](config.md) has the numbers). A program that takes its package's settings gets them over
 its attach connection (`internal/host/attach.go`) when it starts and on each change. `pluxy serve -safe-mode` starts none.
 
-A package with manifest version 2 can also contribute data, today only themes, and a package with
-nothing but data contributions has no program: core reads and checks its contributions
+A package with manifest version 2 can also contribute data, such as themes, pages and rules, and a
+package with nothing but data contributions has no program: core reads and checks its contributions
 (`internal/host/contributes.go`), keeps them in the active snapshot while the package is enabled,
 and starts no process for it. Package themes are served beside the stored ones
 (`internal/core/managethemes.go`). The guide for package authors is

@@ -146,7 +146,7 @@ and unit tests, the desktop app's bun side without its build, `cargo fmt --check
 and the app tools, and the comment check (`make comment-check`, against `origin/main`). `make test-quick` runs the Go
 tests a pull request's CI runs. `make check` leaves out what is heavy: the whole `-race` suite (`make test`), clippy and
 the Rust tests (`make tools`, `make app-rust`), the native test, and the browser tests
-(`make ui-browser`), which run on CI and the devbox.
+(`make ui-browser`), which run on CI.
 
 `make hooks` turns on `.githooks/pre-commit`, which checks the formatting of staged files. When a
 tool it needs is missing it still lets the commit through, and prints a warning naming each check
