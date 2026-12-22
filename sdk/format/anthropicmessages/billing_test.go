@@ -7,6 +7,33 @@ import (
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
+func TestCutBillingLineNeedsTheWholeLine(t *testing.T) {
+	const line = "x-anthropic-billing-header: cc_version=2.1.354.0; cc_entrypoint=cli;"
+	for _, text := range []string{line, line + " cch=ab12=;", "x-anthropic-billing-header:a=1;b=", "x-anthropic-billing-header: a=1 ; b=2 \t\r"} {
+		if rest, found := CutBillingLine(text + "\nkeep"); !found || rest != "keep" {
+			t.Errorf("%q: rest = %q, found = %v", text, rest, found)
+		}
+		if rest, found := CutBillingLine(text); !found || rest != "" {
+			t.Errorf("%q alone: rest = %q, found = %v", text, rest, found)
+		}
+	}
+	for _, text := range []string{
+		line + " You are a helpful assistant.",
+		line + "You are a helpful assistant.\nBe brief.",
+		"x-anthropic-billing-header: cc_entrypoint=cli You are a helpful assistant.",
+		"x-anthropic-billing-header: cc_entrypoint=cli\u4f60\u662f\u52a9\u624b",
+		line + "\rYou are a helpful assistant.",
+		line + "\u2028You",
+		"x-anthropic-billing-header: explain this header\nBe brief.",
+		"x-anthropic-billing-header:",
+		"x-anthropic-billing-header: a=1;; b=2",
+	} {
+		if rest, found := CutBillingLine(text); found || rest != text {
+			t.Errorf("%q: rest = %q, found = %v", text, rest, found)
+		}
+	}
+}
+
 func TestWithoutBillingLine(t *testing.T) {
 	const line = "x-anthropic-billing-header: cc_version=2.1.354.0; cc_entrypoint=cli;"
 	message := func(role string, texts ...string) llm.Item {

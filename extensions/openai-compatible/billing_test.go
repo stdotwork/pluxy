@@ -142,6 +142,7 @@ func TestBillingBlockRemovalKeepsTheRestOfTheBodyAsSent(t *testing.T) {
 			`{"model":"m","system":[{"type":"text","text":"keep"}],` + rest + `}`},
 		{"string", `{"model":"m","system":"` + billingText + `",` + rest + `}`, `{"model":"m",` + rest + `}`},
 		{"string with a prompt", `{"model":"m","system":"` + billingText + `\n\nkeep <b>",` + rest + `}`, `{"model":"m","system":"keep <b>",` + rest + `}`},
+		{"prompt on the same line", `{"model":"m","system":"` + billingText + ` keep",` + rest + `}`, `{"model":"m","system":"` + billingText + ` keep",` + rest + `}`},
 		{"block with a prompt", `{"model":"m","system":[{"type":"text","text":"` + billingText + `\nkeep <b>","cache_control":{"type":"ephemeral"}}],` + rest + `}`,
 			`{"model":"m","system":[{"type":"text","text":"keep <b>","cache_control":{"type":"ephemeral"}}],` + rest + `}`},
 		{"escaped key", `{"model":"m","system":"` + billingText + `",` + rest + `}`, `{"model":"m",` + rest + `}`},
