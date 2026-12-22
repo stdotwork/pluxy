@@ -48,12 +48,13 @@ import (
 // base.Clone, which does not carry protocols registered on base with RegisterProtocol: proxied
 // and tracked requests go without them.
 //
-// A model request that failed on a reused HTTP/1.1 connection before any reply byte is sent once
-// more, on a connection of its own made as for a tracked request: the server or something on the
-// way had usually dropped the idle connection. A server that ran the request and then closed the
+// A model request whose reused connection failed before any reply byte is sent once more, on a
+// connection of its own made as for a tracked request: the server or something on the way had
+// usually dropped the idle connection. An HTTP/2 stream that failed by itself, as when the
+// server reset it, is not sent again. A server that ran the request and then closed the
 // connection without a reply gets it twice. This covers a POST with GetBody in a generate, count or
 // session turn call and in an endpoint call that compacts, counts input tokens or embeds, never a
-// tracked request, one that timed out or one that was cancelled. Both sends share the call's
+// tracked request, one that one of the call's timeouts ended or one that was cancelled. Both sends share the call's
 // timeouts and one entry in its capture. When the second send fails too, the error wraps the
 // first one's only.
 // base must be non-nil and must not be changed after use.

@@ -703,14 +703,15 @@ decide. Two built-in extensions resend once, before any content has been sent to
   `generate` call reports the removed blocks as dropped losses; `count_tokens` resends the same way.
 
 The Go SDK also sends a request once more by itself, below the handler, when it went out on a reused
-HTTP/1.1 connection that then failed before any reply byte: usually the server, a load balancer or a
-NAT had dropped the idle connection. The second send uses a connection of its own, within the same
-`timeouts`, and the call's capture shows the two as one exchange. An upstream that ran the first send
-and then closed the connection without a reply byte runs, and may bill, the request twice. So only
-calls that ask a model something are sent again: `generate`, `count_tokens`, session turns, and
-`endpoint` calls that compact, count input tokens or embed. Calls that make something upstream
-(images, videos, files, batches), other operations, requests sent through `sdk.TrackSend`, and
-requests that timed out or were cancelled are not.
+connection that then failed before any reply byte: usually the server, a load balancer or a NAT had
+dropped the idle connection. An HTTP/2 stream that failed by itself, as when the server
+reset it, is not sent again. The second send uses a connection
+of its own, within the same `timeouts`, and the call's capture shows the two as one exchange. An
+upstream that ran the first send and then closed the connection without a reply byte runs, and may
+bill, the request twice. So only calls that ask a model something are sent again: `generate`,
+`count_tokens`, session turns, and `endpoint` calls that compact, count input tokens or embed. Calls
+that make something upstream (images, videos, files, batches), other operations, requests sent
+through `sdk.TrackSend`, and requests that one of the `timeouts` ended or that were cancelled are not.
 
 ### `count_tokens`
 

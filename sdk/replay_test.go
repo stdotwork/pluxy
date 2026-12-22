@@ -8,8 +8,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -249,7 +252,7 @@ func TestRequestThatMustNotBeSentAgainIsNot(t *testing.T) {
 			t.Errorf("error %v, %d sends; want one send cut by the header limit", err, s.sent())
 		}
 	})
-	t.Run("on HTTP/2", func(t *testing.T) {
+	t.Run("after an HTTP/2 stream reset", func(t *testing.T) {
 		s := newDroppingServer(t)
 		s.drop = func(_ http.ResponseWriter, r *http.Request) {
 			if r.ProtoMajor != 2 {
@@ -263,6 +266,72 @@ func TestRequestThatMustNotBeSentAgainIsNot(t *testing.T) {
 			t.Errorf("error %v, %d sends; want one failed send", err, s.sent())
 		}
 	})
+}
+
+type dyingConn struct {
+	net.Conn
+	dead atomic.Bool
+	err  error
+}
+
+func (c *dyingConn) Write(p []byte) (int, error) {
+	if !c.dead.Load() {
+		return c.Conn.Write(p)
+	}
+	if c.err != nil {
+		_ = c.SetReadDeadline(time.Unix(1, 0))
+	}
+	return len(p), nil
+}
+
+func (c *dyingConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if err != nil && c.dead.Load() && c.err != nil {
+		err = c.err
+	}
+	return n, err
+}
+
+func TestModelRequestOnADeadConnectionIsSentOnceMore(t *testing.T) {
+	timeout := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ETIMEDOUT)}
+	for _, c := range []struct {
+		name  string
+		http2 bool
+		err   error
+	}{
+		{"HTTP/1.1 TCP timeout", false, timeout},
+		{"HTTP/2 TCP timeout", true, timeout},
+		{"HTTP/2 connection reset", true, &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}},
+		{"HTTP/2 end of connection", true, io.EOF},
+		{"HTTP/2 ping unanswered", true, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newDroppingServer(t)
+			s.EnableHTTP2 = c.http2
+			s.StartTLS()
+			base := s.Client().Transport.(*http.Transport).Clone()
+			base.ForceAttemptHTTP2 = c.http2
+			base.HTTP2 = &http.HTTP2Config{SendPingTimeout: 100 * time.Millisecond, PingTimeout: 100 * time.Millisecond}
+			first := &dyingConn{err: c.err}
+			var dials atomic.Int32
+			base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+				if err != nil || dials.Add(1) != 1 {
+					return conn, err
+				}
+				first.Conn = conn
+				return first, nil
+			}
+			t.Cleanup(base.CloseIdleConnections)
+			client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
+			s.warm(t, client, context.Background(), 1)
+			first.dead.Store(true)
+			got, err := send(opCtx(protocol.OpGenerate, ""), client, s.URL, "the body")
+			if err != nil || got != "answered" || dials.Load() != 2 || s.sent() != 1 || s.bodies[0] != "the body" {
+				t.Errorf("reply %q, error %v, %d connections, bodies %q; want it answered on a second connection", got, err, dials.Load(), s.bodies)
+			}
+		})
+	}
 }
 
 func TestBothSendsShareOneHeaderLimit(t *testing.T) {

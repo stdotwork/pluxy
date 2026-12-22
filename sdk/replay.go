@@ -1,7 +1,6 @@
 package sdk
 
 import (
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -36,15 +35,18 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method != http.MethodPost || req.GetBody == nil {
 		return t.next.RoundTrip(req)
 	}
-	var reusedHTTP1, replied atomic.Bool
+	var reused, replied atomic.Bool
 	trace := &httptrace.ClientTrace{
-		GetConn:              func(string) { reusedHTTP1.Store(false) },
-		GotConn:              func(c httptrace.GotConnInfo) { reusedHTTP1.Store(c.Reused && !speaksHTTP2(c.Conn)) },
+		GetConn:              func(string) { reused.Store(false) },
+		GotConn:              func(c httptrace.GotConnInfo) { reused.Store(c.Reused) },
 		GotFirstResponseByte: func() { replied.Store(true) },
 	}
 	resp, err := t.next.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
-	if err == nil || !reusedHTTP1.Load() || replied.Load() || req.Context().Err() != nil || timedOut(err) {
+	if err == nil || !reused.Load() || replied.Load() || req.Context().Err() != nil {
 		return resp, err
+	}
+	if onlyStreamFailed(err) || timedOut(err) && !socketFailed(err) {
+		return nil, err
 	}
 	rt, connErr := t.newConn()
 	if connErr != nil {
@@ -63,9 +65,24 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-func speaksHTTP2(c net.Conn) bool {
-	t, ok := c.(*tls.Conn)
-	return ok && t.ConnectionState().NegotiatedProtocol == "h2"
+type http2StreamError struct {
+	StreamID uint32
+	Code     uint32
+	Cause    error
+}
+
+func (e http2StreamError) Error() string {
+	return fmt.Sprintf("HTTP/2 stream %d failed with code %d", e.StreamID, e.Code)
+}
+
+func onlyStreamFailed(err error) bool {
+	var se http2StreamError
+	return errors.As(err, &se)
+}
+
+func socketFailed(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op)
 }
 
 func timedOut(err error) bool {
