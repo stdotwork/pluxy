@@ -116,11 +116,11 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			return nil, err
 		}
 	}
-	if wantsGzipBody(req) {
-		rt = gzipTransport{next: rt, refused: t.gzipRefused}
-	}
 	if hasTimeouts(info) {
 		rt = timeoutTransport{next: rt, info: info}
+	}
+	if wantsGzipBody(req) {
+		rt = gzipTransport{next: rt, refused: t.gzipRefused}
 	}
 	if info.capture != nil {
 		return info.capture.roundTrip(rt, req)

@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"sync"
+
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const (
@@ -22,7 +24,8 @@ type gzipBodyKey struct{}
 // is 16 KiB or more and compressing it saves at least a tenth. Use it only for a host known to
 // accept such bodies. Payload rules, and a capture core asked for, see the body before it is
 // compressed. When the host answers 415, Upstream sends the request again uncompressed and
-// compresses nothing more for that host while the extension runs. A request with a
+// compresses nothing more for that host while the extension runs. The account's timeouts cover each
+// of those two sends on its own, and not the time spent compressing. A request with a
 // Content-Encoding of its own, one without GetBody, and one tracked with TrackSend or
 // TrackSendContext are sent as they are.
 func WithGzipBody(ctx context.Context) context.Context {
@@ -31,7 +34,8 @@ func WithGzipBody(ctx context.Context) context.Context {
 
 func wantsGzipBody(req *http.Request) bool {
 	on, _ := req.Context().Value(gzipBodyKey{}).(bool)
-	return on && !wantsNewConn(req.Context()) && req.GetBody != nil && req.ContentLength >= minGzipBody && jsonBody(req.Header)
+	return on && !wantsNewConn(req.Context()) && req.GetBody != nil && req.ContentLength >= minGzipBody &&
+		req.Header.Get("Content-Encoding") == "" && wirecase.IsJSON(req.Header.Get("Content-Type"))
 }
 
 type gzipTransport struct {
