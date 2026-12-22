@@ -284,13 +284,7 @@ function AccountCard(props: {
         <div class="ac-card-windows">
           {s.kind !== "quota_only" && !waitingBars && <span class="sr-only">{s.word}. </span>}
           {line.windows.map((w) => (
-            <MiniWindow
-              key={w.seconds}
-              label={w.label}
-              member={w.member}
-              serving={s.group === "serving"}
-              now={now}
-            />
+            <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} />
           ))}
         </div>
       ) : quiet ? (

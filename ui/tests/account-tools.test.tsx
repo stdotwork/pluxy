@@ -3,7 +3,7 @@ import { act } from "preact/test-utils";
 import { type Account, api, type QuotaLimit } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
 import { AccountPage, accountAddress } from "../kit/pages/account";
-import { balanceLabel, isBalanceLimit, limitTitle, paceOf, resetLabel } from "../kit/pages/account.helpers";
+import { balanceLabel, isBalanceLimit, limitTitle, resetLabel } from "../kit/pages/account.helpers";
 import { forgetWindows } from "../kit/parts";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { clockText, formatTime } from "../kit/time";
@@ -531,95 +531,6 @@ test("resetLabel formats weekday and clock with relative countdown, date beyond 
   expect(resetLabel({ id: "5h" }, now)).toBeUndefined();
 });
 
-test("paceOf places the even-burn tick and shows a sentence only when pace runs out before reset", () => {
-  const now = new Date(2026, 10, 27, 15, 0, 0).getTime();
-  const fiveH = 5 * 3600;
-  const fast = paceOf(
-    { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 85 },
-    now,
-  );
-  expect(fast?.kind).toBe("fast");
-  expect(fast?.showTick).toBe(true);
-  expect(fast?.evenLeft).toBeCloseTo(40, 1);
-  const runsOut = now + 31 * 60_000;
-  expect(fast?.text).toBe(
-    `At this pace it runs out at ${formatTime(runsOut, "clock")}, 1h 29m before it resets.`,
-  );
-
-  const ok = paceOf(
-    { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 25 },
-    now,
-  );
-  expect(ok?.kind).toBe("ok");
-  expect(ok?.showTick).toBe(true);
-  expect(ok?.text).toBeUndefined();
-
-  const unused = paceOf(
-    { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 0 },
-    now,
-  );
-  expect(unused?.kind).toBe("even");
-  expect(unused?.text).toBeUndefined();
-
-  const justStarted = paceOf(
-    {
-      id: "5h",
-      window_seconds: fiveH,
-      resets_at: Math.floor((now + fiveH * 1000 - 60_000) / 1000),
-      used_percent: 10,
-    },
-    now,
-  );
-  expect(justStarted?.kind).toBe("even");
-  expect(justStarted?.text).toBeUndefined();
-
-  const underMinute = paceOf(
-    { id: "1h", window_seconds: 3600, resets_at: Math.floor((now + 15 * 60_000) / 1000), used_percent: 76 },
-    now,
-  );
-  expect(underMinute?.kind).toBe("fast");
-  expect(underMinute?.text).toBe("At this pace it runs out within a minute of the reset.");
-
-  const shortWindow = paceOf(
-    { id: "5m", window_seconds: 300, resets_at: Math.floor((now + 2 * 60_000) / 1000), used_percent: 80 },
-    now,
-  );
-  expect(shortWindow?.kind).toBe("fast");
-  expect(shortWindow?.text).toBe(
-    `At this pace it runs out at ${formatTime(now, "clock")}, 2m before it resets.`,
-  );
-
-  const shortWindowJustStarted = paceOf(
-    { id: "5m", window_seconds: 300, resets_at: Math.floor((now + 285_000) / 1000), used_percent: 40 },
-    now,
-  );
-  expect(shortWindowJustStarted?.kind).toBe("even");
-  expect(shortWindowJustStarted?.text).toBeUndefined();
-
-  expect(
-    paceOf(
-      {
-        id: "5h",
-        window_seconds: fiveH,
-        resets_at: Math.floor((now + 2 * 3600_000) / 1000),
-        used_percent: 100,
-      },
-      now,
-    ),
-  ).toBeUndefined();
-  expect(
-    paceOf(
-      {
-        id: "5h",
-        window_seconds: fiveH,
-        resets_at: Math.floor((now + 2 * 3600_000) / 1000),
-        unlimited: true,
-      },
-      now,
-    ),
-  ).toBeUndefined();
-});
-
 test("limitTitle keeps scoped labels and isBalanceLimit formats USD credits without a bar", () => {
   expect(limitTitle({ id: "5h", window_seconds: 5 * 3600 })).toBe("5-hour limit");
   expect(
@@ -650,7 +561,7 @@ test("a balance in another unit, such as Codex credits, shows its amount and uni
   expect(isBalanceLimit({ id: "c", remaining: 3, limit: 10, unit: "credits" })).toBe(false);
 });
 
-test("the page renders the header mark, plan pill, full-width limits with pace and resets, and balance", async () => {
+test("the page renders the header mark, plan pill, full-width limits with resets, and balance", async () => {
   const now = Date.now();
   const fiveH = 5 * 3600;
   const quota = {
@@ -704,16 +615,11 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
     ["5-hour limit: 18% left", "18%", "2h"],
     ["Weekly limit: 80% left", "80%", "3d"],
   ]);
-  expect(page.text()).toContain("At this pace it runs out");
-  expect(page.text()).not.toContain("At this pace it lasts until reset.");
+  expect(page.text()).not.toMatch(/at this pace|runs out (at|in|within) /i);
   expect(page.text()).toContain("$42.10 left");
-  const paceLines = all(page.root, "p").filter((n) =>
-    n.attributes.some((a) => a.name === "class" && a.value === "account-limit-pace"),
-  );
-  expect(paceLines).toHaveLength(1);
 });
 
-test("an exhausted account keeps both limits and makes no pace predictions", async () => {
+test("an exhausted account keeps both limits", async () => {
   const now = Date.now();
   const hour = 3600_000;
   const reset = (hours: number) => Math.floor((now + hours * hour) / 1000);
@@ -736,7 +642,6 @@ test("an exhausted account keeps both limits and makes no pace predictions", asy
     ["5-hour limit: 0% left", "0%", "1h"],
     ["Weekly limit: 10% left", "10%", "3d"],
   ]);
-  expect(page.text()).not.toContain("At this pace it runs out");
   expect(page.text()).not.toContain("Running out fast");
 });
 

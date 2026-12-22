@@ -284,14 +284,9 @@
     white-space: nowrap;
   }
 
-  .account-limit-pace,
-  .account-limit-note {
-    padding-inline-start: calc(min(16rem, 40%) + var(--s) * 2);
-  }
-
-  .account-limit-pace,
   .account-limit-note {
     margin: 0;
+    padding-inline-start: calc(min(16rem, 40%) + var(--s) * 2);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
     line-height: 16px;

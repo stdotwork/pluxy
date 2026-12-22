@@ -319,7 +319,7 @@ describe("the status line", () => {
 });
 
 describe("quota readings", () => {
-  test("a reset further away than its window is not believed, so it gives no pace or time", () => {
+  test("a reset further away than its window is not believed, so it gives no time", () => {
     const far = read("Pro", 40);
     const limit = far.limits[0];
     if (limit) limit.resets_at = Math.round((NOW + 400 * 86_400_000) / 1000);
@@ -332,7 +332,6 @@ describe("quota readings", () => {
     const member = c?.pools[0]?.windows[0]?.members[0];
     expect(member?.usedPercent).toBe(40);
     expect(member?.resetsAt).toBeUndefined();
-    expect(poolMaths(member ? [member] : [], NOW).pace).toBeUndefined();
   });
 
   test("an account out of quota that reports one window is not made up in the other", () => {
@@ -1318,7 +1317,7 @@ describe("an account that is out", () => {
     expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(2);
   });
 
-  test("a window that runs out before it resets says so on the provider's row, and one that lasts shows its reset", async () => {
+  test("a provider's row shows when each window resets, however fast its quota is going", async () => {
     forgetWindows();
     const quota = ok({
       account: "work-1",
@@ -1347,7 +1346,7 @@ describe("an account that is out", () => {
       all(row, "span")
         .filter((s) => attr(s, "class") === "b-meter-reset")
         .map((s) => s.textContent),
-    ).toEqual([expect.stringMatching(/^Out in 3[67]m$/), "3d"]);
+    ).toEqual([expect.stringMatching(/^2h (29|30)m$/), "3d"]);
   });
 
   test("a provider's row opens that provider's accounts", async () => {

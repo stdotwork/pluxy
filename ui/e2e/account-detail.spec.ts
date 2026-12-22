@@ -267,7 +267,7 @@ test("an address of an account pluxy does not have says so and leads back", asyn
 test.describe("with the clock fixed at midday", () => {
   test.use({ timezoneId: "UTC" });
 
-  test("the account page shows mark, plan pill, full-width limits with reset times and pace, and fits narrow windows", async ({
+  test("the account page shows mark, plan pill, full-width limits with reset times, and fits narrow windows", async ({
     page,
   }) => {
     await page.clock.setFixedTime(midday);
@@ -322,9 +322,7 @@ test.describe("with the clock fixed at midday", () => {
       "aria-valuetext",
       /Resets in 2h, \d{1,2}:\d\d(?:\s?[AP]M)?/,
     );
-    await expect(limits).toContainText(/At this pace it runs out .* before it resets\./);
-    await expect(limits).not.toContainText("At this pace it lasts until reset.");
-    await expect(limits.locator(".account-limit-pace")).toHaveCount(1);
+    await expect(limits).not.toContainText(/at this pace|runs out (at|in|within) /i);
     await expect(limits).toContainText("$42.10 left");
 
     for (const width of [1440, 820, 560]) {

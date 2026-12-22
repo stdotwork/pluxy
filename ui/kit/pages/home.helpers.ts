@@ -5,7 +5,7 @@ import type { SetupClient } from "../api/setup";
 import type { UsageBucket, UsageGroup } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import type { MemberWindow, PoolMember } from "../base/pool";
-import { type Pace, poolMaths, runsOutAt } from "../base/pool";
+import { poolMaths } from "../base/pool";
 import { type PlanLook, planAbout, planLook } from "../base/tiers";
 import {
   accountCondition,
@@ -269,7 +269,6 @@ function poolMember(m: Member, seconds: number, now: number): PoolMember {
         reading: {
           usedPercent: leftPercent(l) === undefined ? undefined : 100 - (leftPercent(l) ?? 0),
           resetsAt: believableReset(l, now),
-          windowMs: (l.window_seconds ?? 0) * 1000,
         },
       }),
     ),
@@ -280,7 +279,6 @@ function poolMember(m: Member, seconds: number, now: number): PoolMember {
   const resetsAt = limit && !out ? believableReset(limit, now) : undefined;
   if (resetsAt !== undefined) {
     member.resetsAt = resetsAt;
-    member.windowMs = seconds * 1000;
   }
   if (out || m.condition.group === "waiting") member.note = statusWord(m.account, m.condition);
   if (
@@ -580,10 +578,8 @@ export interface WindowGlance {
   members: PoolMember[];
   left?: number;
   read: number;
-  pace?: Pace;
   refill?: { at: number; gain: number };
   resetsAt?: number;
-  runsOutAt?: number;
 }
 
 export type ProviderState = "out" | "low" | "ok" | "off" | "watch";
@@ -611,12 +607,8 @@ export function windowGlance(w: PoolWindow, now: number): WindowGlance {
       resetsAt = Math.min(resetsAt ?? m.resetsAt, m.resetsAt);
   const glance: WindowGlance = { seconds: w.seconds, label: w.label, members: w.members, read };
   if (maths.left !== undefined) glance.left = maths.left;
-  if (maths.pace) glance.pace = maths.pace;
   if (maths.nextRefill && w.members.length > 1) glance.refill = maths.nextRefill;
   if (resetsAt !== undefined) glance.resetsAt = resetsAt;
-  const allRead = w.members.every((m) => m.usedPercent !== undefined || m.note !== undefined);
-  const out = allRead ? runsOutAt(w.members, now) : undefined;
-  if (out !== undefined) glance.runsOutAt = out;
   return glance;
 }
 

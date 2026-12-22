@@ -61,9 +61,8 @@ pages use the names.
   Identity first (mark, name, plan), facts in fixed columns, actions last. A list that grows by itself
   holds still while it is scrolled: new rows wait behind one “3 new” button.
 - **Meter:** label, a 6 px bar, the percentage left, the reset time. Fill is neutral; amber under 20 %, red
-  under 5 % (theme tokens `meter.mid-below`, `meter.low-below`), a dash when unread. When quota runs out
-  before it resets, “Out in 40m” in amber takes the reset time's place, and the reset time moves to the
-  tooltip. No pace ticks, segments, hatching or legends.
+  under 5 % (theme tokens `meter.mid-below`, `meter.low-below`), a dash when unread. No pace ticks, segments, hatching or legends.
+  Quota shows what the provider reports: never an estimate of when it will run out.
 - **Settings:** grouped rows; the label on the left, the control on the right, no description unless
   the label cannot say what the control does.
 - **Empty and error states:** one line and one action.

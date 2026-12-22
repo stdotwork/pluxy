@@ -11,20 +11,15 @@ export { Info } from "./info";
 export { KeyRow, Sparkline, sparkPoints } from "./keyRow";
 export type { Timers } from "./loading";
 export { MenuButton, type MenuItem } from "./menu";
-export { Meter, type MeterTone, outShort, resetShort } from "./meter";
+export { Meter, type MeterTone, resetShort } from "./meter";
 export { PlanPill, ProviderPlanPill, StateChip, type Tone } from "./pill";
 export {
-  elapsedShare,
   leftOf,
   type MemberWindow,
-  type Pace,
   type PoolInput,
   type PoolMaths,
   type PoolMember,
-  paceKnownAfter,
-  paceOf,
   poolMaths,
-  runsOutAt,
   segmentOf,
 } from "./pool";
 export { Popover, place, placeClear, useHoverOpen } from "./popover";

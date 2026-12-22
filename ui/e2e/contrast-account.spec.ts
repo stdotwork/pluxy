@@ -69,7 +69,6 @@ async function openStaleAccount(page: Page, theme: string, appearance: (typeof A
   await openPanel(page, core, "/panel/#/accounts/alpha-1");
   await signIn(page, core);
   await expect(page.locator('[data-part="account-opening"]')).toBeVisible();
-  await expect(page.locator(".account-limit-pace").first()).toBeVisible();
   await page.clock.runFor(10_500);
   await expect(page.locator('[data-part="account-page"][data-stale]')).toBeVisible();
 }
@@ -91,7 +90,6 @@ for (const theme of THEMES) {
           ".account-limit .b-meter-label",
           ".account-limit .b-meter-value",
           ".account-limit .b-meter-reset",
-          ".account-limit-pace",
           ".account-read",
           ".account-week-summary strong",
           ".account-bar-name",

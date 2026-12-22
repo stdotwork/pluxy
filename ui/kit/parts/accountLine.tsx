@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
 import { Button, LinkButton, Meter, PlanPill, StateChip } from "../base";
-import { type PoolMember, runsOutAt } from "../base/pool";
+import type { PoolMember } from "../base/pool";
 import type { PlanLook } from "../base/tiers";
 import { Icon } from "../icons";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -141,19 +141,13 @@ export function StatusMark(props: { group: AccountStatus["group"] }) {
   );
 }
 
-export function MiniWindow(props: { label?: string; member?: PoolMember; serving?: boolean; now: number }) {
+export function MiniWindow(props: { label?: string; member?: PoolMember; now: number }) {
   const m = props.member;
   const left = m?.usedPercent === undefined ? undefined : 100 - m.usedPercent;
   const at = m?.resetsAt !== undefined && m.resetsAt > props.now ? m.resetsAt : undefined;
   return (
     <span class="al-window" data-part="account-window" data-unread={left === undefined ? "" : undefined}>
-      <Meter
-        label={props.label}
-        left={left}
-        resetsAt={at}
-        runsOutAt={m && props.serving ? runsOutAt([m], props.now) : undefined}
-        now={props.now}
-      />
+      <Meter label={props.label} left={left} resetsAt={at} now={props.now} />
     </span>
   );
 }
@@ -261,13 +255,7 @@ export function AccountLine(props: {
           <span class="al-windows">
             {!noted && s.kind !== "quota_only" && <span class="sr-only">{s.word}. </span>}
             {props.windows.map((w) => (
-              <MiniWindow
-                key={w.seconds}
-                label={w.label}
-                member={w.member}
-                serving={s.group === "serving"}
-                now={props.now}
-              />
+              <MiniWindow key={w.seconds} label={w.label} member={w.member} now={props.now} />
             ))}
           </span>
         </span>

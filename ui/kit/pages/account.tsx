@@ -54,14 +54,7 @@ import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { clockText, fullTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
-import {
-  balanceLabel,
-  isBalanceLimit,
-  limitTitle,
-  paceOf,
-  paidUsageReason,
-  resetLabel,
-} from "./account.helpers";
+import { balanceLabel, isBalanceLimit, limitTitle, paidUsageReason, resetLabel } from "./account.helpers";
 import { AccountEdit, AccountSettings } from "./accountSettings";
 import { ACCOUNTS_POLL_MS, type Reads, RoundNotice, useRound } from "./accounts";
 import { nameProblem, orderWord, signsInWith } from "./accounts.helpers";
@@ -1047,7 +1040,6 @@ function AccountLimit(props: {
   }
   const title = limitTitle(l);
   const left = leftPercent(l);
-  const pace = props.exhausted ? undefined : paceOf(l, props.now);
   if (left === undefined) {
     const reset = resetLabel(l, props.now);
     return (
@@ -1073,11 +1065,6 @@ function AccountLimit(props: {
   return (
     <div class="account-limit" title={title}>
       <Meter label={title} left={left} resetsAt={believableReset(l, props.now)} now={props.now} />
-      {pace?.text && (
-        <p class="account-limit-pace" data-pace={pace.kind}>
-          {pace.text}
-        </p>
-      )}
       <LimitNote limit={l} reason={props.reason} />
     </div>
   );
