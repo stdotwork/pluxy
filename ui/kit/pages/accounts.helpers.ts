@@ -97,6 +97,7 @@ export interface Section {
   name: string;
   servingKind?: string | null;
   serving: number;
+  counted: number;
   total: number;
   groups: PoolGroup[];
 }
@@ -219,6 +220,7 @@ export function sectionsOf(input: SectionInput): Section[] {
       name: p.name,
       servingKind: kind,
       serving: lines.filter((l) => l.status.group === "serving").length,
+      counted: lines.filter((l) => l.status.group !== "aside").length,
       total: lines.length,
       groups,
     };
@@ -317,6 +319,7 @@ export function arrange(
 export interface Address {
   show?: Show;
   sort: Sort;
+  provider?: string;
 }
 
 export function accountsAddress(hash: string): Address {
@@ -324,8 +327,15 @@ export function accountsAddress(hash: string): Address {
   const q = new URLSearchParams(at < 0 ? "" : hash.slice(at + 1));
   const show = q.get("show");
   const sort = q.get("sort");
-  return { show: isShow(show) ? show : undefined, sort: isSort(sort) ? sort : "order" };
+  return {
+    show: isShow(show) ? show : undefined,
+    sort: isSort(sort) ? sort : "order",
+    provider: q.get("provider") || undefined,
+  };
 }
+
+export const providerAccountsHash = (extension: string) =>
+  `#/accounts?provider=${encodeURIComponent(extension)}`;
 
 export function accountsHash(a: Address): string {
   const q = new URLSearchParams();

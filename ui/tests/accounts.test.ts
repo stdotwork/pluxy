@@ -11,6 +11,7 @@ import {
   matchesSearch,
   nameProblem,
   orderWord,
+  providerAccountsHash,
   sectionsOf,
   showOf,
   signsInWith,
@@ -71,6 +72,15 @@ test("a pool of several accounts is titled by its kind, its hint says pluxy shar
   expect(group?.title).toBe("Subscriptions");
   expect(group?.hint).toBe("pluxy shares Claude requests between them and moves on when one runs out.");
   expect(group?.lines.map((l) => l.account.id)).toEqual(["top", "alpha", "zeta"]);
+});
+
+test("a section counts serving accounts among those that share the work, not the ones kept aside", () => {
+  const [section] = sectionsFor([
+    account("one", { kind: "oauth", priority: 5 }),
+    account("two", { kind: "oauth", priority: 5, disabled: true }),
+    account("key", { kind: "api_key" }),
+  ]);
+  expect([section?.serving, section?.counted, section?.total]).toEqual([1, 2, 3]);
 });
 
 test("each line carries its state: the word, and the one fix", () => {
@@ -255,6 +265,8 @@ test("the Accounts address keeps the list and the sort, and drops what it does n
   expect(accountsAddress("#/accounts")).toEqual({ show: undefined, sort: "order" });
   expect(accountsAddress("#/accounts?show=needs&sort=name")).toEqual({ show: "needs", sort: "name" });
   expect(accountsAddress("#/accounts?show=broken&sort=sideways")).toEqual({ show: undefined, sort: "order" });
+  expect(accountsAddress("#/accounts?provider=pluxy%2Fclaude").provider).toBe("pluxy/claude");
+  expect(providerAccountsHash("pluxy/claude")).toBe("#/accounts?provider=pluxy%2Fclaude");
   expect(accountsHash({ show: "needs", sort: "order" })).toBe("#/accounts?show=needs");
   expect(accountsHash({ sort: "needs" })).toBe("#/accounts?sort=needs");
   expect(accountsHash({ sort: "order" })).toBe("#/accounts");

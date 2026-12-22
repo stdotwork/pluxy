@@ -14,6 +14,7 @@ import {
   type Windows,
 } from "../parts";
 import { isQuotaOnly } from "../parts/quotaOnly";
+import { keptAside } from "../parts/status";
 import { strings } from "../strings";
 import { Button, Empty } from "../ui";
 import {
@@ -22,6 +23,7 @@ import {
   moveOf,
   orderOf,
   priorityWord,
+  servingKind,
   standsInWord,
   tierNames,
 } from "./routing.helpers";
@@ -422,12 +424,13 @@ export function AccountOrder(props: OrderProps) {
         <div class="order-providers">
           {sections.map((section) => {
             const total = section.tiers.reduce((n, tier) => n + tier.accounts.length, 0);
+            const kind = servingKind(section.tiers.flatMap((tier) => tier.accounts));
             const serving = section.tiers.reduce(
               (n, tier) =>
                 n +
                 tier.accounts.filter((a) => {
                   const c = accountCondition(a, running);
-                  return c.group === "serving" && !conditionUnchecked(a, c, running);
+                  return c.group === "serving" && !conditionUnchecked(a, c, running) && !keptAside(a, kind);
                 }).length,
               0,
             );

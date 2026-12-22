@@ -320,7 +320,7 @@ export function providersOf(input: {
     const key = a.extension ?? "";
     by.set(key, [...(by.get(key) ?? []), a]);
   }
-  return [...by].map(([extension, list]) => {
+  const providers = [...by].map(([extension, list]) => {
     const kind = servingKind(list);
     const byAccess = new Map<Access, Member[]>();
     const watched: Member[] = [];
@@ -374,6 +374,7 @@ export function providersOf(input: {
       back: out ? soonest(live, now) : undefined,
     };
   });
+  return providers.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export type VerdictKind =

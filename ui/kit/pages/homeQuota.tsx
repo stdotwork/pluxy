@@ -2,6 +2,7 @@ import { clockText, LinkButton, Meter, PlanPill, TIER_STEPS } from "../base";
 import { Icon } from "../icons";
 import { ProviderMark, providerName } from "../parts";
 import { strings } from "../strings";
+import { providerAccountsHash } from "./accounts.helpers";
 import { glanceOf, type Member, type Provider, type ProviderGlance, windowGlance } from "./home.helpers";
 
 const t = strings("home.quota", {
@@ -94,7 +95,7 @@ function ProviderRow(props: { glance: ProviderGlance; now: number }) {
     <li>
       <a
         class="hq-row"
-        href="#/accounts"
+        href={providerAccountsHash(g.provider.extension)}
         data-part="home-provider"
         data-provider={g.provider.extension}
         data-state={g.state}
@@ -140,9 +141,7 @@ function Unsigned(props: { id: string }) {
 }
 
 export function QuotaList(props: { providers: Provider[]; unsigned: readonly string[]; now: number }) {
-  const glances = props.providers
-    .map((p) => glanceOf(p, props.now))
-    .sort((a, b) => a.provider.name.localeCompare(b.provider.name));
+  const glances = props.providers.map((p) => glanceOf(p, props.now));
   return (
     <section class="home-quota" data-part="home-quota" aria-label={t("title")}>
       <header class="home-section-head">

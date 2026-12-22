@@ -6,7 +6,14 @@ import type { UsageEvent } from "../kit/api/usageEvents";
 import { poolMaths } from "../kit/base";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
-import { EVENT_SETTLE_MS, FAILED_READ, HOME_POLL_MS, HomePage } from "../kit/pages/home";
+import {
+  COUNTS_AFTER_MS,
+  EVENT_SETTLE_MS,
+  FAILED_READ,
+  HOME_POLL_MS,
+  HomePage,
+  QUOTA_AFTER_MS,
+} from "../kit/pages/home";
 import {
   byTool,
   type Counts,
@@ -120,7 +127,7 @@ describe("accounts in groups", () => {
 describe("pools by provider and kind of access", () => {
   test("a provider's subscriptions and API keys are separate pools, the kind that serves first", () => {
     const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    const [x, c] = providersOf({ accounts, windows, running, now: NOW });
     expect(c?.name).toBe("Claude");
     expect(c?.pools.map((p) => [p.access, p.serves, p.members.length])).toEqual([
       ["subscription", true, 4],
@@ -131,7 +138,7 @@ describe("pools by provider and kind of access", () => {
 
   test("a turned-off account is counted but has no segment; one that needs a sign-in has one that says so", () => {
     const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    const [x, c] = providersOf({ accounts, windows, running, now: NOW });
     const subs = c?.pools[0];
     expect(subs?.off).toBe(1);
     expect(subs?.windows.map((w) => w.label)).toEqual(["5-hour", "Weekly"]);
@@ -143,7 +150,7 @@ describe("pools by provider and kind of access", () => {
 
   test("plans come from the quota reading, an API key without one reads API", () => {
     const { accounts, windows } = pool();
-    const [c] = providersOf({ accounts, windows, running, now: NOW });
+    const [, c] = providersOf({ accounts, windows, running, now: NOW });
     const plans = c?.pools.flatMap((p) => p.members.map((m) => [m.account.id, m.plan?.name, m.plan?.step]));
     expect(plans).toEqual([
       ["work", "Ultra", "200"],
@@ -171,7 +178,7 @@ describe("pools by provider and kind of access", () => {
 
   test("names come through the mask, in the pool's meters too", () => {
     const { accounts, windows } = pool();
-    const [c] = providersOf({ accounts, windows, running, now: NOW, mask: (_, a) => `#${a.id}` });
+    const [, c] = providersOf({ accounts, windows, running, now: NOW, mask: (_, a) => `#${a.id}` });
     expect(c?.pools.flatMap((p) => p.members.map((m) => m.name))).toContain("#work");
     expect(c?.pools[0]?.windows[0]?.members.map((m) => m.name)).toEqual(["#work", "#home", "#side"]);
   });
@@ -202,10 +209,21 @@ describe("pools by provider and kind of access", () => {
   });
 });
 
+test("providers come in name order, whatever order core lists the accounts in", () => {
+  const accounts = [
+    account("c", { extension: claude, kind: "oauth" }),
+    account("x", { extension: codex, kind: "oauth" }),
+  ];
+  const names = (list: Account[]) =>
+    providersOf({ accounts: list, windows: new Map(), now: NOW }).map((p) => p.name);
+  expect(names(accounts)).toEqual(["ChatGPT (Codex)", "Claude"]);
+  expect(names([...accounts].reverse())).toEqual(["ChatGPT (Codex)", "Claude"]);
+});
+
 describe("a provider at a glance", () => {
   test("the serving kind is the main pool, the other kind is kept aside, and the week joins by provider", () => {
     const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    const [x, c] = providersOf({ accounts, windows, running, now: NOW });
     if (!c || !x) throw new Error("no providers");
     const week = new Map([[claude, { requests: 40, failed: 3 }]]);
     const g = glanceOf(c, NOW, week);
@@ -218,7 +236,7 @@ describe("a provider at a glance", () => {
 
   test("a window says what the pool has left, how many accounts reported, and the first refill", () => {
     const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    const [x, c] = providersOf({ accounts, windows, running, now: NOW });
     const five = c?.pools[0]?.windows[0];
     if (!five) throw new Error("no window");
     const g = windowGlance(five, NOW);
@@ -232,7 +250,7 @@ describe("a provider at a glance", () => {
 
   test("an account that is out is marked used up in its window", () => {
     const { accounts, windows } = pool();
-    const [c] = providersOf({ accounts, windows, running, now: NOW });
+    const [, c] = providersOf({ accounts, windows, running, now: NOW });
     if (!c) throw new Error("no providers");
     const side = c.pools[0]?.windows[0]?.members.find((m) => m.id === "side");
     expect([side?.exhausted, side?.note]).toEqual([true, "Limit used up"]);
@@ -1298,6 +1316,75 @@ describe("an account that is out", () => {
     await settle();
     expect(row().textContent).toContain("2 accounts");
     expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(2);
+  });
+
+  test("a window that runs out before it resets says so on the provider's row, and one that lasts shows its reset", async () => {
+    forgetWindows();
+    const quota = ok({
+      account: "work-1",
+      fetched_at: new Date().toISOString(),
+      quota: {
+        limits: [
+          {
+            id: "5h",
+            used_percent: 80,
+            window_seconds: 5 * 3600,
+            resets_at: Math.floor((Date.now() + 2.5 * HOUR) / 1000),
+          },
+          {
+            id: "weekly",
+            used_percent: 20,
+            window_seconds: 7 * 86_400,
+            resets_at: Math.floor((Date.now() + 3.2 * 24 * HOUR) / 1000),
+          },
+        ],
+      },
+    });
+    const accounts = list(account("work-1", { extension: claude, kind: "oauth" }));
+    const page = await mount([{ ...good, accounts }], { quota });
+    const row = parts(page.root, "home-provider")[0] as FakeNode;
+    expect(
+      all(row, "span")
+        .filter((s) => attr(s, "class") === "b-meter-reset")
+        .map((s) => s.textContent),
+    ).toEqual([expect.stringMatching(/^Out in 3[67]m$/), "3d"]);
+  });
+
+  test("a provider's row opens that provider's accounts", async () => {
+    const page = await mount([good]);
+    const row = parts(page.root, "home-provider")[0] as FakeNode;
+    expect(attr(row, "href")).toBe(`#/accounts?provider=${encodeURIComponent(claude)}`);
+  });
+
+  test("a new quota reading reads the accounts again, and a finished request the week's counts, each once a burst", async () => {
+    jest.useFakeTimers();
+    try {
+      const page = await mount([good]);
+      const calls = (part: string) => page.calls.filter((c) => c.startsWith(part)).length;
+      const before = {
+        accounts: calls("GET /accounts"),
+        week: calls("GET /usage?"),
+        status: calls("GET /status"),
+      };
+      for (let i = 0; i < 5; i++) {
+        await page.emit({ type: "quota.updated", data: {} });
+        await page.emit({ type: "request.finished", data: {} });
+      }
+      expect(calls("GET /accounts")).toBe(before.accounts);
+      await act(async () => {
+        jest.advanceTimersByTime(QUOTA_AFTER_MS);
+      });
+      expect(calls("GET /accounts")).toBe(before.accounts + 1);
+      expect(calls("GET /usage?")).toBe(before.week);
+      await act(async () => {
+        jest.advanceTimersByTime(COUNTS_AFTER_MS - QUOTA_AFTER_MS);
+      });
+      expect(calls("GET /usage?")).toBe(before.week + 1);
+      expect(calls("GET /accounts")).toBe(before.accounts + 1);
+      expect(calls("GET /status")).toBe(before.status);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("with nothing serving a provider, its row says it is out and until when", async () => {

@@ -419,7 +419,7 @@ function SectionBlock(props: { section: Section; children: ComponentChildren }) 
           {s.name}
         </h2>
         <span class="accounts-section-meta">
-          {s.serving < s.total ? t("sectionServing", { serving: s.serving, total: s.total }) : s.total}
+          {s.serving < s.counted ? t("sectionServing", { serving: s.serving, total: s.counted }) : s.total}
         </span>
         {s.extension && (
           <a
@@ -437,7 +437,8 @@ function SectionBlock(props: { section: Section; children: ComponentChildren }) 
   );
 }
 
-const sectionId = (s: Section) => `accounts-${s.extension.replace(/[^a-z0-9-]/gi, "-") || "other"}`;
+const sectionId = (s: Pick<Section, "extension">) =>
+  `accounts-${s.extension.replace(/[^a-z0-9-]/gi, "-") || "other"}`;
 
 function useAddress(): [Address, (a: Address) => void] {
   const [address, setAddress] = useState<Address>(() => accountsAddress(location.hash));
@@ -593,6 +594,17 @@ export function AccountsPage() {
   useEffect(() => {
     if (list) setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
   }, [list]);
+
+  const wentTo = useRef<string>(undefined);
+  const drawn = !!list && status.phase !== "loading";
+  useEffect(() => {
+    if (!drawn || !address.provider || wentTo.current === address.provider) return;
+    wentTo.current = address.provider;
+    document
+      .getElementById(sectionId({ extension: address.provider }))
+      ?.closest(".accounts-section")
+      ?.scrollIntoView({ block: "start" });
+  }, [drawn, address.provider]);
 
   const windows = useWindows(list, running);
   const now = Date.now();
