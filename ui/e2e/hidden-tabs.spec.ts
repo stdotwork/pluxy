@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { extensionRow, extensionState, goTo, nav, openPanel, signIn, useCore } from "./support";
+import { extensionRow, goTo, nav, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -11,6 +11,8 @@ const turn = (page: Page, state: "hidden" | "visible") =>
     Object.defineProperty(document, "hidden", { value: s === "hidden", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
   }, state);
+
+const betaOff = (page: Page) => extensionRow(page, "test/beta").getByText("Turned off", { exact: true });
 
 test("a seventh tab loads once the other six are hidden, and a tab shown again shows what changed meanwhile", async ({
   context,
@@ -38,7 +40,7 @@ test("a seventh tab loads once the other six are hidden, and a tab shown again s
       await page.getByLabel("Remember on this device").check();
       await signIn(page, core);
       await goTo(page, "Extensions");
-      await expect(extensionState(extensionRow(page, "test/beta"))).toHaveText("Turned off");
+      await expect(betaOff(page)).toBeVisible();
     }
     if (i < 5) await expect(nav(page)).toBeVisible();
     await expect.poll(() => stream.open).toBeGreaterThan(0);
@@ -47,24 +49,24 @@ test("a seventh tab loads once the other six are hidden, and a tab shown again s
 
   const seventh = await context.newPage();
   await openPanel(seventh, core, "/panel/#/extensions");
-  const seventhState = extensionState(extensionRow(seventh, "test/beta"));
   await expect(nav(seventh)).toBeVisible();
   await seventh.waitForTimeout(2_000);
-  await expect(seventhState).toHaveCount(0);
+  await expect(extensionRow(seventh, "test/beta")).toHaveCount(0);
 
   for (const page of tabs) {
     await turn(page, "hidden");
     await page.clock.fastForward(HIDDEN_PAST_DELAY_MS);
   }
-  await expect(seventhState).toHaveText("Turned off");
+  await expect(betaOff(seventh)).toBeVisible();
 
   const [first] = tabs;
   if (!first) throw new Error("no first tab");
-  const state = extensionState(extensionRow(first, "test/beta"));
   expect((await core.mgmt("POST", "/packages/test/beta/enable")).status).toBe(200);
-  await expect(seventhState).toHaveText("On");
-  await expect(state).toHaveText("Turned off");
+  await expect(betaOff(seventh)).toHaveCount(0);
+  await expect(extensionRow(seventh, "test/beta")).toBeVisible();
+  await expect(betaOff(first)).toBeVisible();
 
   await turn(first, "visible");
-  await expect(state).toHaveText("On");
+  await expect(betaOff(first)).toHaveCount(0);
+  await expect(extensionRow(first, "test/beta")).toBeVisible();
 });
