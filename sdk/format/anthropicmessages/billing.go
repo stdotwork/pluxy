@@ -14,8 +14,9 @@ var billingLine = regexp.MustCompile(`^` + billingLinePrefix + `[ \t]*[\w.-]+=[!
 
 // CutBillingLine removes the billing line Claude Code puts first in its system prompt, which only
 // Anthropic reads, from the start of a system text. It returns the text after that line, and
-// whether the line was there. A first line that holds anything besides key=value pairs separated
-// by semicolons may carry instructions, so the text is returned whole.
+// whether the line was there. The line is removed only when all of it reads as key=value pairs
+// separated by semicolons; otherwise the text is returned whole. Instructions on that line that
+// read as such pairs cannot be told apart from it and are removed with it.
 func CutBillingLine(text string) (rest string, found bool) {
 	trimmed := strings.TrimLeftFunc(text, unicode.IsSpace)
 	if !strings.HasPrefix(trimmed, billingLinePrefix) {
