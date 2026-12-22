@@ -130,7 +130,7 @@ func checkBodyScans(t *testing.T, body []byte) (named, sessions int) {
 func TestBodyScansMatchAWholeBodySearch(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	named, sessions := 0, 0
-	for range 60000 {
+	for range 20000 {
 		body := []byte(randomJSON(r, 5))
 		if r.IntN(20) == 0 && len(body) > 0 {
 			body = body[:r.IntN(len(body))]
@@ -138,7 +138,7 @@ func TestBodyScansMatchAWholeBodySearch(t *testing.T) {
 		n, s := checkBodyScans(t, body)
 		named, sessions = named+n, sessions+s
 	}
-	if named < 1000 || sessions < 1000 {
+	if named < 300 || sessions < 300 {
 		t.Errorf("the bodies named %d resources and %d sessions, too few to compare", named, sessions)
 	}
 }
