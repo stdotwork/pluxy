@@ -349,6 +349,55 @@ func TestConcurrentRequestsToADeadUpstreamPauseItInFiveRoundTrips(t *testing.T) 
 	}
 }
 
+func TestAHungUpstreamPausesSoonAfterTheFirstTimeout(t *testing.T) {
+	const timeout, every = time.Minute, 200 * time.Millisecond
+	s, start := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	flying := reserveMany(t, s, a, start, int(timeout/every))
+	for i, seq := range flying {
+		now := start.Add(timeout + time.Duration(i)*every)
+		s.upstreamOutcome(a, seq, upstream500, now, defaultPauseAfter, false)
+		if !s.pauses["x"].until.IsZero() {
+			if took := now.Sub(start); took != timeout+(defaultPauseAfter-1)*incidentWindow {
+				t.Errorf("paused after %v, want one window between the counted timeouts", took)
+			}
+			return
+		}
+	}
+	t.Error("a minute of timeouts did not pause the upstream")
+}
+
+func TestAnIncidentSpreadOverTenSecondsDoesNotPause(t *testing.T) {
+	s, start := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	seqs := reserveMany(t, s, a, start, 101)
+	for i, seq := range seqs {
+		s.upstreamOutcome(a, seq, upstream500, start.Add(time.Duration(i)*100*time.Millisecond), defaultPauseAfter, false)
+	}
+	if got := s.pauses["x"].fails; got != 4 {
+		t.Errorf("counted %d failures over ten seconds, want 4", got)
+	}
+	if _, ok := s.reserve(a, "m", start.Add(10*time.Second)); !ok {
+		t.Error("connections that died over ten seconds paused the upstream")
+	}
+}
+
+func TestAFailureAtTheEndOfTheIncidentWindowCounts(t *testing.T) {
+	for _, tc := range []struct {
+		after time.Duration
+		want  int
+	}{{incidentWindow - time.Nanosecond, 1}, {incidentWindow, 2}} {
+		s, now := NewState(), time.Unix(1_700_000_000, 0)
+		a := &Account{ID: "a", upstream: "x"}
+		seqs := reserveMany(t, s, a, now, 2)
+		s.upstreamOutcome(a, seqs[0], upstream500, now, defaultPauseAfter, false)
+		s.upstreamOutcome(a, seqs[1], upstream500, now.Add(tc.after), defaultPauseAfter, false)
+		if got := s.pauses["x"].fails; got != tc.want {
+			t.Errorf("a request under way failed %v after the counted failure: counted %d, want %d", tc.after, got, tc.want)
+		}
+	}
+}
+
 func TestAnIncidentAfterAnAnswerIsCountedAnew(t *testing.T) {
 	s, now := NewState(), time.Unix(1_700_000_000, 0)
 	a := &Account{ID: "a", upstream: "x"}

@@ -303,21 +303,22 @@ than the interval reads usage too.
 When one provider's upstream fails `pause_provider_after` times in a row, counting every account
 that sends to it, pluxy stops sending it requests for a minute. An account that fails several times
 in one request (every member of a [model pool](#model-pools), or a retry round) counts once, unless
-the upstream answered it in between. Requests that were already under way when a failure was counted
-belong to the same incident: if they fail too, they add nothing to the count, so one dropped
-connection counts once however many requests it cuts. A failure of a request sent after that counts
-again. While paused, a request for it fails at once with a 503
-`provider_paused` that says when pluxy tries again (with `Retry-After`), or moves on to the next
-step of a fallback chain, and its accounts show as cooling down until then. Accounts that set
-the same `endpoint` send to the same upstream; accounts that set none send to the same upstream when
-they have the same provider, `proxy_url` and address settings (the provider's settings whose names
-hold `url`, `endpoint` or `host`, and `location` or `region`). When the minute is over, the next
-request is let through alone, and the accounts stay cooling until it ends: if the upstream answers,
-the pause ends; if it fails, the pause starts again for twice as long, up to 5 minutes. Any answer
-from the upstream that is not such a failure (a reply, a 400, a 401, a 429) resets the count, so an
-error the request caused never pauses a provider. An upstream that pluxy has not heard from for an
-hour starts counting again from nothing, and a pause that ended over an hour ago no longer doubles.
-Clearing an account's cooldown (`pluxy account clear`) ends its provider's pause.
+the upstream answered it in between. A request that was already under way when a failure was
+counted, and that fails less than 3 seconds after it, belongs to the same incident and adds nothing
+to the count, so a dropped connection counts once however many requests it cuts. A failure 3 seconds
+or more after the counted one counts again, and so does any failure of a request sent after it.
+While paused, a request for it fails at once with a 503 `provider_paused` that says when pluxy tries
+again (with `Retry-After`), or moves on to the next step of a fallback chain, and its accounts show
+as cooling down until then. Accounts that set the same `endpoint` send to the same upstream;
+accounts that set none send to the same upstream when they have the same provider, `proxy_url` and
+address settings (the provider's settings whose names hold `url`, `endpoint` or `host`, and
+`location` or `region`). When the minute is over, the next request is let through alone, and the
+accounts stay cooling until it ends: if the upstream answers, the pause ends; if it fails, the pause
+starts again for twice as long, up to 5 minutes. Any answer from the upstream that is not such a
+failure (a reply, a 400, a 401, a 429) resets the count, so an error the request caused never pauses
+a provider. An upstream that pluxy has not heard from for an hour starts counting again from
+nothing, and a pause that ended over an hour ago no longer doubles. Clearing an account's cooldown
+(`pluxy account clear`) ends its provider's pause.
 
 A request that could not connect at all (the network is down, the name does not resolve, the
 connection is refused) says nothing about how the provider is doing. When that shows within 2

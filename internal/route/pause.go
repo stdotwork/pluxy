@@ -20,6 +20,7 @@ const (
 	maxTimeoutsPerUpstream     = 2
 	maxTimeoutsPerRequest      = 4
 	noConnectionCooldown       = 2 * time.Second
+	incidentWindow             = 3 * time.Second
 	ProviderPaused             = "provider_paused"
 	ScopeProvider              = "provider"
 )
@@ -31,17 +32,18 @@ var (
 )
 
 type pause struct {
-	provider string
-	fails    int
-	last     uint64
-	counted  uint64
-	answered uint64
-	since    time.Time
-	until    time.Time
-	level    int
-	probe    uint64
-	reason   *llm.Error
-	seen     time.Time
+	provider  string
+	fails     int
+	last      uint64
+	counted   uint64
+	countedAt time.Time
+	answered  uint64
+	since     time.Time
+	until     time.Time
+	level     int
+	probe     uint64
+	reason    *llm.Error
+	seen      time.Time
 }
 
 func (c *Config) PauseAfter() int {
@@ -208,10 +210,10 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 	if repeat {
 		return false
 	}
-	if seq <= p.counted {
+	if seq <= p.counted && now.Sub(p.countedAt) < incidentWindow {
 		return true
 	}
-	p.counted = s.seq
+	p.counted, p.countedAt = s.seq, now
 	p.fails++
 	if after > 0 && p.fails >= after {
 		p.since, p.until = now, now.Add(pauseLength(p.level))
