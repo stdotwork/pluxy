@@ -166,6 +166,26 @@ func TestStreamRefusalAfterContent(t *testing.T) {
 	})
 }
 
+func TestNestedErrorEventKeepsItsReason(t *testing.T) {
+	const tooLong = "Your input exceeds the context window of this model. Please adjust your input and try again."
+	frame := `{"type":"error","sequence_number":2,"error":{"type":"invalid_request_error","code":"context_length_exceeded","message":"` + tooLong + `","param":"input"}}`
+	for _, c := range []struct {
+		name  string
+		relay func(frames ...string) (*collected, error)
+	}{
+		{"SSE", sseRelay},
+		{"WebSocket", func(frames ...string) (*collected, error) { return sessionRelay(t, frames...) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := c.relay(createdFrame, frame)
+			var e *llm.Error
+			if !errors.As(err, &e) || e.Message != tooLong || e.ProviderCode != llm.ProviderContextLengthExceeded || e.Status != http.StatusBadRequest {
+				t.Errorf("relay: %+v; want a 400 %s saying %q", err, llm.ProviderContextLengthExceeded, tooLong)
+			}
+		})
+	}
+}
+
 func TestStreamStartIsHeldUntilContent(t *testing.T) {
 	out, err := sseRelay(createdFrame, inProgressFrame, itemAddedFrame, textDeltaFrame)
 	if err == nil {

@@ -439,8 +439,13 @@ type streamEvent struct {
 	Delta        string          `json:"delta"`
 	Annotation   json.RawMessage `json:"annotation"`
 	Response     json.RawMessage `json:"response"`
-	Code         any             `json:"code"`
-	Message      string          `json:"message"`
+	streamError
+	Error json.RawMessage `json:"error"`
+}
+
+type streamError struct {
+	Code    any    `json:"code"`
+	Message string `json:"message"`
 }
 
 type StreamDecoder struct {
@@ -577,6 +582,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 	var out []llm.Event
 	if ev.Type == "error" {
 		d.done = true
+		_ = json.Unmarshal(ev.Error, &ev.streamError)
 		e := &llm.Error{Code: llm.CodeUpstream, Message: ev.Message, Raw: raw}
 		if e.Message == "" {
 			e.Message = "upstream reported an error mid-stream"
