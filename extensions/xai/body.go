@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -30,6 +31,7 @@ func buildRequest(req llm.Request, injectXSearch bool) ([]byte, *llm.Translation
 		}
 	}
 	if body == nil {
+		req.Items = anthropicmessages.WithoutBillingLine(req.Items)
 		b, losses, err := openairesponses.EncodeRequestWith(req, openairesponses.EncodeOptions{ServiceTier: true, WebSearch: true, ReasoningTag: reasoningTag})
 		if err != nil {
 			return nil, nil, nil, err

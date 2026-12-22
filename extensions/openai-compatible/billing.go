@@ -4,56 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"strings"
-	"unicode"
 
 	"github.com/stdotwork/pluxy/internal/jsonscan"
-	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 )
-
-const billingLinePrefix = "x-anthropic-billing-header:"
-
-func isBillingLine(text string) bool {
-	return strings.HasPrefix(strings.TrimLeftFunc(text, unicode.IsSpace), billingLinePrefix)
-}
 
 func keepsBillingLine(s settings) bool {
 	return s.profile().name() == "api.anthropic.com"
-}
-
-func withoutBillingLine(items []llm.Item) []llm.Item {
-	var out []llm.Item
-	for i, it := range items {
-		if it.Type != llm.ItemTypeMessage || it.Role != llm.RoleSystem {
-			if out != nil {
-				out = append(out, it)
-			}
-			continue
-		}
-		kept := make([]llm.Part, 0, len(it.Content))
-		for _, p := range it.Content {
-			if p.Type != llm.PartText || !isBillingLine(p.Text) {
-				kept = append(kept, p)
-			}
-		}
-		if len(kept) == len(it.Content) {
-			if out != nil {
-				out = append(out, it)
-			}
-			continue
-		}
-		if out == nil {
-			out = append(make([]llm.Item, 0, len(items)), items[:i]...)
-		}
-		if len(kept) > 0 {
-			it.Content = kept
-			out = append(out, it)
-		}
-	}
-	if out == nil {
-		return items
-	}
-	return out
 }
 
 var errNotObject = errors.New("the request body is not a JSON object")
@@ -113,7 +70,7 @@ func isSystemKey(key []byte) bool {
 func systemWithoutBilling(raw []byte) (system []byte, keep bool, err error) {
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
-		return raw, !isBillingLine(text), nil
+		return raw, !anthropicmessages.IsBillingLine(text), nil
 	}
 	var blocks []json.RawMessage
 	if json.Unmarshal(raw, &blocks) != nil {
@@ -125,7 +82,7 @@ func systemWithoutBilling(raw []byte) (system []byte, keep bool, err error) {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		}
-		if json.Unmarshal(b, &block) == nil && block.Type == "text" && isBillingLine(block.Text) {
+		if json.Unmarshal(b, &block) == nil && block.Type == "text" && anthropicmessages.IsBillingLine(block.Text) {
 			continue
 		}
 		kept = append(kept, b)

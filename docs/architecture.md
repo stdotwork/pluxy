@@ -419,7 +419,10 @@ types are matched case-insensitively through `sdk/wirecase` and `sdk/format/inte
 output changes for an existing body, raise `ParserVersion` in `sdk/format/format.go`
 (`TestParserVersion` fails until you do): an extension that parses the body itself declares the
 parser version it was built with, and core sends it the client's body only while the versions
-match. Before a request goes to an account, core reads the model's `input_modalities` from the account's
+match. Claude Code starts its system prompt with a line about Anthropic's billing
+(`x-anthropic-billing-header:`). Every extension that sends such a request to another upstream leaves
+that line out without reporting a loss (`sdk/format/anthropicmessages/billing.go`); Anthropic still
+gets it. Before a request goes to an account, core reads the model's `input_modalities` from the account's
 model list (not the models.dev catalogue, whose name matching is looser). When they are listed and
 do not name `image`, it removes the request's image parts, a tool result's included, putting a
 short note in place of an image that would leave a turn or a tool result empty, and sends the

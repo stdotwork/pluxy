@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -39,6 +40,7 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 			tr.From = n.Format
 		}
 		var err error
+		req.Items = anthropicmessages.WithoutBillingLine(req.Items)
 		body, losses, err = geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{WebSearch: searchable(req, meta.Image)})
 		if err != nil {
 			return builtBody{}, err

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -49,6 +50,7 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 	} else {
 		r := req
 		r.Model = model
+		r.Items = anthropicmessages.WithoutBillingLine(r.Items)
 		host := onOpenAIHost(s, a)
 		var narrowed []llm.Loss
 		if host {

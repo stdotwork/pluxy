@@ -554,7 +554,7 @@ func buildBodyFor(req llm.Request, target string, s settings, cacheScope string)
 		}
 	}
 	if dropBilling {
-		req.Items = withoutBillingLine(req.Items)
+		req.Items = anthropicmessages.WithoutBillingLine(req.Items)
 	}
 	f := tierFieldsOf(s, target)
 	var encode func(llm.Request) ([]byte, []llm.Loss, error)

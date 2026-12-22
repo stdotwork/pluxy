@@ -279,7 +279,7 @@ func stripBillingBlock(m map[string]any) {
 	kept := sys[:0]
 	for _, b := range sys {
 		bm, _ := b.(map[string]any)
-		if text, _ := bm["text"].(string); bm["type"] == "text" && strings.HasPrefix(strings.TrimSpace(text), "x-anthropic-billing-header:") {
+		if text, _ := bm["text"].(string); bm["type"] == "text" && anthropicmessages.IsBillingLine(text) {
 			continue
 		}
 		kept = append(kept, b)

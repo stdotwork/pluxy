@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -289,6 +290,7 @@ func buildBodyOn(req llm.Request, s settings) ([]byte, *llm.Translation, error) 
 		req.Options.MaxOutputTokens = nil
 		extra = append(extra, llm.Loss{Kind: llm.LossDropped, Path: "max_tokens", Detail: "a Messages client's required max_tokens is left to the Gemini model's own limit"})
 	}
+	req.Items = anthropicmessages.WithoutBillingLine(req.Items)
 	body, losses, err := geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{
 		ServiceTier:     takesServiceTier(s),
 		WebSearch:       takesWebSearch(s),
