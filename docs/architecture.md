@@ -249,6 +249,11 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.
+- An HTTP/2 upstream gets another connection only when it is busy (`sdk/spread.go`), so one lost
+  packet does not hold up every running request: one connection for up to 8 running requests, one
+  more for each 8 after that, at most 6, and a new request goes to the least busy of them. The extra
+  ones close after 90 seconds without a request. Requests through an account's proxy, tracked
+  requests and HTTP/1.1 upstreams keep the connections `net/http` gives them.
 - `sdk.Redact(ctx, secret)` registers a secret a handler derived during a call. Before it writes a
   frame, the SDK removes the registered secrets and the call's credential (a session turn's also the
   session's, without the `data` members the `sdk.Extension`'s `Credential` declares public), with
