@@ -158,6 +158,12 @@
     line-height: 16px;
   }
 
+  .al-windows,
+  .ac-card-windows {
+    --b-meter-value: 4.75ch;
+    --b-meter-reset: 9.5ch;
+  }
+
   .al-head,
   .al-windows {
     display: grid;
