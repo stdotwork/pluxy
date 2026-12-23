@@ -49,6 +49,7 @@ type Record struct {
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
 	IssuedAt      time.Time           `json:"issued_at,omitzero"`
+	FromFile      bool                `json:"from_file,omitempty"`
 }
 
 type Renewing struct {
@@ -105,6 +106,13 @@ func (r Record) Issued() time.Time {
 		return r.UpdatedAt
 	}
 	return r.IssuedAt
+}
+
+func issuedBy(issued, now time.Time) time.Time {
+	if issued.IsZero() || issued.After(now) {
+		return now
+	}
+	return issued
 }
 
 func (r Record) Usable() bool { return r.State == StateActive && !r.Disabled }
@@ -304,7 +312,7 @@ func (s *Store) Create(r Record) (Record, error) {
 	}
 	r.Format, r.Version, r.Registration = RecordFormat, 1, newRegistration()
 	r.CreatedAt = s.now().UTC()
-	r.UpdatedAt, r.IssuedAt = r.CreatedAt, r.CreatedAt
+	r.UpdatedAt, r.IssuedAt = r.CreatedAt, issuedBy(r.IssuedAt, r.CreatedAt)
 	r.Account.ID, r.Account.Credential = r.ID, nil
 	if err := s.b.Save(r); err != nil {
 		return Record{}, err
@@ -333,13 +341,16 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 		return s.view(cur), ErrStale
 	}
 	next := cur
+	next.IssuedAt, next.FromFile = time.Time{}, false
 	change(&next)
 	next.ID, next.Format, next.Registration, next.Extension, next.CreatedAt = cur.ID, RecordFormat, cur.Registration, cur.Extension, cur.CreatedAt
-	next.Account.ID, next.Account.Credential, next.IssuedAt = cur.ID, nil, cur.Issued()
+	next.Account.ID, next.Account.Credential = cur.ID, nil
 	next.Version = cur.Version + 1
 	next.UpdatedAt = s.now().UTC()
-	if !sameCredential(next.Credential, cur.Credential) {
-		next.Renewing, next.IssuedAt = nil, next.UpdatedAt
+	if sameCredential(next.Credential, cur.Credential) {
+		next.IssuedAt, next.FromFile = cur.Issued(), cur.FromFile
+	} else {
+		next.Renewing, next.IssuedAt = nil, issuedBy(next.IssuedAt, next.UpdatedAt)
 	}
 	if next.MovedFrom != cur.MovedFrom && next.Home == "" {
 		if err := s.keepMoveLocked(cur); err != nil {
