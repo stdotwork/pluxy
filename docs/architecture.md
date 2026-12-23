@@ -556,8 +556,8 @@ modalities, or an account that names its `models` itself, gets its images.
   extension (`internal/host/watchdog.go`). The SDK sends the error of an attempt its own timer
   cut as `extension_timeout`, whatever the handler returned, so route counts it as a timeout. After
   the first byte nothing moves: the reply ends with the error.
-- A model request whose reused upstream connection died before any reply byte is sent once more on a
-  new connection by the SDK (`sdk/replay.go`), so routing sees one attempt.
+- A model request that took an idle upstream connection which soon died without a reply byte is sent
+  once more on a new connection by the SDK (`sdk/replay.go`), so routing sees one attempt.
 - Replies carry `X-CPA-TRACE-ID` and, unless `routing.explain` is off, `X-Pluxy-Account`,
   `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`; errors carry `tried` and `left_out`.
 - Credentials: `internal/cred`. One core holds a credentials folder at a time, through its

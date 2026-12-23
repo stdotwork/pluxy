@@ -9,6 +9,7 @@ import (
 	"net/http/httptrace"
 	"reflect"
 	"sync/atomic"
+	"time"
 
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -39,6 +40,8 @@ func (t upstreamTransport) reusing(info Info) (http.RoundTripper, error) {
 	return replayTransport{next: rt, newConn: func() (http.RoundTripper, error) { return t.oneShot(info.ProxyURL) }}, nil
 }
 
+var idleDropShowsWithin = 45 * time.Second
+
 type replayTransport struct {
 	next    http.RoundTripper
 	newConn func() (http.RoundTripper, error)
@@ -48,10 +51,14 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method != http.MethodPost || req.GetBody == nil {
 		return t.next.RoundTrip(req)
 	}
-	var reused, wroteHeaders, replied, bodyFailed atomic.Bool
+	var tookIdle, wroteHeaders, replied, bodyFailed atomic.Bool
+	var took atomic.Int64
 	trace := &httptrace.ClientTrace{
-		GetConn:              func(string) { reused.Store(false) },
-		GotConn:              func(c httptrace.GotConnInfo) { reused.Store(c.Reused) },
+		GetConn: func(string) { tookIdle.Store(false) },
+		GotConn: func(c httptrace.GotConnInfo) {
+			took.Store(time.Now().UnixNano())
+			tookIdle.Store(c.WasIdle)
+		},
 		WroteHeaders:         func() { wroteHeaders.Store(true) },
 		GotFirstResponseByte: func() { replied.Store(true) },
 	}
@@ -62,10 +69,10 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return checkBody(body, req.ContentLength, &bodyFailed), err
 	}
 	resp, err := t.next.RoundTrip(first)
-	if err == nil || !reused.Load() || replied.Load() || req.Context().Err() != nil {
+	if err == nil || !tookIdle.Load() || replied.Load() || req.Context().Err() != nil {
 		return resp, err
 	}
-	if bodyFailed.Load() || !connectionFailed(err, wroteHeaders.Load()) {
+	if time.Since(time.Unix(0, took.Load())) > idleDropShowsWithin || bodyFailed.Load() || !connectionFailed(err, wroteHeaders.Load()) {
 		return nil, err
 	}
 	rt, connErr := t.newConn()

@@ -107,7 +107,10 @@ func (s *droppingServer) warm(t *testing.T, c *http.Client, ctx context.Context,
 		})
 	}
 	done.Wait()
+	letConnectionsGoIdle()
 }
+
+func letConnectionsGoIdle() { time.Sleep(100 * time.Millisecond) }
 
 func (s *droppingServer) sent() int {
 	s.mu.Lock()
@@ -410,11 +413,73 @@ func TestHTTP2ConnectionTheServerEnded(t *testing.T) {
 			if _, err := send(ctx, client, url, "{}"); err != nil {
 				t.Fatal(err)
 			}
+			letConnectionsGoIdle()
 			_, err := send(ctx, client, url, "{}")
 			if got := requests.Load(); got != c.want || (err == nil) != (c.want == 3) {
 				t.Errorf("%d requests in all, error %v; want %d", got, err, c.want)
 			}
 		})
+	}
+}
+
+func TestRequestsWaitingOnABusyConnectionAreNotSentAgain(t *testing.T) {
+	const waiting = 5
+	s := newDroppingServer(t)
+	arrived := make(chan struct{}, waiting)
+	s.drop = func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		arrived <- struct{}{}
+		<-r.Context().Done()
+	}
+	s.EnableHTTP2 = true
+	s.StartTLS()
+	base := s.Client().Transport.(*http.Transport).Clone()
+	base.ForceAttemptHTTP2 = true
+	first := &dyingConn{err: io.EOF}
+	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		if err != nil || first.Conn != nil {
+			return conn, err
+		}
+		first.Conn = conn
+		return first, nil
+	}
+	t.Cleanup(base.CloseIdleConnections)
+	client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
+	s.warm(t, client, context.Background(), 1)
+	errs := make(chan error, waiting)
+	for range waiting {
+		go func() {
+			_, err := send(opCtx(protocol.OpGenerate, ""), client, s.URL, "{}")
+			errs <- err
+		}()
+		<-arrived
+	}
+	first.dead.Store(true)
+	_ = first.SetReadDeadline(time.Unix(1, 0))
+	failed := 0
+	for range waiting {
+		if <-errs != nil {
+			failed++
+		}
+	}
+	if failed != waiting-1 || s.sent() != waiting+1 {
+		t.Errorf("%d of %d requests failed, %d sends; want only the one that took the idle connection sent again", failed, waiting, s.sent())
+	}
+}
+
+func TestRequestThatWaitedLongIsNotSentAgain(t *testing.T) {
+	limit := idleDropShowsWithin
+	idleDropShowsWithin = 50 * time.Millisecond
+	t.Cleanup(func() { idleDropShowsWithin = limit })
+	s := newDroppingServer(t)
+	s.drop = func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		reset(w, r)
+	}
+	s.Start()
+	if _, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 1), s.URL, "{}"); err == nil || s.sent() != 1 {
+		t.Errorf("error %v, %d sends; want one failed send", err, s.sent())
 	}
 }
 
