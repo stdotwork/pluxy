@@ -549,7 +549,7 @@ modalities, or an account that names its `models` itself, gets its images.
   that upstream for as long),
   they take no requests until a single request is let through to try it again, and one
   request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
-  An attempt that fails to connect within 250 ms (`neverConnected`: code `unavailable`, scope
+  An attempt that fails to connect within 300 ms (`neverConnected`: code `unavailable`, scope
   `endpoint`, retryable, no `status`) is left out of that count and blocks its account for a fixed 2
   seconds, so a short network outage ends when the network returns. A slower one counts as above:
   trying it often would hold requests up.
