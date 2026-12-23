@@ -384,6 +384,10 @@ pluxy can run as your own user's background service, with no administrator right
   program that installed it. As on Windows, starting at boot would need an administrator, so pluxy
   does not offer it.
 
+In [`pluxy status`](#pluxy-status), the line `starts with the computer: yes` or `no` says whether
+pluxy starts by itself after the computer restarts, with the command that changes a `no`. It is left
+out when core [cannot tell](management-api.md#core).
+
 These commands work on this computer's own pluxy, found through its config file, so they take only
 `--config` and `--json`. With `--json` each prints the service's state as the object
 `pluxy service status --json` prints.
@@ -542,7 +546,7 @@ asked, decided, fell back to core's own routing, ran past its budget, found no f
 time and failed, how often core did not ask it while its breaker was open (those requests fell back
 too), its p50 and p99 time, whether its breaker is open, and its last failure. When
 `routing.strategy` names a package's strategy that no package that is turned on offers, it says so
-and which built-in strategy routes meanwhile. The line `answers at <address>` says where core answers now; when the config holds another address that waits for a restart, it adds `<address> is saved for the next restart` (and, when core can restart itself, that running `pluxy restart` applies it). The line `starts with the computer: yes` or `no` says whether pluxy starts by itself after a restart of the computer, with the command that changes a `no`; it is left out when core [cannot tell](management-api.md#core).
+and which built-in strategy routes meanwhile. The line `answers at <address>` says where core answers now; when the config holds another address that waits for a restart, it adds `<address> is saved for the next restart` (and, when core can restart itself, that running `pluxy restart` applies it).
 
 ### `pluxy reload`
 
