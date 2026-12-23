@@ -796,7 +796,7 @@ func (c *call) attempts() llm.Event {
 			if st.banned || timedOut[key]+failing >= maxTimeoutsPerUpstream || rounded && limit(u.a) < rounds {
 				continue
 			}
-			prefer := c.req.Prefer != "" && c.prefers(u.a) && !used[u.a.ID]
+			prefer := c.req.Prefer != "" && c.prefers(u.a) && !used[u.a.ID] && !r.state.yields(u.a, u.model, now)
 			if st.busy {
 				preferBusy = preferBusy || prefer && st.until.IsZero()
 				continue
@@ -837,7 +837,7 @@ func (c *call) attempts() llm.Event {
 					until = floor
 				}
 			}
-			prefer := c.req.Prefer != "" && c.prefers(a) && !used[a.ID]
+			prefer := c.req.Prefer != "" && c.prefers(a) && !used[a.ID] && !r.state.yields(a, t.model, now)
 			switch {
 			case full:
 				busy = true
@@ -871,6 +871,7 @@ func (c *call) attempts() llm.Event {
 		case preferBusy:
 			cands, next, nextReason = nil, time.Time{}, nil
 		}
+		cands = r.state.yieldingLast(cands, now)
 		if r.cfg.MaxAttempts > 0 && attempts >= r.cfg.MaxAttempts {
 			return errorEvent(last)
 		}

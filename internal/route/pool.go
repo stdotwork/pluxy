@@ -193,7 +193,7 @@ func (c *call) inPool(t target) bool {
 }
 
 func (c *call) memberFailure(t target, e *llm.Error) *llm.Error {
-	if e != nil && e.Code == llm.CodeNotFound && !e.Retryable && !c.anotherIsFree(t.a) {
+	if e != nil && requestsOwn404(e) && !c.anotherIsFree(t.a) {
 		return nil
 	}
 	if e == nil || !c.inPool(t) || !endpointFailure(e) {
