@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -55,6 +56,9 @@ type homeLink struct {
 	CoreID   string    `json:"core_id"`
 	Match    string    `json:"match"`
 	LinkedAt time.Time `json:"linked_at"`
+
+	Addresses     []knownAddress `json:"addresses,omitempty"`
+	OnHomeNetwork bool           `json:"on_home_network,omitempty"`
 }
 
 type attempt struct {
@@ -93,6 +97,7 @@ type Node struct {
 	connection     string
 	since          time.Time
 	lastErr        string
+	trouble        map[string]string
 	homeVer        string
 	ended          *management.LinkEnded
 	cancelConn     context.CancelFunc
@@ -132,6 +137,7 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 		log.Printf("error: link: %s cannot be read, so this pluxy does not connect to its home until it is fixed or removed: %v", path, err)
 	}
 	if found {
+		l.knowsItsAddress()
 		n.link, n.ended = &l, nil
 	}
 	home := ""
@@ -336,6 +342,7 @@ func (n *Node) Status() management.LinkStatus {
 		s.State, s.LinkedAt, s.Match = management.LinkLinked, &at, n.link.Match
 		s.Home = &management.LinkHome{CoreID: n.link.HomeID, Name: n.link.HomeName, Address: n.link.Address, Version: n.homeVer}
 		s.Connection, s.Since, s.LastError = n.connection, &since, n.lastErr
+		s.Addresses = n.addressViews(n.link)
 	case n.attempt != nil && n.attempt.id != "":
 		home, expires := n.attempt.home, n.attempt.expires
 		s.State, s.Home, s.Match, s.ExpiresAt = management.LinkWaiting, &home, n.attempt.match, &expires
@@ -483,6 +490,7 @@ func (n *Node) approved(a *attempt, ans answer) {
 	}
 	l := &homeLink{HomeID: a.home.CoreID, HomeName: cmpOr(clean(ans.Name), a.home.Name), Address: a.home.Address, Token: ans.Token,
 		Name: a.name, CoreID: n.self.CoreID, Match: a.match, LinkedAt: second(n.now())}
+	l.knowsItsAddress()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.attempt != a {
@@ -548,9 +556,11 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 }
 
 func (n *Node) leave(ctx context.Context, l *homeLink) error {
-	r, err := n.reach(ctx, l, n.plainAllowed, errPlainRefused)
-	if err != nil {
-		return err
+	s := n.search(ctx, l.HomeID, n.waysHome(l))
+	defer s.stop()
+	r := s.next()
+	if r == nil {
+		return s.failed(n.lastAddress(l))
 	}
 	defer r.close()
 	return callWith(ctx, r.client, http.MethodDelete, r.address+devicePath, l.Token, nil, nil)
@@ -570,7 +580,7 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 		n.cancelConn()
 		n.cancelConn = nil
 	}
-	n.link, n.connection, n.lastErr, n.homeVer = nil, "", "", ""
+	n.link, n.connection, n.lastErr, n.homeVer, n.trouble = nil, "", "", "", nil
 	n.keys.drop()
 	n.settings.drop()
 	n.usage.drop()
@@ -611,6 +621,12 @@ func (n *Node) connect() {
 		defer n.wg.Done()
 		n.run(ctx, l)
 	}()
+}
+
+func (n *Node) saveLink(l *homeLink) {
+	if err := n.file.save(*l); err != nil {
+		log.Printf("error: link: the addresses of the home apply until this pluxy stops: %v", err)
+	}
 }
 
 func (n *Node) setConnection(l *homeLink, state, lastErr string) {
@@ -667,7 +683,7 @@ func (n *Node) run(ctx context.Context, l *homeLink) {
 		case <-ctx.Done():
 			return
 		case <-n.nudge:
-		case <-time.After(backoff):
+		case <-time.After(backoff/2 + rand.N(backoff/2)):
 		}
 		backoff = min(backoff*2, 60*time.Second)
 		n.setConnection(l, management.ConnectionConnecting, "")
@@ -681,43 +697,71 @@ type goneError struct{ why string }
 func (e *goneError) Error() string { return e.why }
 
 func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
-	dctx, cancel := context.WithTimeout(ctx, reachWithin)
-	defer cancel()
-	r, err := n.reach(dctx, l, n.plainAllowed, errPlainRefused)
-	if err != nil {
-		return false, connectError(err)
+	s := n.search(ctx, l.HomeID, n.waysHome(l))
+	defer s.stop()
+	for r := s.next(); r != nil; r = s.next() {
+		ws, hello, err := n.greet(ctx, l, r)
+		if gone := (*goneError)(nil); errors.As(err, &gone) {
+			return false, err
+		}
+		if err != nil {
+			r.close()
+			s.errs[r.address] = err
+			continue
+		}
+		s.stop()
+		n.noteTried(l, s.errs)
+		return true, n.stay(ctx, l, r, ws, hello)
 	}
-	defer r.close()
-	ws, resp, err := websocket.Dial(dctx, "ws"+strings.TrimPrefix(r.address, "http")+connectPath, &websocket.DialOptions{HTTPClient: r.client,
+	for address, err := range s.errs {
+		s.errs[address] = connectError(err)
+	}
+	n.noteTried(l, s.errs)
+	return false, s.failed(n.lastAddress(l))
+}
+
+func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Conn, message, error) {
+	ctx, cancel := context.WithTimeout(ctx, reachWithin)
+	defer cancel()
+	ws, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(r.address, "http")+connectPath, &websocket.DialOptions{HTTPClient: r.client,
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + l.Token}}, CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound) {
-			return false, forgotten(ctx, l, r, err)
+			return nil, message{}, forgotten(ctx, l, r, err)
 		}
-		return false, connectError(err)
+		return nil, message{}, connectError(err)
 	}
-	defer ws.CloseNow()
 	ws.SetReadLimit(maxLeases)
-	if err := wsjson.Write(dctx, ws, message{Type: msgHello, CoreID: n.self.CoreID, Name: cmpOr(l.Name, n.self.Name), Version: n.self.Version, OS: n.self.OS}); err != nil {
-		return false, homeUnreachable(err)
-	}
 	var hello message
-	if err := wsjson.Read(dctx, ws, &hello); err != nil {
-		return false, homeUnreachable(err)
+	err = wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: n.self.CoreID, Name: cmpOr(l.Name, n.self.Name), Version: n.self.Version, OS: n.self.OS})
+	if err == nil {
+		err = wsjson.Read(ctx, ws, &hello)
 	}
-	if hello.Type == msgUnlinked {
-		return false, &goneError{why: cmpOr(clean(hello.Reason), EndedByHome)}
+	switch {
+	case err != nil:
+		err = homeUnreachable(err)
+	case hello.Type == msgUnlinked:
+		err = &goneError{why: cmpOr(clean(hello.Reason), EndedByHome)}
+	case hello.Type != msgHello || hello.CoreID != l.HomeID:
+		err = errors.New("the address answers as another pluxy than the home this one linked to")
 	}
-	if hello.Type != msgHello || hello.CoreID != l.HomeID {
-		return false, errors.New("the address answers as another pluxy than the home this one linked to")
+	if err != nil {
+		_ = ws.CloseNow()
+		return nil, message{}, err
 	}
+	return ws, hello, nil
+}
+
+func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Conn, hello message) error {
+	defer ws.CloseNow()
+	n.arrived(l, r)
 	n.mu.Lock()
 	if n.link == l {
 		n.homeVer = clean(hello.Version)
 	}
 	n.mu.Unlock()
 	n.setConnection(l, management.ConnectionOnline, "")
-	log.Printf("link: connected to %s (%s)", l.HomeName, l.Address)
+	log.Printf("link: connected to %s (%s)", l.HomeName, r.address)
 	p := &peer{ws: ws}
 	sctx, scancel := context.WithCancelCause(ctx)
 	defer scancel(nil)
@@ -766,8 +810,8 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 					return
 				}
 			case <-t.C:
-				if a := r.plainTo.Load(); a != nil && !n.plainAllowed(sctx, *a) {
-					scancel(errPlainRefused)
+				if !r.allowedStill(sctx) {
+					scancel(r.refused)
 					return
 				}
 				if err := p.send(sctx, message{Type: msgPing}); err != nil {
@@ -777,26 +821,22 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 			}
 		}
 	}()
-	err = p.serve(sctx, n.fromHome(p, l), heard)
-	if errors.Is(context.Cause(sctx), errPlainRefused) {
-		log.Printf("link: closed the connection to %s (%s): %v", l.HomeName, l.Address, errPlainRefused)
-		return true, errPlainRefused
-	}
-	if errors.Is(context.Cause(sctx), errHomeSilent) {
-		log.Printf("link: closed the connection to %s (%s): %v", l.HomeName, l.Address, errHomeSilent)
-		return true, errHomeSilent
+	err := p.serve(sctx, n.fromHome(p, l), heard)
+	if cause := context.Cause(sctx); cause != nil && (errors.Is(cause, r.refused) || errors.Is(cause, errHomeSilent)) {
+		log.Printf("link: closed the connection to %s (%s): %v", l.HomeName, r.address, cause)
+		return cause
 	}
 	if gone := (*goneError)(nil); errors.As(err, &gone) {
-		return true, err
+		return err
 	}
 	var closeErr websocket.CloseError
 	if errors.As(err, &closeErr) && (closeErr.Code == websocket.StatusGoingAway || closeErr.Code == websocket.StatusNormalClosure) {
-		return true, closeErr
+		return closeErr
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
-		return true, nil
+		return nil
 	}
-	return true, homeUnreachable(err)
+	return homeUnreachable(err)
 }
 
 func (n *Node) fromHome(p *peer, l *homeLink) handlers {
@@ -815,6 +855,10 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			}
 			return nil
 		},
+		msgAddresses: on(func(_ context.Context, m addressesMessage) error {
+			n.keepAddresses(l, m.Addresses)
+			return nil
+		}),
 		msgKeys: on(func(_ context.Context, m keysMessage) error {
 			n.keep(l, func() { n.keys.set(l.HomeID, m.HomeKeys) })
 			return nil

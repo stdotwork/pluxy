@@ -647,6 +647,12 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		if s.LastError != "" && s.Connection != management.ConnectionOnline {
 			x.printf("last error: %s\n", x.cell(s.LastError))
 		}
+		if len(s.Addresses) > 1 {
+			x.printf("addresses of your home:\n")
+			for _, a := range s.Addresses {
+				x.printf("  %s\n", homeAddressLine(x, a))
+			}
+		}
 		if s.LinkedAt != nil {
 			x.printf("linked: %s, match %s\n", s.LinkedAt.Local().Format(time.DateTime), s.Match)
 		}
@@ -675,6 +681,23 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		}
 	}
 	x.printf("this pluxy: %s, core id %s\n", x.cell(s.Name), s.CoreID)
+}
+
+func homeAddressLine(x *invocation, a management.LinkAddress) string {
+	line := x.cell(a.URL)
+	switch a.Kind {
+	case management.AddressHome:
+		line += " (home network)"
+	case management.AddressTailnet:
+		line += " (Tailscale)"
+	}
+	switch {
+	case a.InUse:
+		return line + ", in use"
+	case a.Error != "":
+		return line + ": " + x.cell(a.Error)
+	}
+	return line
 }
 
 func runHomeTakeOver(x *invocation) error {

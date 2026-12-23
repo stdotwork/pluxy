@@ -94,7 +94,7 @@ func TestTheTokenGoesToTheMachineThatAnsweredAsTheHome(t *testing.T) {
 	restartNode(t, p, func(n *Node) {
 		n.resolve, n.dialIP = f.resolve, f.dial
 		n.SetEncrypts(f.encrypts)
-		n.link.Address = "http://home.tail.test"
+		n.link.Address, n.link.Addresses = "http://home.tail.test", nil
 	})
 	eventually(t, "the device is online", func() bool { return online(p.node) })
 	if d := f.dials(); slices.ContainsFunc(d, func(a string) bool { return a != "100.100.5.5:80" }) {

@@ -180,7 +180,7 @@ func (c *homeConn) poke() {
 }
 
 func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
-	var sentLeases, sentKeys, sentSettings uint64
+	var sentLeases, sentKeys, sentSettings, sentAddresses uint64
 	for {
 		select {
 		case <-ctx.Done():
@@ -192,6 +192,9 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
 		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysOut)
 		if err == nil {
 			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, settingsOut)
+		}
+		if err == nil {
+			err = sendCopy(ctx, h, c, &h.sharedAddresses, &sentAddresses, addressesOut)
 		}
 		if err != nil {
 			c.end("")

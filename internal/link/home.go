@@ -60,6 +60,7 @@ type Home struct {
 	onChange func()
 	onUsage  func(device, name string, records []json.RawMessage) (int, error)
 	onMove   func(device, move string, account json.RawMessage) (string, error)
+	onOnline func()
 
 	ctx      context.Context
 	stop     context.CancelFunc
@@ -79,12 +80,15 @@ type Home struct {
 	keys           []LentKey
 	sharedKeys     sharedCopy[HomeKeys]
 	sharedSettings sharedCopy[HomeSettings]
-	timer          *time.Timer
+
+	sharedAddresses sharedCopy[[]management.HomeAddress]
+
+	timer *time.Timer
 }
 
 func NewHome(path string, self Self) *Home {
 	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, storing: map[string]*sync.Mutex{},
-		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}}
+		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}, sharedAddresses: sharedCopy[[]management.HomeAddress]{equal: slices.Equal[[]management.HomeAddress]}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
 	return h
 }
@@ -129,6 +133,22 @@ func (h *Home) OnAsk(f func(device, account string)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.onAsk = f
+}
+
+func (h *Home) OnOnline(f func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onOnline = f
+}
+
+func (h *Home) AnyOnline() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.conns) > 0
+}
+
+func (h *Home) ShareAddresses(addresses []management.HomeAddress) {
+	h.share(func() bool { return h.sharedAddresses.share(slices.Clone(addresses)) })
 }
 
 func (h *Home) OnChange(f func()) {
@@ -589,9 +609,13 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 		}
 	}
 	h.changed()
+	online := h.onOnline
 	h.mu.Unlock()
 	if old != nil {
 		go old.end("connected again")
+	}
+	if online != nil {
+		online()
 	}
 	return true
 }

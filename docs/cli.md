@@ -1200,7 +1200,9 @@ and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `PO
 
 ### `pluxy link status`
 
-Whether this pluxy is linked to a home, and its connection to it.
+Whether this pluxy is linked to a home, and its connection to it. When it knows several addresses
+of its home, it lists them, with the one in use and why the others did not work the last time it
+looked ([link.md](link.md#the-addresses-a-device-knows)).
 
 ### `pluxy unlink`
 

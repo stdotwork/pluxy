@@ -70,6 +70,7 @@ func (c *Core) startLink() {
 		go c.resumeMoves()
 	})
 	c.home.OnMove(c.homeAcceptsMove)
+	c.home.OnOnline(c.pokeAddresses)
 	c.useHomeKeys(c.node.HomeKeys())
 	c.node.OnKeys(c.useHomeKeys)
 	c.node.OnSettings(c.homeSettingsChanged)
@@ -93,6 +94,11 @@ func (c *Core) startLink() {
 	go func() {
 		defer c.bgWG.Done()
 		c.applyHomeSettings(c.bgCtx)
+	}()
+	c.bgWG.Add(1)
+	go func() {
+		defer c.bgWG.Done()
+		c.tellDevicesAddresses(c.bgCtx)
 	}()
 }
 

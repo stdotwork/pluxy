@@ -12,6 +12,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 const (
@@ -54,6 +56,8 @@ const (
 	msgLeaseAsk = "lease.ask"
 	msgMissing  = "providers.missing"
 	msgStatus   = "status"
+
+	msgAddresses = "addresses"
 )
 
 type Self struct {
@@ -86,6 +90,15 @@ type leaseAsk struct {
 type missingMessage struct {
 	Type       string   `json:"type"`
 	Extensions []string `json:"extensions"`
+}
+
+type addressesMessage struct {
+	Type      string                   `json:"type"`
+	Addresses []management.HomeAddress `json:"addresses"`
+}
+
+func addressesOut(addresses []management.HomeAddress) any {
+	return addressesMessage{Type: msgAddresses, Addresses: addresses}
 }
 
 type peer struct {

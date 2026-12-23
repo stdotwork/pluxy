@@ -80,7 +80,7 @@ func linkedAt(t *testing.T, host string, f *fakeNetwork, encrypts bool) (*Node, 
 	}
 	n.mu.Lock()
 	moved := *n.link
-	moved.Address = "http://" + net.JoinHostPort(host, port)
+	moved.Address, moved.Addresses = "http://"+net.JoinHostPort(host, port), nil
 	n.link = &moved
 	n.mu.Unlock()
 	return n, &moves
@@ -313,7 +313,7 @@ func TestAMoveToAnHTTPSHomeThatNeverConnectsSentNothing(t *testing.T) {
 	n := p.node
 	n.mu.Lock()
 	moved := *n.link
-	moved.Address = "https://" + address
+	moved.Address, moved.Addresses = "https://"+address, nil
 	n.link = &moved
 	n.mu.Unlock()
 	_, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))

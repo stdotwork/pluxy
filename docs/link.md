@@ -145,7 +145,7 @@ When the home approves a request it makes a **link token** for the device: `pxd_
 bits. The home keeps only the token's SHA-256 in `state/devices.json`, with the device's core id,
 name, operating system, version, match phrase, when it linked, when it was last seen and the
 address it last connected from. The device keeps the token in `state/home-link.json`, with the
-home's core id, name and address. Both files are readable by their owner only (mode 0600).
+home's core id, name and [addresses](#the-addresses-a-device-knows). Both files are readable by their owner only (mode 0600).
 
 A link token opens the link routes below and nothing else: it is not a management key, and the
 management API refuses it.
@@ -177,6 +177,7 @@ never gives that computer its token; `last_error` says what answered. Each side 
 | `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
 | `{"type": "keys", "client", "quota"}` | home | the home's client keys and quota keys, whole: sent when the device connects and again each time one is added, removed or renamed. Each is `{"id", "sha256", "masked", "label"}`: its ID and label as `pluxy key list` shows them on the home, its masked form, and the SHA-256 of the key in hex, never the key itself. The device keeps exactly these, as below |
 | `{"type": "settings", "format", "config", "packages"}` | home | the settings the home owns, whole: sent when the device connects and again each time one changes. `format` is `1`; a device ignores a `format` it does not know and keeps what it had. `config` is a JSON object, at most 1 MiB, in the config file's own keys: the home's `routing` section and, for each extension with model names, its `model_alias` and `excluded_models` under `extensions`. `packages` lists the packages installed on the home (at most 256), each `{"id", "enabled", "version"}`: `version` is the version the home runs, left out for a package the home runs as a trial. The device keeps exactly these, as below, and leaves out a `version` that is not a valid version; a home that sends no `version` (an older one) is followed as before, without versions |
+| `{"type": "addresses", "addresses"}` | home | the home's addresses, whole, each `{"url", "kind"}`: sent once the home knows them after the device connects, and again each time one changes ([below](#the-addresses-a-device-knows)). An older device ignores the message |
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "status", "accounts", "more_accounts", "packages", "more_packages"}` | device | the device's accounts and packages and their state, whole: sent when the device connects and again when one changes, at most every 5 seconds. Each account is `{"id", "name", "label", "extension", "source", "state", "reason", "disabled"}`, as `GET /accounts` on the device gives them (`source` is `home` for an account the home lends, `login` or `config` for its own; `state` is its health), each package `{"id", "version", "state", "error"}`. The device sends at most 200 accounts and 100 packages, in ID order, fewer when the message would pass 60 KiB, and counts the rest in `more_accounts` and `more_packages`; it cuts each text to 128 characters (300 for `reason` and `error`). The home checks the same limits, keeps the last report in memory until it stops or the device is removed, and shows it read-only ([`GET /devices`](management-api.md#devices-and-home-link) `status`, `pluxy device show`). An older home ignores the message |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
@@ -185,7 +186,8 @@ never gives that computer its token; `last_error` says what answered. Each side 
 | `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and always right after `hello`: the device sends no `usage` until that first one comes ([below](#usage-a-device-sends-its-home)) |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
-to 60 seconds. A request that meets a lent account whose token ran out makes the device check its
+to 60 seconds, less a random part of up to half, so devices that lost their home together do not
+all come back at the same moment. Each try looks at every address it knows. A request that meets a lent account whose token ran out makes the device check its
 link at once, at most once every 5 seconds however many requests come. While it waits to reconnect,
 it tries now, and later waits grow as before. While it is online it sends a ping, and closes the
 connection and reconnects when no message comes within 3 seconds; a connection made in the last 10
@@ -662,6 +664,37 @@ address again, then connects again. A core id is no secret, so over plain `http`
 home, or that carries the traffic, can still read the device's token: use plain `http` only on a
 network you trust. Link calls go to the home directly,
 never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
+
+### The addresses a device knows
+
+A home can move: a router gives it another address, its port changes, Tailscale is installed later
+or stops. So a device keeps more than the address it linked at, in `state/home-link.json`:
+
+- the address a person gave `pluxy link`, for as long as the link lasts;
+- the addresses its home gives ([below](#addresses-the-home-gives)), at most 12. The home sends them
+  over the connection: once the device connects, when the config or a share changes, and when it
+  finds others, which it looks for every 5 minutes. When the listen address or TLS changes in the config
+  but waits for a restart, it sends the addresses it will have then too;
+- the address it uses, and the last 4 others that worked, for a home that no longer lists them.
+
+To connect, the device asks every address it knows at once for its `/.well-known/pluxy`, for at
+most 15 seconds. Of those that answer with its home's core id it takes the most direct one: the
+home network before a tailnet, a tailnet before the rest, and of two alike the one that worked last.
+It waits at most 0.3 seconds for a better one once an address has answered. When the connection
+with the token then fails, it goes on to the next. It stays on a connection that works, also when a
+more direct address appears. `pluxy unlink` finds the home the same way; so does a move, among the
+addresses that are safe for one.
+
+An address is only a hint, and never lowers the protection the person chose. The checks above
+hold for each. An `http` address that the home gave, and no person, is used only while a network
+method encrypts it, with one exception: when the address a person gave is itself plain `http` on
+the home network, and the device has connected there, the home's other addresses on the home
+network are used too. So a device that linked over `https` or a tailnet never goes to the home over
+plain `http` on a local network by itself; `pluxy link status` says so at that address.
+
+`pluxy link status` lists the addresses when there are several, with the one in use and why the
+others did not work. A device of an older pluxy keeps using the one address it linked at, and one
+linked to an older home knows only that address.
 
 ### Addresses the home gives
 

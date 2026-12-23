@@ -208,6 +208,39 @@ func (h *Home) serveMove(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 }
 
+func (n *Node) waysForAMove(ctx context.Context, l *homeLink) ([]way, error) {
+	addresses := []string{n.lastAddress(l)}
+	for _, w := range n.waysHome(l) {
+		if w.address != addresses[0] {
+			addresses = append(addresses, w.address)
+		}
+	}
+	var ways []way
+	var why error
+	for _, address := range addresses {
+		if err := n.MoveSafe(ctx, address); err == nil {
+			ways = append(ways, way{address: address, plain: n.sealed, refused: ErrMoveUnsafe})
+		} else if why == nil {
+			why = err
+		}
+	}
+	if len(ways) == 0 {
+		return nil, why
+	}
+	return ways, nil
+}
+
+func (n *Node) CanMove(ctx context.Context) error {
+	n.mu.Lock()
+	l := n.link
+	n.mu.Unlock()
+	if l == nil {
+		return ErrNotLinked
+	}
+	_, err := n.waysForAMove(ctx, l)
+	return err
+}
+
 func (n *Node) MoveAccount(ctx context.Context, id, move string, account json.RawMessage) (string, error) {
 	n.mu.Lock()
 	l := n.link
@@ -215,11 +248,15 @@ func (n *Node) MoveAccount(ctx context.Context, id, move string, account json.Ra
 	if l == nil {
 		return "", ErrNotLinked
 	}
-	if err := n.MoveSafe(ctx, l.Address); err != nil {
+	ways, err := n.waysForAMove(ctx, l)
+	if err != nil {
 		return "", err
 	}
-	r, err := n.reach(ctx, l, n.sealed, ErrMoveUnsafe)
-	if err != nil {
+	s := n.search(ctx, l.HomeID, ways)
+	defer s.stop()
+	r := s.next()
+	if r == nil {
+		err := s.failed(ways[0].address)
 		if errors.Is(err, ErrMoveUnsafe) {
 			return "", ErrMoveUnsafe
 		}

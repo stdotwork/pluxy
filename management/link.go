@@ -193,7 +193,18 @@ type LinkEnded struct {
 	Message string    `json:"message,omitempty"`
 }
 
-// LinkStatus is this core's link to a home.
+// LinkAddress is one address of the home this core knows, in the order it prefers them: Kind is as
+// in HomeAddress, or empty until the first connection for an address a person gave. Error says why
+// the address did not work when this core last looked for its home.
+type LinkAddress struct {
+	URL   string `json:"url"`
+	Kind  string `json:"kind,omitempty"`
+	Given bool   `json:"given,omitempty"`
+	InUse bool   `json:"in_use,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// LinkStatus is this core's link to a home. Home's address is the one last connected through.
 type LinkStatus struct {
 	State      string     `json:"state"`
 	CoreID     string     `json:"core_id"`
@@ -206,6 +217,8 @@ type LinkStatus struct {
 	Since      *time.Time `json:"since,omitempty"`
 	LastError  string     `json:"last_error,omitempty"`
 	Ended      *LinkEnded `json:"ended,omitempty"`
+
+	Addresses []LinkAddress `json:"addresses,omitempty"`
 }
 
 type LinkToHomeRequest struct {
