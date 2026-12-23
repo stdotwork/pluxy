@@ -552,7 +552,8 @@ modalities, or an account that names its `models` itself, gets its images.
   the WebSocket (an answer of 400, 403, 404, 405, 426 or 501 to the upgrade, remembered for 10 minutes) or
   the message's size, gets the usual HTTP request. So does a turn whose dial failed another way; the
   next one dials again, after a 30 second pause when the failed dial took 2 seconds or more. A turn
-  is sent again only when the upstream refused it before its reply; one whose connection was lost is not.
+  is sent again only when the upstream refused it before its reply with `previous_response_not_found` or
+  `websocket_connection_limit_reached`; one whose connection was lost is not.
 - A provider whose upstream keeps failing is paused (`internal/route/pause.go`): after
   `routing.pause_provider_after` failures in a row across the accounts that send to the same
   upstream (an account's failures in one request count once until the upstream answers it, so a

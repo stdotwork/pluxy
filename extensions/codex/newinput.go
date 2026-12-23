@@ -259,7 +259,7 @@ func (p *sockets) send(ctx context.Context, req llm.Request, t *turn, ur *upstre
 			return nil, false, nil
 		case err != nil:
 			return nil, true, requestFailed(ctx, err)
-		case !again && refusesContinuation(resp, refusal, last != nil):
+		case !again && holdsNoResponse(refusal, last != nil):
 			resp.Body.Close()
 			continue
 		case refusal == connectionLimitReached:
@@ -279,12 +279,6 @@ func keepsRefusingSockets(err error) bool {
 
 const connectionLimitReached = "websocket_connection_limit_reached"
 
-func refusesContinuation(resp *http.Response, code string, continued bool) bool {
-	switch code {
-	case connectionLimitReached:
-		return true
-	case openairesponses.CodePreviousResponseNotFound:
-		return continued
-	}
-	return continued && resp.StatusCode == http.StatusBadRequest
+func holdsNoResponse(code string, continued bool) bool {
+	return code == connectionLimitReached || continued && code == openairesponses.CodePreviousResponseNotFound
 }

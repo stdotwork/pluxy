@@ -461,7 +461,6 @@ func TestNotFoundSendsTheWholeConversationOnce(t *testing.T) {
 		"not found with a 409":     strings.Replace(notFoundFrame, "400", "409", 1),
 		"not found with a 500":     strings.Replace(notFoundFrame, "400", "500", 1),
 		"60 minutes are up":        limitFrame,
-		"no such tool call":        `{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"No tool call found for function call output with call_id call_1."}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			u, plain := newStatefulUpstream(t), newStatefulUpstream(t)
@@ -525,24 +524,47 @@ func TestRefusedWholeConversationIsNotSentAgain(t *testing.T) {
 }
 
 func TestOtherRefusalsOfAContinuationReachTheClient(t *testing.T) {
-	for _, status := range []int{http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests, http.StatusInternalServerError} {
-		u := newStatefulUpstream(t)
-		u.script = func(n int) *upstreamReply {
-			if n == 2 {
-				return &upstreamReply{frames: []string{fmt.Sprintf(`{"type":"error","status":%d,"error":{"message":"no"}}`, status)}}
+	refusal := func(status int, fields string) string {
+		return fmt.Sprintf(`{"type":"error","status":%d,"error":{"message":"no"%s}}`, status, fields)
+	}
+	for name, tc := range map[string]struct {
+		frame  string
+		status int
+	}{
+		"plain 400":                    {refusal(400, ""), 400},
+		"400 for a tool call it lacks": {refusal(400, `,"type":"invalid_request_error","param":"input"`), 400},
+		"400 with another code":        {refusal(400, `,"code":"context_length_exceeded"`), 400},
+		"400 naming only the param":    {refusal(400, `,"param":"previous_response_id"`), 400},
+		"404":                          {refusal(404, ""), 404},
+		"409":                          {refusal(409, ""), 409},
+		"429":                          {refusal(429, ""), 429},
+		"500":                          {refusal(500, ""), 500},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := newStatefulUpstream(t)
+			u.script = func(n int) *upstreamReply {
+				if n == 2 {
+					return &upstreamReply{frames: []string{tc.frame}}
+				}
+				return nil
 			}
-			return nil
-		}
-		p := testSockets(t, nil)
-		c := newClaudeConversation()
-		mustTurn(t, p, newInputAccount(u, true), c)
-		c.answered(1, "a")
-		if _, err := runTurnOn(context.Background(), p, newInputAccount(u, true), c.request(t)); err == nil {
-			t.Errorf("%d: the client got no error", status)
-		}
-		if got := u.kinds(); got != "whole new" {
-			t.Errorf("%d: sent %s", status, got)
-		}
+			p := testSockets(t, nil)
+			c := newClaudeConversation()
+			mustTurn(t, p, newInputAccount(u, true), c)
+			c.answered(1, "a")
+			_, err := runTurnOn(context.Background(), p, newInputAccount(u, true), c.request(t))
+			var e *llm.Error
+			if !errors.As(err, &e) || e.Status != tc.status {
+				t.Errorf("the client got %+v, want the upstream's %d", err, tc.status)
+			}
+			if got := u.kinds(); got != "whole new" {
+				t.Errorf("sent %s, want no second attempt", got)
+			}
+			mustTurn(t, p, newInputAccount(u, true), c)
+			if got := u.kinds(); got != "whole new whole" {
+				t.Errorf("sent %s, want the next turn whole", got)
+			}
+		})
 	}
 }
 

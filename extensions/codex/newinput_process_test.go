@@ -93,7 +93,7 @@ func TestContinuedTurnsEndAsOverHTTP(t *testing.T) {
 		{name: "signed out", socket: []string{wrapped("401", `{"code":"token_expired","message":"token expired"}`, `{}`)},
 			http: refusedOverHTTP(401, `{"code":"token_expired","message":"token expired"}`, nil), last: llm.EventError, code: llm.CodeAuth, attempts: "whole new"},
 		{name: "too long", socket: []string{wrapped("400", tooLong, `{}`)}, http: refusedOverHTTP(400, tooLong, nil),
-			last: llm.EventError, code: llm.CodeInvalidRequest, attempts: "whole new whole"},
+			last: llm.EventError, code: llm.CodeInvalidRequest, attempts: "whole new"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run := func(on bool) (*statefulUpstream, []llm.Event, *llm.Quota) {
@@ -136,7 +136,7 @@ func TestContinuedTurnsEndAsOverHTTP(t *testing.T) {
 	t.Run("foreign reasoning is left out", func(t *testing.T) {
 		u := newStatefulUpstream(t)
 		u.script = func(n int) *upstreamReply {
-			if n == 2 || n == 3 {
+			if n == 2 {
 				return &upstreamReply{frames: []string{wrapped("400", `{"type":"invalid_request_error","code":"invalid_encrypted_content","message":"The encrypted content could not be verified."}`, `{}`)}}
 			}
 			return nil
@@ -148,10 +148,10 @@ func TestContinuedTurnsEndAsOverHTTP(t *testing.T) {
 		if last := events[len(events)-1]; last.Type != llm.EventFinish {
 			t.Fatalf("ended with %+v", last.Error)
 		}
-		if got := u.kinds(); got != "whole new whole whole" {
+		if got := u.kinds(); got != "whole new whole" {
 			t.Fatalf("sent %s", got)
 		}
-		for _, item := range u.sent()[3].conversation {
+		for _, item := range u.sent()[2].conversation {
 			if strings.Contains(string(item), "encrypted_content") {
 				t.Errorf("the last request still has %s", item)
 			}

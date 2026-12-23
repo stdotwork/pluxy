@@ -696,11 +696,12 @@ decide. Two built-in extensions resend once, before any content has been sent to
 - Codex drops encrypted reasoning items and resends on an upstream HTTP 400 that refuses foreign
   encrypted reasoning (`invalid_encrypted_content`, or a message that the encrypted content could
   not be verified or decrypted), unless `drop_policy` is `reject`. With an account's
-  `send_only_new_input` on, a turn that sent only its new input is also resent once, whole, when it
-  is refused before the reply starts with a 400 or with the code `previous_response_not_found`; so
-  is any turn refused with `websocket_connection_limit_reached`. When that second attempt is
-  refused with `websocket_connection_limit_reached` too, the turn goes over HTTP, a third time. The
-  upstream ran none of the refused ones.
+  `send_only_new_input` on, a turn that sent only its new input and is refused before the reply starts
+  with the code `previous_response_not_found` is also resent once, whole; so is any turn refused with
+  `websocket_connection_limit_reached`. When that second attempt is refused with
+  `websocket_connection_limit_reached` too, the turn goes over HTTP, a third time. Any other refusal
+  of such a turn, a 400 without one of these codes included, is not a reason to send it whole: it is
+  reported as it came, and the conversation's next turn is sent whole.
 - Claude removes the web search calls, results and citations with encrypted content and resends on
   an upstream HTTP 400 whose message is one of Anthropic's three for search content it cannot
   decrypt (`Invalid encrypted_content in search_result block`, `Invalid encrypted_index in text
