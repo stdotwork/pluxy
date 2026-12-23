@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -270,9 +271,9 @@ func TestWrongTokensAreRefusedAndLockTheCallerOut(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	var last *http.Response
-	for range 6 {
+	for i := range 6 {
 		req, _ := http.NewRequest(http.MethodGet, p.srv.URL+connectPath, nil)
-		req.Header.Set("Authorization", "Bearer pxd_wrong")
+		req.Header.Set("Authorization", fmt.Sprintf("Bearer pxd_wrong%d", i))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -403,8 +404,8 @@ func TestARightRequestSecretDoesNotClearWrongTokens(t *testing.T) {
 	}
 	blocked := false
 	for round := 0; round < 3 && !blocked; round++ {
-		for range 4 {
-			resp, _ := linkCall(t, http.MethodGet, p.srv.URL+connectPath, "pxd_wrong", nil)
+		for i := range 4 {
+			resp, _ := linkCall(t, http.MethodGet, p.srv.URL+connectPath, fmt.Sprintf("pxd_wrong%d-%d", round, i), nil)
 			blocked = blocked || resp.StatusCode == http.StatusForbidden
 		}
 		resp, _ := linkCall(t, http.MethodGet, p.srv.URL+requestsPath+"/"+r.ID, r.Secret, nil)

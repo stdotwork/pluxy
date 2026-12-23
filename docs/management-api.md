@@ -162,13 +162,15 @@ through such a proxy at `127.0.0.1` too ([link.md](link.md#addresses-the-home-gi
 forward run as root (below), or a `tailscaled` in userspace networking, the caller writes that
 header itself, so it could name any address, another device's included.
 
-**Wrong keys.** Five wrong keys in a row from one other-machine client block that client for 30
+**Wrong keys.** Five different wrong keys in a row from one other-machine client block that client for 30
 minutes: every call, with any key, is 403 `blocked` with a `Retry-After` header before its key is
-checked, and core logs a line naming the client. A right key clears the count. A count is forgotten
+checked, and core logs a line naming the client. The same wrong key sent again is 401 each time and
+adds nothing to a count that still holds it, here and in every count below, so a panel or a script
+left running with a replaced key does not block its computer. A right key clears the count. A count is forgotten
 after 2 hours without a failure. An IPv6 client is counted by its /64 block. A call with no key at
 all is 401 `unauthorized` and does not count. A call from this machine that sends core's local key is
 never counted or blocked. Any other key from this machine is counted on a count of its own, and five
-wrong ones in a row block that caller for 10 seconds (403 `blocked`, with `Retry-After: 10`), before
+different wrong ones in a row block that caller for 10 seconds (403 `blocked`, with `Retry-After: 10`), before
 the key is checked, so guesses cost no more than one in two seconds; a right management key clears
 that count. Every caller on this machine shares that one count, whatever loopback address it
 uses. A wrong token on a home's link routes counts toward the per-address count of other-machine
@@ -232,7 +234,8 @@ as passed on, and its wrong keys go on the same count of 50.
   At most two bcrypt checks run at a time, so a burst of wrong keys cannot take every CPU. A call
   that waits 2 seconds for its turn is 503 `unavailable` ("core is busy checking management keys;
   try again") and does not count as a wrong key. Core's local key and keys already remembered never
-  wait. A call from a blocked client is refused before its key is checked.
+  wait. Nor does a wrong key that a count of its caller still holds: until the hash changes, core
+  refuses it by its SHA-256 digest, without bcrypt. A call from a blocked client is refused before its key is checked.
 - **Core's local key.** At each start, before it serves, core writes a new random key to
   `state/local-management-key` beside its config, readable by your user only, and removes it at a
   clean stop. Core takes it as a management key only in a call from this machine, as above; from

@@ -292,7 +292,8 @@ Serve, each caller is counted by the address the proxy names, and all of them ar
 together, 50 to a block. With Tailscale in userspace networking, every tailnet device reaches core
 from `127.0.0.1`; the wrong keys of those core cannot name (below) go on that shared count. A right key does not clear a shared count, since that would give a guesser 49 more tries
 after every legitimate call. Instead the count forgets one wrong key every 36 seconds, the rate the
-30-minute block allows anyway. One device retrying a stale key faster than that can keep every
+30-minute block allows anyway. A wrong key the count still holds is not counted again, so a device
+retrying a stale key blocks nobody. One device sending new wrong keys faster than that can keep every
 device Tailscale passes on blocked; that is the price of not letting peers guess without limit.
 Pull request [#1835](https://github.com/stdotwork/pluxy/commit/4dc23d5df6ded0b1188708883328e680f65c44f2). See [management-api.md](../management-api.md#where-a-call-comes-from).
 

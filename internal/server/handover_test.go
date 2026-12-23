@@ -93,9 +93,9 @@ func TestManagementKeysTailscaleHandsOverGoOnOneCountOfFiftyThatARightKeyKeeps(t
 	for i := range lockoutProxyFailures - 1 {
 		var w *httptest.ResponseRecorder
 		if i%2 == 0 {
-			w = lockoutCall(m, "127.0.0.1", "wrong")
+			w = lockoutCall(m, "127.0.0.1", anotherWrongKey())
 		} else {
-			w = proxiedCall(m, fmt.Sprintf("198.51.100.%d", i), "wrong")
+			w = proxiedCall(m, fmt.Sprintf("198.51.100.%d", i), anotherWrongKey())
 		}
 		if w.Code != http.StatusUnauthorized {
 			t.Fatalf("wrong management key %d Tailscale handed over answered %d %s, want 401", i+1, w.Code, w.Body)
@@ -104,7 +104,7 @@ func TestManagementKeysTailscaleHandsOverGoOnOneCountOfFiftyThatARightKeyKeeps(t
 	if w := lockoutCall(m, "127.0.0.1", "right-key"); w.Code != http.StatusNoContent {
 		t.Fatalf("the right key after %d wrong ones Tailscale handed over: %d %s, want 204", lockoutProxyFailures-1, w.Code, w.Body)
 	}
-	lockoutCall(m, "127.0.0.1", "wrong")
+	lockoutCall(m, "127.0.0.1", anotherWrongKey())
 	if w := lockoutCall(m, "127.0.0.1", "right-key"); w.Code != http.StatusForbidden || w.Header().Get("Retry-After") != "1800" {
 		t.Errorf("the right key after %d wrong ones Tailscale handed over, a right one between: %d %s, Retry-After %q; want 403 and 1800", lockoutProxyFailures, w.Code, w.Body, w.Header().Get("Retry-After"))
 	}

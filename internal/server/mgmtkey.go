@@ -108,23 +108,31 @@ type KeyCheck struct {
 func NewKeyCheck() *KeyCheck { return &KeyCheck{compare: bcrypt.CompareHashAndPassword} }
 
 func (k *KeyCheck) Matches(stored, sent string) bool {
-	ok, _ := k.check(stored, sent, untilFree)
+	ok, _ := k.check(stored, sent, k.compare, untilFree)
 	return ok
 }
 
-func (k *KeyCheck) MatchesSoon(stored, sent string) (bool, error) {
-	return k.check(stored, sent, keySlotWait)
+func (k *KeyCheck) MatchesSoon(stored, sent string, refusedBefore func() bool) (bool, error) {
+	if refusedBefore() {
+		return false, nil
+	}
+	return k.check(stored, sent, func(hash, key []byte) error {
+		if refusedBefore() {
+			return bcrypt.ErrMismatchedHashAndPassword
+		}
+		return k.compare(hash, key)
+	}, keySlotWait)
 }
 
-func (k *KeyCheck) check(stored, sent string, wait time.Duration) (bool, error) {
+func (k *KeyCheck) check(stored, sent string, compare func(hash, key []byte) error, wait time.Duration) (bool, error) {
 	if !IsKeyHash(stored) || sent == "" {
-		return keyMatches(stored, sent, k.compare, wait)
+		return keyMatches(stored, sent, compare, wait)
 	}
 	d := sha256.Sum256([]byte(sent))
 	if k.remembered(stored, d) {
 		return true, nil
 	}
-	ok, err := keyMatches(stored, sent, k.compare, wait)
+	ok, err := keyMatches(stored, sent, compare, wait)
 	if ok {
 		k.remember(stored, d)
 	}

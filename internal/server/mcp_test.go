@@ -146,7 +146,7 @@ func TestWrongAgentKeysAreBlockedOnTheirOwnCount(t *testing.T) {
 	h, _ := mcpTestHandler(t)
 	const from = "198.51.100.30"
 	for range lockoutFailures {
-		if w := mcpRequest(h, http.MethodPost, from, "pa-guess", mcpTestStatus, nil); w.Code != http.StatusUnauthorized {
+		if w := mcpRequest(h, http.MethodPost, from, anotherWrongKey(), mcpTestStatus, nil); w.Code != http.StatusUnauthorized {
 			t.Fatalf("a wrong agent key: %d %s", w.Code, w.Body)
 		}
 	}
@@ -161,7 +161,7 @@ func TestWrongAgentKeysAreBlockedOnTheirOwnCount(t *testing.T) {
 		t.Errorf("a quota key from the same address: %d, want 200", w.Code)
 	}
 	for range lockoutFailures + 1 {
-		if w := mcpRequest(h, http.MethodPost, "127.0.0.1", "pa-guess", mcpTestStatus, nil); w.Code != http.StatusUnauthorized {
+		if w := mcpRequest(h, http.MethodPost, "127.0.0.1", anotherWrongKey(), mcpTestStatus, nil); w.Code != http.StatusUnauthorized {
 			t.Fatalf("a wrong agent key from core's own computer: %d", w.Code)
 		}
 	}
@@ -216,7 +216,7 @@ func TestWrongAgentKeysTailscaleHandsOverAreCountedTogether(t *testing.T) {
 	fakeTailscaleHandOver(t, true)
 	h, _ := mcpTestHandler(t)
 	for i := range lockoutProxyFailures {
-		if w := mcpRequest(h, http.MethodPost, "127.0.0.1", "pa-guess", mcpTestStatus, nil); w.Code != http.StatusUnauthorized {
+		if w := mcpRequest(h, http.MethodPost, "127.0.0.1", anotherWrongKey(), mcpTestStatus, nil); w.Code != http.StatusUnauthorized {
 			t.Fatalf("wrong agent key %d Tailscale handed over: %d %s, want 401", i+1, w.Code, w.Body)
 		}
 	}
