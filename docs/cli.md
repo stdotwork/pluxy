@@ -533,7 +533,7 @@ With `--json` it prints core's reply unchanged.
 
 ### `pluxy status`
 
-Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), the devices asking to link to this pluxy (each with its match phrase and the command that approves it), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build (and, on a line of its own, this `pluxy`'s version when it is not core's), and each package rule with how often it ran,
+Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build (and, on a line of its own, this `pluxy`'s version when it is not core's), and each package rule with how often it ran,
 matched, refused a request and ran past its package's time budget, and whether core has paused the
 package's rules after repeated overruns. Each program hook follows: its phase and mode, how often it
 was called, refused, ran past its budget, found no free connection in time, failed and, for a reply
@@ -544,6 +544,8 @@ time and failed, how often core did not ask it while its breaker was open (those
 too), its p50 and p99 time, whether its breaker is open, and its last failure. When
 `routing.strategy` names a package's strategy that no package that is turned on offers, it says so
 and which built-in strategy routes meanwhile. The line `answers at <address>` says where core answers now; when the config holds another address that waits for a restart, it adds `<address> is saved for the next restart` (and, when core can restart itself, that running `pluxy restart` applies it).
+The devices asking to link to this pluxy are listed too, each with its match phrase and the command
+that approves it.
 
 ### `pluxy reload`
 
