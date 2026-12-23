@@ -43,7 +43,6 @@ import {
 } from "../ui";
 import {
   AgentToolsLine,
-  agentToolsLeftText,
   agentToolsProblemText,
   choiceFor,
   showsAgentTools,
@@ -680,9 +679,10 @@ export function ConnectButtons(props: {
               connectedText(tool, r),
               ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem))] : []),
             ].join(" ")
-          : [disconnectedText(r), ...(toolsProblem ? [agentToolsLeftText(p.text(toolsProblem))] : [])].join(
-              " ",
-            ),
+          : [
+              disconnectedText(r),
+              ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem), "disconnect")] : []),
+            ].join(" "),
       verb: verb.current,
     });
     props.onChanged();
