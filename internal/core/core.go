@@ -21,7 +21,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/internal/buildinfo"
 	"github.com/stdotwork/pluxy/internal/catalogue"
@@ -88,7 +87,7 @@ type snapshot struct {
 	routers           []packageRouters
 	commands          []packageCommands
 	routedAt          time.Time
-	errorRedactor     *protocol.Redactor
+	errorSecrets      *errorSecrets
 }
 
 type packageHooks struct {
@@ -236,11 +235,11 @@ func Start(opts Options) (*Core, error) {
 	c.lender = newLender(c)
 	c.lentProviders = newLentProviders(c)
 	c.loadPublicKey()
-	c.opts.Host.ConfigSecrets = func() *protocol.Redactor {
+	c.opts.Host.HideConfigKeys = func(ev llm.Event) llm.Event {
 		if s := c.cur.Load(); s != nil {
-			return s.errorRedactor
+			return s.errorSecrets.clean(ev)
 		}
-		return nil
+		return ev
 	}
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -388,25 +387,6 @@ func configSecrets(cfg *server.Config, localKey string, shape func(extension str
 		}
 	}
 	return cs
-}
-
-func tooShortToHideInErrors(secret string) bool {
-	return utf8.RuneCountInString(secret) < server.MinClientKeyRunes
-}
-
-func newErrorRedactor(secrets []*protocol.Credential) *protocol.Redactor {
-	var long []*protocol.Credential
-	for _, c := range secrets {
-		if c == nil {
-			continue
-		}
-		for _, s := range []string{c.APIKey, c.AccessToken, c.RefreshToken} {
-			if !slices.ContainsFunc(append(protocol.SecretParts(s, 1), s), tooShortToHideInErrors) {
-				long = append(long, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: s})
-			}
-		}
-	}
-	return protocol.NewRedactor(long...)
 }
 
 func configDir(configPath string) string {
@@ -809,7 +789,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		next.Usage = c.usage
 	}
 	secrets := configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential })
-	next.errorRedactor = newErrorRedactor(secrets)
+	next.errorSecrets = newErrorSecrets(secrets)
 	next.RequestLog = &server.RequestLog{Dir: c.logs.Dir(), All: cfg.Logs.RequestLog, ErrorMaxFiles: cfg.Logs.ErrorLogs(),
 		Redact: protocol.NewRedactor(secrets...), Trim: c.logs.Trim, Writer: c.logWriter}
 	router, err := route.New(cfg.Routing, c.configured(next), attempt, c.state)

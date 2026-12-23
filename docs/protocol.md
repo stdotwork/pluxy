@@ -1338,7 +1338,9 @@ runs on what core keeps or shows of a provider's words: an account's health and 
 a saved sign-in refusal (also when core loads a file written before), the lines `GET /logs` serves,
 and the title and body of a `notify` [host call](#host-calls). From an error on a call or a login,
 core first removes the keys and credentials of 16 characters or more its config file holds, such as
-its client keys, whatever their shape; shorter ones can be ordinary words or numbers.
+its client keys, whatever their shape, and the start of one that a limit on the text's length cut
+(from 4 characters, before the "…"); shorter ones, and short parts of a long one such as the user
+name in `alice:<key>`, can be ordinary words or numbers.
 
 The account's secrets for this rule are the credential's `api_key`, `access_token` and
 `refresh_token`, the value of each header named like a secret, the proxy's user name and

@@ -14,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -187,12 +188,45 @@ func TestErrorsKeepWordsThatAreAlsoAShortKeyInTheConfig(t *testing.T) {
 			Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "localhost"},
 			Headers:    map[string]string{"X-Gateway-Token": "claude-code"}},
 			{ID: "b", Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "QWERTYASDFGHZXCVBN"}}}}}}
-	r := newErrorRedactor(configSecrets(cfg, "", func(string) *protocol.CredentialShape { return nil }))
+	e := newErrorSecrets(configSecrets(cfg, "", func(string) *protocol.CredentialShape { return nil }))
 	const ordinary = "beta claude-code-20250219 refused by opencode.ai through localhost:11434, see your-api-key-1"
-	if got := r.String(ordinary); got != ordinary {
+	if got := errorText(e, ordinary); got != ordinary {
 		t.Errorf("short keys changed the error: %q", got)
 	}
-	if got := r.String("keys 0a1b2c3d4e5f6071 and QWERTYASDFGHZXCVBN"); got != "keys [redacted] and [redacted]" {
+	if got := errorText(e, "keys 0a1b2c3d4e5f6071 and QWERTYASDFGHZXCVBN"); got != "keys [redacted] and [redacted]" {
 		t.Errorf("long keys stay in the error: %q", got)
+	}
+}
+
+func errorText(e *errorSecrets, message string) string {
+	return e.clean(llm.Event{Type: llm.EventError, Error: &llm.Error{Message: message}}).Error.Message
+}
+
+func TestAKeyThatTheLimitOnAnUpstreamsMessageCutsIsGoneToo(t *testing.T) {
+	const key = "HYSQT4KJWMXO2RBNDV7EPLZC5U"
+	e := newErrorSecrets([]*protocol.Credential{{Kind: protocol.CredentialAPIKey, APIKey: key}})
+	for _, seen := range []int{4, 5, 13, 25} {
+		before := strings.Repeat("x ", (sdk.MaxUpstreamText-seen)/2) + strings.Repeat("y", (sdk.MaxUpstreamText-seen)%2)
+		said := sdk.UpstreamText(before + key + " and more text")
+		if !strings.HasSuffix(said, key[:seen]+"…") {
+			t.Fatalf("the message ends in %q, want it cut after %d characters of the key", said[len(said)-40:], seen)
+		}
+		if got := errorText(e, said); !strings.HasSuffix(got, "[redacted]…") || strings.Contains(got, key[:4]) {
+			t.Errorf("with %d characters of the key the message ends in %q, want them gone", seen, got[len(got)-40:])
+		}
+	}
+	if got := errorText(e, "HYS… and HYSTERIA… stay"); got != "HYS… and HYSTERIA… stay" {
+		t.Errorf("words that are no start of the key changed: %q", got)
+	}
+}
+
+func TestALongKeyWithAShortPartIsGoneFromErrorsAsAWhole(t *testing.T) {
+	for _, key := range []string{"alice:0123456789ab", "team-laptop:K8dh3kd9fk2l", "pluxy$K8dh3kd9fk2l", "K8dh3kd9fk2lQQ=abcd"} {
+		e := newErrorSecrets([]*protocol.Credential{{Kind: protocol.CredentialAPIKey, APIKey: key}})
+		raw, _ := json.Marshal(map[string]string{"message": "cannot read " + key + " here"})
+		ev := e.clean(llm.Event{Type: llm.EventError, Error: &llm.Error{Message: "cannot read " + key + " by alice abcd", Raw: raw}})
+		if ev.Error.Message != "cannot read [redacted] by alice abcd" || string(ev.Error.Raw) != `{"message":"cannot read [redacted] here"}` {
+			t.Errorf("%s: message %q, raw %s; want the key gone and its short parts left alone", key, ev.Error.Message, ev.Error.Raw)
+		}
 	}
 }
