@@ -168,3 +168,105 @@ func TestListenerSetCloseEndsKeptConnectionsOnceIdle(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+func TestAKeptListenerServesTheConnectionsMadeWhileNoServerRan(t *testing.T) {
+	set, addr, _ := newTestListenerSet(t)
+	kept := set.keep(set.listener(addr, nil))
+	t.Cleanup(func() { kept.Close() })
+	if err := set.srv.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	body := make(chan string, 1)
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		t.Fatalf("a connection made between two servers was refused: %v", err)
+	}
+	defer conn.Close()
+	go func() {
+		_, _ = io.WriteString(conn, "GET / HTTP/1.0\r\n\r\n")
+		b, _ := io.ReadAll(conn)
+		body <- string(b)
+	}()
+
+	ln, err := listenAgain(kept, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "served by the next server") })}
+	newListenerSet(next, false, make(chan error, 1)).serve(ln)
+	t.Cleanup(func() { next.Close() })
+	select {
+	case got := <-body:
+		if !strings.HasSuffix(got, "served by the next server") {
+			t.Errorf("reply %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the connection made between two servers got no reply")
+	}
+}
+
+func TestKeepingAListenerServesTheConnectionsAlreadyAccepted(t *testing.T) {
+	set, addr, _ := newTestListenerSet(t)
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for accepted := 0; accepted == 0; time.Sleep(time.Millisecond) {
+		set.mu.Lock()
+		accepted = len(set.conns)
+		set.mu.Unlock()
+	}
+	body := make(chan string, 1)
+	time.AfterFunc(100*time.Millisecond, func() {
+		_, _ = io.WriteString(conn, "GET / HTTP/1.0\r\n\r\n")
+		b, _ := io.ReadAll(conn)
+		body <- string(b)
+	})
+	kept := set.keep(set.listener(addr, nil))
+	t.Cleanup(func() { kept.Close() })
+	if err := set.srv.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-body; !strings.HasSuffix(got, "served on "+addr) {
+		t.Errorf("a connection opened before the restart and used just after it began got %q", got)
+	}
+}
+
+func TestAKeptListenerIsUsedAgainOnlyForTheAddressItIsBoundTo(t *testing.T) {
+	bound := func(ip string) *net.TCPAddr { return &net.TCPAddr{IP: net.ParseIP(ip), Port: 7600} }
+	for _, tc := range []struct {
+		listen string
+		bound  *net.TCPAddr
+		want   bool
+	}{
+		{"127.0.0.1:7600", bound("127.0.0.1"), true},
+		{"127.0.0.1:0", bound("127.0.0.1"), true},
+		{":7600", bound("::"), true},
+		{"0.0.0.0:7600", bound("0.0.0.0"), true},
+		{"127.0.0.1:7601", bound("127.0.0.1"), false},
+		{"0.0.0.0:7600", bound("127.0.0.1"), false},
+		{"127.0.0.1:7600", bound("0.0.0.0"), false},
+		{":7600", bound("0.0.0.0"), false},
+	} {
+		if got := opens(tc.listen, tc.bound); got != tc.want {
+			t.Errorf("listen %s on the socket bound to %s: %v, want %v", tc.listen, tc.bound, got, tc.want)
+		}
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := listenAgain(ln, "127.0.0.2:0")
+	if err != nil {
+		t.Skipf("this system has no second loopback address: %v", err)
+	}
+	defer moved.Close()
+	if moved == ln {
+		t.Error("another address got the kept socket")
+	}
+	if c, err := net.DialTimeout("tcp", ln.Addr().String(), time.Second); err == nil {
+		c.Close()
+		t.Error("the old address still takes connections")
+	}
+}

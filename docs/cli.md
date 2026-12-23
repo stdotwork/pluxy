@@ -514,8 +514,9 @@ A `pluxy` program that `install.sh` did not place is not removed: uninstall name
 ### `pluxy glance`
 
 What needs you and the quota left, from `GET /glance`: how many accounts need attention, then for each
-provider that has quota readings its pooled limits (the share left and when it resets). With `--json`
-it prints core's reply.
+provider that has quota readings its pooled limits (the share left and when it resets). A device
+that asks to link to this pluxy is named with its match phrase and the command that approves it.
+With `--json` it prints core's reply.
 
 ### `pluxy pieces <slot>`
 
@@ -532,7 +533,7 @@ With `--json` it prints core's reply unchanged.
 
 ### `pluxy status`
 
-Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build (and, on a line of its own, this `pluxy`'s version when it is not core's), and each package rule with how often it ran,
+Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), the devices asking to link to this pluxy (each with its match phrase and the command that approves it), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build (and, on a line of its own, this `pluxy`'s version when it is not core's), and each package rule with how often it ran,
 matched, refused a request and ran past its package's time budget, and whether core has paused the
 package's rules after repeated overruns. Each program hook follows: its phase and mode, how often it
 was called, refused, ran past its budget, found no free connection in time, failed and, for a reply
@@ -550,7 +551,7 @@ Reload the config file now.
 
 ### `pluxy restart`
 
-Restart core in place, in the same process, to apply an address or TLS change that waits for a restart ([`POST /restart`](management-api.md#core)). Core finishes the requests it is serving, stops, reads its config file again and answers at the address that file holds; a `-port` or `-listen` given to `pluxy serve` does not carry over. It prints the address core will answer at, and when that address is a change, that `pluxy tool connect --all` points the tools connected with it at the new address. The restart runs the program that runs now: when `pluxy update` has installed another version that core does not run yet (on Windows without the background service), it says so and how to run that version. Core refuses with 409 when another program owns its listening socket (`-listen-fd`, as the desktop app does: restart it there), and with 422 when the config file or its TLS does not load or the saved address cannot be opened; core then keeps running as it is.
+Restart core in place, in the same process, to apply an address or TLS change that waits for a restart ([`POST /restart`](management-api.md#core)). Core reads its config file again and answers at the address that file holds; a `-port` or `-listen` given to `pluxy serve` does not carry over. When the address and TLS stay the same, core waits as [`pluxy update`](#pluxy-update) does: until no client request runs, for up to 2 minutes, then it stops taking new connections (they wait, they are not refused) and gives the requests that still run up to 30 seconds. `pluxy stop` during that wait stops core. When the address or TLS changes, core restarts at once and gives the requests that run 10 seconds. The command prints the address core will answer at, and when that address is a change, that `pluxy tool connect --all` points the tools connected with it at the new address; it returns once core answers again, and exits 7 when core does not. With `--url` it does not wait for a core that leaves that URL. The restart runs the program that runs now: when `pluxy update` has installed another version that core does not run yet (on Windows without the background service), it says so and how to run that version. Core refuses with 409 when another program owns its listening socket (`-listen-fd`, as the desktop app does: restart it there), and with 422 when the config file or its TLS does not load or the saved address cannot be opened; core then keeps running as it is.
 
 ### `pluxy stop`
 
@@ -1117,7 +1118,9 @@ How a home and its devices link is in [link.md](link.md).
 
 ### `pluxy device list`
 
-The devices linked to this pluxy, its home, and the link requests waiting for an answer. For a
+The devices linked to this pluxy, its home, the link requests waiting for an answer, and the join
+codes that still link computers, with how many joined. `JOIN CODE` names the code a device joined
+with, by its ID, once some device joined with one. For a
 device online, `MISSING PROVIDERS` names the extensions of the accounts this pluxy lends it that it
 does not run, such as a provider it has not installed ([link.md](link.md#accounts-a-home-lends)).
 `LAST HOUR` and `TODAY` count the requests the device served in the last hour and since midnight, from the
@@ -1128,22 +1131,38 @@ device sent (`darwin`, `linux`, `windows`).
 
 ### `pluxy device add`
 
-Let devices ask to link to this pluxy for a while (10 minutes unless `--for` says otherwise); on the
-device, run `pluxy link` with this pluxy's address, then approve its match phrase here. It prints
+Link other computers to this pluxy. It prints `pluxy link pxj_...`, to run on the device: the **join
+code** in it links one computer in the next 10 minutes, with nothing to approve
+([link.md](link.md#join-codes)). `--computers 30` makes one code for 30 computers, good for an hour
+unless `--for` says otherwise. Treat a code like a password. The code is printed once, and
+[`pluxy device code revoke`](#pluxy-device-code-revoke-code) ends it early.
+
+For one computer and at most an hour, devices may also ask to link without the code in that time: on the
+device, run `pluxy link` with this pluxy's address, then approve its match phrase here. For that it prints
 `pluxy link <address>` for the best address of this computer (a share through a network method,
 then a tailnet's, then a home network's) and the others after it, each marked with its kind. When
 no other computer can reach this pluxy (it listens only on this computer and is not shared), it
 prints a warning and the fixes on standard error, `pluxy settings set listen=0.0.0.0:7589` or
-[`pluxy network share tailscale`](#pluxy-network-share-method), and still exits 0. `--json` prints the reply of [`POST
-/devices/linking`](management-api.md#devices-and-home-link), with `addresses`, `reachable` and `why`.
+[`pluxy network share tailscale`](#pluxy-network-share-method), makes no join code, and still exits 0; with
+`--computers` it exits 6. `--json` prints the replies of [`POST /devices/linking` and `POST
+/devices/codes`](management-api.md#devices-and-home-link) as one object: `open`, `until`, `addresses`,
+`reachable` and `why`, and `code` and `join` (the join code) when one was made.
 
 | Flag | What it does |
 | --- | --- |
-| `--for <duration>` | how long link requests are taken, such as 30m (default 10m, at most 1h) |
+| `--for <duration>` | how long, such as 30m (default 10m, or 1h for several computers; at most 720h, and past 1h only the code links) |
+| `--computers <n>` | how many computers the join code links, at most 1000 (default 1); with several, only the code links |
+| `--address <address>` | one more address of this pluxy for the join code, tried first, such as `https://pluxy.example.com` behind a reverse proxy |
+
+### `pluxy device code revoke <code>`
+
+End a join code, named by the ID `pluxy device add` and `pluxy device list` show: it links no more
+computers. The computers it linked stay linked; `pluxy device list` shows which they are, and `pluxy
+device remove` takes one off.
 
 ### `pluxy device close`
 
-Stop taking link requests now, and decline those still waiting.
+Stop taking link requests now, decline those still waiting, and end every join code.
 
 ### `pluxy device approve <match>`
 
@@ -1182,6 +1201,16 @@ Link this pluxy to your home, the pluxy at the address given (`http://host:port`
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
 request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
 
+With a join code (`pxj_...`, from [`pluxy device add`](#pluxy-device-add) on the home) in place of the
+address, it links at once and exits 0, and nothing is approved. `pluxy link -` reads the code (or the
+address) from one line of standard input, which keeps it out of the shell's history and the process
+list. It exits 6 when the code ended (used up, run out or revoked), and 2 when it is not whole or
+the home does not know it. On a pluxy linked to that home already, the code is not used.
+
+On a pluxy linked already, the address is its home's new one: when the pluxy there is that home, the
+link stays and nothing is approved again, and the command exits 0. Another pluxy's address changes
+nothing and exits 6; `pluxy unlink` comes first to link to another home. `--name` does nothing then.
+
 Without an address it looks for homes on the other machines the [network methods](#pluxy-network)
 see, such as your tailnet ([`GET /link/homes`](management-api.md#devices-and-home-link); it can
 take up to about 25 seconds), and lists each with its name, the machine it runs on, its address,
@@ -1192,7 +1221,7 @@ taking link requests it asks `Link to <name>? [Y/n]`; with several it numbers th
 there was nothing to look at, such as Tailscale not running here, with the fix), and 6 when no home
 found takes link requests (run `pluxy device add` on the home first). Without a terminal, or with
 `--json`, it only lists the homes (with `--json`, the reply of `GET /link/homes`), links nothing,
-and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `POST /link` would.
+and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `GET /link/homes` would.
 
 | Flag | What it does |
 | --- | --- |
@@ -1201,7 +1230,10 @@ and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `PO
 
 ### `pluxy link status`
 
-Whether this pluxy is linked to a home, and its connection to it.
+Whether this pluxy is linked to a home, and its connection to it. When it knows several addresses
+of its home, it lists them, with the one in use and why the others did not work the last time it
+looked ([link.md](link.md#the-addresses-a-device-knows)). While the home cannot be reached, it says
+how to give its new address.
 
 ### `pluxy unlink`
 
