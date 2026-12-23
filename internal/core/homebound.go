@@ -222,6 +222,25 @@ func (h *homeBound) holds(r cred.Record) time.Duration {
 	return 0
 }
 
+func (h *homeBound) accountsHere() []management.AccountHere {
+	if _, linked := h.c.linkedHome(); !linked {
+		return nil
+	}
+	var out []management.AccountHere
+	for _, r := range h.c.creds.Records() {
+		if r.Home != "" {
+			continue
+		}
+		a := management.AccountHere{ID: r.ID, Name: r.Name(), NotMoved: "it was sent to your home, which has not confirmed it yet; this pluxy does not renew it until then"}
+		if r.Moving == nil {
+			only, why := h.staysHere(r)
+			a.OnlyHere, a.NotMoved = only != nil && *only, why
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 func (h *homeBound) staysHere(r cred.Record) (onlyHere *bool, notMoved string) {
 	s := h.c.node.Status()
 	if s.State != management.LinkLinked || s.Home == nil {
@@ -229,6 +248,9 @@ func (h *homeBound) staysHere(r cred.Record) (onlyHere *bool, notMoved string) {
 	}
 	only := r.ToHome == ""
 	if only {
+		if lent, ok := h.c.creds.LentToo(r); ok {
+			return &only, fmt.Sprintf("your home lends this same account too, as %s, so it is here twice: give this one to the home (pluxy account set %s only_here=false), which keeps one of them, or remove it here", lent.ID, r.ID)
+		}
 		return &only, ""
 	}
 	h.mu.Lock()

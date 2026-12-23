@@ -1185,6 +1185,12 @@ Link this pluxy to your home, the pluxy at the address given (`http://host:port`
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
 request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
 
+Accounts that were on this computer already stay its own unless you say so. On a terminal the command
+lists them once linked and asks which to give to the home, none by default; without one, or with
+`--json`, `--move-accounts` says it, and without the flag they stay and the command names them on
+standard error. The home then renews the ones it was given and lends them to this computer and your
+others ([link.md](link.md#moving-a-sign-in-to-the-home)). An account added later goes by itself.
+
 Without an address it looks for homes on the other machines the [network methods](#pluxy-network)
 see, such as your tailnet ([`GET /link/homes`](management-api.md#devices-and-home-link); it can
 take up to about 25 seconds), and lists each with its name, the machine it runs on, its address,
@@ -1199,12 +1205,14 @@ and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `PO
 
 | Flag | What it does |
 | --- | --- |
+| `--move-accounts <all, none or id,id>` | what happens to the accounts already on this computer once it is linked: `all` gives them to the home, `none` keeps them here, and account IDs give those. An ID that is not an account signed in here exits 2 before anything is asked of the home, and so does `--no-wait` with it |
 | `--name <name>` | the name the home shows for this computer (default: its host name) |
 | `--no-wait` | print the match phrase and stop (exit 7), leaving the request to be answered on the home; `pluxy link status` shows the result |
 
 ### `pluxy link status`
 
-Whether this pluxy is linked to a home, and its connection to it.
+Whether this pluxy is linked to a home, its connection to it, and the accounts that are only on this
+computer or not at the home yet, with why.
 
 ### `pluxy unlink`
 

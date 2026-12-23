@@ -147,3 +147,52 @@ func TestANewSignInTheHomeRefusesStaysAndSaysWhatWouldFixIt(t *testing.T) {
 	home.start(t)
 	lendsBack(t, home.linkCore, dev, "mine")
 }
+
+func TestLinkingLeavesTheAccountsAlreadyHereAndSaysSo(t *testing.T) {
+	t.Parallel()
+	srv := user(t, 1)
+	home, dev := oauthLinkCore(t), oauthLinkCore(t)
+	deviceLogin(t, home.base, srv, "work")
+	deviceLogin(t, dev.base, srv, "mine")
+	deviceLogin(t, dev.base, user(t, 2), "other")
+	linkDevice(t, home, dev)
+	within(t, 30*time.Second, "the device says the home lends the same account", func() bool {
+		return dev.sources(t)["work"] == "home" && strings.Contains(dev.account(t, "mine").NotMoved, "lends this same account too, as work")
+	})
+	here := dev.linkStatus(t).AccountsHere
+	if len(here) != 2 || !here[0].OnlyHere || !here[1].OnlyHere {
+		t.Fatalf("accounts this computer holds itself: %+v, want mine and other, both only here", here)
+	}
+	if r := dev.cli(t, "link", "status"); !strings.Contains(r.stdout, "only on this computer: ") || !strings.Contains(r.stdout, "only_here=false") {
+		t.Fatalf("pluxy link status: %+v, want the accounts that are only here and how to give them to the home", r)
+	}
+
+	if r := dev.cli(t, "account", "set", "mine", "only_here=false"); r.code != 0 {
+		t.Fatalf("pluxy account set only_here=false: %+v", r)
+	}
+	within(t, 60*time.Second, "the two are one account", func() bool {
+		got := dev.sources(t)
+		return len(got) == 2 && got["work"] == "home" && got["other"] == "login"
+	})
+}
+
+func TestLinkingGivesTheHomeTheAccountsTheCommandNames(t *testing.T) {
+	t.Parallel()
+	home, dev := oauthLinkCore(t), oauthLinkCore(t)
+	deviceLogin(t, dev.base, user(t, 1), "given")
+	deviceLogin(t, dev.base, user(t, 2), "kept")
+	if r := dev.cli(t, "link", home.base, "--move-accounts", "given,nobody"); r.code != 2 || !strings.Contains(r.stderr, "nobody") {
+		t.Fatalf("naming an account that is not here: %+v, want exit 2 naming it", r)
+	}
+	if s := dev.linkStatus(t); s.State != mgmt.LinkNone {
+		t.Fatalf("the refused command started a link: %+v", s)
+	}
+	if r := home.cli(t, "devices", "add"); r.code != 0 {
+		t.Fatalf("pluxy devices add: %+v", r)
+	}
+	linkDeviceAt(t, home, dev, home.base, "--move-accounts", "given")
+	lendsBack(t, home, dev, "given")
+	if here := dev.linkStatus(t).AccountsHere; len(here) != 1 || here[0].ID != "kept" || !here[0].OnlyHere {
+		t.Fatalf("accounts this computer holds itself: %+v, want only kept", here)
+	}
+}

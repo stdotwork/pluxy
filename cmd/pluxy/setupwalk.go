@@ -325,6 +325,7 @@ type setupWalk struct {
 
 func walkSetup(x *invocation) error {
 	w := &setupWalk{x: x, in: newWalkInput(x.ctx, x.stdin, x.terminal())}
+	x.ask = w.ask
 	return w.run()
 }
 

@@ -316,3 +316,30 @@ func TestSetupAsADeviceStopsWhenThisPluxyIsAHome(t *testing.T) {
 		t.Errorf("setup asked for a home's address on a pluxy that is a home:\n%s", r.text())
 	}
 }
+
+func TestLinkAsksWhichAccountsTheHomeGets(t *testing.T) {
+	t.Parallel()
+	home, dev := oauthLinkCore(t), oauthLinkCore(t)
+	deviceLogin(t, dev.base, user(t, 1), "a-kept")
+	deviceLogin(t, dev.base, user(t, 2), "b-given")
+	if r := home.cli(t, "devices", "add"); r.code != 0 {
+		t.Fatalf("pluxy devices add: %+v", r)
+	}
+	r := onTerminal(t, append(os.Environ(), dev.env...), "link", home.base)
+	match := r.expect(`match phrase: ([a-z]+-[a-z]+-[a-z]+)`)[1]
+	if r := home.cli(t, "devices", "approve", match); r.code != 0 {
+		t.Fatalf("pluxy devices approve: %+v", r)
+	}
+	r.expect(`Which ones\? \[all, none, or numbers such as 1,3\] \(none\): `)
+	r.send("3\n")
+	r.expect(`Answer all, none, or numbers from 1 to 2`)
+	r.send("2\n")
+	r.expect(`1 account goes to your home now`)
+	if code := r.exit(); code != 0 {
+		t.Fatalf("pluxy link exited %d:\n%s", code, r.text())
+	}
+	lendsBack(t, home, dev, "b-given")
+	if got := dev.sources(t)["a-kept"]; got != "login" {
+		t.Fatalf("the account the person kept is %q, want this computer's own", got)
+	}
+}

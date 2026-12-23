@@ -359,6 +359,7 @@ type AccountReply struct {
 
 type AccountPatch struct {
 	Disabled *bool `json:"disabled,omitempty"`
+	OnlyHere *bool `json:"only_here,omitempty"`
 }
 
 type LoginMethods struct {

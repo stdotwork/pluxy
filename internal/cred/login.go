@@ -430,6 +430,10 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) (bool,
 	}
 }
 
+func (m *Manager) LentToo(r Record) (Record, bool) {
+	return m.sameAccount(r.Extension, &protocol.Grant{Credential: &r.Credential, Identity: r.Identity}, r.Account, func(x Record) bool { return x.Home != "" })
+}
+
 func (m *Manager) servesHere(r Record) bool {
 	waiting, _ := m.WaitingForHome(r, m.now())
 	return !waiting

@@ -185,7 +185,9 @@ func (c *Core) handleLink(m *server.Management) {
 		respond.JSON(w, http.StatusOK, d)
 	})
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
-		respond.JSON(w, http.StatusOK, c.node.Status())
+		s := c.node.Status()
+		s.AccountsHere = c.homeBound.accountsHere()
+		respond.JSON(w, http.StatusOK, s)
 	})
 	m.Handle("POST /link", func(w http.ResponseWriter, r *http.Request) {
 		var req management.LinkToHomeRequest
@@ -196,6 +198,7 @@ func (c *Core) handleLink(m *server.Management) {
 		if writeLinkError(w, err, "home") {
 			return
 		}
+		s.AccountsHere = c.homeBound.accountsHere()
 		respond.JSON(w, http.StatusAccepted, s)
 	})
 	m.Handle("DELETE /link", func(w http.ResponseWriter, r *http.Request) {

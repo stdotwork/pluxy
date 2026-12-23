@@ -206,6 +206,15 @@ type LinkStatus struct {
 	Since      *time.Time `json:"since,omitempty"`
 	LastError  string     `json:"last_error,omitempty"`
 	Ended      *LinkEnded `json:"ended,omitempty"`
+
+	AccountsHere []AccountHere `json:"accounts_here,omitempty"`
+}
+
+type AccountHere struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	OnlyHere bool   `json:"only_here"`
+	NotMoved string `json:"not_moved,omitempty"`
 }
 
 type LinkToHomeRequest struct {
