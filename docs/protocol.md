@@ -693,9 +693,10 @@ instead of filling memory.
 Extensions do not retry on their own: report what happened with a structured error and let core
 decide. Two built-in extensions resend once, before any content has been sent to core:
 
-- Codex drops encrypted reasoning items and resends on an upstream HTTP 400 that refuses foreign
+- Codex drops encrypted reasoning items and resends on an upstream 400 that refuses foreign
   encrypted reasoning (`invalid_encrypted_content`, or a message that the encrypted content could
-  not be verified or decrypted), unless `drop_policy` is `reject`.
+  not be verified or decrypted), over HTTP and on a session turn that continues nothing, unless
+  `drop_policy` is `reject`.
 - Claude removes the web search calls, results and citations with encrypted content and resends on
   an upstream HTTP 400 whose message is one of Anthropic's three for search content it cannot
   decrypt (`Invalid encrypted_content in search_result block`, `Invalid encrypted_index in text
@@ -2317,8 +2318,17 @@ after applying the turn's [payload rules](#payload-rules) to it.
   404, 405, 426 or 501 to the upgrade) fails before any other event with an `error`: code
   `unsupported`, scope `credential`, `provider_code` `upstream_websocket_refused`. Core then closes
   the session and answers that turn, and the client socket's later turns on that account, as it
-  does for an account that takes no sessions. Any other error of a session turn is that turn's
-  failure.
+  does for an account that takes no sessions.
+- When a turn with which core starts a moved conversation on a session (below) fails before any
+  other event with an `error` of status 413, core closes the session and sends that turn again as a
+  `generate` call. The client socket's later turns also go out that way while the conversation is at
+  least that large.
+- Any other error of a session turn is that turn's failure.
+- A turn that continues nothing may carry reasoning encrypted for another account, because the
+  conversation moved. Core does not remove it or send the turn again without it: an extension whose
+  upstream refuses such reasoning has to do so itself, before any event of the turn. The Codex
+  extension sends the turn once more without its encrypted reasoning, unless `drop_policy` is
+  `reject`.
 - A turn that continues a response the session no longer holds (its connection was lost) fails
   before any other event with an `error`: code `invalid_request`, status 409, scope `request`,
   `provider_code` `previous_response_not_found`. The client must send the whole conversation again,
