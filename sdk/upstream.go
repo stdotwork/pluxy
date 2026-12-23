@@ -55,7 +55,8 @@ import (
 // time. Both sends share the call's timeouts and one entry in its capture. The second one has 5
 // seconds to connect and 10 more for the TLS handshake; when it gets no connection the error is
 // that of a failed dial, which Retryable reports as retryable, since only the first send went out.
-// An error after both were sent is never retryable.
+// An error or a timeout after both were sent is never retryable. This adds at most one send per
+// attempt on an account.
 //
 // Use the handler's context on requests so the transport can
 // access UpstreamInfo and core's cancellation: a request without it uses no proxy, no headers

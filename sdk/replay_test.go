@@ -744,11 +744,12 @@ func TestBothSendsShareOneHeaderLimit(t *testing.T) {
 	}
 	s.Start()
 	c := s.client(t, 1)
-	ctx := context.WithValue(context.Background(), upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, Stream: true,
+	ctx := context.WithValue(context.Background(), timeoutRecordKey{}, &timeoutRecord{})
+	ctx = context.WithValue(ctx, upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, Stream: true,
 		Timeouts: &protocol.Timeouts{HeaderMS: msPtr(limit.Milliseconds())}})
 	start := time.Now()
 	_, err := send(ctx, c, s.URL, "{}")
-	if took := time.Since(start); !Retryable(err) || s.sent() != 2 || took < limit || took >= limit*3/2 {
+	if took := time.Since(start); err == nil || Retryable(err) || s.sent() != 2 || took < limit || took >= limit*3/2 {
 		t.Errorf("error %v after %v and %d sends; want both sends cut together after %v", err, took, s.sent(), limit)
 	}
 	if n := strings.Count(logs.String(), "header limit"); n != 1 {
