@@ -21,6 +21,7 @@ const (
 	slowRoundTrips   = 8
 	mostPatience     = 5 * time.Second
 	busyMemory       = 10 * time.Second
+	handshakeMemory  = 10 * time.Minute
 	maxOriginConns   = 6
 	extraIdleTimeout = 90 * time.Second
 	openAtLeast      = 3 * time.Second
@@ -37,14 +38,15 @@ type spreadTransport struct {
 }
 
 type originLoad struct {
-	http2     bool
-	uploading [maxOriginConns]int
-	runs      map[*spreadRun]struct{}
-	open      [maxOriginConns]bool
-	lastUse   [maxOriginConns]time.Time
-	inUse     int
-	lastBusy  time.Time
-	handshake time.Duration
+	http2       bool
+	uploading   [maxOriginConns]int
+	runs        map[*spreadRun]struct{}
+	open        [maxOriginConns]bool
+	lastUse     [maxOriginConns]time.Time
+	inUse       int
+	lastBusy    time.Time
+	handshake   time.Duration
+	handshakeAt time.Time
 
 	allowed      int
 	allowedUntil time.Time
@@ -190,8 +192,9 @@ func (r *spreadRun) opened(http2 bool) {
 func (r *spreadRun) shookHands(took time.Duration) {
 	r.spread.mu.Lock()
 	defer r.spread.mu.Unlock()
-	if r.load.handshake == 0 || took < r.load.handshake {
-		r.load.handshake = took
+	now := time.Now()
+	if took < r.load.handshake || now.Sub(r.load.handshakeAt) > handshakeMemory {
+		r.load.handshake, r.load.handshakeAt = took, now
 	}
 }
 

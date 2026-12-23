@@ -47,7 +47,8 @@ func TuneTransport(tune func(*http.Transport)) ClientOption {
 // seconds, no proxy from the environment) wrapped by Upstream, so the account's proxy, headers,
 // payload rules and capture apply.
 //
-// On Linux its dialer keeps at most 16 KiB of unsent data in the kernel.
+// On Linux its dialer sets TCP_NOTSENT_LOWAT to 16 KiB: the kernel asks for more data only once less
+// than that is unsent. It is a threshold, not a strict cap.
 //
 // It follows a redirect only to the same origin as the first request: same scheme, host (compared
 // without regard to case) and port (80 for http and 443 for https when the URL has none), at most

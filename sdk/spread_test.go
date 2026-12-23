@@ -230,6 +230,21 @@ func TestSpreadWaitsLongerOnASlowLink(t *testing.T) {
 	}
 }
 
+func TestSpreadForgetsAnOldHandshake(t *testing.T) {
+	s := &spreadTransport{base: &http.Transport{}}
+	run := s.start("https://host:443")
+	run.shookHands(20 * time.Millisecond)
+	run.shookHands(200 * time.Millisecond)
+	if got := run.load.handshake; got != 20*time.Millisecond {
+		t.Errorf("handshake = %v, want the fastest, 20ms", got)
+	}
+	run.load.handshakeAt = time.Now().Add(-handshakeMemory - time.Second)
+	run.shookHands(200 * time.Millisecond)
+	if got := run.load.handshake; got != 200*time.Millisecond {
+		t.Errorf("handshake = %v once the fastest was over %v old, want the new one, 200ms", got, handshakeMemory)
+	}
+}
+
 func TestSpreadGoesBackToOneConnection(t *testing.T) {
 	s := &spreadTransport{base: &http.Transport{}}
 	var runs []*spreadRun

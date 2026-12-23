@@ -249,17 +249,20 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.
-- An HTTP/2 upstream keeps one connection until uploads get stuck on it (`sdk/spread.go`), as they do
-  when a link loses packets. Once 2 uploads have each taken over 500 ms (or 8 times the
-  fastest TLS handshake seen, at most 5 seconds) on the least busy connection in use, a new request opens another, up to 6, and requests then go to the connection with the
-  fewest unfinished uploads. Ten seconds after uploads were last stuck, new requests use the first
-  connection alone again, and extra ones close after 90 seconds without a request. An extra
-  connection that is refused, or not open within 3 seconds (8 times the fastest TLS handshake seen
-  when that is longer, at most 5 seconds), fails no request: the one that waited for it goes over the
-  first connection, and no more are tried for a minute. `sdk.NewClient` keeps at most 16 KiB of unsent data in the kernel on Linux
-  (`sdk/unsent_linux.go`), so that an upload counts as finished only when it nearly is. On macOS and
-  Windows the socket buffer can hide stuck uploads, so they may be noticed later. Requests through an account's proxy, tracked requests and HTTP/1.1 upstreams
-  keep the connections `net/http` gives them.
+- An HTTP/2 upstream keeps one connection until uploads get stuck on it (`sdk/spread.go`), as they
+  do when a link loses packets. Once 2 uploads have each taken over 500 ms (or 8 times the fastest
+  TLS handshake seen, at most 5 seconds) on the least busy connection in use, a new request opens
+  another, up to 6, and requests then go to the connection with the fewest unfinished uploads. Ten
+  seconds after uploads were last stuck, new requests use the first connection alone again, and
+  extra ones close after 90 seconds without a request. An extra connection that is refused, or not
+  open within 3 seconds (8 times the fastest TLS handshake seen when that is longer, at most 5
+  seconds), fails no request: the one that waited for it goes over the first connection, and no more
+  are tried for a minute. A fastest handshake over 10 minutes old is replaced by the next one, since
+  the network may have changed. On Linux `sdk.NewClient` has the kernel take more data only once
+  less than 16 KiB is unsent (`sdk/unsent_linux.go`, a threshold, not a strict cap), so that an
+  upload counts as finished only when it nearly is. On macOS and Windows the socket buffer can hide
+  stuck uploads, so they may be noticed later. Requests through an account's proxy, tracked requests
+  and HTTP/1.1 upstreams keep the connections `net/http` gives them.
 - `sdk.Redact(ctx, secret)` registers a secret a handler derived during a call. Before it writes a
   frame, the SDK removes the registered secrets and the call's credential (a session turn's also the
   session's, without the `data` members the `sdk.Extension`'s `Credential` declares public), with
