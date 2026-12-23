@@ -1462,8 +1462,17 @@ func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Erro
 		Message:      fmt.Sprintf("every account for model %q %s; try again in %s", model, what, llm.WholeSeconds(wait)),
 		RetryAfterMS: (wait + time.Millisecond - 1).Milliseconds(),
 	}
-	if reason != nil && reason.Code == llm.CodeQuota {
+	if reason == nil {
+		return e
+	}
+	if !accepted(reason) {
+		e.Message = fmt.Sprintf("%s (last error: %s)", e.Message, pauseCause(reason))
+	}
+	switch reason.Code {
+	case llm.CodeQuota:
 		e.Code = llm.CodeQuota
+	case llm.CodeUpstream, llm.CodeUnavailable, llm.CodeExtensionTimeout:
+		e.Code, e.Status = llm.CodeUnavailable, http.StatusServiceUnavailable
 	}
 	return e
 }

@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -253,6 +254,44 @@ func TestLongWaitTellsClientsToStop(t *testing.T) {
 				t.Errorf("the upstream got %d requests, want 1: the second request finds the account cooling", n)
 			}
 		})
+	}
+}
+
+func TestAnOutageIsNotReportedAsARateLimit(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, path, body, kind string
+	}{
+		{"chat", "/v1/chat/completions", plainBody, "server_error"},
+		{"responses", "/v1/responses", `{"model":"gpt-test","input":"hi"}`, "server_error"},
+		{"messages", "/v1/messages", `{"model":"gpt-test","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`, "api_error"},
+	} {
+		for _, reachable := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, upstream reachable %t", c.name, reachable), func(t *testing.T) {
+				t.Parallel()
+				u := newUpstream(t)
+				u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					io.WriteString(w, `{"error":{"message":"upstream overloaded","type":"server_error"}}`)
+				}
+				cause := "upstream overloaded"
+				base := startExplainCore(t, u, nil, explainAccount{id: "acct-a", key: "sk-a"})
+				if !reachable {
+					u.Close()
+					cause = "upstream unreachable"
+				}
+				postPath(t, context.Background(), base, c.path, clientKey, c.body).Body.Close()
+				resp := postPath(t, context.Background(), base, c.path, clientKey, c.body)
+				r := readLeakReply(t, resp)
+				if r.status != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") == "" || resp.Header.Get("X-Should-Retry") != "" {
+					t.Errorf("status %d, Retry-After %q, X-Should-Retry %q; want 503 and a wait", r.status, resp.Header.Get("Retry-After"), resp.Header.Get("X-Should-Retry"))
+				}
+				if !strings.Contains(r.message, "try again in") || !strings.Contains(r.message, cause) || !strings.Contains(r.all, `"`+c.kind+`"`) {
+					t.Errorf("body %s; want type %s, the wait and %q", r.all, c.kind, cause)
+				}
+			})
+		}
 	}
 }
 

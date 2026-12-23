@@ -2517,6 +2517,10 @@ same lists in its own log line for the error.
 - When the accounts that could serve the request wait only because pluxy paused their provider's
   failing upstream ([`routing.pause_provider_after`](config.md#routing)), the error is a 503 with
   code `provider_paused` and `Retry-After` at the time pluxy tries the upstream again.
+- When every account for the request is held back and the one that comes back first waits because its
+  upstream failed (a 5xx, a timeout or an upstream pluxy cannot reach), the error is a 503 with code
+  `model_cooldown` and `Retry-After`, and its message ends with the last error. When that account waits
+  for another reason, such as a rate limit, it is a 429 with code `model_cooldown`.
 - When every account for the request is out of quota until a reset the upstream named, the error says
   when quota returns, unless `routing.quota_response_mode` is `retryable`: `resets_at` (Unix seconds)
   and `reset_seconds` in the error object, in every client format. An account the provider closed

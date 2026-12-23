@@ -1703,6 +1703,54 @@ func TestCoolingErrorWaitRoundsUp(t *testing.T) {
 	}
 }
 
+func TestAnUpstreamFailureIsNeverReportedAsARateLimit(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		err   llm.Error
+		cause string
+	}{
+		{"a 500", llm.Error{Code: llm.CodeUpstream, Status: 500, Message: "boom"}, "boom"},
+		{"a 503", llm.Error{Code: llm.CodeUpstream, Status: 503, Retryable: true, Message: "overloaded"}, "overloaded"},
+		{"an upstream that cannot be reached", llm.Error{Code: llm.CodeUnavailable, Retryable: true, Message: "upstream unreachable: connection refused"}, "connection refused"},
+		{"a timeout", llm.Error{Code: llm.CodeExtensionTimeout, Status: 504, Retryable: true, Message: "upstream response header timeout"}, "header timeout"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{}, accts("a")...)
+			h.on("a", fail(c.err), ok())
+			h.run(h.req("m"))
+			e := h.run(h.req("m"))[0].Error
+			if e == nil || e.Code != llm.CodeUnavailable || e.Status != http.StatusServiceUnavailable {
+				t.Fatalf("the next request got %+v, want 503 unavailable", e)
+			}
+			if !strings.Contains(e.Message, c.cause) || !strings.Contains(e.Message, "try again in ") || e.RetryAfterMS <= 0 {
+				t.Errorf("message %q, retry_after_ms %d; want the cause %q and the wait", e.Message, e.RetryAfterMS, c.cause)
+			}
+			h.wantAttempts("a")
+		})
+	}
+}
+
+func TestTheReplyGivesTheReasonThatEndsFirst(t *testing.T) {
+	down := &llm.Error{Code: llm.CodeUpstream, Status: 503, Message: "overloaded"}
+	for _, c := range []struct {
+		name        string
+		down, limit time.Duration
+		status      int
+	}{
+		{"the failed upstream is tried again first", 10 * time.Second, time.Minute, 503},
+		{"the rate limit ends first", time.Minute, 10 * time.Second, 429},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{}, accts("a", "b")...)
+			h.r.state.failure(h.r.accounts[0], "m", 0, down, h.now, c.down)
+			h.r.state.failure(h.r.accounts[1], "m", 0, &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: c.limit.Milliseconds()}, h.now, 0)
+			if e := h.run(h.req("m"))[0].Error; e == nil || e.Status != c.status || e.RetryAfterMS != 10_000 {
+				t.Errorf("got %+v, want %d and 10 seconds", e, c.status)
+			}
+		})
+	}
+}
+
 func TestCoolingErrorNeverSaysZero(t *testing.T) {
 	h := newHarness(t, Config{RequestRetry: rounds(0), MaxWaitMS: 120000}, accts("a")...)
 	h.on("a", rateLimited(time.Second), ok())
