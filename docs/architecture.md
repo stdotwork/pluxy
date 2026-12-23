@@ -273,8 +273,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   type and code (`sdk/format/internal/streamerror`), so a request-caused error does not cool an
   endpoint.
 - `llm.RefusalOf` (`sdk/llm/refusals.go`) is the one list of the refusals whose status does not say
-  what they are about, by the provider's code or words: the account, or one model, which then rests
-  that model and not the account. `sdk.StatusError` and the stream decoders use it, so an entry
+  what they are about, by the provider's code or words: the account, one model (which then rests, and
+  not the account), or the request, which holds nothing back. `sdk.StatusError` and the stream decoders use it, so an entry
   added there holds for every provider extension.
 - `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
   refine it for one upstream. It reads the error as an object, the first element of an array (as

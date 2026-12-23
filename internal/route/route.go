@@ -1628,7 +1628,7 @@ func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
 
 func (c *call) noAccountEvent(last *llm.Error) llm.Event {
 	if !c.req.Endpoint || last == nil || last.Code != llm.CodeUnsupported || last.Scope == "" || last.Scope == llm.ScopeRequest ||
-		last.Status == http.StatusBadRequest || missingHere(last) {
+		slices.Contains([]int{http.StatusBadRequest, http.StatusPaymentRequired, http.StatusTooManyRequests}, last.Status) || missingHere(last) {
 		return errorEvent(last)
 	}
 	if c.missing != nil {

@@ -8,7 +8,9 @@ import (
 
 // Refusal is what an upstream's refusal of a request says: its code, what it is about (Scope), and
 // whether another account may take the request (Retryable). Status is the HTTP status it stands for
-// when the upstream gave none.
+// when the upstream gave none. A refusal of this one request that another account may take, such as
+// one for the credit it needs, has CodeUnsupported: core tries the next account and holds nothing
+// against this one.
 type Refusal struct {
 	NamedError
 	Retryable bool
@@ -45,7 +47,34 @@ var refusals = []struct {
 			"access to the requested model",
 			"not allowed to sample from this model",
 			"not allowed to use this model",
+			"must be verified to use the model",
 		},
+	},
+	{
+		Refusal:  Refusal{NamedError{CodePermission, ScopeModel, http.StatusForbidden}, true},
+		statuses: []int{http.StatusBadRequest},
+		phrases:  []string{"model is not supported when using codex with a chatgpt account"},
+	},
+	{
+		Refusal: Refusal{NamedError{CodeInvalidRequest, ScopeRequest, http.StatusForbidden}, false},
+		codes: []string{
+			"content_policy_violation",
+			"image_content_policy_violation",
+			"cyber_policy",
+			"cyber_policy_violation",
+			"bio_policy",
+			"misalignment_policy_violation",
+		},
+	},
+	{
+		Refusal:  Refusal{NamedError{CodeUnsupported, ScopeCredential, http.StatusPaymentRequired}, true},
+		statuses: []int{http.StatusPaymentRequired},
+		phrases:  []string{"fewer max_tokens"},
+	},
+	{
+		Refusal:  Refusal{NamedError{CodeUnsupported, ScopeCredential, http.StatusTooManyRequests}, true},
+		statuses: []int{http.StatusTooManyRequests},
+		phrases:  []string{"required for long context requests"},
 	},
 }
 

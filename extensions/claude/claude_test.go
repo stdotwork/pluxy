@@ -200,6 +200,8 @@ func TestOutOfCreditMapping(t *testing.T) {
 		{"400 org disabled still closes the account", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"This organization has been disabled."}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
 		{"402 account_deactivated type still closes the account", 402, `{"type":"error","error":{"type":"account_deactivated","message":"closed"}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
 		{"429 account_deactivated type still closes the account", 429, `{"type":"error","error":{"type":"account_deactivated","message":"closed"}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
+		{"429 long context without extra usage", 429, `{"type":"error","error":{"type":"rate_limit_error","message":"Extra usage is required for long context requests."}}`, llm.CodeUnsupported, llm.ScopeCredential, true},
+		{"429 long context without usage credits", 429, `{"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for long context requests."}}`, llm.CodeUnsupported, llm.ScopeCredential, true},
 		{"400 prompt too long is not out of credit", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
 	} {
 		e := replyError(response(c.status, nil, c.body), "claude-sonnet-4-5", false)

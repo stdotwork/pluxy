@@ -160,7 +160,7 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 		e.Code, e.Scope, e.Status = llm.CodeUnavailable, llm.ScopeEndpoint, http.StatusServiceUnavailable
 	case rateLimited(ce):
 		e.Code, e.Scope, e.Status = llm.CodeRateLimit, llm.ScopeModel, http.StatusTooManyRequests
-	case refused && refusal.Code == llm.CodeAccountClosed:
+	case refused:
 		e.Code, e.Scope, e.Retryable = refusal.Code, refusal.Scope, refusal.Retryable
 		if e.Status < 400 || e.Status > 599 {
 			e.Status = http.StatusForbidden
