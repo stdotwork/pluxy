@@ -1,6 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type QuotaLimit } from "../kit/api";
+import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
 import { AccountPage, accountAddress } from "../kit/pages/account";
 import { balanceLabel, isBalanceLimit, limitTitle, resetLabel } from "../kit/pages/account.helpers";
@@ -52,6 +53,7 @@ async function open(
     events?: Reply<unknown>[];
     models?: string[];
     privacy?: boolean;
+    stream?: Host["events"];
     reply?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
   } = {},
 ) {
@@ -59,6 +61,7 @@ async function open(
   const calls: Call[] = [];
   const models = more.models ?? ["m1", "m2"];
   const host = {
+    events: more.stream,
     call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
       calls.push({ method, path, body });
       const given = more.reply?.({ method, path, body });
@@ -101,6 +104,7 @@ async function open(
   } as unknown as Host;
   const kit = {
     host,
+    events: createEventHub(host),
     api: api(host),
     themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
     unauthorized: () => {},
@@ -1267,4 +1271,90 @@ test("a Claude subscription without readable quota windows shows why no percenta
   expect(page.text()).toContain("No readable usage limits");
   expect(page.text()).not.toContain("Quota checked");
   expect(page.changes()).toEqual([]);
+});
+
+const usageReads = [
+  "/accounts",
+  "/usage/events?before=0&limit=30&since=7d&account=acc-1",
+  "/usage?since=7d&account=acc-1",
+];
+const wholePage = [...usageReads, "/chains", "/packages", "/status"].sort();
+
+async function followed(reply?: (call: Call) => Reply<unknown> | undefined) {
+  jest.useFakeTimers();
+  let send: ((event: CoreEvent) => void) | undefined;
+  let disconnect: (() => void) | undefined;
+  const page = await open(account(), undefined, {
+    reply,
+    stream(_types, on, ended) {
+      send = on;
+      disconnect = ended;
+      return () => {
+        send = undefined;
+      };
+    },
+  });
+  const emit = async (type: string) => {
+    await act(async () => send?.({ type, id: 1, at: new Date().toISOString() }));
+    await settle();
+  };
+  const tick = async () => {
+    page.calls.length = 0;
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+    });
+    await settle();
+    return page.calls
+      .map((c) => c.path)
+      .filter((path) => wholePage.includes(path))
+      .sort();
+  };
+  return { ...page, emit, tick, disconnect: () => act(async () => disconnect?.()) };
+}
+
+test("while core's events arrive, the page reads its setup again only after one says it changed", async () => {
+  const page = await followed();
+  await page.emit("ready");
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual(usageReads);
+  for (const type of ["package.changed", "config.changed", "link.changed", "core.started"]) {
+    await page.emit(type);
+    expect(await page.tick()).toEqual(wholePage);
+    expect(await page.tick()).toEqual(usageReads);
+  }
+});
+
+test("a change that no event reports still shows within a minute of the setup's last read", async () => {
+  const page = await followed();
+  await page.emit("ready");
+  const rounds = [];
+  for (let i = 0; i < 8; i++) rounds.push((await page.tick()).length);
+  expect(rounds).toEqual([6, 3, 3, 3, 3, 3, 6, 3]);
+});
+
+test("without core's events every round reads the whole page, and so does the first one after they return", async () => {
+  const page = await followed();
+  await page.emit("ready");
+  await page.tick();
+  expect(await page.tick()).toEqual(usageReads);
+  await page.disconnect();
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual(wholePage);
+  await page.emit("ready");
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual(usageReads);
+});
+
+test("a setup read that failed is tried again on the next round", async () => {
+  let broken = false;
+  const page = await followed(({ path }) => (broken && path === "/packages" ? hiccup : undefined));
+  await page.emit("ready");
+  await page.tick();
+  broken = true;
+  await page.emit("package.changed");
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual([...usageReads, "/packages"].sort());
+  broken = false;
+  await page.tick();
+  expect(await page.tick()).toEqual(usageReads);
 });

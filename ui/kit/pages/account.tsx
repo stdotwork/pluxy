@@ -2,20 +2,15 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   type Account,
-  type Chain,
   type LoginMethod,
   leftOut,
-  type Package,
   problem,
   type QuotaLimit,
   type QuotaReply,
   quotaReaders,
   runningExtensions,
-  type Status,
   type UsageGroup,
 } from "../api";
-import type { UsageSummary } from "../api/usage";
-import type { UsageEventsReply } from "../api/usageEvents";
 import { Button as BaseButton, Meter, PlanPill, SegmentedControl, StateChip, type Tone } from "../base";
 import { suggestionFits } from "../extensions/applies";
 import { Slot } from "../extensions/slot";
@@ -56,9 +51,10 @@ import { clockText, fullTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
 import { balanceLabel, isBalanceLimit, limitTitle, paidUsageReason, resetLabel } from "./account.helpers";
 import { AccountEdit, AccountSettings } from "./accountSettings";
-import { ACCOUNTS_POLL_MS, type Reads, RoundNotice, useRound } from "./accounts";
+import { type Reads, RoundNotice } from "./accounts";
 import { linesOf, nameProblem, orderWord, sectionsOf, signsInWith } from "./accounts.helpers";
 import { AccountTools } from "./accountTools";
+import { type AccountRound, useAccountRound } from "./accountUpdates";
 import { succeededPercent } from "./activity";
 import { methodWords, payKind } from "./addAccount";
 import { BankedResets } from "./bankedResets";
@@ -68,7 +64,6 @@ import { RequestLines } from "./requestLines";
 import { servingKind } from "./routing.helpers";
 import { useInUse, useTurns } from "./turns";
 
-const LATEST_READ = 30;
 const LATEST_ROWS = 6;
 const WEEK_MODELS = 5;
 const MOVE_POLL_MS = 500;
@@ -220,15 +215,6 @@ export function AccountPage() {
   return <AccountView key={id} id={id} part={part} />;
 }
 
-type Round = {
-  accounts: { accounts: Account[] };
-  status: Status;
-  week: UsageSummary;
-  latest: UsageEventsReply;
-  chains: { chains: Chain[] };
-  packages: { packages: Package[] };
-};
-
 function AccountSkeleton() {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
   if (!shown) return null;
@@ -245,19 +231,7 @@ function AccountSkeleton() {
 }
 
 function AccountView(props: { id: string; part: string }) {
-  const { api } = useKit();
-  const filter = { since: "7d", account: props.id, model: "", provider: "", key_id: "", failed: "" };
-  const { reads, run, again } = useRound<Round>(
-    {
-      accounts: api.accounts,
-      status: api.status,
-      week: () => api.usage(`since=7d&account=${encodeURIComponent(props.id)}`),
-      latest: () => api.usageEventsBefore(filter, 0, LATEST_READ),
-      chains: api.chains,
-      packages: api.packages,
-    },
-    ACCOUNTS_POLL_MS,
-  );
+  const { reads, run, again } = useAccountRound(props.id);
   const accounts = reads.accounts;
   const list = accounts.data?.accounts;
   const a = list?.find((x) => x.id === props.id);
@@ -377,7 +351,7 @@ function Loaded(props: {
   name: string;
   nameOf: (a: Account) => string;
   byId: (id: string) => string;
-  reads: Reads<Round>;
+  reads: Reads<AccountRound>;
   run: () => unknown;
   again: () => unknown;
   onMoved: () => void;
