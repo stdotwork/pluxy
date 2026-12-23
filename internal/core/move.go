@@ -237,6 +237,9 @@ func (c *Core) homeAcceptsMove(device, move string, raw json.RawMessage) (string
 	if id, ok, err := c.creds.MovedHere(device, move); err != nil || ok {
 		return id, err
 	}
+	if limit, linked := c.home.LimitOf(device); linked && limit != nil {
+		return "", &link.Refusal{Status: http.StatusConflict, Code: "conflict", Message: "it gives this computer only chosen accounts, and takes none from it: to use the account on your other computers, sign in on the home, or let this computer have every account there"}
+	}
 	var a lentAccount
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return "", &link.Refusal{Status: http.StatusBadRequest, Code: "invalid_request", Message: "the account cannot be read: " + cleanText(err.Error())}

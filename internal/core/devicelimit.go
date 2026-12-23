@@ -1,0 +1,100 @@
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"slices"
+
+	"github.com/stdotwork/pluxy/internal/link"
+	"github.com/stdotwork/pluxy/internal/manage/respond"
+	"github.com/stdotwork/pluxy/internal/packages"
+	"github.com/stdotwork/pluxy/internal/route"
+)
+
+func (c *Core) limitDevice(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		LimitedTo json.RawMessage `json:"limited_to"`
+	}
+	if !respond.ReadStrict(w, r, &req) {
+		return
+	}
+	accounts, err := c.chosenAccounts(req.LimitedTo)
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	d, err := c.home.Limit(r.PathValue("id"), accounts)
+	if writeLinkError(w, err, "device") {
+		return
+	}
+	respond.JSON(w, http.StatusOK, d)
+}
+
+func (c *Core) chosenAccounts(raw json.RawMessage) (*[]string, error) {
+	var ids *[]string
+	if len(raw) == 0 || json.Unmarshal(raw, &ids) != nil {
+		return nil, fmt.Errorf("limited_to must be a list of account IDs, or null for every account")
+	}
+	if ids == nil {
+		return nil, nil
+	}
+	for _, id := range *ids {
+		if rec, ok := c.creds.Record(id); !ok || rec.Home != "" {
+			return nil, fmt.Errorf("limited_to names %q, which is not an account of this pluxy", id)
+		}
+	}
+	slices.Sort(*ids)
+	chosen := slices.Compact(*ids)
+	return &chosen, nil
+}
+
+func (c *Core) settingsForAccounts(s link.HomeSettings, accounts []string) link.HomeSettings {
+	providers := map[string]bool{}
+	for _, id := range accounts {
+		if rec, ok := c.creds.Record(id); ok {
+			providers[rec.Extension] = true
+		}
+	}
+	out := link.HomeSettings{Config: json.RawMessage(`{"routing":{}}`), Packages: []link.HomePackage{}}
+	if o, err := parseHomeOwned(s.Config); err != nil {
+		log.Printf("error: link: the settings of a device with chosen accounts cannot be read, so it gets none: %v", err)
+	} else if raw, err := json.Marshal(o.only(accounts, providers)); err == nil {
+		out.Config = raw
+	}
+	pkgs := c.cur.Load().pkgs
+	for _, p := range s.Packages {
+		if d, ok := c.describe(pkgs[p.ID]); providers[p.ID] || ok && !slices.Contains(d.Kinds, packages.KindProvider) {
+			out.Packages = append(out.Packages, p)
+		}
+	}
+	return out
+}
+
+func (o homeOwned) only(accounts []string, providers map[string]bool) homeOwned {
+	out := homeOwned{Routing: o.Routing, Extensions: map[string]homeModelRules{}}
+	out.Routing.Chains = nil
+	for name, steps := range o.Routing.Chains {
+		var kept []route.Step
+		for _, s := range steps {
+			named := len(s.Accounts) > 0
+			s.Accounts = slices.DeleteFunc(slices.Clone(s.Accounts), func(id string) bool { return !slices.Contains(accounts, id) })
+			if gets := named && len(s.Accounts) > 0 || !named && providers[s.Provider]; gets && route.ValidateChain(name, append(kept, s), nil) == nil {
+				kept = append(kept, s)
+			}
+		}
+		if len(kept) > 0 {
+			if out.Routing.Chains == nil {
+				out.Routing.Chains = map[string][]route.Step{}
+			}
+			out.Routing.Chains[name] = kept
+		}
+	}
+	for id, rules := range o.Extensions {
+		if providers[id] {
+			out.Extensions[id] = rules
+		}
+	}
+	return out
+}

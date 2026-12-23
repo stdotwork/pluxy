@@ -43,10 +43,11 @@ func init() {
 		{"pluxy link http://192.168.1.20:7589", "ask the pluxy at that address to be this computer's home, and wait for the answer"},
 		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 7589, print the request as JSON and stop"},
 	}
+	commandExamples["device accounts"] = []example{{"pluxy device accounts laptop work-claude,work-codex", "lend the laptop only these two accounts"}}
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
 	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy the home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
-	for _, words := range []string{"device approve", "device decline", "device show", "device remove"} {
+	for _, words := range []string{"device approve", "device decline", "device show", "device remove", "device accounts"} {
 		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
 	}
 }
@@ -75,6 +76,9 @@ func deviceCommands() []command {
 		{words: "device show", aliases: []string{"devices show"}, args: []string{"device"}, routes: []string{"GET /devices"},
 			summary: "a linked device, named by its name or ID: its own accounts and packages and their state, as it last reported them",
 			run:     runDeviceShow},
+		{words: "device accounts", aliases: []string{"devices accounts"}, args: []string{"device", "all|none|ids"}, routes: []string{"GET /devices", "PATCH /devices/{id}"},
+			summary: "choose which accounts a device gets: all (the default), none, or only these account IDs (id,id); one it loses is removed there",
+			run:     runDeviceAccounts},
 		{words: "device remove", aliases: []string{"devices remove"}, args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
@@ -138,6 +142,11 @@ func runDevices(x *invocation) error {
 				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
 			}
 			x.table(rows)
+			for _, d := range r.Devices {
+				if d.LimitedTo != nil {
+					x.printf("%s\n", deviceGets(x, d))
+				}
+			}
 		}
 		if len(r.Requests) > 0 {
 			if len(r.Devices) > 0 {
@@ -289,15 +298,61 @@ func runDevicesRemove(x *invocation) error {
 	var d management.DeviceRemoved
 	return x.call(http.MethodDelete, management.DevicePath(found.ID), nil, nil, &d, func() {
 		x.printf("unlinked %s\n", x.cell(d.Device.Name))
-		if len(d.Keys) == 0 {
+		printKeysLeft(x, d.Keys)
+	})
+}
+
+func printKeysLeft(x *invocation, keys []management.LentKey) {
+	if len(keys) == 0 {
+		return
+	}
+	x.printf("it was lent these accounts, whose keys keep working on it until they are replaced:\n")
+	for _, k := range keys {
+		x.printf("  %s  %s (%s): %s\n", x.cell(k.ID), x.cell(k.Name), x.cell(k.Extension), x.cell(k.Why))
+	}
+	x.printf("replace each key at its provider, then in pluxy: pluxy account set <id> api_key=- (or pluxy account login <id> for a sign-in)\n")
+}
+
+func runDeviceAccounts(x *invocation) error {
+	var limit management.DeviceLimit
+	switch ids := []string{}; x.args[1] {
+	case "all":
+	case "none":
+		limit.LimitedTo = &ids
+	default:
+		ids = strings.Split(x.args[1], ",")
+		limit.LimitedTo = &ids
+	}
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return err
+	}
+	found, err := findDevice(r, x.args[0])
+	if err != nil {
+		return err
+	}
+	var d management.DeviceLimited
+	return x.call(http.MethodPatch, management.DevicePath(found.ID), nil, limit, &d, func() {
+		x.printf("%s\n", deviceGets(x, d.Device))
+		if d.Device.LimitedTo == nil {
 			return
 		}
-		x.printf("it was lent these accounts, whose keys keep working on it until they are replaced:\n")
-		for _, k := range d.Keys {
-			x.printf("  %s  %s (%s): %s\n", x.cell(k.ID), x.cell(k.Name), x.cell(k.Extension), x.cell(k.Why))
+		x.printf("an account added later is not among them until you name it here too\n")
+		if !d.Device.Online {
+			x.printf("it is offline now, so an account it had stays there until it connects again\n")
 		}
-		x.printf("replace each key at its provider, then in pluxy: pluxy account set <id> api_key=- (or pluxy account login <id> for a sign-in)\n")
+		printKeysLeft(x, d.Keys)
 	})
+}
+
+func deviceGets(x *invocation, d management.Device) string {
+	switch {
+	case d.LimitedTo == nil:
+		return x.cell(d.Name) + " gets every account this pluxy lends"
+	case len(*d.LimitedTo) == 0:
+		return x.cell(d.Name) + " gets no accounts"
+	}
+	return x.cell(d.Name) + " gets only " + x.cell(joinNames(*d.LimitedTo))
 }
 
 func findDevice(r management.DevicesReply, key string) (management.Device, error) {
@@ -341,6 +396,9 @@ func runDeviceShow(x *invocation) error {
 		state = "online"
 	}
 	x.printf("%s (%s), %s, pluxy %s on %s\n", x.cell(d.Name), d.ID, state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))))
+	if d.LimitedTo != nil {
+		x.printf("%s\n", deviceGets(x, d))
+	}
 	s := d.Status
 	if s == nil {
 		x.printf("it has not reported its accounts and packages since this pluxy started: a device reports them each time it connects, unless its pluxy is older than this one\n")

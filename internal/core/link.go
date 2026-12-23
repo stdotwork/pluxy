@@ -69,6 +69,7 @@ func (c *Core) startLink() {
 		c.homeBound.again()
 	})
 	c.home.OnMove(c.homeAcceptsMove)
+	c.home.OnLimited(c.settingsForAccounts)
 	c.useHomeKeys(c.node.HomeKeys())
 	c.node.OnKeys(c.useHomeKeys)
 	c.node.OnSettings(c.homeSettingsChanged)
@@ -184,6 +185,7 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		respond.JSON(w, http.StatusOK, d)
 	})
+	m.Handle("PATCH /devices/{id}", c.limitDevice)
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
 		s := c.node.Status()
 		s.AccountsHere = c.homeBound.accountsHere()

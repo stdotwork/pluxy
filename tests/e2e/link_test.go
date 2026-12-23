@@ -18,9 +18,10 @@ import (
 )
 
 type linkCore struct {
-	base  string
-	state string
-	env   []string
+	base        string
+	state       string
+	credentials string
+	env         []string
 }
 
 func startLinkCore(t *testing.T) linkCore {

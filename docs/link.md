@@ -221,7 +221,8 @@ offline, with its version and when it was last seen.
 
 ## Accounts a home lends
 
-While a device is linked, the home lends it every sign-in it holds that is turned on and whose
+While a device is linked, the home lends it every sign-in it holds (or [the ones a person
+chose](#choosing-what-a-device-gets)) that is turned on and whose
 extension can lend it (the `lease` operation, [protocol.md](protocol.md#lease)): the account's ID,
 labels, its settings and routing fields as the home has them (`settings`, `proxy_url`, `headers`,
 `priority`, `models` and the rest), and a credential that makes calls and nothing else (an API key,
@@ -291,6 +292,38 @@ other state stays. What routing knows of it (a session kept on it, a used-up lim
 while it waits. When the connection to the home comes back, the device asks again about each account
 still refused. A request already running on a lent account when the link ends goes
 on to its end.
+
+### Choosing what a device gets
+
+A device gets every account the home can lend until a person says otherwise. For a computer that is
+trusted less, or to keep work and personal accounts apart, choose on the home:
+
+```bash
+pluxy device accounts laptop claude-work,codex-work   # only these
+pluxy device accounts laptop none                     # no accounts
+pluxy device accounts laptop all                      # every account again
+```
+
+The home then lends that device only those accounts. One it had is removed there at once, or when it
+next connects; the command lists the keys it had that go on working until they are replaced at the
+provider. An account added to the home later is not among them until it is named, and one removed from
+the home leaves the choice too, so another account that takes its ID later is not given away. The
+choice stays when the device links again, unless the device was unlinked in between.
+
+What the home shares with such a device names nothing that was held back. It gets the routing
+settings, but of the fallback chains only the steps that name an account it gets, or the provider of
+one (`gpt-5@pluxy/codex`, not just `gpt-5`), and a chain with no step left is not sent; the model
+names and exclusions of those providers only; no provider extension of another provider; and the
+home's keys without their labels. The home takes no account from it either: an account added on the
+device stays there, and says why, since what a less trusted computer sends could pose as an account it
+was not given, or lead the other computers' requests to an address of its choosing.
+
+The choice covers what the home sends. A client key of the home still opens the home itself, with
+every account there, for anyone who has the key and can reach the home: give the tools on a computer
+that is trusted less a key made on that computer (`pluxy key add`).
+
+The device needs no newer pluxy for any of this. `state/devices.json` keeps the choice, and a home
+that goes back to an older pluxy ignores it.
 
 ## Moving a sign-in to the home
 
@@ -449,7 +482,8 @@ a person makes one device the new home from a backup, with one explicit action:
    new sign-in or on hold, the take-over is refused (409 `conflict`), as skipping the record would
    drop the backup's sign-in: remove that copy or sign it in again, then take over again. If taking the records fails after the
    unlink, those added are removed again and the error says the link has already ended. Settings,
-   client keys and usage are not in the copy: the new home keeps its own.
+   client keys, usage and [which accounts each device gets](#choosing-what-a-device-gets) are not in
+   the copy: the new home keeps its own, and gives each device every account until you choose again.
 3. On each other device, run `pluxy unlink`, then `pluxy link <new home>`, and approve it on the new
    home (`pluxy device approve`). Its lent accounts then come from the new home.
 
@@ -574,7 +608,7 @@ version. A home that sends no versions (an older one) leaves each device on the 
 has turned off is not installed on a device that lacks it, and the accounts the home lends of it are
 taken off the device as well. When the home removes an extension, the device turns it off and keeps
 it installed as its own: a removed extension stops running on the device, and the device can then
-enable, disable or remove it. An extension the device has that the home never had stays the
+enable, disable or remove it. It stays on while an account of the device's own uses it. An extension the device has that the home never had stays the
 device's own, on or off as it was. The device never removes an extension because of the home. When
 the link ends, each extension keeps the on or off state it has then.
 

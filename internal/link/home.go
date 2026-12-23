@@ -38,6 +38,7 @@ type storedDevice struct {
 	Missing     []string   `json:"missing,omitempty"`
 	MissingAt   *time.Time `json:"missing_at,omitempty"`
 	UsageSeq    uint64     `json:"usage_seq,omitempty"`
+	LimitedTo   *[]string  `json:"limited_to,omitempty"`
 }
 
 type devicesFile struct {
@@ -60,6 +61,8 @@ type Home struct {
 	onChange func()
 	onUsage  func(device, name string, records []json.RawMessage) (int, error)
 	onMove   func(device, move string, account json.RawMessage) (string, error)
+
+	onLimited func(s HomeSettings, accounts []string) HomeSettings
 
 	ctx      context.Context
 	stop     context.CancelFunc
@@ -182,12 +185,6 @@ func (h *Home) Lend(accounts []json.RawMessage, keep []string, keys []LentKey) {
 	for _, c := range h.conns {
 		c.poke()
 	}
-}
-
-func (h *Home) lending() ([]json.RawMessage, []string, []LentKey, uint64) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.lent, h.keep, h.keys, h.lentRev
 }
 
 func (h *Home) recordKeys(id string, keys []LentKey) {
@@ -331,7 +328,7 @@ func (h *Home) requestView(r *request) management.LinkRequest {
 
 func (h *Home) view(d storedDevice) management.Device {
 	v := management.Device{ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, LinkedAt: d.LinkedAt,
-		LastSeen: d.LastSeen, Address: d.Address}
+		LastSeen: d.LastSeen, Address: d.Address, LimitedTo: d.LimitedTo}
 	if c := h.conns[d.ID]; c != nil {
 		since, seen := c.since, c.seen()
 		v.Online, v.Since, v.LastSeen = true, &since, &seen
@@ -471,6 +468,9 @@ func (h *Home) Approve(id string) (management.Device, error) {
 	token := "pxd_" + randomText(32)
 	d := storedDevice{ID: r.view.CoreID, Name: r.view.Name, OS: r.view.OS, Version: r.view.Version, TokenSHA256: hashOf(token),
 		Match: r.view.Match, LinkedAt: h.stamp(), Address: r.view.Address}
+	if i := h.devices.index(d.ID); i >= 0 {
+		d.LimitedTo = h.devices.list[i].LimitedTo
+	}
 	devices := slices.DeleteFunc(slices.Clone(h.devices.list), func(o storedDevice) bool { return o.ID == d.ID })
 	devices = append(devices, d)
 	if err := h.putDevices(devices); err != nil {

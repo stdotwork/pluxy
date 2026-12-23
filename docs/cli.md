@@ -1127,7 +1127,8 @@ does not run, such as a provider it has not installed ([link.md](link.md#account
 usage records it sends this pluxy ([link.md](link.md#usage-a-device-sends-its-home)). A pluxy
 names itself by its computer's host name, without the `.local` a Mac's network name ends in. `OS`
 names the system as the panel does (`macOS`, `Linux`, `Windows`), and `--json` keeps the name the
-device sent (`darwin`, `linux`, `windows`).
+device sent (`darwin`, `linux`, `windows`). A device that gets only chosen accounts has a line under
+the table that names them (`limited_to` with `--json`).
 
 ### `pluxy device add`
 
@@ -1167,6 +1168,16 @@ they change, at most every 5 seconds; this pluxy keeps the last report until it 
 device is removed. A device that has not reported since this pluxy started, or whose pluxy is older
 than the report, says so. `--json` prints the device as [`GET /devices`](management-api.md#devices-and-home-link)
 lists it, with `status`.
+
+### `pluxy device accounts <device> <all|none|ids>`
+
+Choose which of this pluxy's accounts a device, named by its name or ID, gets: `all`, as every
+device does until you say otherwise, `none`, or account IDs such as `claude-work,codex-work` for only
+those ([link.md](link.md#choosing-what-a-device-gets)). An account the device loses is removed there,
+at once or when it next connects, and the command lists those whose key keeps working until it is
+replaced at the provider, as `pluxy device remove` does. An account added later is not among chosen
+ones until you name it. An ID that is not an account signed in on this pluxy is refused and changes
+nothing. `--json` prints the reply of [`PATCH /devices/{id}`](management-api.md#devices-and-home-link).
 
 ### `pluxy device remove <device>`
 
