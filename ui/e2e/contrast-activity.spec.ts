@@ -70,7 +70,9 @@ for (const theme of THEMES) {
       expect(
         await unreadable(
           page,
-          ".requests-table thead th, .req-time, .req-count, .req-took, .req-failed, .activity-day-meta",
+          ["thead th", "td", ".req-count", ".req-reason", ".activity-day-meta"]
+            .map((part) => `[data-part="requests-table"] ${part}`)
+            .join(", "),
         ),
       ).toEqual([]);
     });

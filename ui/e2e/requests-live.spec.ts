@@ -11,9 +11,12 @@ const send = async (model: string) => {
   });
   expect(r.status).toBe(200);
 };
-const rows = (page: Page) => page.locator('[data-page="requests"] [data-part="request-row"]');
-const seqs = (page: Page) =>
-  page.locator("[data-seq]").evaluateAll((all) => all.map((e) => Number(e.getAttribute("data-seq"))));
+const rows = (page: Page) =>
+  page.locator('[data-page="requests"] :is([data-part="request-row"], [data-part="request-run"])');
+const models = (page: Page) =>
+  rows(page).evaluateAll((all) =>
+    all.map((row) => row.querySelector(".req-model")?.textContent?.replace(/×.*/, "")),
+  );
 const newer = (page: Page) => page.locator('[data-part="requests-new"]').getByRole("button");
 
 const open = async (page: Page) => {
@@ -26,20 +29,23 @@ const open = async (page: Page) => {
 test("a request shows at the top as it finishes, and the page has no Refresh button", async ({ page }) => {
   await open(page);
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
-  const [top = 0] = await seqs(page);
   await send("gpt-demo-mini");
-  await expect.poll(async () => (await seqs(page))[0]).toBe(top + 1);
   await expect(rows(page).first()).toContainText("gpt-demo-mini");
+  await send("claude-demo-haiku");
+  await expect(rows(page).first()).toContainText("claude-demo-haiku");
+  await send("gpt-demo-mini");
+  await expect(rows(page).first()).toContainText(/gpt-demo-mini×\d+/);
 });
 
 test("a request that does not match the filter stays out of the list", async ({ page }) => {
   await open(page);
   await page.goto(`${core.base}/panel/#/requests?model=gpt-demo-mini`);
   await expect(rows(page).filter({ hasText: "claude-demo-sonnet" })).toHaveCount(0);
-  const [top = 0] = await seqs(page);
+  const times = () => rows(page).first().locator("time").getAttribute("datetime");
+  const top = await times();
   await send("claude-demo-sonnet");
   await send("gpt-demo-mini");
-  await expect.poll(async () => (await seqs(page))[0]).toBeGreaterThan(top);
+  await expect.poll(times).not.toBe(top);
   await expect(rows(page).filter({ hasText: "claude-demo-sonnet" })).toHaveCount(0);
 });
 
@@ -52,19 +58,20 @@ for (const [name, width] of [
   }) => {
     await page.setViewportSize({ width, height: 800 });
     await open(page);
-    const [top = 0] = await seqs(page);
-    const read = page.locator("[data-seq]").nth(30);
+    const listed = await models(page);
+    const read = rows(page).nth(20);
     await read.evaluate((e) => e.scrollIntoView({ block: "center" }));
     const at = async () => Math.round((await read.boundingBox())?.y ?? -1);
     const before = await at();
     await send("gpt-demo-mini");
     await send("claude-demo-haiku");
     await expect(newer(page)).toHaveText("2 new");
-    expect((await seqs(page))[0]).toBe(top);
+    expect(await models(page)).toEqual(listed);
     expect(await at()).toBe(before);
     await newer(page).click();
     await expect(newer(page)).toHaveCount(0);
-    await expect.poll(async () => (await seqs(page))[0]).toBe(top + 2);
+    await expect(rows(page).first()).toContainText("claude-demo-haiku");
+    await expect(rows(page).nth(1)).toContainText("gpt-demo-mini");
     await expect(rows(page).first()).toBeInViewport();
   });
 
@@ -78,14 +85,14 @@ test("a request that finishes just as the list is scrolled waits too", async ({ 
     };
   });
   await open(page);
-  const read = page.locator("[data-seq]").nth(30);
+  const read = rows(page).nth(20);
   await read.evaluate((e) => e.scrollIntoView({ block: "center" }));
   const at = async () => Math.round((await read.boundingBox())?.y ?? -1);
   const before = await at();
-  const [top = 0] = await seqs(page);
+  const listed = await models(page);
   await send("gpt-demo-mini");
   await expect(newer(page)).toHaveText("1 new");
-  expect((await seqs(page))[0]).toBe(top);
+  expect(await models(page)).toEqual(listed);
   expect(await at()).toBe(before);
 });
 
@@ -98,9 +105,11 @@ test("a search that hides the list and brings it back leaves new requests showin
   await expect(rows(page)).toHaveCount(0);
   await find.fill("");
   await expect(rows(page).first()).toBeVisible();
-  const [top = 0] = await seqs(page);
-  await send("gpt-demo-mini");
-  await expect.poll(async () => (await seqs(page))[0]).toBe(top + 1);
+  const first = rows(page).first();
+  const listed = await first.textContent();
+  const model = listed?.includes("gpt-demo-mini") ? "claude-demo-haiku" : "gpt-demo-mini";
+  await send(model);
+  await expect(first).toContainText(model);
   await expect(newer(page)).toHaveCount(0);
 });
 

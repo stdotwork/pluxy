@@ -35,7 +35,7 @@ test("a successful request states the provider once and keeps the model readable
   await page.setViewportSize({ width: 1280, height: 800 });
   await openPanel(page, core, "/panel/#/requests");
   await signIn(page, core);
-  const requests = page.locator(".activity-request");
+  const requests = page.locator('[data-part="request-row"]');
   const spare = requests.filter({ hasText: "gpt-demo-large" }).filter({ hasText: "Spare" }).first();
   await spare.getByRole("button", { expanded: false }).click();
   const detail = page.locator('[data-part="detail"]');
@@ -53,15 +53,14 @@ test("a successful request states the provider once and keeps the model readable
     .toEqual([true, true]);
 });
 
-test("a request opened from its address on a phone takes focus in the pane and hands it back to its row", async ({
+test("a repeated request opened from its address on a phone takes focus in the pane and hands it back to its row", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPanel(page, core, "/panel/#/requests");
   await signIn(page, core);
-  const first = page.locator(".activity-request").first();
-  await expect(first).toBeVisible();
-  const trace = await first.getAttribute("data-trace");
+  await page.locator('[data-part="request-run"] .req-open').first().click();
+  const trace = await page.locator("[data-in-run]").nth(1).getAttribute("data-trace");
   if (!trace) throw new Error("the pool has no traced request");
   await page.goto(`${core.base}/panel/#/requests?trace=${trace}`);
   await page.reload();
@@ -71,4 +70,35 @@ test("a request opened from its address on a phone takes focus in the pane and h
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
   await expect(page.locator(`[data-trace="${trace}"] .req-open`)).toBeFocused();
+});
+
+test("the details step through the requests in the order they are listed, opening the rows they reach", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openPanel(page, core, "/panel/#/requests");
+  await signIn(page, core);
+  const runs = page.locator('[data-part="request-run"]');
+  const inRun = page.locator("[data-in-run]");
+  const detail = page.locator('[data-part="detail"]');
+  const run = runs.first().getByRole("button");
+  await run.click();
+  await expect(run).toHaveAttribute("aria-expanded", "true");
+  await expect(detail).toHaveCount(0);
+  const count = await inRun.count();
+  expect(count).toBeGreaterThan(1);
+  const last = inRun.nth(count - 1).getByRole("button");
+  await last.click();
+  await expect(detail).toBeVisible();
+  await expect(last).toHaveAttribute("aria-expanded", "true");
+  await run.click();
+  await expect(run).toHaveAttribute("aria-expanded", "false");
+  await expect(inRun).toHaveCount(0);
+  await expect(detail).toHaveCount(0);
+
+  await run.click();
+  await inRun.first().getByRole("button").click();
+  await detail.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(inRun.nth(1).getByRole("button")).toHaveAttribute("aria-expanded", "true");
 });

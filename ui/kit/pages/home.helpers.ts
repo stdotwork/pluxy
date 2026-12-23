@@ -54,13 +54,6 @@ const t = strings("home.logic", {
   serving: "{count} serving",
   waiting: "{count} waiting",
   needs: "{count} needs you",
-  connected: "{names} {verb} connected to pluxy.",
-  installed: "{names} {verb} installed but not connected to pluxy.",
-  noTool: "No coding tool is connected to pluxy yet.",
-  is: "is",
-  are: "are",
-  twoTools: "{first} and {second}",
-  manyTools: { one: "{first} and {count} other tool", other: "{first} and {count} other tools" },
   fiveHour: "5-hour",
   daily: "Daily",
   weekly: "Weekly",
@@ -492,37 +485,11 @@ export const weekStart = (_now?: Date) => `${DAYS}d`;
 
 export const usageQuery = (_now?: Date) => `since=${weekStart()}&bucket=1h`;
 
-export interface ToolLine {
-  text: string;
-  link?: "connect" | "connectTool";
-  state: "connected" | "installed" | "none";
-}
-
-function names(tools: SetupClient[]): string {
-  const first = tools[0]?.name ?? "";
-  if (tools.length === 1) return first;
-  if (tools.length === 2) return t("twoTools", { first, second: tools[1]?.name ?? "" });
-  return t("manyTools", { first, count: tools.length - 1 });
-}
-
-export function toolLine(clients: SetupClient[]): ToolLine {
+export function toolToConnect(clients: SetupClient[]): { name?: string } | undefined {
   const known = clients.filter((c) => c.state !== "unchecked");
-  const connected = known.filter((c) => c.state === "configured");
-  if (connected.length > 0) {
-    return {
-      state: "connected",
-      text: t("connected", { names: names(connected), verb: connected.length === 1 ? t("is") : t("are") }),
-    };
-  }
+  if (known.some((c) => c.state === "configured")) return undefined;
   const installed = known.filter((c) => c.installed);
-  if (installed.length > 0) {
-    return {
-      state: "installed",
-      link: "connect",
-      text: t("installed", { names: names(installed), verb: installed.length === 1 ? t("is") : t("are") }),
-    };
-  }
-  return { state: "none", link: "connectTool", text: t("noTool") };
+  return { name: installed.length === 1 ? installed[0]?.name : undefined };
 }
 
 export interface Read<T> {

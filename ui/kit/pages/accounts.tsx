@@ -70,7 +70,6 @@ const t = strings("accounts", {
   clearSearch: "Clear search",
   noneShown: "No account is in this list now.",
   showAll: "Show all accounts",
-  showOnly: "Show only these",
   sortBy: "Sort",
   sortOrder: "Order pluxy uses",
   sortName: "Name",

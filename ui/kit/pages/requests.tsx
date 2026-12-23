@@ -530,7 +530,7 @@ export function RequestsPage() {
     const here = root.current;
     if (from === "row") {
       const buttons = [...(here?.querySelectorAll<HTMLElement>(".req-open") ?? [])];
-      const next = buttons[buttons.findIndex((b) => b === document.activeElement) + by];
+      const next = buttons[buttons.indexOf(document.activeElement as HTMLElement) + by];
       if (!next) return;
       next.focus();
       next.scrollIntoView?.({ block: "nearest" });

@@ -22,7 +22,7 @@ import {
   READ_MS,
   SEATS_SHOWN,
   seatsOf,
-  toolLine,
+  toolToConnect,
   usageQuery,
   verdictOf,
 } from "../kit/pages/home.helpers";
@@ -432,18 +432,13 @@ describe("the line about coding tools", () => {
     ...more,
   });
 
-  test("says which are connected, then which are only installed, else that none is", () => {
-    expect(toolLine([client("Claude Code", { state: "configured" })]).text).toBe(
-      "Claude Code is connected to pluxy.",
-    );
-    expect(toolLine([client("Claude Code")])).toMatchObject({ state: "installed", link: "connect" });
-    expect(toolLine([client("Claude Code", { installed: false })])).toMatchObject({
-      state: "none",
-      link: "connectTool",
+  test("offers to connect the one tool that is installed, else any tool, and nothing once one is connected", () => {
+    expect(toolToConnect([client("Claude Code"), client("Codex", { installed: false })])).toEqual({
+      name: "Claude Code",
     });
-    expect(toolLine([client("Claude Code", { state: "configured" }), client("Codex")]).text).toBe(
-      "Claude Code is connected to pluxy.",
-    );
+    expect(toolToConnect([client("Claude Code"), client("Codex")])).toEqual({ name: undefined });
+    expect(toolToConnect([client("Claude Code", { installed: false })])).toEqual({ name: undefined });
+    expect(toolToConnect([client("Claude Code", { state: "configured" }), client("Codex")])).toBeUndefined();
   });
 });
 

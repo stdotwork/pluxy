@@ -716,7 +716,7 @@
     height: 6px;
     margin-inline-end: calc(var(--s) * 1.5);
     border-radius: 50%;
-    background: var(--px-color-text-muted);
+    background: var(--px-color-ok);
     vertical-align: middle;
     animation: req-running 1.6s ease-in-out infinite;
   }
@@ -1236,10 +1236,6 @@
 
   .request-attempts .request-attempt-result[data-result="ok"] {
     color: color-mix(in srgb, var(--px-color-ok) 75%, var(--px-color-text));
-  }
-
-  .req-sub .word-chip {
-    height: calc(var(--s) * 4);
   }
 
   .req-pane .facts {

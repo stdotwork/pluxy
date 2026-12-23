@@ -10,7 +10,7 @@ import { failureWord } from "../states";
 import { strings } from "../strings";
 import { clockText, parseTime } from "../time";
 import { Button } from "../ui";
-import { failureGroups, type Read, toolLine } from "./home.helpers";
+import { failureGroups, type Read, toolToConnect } from "./home.helpers";
 import { type Run, runsOf } from "./requestRuns";
 import { runningFor, SourceMark, useSeconds } from "./requestsRunning";
 
@@ -27,7 +27,7 @@ const t = strings("home.requests", {
   recordOn: "Turn it on",
   none: "No requests yet.",
   noneKept: "No recent requests are kept.",
-  connectIt: "Connect it",
+  connect: "Connect {tool}",
   connectTool: "Connect a tool",
   loading: "Loading…",
   readFailed: "Could not read the requests.",
@@ -223,10 +223,11 @@ function LatestOrWhy(props: RequestsProps) {
       <Quiet>{t("loading")}</Quiet>
     );
   if (week && week.total_requests > 0) return <Quiet>{t("noneKept")}</Quiet>;
-  const link = props.clients && toolLine(props.clients).link;
+  const tool = props.clients && toolToConnect(props.clients);
   return (
     <Quiet>
-      {t("none")} {link && <a href="#/tools">{link === "connect" ? t("connectIt") : t("connectTool")}</a>}
+      {t("none")}{" "}
+      {tool && <a href="#/tools">{tool.name ? t("connect", { tool: tool.name }) : t("connectTool")}</a>}
     </Quiet>
   );
 }
