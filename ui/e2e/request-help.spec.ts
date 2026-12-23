@@ -47,7 +47,7 @@ test("a successful request states the provider once and keeps the model readable
   await expect
     .poll(() =>
       claude
-        .locator(".req-source, .req-model")
+        .locator(".req-source, .req-model-name")
         .evaluateAll((cells) => cells.map((cell) => cell.scrollWidth <= cell.clientWidth + 1)),
     )
     .toEqual([true, true]);

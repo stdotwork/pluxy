@@ -324,6 +324,13 @@
     font-size: 12px;
   }
 
+  @container (min-width: 881px) and (max-width: 1040px) {
+    .accounts-section {
+      --al-who: 12rem;
+      --al-state: 8.5rem;
+    }
+  }
+
   @container (min-width: 621px) and (max-width: 880px) {
     .accounts-section {
       --al-who: 10rem;

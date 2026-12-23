@@ -1,4 +1,5 @@
 import type { UsageEvent } from "../api/usageEvents";
+import { type RequestCost, requestCost } from "../parts/cost";
 import { detourOf } from "./activity";
 
 export const RUN_GAP_MS = 10 * 60_000;
@@ -17,6 +18,7 @@ const kindOf = (e: UsageEvent) =>
     e.device ?? "",
     e.model,
     e.account ?? "",
+    e.account_kind ?? "",
     e.provider ?? "",
     e.failed ? [e.error_code, e.status] : "",
     detourOf(e) ?? "",
@@ -39,4 +41,24 @@ export function runsOf(events: readonly UsageEvent[]): Run[] {
     }
   }
   return runs;
+}
+
+export interface Figures {
+  took: number;
+  tokens?: number;
+  cost: RequestCost;
+}
+
+export function figuresFor(events: readonly UsageEvent[]): Figures {
+  const tokens = events.flatMap((e) => e.tokens?.total_tokens ?? []);
+  const costs = events.map(requestCost);
+  const known = costs.flatMap((c) => (c.kind === "charged" || c.kind === "subscription" ? [c] : []));
+  const [first] = known;
+  return {
+    took: events.reduce((sum, e) => sum + e.latency_ms, 0) / Math.max(1, events.length),
+    tokens: tokens.length > 0 ? tokens.reduce((a, b) => a + b, 0) : undefined,
+    cost: first
+      ? { kind: first.kind, usd: known.reduce((sum, c) => sum + c.usd, 0) }
+      : (costs.find((c) => c.kind === "unpriced") ?? { kind: "none" }),
+  };
 }

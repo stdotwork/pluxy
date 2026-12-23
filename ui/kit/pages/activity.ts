@@ -59,7 +59,7 @@ const t = strings("activity", {
   decisionNone: "Tried {tried}. No account answered.",
   decisionThen: "Tried {tried}. Then {account} answered in {time}.",
   decisionAnswered: "{account} answered in {time}.",
-  detourLater: "5th or later",
+  detourLater: "5th try or later",
   detourFallback: "fallback {step}",
   detourBackup: "via backup",
   hotspotSome: "{count} of the {total} failed requests asked for {model}.",
@@ -366,7 +366,7 @@ export function decisionOf(
     : t("decisionAnswered", { account: name(winner), time: took });
 }
 
-const ORDINALS = ["2nd", "3rd", "4th"];
+const ORDINALS = ["2nd try", "3rd try", "4th try"];
 
 export function detourOf(e: UsageEvent): string | undefined {
   if (e.failed) return undefined;

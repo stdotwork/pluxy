@@ -1,36 +1,30 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type ActiveRequest, type ClientKey, type Package, problem, type UsageEvent } from "../api";
+import { type ActiveRequest, problem, type UsageEvent } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
-import { Icon } from "../icons";
 import {
   keyName,
   ProviderMark,
   providerName,
-  ResultMark,
   requestSource,
   StaleNotice,
   StatePane,
-  timeTaken,
   tryAgainWord,
   useNaming,
 } from "../parts";
-import { exactMoney, money, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { useSave } from "../save";
 import { isInView } from "../scroll";
 import type { PageDef } from "../shell";
-import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord, failureWord } from "../states";
+import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord } from "../states";
 import { rich, strings } from "../strings";
-import { clockText, daysFrom, formatTime, fullTime, parseTime } from "../time";
+import { clockText, daysFrom, formatTime } from "../time";
 import { Notice, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import {
   accountValue,
-  byDay,
   coreFilters,
   csvName,
   csvOf,
-  detourOf,
   FIND_PAGE,
   type Filters,
   filtersOf,
@@ -42,15 +36,14 @@ import {
   readNewest,
   SAVE_LIMIT,
   searchOf,
-  shortCount,
   traceMode,
   useAddressQuery,
-  whyOf,
   withSearch,
 } from "./activity";
-import { FilterChip, type FilterChoice, FilterMenu, WordChip } from "./activityChips";
+import { FilterChip, type FilterChoice, FilterMenu } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
 import { RequestPane } from "./requestPane";
+import type { Run } from "./requestRuns";
 import {
   caughtUp,
   FOLLOW_POLL_MS,
@@ -61,7 +54,8 @@ import {
   useRunning,
   withNewer,
 } from "./requestsLive";
-import { RunningRows, SourceMark, slug } from "./requestsRunning";
+import { slug } from "./requestsRunning";
+import { dayRuns, isPriced, RequestHeads, RequestsTable } from "./requestsTable";
 import { ToolMark } from "./tools";
 
 const t = strings("requests", {
@@ -97,37 +91,15 @@ const t = strings("requests", {
       "pluxy could not save {count} requests to disk since it started. They show here until pluxy restarts.",
   },
   logs: "Logs",
+  accountProvider: "{account} · {provider}",
   hidden: "Names are hidden on screen only. The saved file has them.",
   savedCapped: "Saved the newest {count} matching requests. pluxy keeps more.",
   saveFailed: "Could not read the requests to save. Try again.",
-  list: "Requests",
-  colTime: "Time",
-  colRequest: "Request",
-  accountProvider: "{account} · {provider}",
-  colTokens: "Tokens",
-  colCost: "Cost",
-  colCostNote: "— means pluxy knows no price for that model.",
-  colTaken: "Took",
-  extension: "Extension",
-  noAccount: "No account took it",
-  noAccountAt: "{provider}: no account took it",
-  noPrice: "No price: pluxy knows no price for this model",
-  noValue: "—",
-  noTokens: "No tokens reported",
   newer: { one: "{count} new", other: "{count} new" },
-  notCharged: "{amount} at API prices, covered by your subscription",
-  charged: "{amount}, charged to an API key",
-  costNote:
-    "Grey costs are covered by your subscriptions: what the request would cost at API prices. You are not billed per request for them.",
-  firstToken: "First token after {time}",
   reasons: "Why they failed",
   everyReason: "Every reason",
   auth: "Sign-in or key refused",
   reasonsFrom: "Counted over the last {count} failed requests pluxy keeps.",
-  succeeded: "Succeeded",
-  failedMark: "Failed",
-  dayCount: { one: "{count} request", other: "{count} requests" },
-  dayFailed: "{count} failed",
   provider: "Provider",
   account: "Account",
   model: "Model",
@@ -160,14 +132,6 @@ export function endWhen(time: string, now: number = Date.now(), locale?: string)
     ? t("endToday", { time: formatTime(at, "clock", locale) })
     : clockText(at, now, locale);
 }
-
-export const isPriced = (e: UsageEvent) => {
-  const kind = requestCost(e).kind;
-  return kind === "charged" || kind === "subscription";
-};
-
-export const stepKey = (key: string): -1 | 1 | undefined =>
-  key === "ArrowDown" || key === "j" ? 1 : key === "ArrowUp" || key === "k" ? -1 : undefined;
 
 interface List {
   key: string;
@@ -209,6 +173,7 @@ export function RequestsPage() {
   const [older, setOlder] = useState(false);
   const [off, setOff] = useState(false);
   const [open, setOpen] = useState<number>();
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
   const [revision, setRevision] = useState(0);
   const [stamp, setStamp] = useState(0);
   const run = useRef(0);
@@ -286,7 +251,9 @@ export function RequestsPage() {
       arrived.current = undefined;
       setList({ key, rows, more, at: Date.now(), found });
       grab.current = !!found;
-      setOpen(found ? rows[rows.length - 1]?.seq : undefined);
+      const traced = found ? rows[rows.length - 1]?.seq : undefined;
+      setExpanded(new Set(traced === undefined ? [] : [traced]));
+      setOpen(traced);
       setStamp((n) => n + 1);
       setReading(false);
     })();
@@ -337,6 +304,13 @@ export function RequestsPage() {
   });
 
   useLayoutEffect(() => {
+    if (open === undefined) return;
+    root.current
+      ?.querySelector<HTMLElement>(`[data-seq="${open}"] .req-open`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [open]);
+
+  useLayoutEffect(() => {
     const seq = returnTo.current;
     if (seq === undefined || open !== undefined) return;
     returnTo.current = undefined;
@@ -368,6 +342,7 @@ export function RequestsPage() {
     clearTimeout(leave.current);
     setLeaving(false);
     grab.current = take;
+    if (seq !== undefined) setExpanded((all) => new Set(all).add(seq));
     setOpen(seq);
   };
   const closePane = () => {
@@ -540,109 +515,54 @@ export function RequestsPage() {
   const heldTop = held?.top;
   const matching = heldTop === undefined ? matches : matches.filter((e) => e.seq <= heldTop);
   const newer = matches.length - matching.length;
-  const subscriptionCosts = matching.some((e) => requestCost(e).kind === "subscription");
   const priced = matching.some(isPriced);
 
-  const step = (by: number, from: "row" | "pane") => {
-    const at = matching.findIndex((e) => e.seq === open);
+  const days = dayRuns(matching);
+  const listed = days.flatMap((d) => d.runs.flatMap((r) => r.events));
+  const isExpanded = (run: Run) => run.events.some((e) => expanded.has(e.seq));
+  const expand = (run: Run, now: boolean) => {
+    const seqs = new Set(run.events.map((e) => e.seq));
+    if (!now && open !== undefined && seqs.has(open)) pick(undefined, false);
+    setExpanded((all) => new Set([...all].filter((seq) => !seqs.has(seq)).concat(now ? run.key : [])));
+  };
+
+  const step = (by: -1 | 1, from: "row" | "pane") => {
     const here = root.current;
-    const buttons = [...(here?.querySelectorAll<HTMLElement>(".req-open") ?? [])];
-    const focused =
-      document.activeElement instanceof HTMLElement ? buttons.indexOf(document.activeElement) : -1;
-    const index = from === "row" && focused >= 0 ? focused : at;
-    const next = matching[index + by];
-    if (!next) return;
     if (from === "row") {
-      const button = here?.querySelector<HTMLElement>(`[data-seq="${next.seq}"] .req-open`);
-      button?.focus();
-      button?.scrollIntoView?.({ block: "nearest" });
-      if (open !== undefined) pick(next.seq, false);
+      const buttons = [...(here?.querySelectorAll<HTMLElement>(".req-open") ?? [])];
+      const next = buttons[buttons.findIndex((b) => b === document.activeElement) + by];
+      if (!next) return;
+      next.focus();
+      next.scrollIntoView?.({ block: "nearest" });
+      const seq = next.closest("[data-seq]")?.getAttribute("data-seq");
+      if (open !== undefined && seq) pick(Number(seq), false);
       return;
     }
-    pick(next.seq, true);
-    here
-      ?.querySelector<HTMLElement>(`[data-seq="${next.seq}"] .req-open`)
-      ?.scrollIntoView?.({ block: "nearest" });
+    const next = listed[listed.findIndex((e) => e.seq === open) + by];
+    if (next) pick(next.seq, true);
   };
   const focusPane = () => root.current?.querySelector<HTMLElement>('[data-part="detail"]')?.focus();
   const listHides = () =>
     (root.current?.querySelector<HTMLElement>(".req-split")?.clientWidth ?? Number.POSITIVE_INFINITY) <=
     PANE_ALONE;
 
-  const table = (rows: UsageEvent[]) => (
+  const table = (
     <TableFrame>
-      <table
-        class="requests-table"
-        data-part="requests-table"
-        aria-label={t("list")}
-        data-cost={priced ? "" : undefined}
-      >
-        <thead>
-          <tr class="req-head-row">
-            <th scope="col" class="req-col-time">
-              {t("colTime")}
-            </th>
-            <th scope="col" class="req-col-what">
-              {t("colRequest")}
-            </th>
-            <th scope="col" class="num req-taken">
-              {t("colTaken")}
-            </th>
-            <th scope="col" class="num req-tokens">
-              {t("colTokens")}
-            </th>
-            {priced && (
-              <th scope="col" class="num req-cost" title={t("colCostNote")}>
-                {t("colCost")}
-              </th>
-            )}
-          </tr>
-        </thead>
-        {running.length > 0 && (
-          <RunningRows
-            requests={running}
-            name={naming.byId}
-            keys={keys.data?.keys}
-            packages={packages.data?.packages}
-            priced={priced}
-          />
-        )}
-        {byDay(rows).flatMap((d) => {
-          const failed = d.events.filter((e) => e.failed).length;
-          return [
-            <tbody class="activity-day" key={`day-${d.day}`}>
-              <tr class="activity-day-row">
-                <th scope="colgroup" colSpan={priced ? 5 : 4}>
-                  <div class="activity-day-line">
-                    <h2 class="activity-day-heading">{d.day}</h2>
-                    <span class="activity-day-meta">
-                      {t("dayCount", { count: d.events.length })}
-                      {failed > 0 && (
-                        <span class="activity-day-failed">{t("dayFailed", { count: failed })}</span>
-                      )}
-                    </span>
-                  </div>
-                </th>
-              </tr>
-            </tbody>,
-            ...d.events.map((e) => (
-              <RequestLine
-                key={e.seq}
-                event={e}
-                name={naming.byId}
-                keys={keys.data?.keys}
-                packages={packages.data?.packages}
-                priced={priced}
-                open={open === e.seq}
-                onToggle={(now) => (now ? pick(e.seq, listHides()) : closePane())}
-                onStep={(by) => step(by, "row")}
-                onEnter={focusPane}
-                onEscape={open === undefined ? undefined : closePane}
-              />
-            )),
-          ];
-        })}
-      </table>
+      <RequestsTable
+        days={days}
+        running={running}
+        names={{ account: naming.byId, keys: keys.data?.keys, packages: packages.data?.packages }}
+        priced={priced}
+        open={open}
+        isExpanded={isExpanded}
+        keys={{
+          onStep: (by) => step(by, "row"),
+          onEnter: focusPane,
+          onEscape: open === undefined ? undefined : closePane,
+        }}
+        onOpen={(seq, now) => (now ? pick(seq, listHides()) : closePane())}
+        onExpand={expand}
+      />
     </TableFrame>
   );
 
@@ -654,11 +574,7 @@ export function RequestsPage() {
           <div class="req-list">
             <div class="requests-table req-skeleton-table" data-cost="">
               <div class="req-head-row" aria-hidden="true">
-                <span class="req-col-time">{t("colTime")}</span>
-                <span class="req-col-what">{t("colRequest")}</span>
-                <span class="num req-taken">{t("colTaken")}</span>
-                <span class="num req-tokens">{t("colTokens")}</span>
-                <span class="num req-cost">{t("colCost")}</span>
+                <RequestHeads as="span" priced />
               </div>
               <div class="req-skeleton">
                 <SkeletonRows rows={8} height="24px" label={t("loading")} />
@@ -763,7 +679,7 @@ export function RequestsPage() {
           )}
           <div class="req-split-grid" data-open={opened ? "" : undefined}>
             <div class="activity-list req-list">
-              <div class="req-card">{table(matching)}</div>
+              <div class="req-card">{table}</div>
               {searching && shown.more && (
                 <p class="req-cost-note">{t("searchLoaded", { count: shown.rows.length })}</p>
               )}
@@ -787,7 +703,6 @@ export function RequestsPage() {
                     </p>
                   )
                 )}
-                {subscriptionCosts && <p class="req-cost-note req-subscription-note">{t("costNote")}</p>}
               </div>
             </div>
             {opened && (
@@ -920,173 +835,6 @@ export function RequestsPage() {
 function PageFreshness(props: { at?: number; wide: boolean }) {
   usePageFrame({ width: props.wide ? "full" : undefined });
   return null;
-}
-
-function Nothing(props: { title: string }) {
-  return (
-    <span class="req-none" title={props.title}>
-      {t("noValue")}
-    </span>
-  );
-}
-
-function CostCell(props: { event: UsageEvent }) {
-  const cost = requestCost(props.event);
-  switch (cost.kind) {
-    case "charged":
-      return <span title={t("charged", { amount: exactMoney(cost.usd) })}>{money(cost.usd)}</span>;
-    case "subscription":
-      return (
-        <span
-          class="req-cost-sub"
-          data-cost="subscription"
-          title={t("notCharged", { amount: exactMoney(cost.usd) })}
-        >
-          {money(cost.usd)}
-        </span>
-      );
-    case "unpriced":
-      return <Nothing title={t("noPrice")} />;
-    case "none":
-      return <Nothing title={t("noTokens")} />;
-    default: {
-      const _exhaustive: never = cost;
-      return _exhaustive;
-    }
-  }
-}
-
-function RequestLine(props: {
-  event: UsageEvent;
-  name: (account: string, stored?: string) => string;
-  keys?: ClientKey[];
-  packages?: Package[];
-  priced: boolean;
-  open: boolean;
-  onToggle: (open: boolean) => void;
-  onStep: (by: -1 | 1) => void;
-  onEnter: () => void;
-  onEscape?: () => void;
-}) {
-  const p = usePrivacy();
-  const e = props.event;
-  const account = e.account ? props.name(e.account, e.account_name) : undefined;
-  const model = p.text(e.model);
-  const source = requestSource({ event: e, keys: props.keys, packages: props.packages, mask: p.id });
-  const detour = detourOf(e);
-  const note = whyOf(e, props.name).note;
-  const when = parseTime(e.timestamp);
-  const full = when ? fullTime(when) : e.timestamp;
-  const clock = when ? formatTime(when, "clockSeconds") : e.timestamp;
-  const total = e.tokens?.total_tokens;
-  const took = timeTaken(e.latency_ms);
-  return (
-    <tbody class="activity-request" data-trace={e.id} data-seq={e.seq}>
-      <tr
-        class="req-row"
-        data-part="request-row"
-        data-failed={e.failed ? "" : undefined}
-        data-open={props.open ? "" : undefined}
-        onClick={(ev) => {
-          if (ev.target instanceof Element && ev.target.closest("a, button")) return;
-          ev.currentTarget.querySelector<HTMLElement>(".req-open")?.focus({ preventScroll: true });
-          props.onToggle(!props.open);
-        }}
-      >
-        <td class="req-time-cell">
-          <button
-            type="button"
-            class="req-open"
-            aria-expanded={props.open}
-            onClick={() => props.onToggle(!props.open)}
-            onKeyDown={(ev) => {
-              if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-              const by = stepKey(ev.key);
-              if (by !== undefined) {
-                ev.preventDefault();
-                props.onStep(by);
-              } else if (ev.key === "Enter" && props.open) {
-                ev.preventDefault();
-                props.onEnter();
-              } else if (ev.key === "Escape" && props.onEscape) {
-                ev.preventDefault();
-                props.onEscape();
-              }
-            }}
-          >
-            <span class="req-status">
-              {e.failed ? (
-                <ResultMark failed label={t("failedMark")} size={14} />
-              ) : (
-                <span class="req-dot" role="img" aria-label={t("succeeded")} />
-              )}
-            </span>
-            <time class="req-time" dateTime={e.timestamp} title={full}>
-              {clock}
-            </time>
-          </button>
-        </td>
-        <td class="req-what">
-          <span class="req-from">
-            {source && (
-              <>
-                <SourceMark event={e} keys={props.keys} name={source.name} kind={source.kind} />
-                <span class="req-source" data-part="request-source" title={source.name}>
-                  {source.name}
-                </span>
-                {source.kind === "package" && <WordChip>{t("extension")}</WordChip>}
-                <span class="req-arrow" aria-hidden="true">
-                  <Icon name="chevron" size={12} />
-                </span>
-              </>
-            )}
-          </span>
-          <span class="req-model" title={model}>
-            {model}
-          </span>
-          <span class="req-line req-sub">
-            {account ? (
-              <>
-                <ProviderMark extension={e.provider} size="small" />
-                <span class="req-account-name" title={account}>
-                  {account}
-                </span>
-                {detour && <WordChip title={note}>{detour}</WordChip>}
-              </>
-            ) : e.provider ? (
-              <>
-                <ProviderMark extension={e.provider} size="small" />
-                <span class="req-account-none">
-                  {t("noAccountAt", { provider: providerName(e.provider) })}
-                </span>
-              </>
-            ) : (
-              <span class="req-account-none">{t("noAccount")}</span>
-            )}
-            {e.failed && (
-              <span class="req-reason" data-result="failed">
-                {failureWord(e)}
-              </span>
-            )}
-          </span>
-        </td>
-        <td
-          class="num req-taken"
-          title={e.ttft_ms !== undefined ? t("firstToken", { time: timeTaken(e.ttft_ms) }) : undefined}
-        >
-          {took}
-        </td>
-        <td class="num req-tokens">
-          {total === undefined ? <Nothing title={t("noTokens")} /> : shortCount(total)}
-        </td>
-        {props.priced && (
-          <td class="num req-cost">
-            <CostCell event={e} />
-          </td>
-        )}
-      </tr>
-    </tbody>
-  );
 }
 
 export const requestsPage = (): PageDef => ({
