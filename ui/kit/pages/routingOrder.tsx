@@ -97,6 +97,7 @@ export interface OrderProps {
 
 function Row(props: {
   line: Line;
+  model?: string;
   standsIn: string;
   now: number;
   allConfig: boolean;
@@ -138,6 +139,7 @@ function Row(props: {
       )}
       <LineCells
         {...line}
+        model={props.model}
         now={props.now}
         quietFix={props.quietFix}
         run={props.run}
@@ -451,6 +453,7 @@ export function AccountOrder(props: OrderProps) {
                             <Row
                               key={a.id}
                               line={line}
+                              model={shown.model}
                               standsIn={standsInWord(section.kind ?? undefined)}
                               now={props.now}
                               allConfig={allConfig}

@@ -395,21 +395,21 @@ function Loaded(props: {
   const reader = !!a.extension && quotaReaders(packages.data?.packages ?? []).has(a.extension);
 
   const inUse = useInUse(true, latest.data?.events);
-  const turns = useTurns(week.data?.models, props.all);
-  const line = linesOf(
-    sectionsOf({
-      accounts: siblings,
-      windows: new Map(w ? [[a.id, w]] : []),
-      running,
-      statusFailed,
-      chains: chains.data?.chains,
-      packages: packages.data?.packages,
-      now,
-      mask: (_, x) => props.nameOf(x),
-      turns,
-      inUse: inUse.has,
-    }),
-  ).find((l) => l.account.id === a.id);
+  const everyone = useLoad(() => api.usage("since=7d"));
+  const turns = useTurns(everyone.data?.models, props.all);
+  const sections = sectionsOf({
+    accounts: siblings,
+    windows: new Map(w ? [[a.id, w]] : []),
+    running,
+    statusFailed,
+    chains: chains.data?.chains,
+    packages: packages.data?.packages,
+    now,
+    mask: (_, x) => props.nameOf(x),
+    turns,
+    inUse: inUse.has,
+  });
+  const line = linesOf(sections).find((l) => l.account.id === a.id);
 
   const asked = week.data?.total_requests ?? 0;
   const under = inUse.running.filter(
@@ -500,7 +500,7 @@ function Loaded(props: {
           <div class="account-hero-text">
             <h2 class="account-hero-name">{props.name}</h2>
             <div class="account-hero-chips">
-              <StateWord status={s} turn={line?.turn} ids={ids} />
+              <StateWord status={s} turn={line?.turn} model={sections[0]?.model} ids={ids} />
               {plan && <PlanPill name={plan.name} step={plan.step} about={plan.about} />}
               {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
             </div>

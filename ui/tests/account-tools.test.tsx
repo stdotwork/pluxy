@@ -68,6 +68,8 @@ async function open(
       if (given) return await given;
       if (method === "GET" && path === "/status")
         return turn(more.status) ?? { status: 200, body: { extensions: [{ id: "pluxy/claude" }] } };
+      if (method === "GET" && path === "/usage?since=7d")
+        return { status: 200, body: { total_requests: 0, success_count: 0, models: [] } };
       if (method === "GET" && path.startsWith("/usage?"))
         return turn(more.usage) ?? { status: 200, body: { total_requests: 0, success_count: 0, models: [] } };
       if (method === "GET" && path.startsWith("/usage/events?"))
@@ -453,6 +455,44 @@ test("an account's page says In use while its requests run, like Accounts, and f
   await busy.unmount();
   const idle = await opened(Date.now() - 3_600_000);
   expect(heroOf(idle)).toBe("Serving");
+});
+
+test("an account's page says Next by every account's requests, like Accounts, not by its own", async () => {
+  const mine = account({ id: "acc-1", label: "Main" });
+  const other = account({ id: "acc-2", label: "Spare" });
+  const week = (name: string) => ({
+    total_requests: 9,
+    success_count: 9,
+    models: [{ name, total_requests: 9, success_count: 9, failure_count: 0, success_rate: 1 }],
+  });
+  const plan = (model: string, ids: string[]) => ({
+    model,
+    strategy: "fill-first",
+    affinity: false,
+    order: ids.map((id, i) => ({
+      id,
+      account: id,
+      provider: "pluxy/claude",
+      model,
+      priority: -i,
+      pick: "fill-first",
+    })),
+    left_out: [],
+  });
+  const replies: Record<string, unknown> = {
+    "/accounts": { accounts: [mine, other] },
+    "/usage?since=7d": week("shared"),
+    "/usage?since=7d&account=acc-1": week("own"),
+    "/route?model=shared": plan("shared", ["acc-1", "acc-2"]),
+    "/route?model=own": plan("own", ["acc-2", "acc-1"]),
+  };
+  const page = await open(mine, undefined, {
+    reply: ({ path }) => (path in replies ? { status: 200, body: replies[path] } : undefined),
+  });
+  await act(painted);
+  const status = parts(page.root, "account-status")[0];
+  expect(status?.textContent).toBe("Next");
+  expect(status?.attributes.find((x) => x.name === "title")?.value).toBe("Next for shared");
 });
 
 test("a week and latest requests never read each say so, with Try again; core's error is not the text", async () => {
