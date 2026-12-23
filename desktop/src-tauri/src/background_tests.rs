@@ -4,6 +4,8 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
 use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
 
@@ -78,12 +80,19 @@ impl FakeCore {
                     .as_bytes(),
                 );
             }
+            #[cfg(unix)]
+            free_the_port_though_a_program_being_started_holds_a_copy(&listener);
         });
         Ok(FakeCore {
             stop,
             thread: Some(thread),
         })
     }
+}
+
+#[cfg(unix)]
+fn free_the_port_though_a_program_being_started_holds_a_copy(listener: &TcpListener) {
+    unsafe { libc::shutdown(listener.as_raw_fd(), libc::SHUT_RDWR) };
 }
 
 impl Drop for FakeCore {
@@ -490,7 +499,8 @@ fn turning_it_on_runs_the_selected_version_as_the_service_and_quitting_leaves_it
 
     let mut started = p.open(&sd, true);
     assert_eq!(sd.lock().unwrap().verbs()[6..], ["status", "install"]);
-    assert_eq!(core_of(&mut started).state, "running");
+    let core = core_of(&mut started);
+    assert_eq!(core.state, "running", "{core:?}");
     assert_eq!(answers(&started), 200);
 }
 
