@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -241,6 +242,11 @@ func listenAddress(configured string, want listenFlag) string {
 		host, _, _ = net.SplitHostPort(configured)
 	}
 	return net.JoinHostPort(host, strconv.Itoa(want.port))
+}
+
+func portInUse(err error) bool {
+	const wsaeaddrinuse = syscall.Errno(10048)
+	return errors.Is(err, syscall.EADDRINUSE) || runtime.GOOS == "windows" && errors.Is(err, wsaeaddrinuse)
 }
 
 func listen(addr string, fd int) (net.Listener, error) {
@@ -684,7 +690,11 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	}
 
 	if ln == nil {
-		if ln, err = listen(listenAddress(cfg.Listen, o.listen), -1); err != nil {
+		addr := listenAddress(cfg.Listen, o.listen)
+		if ln, err = listen(addr, -1); err != nil {
+			if portInUse(err) {
+				err = portTaken(&invocation{ctx: context.Background(), getenv: os.Getenv}, configPath, addr, "start pluxy again", err)
+			}
 			return false, err
 		}
 	}
