@@ -301,11 +301,14 @@ minutes) is left to run out, and so is a rate limit, except that the check of a 
 than the interval reads usage too.
 
 An account whose upstream takes a request and sends nothing back until the request times out goes
-last for a minute: pluxy uses it only for requests no other account can take, so an only account, or
-one a request pins, is still tried. When the minute is over, one request at a time goes to it while
-the others go elsewhere. Any answer ends this; another timeout makes it last twice as long, up to 5
-minutes. `pluxy account list` says until when, and `pluxy account clear <id>` ends it. It does not
-apply when `transient_error_cooldown_ms` is set to something other than `0`.
+last for a minute, unless it has begun to answer a request sent after that one: pluxy uses it only
+for requests no other account can take, so an only account, or one a request pins, is still tried.
+This goes before `priority` and the order of a fallback chain: for about a minute requests can go to
+an account of lower priority, or to the chain's next step, which may be another model, so that they
+do not each wait for an account that does not answer. When the minute is over, one request at a time
+goes to it while the others go elsewhere. Any answer ends this; another timeout makes it last twice
+as long, up to 5 minutes. `pluxy account list` says until when, and `pluxy account clear <id>` ends
+it. It does not apply when `transient_error_cooldown_ms` is set to something other than `0`.
 
 When one provider's upstream fails `pause_provider_after` times in a row, counting every account
 that sends to it, pluxy stops sending it requests for a minute. An account that fails several times

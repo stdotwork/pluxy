@@ -66,9 +66,10 @@ func (b *block) running(now time.Time) bool { return TimeLeft(b.until, now) > 0 
 func (b *block) live(now time.Time) bool { return b.running(now) && !b.pass && !b.yields }
 
 type scopeState struct {
-	blocks [numBlockKinds]block
-	won    uint64
-	born   *list.Element
+	blocks   [numBlockKinds]block
+	won      uint64
+	answered uint64
+	born     *list.Element
 }
 
 var (
@@ -172,7 +173,7 @@ func (s *State) needed(st *scopeState, cutoff time.Time) bool {
 }
 
 func (st *scopeState) guards(running uint64) bool {
-	return st.won != 0 && running != 0 && running < st.won
+	return running != 0 && running < max(st.won, st.answered)
 }
 
 type lastFailure struct {
@@ -817,7 +818,7 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		}
 		d = d/2 + time.Duration(s.rand()*float64(d/2))
 		until = now.Add(d)
-		if unanswered(e) && key.kind == scopeEndpoint {
+		if unanswered(e) && key.kind == scopeEndpoint && seq >= st.answered {
 			b.rest.begin(seq, now)
 		}
 	}

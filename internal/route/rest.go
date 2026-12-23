@@ -43,11 +43,20 @@ func (s *State) awake(ts []target, now time.Time) []target {
 	})
 }
 
-func (s *State) endRest(a *Account) {
-	if _, b := s.restOf(a); b != nil {
+func (s *State) endRest(a *Account, seq uint64, now time.Time) {
+	k, b := s.restOf(a)
+	if b != nil {
 		b.rest = rest{}
 		s.notify()
 	}
+	if o := s.oldest(); o == 0 || o >= seq {
+		return
+	}
+	st := s.scopes[k]
+	if st == nil {
+		st = s.newScope(k, now)
+	}
+	st.answered = max(st.answered, seq)
 }
 
 func (s *State) claimRest(a *Account, seq uint64, now time.Time) {
