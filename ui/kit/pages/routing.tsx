@@ -22,6 +22,7 @@ import { Fallbacks } from "./routingFallbacks";
 import { AccountOrder } from "./routingOrder";
 import { RoutePreview } from "./routingPreview";
 import { SettingsColumn } from "./settingGroup";
+import { useInUse, useLately, useTurns } from "./turns";
 
 const t = strings("routing", {
   title: "Order & fallbacks",
@@ -102,6 +103,7 @@ export function RoutingPage() {
   const config = useTimedLoad(api.config);
   const status = useTimedLoad(api.status);
   const packages = useTimedLoad(api.packages);
+  const week = useTimedLoad(() => api.usage("since=7d"));
   const [error, setError] = useState<string>();
   const [yaml, setYaml] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -129,6 +131,8 @@ export function RoutingPage() {
   const windows = useWindows(accounts.data ? list : undefined, running, refreshed);
 
   const naming = useNaming(list);
+  const turns = useTurns(week.data?.models, accounts.data && list);
+  const inUse = useInUse(list.length > 0, useLately());
   const now = useNow();
   const sections = sectionsOf({
     accounts: list,
@@ -139,6 +143,8 @@ export function RoutingPage() {
     packages: packages.data?.packages,
     now,
     mask: (_, a) => naming.of(a),
+    turns,
+    inUse: inUse.has,
   });
 
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -173,7 +179,7 @@ export function RoutingPage() {
   const reloadAll = () => {
     expireWindows();
     setRefreshed((n) => n + 1);
-    for (const load of allLoads) load.reload();
+    for (const load of [...allLoads, week]) load.reload();
   };
 
   const all = [accounts, settings, chains];

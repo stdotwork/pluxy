@@ -229,6 +229,48 @@ test("one section that cannot be read says so beside the others that work", asyn
   expect(page.text()).not.toContain("No fallbacks yet");
 });
 
+test("the order says which account is in use and which one core would pick next", async () => {
+  const step = (id: string, priority: number) => ({
+    id,
+    account: id,
+    provider: "pluxy/claude",
+    model: "opus",
+    priority,
+    pick: "round-robin",
+  });
+  const page = await mount({
+    "GET /accounts": ok({
+      accounts: [account("a", { priority: 2 }), account("b", { priority: 1 }), account("c")],
+    }),
+    "GET /usage?since=7d": ok({
+      total_requests: 1,
+      models: [{ name: "opus", total_requests: 1, success_count: 1, failure_count: 0, success_rate: 1 }],
+    }),
+    "GET /route?model=opus": ok({
+      model: "opus",
+      strategy: "round-robin",
+      affinity: false,
+      order: [step("a", 2), step("b", 1), step("c", 0)],
+      left_out: [],
+    }),
+    "GET /requests": ok({
+      requests: [{ id: "r1", started_at: new Date().toISOString(), model: "opus", account: "a" }],
+    }),
+  });
+  await settle();
+  const said = all(page.root, "li")
+    .filter((n) => attr(n, "data-part") === "order-row")
+    .map((n) => [
+      attr(n, "data-account"),
+      all(n, "span").find((x) => attr(x, "data-part") === "state-chip")?.textContent,
+    ]);
+  expect(said).toEqual([
+    ["a", "In use"],
+    ["b", "Next"],
+    ["c", "Serving"],
+  ]);
+});
+
 test("with no accounts the order says to add one first, and links to the page that does", async () => {
   const page = await mount({ "GET /accounts": ok({ accounts: [] }) });
   expect(page.text()).toContain("No accounts yet.");
