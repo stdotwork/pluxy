@@ -61,8 +61,7 @@ func (e *Extension) OpenSession(ctx context.Context, account protocol.Account, i
 	held, rev := e.holdAccount(account)
 	creds := append(held, proxy)
 	redact := e.live(e.redactorFor("account "+account.ID, creds...), rev)
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", e.socket)
+	conn, err := e.connect(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, &llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"}
