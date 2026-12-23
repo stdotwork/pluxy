@@ -36,6 +36,7 @@ type lentAccount struct {
 	Identity      map[string]string   `json:"identity,omitempty"`
 	Account       route.Account       `json:"account"`
 	Credential    protocol.Credential `json:"credential"`
+	IssuedAgo     *int64              `json:"issued_ago,omitempty"`
 }
 
 type loan struct {

@@ -1058,7 +1058,10 @@ func (x *invocation) sameAccount(l management.Login) (management.Login, []byte, 
 }
 
 func (x *invocation) loginEnded(l management.Login, body []byte, done string) error {
-	if l.State == management.LoginFailed && l.Error != nil && l.Error.Code == cred.CodeSameAccount && l.SameAs != "" {
+	if l.State == management.LoginFailed && l.Error != nil && l.Error.Code == cred.CodeSameAccount {
+		if l.SameAs == "" {
+			return &management.APIError{Status: http.StatusConflict, Code: cred.CodeSameAccount, Message: l.Error.Message}
+		}
 		var err error
 		if l, body, err = x.sameAccount(l); err != nil {
 			return err

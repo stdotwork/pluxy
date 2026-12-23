@@ -191,13 +191,13 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 	acct := rec.Account
 	acct.ID, acct.Credential = rec.ID, nil
 	raw, err := json.Marshal(lentAccount{ID: rec.ID, Extension: rec.Extension, Label: rec.Label, Named: rec.Named,
-		ProviderLabel: rec.ProviderLabel, Identity: rec.Identity, Account: acct, Credential: rec.Credential})
+		ProviderLabel: rec.ProviderLabel, Identity: rec.Identity, Account: acct, Credential: rec.Credential, IssuedAgo: issuedAgo(rec, time.Now())})
 	if err != nil {
 		c.abortMove(id, move, rec.Name())
 		return management.MoveToHomeReply{}, err
 	}
 	name := route.LogName(rec.ID, rec.Name())
-	homeID, err := c.node.MoveAccount(ctx, rec.ID, move, raw)
+	homeID, err := c.node.MoveAccount(ctx, move, raw)
 	switch {
 	case err != nil && refused(err):
 		c.abortMove(id, move, rec.Name())
@@ -208,7 +208,7 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 		return management.MoveToHomeReply{}, &movePendingError{cause: err}
 	}
 	lease, _ := c.lender.lease(ctx, rec)
-	switch err := c.creds.HandOver(id, move, lease); {
+	switch err := c.creds.HandOver(id, move, homeID, lease); {
 	case errors.Is(err, cred.ErrNotFound):
 		c.node.LeasesAgain()
 		return management.MoveToHomeReply{}, fmt.Errorf("%w: it was removed here while it moved; the home %s has it as %s and lends it back", err, home.Name, homeID)
@@ -269,10 +269,18 @@ func (c *Core) homeAcceptsMove(device, move string, raw json.RawMessage) (string
 	return id, err
 }
 
+func issuedAgo(r cred.Record, now time.Time) *int64 {
+	ago := max(0, now.Unix()-r.Issued().Unix())
+	return &ago
+}
+
 func moveRecord(a lentAccount) (cred.Record, error) {
 	a.Account.ID, a.Account.Credential = a.ID, nil
 	r := cred.Record{ID: a.ID, Extension: a.Extension, Label: a.Label, Named: a.Named, ProviderLabel: a.ProviderLabel,
 		Identity: a.Identity, Account: a.Account, Credential: a.Credential}
+	if a.IssuedAgo != nil {
+		r.IssuedAt = time.Unix(time.Now().Unix()-max(0, *a.IssuedAgo), 0)
+	}
 	if err := checkSignIn(r); err != nil {
 		return cred.Record{}, err
 	}

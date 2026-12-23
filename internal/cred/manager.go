@@ -1093,7 +1093,7 @@ func (m *Manager) SetLeased(home string, leases []Record, keep []string) []error
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
 	var errs []error
-	kept := map[string]bool{}
+	kept, lent := map[string]bool{}, map[string]bool{}
 	for _, id := range keep {
 		kept[id] = true
 	}
@@ -1103,9 +1103,9 @@ func (m *Manager) SetLeased(home string, leases []Record, keep []string) []error
 			errs = append(errs, fmt.Errorf("account %s: %w", route.LogName(r.ID, r.Name()), err))
 			continue
 		}
-		kept[next.ID] = true
-		m.homeLent(next.ID)
+		kept[next.ID], lent[next.ID] = true, true
 	}
+	m.homeLent(lent)
 	for _, r := range m.store.List() {
 		if r.Home == "" || r.Home != home || kept[r.ID] || m.AwaitsLease(r.ID) {
 			continue

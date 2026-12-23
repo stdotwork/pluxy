@@ -105,9 +105,12 @@ func (m *Manager) FinishMove(id, move string) error {
 
 var HandoverWait = 30 * time.Second
 
-type handover struct{ until time.Time }
+type handover struct {
+	as    string
+	until time.Time
+}
 
-func (m *Manager) HandOver(id, move string, lease *protocol.Credential) error {
+func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) error {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
 	for {
@@ -135,7 +138,7 @@ func (m *Manager) HandOver(id, move string, lease *protocol.Credential) error {
 		delete(m.renewals, id)
 		delete(m.refused, id)
 		delete(m.spent, id)
-		m.handed[id] = handover{until: m.now().Add(HandoverWait)}
+		m.handed[id] = handover{as: as, until: m.now().Add(HandoverWait)}
 		m.mu.Unlock()
 		m.changed()
 		m.credentialChanged(id)
@@ -150,10 +153,10 @@ func (m *Manager) AwaitsLease(id string) bool {
 	return ok && m.now().Before(h.until)
 }
 
-func (m *Manager) homeLent(id string) {
+func (m *Manager) homeLent(ids map[string]bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.handed, id)
+	maps.DeleteFunc(m.handed, func(id string, h handover) bool { return ids[id] || ids[h.as] })
 }
 
 func (m *Manager) AbortMove(id, move string) error {
@@ -176,12 +179,18 @@ func (m *Manager) AbortMove(id, move string) error {
 
 func (m *Manager) AcceptMove(device, move string, r Record) (string, error) {
 	m.leaseMu.Lock()
-	id, err := m.acceptMove(device, move, r)
+	id, renewed, err := m.acceptMove(device, move, r)
 	m.leaseMu.Unlock()
 	if err != nil {
 		return "", err
 	}
+	if renewed && m.onReauth != nil {
+		m.onReauth(id)
+	}
 	m.changed()
+	if renewed {
+		m.credentialChanged(id)
+	}
 	return id, nil
 }
 
@@ -189,32 +198,35 @@ func (m *Manager) MovedHere(device, move string) (string, bool, error) {
 	return m.store.MovedHere(device, move)
 }
 
-func (m *Manager) acceptMove(device, move string, r Record) (string, error) {
+func (m *Manager) acceptMove(device, move string, r Record) (string, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if id, ok, err := m.store.MovedHere(device, move); err != nil || ok {
-		return id, err
-	}
-	if m.reserved(r.ID) {
-		return "", fmt.Errorf("%w: account %q is set in core's config", ErrConflict, r.ID)
+		return id, false, err
 	}
 	if !ValidID(r.ID) {
-		return "", fmt.Errorf("%w: account ID %q is not valid", ErrInvalid, r.ID)
+		return "", false, fmt.Errorf("%w: account ID %q is not valid", ErrInvalid, r.ID)
 	}
 	if m.provs.Provider(r.Extension) == nil {
-		return "", fmt.Errorf("%w: this home does not run extension %s, so it could neither lend nor refresh account %q: install it on the home or turn it on there, then move the account again", ErrConflict, r.Extension, r.ID)
+		return "", false, fmt.Errorf("%w: this home does not run extension %s, so it could neither lend nor refresh account %q: install it on the home or turn it on there, then move the account again", ErrConflict, r.Extension, r.ID)
 	}
 	a := r.Account
 	a.ID, a.Credential = r.ID, nil
 	if err := a.Check(); err != nil {
-		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
+		return "", false, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if held, ok := m.sameAccount(r.Extension, &protocol.Grant{Credential: &r.Credential, Identity: r.Identity}, r.Account, isOwn); ok {
+		return m.joinMove(device, move, held.ID, r)
+	}
+	if m.reserved(r.ID) {
+		return "", false, fmt.Errorf("%w: account %q is set in core's config", ErrConflict, r.ID)
 	}
 	if err := m.clashLocked(r.ID, nil); err != nil {
-		return "", fmt.Errorf("%w: this pluxy already has an account %q: %v", ErrConflict, r.ID, err)
+		return "", false, fmt.Errorf("%w: this pluxy already has an account %q: %v", ErrConflict, r.ID, err)
 	}
 	for _, s := range m.store.List() {
 		if s.Credential.RefreshToken != "" && s.Credential.RefreshToken == r.Credential.RefreshToken {
-			return "", fmt.Errorf("%w: this pluxy already holds that sign-in as account %q", ErrConflict, s.ID)
+			return "", false, fmt.Errorf("%w: this pluxy already holds that sign-in as account %q", ErrConflict, s.ID)
 		}
 	}
 	rec := r
@@ -223,10 +235,45 @@ func (m *Manager) acceptMove(device, move string, r Record) (string, error) {
 	rec.MovedFrom = &MovedFrom{Device: device, Move: move, At: m.now().UTC()}
 	next, err := m.store.Create(rec)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	log.Printf("credentials: account %s moved here by its device %s", route.LogName(next.ID, next.Name()), device)
-	return next.ID, nil
+	return next.ID, false, nil
+}
+
+func isOwn(r Record) bool { return r.Home == "" }
+
+func (m *Manager) joinMove(device, move, id string, r Record) (string, bool, error) {
+	for {
+		cur, ok := m.store.Get(id)
+		if !ok {
+			return "", false, noAccount(id)
+		}
+		switch {
+		case r.IssuedAt.IsZero():
+			return "", false, fmt.Errorf("%w: this home already has that account as %q, and the device's pluxy is too old to use it as that one: update pluxy on the device, or remove its own copy there", ErrConflict, cur.ID)
+		case cur.Disabled:
+			return "", false, fmt.Errorf("%w: this home already has that account as %q, which is turned off here: turn it on here, then move the account again", ErrConflict, cur.ID)
+		}
+		newer := !cur.Usable() || r.IssuedAt.After(cur.Issued())
+		next, err := m.store.Update(id, cur.Registration, cur.Version, func(x *Record) {
+			x.MovedFrom = &MovedFrom{Device: device, Move: move, At: m.now().UTC()}
+			if newer {
+				x.take(&protocol.Grant{Credential: &r.Credential, Identity: r.Identity, Label: r.ProviderLabel})
+			}
+		})
+		if errors.Is(err, ErrStale) {
+			continue
+		}
+		if err != nil {
+			return "", false, err
+		}
+		if newer {
+			delete(m.renewals, id)
+		}
+		log.Printf("credentials: device %s moved an account here that is already here as %s; the newer sign-in of the two stays (the device's: %v)", device, route.LogName(id, next.Name()), newer)
+		return id, newer, nil
+	}
 }
 
 type takeKind int

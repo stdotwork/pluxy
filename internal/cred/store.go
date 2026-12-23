@@ -100,6 +100,13 @@ func (r *Record) setLabel(label string) {
 	}
 }
 
+func (r Record) Issued() time.Time {
+	if r.IssuedAt.IsZero() {
+		return r.UpdatedAt
+	}
+	return r.IssuedAt
+}
+
 func (r Record) Usable() bool { return r.State == StateActive && !r.Disabled }
 
 func (r Record) lastsUntil(now time.Time) (time.Time, bool) {
@@ -328,14 +335,16 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 	next := cur
 	change(&next)
 	next.ID, next.Format, next.Registration, next.Extension, next.CreatedAt = cur.ID, RecordFormat, cur.Registration, cur.Extension, cur.CreatedAt
-	next.Account.ID, next.Account.Credential, next.IssuedAt = cur.ID, nil, cur.IssuedAt
-	if next.IssuedAt.IsZero() {
-		next.IssuedAt = cur.UpdatedAt
-	}
+	next.Account.ID, next.Account.Credential, next.IssuedAt = cur.ID, nil, cur.Issued()
 	next.Version = cur.Version + 1
 	next.UpdatedAt = s.now().UTC()
 	if !sameCredential(next.Credential, cur.Credential) {
 		next.Renewing, next.IssuedAt = nil, next.UpdatedAt
+	}
+	if next.MovedFrom != cur.MovedFrom && next.Home == "" {
+		if err := s.keepMoveLocked(cur); err != nil {
+			return s.view(cur), err
+		}
 	}
 	if err := s.b.Save(next); err != nil {
 		if !keep {

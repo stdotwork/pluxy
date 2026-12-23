@@ -246,7 +246,8 @@ one account has one public ID on the home and every device, in `pluxy account li
 replies and usage records; an account the device signed in to itself keeps its own. An account
 the home stops sending is removed. The device never renews one, never sends its token in the last 2
 minutes before it expires, and refuses to sign in to, edit or remove it (409 `conflict`); it may turn
-one off and on. A lent account whose ID is already one of the device's own is not used. It serves a
+one off and on. A new sign-in on the device for an account the home lends it, and that works there, adds
+nothing and says so (`same_account`). A lent account whose ID is already one of the device's own is not used. It serves a
 lent account only with the same extension installed. A device gets the providers it is lent: when a
 lent account's extension is not installed, the device installs that package, as `pluxy ext install`
 would, at the version its home runs when the home has it ([Settings a home manages](#settings-a-home-manages)). The home's lease decides which provider IDs a device installs: the extension named by each
@@ -301,9 +302,13 @@ A sign-in or an API key a device made itself stays its own. To give it to the ho
    refresh token is ever used;
 2. sends the account to the home, a sign-in with its refresh token and an API key with its key: `POST /v0/link/moves` with the device's
    link token and `{"move", "account"}`, where `move` is a random ID made for this move and `account`
-   is the account as the home lends one, plus its credential with the refresh token;
+   is the account as the home lends one, plus its credential with the refresh token and `issued_ago`,
+   the seconds since the provider issued that credential;
 3. the home keeps it as its own account, with the same ID, and answers `{"account"}`, the ID it
-   has there. The account's record on the home says which device moved it under which `move` ID,
+   has there. When it already has that account (the same upstream account, or the same key for the
+   same `base_url` and `proxy_url`), it adds none: it answers the ID it has it under and keeps one
+   sign-in of the two, the one issued last, or the device's when its own needs a new sign-in or is on
+   hold. The other sign-in is thrown away, so still only one is renewed. The account's record on the home says which device moved it under which `move` ID,
    written with the account itself, and when the account is removed there the home first adds that
    to `.moves-taken` in its credentials folder (readable by its owner only, mode 0600, the newest
    1024 kept). A move the home already took from this device under the same `move` ID gets the same
@@ -317,15 +322,17 @@ A sign-in or an API key a device made itself stays its own. To give it to the ho
 4. the device then turns its own copy into a lent one: it asks its own copy of the extension for a
    lease of the sign-in and keeps that in place of the refresh token, so the account goes on working
    here, also when the home goes away at once. It tells the home (`leases.again`) to send its
-   accounts again, and the home's lease replaces that first one. From then on only the home
+   accounts again, and the home's lease, under the ID the home answered, replaces that first one. From then on only the home
    refreshes it. When the extension cannot make a lease, the device deletes its copy instead and the
    account comes back with the home's. A copy the home has not lent 30 seconds after the move is
    dropped the next time the home sends its accounts.
 
 A move the home's pluxy answers without keeping the account leaves the device's copy as it was,
 refreshing again, and `move-to-home` says the home did not take it: 409 `conflict` when the home
-already has that account ID, or that refresh token under another ID, or does not run the account's
-extension (install or turn it on there, then move again); 400 `invalid_request` for a record it
+has another account under that ID, has the account itself turned off, or does not run the account's
+extension (install or turn it on there, then move again), or when it already has the account and the
+device's pluxy is too old to use it under another ID (it sends no `issued_ago`: update pluxy on the
+device); 400 `invalid_request` for a record it
 cannot read; 502 `home_refused` for any other refusal: the home no longer knows this device (401),
 refuses the call (403), has no such route, as a home whose pluxy is older than moving sign-ins
 answers (404: update pluxy on the home), finds the request too large (413), or answers another 4xx
@@ -335,7 +342,7 @@ changes. The same holds when the home goes out of reach after the move started b
 was sent: the home's name stops resolving, or no connection to it can be made. The move ends, the
 account is this pluxy's own again and refreshes, and `move-to-home` fails with 502
 `home_unreachable`, saying nothing was sent. Any other failure after the move was sent (no answer, the connection drops, a 5xx, an answer
-that cannot be read, or a reply that names no account or another one) means the home may have taken
+that cannot be read, or a reply that names no account) means the home may have taken
 the account, a sign-in's refresh token included, so the move is pending: `move-to-home` fails with 502
 `move_pending`, the account stays moving (a sign-in is not refreshed, as two holders refreshing one single-use token
 would break it) and the device finishes the move the next time it connects to that home, with the
@@ -730,7 +737,7 @@ under `/v0/link/` that is no call (404 `not_found`) and for a call made with ano
 | `DELETE /v0/link/requests/{id}` | the device that asked, with its secret | Withdraws the request. After an approval, before the device first connects, it also removes the device that approval linked. 204; 500 `internal` when the home cannot save its devices file |
 | `GET /v0/link/connect` | a device, with `Authorization: Bearer <link token>` | The WebSocket above |
 | `DELETE /v0/link/device` | a device, with its link token | The home forgets the device. 204 |
-| `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in or an API key the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home already has the account ID or refresh token or does not run the account's extension, 400 `invalid_request` for a record it cannot read |
+| `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in or an API key the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home has another account under that ID, has the account turned off or does not run the account's extension, 400 `invalid_request` for a record it cannot read |
 
 A wrong secret or link token is 401 `unauthorized` and counts toward the same per-address lockout
 as a wrong management key from another machine ([management-api.md](management-api.md#where-a-call-comes-from)):
