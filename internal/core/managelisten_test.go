@@ -24,9 +24,17 @@ type listenEnv struct {
 	addr string
 }
 
+func openFakeListeners(t *testing.T) (*fakeListeners, string) {
+	t.Helper()
+	l := newFakeListeners(t, "")
+	addr := l.reserve(t, "127.0.0.1")
+	l.addrs = []string{addr}
+	return l, addr
+}
+
 func startListenEnv(t *testing.T, configure func(addr string) string) *listenEnv {
 	t.Helper()
-	addr := freeLoopbackAddr(t)
+	ln, addr := openFakeListeners(t)
 	cfg := fmt.Sprintf(`{"listen":%q,"client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`, addr)
 	if configure != nil {
 		cfg = configure(addr)
@@ -38,7 +46,7 @@ func startListenEnv(t *testing.T, configure func(addr string) string) *listenEnv
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Stop)
-	e := &listenEnv{c: c, h: c.Management(), ln: newFakeListeners(t, addr), path: path, addr: addr}
+	e := &listenEnv{c: c, h: c.Management(), ln: ln, path: path, addr: addr}
 	c.SetListeners(e.ln)
 	c.SetCanRestart(true)
 	c.SetListenAddr(addr)
@@ -73,7 +81,7 @@ func (e *listenEnv) setListen(t *testing.T, addr string) (int, string) {
 
 func TestListenChangeAppliesWithoutARestartWhereCoreOwnsItsListener(t *testing.T) {
 	e := startListenEnv(t, nil)
-	next := freeLoopbackAddr(t)
+	next := e.ln.reserve(t, "127.0.0.1")
 
 	if code, body := e.setListen(t, next); code != http.StatusOK {
 		t.Fatalf("PATCH listen = %d %s", code, body)
@@ -97,7 +105,7 @@ func TestListenChangeAppliesWithoutARestartWhereCoreOwnsItsListener(t *testing.T
 	}
 	resp.Body.Close()
 
-	again := freeLoopbackAddr(t)
+	again := e.ln.reserve(t, "127.0.0.1")
 	if code, body := e.setListen(t, again); code != http.StatusOK {
 		t.Fatalf("second PATCH listen = %d %s", code, body)
 	}
@@ -108,7 +116,7 @@ func TestListenChangeAppliesWithoutARestartWhereCoreOwnsItsListener(t *testing.T
 
 func TestSettingsKeepApplyingAfterAListenChangeToAnotherHost(t *testing.T) {
 	e := startListenEnv(t, nil)
-	next := "0.0.0.0:" + strings.TrimPrefix(freeLoopbackAddr(t), "127.0.0.1:")
+	next := e.ln.reserve(t, "0.0.0.0")
 	if code, body := e.setListen(t, next); code != http.StatusOK {
 		t.Fatalf("PATCH listen = %d %s", code, body)
 	}
@@ -194,7 +202,7 @@ func TestListenChangeToAPortAnotherProgramHoldsIsRefusedAndChangesNothing(t *tes
 
 func TestListenChangeThatTheFileWriteRefusesLeavesNothingOpen(t *testing.T) {
 	e := startListenEnv(t, nil)
-	next := freeLoopbackAddr(t)
+	next := e.ln.reserve(t, "127.0.0.1")
 	rec := manageCall(t, e.h, http.MethodPatch, "/settings", fmt.Sprintf(`{"listen":%q,"base_hash":"not-the-file"}`, next))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("PATCH with a stale hash = %d %s, want 409", rec.Code, rec.Body)
@@ -212,7 +220,7 @@ func TestListenChangeThatTheFileWriteRefusesLeavesNothingOpen(t *testing.T) {
 
 func TestListenChangeReportsToolsThatStillPointAtTheOldAddress(t *testing.T) {
 	home := connectHome(t)
-	addr := freeLoopbackAddr(t)
+	ln, addr := openFakeListeners(t)
 	writeTestFile(t, filepath.Join(home, ".config", "opencode", "opencode.json"),
 		`{"provider": {"pluxy": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "http://`+addr+`/v1", "apiKey": "k"}, "models": {"m": {"name": "m"}}}}, "model": "pluxy/m"}`)
 	path := filepath.Join(t.TempDir(), "config.json")
@@ -225,14 +233,14 @@ func TestListenChangeReportsToolsThatStillPointAtTheOldAddress(t *testing.T) {
 	t.Cleanup(c.Stop)
 	installClientTools(t, c.Management(), "opencode")
 	t.Setenv("PATH", t.TempDir())
-	e := &listenEnv{c: c, h: c.Management(), ln: newFakeListeners(t, addr), path: path, addr: addr}
+	e := &listenEnv{c: c, h: c.Management(), ln: ln, path: path, addr: addr}
 	c.SetListeners(e.ln)
 	c.SetListenAddr(addr)
 
 	if s := e.settings(t); len(s.StaleClients) != 0 {
 		t.Fatalf("before the change %v point at an old address", s.StaleClients)
 	}
-	next := freeLoopbackAddr(t)
+	next := e.ln.reserve(t, "127.0.0.1")
 	if code, body := e.setListen(t, next); code != http.StatusOK {
 		t.Fatalf("PATCH listen = %d %s", code, body)
 	}
@@ -271,7 +279,7 @@ func TestRestartAsksForARestartOnlyWhereCoreCanBeRestarted(t *testing.T) {
 		t.Fatalf("POST /restart onto a held port = %d %s, want 422 refused", rec.Code, rec.Body)
 	}
 
-	free := freeLoopbackAddr(t)
+	free := "127.0.0.1:0"
 	if code, _ := e.setListen(t, free); code != http.StatusOK {
 		t.Fatalf("PATCH listen = %d", code)
 	}
@@ -303,7 +311,7 @@ func TestListenChangeReportsT3CodeAndConnectingAgainFollowsTheAddress(t *testing
 		t.Fatalf("right after connecting, stale = %+v", got)
 	}
 
-	next := freeLoopbackAddr(t)
+	next := e.ln.reserve(t, "127.0.0.1")
 	if code, body := e.setListen(t, next); code != http.StatusOK {
 		t.Fatalf("PATCH listen = %d %s", code, body)
 	}

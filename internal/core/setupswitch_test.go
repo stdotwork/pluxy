@@ -28,26 +28,42 @@ const (
 )
 
 type fakeListeners struct {
-	mu     sync.Mutex
-	addrs  []string
-	open   map[string]net.Listener
-	refuse error
-	health int
-	listen []string
-	closed []string
+	mu       sync.Mutex
+	addrs    []string
+	open     map[string]net.Listener
+	reserved map[string]net.Listener
+	refuse   error
+	health   int
+	listen   []string
+	closed   []string
 }
 
 func newFakeListeners(t *testing.T, original string) *fakeListeners {
 	t.Helper()
-	l := &fakeListeners{addrs: []string{original}, open: map[string]net.Listener{}, health: http.StatusOK}
+	l := &fakeListeners{addrs: []string{original}, open: map[string]net.Listener{}, reserved: map[string]net.Listener{}, health: http.StatusOK}
 	t.Cleanup(func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		for _, ln := range l.open {
-			ln.Close()
+		for _, lns := range []map[string]net.Listener{l.open, l.reserved} {
+			for _, ln := range lns {
+				ln.Close()
+			}
 		}
 	})
 	return l
+}
+
+func (l *fakeListeners) reserve(t *testing.T, host string) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := net.JoinHostPort(host, portOf(ln.Addr().String()))
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reserved[addr] = ln
+	return addr
 }
 
 func (l *fakeListeners) Listen(addr string) (string, error) {
@@ -57,9 +73,14 @@ func (l *fakeListeners) Listen(addr string) (string, error) {
 	if l.refuse != nil {
 		return "", l.refuse
 	}
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return "", err
+	ln, reserved := l.reserved[addr]
+	if reserved {
+		delete(l.reserved, addr)
+	} else {
+		var err error
+		if ln, err = net.Listen("tcp", addr); err != nil {
+			return "", err
+		}
 	}
 	status := l.health
 	go func() {
