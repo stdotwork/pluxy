@@ -14,6 +14,42 @@ import (
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
+func TestTurningAnAccountOnAndKeepingItHereNeverOffersItToTheHome(t *testing.T) {
+	store, err := cred.Open(cred.FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(cred.Record{ID: "a", Extension: "test/sign-in", State: cred.StateActive, Disabled: true, ToHome: "home-1",
+		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "fake-access"}}); err != nil {
+		t.Fatal(err)
+	}
+	creds := cred.NewManager(store, signInProvider{}, cred.Options{})
+	t.Cleanup(creds.Close)
+	if err := creds.SetLeaseHome("home-1"); err != nil {
+		t.Fatal(err)
+	}
+	offered := false
+	creds.OnChange(func() {
+		rec, _ := creds.Record("a")
+		offered = offered || !rec.Disabled && rec.ToHome != ""
+	})
+	cfg := &Config{ManagementKey: testHash(t, "fake-right-key")}
+	m := NewManagement(func() *Config { return cfg }, creds, nil)
+
+	r := httptest.NewRequest(http.MethodPatch, ManagementPrefix+"/accounts/a", strings.NewReader(`{"disabled": false, "only_here": true}`))
+	r.RemoteAddr = "127.0.0.1:1234"
+	r.Header.Set("Authorization", "Bearer fake-right-key")
+	w := httptest.NewRecorder()
+	m.ServeHTTP(w, r)
+
+	if rec, _ := store.Get("a"); w.Code != http.StatusOK || rec.Disabled || rec.ToHome != "" {
+		t.Fatalf("PATCH = %d %s; the account is %+v, want it on and kept here", w.Code, w.Body, rec)
+	}
+	if offered {
+		t.Error("the account was on and marked for the home at once, so it could have gone")
+	}
+}
+
 func TestPatchAccountReportsAFailingSecondStep(t *testing.T) {
 	store, err := cred.Open(cred.FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 	if err != nil {

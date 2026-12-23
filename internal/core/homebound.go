@@ -136,7 +136,7 @@ func (h *homeBound) moveNow(ctx context.Context, id string) (management.MoveToHo
 	h.moving.Lock()
 	defer h.moving.Unlock()
 	h.sending()
-	reply, err := h.c.moveAccountToHome(ctx, id)
+	reply, err := h.c.moveAccountToHome(ctx, id, h.c.creds.StartMove)
 	if errors.As(err, new(*moveRefusedError)) || errors.As(err, new(*movePendingError)) {
 		log.Printf("link: account %s: %v", id, err)
 	}
@@ -159,7 +159,7 @@ func (h *homeBound) send(ctx context.Context, id string) time.Duration {
 	err := h.movable(ctx, r)
 	if err == nil {
 		h.sending()
-		_, err = h.c.moveAccountToHome(ctx, id)
+		_, err = h.c.moveAccountToHome(ctx, id, h.c.creds.StartHomeBound)
 	}
 	if errors.Is(err, cred.ErrMoveEnded) {
 		return time.Second

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -220,32 +221,55 @@ func TestAMoveTheHomeRefusesKeepsTheDevicesCopyAndItsRefresh(t *testing.T) {
 
 func TestAMoveOfAnAccountTheHomeAlreadyHasEndsWithTheHomesOne(t *testing.T) {
 	t.Parallel()
-	srv := oauthtest.New(t)
-	home, dev := startStoppableHome(t), oauthLinkCore(t)
-	deviceLogin(t, dev.base, srv, "mine")
-	deviceLogin(t, home.base, srv, "work")
-	linkDevice(t, home.linkCore, dev)
+	for name, c := range map[string]struct {
+		deviceLast bool
+		renewals   int
+	}{
+		"the home signed in last":   {false, 0},
+		"the device signed in last": {true, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := oauthtest.New(t)
+			home, dev := startStoppableHome(t), oauthLinkCore(t)
+			signIns := []func(){
+				func() { deviceLogin(t, dev.base, srv, "mine") },
+				func() { deviceLogin(t, home.base, srv, "work") },
+			}
+			if c.deviceLast {
+				slices.Reverse(signIns)
+			}
+			signIns[0]()
+			time.Sleep(2 * time.Second)
+			signIns[1]()
+			linkDevice(t, home.linkCore, dev)
 
-	if code, reply, errCode := moveToHome(t, dev, "mine"); code != http.StatusOK || reply.Account != "work" {
-		t.Fatalf("moving an account the home has as work: status %d, code %q, account %q; want 200 and work", code, errCode, reply.Account)
-	}
-	within(t, 60*time.Second, "the device lists the account once, as the home's work", func() bool {
-		got := dev.sources(t)
-		return len(got) == 1 && got["work"] == "home"
-	})
-	if got := home.sources(t); len(got) != 1 || got["work"] != "login" {
-		t.Fatalf("the home has %v, want only its own work", got)
-	}
-	if status := plainChat(t, dev); status != http.StatusOK {
-		t.Fatalf("a chat through the device: status %d", status)
-	}
-	refreshed := srv.RefreshCalls()
-	srv.RevokeAccess(lastChatToken(t, srv))
-	if status := plainChat(t, dev); status != http.StatusOK {
-		t.Fatalf("a chat after the provider revoked the token: status %d", status)
-	}
-	if n := srv.RefreshCalls() - refreshed; n != 1 {
-		t.Errorf("refresh calls after the revoke = %d, want exactly 1, made by the home", n)
+			before := srv.RefreshCalls()
+			if code, reply, errCode := moveToHome(t, dev, "mine"); code != http.StatusOK || reply.Account != "work" {
+				t.Fatalf("moving an account the home has as work: status %d, code %q, account %q; want 200 and work", code, errCode, reply.Account)
+			}
+			if n := srv.RefreshCalls() - before; n != c.renewals {
+				t.Errorf("the move renewed a sign-in %d times, want %d: only a newer one from the device is checked", n, c.renewals)
+			}
+			within(t, 60*time.Second, "the device lists the account once, as the home's work", func() bool {
+				got := dev.sources(t)
+				return len(got) == 1 && got["work"] == "home"
+			})
+			if got := home.sources(t); len(got) != 1 || got["work"] != "login" {
+				t.Fatalf("the home has %v, want only its own work", got)
+			}
+			if status := plainChat(t, dev); status != http.StatusOK {
+				t.Fatalf("a chat through the device: status %d", status)
+			}
+			refreshed := srv.RefreshCalls()
+			srv.RevokeAccess(lastChatToken(t, srv))
+			if status := plainChat(t, dev); status != http.StatusOK {
+				t.Fatalf("a chat after the provider revoked the token: status %d", status)
+			}
+			if n := srv.RefreshCalls() - refreshed; n != 1 {
+				t.Errorf("refresh calls after the revoke = %d, want exactly 1, made by the home", n)
+			}
+		})
 	}
 }
 
