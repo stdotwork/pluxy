@@ -116,6 +116,7 @@ func printStatus(x *invocation, s management.Status) {
 	for _, n := range s.Notices {
 		x.printf("warning: %s\n", x.cell(strings.TrimPrefix(n, "warning: ")))
 	}
+	printLinkRequests(x, s.LinkRequests)
 	if s.FirstRun {
 		x.printf("first run: setup is not finished (pluxy setup --yes finishes what it can and names what is left; pluxy setup done marks it finished)\n")
 	}

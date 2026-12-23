@@ -70,6 +70,7 @@ type Status struct {
 	Listen             string                  `json:"listen,omitempty"`
 	ListenAfterRestart string                  `json:"listen_after_restart,omitempty"`
 	CanRestart         bool                    `json:"can_restart,omitempty"`
+	LinkRequests       []LinkRequest           `json:"link_requests,omitempty"`
 }
 
 type StrategyStatus struct {
@@ -1316,6 +1317,8 @@ const MaxCommandOutput = 1 << 20
 type GlanceReply struct {
 	NeedsYou int          `json:"needs_you"`
 	Pools    []GlancePool `json:"pools"`
+
+	LinkRequests []LinkRequest `json:"link_requests,omitempty"`
 }
 
 // GlancePool is one provider's pooled quota across its healthy serving accounts.

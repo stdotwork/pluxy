@@ -172,6 +172,7 @@ type Core struct {
 	catalogue    *catalogue.Catalogue
 	catalogueNow func() time.Time
 	catalogueDue chan struct{}
+	addressesDue chan struct{}
 
 	staged      stagedKey
 	keyNow      func() time.Time
@@ -228,7 +229,7 @@ func Start(opts Options) (*Core, error) {
 	opts.Host.SettingsSecrets = configdoc.SettingsSecrets
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), logWriter: &server.LogWriter{}, checks: newChecks(StateDir(opts.ConfigPath)),
-		bgCtx: bgCtx, bgCancel: bgCancel, agentToolsPoke: make(chan struct{}, 1), catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
+		bgCtx: bgCtx, bgCancel: bgCancel, agentToolsPoke: make(chan struct{}, 1), catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), addressesDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
 		keys: server.NewKeyCheck(), shared: &server.SharedKeys{}, homeApply: make(chan struct{}, 1), localKey: newKey(), stopAsked: make(chan struct{}), restartAsked: make(chan struct{})}
 	c.lender = newLender(c)
@@ -1144,6 +1145,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.calls.published(next)
 	c.pokeAccountEvents()
 	c.lender.poke()
+	c.pokeAddresses()
 	c.publishConfigChange(next, prev, why)
 }
 
@@ -1490,6 +1492,9 @@ func (c *Core) Status() Status {
 	}
 	for _, g := range draining {
 		s.Extensions = append(s.Extensions, ExtensionStatus{Status: g.Status()})
+	}
+	if c.home != nil {
+		s.LinkRequests = c.home.Waiting()
 	}
 	return s
 }
