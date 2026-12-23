@@ -44,6 +44,8 @@ var (
 	unansweredLead     = 2 * time.Minute
 	leaseExpiryLead    = 2 * time.Minute
 	failedBackoff      = 5 * time.Minute
+	unreachedBackoff   = time.Second
+	unreachedMax       = time.Minute
 	ineffectiveBackoff = 30 * time.Second
 	expiryRecheck      = time.Minute
 	renewedRecently    = time.Minute
@@ -119,6 +121,7 @@ type renewal struct {
 	at       time.Time
 	until    time.Time
 	err      *llm.Error
+	backoff  time.Duration
 }
 
 type Options struct {
@@ -731,6 +734,19 @@ func neverSent(e *llm.Error) bool {
 	return e.Retryable || e.Code == llm.CodeExtensionUnavailable
 }
 
+func neverReachedProvider(e *llm.Error) bool {
+	return e.Code == llm.CodeExtensionUnavailable || e.Code == llm.CodeUnavailable && e.Retryable && e.Status == 0
+}
+
+func (m *Manager) unreachedWait(r Record) time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if rn := m.renewalFor(r); rn != nil && rn.backoff > 0 {
+		return min(2*rn.backoff, unreachedMax)
+	}
+	return unreachedBackoff
+}
+
 func rejectedGrant(e *llm.Error) bool {
 	return e != nil && e.Code == llm.CodeAuth && e.Scope == llm.ScopeCredential && !e.Retryable
 }
@@ -826,12 +842,17 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 			}
 			return latest, nil
 		}
-		wait := failedBackoff
-		if perr.RetryAfterMS > 0 {
-			wait = time.Duration(perr.RetryAfterMS) * time.Millisecond
-		}
 		if neverSent(perr) {
 			cur = m.unclaim(cur, earlier)
+		}
+		rn := &renewal{at: now, err: perr}
+		wait := failedBackoff
+		switch {
+		case perr.RetryAfterMS > 0:
+			wait = time.Duration(perr.RetryAfterMS) * time.Millisecond
+		case neverReachedProvider(perr):
+			rn.backoff = m.unreachedWait(cur)
+			wait = rn.backoff
 		}
 		if unansweredWaits(cur, now) {
 			at := time.Unix(cur.Credential.ExpiresAt, 0).Add(-unansweredLead)
@@ -840,7 +861,8 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 		} else {
 			log.Printf("credentials: account %s: renewing the credential failed (next try in %s): %s", route.LogName(cur.ID, cur.Name()), llm.WholeSeconds(wait), perr.Message)
 		}
-		m.setRenewal(cur, &renewal{at: now, until: now.Add(wait), err: perr})
+		rn.until = now.Add(wait)
+		m.setRenewal(cur, rn)
 		return cur, perr
 	}
 }

@@ -2115,8 +2115,11 @@ first use when it is an `oauth` credential with no `access_token` (core does not
 request while the extension can renew it; a renewal that returns one counts as giving a credential
 already due), and when the upstream refuses it with an `auth` error (once per request). After a
 renewal that failed in a way that may pass (a refresh that ran past its minute is one), core waits 5
-minutes (or the `retry_after_ms` given) before renewing automatically again; after one that gave a
-credential already due for renewal, 30 seconds. An extension never refreshes on its own.
+minutes (or the `retry_after_ms` given) before renewing automatically again. When the request never
+reached the token endpoint (`unavailable`, `retryable`, no `status`) or the extension was not
+running, it waits 1 second instead, doubling to at most 1 minute while that goes on. After a renewal
+that gave a credential already due for renewal, it waits 30 seconds. An extension never refreshes on
+its own.
 
 ### `lease`
 

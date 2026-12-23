@@ -329,6 +329,8 @@ func TestRejectedGrantNeedsLogin(t *testing.T) {
 func TestFailedRenewalBacksOff(t *testing.T) {
 	p := &fakeProvider{fail: &llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: "token endpoint down"}}
 	m, store := newManager(t, p, -time.Minute)
+	start := time.Now()
+	m.now = func() time.Time { return start }
 	for range 3 {
 		_, _, e := m.Credential(context.Background(), provID, "acct")
 		if e == nil || e.Code != llm.CodeUnavailable || !e.Retryable || e.Scope != llm.ScopeCredential || e.RetryAfterMS <= 0 {
