@@ -57,7 +57,7 @@ func (s *spreadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return s.base.RoundTrip(req)
 	}
 	run := s.start(originKey(req.URL))
-	resp, err := run.roundTrip(req)
+	resp, err := run.roundTrip(req, run.openWithin())
 	run.sent()
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func (s *spreadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-func (r *spreadRun) roundTrip(req *http.Request) (*http.Response, error) {
+func (r *spreadRun) roundTrip(req *http.Request, openWithin time.Duration) (*http.Response, error) {
 	var handshake atomic.Int64
 	began := time.Now()
 	traced := req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
@@ -79,12 +79,11 @@ func (r *spreadRun) roundTrip(req *http.Request) (*http.Response, error) {
 		GotConn: func(got httptrace.GotConnInfo) {
 			r.opened(negotiatedHTTP2(got.Conn))
 		},
-		WroteRequest: func(httptrace.WroteRequestInfo) { r.sent() },
 	}))
 	if r.conn == 0 {
-		return r.transport.RoundTrip(traced)
+		return r.transport.RoundTrip(r.reportSent(traced))
 	}
-	resp, err, unopened := r.openWith(traced, r.openWithin())
+	resp, err, unopened := r.openWith(traced, openWithin)
 	if !unopened {
 		return resp, err
 	}
@@ -95,7 +94,13 @@ func (r *spreadRun) roundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	r.refused()
-	return r.transport.RoundTrip(traced)
+	return r.transport.RoundTrip(r.reportSent(traced))
+}
+
+func (r *spreadRun) reportSent(req *http.Request) *http.Request {
+	return req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		WroteRequest: func(httptrace.WroteRequestInfo) { r.sent() },
+	}))
 }
 
 const (
@@ -132,6 +137,11 @@ func (r *spreadRun) openWith(req *http.Request, within time.Duration) (resp *htt
 	defer limit.Stop()
 	first := req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		GotConn: func(got httptrace.GotConnInfo) { attempt.arrived(got.Conn) },
+		WroteRequest: func(httptrace.WroteRequestInfo) {
+			if attempt.state.Load() == connectionOpened {
+				r.sent()
+			}
+		},
 	}))
 	if req.Body != nil && req.Body != http.NoBody {
 		first.Body = unsentBody{req.Body, &attempt.state}
@@ -141,7 +151,7 @@ func (r *spreadRun) openWith(req *http.Request, within time.Duration) (resp *htt
 		cancel()
 		return nil, err, attempt.state.Load() != connectionOpened
 	}
-	if resp.ProtoMajor == 2 {
+	if resp.StatusCode != http.StatusSwitchingProtocols {
 		resp.Body = &closingBody{ReadCloser: resp.Body, done: cancel}
 	}
 	return resp, nil, false

@@ -57,6 +57,18 @@ func startStreamServer(t *testing.T, configure func(*httptest.Server)) *streamSe
 			}
 			return
 		}
+		if r.URL.Path == "/switch" {
+			w.Header().Set("Connection", "Upgrade")
+			w.Header().Set("Upgrade", "echo")
+			w.WriteHeader(http.StatusSwitchingProtocols)
+			c, rw, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			io.CopyN(c, rw, 4)
+			return
+		}
 		if r.URL.Path == "/echo" {
 			io.Copy(w, r.Body)
 			return
@@ -595,6 +607,152 @@ func TestSpreadSendsNothingWhenTheConnectionArrivesBeforeTheCancel(t *testing.T)
 			t.Errorf("HTTP/2 %v: the server got a request that was given up %d times", http2, got)
 		}
 		s.mu.Unlock()
+	}
+}
+
+func TestSpreadCountsReturnToZeroWhenAConnectionArrivesLate(t *testing.T) {
+	const tries = 300
+	for _, c := range []struct{ http2, body bool }{{true, true}, {true, false}, {false, true}, {false, false}} {
+		s := startStreamServer(t, nil)
+		up := s.transport(t)
+		warmUp(t, up, s.URL)
+		var protocols http.Protocols
+		protocols.SetHTTP1(!c.http2)
+		protocols.SetHTTP2(c.http2)
+		connections := 0
+		send := func(id string, within time.Duration) (body *closeCounter, took time.Duration) {
+			own := up.base.Clone()
+			own.Protocols = &protocols
+			if !c.http2 {
+				own.TLSClientConfig.NextProtos = []string{"http/1.1"}
+			}
+			defer own.CloseIdleConnections()
+			run := up.direct.start(originKey(mustParse(t, s.URL)))
+			up.direct.mu.Lock()
+			run.load.uploading[run.conn]--
+			run.load.uploading[1]++
+			run.conn, run.transport = 1, own
+			up.direct.mu.Unlock()
+			began := time.Now()
+			ctx := onGotConn(t.Context(), func(httptrace.GotConnInfo) {
+				connections++
+				took = time.Since(began)
+			})
+			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+"/echo?"+id, nil)
+			if c.body {
+				body = &closeCounter{Reader: strings.NewReader("turn")}
+				req.Body = body
+			}
+			resp, err := run.roundTrip(req, within)
+			run.sent()
+			if err != nil {
+				t.Errorf("%+v: request %s failed: %v", c, id, err)
+				return body, took
+			}
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			return body, took
+		}
+		opens := make([]time.Duration, 20)
+		for i := range opens {
+			_, opens[i] = send("timing", time.Minute)
+		}
+		slices.Sort(opens)
+		low, high := opens[0]/2, opens[len(opens)-1]
+		connections = 0
+		for i := range tries {
+			id := fmt.Sprint(i)
+			body, _ := send(id, low+(high-low)*time.Duration(i)/tries)
+			s.mu.Lock()
+			if got := s.seen[id]; got != 1 {
+				t.Errorf("%+v: the server got request %s %d times, want once", c, id, got)
+			}
+			s.mu.Unlock()
+			if body != nil && body.closed.Load() != 1 {
+				t.Errorf("%+v: the body of request %s was closed %d times, want once", c, id, body.closed.Load())
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+		if got := spreadLoad(up); slices.Max(got) != 0 || slices.Min(got) != 0 {
+			t.Errorf("%+v: unfinished uploads after all ended = %v, want none", c, got)
+		}
+		t.Logf("%+v: %d of %d connections arrived after they were given up", c, connections-tries, tries)
+	}
+}
+
+func TestSpreadIgnoresALateReportFromAGivenUpAttempt(t *testing.T) {
+	s := startStreamServer(t, nil)
+	up := s.transport(t)
+	run := up.direct.start(originKey(mustParse(t, s.URL)))
+	run.load.uploading[0]--
+	run.load.uploading[1]++
+	run.conn = 1
+	var late *httptrace.ClientTrace
+	run.transport = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		late = httptrace.ContextClientTrace(ctx)
+		return nil, errors.New("refused")
+	}}
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.URL, nil)
+	if _, _, unopened := run.openWith(req, time.Minute); !unopened {
+		t.Fatal("a refused connection was reported as open")
+	}
+	run.refused()
+	late.WroteRequest(httptrace.WroteRequestInfo{Err: net.ErrClosed})
+	if got := spreadLoad(up); got[0] != 1 || got[1] != 0 {
+		t.Errorf("after a late report unfinished uploads = %v, want the one on the first connection", got)
+	}
+	run.sent()
+	if got := spreadLoad(up); slices.Max(got) != 0 || slices.Min(got) != 0 {
+		t.Errorf("unfinished uploads after all ended = %v, want none", got)
+	}
+}
+
+func TestSpreadReleasesTheContextOfAnExtraConnection(t *testing.T) {
+	for _, http2 := range []bool{true, false} {
+		s := startStreamServer(t, func(srv *httptest.Server) { srv.EnableHTTP2 = http2 })
+		up := s.transport(t)
+		parent, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		run := up.direct.start(originKey(mustParse(t, s.URL)))
+		defer run.sent()
+		for _, path := range []string{"/short", "/switch"} {
+			if http2 && path == "/switch" {
+				continue
+			}
+			req, _ := http.NewRequestWithContext(parent, http.MethodGet, s.URL+path, nil)
+			if path == "/switch" {
+				req.Header.Set("Connection", "Upgrade")
+				req.Header.Set("Upgrade", "echo")
+			}
+			resp, err, _ := run.openWith(req, time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if path == "/switch" {
+				rw, ok := resp.Body.(io.ReadWriteCloser)
+				if !ok {
+					t.Fatalf("the body of a 101 reply is %T, which cannot be written", resp.Body)
+				}
+				got := make([]byte, 4)
+				if _, err := io.WriteString(rw, "ping"); err != nil {
+					t.Error(err)
+				}
+				if _, err := io.ReadFull(rw, got); err != nil || string(got) != "ping" {
+					t.Errorf("over a 101 reply got %q, %v, want ping", got, err)
+				}
+				rw.Close()
+				continue
+			}
+			child := resp.Request.Context()
+			io.Copy(io.Discard, resp.Body)
+			if child.Err() != nil {
+				t.Errorf("HTTP/2 %v: the context ended before the body was closed", http2)
+			}
+			resp.Body.Close()
+			if child.Err() == nil || parent.Err() != nil {
+				t.Errorf("HTTP/2 %v: after the body was closed the child's error is %v and the parent's %v, want only the child ended", http2, child.Err(), parent.Err())
+			}
+		}
 	}
 }
 
