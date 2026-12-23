@@ -230,7 +230,7 @@ test.describe("a core with accounts and requests", () => {
     const entry = (id: string) =>
       band.getByRole("listitem").filter({ has: page.getByRole("link", { name: id, exact: true }) });
     await expect(
-      entry("shut-out").getByRole("button", { name: "Turn on: shut-out", exact: true }),
+      entry("shut-out").getByRole("button", { name: "Turn back on: shut-out", exact: true }),
     ).toBeVisible();
     const signInAgain = entry("lapsed").getByRole("link", { name: "Sign in again: lapsed", exact: true });
     await expect(signInAgain).toHaveAttribute("href", "#/accounts/lapsed/sign-in");

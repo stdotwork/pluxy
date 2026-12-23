@@ -4,21 +4,21 @@ import type { CoreSettings } from "../api/settings";
 import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
-import { Button, Empty, LinkButton } from "../base";
+import { Empty, LinkButton } from "../base";
 import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
-  accountCondition,
-  accountFix,
-  accountReason,
-  type Outcome,
+  accountStatus,
+  FixButton,
   ProviderMark,
+  type RunFix,
   StaleNotice,
   StatePane,
+  type StatusContext,
   tryAgainWord,
+  useFix,
   useNaming,
-  useOutcome,
   useShownAfter,
   useWindows,
 } from "../parts";
@@ -235,6 +235,7 @@ function useOnce() {
   const [packages, setPackages] = useState<Package[]>();
   const [settings, setSettings] = useState<CoreSettings>();
   const [settingsRead, setSettingsRead] = useState(0);
+  const [packagesRead, setPackagesRead] = useState(0);
   useEffect(() => {
     let live = true;
     api.coreSettings().then((r) => {
@@ -246,20 +247,33 @@ function useOnce() {
   }, [api, settingsRead]);
   useEffect(() => {
     let live = true;
-    api.setup().then((r) => {
-      if (live && problem(r) === undefined) setSetup(r.body);
-    });
-    api.clientKeys().then((r) => {
-      if (live && problem(r) === undefined) setKeys(r.body?.keys);
-    });
     api.packages().then((r) => {
       if (live && problem(r) === undefined) setPackages(r.body?.packages);
     });
     return () => {
       live = false;
     };
+  }, [api, packagesRead]);
+  useEffect(() => {
+    let live = true;
+    api.setup().then((r) => {
+      if (live && problem(r) === undefined) setSetup(r.body);
+    });
+    api.clientKeys().then((r) => {
+      if (live && problem(r) === undefined) setKeys(r.body?.keys);
+    });
+    return () => {
+      live = false;
+    };
   }, [api]);
-  return { setup, keys, packages, settings, readSettings: () => setSettingsRead((n) => n + 1) };
+  return {
+    setup,
+    keys,
+    packages,
+    settings,
+    readSettings: () => setSettingsRead((n) => n + 1),
+    readPackages: () => setPackagesRead((n) => n + 1),
+  };
 }
 
 function useNow(every = 15_000) {
@@ -296,63 +310,7 @@ function Alert(props: { verdict: Verdict }) {
   );
 }
 
-function NeedFix(props: {
-  account: Account;
-  fix: NonNullable<ReturnType<typeof accountFix>>;
-  name: string;
-  onTurnOn: (id: string) => Promise<Outcome>;
-}) {
-  const { fix } = props;
-  const p = usePrivacy();
-  const outcome = useOutcome();
-  const [error, setError] = useState<string>();
-  const label = `${fix.label}: ${props.name}`;
-  if (fix.href)
-    return (
-      <span class="home-need-fix">
-        <LinkButton
-          href={fix.href}
-          variant={fix.variant === "primary" ? "primary" : "secondary"}
-          size="small"
-          label={label}
-        >
-          {fix.label}
-        </LinkButton>
-      </span>
-    );
-  if (fix.run !== "turnOn") return null;
-  const ids = [...accountIdentities(props.account), props.account.id];
-  return (
-    <span class="home-need-fix">
-      <Button
-        size="small"
-        label={label}
-        onClick={async () => {
-          setError(undefined);
-          try {
-            setError(outcome(await props.onTurnOn(props.account.id)));
-          } catch (err) {
-            setError(err instanceof Error ? err.message : String(err));
-          }
-        }}
-      >
-        {fix.label}
-      </Button>
-      {error && (
-        <span class="home-need-error" role="alert">
-          {p.text(error, ids)}
-        </span>
-      )}
-    </span>
-  );
-}
-
-function NeedsYou(props: {
-  accounts: Account[];
-  running?: ReadonlySet<string>;
-  now: number;
-  onTurnOn: (id: string) => Promise<Outcome>;
-}) {
+function NeedsYou(props: { accounts: Account[]; context: StatusContext; run: RunFix }) {
   const p = usePrivacy();
   const naming = useNaming();
   if (props.accounts.length === 0) return null;
@@ -363,8 +321,7 @@ function NeedsYou(props: {
       <h2 class="sr-only">{t("needsTitle")}</h2>
       <ul class="home-needs-list">
         {shown.map((a) => {
-          const c = accountCondition(a, props.running, props.now);
-          const fix = accountFix(a, c);
+          const { sentence, fix } = accountStatus(a, props.context);
           return (
             <li key={a.id} class="home-need">
               <Icon name="needsYou" size={14} />
@@ -373,9 +330,13 @@ function NeedsYou(props: {
                 <a class="home-need-name" href={`#/accounts/${encodeURIComponent(a.id)}`}>
                   {naming.of(a)}
                 </a>
-                <span class="home-need-why">{p.text(accountReason(a, c, props.now))}</span>
+                <span class="home-need-why">{p.text(sentence)}</span>
               </span>
-              {fix && <NeedFix account={a} fix={fix} name={naming.of(a)} onTurnOn={props.onTurnOn} />}
+              {fix && (
+                <span class="home-need-fix">
+                  <FixButton account={a} fix={fix} name={naming.of(a)} run={props.run} />
+                </span>
+              )}
             </li>
           );
         })}
@@ -431,11 +392,10 @@ function NoAccounts(props: { setup?: Setup }) {
 }
 
 export function HomePage() {
-  const { api } = useKit();
   const p = usePrivacy();
   const { round, again } = useRound();
   const naming = useNaming(round.accounts.data);
-  const { setup, keys, packages, settings, readSettings } = useOnce();
+  const { setup, keys, packages, settings, readSettings, readPackages } = useOnce();
   const now = useNow(30_000);
   const { accounts, status, week, failed, latest } = round;
   const list = accounts.data;
@@ -457,11 +417,10 @@ export function HomePage() {
     0,
   );
 
-  const turnOn = async (id: string): Promise<Outcome> => {
-    const r = await api.setDisabled(id, false);
-    if (problem(r) === undefined) await again();
-    return r;
-  };
+  const fix = useFix(() => {
+    readPackages();
+    return again();
+  });
 
   const hasAccounts = !!list && list.length > 0;
   const head = <PageHead title={t("title")} />;
@@ -558,7 +517,7 @@ export function HomePage() {
           onUpdated={readSettings}
         />
         <Alert verdict={verdict} />
-        <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
+        <NeedsYou accounts={grouped.groups.needs} context={{ now, running, packages }} run={fix} />
         <QuotaList
           providers={providers}
           unsigned={notSignedIn(packages, list)}

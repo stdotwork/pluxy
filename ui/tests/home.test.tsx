@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
+import type { Package } from "../kit/api/packages";
 import type { SetupClient } from "../kit/api/setup";
 import type { UsageEvent } from "../kit/api/usageEvents";
 import { type CoreEvent, createEventHub } from "../kit/events";
@@ -28,6 +29,7 @@ import {
 } from "../kit/pages/home.helpers";
 import type { Windows } from "../kit/parts/hooks";
 import { expireWindows, forgetWindows } from "../kit/parts/hooks";
+import { accountStatus } from "../kit/parts/status";
 import { clockText, formatTime } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -1087,7 +1089,7 @@ describe("the page", () => {
     expect(status(needs)).toBeUndefined();
   });
 
-  test("an account that needs the person is listed once with its one fix; Turn on turns it on", async () => {
+  test("an account that needs the person is listed once with its one fix; Turn back on turns it on", async () => {
     const accounts = list(
       account("ok", { extension: claude, kind: "oauth" }),
       account("gone", { label: "Gone", extension: claude, kind: "oauth", state: "reauth_required" }),
@@ -1103,17 +1105,81 @@ describe("the page", () => {
     );
     expect(fixes.map((f) => [f.textContent, attr(f, "href"), attr(f, "aria-label")])).toEqual([
       ["Sign in again", "#/accounts/gone/sign-in", "Sign in again: Gone"],
-      ["Turn on", undefined, "Turn on: Closed"],
+      ["Turn back on", undefined, "Turn back on: Closed"],
     ]);
-    await page.click(button(band, "Turn on"));
+    await page.click(button(band, "Turn back on"));
     expect(page.calls).toContain("PATCH /accounts/closed");
     await page.unmount();
     const refused = await mount([{ ...good, accounts }], {
       patch: { status: 409 },
     });
     const refusedBand = parts(refused.root, "needs-band")[0] as FakeNode;
-    await refused.click(button(refusedBand, "Turn on"));
+    await refused.click(button(refusedBand, "Turn back on"));
     expect(refusedBand.textContent).toContain("pluxy returned HTTP 409");
+  });
+
+  test("Home says what an account needs in the words Accounts uses", async () => {
+    const failures = { count: 3, since: "", last: "", code: "auth", status: 401 };
+    const refusedKey = account("key", {
+      extension: claude,
+      kind: "api_key",
+      health: { state: "needs_login", failures },
+    });
+    const said = async (a: Account, packages: Package[] = [], more: Partial<Round> = {}) => {
+      const page = await mount([{ ...good, accounts: list(a), ...more }], { packages });
+      const band = parts(page.root, "needs-band")[0];
+      if (!band) throw new Error("no needs list");
+      const fix = [...all(band, "a"), ...all(band, "button")].find((n) => attr(n, "data-part") === "button");
+      const text = parts(band, "home-need-why", "class")[0]?.textContent;
+      await page.unmount();
+      return [text, fix?.textContent, fix && attr(fix, "href")];
+    };
+    expect(await said(refusedKey)).toEqual([
+      "Claude no longer accepts its key. It was refused 3 times in a row. pluxy tries it again when a request needs it.",
+      "Enter a new key",
+      "#/accounts/key/sign-in",
+    ]);
+
+    const off: Package = { id: claude, enabled: false } as Package;
+    const stopped = { status: ok({ ...statusBody, extensions: [{ id: codex }] }) };
+    const cases: [Account, Package[]?, Partial<Round>?][] = [
+      [account("file", { extension: claude, source: "config", health: { state: "needs_login" } })],
+      [account("lent", { extension: claude, source: "home", health: { state: "needs_login" } })],
+      [account("gone", { extension: claude, kind: "oauth", state: "reauth_required" })],
+      [account("held", { extension: claude, kind: "oauth", state: "on_hold" })],
+      [account("shut", { extension: claude, kind: "oauth", health: { state: "banned" } })],
+      [account("torn", { extension: claude, kind: "oauth", health: { state: "broken" } })],
+      [account("down", { extension: claude, kind: "oauth" }), [], stopped],
+      [account("down", { extension: claude, kind: "oauth" }), [off], stopped],
+    ];
+    for (const [a, packages, more] of cases) {
+      const s = accountStatus(a, { now: Date.now(), running: more ? new Set([codex]) : running, packages });
+      expect(await said(a, packages, more)).toEqual([
+        s.sentence,
+        s.fix?.label,
+        s.fix?.kind === "link" ? s.fix.href : undefined,
+      ]);
+    }
+  });
+
+  test("Home turns on an AI service that was turned off, then reads whether it runs", async () => {
+    const page = await mount(
+      [
+        {
+          ...good,
+          accounts: list(account("down", { extension: claude, kind: "oauth" })),
+          status: ok({ ...statusBody, extensions: [{ id: codex }] }),
+        },
+        good,
+      ],
+      { packages: [{ id: claude, enabled: false }] },
+    );
+    const packageReads = () => page.calls.filter((c) => c === "GET /packages").length;
+    const before = packageReads();
+    await page.click(button(parts(page.root, "needs-band")[0] as FakeNode, "Turn on Claude"));
+    expect(page.calls).toContain(`POST /packages/${claude}/enable`);
+    expect(packageReads()).toBe(before + 1);
+    expect(parts(page.root, "needs-band")).toHaveLength(0);
   });
 
   test("past three accounts that need the person, Home links to Accounts showing only those", async () => {

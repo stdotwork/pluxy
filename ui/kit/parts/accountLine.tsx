@@ -80,7 +80,7 @@ export function FixButton(props: {
   const { fix } = props;
   const variant = fix.primary && !props.quiet ? "primary" : "secondary";
   const label = t("fixFor", { fix: fix.label, name: props.name });
-  const ids = accountIdentities(props.account);
+  const ids = [...accountIdentities(props.account), props.account.id];
   return (
     <span class="al-fix" data-part="account-fix">
       {fix.kind === "link" ? (

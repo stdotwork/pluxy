@@ -72,7 +72,7 @@ test("an account its provider closed shows Closed with its reason, and Turn back
     .getByRole("listitem")
     .filter({ has: page.getByRole("link", { name: "shut-out-1", exact: true }) });
   await expect(entry).toBeVisible();
-  await expect(entry.getByRole("button", { name: "Turn on: shut-out-1", exact: true })).toBeVisible();
+  await expect(entry.getByRole("button", { name: "Turn back on: shut-out-1", exact: true })).toBeVisible();
 });
 
 test("a closed account set in the settings file can be turned on from its row, its page and Select", async ({
