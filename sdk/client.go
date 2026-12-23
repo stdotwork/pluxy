@@ -50,13 +50,13 @@ func TuneTransport(tune func(*http.Transport)) ClientOption {
 // seconds, no proxy from the environment) wrapped by Upstream, so the account's proxy, headers,
 // payload rules and capture apply.
 //
-// On Linux and macOS a connection that was quiet for 2 seconds or more, and then gets no
-// acknowledgement for the first data sent on it, is closed: after 10 seconds, or up to 20 on Linux
-// when the path is so slow that the kernel has not yet sent the data again four times. The timing is
-// measured on Linux only. So a request on a connection whose network path died does not wait for
-// the HTTP/2 ping or a response timeout, while an upload or a stream that is under way, and an
-// upstream that is only slow to answer, are not affected. Where the state of the socket cannot be
-// read, and in a client whose TuneTransport replaces DialContext, connections go without this.
+// On Linux a connection that was quiet for 2 seconds or more, and then gets no acknowledgement for
+// the first data sent on it, is closed: after 10 seconds, or up to 20 when the path is so slow that
+// the kernel has not yet sent the data again four times. So a request on a connection whose network
+// path died does not wait for the HTTP/2 ping or a response timeout, while an upload or a stream
+// that is under way, and an upstream that is only slow to answer, are not affected. On other
+// systems, where the state of the socket cannot be read, and in a client whose TuneTransport
+// replaces DialContext, connections go without this.
 //
 // It follows a redirect only to the same origin as the first request: same scheme, host (compared
 // without regard to case) and port (80 for http and 443 for https when the URL has none), at most
