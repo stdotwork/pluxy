@@ -726,8 +726,8 @@ Core scans the machine it runs on and proposes what to install. Nothing is insta
 
 `first_run` starts true on a core with no `state/setup.json` that has no installed packages, no
 accounts and no credential files. Core keeps it in `state/setup.json`, and it stays true until
-`POST /setup/done`. Core scans on its own only at a first run's start with no kept scan; otherwise
-only on `POST /setup/scan`.
+`POST /setup/done` or until this pluxy is linked to a home, whose accounts it then uses. Core scans
+on its own only at a first run's start with no kept scan; otherwise only on `POST /setup/scan`.
 
 | Call | What it does |
 | --- | --- |
@@ -735,7 +735,7 @@ only on `POST /setup/scan`.
 | `POST /setup/scan` | Looks again. Returns at once with `scanning: true`; read `GET /setup` until it is false (each probe has 4 seconds) |
 | `POST /setup/apply` | `{"picks": ["pluxy/claude", ...], "allow_unverified": false, "consents": [{"id": "acme/themes", "version": "1.2.0", "expect_sha256": "..."}], "update_check": true}`: installs and enables each pick, as `POST /packages` does with `enable` set. Give at least one pick or `update_check`; with neither the call is 400 `invalid_request`. `update_check` (`true` or `false`) writes `packages.update_check` and records in `state/setup.json` that setup has asked; core applies it before the picks, and with it `picks` may be empty or left out. A request that names a provider pick also marks as passed over every provider pick that was `suggested` at that moment, is not installed and is not in the request (see `picks`). Picks that come with pluxy ([protocol.md](protocol.md#trust-tiers)) need no `allow_unverified`. `consents` agrees to install single unverified picks, each with the gate it showed: `id` (one of `picks`, at most one consent per id), `version` (the gate's `version`; optional, a valid version) and `expect_sha256` (the gate's `sha256`, 64 lowercase hex characters). A pick with a consent installs as `POST /packages` does with `allow_unverified`, `version` and `expect_sha256` set, so only the release the person was shown is installed; if its package has changed since the gate (the registry offers other files, a folder's contents differ), the pick's result is `error` with a message saying so, and nothing of it is installed. A pick without a consent installs as before, with the request's `allow_unverified`, which stays for older clients and is not tied to any digest. A consent that breaks these rules makes the whole call 400 `invalid_request` before any pick is installed. Replies `{"results": [{"id", "status", "package", "error", "gate"}]}`, one result per pick, `status` being `done`, `error`, or `unverified` with the `gate` of the consent gate (see `POST /packages`); one failure does not undo the others. When the call had `update_check`, the reply also has `update_check`, the value of `packages.update_check` now; `results` is `[]` when there were no picks |
 | `POST /setup/skip` | `{"step": "install"}`: records that the person skipped a setup step, in `state/setup.json`, so setup does not open it again on a resume. `step` is one of `switch`, `install`, `accounts`, `tools`; any other value, an empty one or a missing one is 400 `invalid_request` with the valid names in its message. Skipping a step twice is not an error and records it once. Replies with the whole setup, as `GET /setup` does, `skipped` included |
-| `POST /setup/done` | Ends first run: `{"first_run": false}` |
+| `POST /setup/done` | Ends first run, as linking to a home does: `{"first_run": false}` |
 | `POST /setup/import` | Brings a CLIProxyAPI setup on core's machine across; see [Import](#import) |
 | `POST /setup/switch` | Moves from a CLIProxyAPI setup on core's machine to pluxy: imports it, stops it and answers on its address; see [Switch from CLIProxyAPI](#switch-from-cliproxyapi) |
 | `POST /setup/switch/back` | Undoes the switch; see [Switch from CLIProxyAPI](#switch-from-cliproxyapi) |

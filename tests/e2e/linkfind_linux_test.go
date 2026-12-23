@@ -209,6 +209,9 @@ func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
 	if !strings.Contains(r.text(), "pluxy uses the accounts your home lends") {
 		t.Errorf("setup did not say where a device's accounts come from:\n%s", r.text())
 	}
+	if !strings.Contains(r.text(), "Setup is finished.") || strings.Contains(r.text(), "Finish setup?") {
+		t.Errorf("a linked device's setup did not end by itself:\n%s", r.text())
+	}
 	devices := home.devices(t).Devices
 	if len(devices) != 1 {
 		t.Fatalf("the home's devices: %+v; want the new device", devices)
