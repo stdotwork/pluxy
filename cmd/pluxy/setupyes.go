@@ -455,6 +455,9 @@ func (r *setupRun) toolsStep(f walkFacts) setupStep {
 	if len(connect) == 1 {
 		restart = "; start it again if it is open, so it reads its new settings"
 	}
+	if includesCodex(connect...) {
+		restart += ". " + codexServerNote
+	}
 	return setupStep{Step: "tools", State: stepDone, Text: "connected " + joinNames(clientNames(connect)) + restart, Did: did, Next: hand}
 }
 

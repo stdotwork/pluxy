@@ -396,7 +396,11 @@ func (u *uninstaller) disconnect(tools []management.SetupClient) error {
 		for _, f := range r.Files {
 			files = append(files, f.Path+" "+f.Change)
 		}
-		u.did("Put back the settings of %s: %s", name, strings.Join(files, ", "))
+		done := fmt.Sprintf("Put back the settings of %s: %s", name, strings.Join(files, ", "))
+		if includesCodex(t) {
+			done += ". " + codexServerNote
+		}
+		u.did("%s", done)
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("pluxy could not put back the settings of %s, so it removed nothing more. Fix what is named above (pluxy tool disconnect <tool> says more), then run pluxy uninstall again", strings.Join(failed, " and "))

@@ -213,6 +213,16 @@ func exists0(path string) bool {
 	return err == nil
 }
 
+func TestUninstallSaysHowToRestartCodexsServer(t *testing.T) {
+	noService(t)
+	_, config := runningCore(t, "")
+	writeFile(t, filepath.Join(filepath.Dir(config), "state", "tools", "codex.json"), "{}")
+	code, out, errOut := runUninstallCLI(t, "", false, "--config", config, "--yes")
+	if code != exitOK || strings.Count(out, "codex app-server daemon restart") != 1 {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+}
+
 func TestUninstallTakesEverythingOut(t *testing.T) {
 	noService(t)
 	f, config := runningCore(t, "")
