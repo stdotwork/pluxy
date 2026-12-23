@@ -41,7 +41,8 @@ func (t neverSentTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return resp, neverSentError{namePlainHTTP(err)}
 }
 
-// http.Client looks for a bare tls.RecordHeaderError to name this mistake, and does not unwrap.
+// http.Client looks for a bare tls.RecordHeaderError to name this mistake, and does not unwrap:
+// https://github.com/golang/go/blob/go1.26.12/src/net/http/client.go#L270
 func namePlainHTTP(err error) error {
 	if record, ok := err.(tls.RecordHeaderError); ok && string(record.RecordHeader[:]) == "HTTP/" {
 		return http.ErrSchemeMismatch

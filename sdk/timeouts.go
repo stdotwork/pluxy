@@ -75,8 +75,8 @@ func (e *timeoutError) Temporary() bool { return true }
 // for a request made through Upstream with a handler's context, any other failure to get it a
 // connection (a failed TLS handshake, a certificate that does not verify, a proxy that refused).
 // That last kind leaves out a request whose context ended first and one that follows a redirect,
-// since the server that redirected it may have run it. A request that was given a connection and
-// then failed, other than by a timeout, is not retryable.
+// since the server that redirected it may have run it. A failed dial counts whatever came before
+// it, even when the request followed a redirect or net/http had sent it on an earlier connection.
 func Retryable(err error) bool {
 	var op *net.OpError
 	if errors.As(err, &op) && op.Op == "dial" {
