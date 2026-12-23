@@ -72,13 +72,14 @@ then prints a warning (still exit 0) and the fix, `pluxy settings set listen=0.0
 `pluxy network share tailscale`, which shares it on your tailnet and leaves it listening only on
 this computer ([cli.md](cli.md#pluxy-network-share-method)), and makes no join code.
 
-The panel and the app do the same in Settings, Devices: on the home, Let a device link shows the
-command to run on the device, with the other addresses to pick, and where no other computer can
-reach this pluxy a warning with a way to Settings, Network, and to sharing it on your tailnet instead (Settings, Remote access; `pluxy network share tailscale`) and each waiting request with its match phrase, to approve or decline;
+The panel and the app do the same in Settings, Devices: on the home, Add a computer makes a join code
+and shows, once, the command to run on the device, with the way without a code folded under it, and
+where no other computer can reach this pluxy a warning with a way to Settings, Network, and to sharing it on your tailnet instead (Settings, Remote access; `pluxy network share tailscale`). It lists the join codes still good, to revoke, and each waiting request with its match phrase, to approve or decline;
 on the device, Link to a home lists the homes core finds ([below](#finding-your-home)), each with
 the machine it runs on, the method that found it and whether it takes link requests, fills in the
-address of the one picked (or takes one typed), and shows the phrase until the home answers. Look
-again looks once more. The app's first launch offers the same: On this computer, as a device of my
+address of the one picked (or takes an address or a join code typed), and shows the phrase until the
+home answers. Look again looks once more. While a device cannot reach its home, the same page takes
+the home's new address. The app's first launch offers the same: On this computer, as a device of my
 home starts pluxy on this computer and opens Settings, Devices with Link to a home open.
 The home shows its devices as a map, a timeline, cards or a list, and remembers the
 choice in that browser or app: each device online, offline (with when it was last seen) or not

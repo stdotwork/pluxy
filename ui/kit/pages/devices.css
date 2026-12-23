@@ -371,6 +371,64 @@
     overflow-wrap: anywhere;
   }
 
+  .devices-add {
+    display: grid;
+    gap: calc(var(--s) * 3);
+    width: 34rem;
+    max-width: 100%;
+  }
+
+  .devices-add p,
+  .devices-add .notice {
+    margin: 0;
+  }
+
+  .devices-add .notice p + p {
+    margin-top: calc(var(--s) * 1.5);
+  }
+
+  .devices-add .actions {
+    margin-top: var(--s);
+  }
+
+  .devices-add .devices-report,
+  .devices-add .setting-group-head h2 {
+    margin: 0;
+  }
+
+  .devices-add-form {
+    display: grid;
+    gap: calc(var(--s) * 3);
+    min-width: 0;
+  }
+
+  .devices-add-form .b-segmented {
+    flex-wrap: wrap;
+    justify-self: start;
+    max-width: 100%;
+  }
+
+  .devices-add-form input[type="number"] {
+    width: 8rem;
+  }
+
+  .devices-moved {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: calc(var(--s) * 2);
+    margin-top: calc(var(--s) * 2);
+  }
+
+  .devices-moved .field {
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+
+  .devices-moved .notice {
+    flex-basis: 100%;
+  }
+
   .devices-request,
   .devices-device {
     display: flex;
@@ -450,6 +508,7 @@
 
   .devices-report {
     margin-top: calc(var(--s) * 2);
+    overflow-wrap: anywhere;
   }
 
   .devices-report-title {

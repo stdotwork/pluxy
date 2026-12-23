@@ -4,6 +4,7 @@ import type {
   Device,
   DevicesReply,
   HomeAddress,
+  JoinCode,
   LentAccount,
   LinkHome,
   LinkRequest,
@@ -17,7 +18,12 @@ import { accountName } from "../parts/account";
 export type DevicesMode = { kind: "standalone" } | { kind: "home" } | { kind: "device"; link: LinkStatus };
 
 export function isHome(devices: DevicesReply): boolean {
-  return devices.linking.open || devices.devices.length > 0 || devices.requests.length > 0;
+  return (
+    devices.linking.open ||
+    devices.devices.length > 0 ||
+    devices.requests.length > 0 ||
+    (devices.codes ?? []).length > 0
+  );
 }
 
 export function devicesMode(devices: DevicesReply, link: LinkStatus): DevicesMode {
@@ -45,7 +51,61 @@ export function linkAddress(
   return { kind: "closed", why: devices.why ?? "no_address", note: devices.note };
 }
 
-export const linkCommand = (address: string) => `pluxy link ${address}`;
+export function withPort(address: string): string {
+  if (!URL.canParse(address)) return address;
+  const u = new URL(address);
+  return u.protocol === "http:" && u.port === "" ? `${u.origin}:80` : address;
+}
+
+export function pageAddress(reachedAt: string | undefined): string | undefined {
+  const page = linkAddress(reachedAt, { addresses: [] });
+  return page.kind === "reached" ? withPort(page.address) : undefined;
+}
+
+export const linkCommand = (address: string) => `pluxy link ${withPort(address)}`;
+export const joinCommand = (code: string) => `pluxy link ${code}`;
+
+export interface LinkInput {
+  address: string;
+  joins: boolean;
+}
+
+export function readLinkInput(typed: string): LinkInput {
+  const address = typed.trim().replace(/^\S*pluxy(?:\.exe)?\s+link\s+/i, "");
+  return { address, joins: address.startsWith("pxj_") };
+}
+
+export type CodeEnd = "used" | "expired" | "revoked" | "other";
+
+export function codeEnd(message: string | undefined): CodeEnd {
+  if (message?.includes("every computer")) return "used";
+  if (message?.includes("ran out")) return "expired";
+  if (message?.includes("was revoked")) return "revoked";
+  return "other";
+}
+
+export interface CodeProgress {
+  live: boolean;
+  joined: number;
+  arrived: Device[];
+}
+
+export function codeProgress(
+  code: JoinCode,
+  reply: Pick<DevicesReply, "devices" | "codes">,
+  before: readonly Device[],
+  wasListed: boolean,
+): CodeProgress {
+  const listed = reply.codes?.find((c) => c.id === code.id);
+  const joined = Math.max(listed?.joined ?? 0, reply.devices.filter((d) => d.code === code.id).length);
+  return {
+    live: listed !== undefined || (!wasListed && joined < code.computers),
+    joined,
+    arrived: reply.devices.filter(
+      (d) => !before.some((was) => was.id === d.id && was.linked_at === d.linked_at),
+    ),
+  };
+}
 
 const OS_NAMES: Record<string, string> = {
   linux: "Linux",
