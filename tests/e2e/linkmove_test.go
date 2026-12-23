@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -14,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -600,9 +600,6 @@ func TestATakeOverEndsAPendingMoveWithTheHomesCopy(t *testing.T) {
 
 func TestAMoveTheHomeTookButTheDeviceCouldNotFinishEndsOnTheNextConnect(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs a folder this user cannot write")
-	}
 	srv := oauthtest.New(t)
 	home := startStoppableHome(t)
 	creds := filepath.Join(t.TempDir(), "credentials")
@@ -624,23 +621,23 @@ func TestAMoveTheHomeTookButTheDeviceCouldNotFinishEndsOnTheNextConnect(t *testi
 	within(t, 10*time.Second, "the device is online with its home", func() bool {
 		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
 	})
-	t.Cleanup(func() { _ = os.Chmod(creds, 0o700) })
+	record, aside := filepath.Join(creds, "mine.json"), filepath.Join(t.TempDir(), "mine.json")
 	front.onMove.Store(func(string) {
-		if err := os.Chmod(creds, 0o500); err != nil {
+		if err := errors.Join(os.Rename(record, aside), os.MkdirAll(filepath.Join(record, "in the way"), 0o700)); err != nil {
 			t.Error(err)
 		}
 	})
 
 	r := dev.cli(t, "account", "move-to-home", "mine")
 	if r.code == 0 || !strings.Contains(r.stderr, "has the account") || !strings.Contains(r.stderr, "removed the next time this pluxy connects to the home") {
-		t.Fatalf("a move the home took whose copy the device could not delete: %+v", r)
+		t.Fatalf("a move the home took whose record the device could not save: %+v", r)
 	}
 	if m, refreshable := dev.moving(t, "mine"); m == nil || refreshable {
 		t.Fatalf("the device's copy: moving %+v, refreshable %v; want it paused", m, refreshable)
 	}
 
 	front.onMove.Store(func(string) {})
-	if err := os.Chmod(creds, 0o700); err != nil {
+	if err := errors.Join(os.RemoveAll(record), os.Rename(aside, record)); err != nil {
 		t.Fatal(err)
 	}
 	home.stop()
