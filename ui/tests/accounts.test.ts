@@ -61,7 +61,7 @@ test("sections follow the AI services; inside one, the pool serving requests com
   expect(sections[1]?.groups.map((g) => g.title)).toEqual(["Subscription"]);
 });
 
-test("a pool of several accounts is titled by its kind, its hint says pluxy shares the work, and rows come by priority, then name", () => {
+test("a pool of several accounts is titled by its kind, its hint says pluxy shares the work, and rows come by priority, then in core's order", () => {
   const sections = sectionsFor([
     account("zeta", { kind: "oauth" }),
     account("alpha", { kind: "oauth", label: "Work" }),
@@ -70,7 +70,7 @@ test("a pool of several accounts is titled by its kind, its hint says pluxy shar
   const group = sections[0]?.groups[0];
   expect(group?.title).toBe("Subscriptions");
   expect(group?.hint).toBe("pluxy shares Claude requests between them and moves on when one runs out.");
-  expect(group?.lines.map((l) => l.account.id)).toEqual(["top", "alpha", "zeta"]);
+  expect(group?.lines.map((l) => l.account.id)).toEqual(["top", "zeta", "alpha"]);
 });
 
 test("each line carries its state: the word, and the one fix", () => {
@@ -232,7 +232,7 @@ test("arrange sorts inside each group by name, or puts what needs the person fir
     arrange(sections, { query: "", sort }).map((s) => [s.name, linesOf([s]).map((l) => l.account.id)]);
   expect(ids("order")).toEqual([
     ["Claude", ["b-ok", "a-off", "c-wait"]],
-    ["Gemini", ["gem-need", "gem-ok"]],
+    ["Gemini", ["gem-ok", "gem-need"]],
   ]);
   expect(ids("name")).toEqual([
     ["Claude", ["a-off", "b-ok", "c-wait"]],
@@ -246,8 +246,8 @@ test("arrange sorts inside each group by name, or puts what needs the person fir
     "b-ok",
     "a-off",
     "c-wait",
-    "gem-need",
     "gem-ok",
+    "gem-need",
   ]);
 });
 

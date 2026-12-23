@@ -1,6 +1,6 @@
 import type { Account, Chain, Package } from "../api";
 import type { PlanLook } from "../base/tiers";
-import { accountName, providerName } from "../parts/account";
+import { providerName } from "../parts/account";
 import type { LineWindow, WindowsState } from "../parts/accountLine";
 import type { Windows } from "../parts/hooks";
 import { isQuotaOnly } from "../parts/quotaOnly";
@@ -122,10 +122,7 @@ const kindWord = (access: Access, count: number) =>
 const servingWord = (kind: string | null | undefined) =>
   kind === "oauth" ? t("subscriptionsWord") : kind === "api_key" ? t("keysWord") : t("othersWord");
 
-const byOrder = (x: Line, y: Line) =>
-  (y.account.priority ?? 0) - (x.account.priority ?? 0) ||
-  accountName(x.account).localeCompare(accountName(y.account)) ||
-  x.account.id.localeCompare(y.account.id);
+const byPriority = (x: Line, y: Line) => (y.account.priority ?? 0) - (x.account.priority ?? 0);
 
 function windowsState(w: Windows | undefined): WindowsState {
   if (!w || w.state === "reading") return "reading";
@@ -176,8 +173,8 @@ export function sectionsOf(input: SectionInput): Section[] {
           windowsState: windowsState(m.windows),
         };
       });
-      const quota = lines.filter((l) => isQuotaOnly(l.account)).sort(byOrder);
-      const rest = lines.filter((l) => !isQuotaOnly(l.account)).sort(byOrder);
+      const quota = lines.filter((l) => isQuotaOnly(l.account)).sort(byPriority);
+      const rest = lines.filter((l) => !isQuotaOnly(l.account)).sort(byPriority);
       if (rest.length > 0) {
         const count = rest.length;
         const live = rest.filter((l) => l.status.group !== "off").length;

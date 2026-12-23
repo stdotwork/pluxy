@@ -290,7 +290,7 @@ test("an installed AI service with no account is listed under Not signed in yet,
   ]);
 });
 
-test("one section per AI service, rows by name, and the facts line leaves out zeros", async () => {
+test("one section per AI service, rows in core's order, and the facts line leaves out zeros", async () => {
   const soon = new Date(Date.now() + 5 * 60_000).toISOString();
   const page = await mount([
     reply(
@@ -301,7 +301,7 @@ test("one section per AI service, rows by name, and the facts line leaves out ze
     ),
   ]);
   expect(headings(page.root)).toEqual(["Claude"]);
-  expect(rowNames(page.root)).toEqual(["alpha", "cooling", "signed-out", "zeta"]);
+  expect(rowNames(page.root)).toEqual(["zeta", "alpha", "signed-out", "cooling"]);
   expect(factsText(page.root)).toBe("All 4 · Needs you 1 · Serving 2 · Waiting 1");
   expect(page.text()).not.toContain("turned off");
   expect(button(page.root, "Select")).toBeDefined();
@@ -810,14 +810,14 @@ test("Sort orders each group by name or puts what needs you first, and the addre
     expect(attr(sort, "aria-expanded")).toBe("false");
     expect(sort.textContent).toContain(label);
   };
-  expect(sort.textContent).toContain("Order pluxy uses");
+  expect(sort.textContent).toContain("Priority");
   expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
   await pick("Name");
   expect(rowNames(page.root)).toEqual(["a-off", "b-first", "c-out"]);
   expect(place.replaced.at(-1)).toBe("#/accounts?sort=name");
   await pick("Needs you first");
   expect(rowNames(page.root)).toEqual(["c-out", "b-first", "a-off"]);
-  await pick("Order pluxy uses");
+  await pick("Priority");
   expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
   expect(place.replaced.at(-1)).toBe("#/accounts");
 });

@@ -69,7 +69,7 @@ const t = strings("accounts", {
   showAll: "Show all accounts",
   showOnly: "Show only these",
   sortBy: "Sort",
-  sortOrder: "Order pluxy uses",
+  sortPriority: "Priority",
   sortName: "Name",
   sortNeeds: "Needs you first",
   select: "Select",
@@ -773,7 +773,7 @@ export function AccountsPage() {
                 value={address.sort}
                 onChange={(sort) => setAddress({ ...address, sort })}
                 options={[
-                  { value: "order", label: t("sortOrder") },
+                  { value: "order", label: t("sortPriority") },
                   { value: "name", label: t("sortName") },
                   { value: "needs", label: t("sortNeeds") },
                 ]}

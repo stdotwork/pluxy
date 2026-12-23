@@ -58,7 +58,7 @@ test("Home's needs list opens Accounts on those that need you; the facts line fi
   await expect.poll(() => factsShown(page)).toBe("All8Needs you5Serving2Turned off1");
 
   const sort = page.getByRole("combobox", { name: "Sort", exact: true });
-  await expect(sort).toHaveText(/Order pluxy uses/);
+  await expect(sort).toHaveText(/Priority/);
   await sort.click();
   await page.getByRole("option", { name: "Needs you first" }).click();
   await expect(sort).toHaveText(/Needs you first/);
