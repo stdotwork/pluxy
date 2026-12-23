@@ -696,7 +696,7 @@ Sets pluxy up on this computer, the same steps the panel and the desktop app tak
 `--yes` starts pluxy here without asking, as the first answer does. It writes a first config when there is none, as [`pluxy init`](#pluxy-init) does, then starts core in the background one of two ways, chosen by `--start`:
 
 - `service` (the default where a systemd user service manager runs, on macOS and on Windows): installs and starts pluxy's [background service](#background-service), which starts at boot (on macOS and Windows, when you sign in) and again if it stops.
-- `process` (the default anywhere else, such as a container): starts `pluxy serve` as a background process of its own, with its output in `logs/background.log` beside the config. It runs until the computer restarts or [`pluxy stop`](#pluxy-stop) stops it; `pluxy serve` starts it again.
+- `process` (the default anywhere else, such as a container): starts `pluxy serve` as a background process of its own, with its output in `logs/background.log` beside the config, cut to its last megabyte when it passes 8 MB. It runs until the computer restarts or [`pluxy stop`](#pluxy-stop) stops it; `pluxy serve` starts it again.
 
 `--start no` starts nothing. Setup never starts a core when `--url` or `PLUXY_URL` names one, and waits up to 30 seconds for the new core to answer. Without a terminal and without `--yes`, a missing core stops `pluxy setup` with exit 5 and names `pluxy setup --yes`.
 
