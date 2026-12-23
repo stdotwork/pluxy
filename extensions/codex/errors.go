@@ -75,6 +75,7 @@ func replyError(resp *http.Response, model string, modelLevelCooling bool) *llm.
 
 func statusError(status int, header http.Header, raw []byte, model string, modelLevelCooling bool) *llm.Error {
 	ce := errorObject(raw)
+	refusal, refused := llm.RefusalOf(status, ce.Message, ce.code(), ce.Type)
 	return sdk.StatusError(status, header, raw, sdk.StatusOptions{
 		Model:   model,
 		Format:  llm.FormatOpenAIResponses,
@@ -109,9 +110,8 @@ func statusError(status int, header http.Header, raw []byte, model string, model
 			case capacityRefusal(raw):
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeRateLimit, llm.ScopeModel, true, http.StatusTooManyRequests
 				e.RetryAfterMS = sdk.RateLimitRetryAfter(e.Code, header, time.Now())
-			case e.Code == llm.CodeAccountClosed:
-			case status >= 400 && isAccountClosed(status, ce):
-				e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
+			case refused && status >= 400:
+				e.Code, e.Scope, e.Retryable = refusal.Code, refusal.Scope, refusal.Retryable
 			case e.Code == llm.CodeNotFound:
 				e.Retryable = e.Retryable || e.ProviderCode == "model_not_found"
 			case status == http.StatusTooManyRequests:
@@ -139,6 +139,7 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 	}
 	ce := errorObject(e.Raw)
 	code := ce.code()
+	refusal, refused := llm.RefusalOf(e.Status, ce.Message, code, ce.Type)
 	switch {
 	case ce.Type == "usage_limit_reached" || code == "usage_limit_reached":
 		e.Code, e.Scope, e.Status, e.Retryable = llm.CodeQuota, llm.ScopeCredential, http.StatusTooManyRequests, true
@@ -159,8 +160,8 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 		e.Code, e.Scope, e.Status = llm.CodeUnavailable, llm.ScopeEndpoint, http.StatusServiceUnavailable
 	case rateLimited(ce):
 		e.Code, e.Scope, e.Status = llm.CodeRateLimit, llm.ScopeModel, http.StatusTooManyRequests
-	case isAccountClosed(e.Status, ce):
-		e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
+	case refused && refusal.Code == llm.CodeAccountClosed:
+		e.Code, e.Scope, e.Retryable = refusal.Code, refusal.Scope, refusal.Retryable
 		if e.Status < 400 || e.Status > 599 {
 			e.Status = http.StatusForbidden
 		}
@@ -335,29 +336,4 @@ func cloudflareChallenge(status int, h http.Header, body []byte) bool {
 		}
 	}
 	return strings.Contains(text, "just a moment") && strings.Contains(text, "cloudflare")
-}
-
-func isAccountClosed(status int, ce codexError) bool {
-	code := strings.ToLower(strings.TrimSpace(ce.code()))
-	typ := strings.ToLower(strings.TrimSpace(ce.Type))
-	if code == "account_deactivated" || typ == "account_deactivated" {
-		return true
-	}
-	if status != 0 && status != http.StatusBadRequest && status != http.StatusUnauthorized && status != http.StatusForbidden {
-		return false
-	}
-	m := strings.ToLower(ce.Message)
-	for _, s := range []string{
-		"account_deactivated",
-		"account has been deactivated",
-		"this account is deactivated",
-		"account has been disabled",
-		"your account has been suspended",
-		"organization has been disabled",
-	} {
-		if strings.Contains(m, s) {
-			return true
-		}
-	}
-	return false
 }

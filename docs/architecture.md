@@ -271,8 +271,11 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   limit, a used-up quota or neither. `sdk.StatusError`, the provider extensions and the stream
   decoders use it where the upstream names no code of its own; the decoders also map an error's
   type and code (`sdk/format/internal/streamerror`), so a request-caused error does not cool an
-  endpoint. `sdk.RefusesModel` reads a 403's message the same way, so a refusal of one model rests
-  that model and not the account.
+  endpoint.
+- `llm.RefusalOf` (`sdk/llm/refusals.go`) is the one list of the refusals whose status does not say
+  what they are about, by the provider's code or words: the account, or one model, which then rests
+  that model and not the account. `sdk.StatusError` and the stream decoders use it, so an entry
+  added there holds for every provider extension.
 - `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
   refine it for one upstream. It reads the error as an object, the first element of an array (as
   Google's OpenAI-compatible endpoint sends it) or a string, and a 429 with no wait in its headers

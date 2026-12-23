@@ -16,7 +16,6 @@ var namedErrors = map[string]NamedError{
 	"invalid_token":           {CodeAuth, ScopeCredential, http.StatusUnauthorized},
 	"invalid_authentication":  {CodeAuth, ScopeCredential, http.StatusUnauthorized},
 	"authentication_error":    {CodeAuth, ScopeCredential, http.StatusUnauthorized},
-	"account_deactivated":     {CodeAccountClosed, ScopeCredential, http.StatusUnauthorized},
 	"billing_error":           {CodePermission, ScopeCredential, http.StatusPaymentRequired},
 	"permission_error":        {CodePermission, ScopeCredential, http.StatusForbidden},
 	"not_found_error":         {CodeNotFound, ScopeModel, http.StatusNotFound},
@@ -40,12 +39,17 @@ var namedErrors = map[string]NamedError{
 // "rate_limit_exceeded", says about the error: its code, scope and the HTTP status it stands for.
 // It matches the whole name, ignoring case and surrounding space.
 func ErrorNamed(name string) (NamedError, bool) {
-	n, ok := namedErrors[strings.ToLower(strings.TrimSpace(name))]
-	return n, ok
+	if n, ok := namedErrors[normalName(name)]; ok {
+		return n, true
+	}
+	r, ok := RefusalOf(0, "", name)
+	return r.NamedError, ok
 }
 
 // ErrorNamedInvalid reports whether name is one of the "invalid_..." codes upstreams use for a
 // request they refuse, which ErrorNamed does not list one by one.
 func ErrorNamedInvalid(name string) bool {
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(name)), "invalid_")
+	return strings.HasPrefix(normalName(name), "invalid_")
 }
+
+func normalName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
