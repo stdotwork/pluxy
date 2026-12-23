@@ -59,7 +59,10 @@ pages use the names.
   its content; a trailing link if the full view lives elsewhere.
 - **List:** one card, rows split by hairlines, 44–52 px rows, hover tint, the whole row is the link.
   Identity first (mark, name, plan), facts in fixed columns, actions last. A list that grows by itself
-  holds still while it is scrolled: new rows wait behind one “3 new” button.
+  holds still while it is scrolled: new rows wait behind one “3 new” button. The same thing repeated
+  is one row with “×3”, which opens into the single ones.
+- **Account in use:** “In use” and “Next” come only from requests core reports and its own route answer. When
+  core's answer leaves it open, or a service has one account, say neither.
 - **Meter:** label, a 6 px bar, the percentage left, the reset time. Fill is neutral; amber under 20 %, red
   under 5 % (theme tokens `meter.mid-below`, `meter.low-below`), a dash when unread. No pace ticks, segments, hatching or legends.
   Quota shows what the provider reports: never an estimate of when it will run out.

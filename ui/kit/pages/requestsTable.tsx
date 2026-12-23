@@ -105,11 +105,11 @@ function AskedCells(props: {
   const model = p.text(e.model ?? "");
   return (
     <>
-      <td class="req-tool">
+      <td class="req-tool" title={source?.name}>
         {source && (
           <>
             <SourceMark event={e} keys={names.keys} name={source.name} kind={source.kind} />
-            <span class="req-source" data-part="request-source" title={source.name}>
+            <span class="req-source" data-part="request-source">
               {source.name}
             </span>
           </>

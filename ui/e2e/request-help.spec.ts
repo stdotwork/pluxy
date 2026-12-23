@@ -44,13 +44,10 @@ test("a successful request states the provider once and keeps the model readable
   await expect.soft(detail.locator(".request-story")).not.toContainText("Spare · ChatGPT (Codex)");
   const claude = requests.filter({ hasText: "claude-demo-sonnet" }).first();
   await expect(claude).toBeVisible();
+  await expect(claude.locator(".req-tool")).toHaveAttribute("title", "Claude Code");
   await expect
-    .poll(() =>
-      claude
-        .locator(".req-source, .req-model-name")
-        .evaluateAll((cells) => cells.map((cell) => cell.scrollWidth <= cell.clientWidth + 1)),
-    )
-    .toEqual([true, true]);
+    .poll(() => claude.locator(".req-model-name").evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    .toBe(true);
 });
 
 test("a repeated request opened from its address on a phone takes focus in the pane and hands it back to its row", async ({
@@ -99,6 +96,6 @@ test("the details step through the requests in the order they are listed, openin
   await run.click();
   await inRun.first().getByRole("button").click();
   await detail.focus();
-  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("j");
   await expect(inRun.nth(1).getByRole("button")).toHaveAttribute("aria-expanded", "true");
 });

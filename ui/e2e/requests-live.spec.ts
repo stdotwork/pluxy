@@ -33,7 +33,7 @@ test("a request shows at the top as it finishes, and the page has no Refresh but
   await expect(rows(page).first()).toContainText("gpt-demo-mini");
   await send("claude-demo-haiku");
   await expect(rows(page).first()).toContainText("claude-demo-haiku");
-  await send("gpt-demo-mini");
+  for (let n = 0; n < 4; n++) await send("gpt-demo-mini");
   await expect(rows(page).first()).toContainText(/gpt-demo-mini×\d+/);
 });
 
