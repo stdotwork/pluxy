@@ -35,6 +35,7 @@ type fakeCore struct {
 	packages  []string
 	refuse    map[string]string
 	filesGone bool
+	toolsLeft string
 	stoppable bool
 	addons    map[string]string
 }
@@ -90,7 +91,9 @@ func (f *fakeCore) handler() http.Handler {
 				json.NewEncoder(w).Encode(management.ErrorBody{Error: management.ErrorDetail{Code: "conflict", Message: why}})
 				return
 			}
-			_ = os.Remove(filepath.Join(f.home, "state", "tools", tool+".json"))
+			if f.toolsLeft == "" {
+				_ = os.Remove(filepath.Join(f.home, "state", "tools", tool+".json"))
+			}
 			f.mu.Lock()
 			f.packages = slices.DeleteFunc(f.packages, func(id string) bool { return id == f.addons[tool] })
 			f.mu.Unlock()
@@ -99,8 +102,9 @@ func (f *fakeCore) handler() http.Handler {
 				files = nil
 			}
 			json.NewEncoder(w).Encode(management.ClientConnection{
-				Client: management.SetupClient{ID: tool, Name: tool},
-				Files:  files,
+				Client:            management.SetupClient{ID: tool, Name: tool},
+				Files:             files,
+				AgentToolsProblem: f.toolsLeft,
 			})
 		case r.Method == http.MethodPost && path == "/stop":
 			w.WriteHeader(http.StatusAccepted)
@@ -253,6 +257,41 @@ func TestUninstallSaysWhenAToolsFilesWereGone(t *testing.T) {
 	code, out, errOut := runUninstallCLI(t, "", false, "--config", config, "--yes")
 	if code != exitOK || !strings.Contains(out, "Disconnected Claude Code: the files pluxy changed are gone, so there was nothing to put back") {
 		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+}
+
+func TestUninstallGoesOnWhenAgentToolsCannotBeTakenOut(t *testing.T) {
+	const why = `~/.claude.json is larger than 4 MiB, so pluxy's agent tools stay in ~/.claude.json: take the MCP server "pluxy" out by hand`
+	for name, set := range map[string]func(f *fakeCore, record string){
+		"with the settings put back": func(f *fakeCore, _ string) { f.toolsLeft = why },
+		"with nothing but them left": func(f *fakeCore, record string) {
+			f.refuse["claude-code"] = why
+			writeFile(t, record, `{"agent_tools_only":true}`)
+		},
+	} {
+		for _, keepData := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, --keep-data=%t", name, keepData), func(t *testing.T) {
+				noService(t)
+				f, config := runningCore(t, "")
+				home := filepath.Dir(config)
+				f.packages = append(f.packages, "pluxy/claude-code")
+				set(f, filepath.Join(home, "state", "tools", "claude-code.json"))
+				args := []string{"--config", config, "--yes"}
+				if keepData {
+					args = append(args, "--keep-data")
+				}
+				code, out, errOut := runUninstallCLI(t, "", false, args...)
+				if code != exitOK || !strings.Contains(out, "Kept pluxy's agent tools in Claude Code: "+why) || !strings.Contains(out, "Stopped pluxy at ") {
+					t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+				}
+				if exists0(home) != keepData || strings.Contains(out, "Kept the extension pluxy/claude-code") != keepData {
+					t.Errorf("--keep-data=%t: pluxy's folder is there: %t\n%s", keepData, exists0(home), out)
+				}
+				if slices.Contains(f.called(), "DELETE /packages/pluxy/claude-code") {
+					t.Errorf("uninstall asked core to remove the add-on that keeps the agent tools' record")
+				}
+			})
+		}
 	}
 }
 

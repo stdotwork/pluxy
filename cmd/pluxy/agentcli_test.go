@@ -275,6 +275,21 @@ func TestAgentToolsReachCoreOnlyWhenAsked(t *testing.T) {
 	reply = `{"client":{"id":"claude-code","name":"Claude Code","state":"not-configured","agent_tools":"off"},"files":[]}`
 	out, _, _, _ = runRecording(t, reply, "tool", "disconnect", "claude-code")
 	mustContain(t, "tool disconnect", out, "Disconnected Claude Code.", "are gone, so there was nothing to put back")
+	problem := `~/.claude.json is larger than 4 MiB, so pluxy's agent tools stay in ~/.claude.json`
+	reply = `{"client":{"id":"claude-code","name":"Claude Code","state":"not-configured","agent_tools":"on"},"files":[{"path":"~/.claude/settings.json","change":"merged"}],"agent_tools_problem":"` + problem + `"}`
+	out, errOut, code, _ = runRecording(t, reply, "tool", "disconnect", "claude-code")
+	if code != exitOK {
+		t.Errorf("tool disconnect with agent tools left: exit %d", code)
+	}
+	mustContain(t, "tool disconnect with agent tools left", out, "~/.claude/settings.json: merged", "Disconnected Claude Code.")
+	mustContain(t, "tool disconnect with agent tools left, on stderr", errOut, "pluxy could not take its agent tools out of Claude Code: "+problem)
+	reply = `{"stale_clients":[{"id":"claude-code","name":"Claude Code","can_connect":true}],"agent_tools_problem":"` + problem + `"}`
+	out, errOut, code, _ = runRecording(t, reply, "tool", "connect", "--all")
+	if code != exitOK {
+		t.Errorf("tool connect --all with agent tools left: exit %d", code)
+	}
+	mustContain(t, "tool connect --all with agent tools left", out, "Updated Claude Code.")
+	mustContain(t, "tool connect --all with agent tools left, on stderr", errOut, "Claude Code is updated, but pluxy could not add its agent tools: "+problem)
 	_, errOut, code, got = runRecording(t, `{}`, "tool", "agent-tools", "codex", "maybe")
 	if code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "on or off") {
 		t.Errorf("tool agent-tools maybe: exit %d, stderr %q, calls %+v", code, errOut, got)

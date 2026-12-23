@@ -40,6 +40,8 @@ func ClientToolName(tool string) string {
 	return ""
 }
 
+func ClientAddon(tool string) string { return clientPackages[tool] }
+
 func resolveTestTool(tool string) (string, clientProbeSpec, error) {
 	id, ok := clientSnippetID(tool)
 	if !ok {

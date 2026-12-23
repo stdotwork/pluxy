@@ -554,12 +554,17 @@ impl<'a> Transactions<'a> {
                 let original = self.get(&t["original"])?;
                 c.after_mode = Mode::from_json(&t["original_mode"]);
                 c.after = match merge {
-                    Some(m) => m.merge(
-                        i,
-                        original.as_deref(),
-                        self.get(&t["applied"])?.as_deref(),
-                        c.before.as_deref(),
-                    )?,
+                    Some(m) => m
+                        .merge(
+                            i,
+                            original.as_deref(),
+                            self.get(&t["applied"])?.as_deref(),
+                            c.before.as_deref(),
+                        )
+                        .map_err(|e| {
+                            let at = c.target.pin.target.display();
+                            Error::new(&e.code, format!("{at}: {}", e.message))
+                        })?,
                     None => original,
                 };
             }

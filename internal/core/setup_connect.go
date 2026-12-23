@@ -644,18 +644,18 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 	hadTools := rec != nil && rec.AgentTools != nil
 	wantTools := agentToolsSupported(id) && (agentTools == nil && (rec == nil || hadTools) || agentTools != nil && *agentTools)
 	var toolFiles []management.ClientConnectionFile
+	var stuck error
 	if hadTools {
-		if toolFiles, err = c.clearAgentTools(ctx, prog, client.Name); err != nil {
-			return management.ClientConnection{}, err
-		}
-		rec.AgentTools, rec.Format = nil, toolRecordFormat
-		if err := c.setup.saveRecord(id, rec); err != nil {
-			return management.ClientConnection{}, err
+		if toolFiles, stuck = c.clearAgentTools(ctx, prog, client.Name); stuck == nil {
+			rec.AgentTools, rec.Format = nil, toolRecordFormat
+			if err := c.setup.saveRecord(id, rec); err != nil {
+				return management.ClientConnection{}, err
+			}
 		}
 	}
 	connected := false
 	defer func() {
-		if hadTools && !connected {
+		if hadTools && stuck == nil && !connected {
 			c.putBackAgentTools(ctx, prog, id, client.Name)
 		}
 	}()
@@ -680,6 +680,9 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 		keyID, made = c.keyID(key), true
 	}
 	next := &toolRecord{Format: toolRecordFormat, Tool: id, At: time.Now().UTC(), KeyID: keyID, AddonInstalled: installed}
+	if stuck != nil {
+		next.AgentTools, next.Format = rec.AgentTools, toolRecordAgentFormat
+	}
 	if err := c.setup.saveRecord(id, next); err != nil {
 		return management.ClientConnection{}, err
 	}
@@ -727,7 +730,10 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 		entry, files, err := c.applyAgentTools(ctx, prog, client.Name)
 		if err != nil {
 			reply.AgentToolsProblem = err.Error()
-			log.Printf("setup: connected %s, but adding pluxy's agent tools failed: %v", client.Name, err)
+			if stuck != nil {
+				reply.AgentToolsProblem = agentToolsKept(home, next.AgentTools, stuck)
+			}
+			log.Printf("setup: connected %s, but adding pluxy's agent tools failed: %s", client.Name, reply.AgentToolsProblem)
 		} else {
 			next.AgentTools, next.Format = entry, toolRecordAgentFormat
 			if err := c.setup.saveRecord(id, next); err != nil {
@@ -735,6 +741,9 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 			}
 			toolFiles = files
 		}
+	} else if stuck != nil {
+		reply.AgentToolsProblem = agentToolsLeft(id, home, next.AgentTools, stuck)
+		log.Printf("setup: connected %s, but taking pluxy's agent tools out failed: %s", client.Name, reply.AgentToolsProblem)
 	}
 	reply.Files = mergeFiles(reply.Files, toolFiles)
 	log.Printf("setup: connected %s with %s: %s; its add-on keeps the files as they were, for disconnect", client.Name, prog.ID, joinPaths(reply.Files))
@@ -815,13 +824,18 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		return management.ClientConnection{}, &editError{http.StatusInternalServerError, "internal", "core's own address is not known: " + err.Error()}
 	}
 	var toolFiles []management.ClientConnectionFile
+	var left *toolRecord
+	reply := management.ClientConnection{Files: []management.ClientConnectionFile{}}
 	if rec.AgentTools != nil {
-		if toolFiles, err = c.clearAgentTools(ctx, prog, client.Name); err != nil {
-			return management.ClientConnection{}, err
-		}
-		rec.AgentTools, rec.Format = nil, toolRecordFormat
-		if err := c.setup.saveRecord(id, rec); err != nil {
-			return management.ClientConnection{}, err
+		var stuck error
+		if toolFiles, stuck = c.clearAgentTools(ctx, prog, client.Name); stuck != nil {
+			left = &toolRecord{Format: toolRecordAgentFormat, Tool: id, At: rec.At, AddonInstalled: rec.AddonInstalled, AgentTools: rec.AgentTools, AgentToolsOnly: true}
+			reply.AgentToolsProblem = agentToolsLeft(id, home, rec.AgentTools, stuck)
+		} else {
+			rec.AgentTools, rec.Format = nil, toolRecordFormat
+			if err := c.setup.saveRecord(id, rec); err != nil {
+				return management.ClientConnection{}, err
+			}
 		}
 	}
 	var out toolOutcome
@@ -837,7 +851,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	case err != nil:
 		return management.ClientConnection{}, fileError(err)
 	case !p.Applied:
-		err := c.forgetConnect(id, client.Name)
+		err := c.forgetConnect(id, client.Name, left)
 		c.publishClientChanged(c.clientNow(ctx, id, home, coreAddress(listen, tlsEnable)))
 		return management.ClientConnection{}, err
 	default:
@@ -845,7 +859,6 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 			return management.ClientConnection{}, fileError(err)
 		}
 	}
-	reply := management.ClientConnection{Files: []management.ClientConnectionFile{}}
 	for i, t := range p.Targets {
 		change := management.ClientFileUnchanged
 		if slices.Contains(out.Changed, t.Target) {
@@ -862,13 +875,15 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		reply.Files = append(reply.Files, management.ClientConnectionFile{Path: homePath(home, t.Target), Change: change})
 	}
 	reply.Files = mergeFiles(reply.Files, toolFiles)
-	if err := c.setup.saveRecord(id, nil); err != nil {
+	if err := c.setup.saveRecord(id, left); err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
 	if rec.KeyID != "" && !c.keyInRecords(rec.KeyID) {
 		reply.KeyRemoved = c.removeClientKey(rec.KeyID, false)
 	}
-	if rec.AddonInstalled {
+	if left != nil {
+		log.Printf("setup: disconnecting %s, taking pluxy's agent tools out failed: %s", client.Name, reply.AgentToolsProblem)
+	} else if rec.AddonInstalled {
 		c.removeAddon(id)
 	}
 	log.Printf("setup: disconnected %s with %s: %s", client.Name, prog.ID, joinPaths(reply.Files))
@@ -959,8 +974,8 @@ func (c *Core) toolFilePath(id string) string {
 	return spec.display
 }
 
-func (c *Core) forgetConnect(id, name string) error {
-	if err := c.setup.saveRecord(id, nil); err != nil {
+func (c *Core) forgetConnect(id, name string, left *toolRecord) error {
+	if err := c.setup.saveRecord(id, left); err != nil {
 		return err
 	}
 	why := "its add-on keeps no copy of these files as they were before pluxy connected it"

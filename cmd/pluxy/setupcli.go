@@ -390,8 +390,9 @@ func runClientTest(x *invocation) error {
 }
 
 type staleTool struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	AgentToolsProblem string `json:"agent_tools_problem,omitempty"`
 }
 
 type staleFailure struct {
@@ -426,10 +427,14 @@ func runClientConnectAll(x *invocation) error {
 		if cl.QuotaSource {
 			path = "/setup/quota-source/" + url.PathEscape(cl.ID) + "/connect"
 		}
-		if _, err := x.client.Call(x.ctx, http.MethodPost, path, nil, nil, &struct{}{}); err != nil {
+		var reply struct {
+			AgentToolsProblem string `json:"agent_tools_problem"`
+		}
+		if _, err := x.client.Call(x.ctx, http.MethodPost, path, nil, nil, &reply); err != nil {
 			res.Failed = append(res.Failed, staleFailure{tool, err.Error()})
 			continue
 		}
+		tool.AgentToolsProblem = reply.AgentToolsProblem
 		res.Updated = append(res.Updated, tool)
 	}
 	if x.json {
@@ -446,6 +451,9 @@ func runClientConnectAll(x *invocation) error {
 	}
 	for _, u := range res.Updated {
 		x.printf("Updated %s.\n", x.cell(u.Name))
+		if u.AgentToolsProblem != "" {
+			x.eprintf("%s is updated, but pluxy could not add its agent tools: %s\n", x.errCell(u.Name), x.errCell(u.AgentToolsProblem))
+		}
 	}
 	for _, m := range res.Manual {
 		x.eprintf("%s needs a manual update: run pluxy tool show %s\n", x.errCell(m.Name), x.errCell(m.ID))
@@ -507,7 +515,7 @@ func runClientConnect(x *invocation, verb string) error {
 			}
 			return
 		}
-		if r.Client.State == management.ClientStateConfigured && !r.Client.ConnectedByPluxy {
+		if r.Client.State == management.ClientStateConfigured && !r.Client.ConnectedByPluxy && r.AgentToolsProblem == "" {
 			x.printf("pluxy's agent tools are out of %s, but pluxy did not connect it itself, so its settings still point at pluxy: undo them where they were made, such as the tool's page in pluxy's desktop app.\n", name)
 			return
 		}
@@ -517,6 +525,9 @@ func runClientConnect(x *invocation, verb string) error {
 		}
 		if r.KeyRemoved {
 			x.printf("The client key pluxy made for it is removed.\n")
+		}
+		if r.AgentToolsProblem != "" {
+			x.eprintf("pluxy could not take its agent tools out of %s: %s\n", x.errCell(cmpOr(r.Client.Name, r.Client.ID)), x.errCell(r.AgentToolsProblem))
 		}
 	})
 }

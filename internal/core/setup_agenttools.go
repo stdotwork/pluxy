@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -176,6 +177,23 @@ func (c *Core) clearAgentTools(ctx context.Context, prog *host.AppTool, name str
 		files = append(files, management.ClientConnectionFile{Path: homePath(home, t), Change: change})
 	}
 	return files, nil
+}
+
+func agentToolsFiles(home string, r *agentToolsRecord) string {
+	files := make([]string, len(r.Files))
+	for i, f := range r.Files {
+		files[i] = homePath(home, f)
+	}
+	return cmp.Or(strings.Join(files, " and "), "its files")
+}
+
+func agentToolsKept(home string, r *agentToolsRecord, why error) string {
+	return fmt.Sprintf("%v, so the agent tools of the last connect stay in %s: fix that, then connect again", why, agentToolsFiles(home, r))
+}
+
+func agentToolsLeft(id, home string, r *agentToolsRecord, why error) string {
+	return fmt.Sprintf("%v, so pluxy's agent tools stay in %s: fix that, then turn them off (pluxy tool agent-tools %s off), or take the MCP server %q out by hand",
+		why, agentToolsFiles(home, r), id, r.Server)
 }
 
 func mergeFiles(files, more []management.ClientConnectionFile) []management.ClientConnectionFile {

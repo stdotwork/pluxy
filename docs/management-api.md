@@ -1093,6 +1093,10 @@ it was before the first connect when nobody changed it since (`restored`), else 
 connect changed, keeping the changes made since (`merged`); a file the connect made goes (`removed`).
 When none of the files the connect changed is there any more, such as after the tool's folder was deleted, there is
 nothing to put back: the disconnect goes through with `files` empty.
+When pluxy's agent tools cannot be taken out, such as from a `~/.claude.json` that is cut off or over 4 MiB, the rest is
+put back all the same: that file stays as it is, `agent_tools_problem` says why, where the agent tools stay and how to take
+them out, `client.agent_tools` stays `on`, the add-on stays installed, and core keeps a record of the agent tools alone
+until `{"on": false}` ([Agent tools](#agent-tools)) or another disconnect takes them out.
 The client key the connect made goes too, unless another connected tool sends it or it is the last
 client key. For a tool core added only its agent tools to, because something else, such as the desktop
 app's tool page, connected it, disconnect takes out those agent tools and leaves the rest as it is:
@@ -1113,7 +1117,7 @@ The reply to connect and disconnect has:
 | `key_made`, `key_removed` | Whether the call made or removed a client key |
 | `model` | A connect's: the model the tool starts with (for Claude Code, the model of the role it starts with; for Claude Desktop, the first it lists); left out on disconnect |
 | `replaced` | A Claude Code connect's: each model the file kept that core does not serve and what took its place, as `what` (`opus`, `sonnet`, `haiku`, `fable`, `startup` or `subagent`), `from` and `to`; left out when none was |
-| `agent_tools_problem` | A connect's: why pluxy's agent tools could not be added, when the tool was connected without them; left out otherwise |
+| `agent_tools_problem` | Why pluxy's agent tools could not be added by a connect, or taken out by a connect or disconnect, when the rest was done; left out otherwise |
 
 Core keeps a record of each connect, with the key it made, in `state/tools/<id>.json`, readable by
 core's user alone; the add-on keeps the files as they were in `state/tool-data/<add-on ID>/`. Core logs
@@ -1191,7 +1195,8 @@ core has no add-on for; 409 `conflict` when core did not connect the tool and it
 at this core (connect it first), or its add-on is no longer installed; 422 `unsupported` for a tool other than `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` and `kilo`, or an
 add-on too old to add them; 422 `refused` for a file the add-on refuses, as for connect. When a connect
 cannot add them (an add-on too old, a file it refuses, a pluxy program run from Go's build cache, which
-Go removes), the tool is still connected, and the reply's `agent_tools_problem` says why. The record in
+Go removes), the tool is still connected, and the reply's `agent_tools_problem` says why; the agent tools of an
+earlier connect that it cannot take out stay as they are. The record in
 `state/tools/<id>.json` notes the entry it added.
 
 ### Quota for outside tools
