@@ -596,6 +596,15 @@ func bundledBeside(program string) string {
 	return p
 }
 
+type eachWriter []io.Writer
+
+func (ws eachWriter) Write(p []byte) (int, error) {
+	for _, w := range ws {
+		_, _ = w.Write(p)
+	}
+	return len(p), nil
+}
+
 func run(o serveOptions) error {
 	for {
 		restart, err := runOnce(o)
@@ -615,7 +624,7 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		bundled = abs
 	}
 	logs := logfile.New(core.LogsDir(configPath))
-	logOut := io.MultiWriter(os.Stderr, logs)
+	logOut := eachWriter{os.Stderr, logs}
 	log.SetOutput(logOut)
 	fmt.Fprintln(logOut, buildinfo.Line())
 	var ln net.Listener
