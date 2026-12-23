@@ -58,7 +58,7 @@ func (e *moveRefusedError) Error() string {
 
 func (e *moveRefusedError) Unwrap() error { return e.cause }
 
-func (c *Core) moveAccountToHome(ctx context.Context, id string) (management.MoveToHomeReply, error) {
+func (c *Core) moveAccountToHome(ctx context.Context, id string, start func(id, home, move string) (cred.Record, error)) (management.MoveToHomeReply, error) {
 	s := c.node.Status()
 	if s.State != management.LinkLinked || s.Home == nil {
 		return management.MoveToHomeReply{}, link.ErrNotLinked
@@ -78,7 +78,7 @@ func (c *Core) moveAccountToHome(ctx context.Context, id string) (management.Mov
 		}
 	}
 	move := newMoveID()
-	if _, err := c.creds.StartMove(id, s.Home.CoreID, move); err != nil {
+	if _, err := start(id, s.Home.CoreID, move); err != nil {
 		return management.MoveToHomeReply{}, err
 	}
 	return c.sendMove(ctx, id, move, *s.Home, link.MoveRefused)
@@ -194,13 +194,13 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 	acct := rec.Account
 	acct.ID, acct.Credential = rec.ID, nil
 	raw, err := json.Marshal(lentAccount{ID: rec.ID, Extension: rec.Extension, Label: rec.Label, Named: rec.Named,
-		ProviderLabel: rec.ProviderLabel, Identity: rec.Identity, Account: acct, Credential: rec.Credential, IssuedAgo: issuedAgo(rec, time.Now())})
+		ProviderLabel: rec.ProviderLabel, Identity: rec.Identity, Account: acct, Credential: rec.Credential, IssuedAgo: issuedAgo(rec, time.Now()), FromFile: rec.FromFile})
 	if err != nil {
 		c.abortMove(id, move, rec.Name())
 		return management.MoveToHomeReply{}, err
 	}
 	name := route.LogName(rec.ID, rec.Name())
-	homeID, err := c.node.MoveAccount(ctx, move, raw)
+	homeID, err := c.node.MoveAccount(ctx, home.CoreID, move, raw)
 	switch {
 	case err != nil && refused(err):
 		c.abortMove(id, move, rec.Name())
@@ -252,6 +252,8 @@ func (c *Core) homeAcceptsMove(device, move string, raw json.RawMessage) (string
 	switch {
 	case errors.Is(err, cred.ErrConflict):
 		return "", &link.Refusal{Status: http.StatusConflict, Code: "conflict", Message: cleanText(err.Error())}
+	case errors.Is(err, cred.ErrMoveLater):
+		return "", &link.Refusal{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: cleanText(err.Error())}
 	case errors.Is(err, cred.ErrInvalid):
 		return "", &link.Refusal{Status: http.StatusBadRequest, Code: "invalid_request", Message: cleanText(err.Error())}
 	}
@@ -266,7 +268,7 @@ func issuedAgo(r cred.Record, now time.Time) *int64 {
 func moveRecord(a lentAccount) (cred.Record, error) {
 	a.Account.ID, a.Account.Credential = a.ID, nil
 	r := cred.Record{ID: a.ID, Extension: a.Extension, Label: a.Label, Named: a.Named, ProviderLabel: a.ProviderLabel,
-		Identity: a.Identity, Account: a.Account, Credential: a.Credential}
+		Identity: a.Identity, Account: a.Account, Credential: a.Credential, FromFile: a.FromFile}
 	if a.IssuedAgo != nil {
 		r.IssuedAt = time.Unix(time.Now().Unix()-max(0, *a.IssuedAgo), 0)
 	}

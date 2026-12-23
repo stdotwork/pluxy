@@ -95,6 +95,7 @@ type login struct {
 	name, extension     string
 	reauth              bool
 	onlyHere, toHome    bool
+	fromFile            bool
 	registration        string
 	label               string
 	fields              route.Account
@@ -175,7 +176,8 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	if err := checkLoginInputs(info.ID, info.LoginMethods[mi], req.Input); err != nil {
 		return LoginView{}, err
 	}
-	l := &login{account: id, extension: ext, method: req.Method, reauth: req.Reauth, onlyHere: req.OnlyHere, fields: req.Account, label: req.Label, first: make(chan struct{}), state: LoginPending}
+	l := &login{account: id, extension: ext, method: req.Method, reauth: req.Reauth, onlyHere: req.OnlyHere, fromFile: takesFile(info.LoginMethods[mi], req.Input),
+		fields: req.Account, label: req.Label, first: make(chan struct{}), state: LoginPending}
 	m.mu.Lock()
 	m.dropOldLogins()
 	if fresh {
@@ -230,6 +232,10 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	case <-ctx.Done():
 	}
 	return m.loginView(l), nil
+}
+
+func takesFile(method protocol.LoginMethod, input map[string]string) bool {
+	return method.File != nil && input[method.File.Input] != ""
 }
 
 func checkLoginInputs(extension string, method protocol.LoginMethod, input map[string]string) error {
@@ -327,7 +333,7 @@ func (m *Manager) runLogin(l *login) {
 
 func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	if l.reauth {
-		cancelled, err := m.signInAgain(l.account, l.registration, g)
+		cancelled, err := m.signInAgain(l, l.account, l.registration, g)
 		m.mu.Lock()
 		l.moveCancelled = cancelled
 		m.mu.Unlock()
@@ -358,7 +364,7 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 		label = g.Label
 	}
 	rec, err := m.createLogin(Record{ID: l.account, Extension: l.extension, State: StateActive, Label: label, Named: l.label != "", ProviderLabel: g.Label,
-		Identity: g.Identity, Account: fields, Credential: *g.Credential}, l.onlyHere)
+		Identity: g.Identity, Account: fields, Credential: *g.Credential, FromFile: l.fromFile}, l.onlyHere)
 	if err != nil {
 		return err
 	}
@@ -393,7 +399,7 @@ func (r *Record) take(g *protocol.Grant) {
 	}
 }
 
-func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) (bool, error) {
+func (m *Manager) signInAgain(l *login, id, registration string, g *protocol.Grant) (bool, error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok || cur.Registration != registration {
@@ -403,8 +409,12 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) (bool,
 			log.Printf("credentials: new login to account %s refused: %v", route.LogName(cur.ID, cur.Name()), err)
 			return false, err
 		}
-		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
+		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.take(g)
+			r.FromFile = l.fromFile
+			if l.onlyHere {
+				r.ToHome = ""
+			}
 			r.Account.Settings = withMissingSettings(r.Account.Settings, g.Settings)
 		})
 		if errors.Is(err, ErrStale) {
@@ -417,7 +427,7 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) (bool,
 		delete(m.renewals, id)
 		m.mu.Unlock()
 		log.Printf("credentials: account %s signed in again", route.LogName(id, cur.Name()))
-		stays := cur.Moving != nil && cur.ToHome == ""
+		stays := cur.Moving != nil && next.ToHome == ""
 		if stays {
 			log.Printf("credentials: account %s: the new sign-in cancelled its move to home %s; this pluxy keeps it and refreshes it", route.LogName(id, cur.Name()), cur.Moving.Home)
 		}
@@ -507,7 +517,7 @@ func (m *Manager) UpdateFromLogin(id string) (LoginView, error) {
 	case rec.Home != "":
 		err = leasedError(target)
 	default:
-		cancelled, err = m.signInAgain(target, rec.Registration, g)
+		cancelled, err = m.signInAgain(l, target, rec.Registration, g)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

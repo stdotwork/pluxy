@@ -1,11 +1,16 @@
 package cred
 
 import (
+	"context"
 	"errors"
+	"maps"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var jane = map[string]string{"email": "jane@example.test"}
@@ -33,21 +38,44 @@ func change(t *testing.T, m *Manager, id string, f func(*Record)) {
 	}
 }
 
-func TestAMoveOfAnAccountTheHomeHasKeepsTheNewerSignIn(t *testing.T) {
+func TestAMoveOfAnAccountTheHomeHasKeepsTheSignInThatWorks(t *testing.T) {
+	used := func(p *fakeProvider) { p.used = map[string]bool{"refresh-device": true} }
 	for name, c := range map[string]struct {
-		state  string
-		issued time.Duration
-		want   string
+		home, device func(*Record)
+		issued       time.Duration
+		provider     func(*fakeProvider)
+		want         string
+		renewed      int
 	}{
-		"the device signed in after the home":                {StateActive, time.Hour, "refresh-device"},
-		"the home's was renewed since":                       {StateActive, -time.Hour, "refresh-home"},
-		"the home's needs a new sign-in, whatever their age": {StateReauth, -time.Hour, "refresh-device"},
-		"the home's is on hold":                              {StateHeld, -time.Hour, "refresh-device"},
+		"the device signed in after the home":                        {issued: time.Hour, want: "refresh-1", renewed: 1},
+		"the device signed in after the home, but that one ended":    {issued: time.Hour, provider: used, want: "refresh-home", renewed: 1},
+		"the home's was renewed since":                               {issued: -time.Hour, want: "refresh-home"},
+		"the device's is a copy from a file":                         {issued: time.Hour, device: fromFile(2 * time.Hour), want: "refresh-home"},
+		"the home's is a copy from a file":                           {issued: -time.Hour, home: fromFile(2 * time.Hour), want: "refresh-1", renewed: 1},
+		"both are copies from a file, and the device's lasts longer": {home: fromFile(time.Hour), device: fromFile(2 * time.Hour), want: "refresh-1", renewed: 1},
+		"both are copies from a file, and the home's lasts longer":   {issued: time.Hour, home: fromFile(2 * time.Hour), device: fromFile(time.Hour), want: "refresh-home"},
+		"the device's cannot renew":                                  {issued: time.Hour, device: func(r *Record) { r.Credential.RefreshToken = "" }, want: "refresh-home"},
+		"the home's cannot renew":                                    {issued: -time.Hour, home: func(r *Record) { r.Credential.RefreshToken = "" }, want: "refresh-1", renewed: 1},
+		"both are the same one":                                      {issued: time.Hour, device: func(r *Record) { r.Credential.RefreshToken = "refresh-home" }, want: "refresh-home"},
+		"the home's needs a new sign-in, whatever their age":         {issued: -time.Hour, home: func(r *Record) { r.State = StateReauth }, want: "refresh-device"},
+		"the home's is on hold":                                      {issued: -time.Hour, home: func(r *Record) { r.State = StateHeld }, want: "refresh-device"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := homeWithJane(t)
-			change(t, m, "work", func(r *Record) { r.State = c.state })
-			moved := signInOf("mine", "refresh-device", time.Now().Add(c.issued))
+			p := &fakeProvider{}
+			if c.provider != nil {
+				c.provider(p)
+			}
+			m, _ := emptyManager(t, p, Options{})
+			now := time.Now()
+			held, moved := signInOf("work", "refresh-home", now.Add(-2*time.Hour)), signInOf("mine", "refresh-device", now.Add(-2*time.Hour+c.issued))
+			for r, f := range map[*Record]func(*Record){&held: c.home, &moved: c.device} {
+				if f != nil {
+					f(r)
+				}
+			}
+			if _, err := m.Create(held); err != nil {
+				t.Fatal(err)
+			}
 			for range 2 {
 				if id, err := m.AcceptMove("device-1", "move-a", moved); err != nil || id != "work" {
 					t.Fatalf("AcceptMove = %q, %v; want the home's own work", id, err)
@@ -57,8 +85,165 @@ func TestAMoveOfAnAccountTheHomeHasKeepsTheNewerSignIn(t *testing.T) {
 			if len(m.Records()) != 1 || rec.Credential.RefreshToken != c.want || !m.Refreshable(rec) || !rec.Usable() {
 				t.Fatalf("%d accounts, work holds %q, usable %v; want one, usable with %q", len(m.Records()), rec.Credential.RefreshToken, rec.Usable(), c.want)
 			}
+			if p.calls != c.renewed {
+				t.Errorf("%d renewals at the provider, want %d", p.calls, c.renewed)
+			}
 		})
 	}
+}
+
+func fromFile(lasts time.Duration) func(*Record) {
+	return func(r *Record) { r.FromFile, r.Credential.ExpiresAt = true, time.Now().Add(lasts).Unix() }
+}
+
+func TestAMoveWhoseNewerSignInCannotBeCheckedNowEndsLater(t *testing.T) {
+	p := &fakeProvider{fail: &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Message: "the provider is busy"}}
+	m, _ := emptyManager(t, p, Options{})
+	if _, err := m.Create(signInOf("work", "refresh-home", time.Now().Add(-time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	moved := signInOf("mine", "refresh-device", time.Now())
+	if _, err := m.AcceptMove("device-1", "move-a", moved); !errors.Is(err, ErrMoveLater) || errors.Is(err, ErrConflict) {
+		t.Fatalf("AcceptMove while the provider is busy = %v, want that the move ends later", err)
+	}
+	if rec, _ := m.Record("work"); rec.Credential.RefreshToken != "refresh-home" || rec.MovedFrom != nil || !rec.Usable() {
+		t.Fatalf("the unfinished move changed the home's account: %+v", rec)
+	}
+	p.fail = nil
+	if id, err := m.AcceptMove("device-1", "move-a", moved); err != nil || id != "work" {
+		t.Fatalf("the move sent again = %q, %v; want work", id, err)
+	}
+	if rec, _ := m.Record("work"); rec.Credential.RefreshToken != "refresh-2" {
+		t.Fatalf("work holds %q, want the device's, renewed", rec.Credential.RefreshToken)
+	}
+}
+
+func TestAMovedSignInKeepsTheTimeItWasIssued(t *testing.T) {
+	m, _ := emptyManager(t, &fakeProvider{}, Options{})
+	monday := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	if _, err := m.AcceptMove("laptop", "move-a", signInOf("mine", "refresh-monday", monday)); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := m.Record("mine"); !rec.IssuedAt.Equal(monday) {
+		t.Fatalf("the home dates the sign-in %v, want %v, when the provider issued it", rec.IssuedAt, monday)
+	}
+	if _, err := m.AcceptMove("desktop", "move-b", signInOf("mine", "refresh-tuesday", monday.Add(24*time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := m.Record("mine"); rec.Credential.RefreshToken != "refresh-1" {
+		t.Fatalf("the home holds %q, want Tuesday's sign-in, renewed", rec.Credential.RefreshToken)
+	}
+}
+
+func TestAMoveOfAnotherAccountWithTheSameEmailAddsIt(t *testing.T) {
+	team := map[string]string{"email": "jane@example.test", "account_id": "team"}
+	for name, c := range map[string]struct{ home, device map[string]string }{
+		"the device's names its team": {jane, team},
+		"the home's names its team":   {team, jane},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := emptyManager(t, &fakeProvider{}, Options{})
+			held, moved := signInOf("work", "refresh-home", time.Now().Add(-time.Hour)), signInOf("mine", "refresh-device", time.Now())
+			held.Identity, moved.Identity = c.home, c.device
+			if _, err := m.Create(held); err != nil {
+				t.Fatal(err)
+			}
+			if id, err := m.AcceptMove("device-1", "move-a", moved); err != nil || id != "mine" {
+				t.Fatalf("AcceptMove = %q, %v; want it kept as mine beside work", id, err)
+			}
+			if rec, _ := m.Record("work"); rec.Credential.RefreshToken != "refresh-home" {
+				t.Fatalf("work now holds %q", rec.Credential.RefreshToken)
+			}
+		})
+	}
+}
+
+func TestATakeOverEndsAPendingMoveWhoseAccountTheHomeKeptUnderAnotherID(t *testing.T) {
+	renewed := signInOf("work", "refresh-renewed", time.Now())
+	off := renewed
+	off.Disabled = true
+	for name, c := range map[string]struct {
+		backup Record
+		want   map[string]string
+	}{
+		"the backup names the move":                      {backupOf(renewed, "move-a"), map[string]string{"work": "refresh-renewed"}},
+		"another device's move joined it since":          {backupOf(renewed, "move-b"), map[string]string{"work": "refresh-renewed"}},
+		"the home's is turned off and took no such move": {off, map[string]string{"work": "refresh-renewed", "mine": "refresh-device"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := emptyManager(t, &fakeProvider{}, Options{})
+			if _, err := m.Create(signInOf("mine", "refresh-device", time.Now())); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.StartMove("mine", "home-1", "move-a"); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				p, err := m.PlanTakeOver([]Record{c.backup}, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ids, err := m.TakeOver(p); err != nil || len(ids) != 1 || ids[0] != "work" {
+					t.Fatalf("TakeOver = %v, %v; want work", ids, err)
+				}
+			}
+			if _, err := m.AbortMoves("", "this pluxy is a home now"); err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, r := range m.Records() {
+				got[r.ID] = r.Credential.RefreshToken
+			}
+			if !maps.Equal(got, c.want) {
+				t.Fatalf("after the take-over this pluxy renews %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+type fileLoginProvider struct{ *immediateLoginProvider }
+
+func (p fileLoginProvider) Info() protocol.Info {
+	info := p.immediateLoginProvider.Info()
+	info.LoginMethods = append(info.LoginMethods, protocol.LoginMethod{Method: "file", Kind: protocol.LoginAPIKey,
+		Inputs: []protocol.LoginInput{{Name: "json"}}, File: &protocol.LoginFile{Import: "thing", Input: "json"}})
+	return info
+}
+
+func TestASignInTakenFromAFileSaysSoUntilItIsRenewed(t *testing.T) {
+	store, err := openStore(t, FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &immediateLoginProvider{fakeProvider: &fakeProvider{}, grant: grantLabelled("jane@example.test", jane)}
+	m := NewManager(store, single{fileLoginProvider{p}}, Options{})
+	t.Cleanup(m.Close)
+	file := LoginRequest{Account: route.Account{ID: "work"}, Method: "file", Input: map[string]string{"json": "{}"}}
+	check := func(when string, want bool) {
+		t.Helper()
+		if rec, _ := m.Record("work"); rec.FromFile != want {
+			t.Fatalf("%s: from a file %v, want %v", when, rec.FromFile, want)
+		}
+	}
+	if v, err := m.StartLogin(context.Background(), file); err != nil || v.State != LoginDone {
+		t.Fatalf("the file login ended %+v, %v", v, err)
+	}
+	check("after the import", true)
+	if _, err := m.Refresh(context.Background(), "work"); err != nil {
+		t.Fatal(err)
+	}
+	check("after a renewal", false)
+	file.Reauth = true
+	if v, err := m.StartLogin(context.Background(), file); err != nil || v.State != LoginDone {
+		t.Fatalf("the second file login ended %+v, %v", v, err)
+	}
+	check("after the file was imported again", true)
+	p.grant = grantLabelled("jane@example.test", jane)
+	p.grant.Credential.AccessToken = "access-new"
+	if v := runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "work"}, Reauth: true}); v.State != LoginDone {
+		t.Fatalf("the sign-in ended %+v", v)
+	}
+	check("after a sign-in", false)
 }
 
 func TestAMoveJoinedToAnAccountIsNotTakenAgainAfterThatAccountIsRemoved(t *testing.T) {

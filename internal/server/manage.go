@@ -1045,6 +1045,12 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 	}
+	if onlyHere != nil && *onlyHere {
+		if _, err := m.creds.SetOnlyHere(id, true); err != nil {
+			writeCredError(w, err)
+			return
+		}
+	}
 	replaced, rec, err := m.creds.UpdateAccount(id, nil, change, disabled, label)
 	if err != nil {
 		writeCredError(w, err)
@@ -1054,8 +1060,8 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	if disabled != nil && !*disabled && m.state != nil {
 		m.state.Unban(id)
 	}
-	if onlyHere != nil {
-		m.setOnlyHere(w, id, *onlyHere)
+	if onlyHere != nil && !*onlyHere {
+		m.setOnlyHere(w, id, false)
 		return
 	}
 	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
