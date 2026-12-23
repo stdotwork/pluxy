@@ -76,7 +76,10 @@ func defaultConfig(getenv func(string) string) (path string, src configSource, e
 	return p, fromHome, err
 }
 
-const maxFolderConfig = 1 << 20
+const (
+	maxFolderConfig = 1 << 20
+	schemeWait      = 2 * time.Second
+)
 
 func ignoredFolderConfig(used string) string {
 	link, err := os.Lstat(home.ConfigName)
@@ -165,7 +168,7 @@ func findCore(w where) (target, error) {
 	if !needURL {
 		return t, nil
 	}
-	if cfg.TLS.Enable {
+	if cfg.TLS.Cert != "" {
 		if pool, err := x509.SystemCertPool(); err == nil {
 			cert := cfg.TLS.Cert
 			if !filepath.IsAbs(cert) {
@@ -178,10 +181,29 @@ func findCore(w where) (target, error) {
 				} else {
 					t.http.Transport = tr
 				}
+				t.url = t.servedURL()
 			}
 		}
 	}
 	return t, nil
+}
+
+func (t target) servedURL() string {
+	scheme, address, _ := strings.Cut(t.url, "://")
+	if !onThisComputer(t.url) {
+		return t.url
+	}
+	resp, err := (&http.Client{Transport: t.http.Transport, Timeout: schemeWait}).Get(t.url + "/healthz")
+	if err == nil {
+		resp.Body.Close()
+	}
+	switch {
+	case errors.Is(err, http.ErrSchemeMismatch) && exists(core.LocalKeyPath(t.config)):
+		return "http://" + address
+	case err == nil && scheme == "http" && resp.StatusCode == http.StatusBadRequest:
+		return "https://" + address
+	}
+	return t.url
 }
 
 func (t *target) useConfigKey(config, stored, dial string) {

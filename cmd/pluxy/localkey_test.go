@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -349,4 +350,48 @@ func TestAClearConfigKeyGoesOnlyToACoreOnThisComputer(t *testing.T) {
 		t.Errorf("status --url to another computer: %d %q %q", code, out.String(), errOut.String())
 	}
 	mustContain(t, "status --url to another computer", errOut.String(), remote, "--key", "pluxy key rotate-management --show-key")
+}
+
+type schemeAnswer func(*http.Request) (*http.Response, error)
+
+func (f schemeAnswer) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func schemeRecorder(status int, err error) (*http.Client, *int) {
+	asked := new(int)
+	return &http.Client{Transport: schemeAnswer(func(r *http.Request) (*http.Response, error) {
+		*asked++
+		if r.Header.Get("Authorization") != "" {
+			return nil, errors.New("the question which scheme core answers carried a key")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: status, Body: http.NoBody, Request: r}, nil
+	})}, asked
+}
+
+func TestServedURLFollowsTheSchemeCoreStillAnswers(t *testing.T) {
+	running := hashedConfig(t, "127.0.0.1:8499", "fake-management-key")
+	writeLocalKey(t, running, "fake-local-key")
+	stopped := hashedConfig(t, "127.0.0.1:8499", "fake-management-key")
+	for _, tc := range []struct {
+		name, config, url string
+		status            int
+		err               error
+		want              string
+		asked             int
+	}{
+		{"https is saved, core still answers http", running, "https://127.0.0.1:8499", 0, http.ErrSchemeMismatch, "http://127.0.0.1:8499", 1},
+		{"http is saved, core still answers https", running, "http://127.0.0.1:8499", http.StatusBadRequest, nil, "https://127.0.0.1:8499", 1},
+		{"nothing waits, https", running, "https://127.0.0.1:8499", http.StatusOK, nil, "https://127.0.0.1:8499", 1},
+		{"nothing waits, http", running, "http://127.0.0.1:8499", http.StatusOK, nil, "http://127.0.0.1:8499", 1},
+		{"nothing listens", running, "https://127.0.0.1:8499", 0, errors.New("connection refused"), "https://127.0.0.1:8499", 1},
+		{"core has stopped and another program answers http there", stopped, "https://127.0.0.1:8499", 0, http.ErrSchemeMismatch, "https://127.0.0.1:8499", 1},
+		{"another computer", running, "https://198.51.100.1:8499", 0, http.ErrSchemeMismatch, "https://198.51.100.1:8499", 0},
+	} {
+		client, asked := schemeRecorder(tc.status, tc.err)
+		if got := (target{url: tc.url, http: client, config: tc.config}).servedURL(); got != tc.want || *asked != tc.asked {
+			t.Errorf("%s: %s after %d questions, want %s after %d", tc.name, got, *asked, tc.want, tc.asked)
+		}
+	}
 }
