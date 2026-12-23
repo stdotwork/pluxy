@@ -99,7 +99,7 @@ func limitStatus(h http.Header, name string) string {
 func windowAllowed(s string) bool { return s == "allowed" || s == "allowed_warning" }
 
 func overageOrModelOnly(h http.Header, unified, s5h, s7d, s7dOI string) bool {
-	if s5h == "rejected" || s7d == "rejected" {
+	if s5h == "rejected" || s7d == "rejected" || windowAllowed(unified) && s7dOI != "rejected" {
 		return false
 	}
 	claim := limitStatus(h, hRepresentative)
