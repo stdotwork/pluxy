@@ -9,8 +9,11 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 pub const MAX_FILE: usize = 256 << 10;
+
+const IN_USE_PAUSES_MS: [u64; 7] = [25, 50, 100, 200, 400, 600, 625];
 
 #[cfg(unix)]
 const NEW_FILE_MODE: u32 = 0o600;
@@ -844,6 +847,42 @@ impl Target {
         Ok(id.is_none_or(|id| id == now_id) && sha256_of(bytes.as_deref()) == *sha)
     }
 
+    fn modified(&self) -> Error {
+        Error::invalid_request(format!(
+            "{} was modified by another program meanwhile",
+            self.pin.target.display()
+        ))
+    }
+
+    fn check_unchanged(&self, id: Option<Option<Id>>, sha: &Option<String>) -> Result<(), Error> {
+        self.check_place()?;
+        if !self.is(id, sha)? {
+            return Err(self.modified());
+        }
+        Ok(())
+    }
+
+    fn retry_while_in_use(
+        &self,
+        doing: &str,
+        from_id: Option<Option<Id>>,
+        from: &Option<String>,
+        attempt: impl Fn() -> std::io::Result<()>,
+    ) -> Result<(), Error> {
+        let mut pauses = IN_USE_PAUSES_MS.into_iter();
+        loop {
+            let Err(e) = attempt() else {
+                return Ok(());
+            };
+            let pause = pauses.next().filter(|_| pluxy_files::may_be_in_use(&e));
+            let Some(ms) = pause else {
+                return Err(io(&format!("{doing} {}", self.pin.target.display()), e));
+            };
+            std::thread::sleep(Duration::from_millis(ms));
+            self.check_unchanged(from_id, from)?;
+        }
+    }
+
     pub fn replace(
         &self,
         from_id: Option<Option<Id>>,
@@ -853,24 +892,16 @@ impl Target {
         rule: WriteMode,
     ) -> Result<Option<Id>, Failed> {
         let at = &self.pin.target;
-        let modified = || {
-            Error::invalid_request(format!(
-                "{} was modified by another program meanwhile",
-                at.display()
-            ))
-        };
         let before = |e: Error| Failed {
             error: e,
             written: None,
         };
-        self.check_place().map_err(before)?;
-        if !self.is(from_id, from).map_err(before)? {
-            return Err(before(modified()));
-        }
+        self.check_unchanged(from_id, from).map_err(before)?;
         let Some(bytes) = bytes else {
-            self.dir
-                .remove_file(&self.name)
-                .map_err(|e| before(io(&format!("removing {}", at.display()), e)))?;
+            self.retry_while_in_use("removing", from_id, from, || {
+                self.dir.remove_file(&self.name)
+            })
+            .map_err(before)?;
             let after = |e: Error| Failed {
                 error: e,
                 written: Some(None),
@@ -898,10 +929,7 @@ impl Target {
         ));
         let beside = |e| io(&format!("writing beside {}", at.display()), e);
         let written = self.write_temp(&tmp, bytes).and_then(|(id, f)| {
-            self.check_place()?;
-            if !self.is(from_id, from)? {
-                return Err(modified());
-            }
+            self.check_unchanged(from_id, from)?;
             protect(&f, &give).map_err(beside)?;
             Ok((id, f))
         });
@@ -912,9 +940,13 @@ impl Target {
                 return Err(before(e));
             }
         };
-        if let Err(e) = rename_temp(f, &self.dir, &tmp, &self.name) {
+        let renamed = self.retry_while_in_use("replacing", from_id, from, || {
+            rename_temp(&f, &self.dir, &tmp, &self.name)
+        });
+        drop(f);
+        if let Err(e) = renamed {
             let _ = self.dir.remove_file(&tmp);
-            return Err(before(io(&format!("replacing {}", at.display()), e)));
+            return Err(before(e));
         }
         let after = |e: Error| Failed {
             error: e,
@@ -926,7 +958,7 @@ impl Target {
             .is(Some(Some(new_id)), &Some(sha256(bytes)))
             .map_err(after)?
         {
-            return Err(after(modified()));
+            return Err(after(self.modified()));
         }
         Ok(Some(new_id))
     }
@@ -1026,22 +1058,20 @@ pub(crate) fn borrowed(dir: &Dir) -> std::mem::ManuallyDrop<std::fs::File> {
 }
 
 pub(crate) fn rename_temp(
-    f: std::fs::File,
+    f: &std::fs::File,
     dir: &Dir,
     tmp: &Path,
     name: &Path,
 ) -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        drop(f);
+        let _ = f;
         dir.rename(tmp, dir, name)
     }
     #[cfg(windows)]
     {
         let _ = tmp;
-        let r = pluxy_files::rename_open(&f, &borrowed(dir), name.as_os_str());
-        drop(f);
-        r
+        pluxy_files::rename_open(f, &borrowed(dir), name.as_os_str())
     }
 }
 
