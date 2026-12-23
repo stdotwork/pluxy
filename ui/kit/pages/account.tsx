@@ -39,8 +39,8 @@ import {
   providerId,
   providerName,
   RefreshButton,
-  RequestRow,
   StatePane,
+  StateWord,
   statusTone,
   tryAgainWord,
   useFix,
@@ -57,15 +57,20 @@ import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, 
 import { balanceLabel, isBalanceLimit, limitTitle, paidUsageReason, resetLabel } from "./account.helpers";
 import { AccountEdit, AccountSettings } from "./accountSettings";
 import { ACCOUNTS_POLL_MS, type Reads, RoundNotice, useRound } from "./accounts";
-import { nameProblem, orderWord, signsInWith } from "./accounts.helpers";
+import { linesOf, nameProblem, orderWord, sectionsOf, signsInWith } from "./accounts.helpers";
 import { AccountTools } from "./accountTools";
 import { succeededPercent } from "./activity";
 import { methodWords, payKind } from "./addAccount";
 import { BankedResets } from "./bankedResets";
 import { ConfigDialog } from "./configDialog";
 import { believableReset, planOf } from "./home.helpers";
+import { RequestLines } from "./requestLines";
 import { servingKind } from "./routing.helpers";
+import { useInUse, useTurns } from "./turns";
 
+const LATEST_READ = 30;
+const LATEST_ROWS = 6;
+const WEEK_MODELS = 5;
 const MOVE_POLL_MS = 500;
 const MOVE_WAIT_MS = 20_000;
 
@@ -137,8 +142,6 @@ const t = strings("account", {
   couldNotRenew: "Could not renew: {error}",
   ends: "Ends {when}",
   order: "Order",
-  rightNow: "Right now",
-  underWay: { one: "{count} request under way", other: "{count} requests under way" },
   added: "Added",
   knownAs: "Known to tools as",
   week: "This week",
@@ -146,8 +149,7 @@ const t = strings("account", {
     one: "{total} request · {percent} succeeded",
     other: "{total} requests · {percent} succeeded",
   },
-  byModel: "Requests by model",
-  seeRequests: "See its requests",
+  seeRequests: "All its requests",
   noWeek: "No requests in the last 7 days.",
   weekFailed: "Could not read this week's requests.",
   latest: "Latest requests",
@@ -250,7 +252,7 @@ function AccountView(props: { id: string; part: string }) {
       accounts: api.accounts,
       status: api.status,
       week: () => api.usage(`since=7d&account=${encodeURIComponent(props.id)}`),
-      latest: () => api.usageEventsBefore(filter, 0, 6),
+      latest: () => api.usageEventsBefore(filter, 0, LATEST_READ),
       chains: api.chains,
       packages: api.packages,
     },
@@ -418,34 +420,59 @@ function Loaded(props: {
   const on = !a.disabled && leftOut(a) !== "banned";
   const reader = !!a.extension && quotaReaders(packages.data?.packages ?? []).has(a.extension);
 
-  const weekCard = (
-    <section class="account-section card account-week-card" aria-labelledby="account-week">
-      <div class="account-section-head">
-        <h2 id="account-week">{t("week")}</h2>
-        {(week.data?.total_requests ?? 0) > 0 && (
-          <a class="account-onward" href={`#/requests?account=${encodeURIComponent(a.id)}`}>
-            {t("seeRequests")}
-            <Icon name="chevron" size={12} />
-          </a>
-        )}
-      </div>
-      {week.data ? (
-        <Week
-          total={week.data.total_requests}
-          succeeded={week.data.success_count}
-          models={week.data.models}
-          ids={accountIdentities(a)}
-        />
-      ) : week.phase === "failed" ? (
-        <SectionFailed text={t("weekFailed")} error={week.error} ids={ids} onRetry={props.run} />
-      ) : (
-        <div role="status" aria-busy="true">
-          <Placeholder rows={3} />
-        </div>
-      )}
-    </section>
+  const inUse = useInUse(true, latest.data?.events);
+  const turns = useTurns(week.data?.models, props.all);
+  const line = linesOf(
+    sectionsOf({
+      accounts: siblings,
+      windows: new Map(w ? [[a.id, w]] : []),
+      running,
+      statusFailed,
+      chains: chains.data?.chains,
+      packages: packages.data?.packages,
+      now,
+      mask: (_, x) => props.nameOf(x),
+      turns,
+      inUse: inUse.has,
+    }),
+  ).find((l) => l.account.id === a.id);
+
+  const asked = week.data?.total_requests ?? 0;
+  const under = inUse.running.filter(
+    (r) => r.account !== undefined && (r.account === a.id || r.account === a.public_id),
   );
-  const hasLatest = (latest.data?.events.length ?? 0) > 0 || (latest.phase === "failed" && !latest.data);
+  const events = latest.data?.events ?? [];
+  const latestBody =
+    events.length > 0 || under.length > 0 ? (
+      <RequestLines
+        running={under}
+        events={events}
+        names={{ account: props.byId, keys: keys.data?.keys, packages: packages.data?.packages }}
+        now={now}
+        rows={LATEST_ROWS}
+        ofAccount
+      />
+    ) : latest.phase === "failed" && !latest.data ? (
+      <SectionFailed text={t("latestFailed")} error={latest.error} ids={ids} onRetry={props.run} />
+    ) : undefined;
+  const weekBody = week.data ? (
+    asked > 0 ? (
+      <Week
+        total={asked}
+        succeeded={week.data.success_count}
+        models={week.data.models}
+        ids={accountIdentities(a)}
+      />
+    ) : (
+      <p class="account-card account-quiet">{t("noWeek")}</p>
+    )
+  ) : week.phase === "failed" ? (
+    <SectionFailed text={t("weekFailed")} error={week.error} ids={ids} onRetry={props.run} />
+  ) : (
+    <div class="account-card account-quiet" role="status" aria-busy="true">
+      <Placeholder rows={3} />
+    </div>
+  );
 
   return (
     <article
@@ -499,7 +526,7 @@ function Loaded(props: {
           <div class="account-hero-text">
             <h2 class="account-hero-name">{props.name}</h2>
             <div class="account-hero-chips">
-              <StateChip tone={statusTone(s.group)}>{s.word}</StateChip>
+              <StateWord status={s} turn={line?.turn} ids={ids} />
               {plan && <PlanPill name={plan.name} step={plan.step} about={plan.about} />}
               {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
             </div>
@@ -565,38 +592,26 @@ function Loaded(props: {
               busy={act.busy}
               onUse={(quotaOnly) => act.run(() => api.setAccount(a.id, { quota_only: quotaOnly }))}
             />
-            {hasLatest ? (
-              <div class="account-columns">
-                {weekCard}
-                <section class="account-section card account-latest-card" aria-labelledby="account-latest">
+            <div class="account-columns">
+              {latestBody && (
+                <section class="account-section" aria-labelledby="account-latest">
                   <div class="account-section-head">
                     <h2 id="account-latest">{t("latest")}</h2>
+                    <a class="account-onward" href={`#/requests?account=${encodeURIComponent(a.id)}`}>
+                      {t("seeRequests")}
+                      <Icon name="chevron" size={12} />
+                    </a>
                   </div>
-                  {latest.data ? (
-                    <div class="account-requests">
-                      {latest.data.events.map((e) => (
-                        <RequestRow
-                          key={e.seq}
-                          event={e}
-                          name={props.byId}
-                          keys={keys.data?.keys}
-                          packages={packages.data?.packages}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <SectionFailed
-                      text={t("latestFailed")}
-                      error={latest.error}
-                      ids={ids}
-                      onRetry={props.run}
-                    />
-                  )}
+                  {latestBody}
                 </section>
-              </div>
-            ) : (
-              weekCard
-            )}
+              )}
+              <section class="account-section" aria-labelledby="account-week">
+                <div class="account-section-head">
+                  <h2 id="account-week">{t("week")}</h2>
+                </div>
+                {weekBody}
+              </section>
+            </div>
           </>
         )}
         <Slot
@@ -731,44 +746,45 @@ function HowUsed(props: {
         .sort((x, y) => x.name.localeCompare(y.name))
     : [];
   return (
-    <section class="account-section card account-use-card" aria-labelledby="account-use">
-      <h2 id="account-use">{t("use")}</h2>
-      {aside && s.sentence && (
-        <p class="account-use-line account-use-aside">
-          {p.text(s.sentence, ids)} <a href="#/settings/routing">{t("routing")}</a>
-        </p>
-      )}
-      <dl class="account-facts">
-        {a.extension && (
-          <Fact label={t("order")}>
-            <a href="#/settings/routing">{orderWord(a, props.all)}</a>
-          </Fact>
+    <section class="account-section" aria-labelledby="account-use">
+      <div class="account-section-head">
+        <h2 id="account-use">{t("use")}</h2>
+      </div>
+      <div class="account-card account-use-card">
+        {aside && s.sentence && (
+          <p class="account-use-line account-use-aside">
+            {p.text(s.sentence, ids)} <a href="#/settings/routing">{t("routing")}</a>
+          </p>
         )}
-        {pooling &&
-          (pool.length > 0 ? (
-            <Fact label={t("pool")}>
-              <ul class="account-pool">
-                {pool.map((x) => (
-                  <li key={x.id}>
-                    <a class="account-pool-chip" href={accountHref(x.id)}>
-                      {x.name}
-                    </a>
-                  </li>
-                ))}
-              </ul>
+        <dl class="account-facts">
+          {a.extension && (
+            <Fact label={t("order")}>
+              <a href="#/settings/routing">{orderWord(a, props.all)}</a>
             </Fact>
-          ) : (
-            <Fact label={t("pool")}>{t("poolAlone")}</Fact>
-          ))}
-        {a.source === "login" && (
-          <Fact label={t("useLabel")}>
-            <UseFor account={a} reader={props.reader} busy={props.busy} onChange={props.onUse} />
-          </Fact>
-        )}
-        {!!a.active_requests && (
-          <Fact label={t("rightNow")}>{t("underWay", { count: a.active_requests })}</Fact>
-        )}
-      </dl>
+          )}
+          {pooling &&
+            (pool.length > 0 ? (
+              <Fact label={t("pool")}>
+                <ul class="account-pool">
+                  {pool.map((x) => (
+                    <li key={x.id}>
+                      <a class="account-pool-chip" href={accountHref(x.id)}>
+                        {x.name}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </Fact>
+            ) : (
+              <Fact label={t("pool")}>{t("poolAlone")}</Fact>
+            ))}
+          {a.source === "login" && (
+            <Fact label={t("useLabel")}>
+              <UseFor account={a} reader={props.reader} busy={props.busy} onChange={props.onUse} />
+            </Fact>
+          )}
+        </dl>
+      </div>
     </section>
   );
 }
@@ -1140,50 +1156,31 @@ function LimitList(props: {
 
 function Week(props: { total: number; succeeded: number; models: UsageGroup[]; ids: readonly string[] }) {
   const p = usePrivacy();
-  if (props.total === 0) return <p class="muted account-week-none">{t("noWeek")}</p>;
-  const percent = succeededPercent(props.succeeded, props.total);
   const top = props.models
     .filter((m) => m.total_requests > 0)
     .sort((x, y) => y.total_requests - x.total_requests)
-    .slice(0, 5);
-  const most = top[0]?.total_requests ?? 1;
+    .slice(0, WEEK_MODELS);
   return (
-    <>
-      <div class="account-week-figure">
-        <p class="account-week-summary">
-          {rich(t("weekLine", { count: props.total }), {
-            total: <strong class="account-week-total">{props.total.toLocaleString()}</strong>,
-            percent: <strong>{percent}</strong>,
-          })}
-        </p>
-        <span class="account-week-split" aria-hidden="true">
-          <span
-            class="account-week-ok"
-            style={{ width: `${Math.min(100, (props.succeeded / props.total) * 100)}%` }}
-          />
-        </span>
-      </div>
+    <div class="account-card account-week" data-part="account-week">
+      <p class="account-week-summary">
+        {rich(t("weekLine", { count: props.total }), {
+          total: <strong>{props.total.toLocaleString()}</strong>,
+          percent: <strong>{succeededPercent(props.succeeded, props.total)}</strong>,
+        })}
+      </p>
       {top.length > 0 && (
-        <div class="account-week-models">
-          <h3 class="account-micro" id="account-by-model">
-            {t("byModel")}
-          </h3>
-          <ul class="account-bars" aria-labelledby="account-by-model">
-            {top.map((m) => (
-              <li key={m.name} class="account-bar">
-                <span class="account-bar-name mono" title={p.text(m.name, props.ids)}>
-                  {p.text(m.name, props.ids)}
-                </span>
-                <span class="account-bar-count">{m.total_requests.toLocaleString()}</span>
-                <span class="account-bar-track" aria-hidden="true">
-                  <span class="account-bar-fill" style={{ width: `${(m.total_requests / most) * 100}%` }} />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ul class="account-week-models">
+          {top.map((m) => (
+            <li key={m.name} class="account-week-model">
+              <span class="account-week-name" title={p.text(m.name, props.ids)}>
+                {p.text(m.name, props.ids)}
+              </span>
+              <span class="account-week-count">{m.total_requests.toLocaleString()}</span>
+            </li>
+          ))}
+        </ul>
       )}
-    </>
+    </div>
   );
 }
 

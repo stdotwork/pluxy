@@ -96,8 +96,8 @@ for (const theme of THEMES) {
           ".account-limit .b-meter-reset",
           ".account-read",
           ".account-week-summary strong",
-          ".account-bar-name",
-          ".account-bar-count",
+          ".account-week-name",
+          ".account-week-count",
           ".account-about dt",
           ".account-about dd",
         ].join(", "),
@@ -115,9 +115,8 @@ for (const theme of THEMES) {
         fade: getComputedStyle(document.querySelector(".account-fade") as Element).opacity,
         mark: getComputedStyle(document.querySelector(".account-hero .provider-mark") as Element).opacity,
         limitBar: getComputedStyle(document.querySelector(".account-limit .b-meter-bar") as Element).opacity,
-        weekBar: getComputedStyle(document.querySelector(".account-bar-track") as Element).opacity,
       }));
-      expect(opacities).toEqual({ fade: "1", mark: "0.6", limitBar: "0.6", weekBar: "0.6" });
+      expect(opacities).toEqual({ fade: "1", mark: "0.6", limitBar: "0.6" });
     });
 
     test(`waiting header reason text is readable on the warning band: ${name}`, async ({ page }) => {

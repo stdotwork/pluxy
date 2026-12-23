@@ -120,23 +120,21 @@ async function expectWhole(page: Page, where: string, shows?: RegExp) {
 }
 
 async function expectAligned(page: Page) {
-  const positions = await page
-    .locator(".accounts-section:has(> .al-rows[data-headed])")
-    .evaluateAll((groups) =>
-      groups.map((group) => {
-        const edges = (selector: string) =>
-          [...group.querySelectorAll(selector)].slice(0, 2).map((el) => {
-            const { left, right } = el.getBoundingClientRect();
-            return [left, right];
-          });
-        return {
-          labels: edges(".al-head-window"),
-          bars: edges(".b-meter-bar"),
-          left: edges(".b-meter-value"),
-          resets: edges(".b-meter-reset"),
-        };
-      }),
-    );
+  const positions = await page.locator(".al-section:has(> .al-rows[data-headed])").evaluateAll((groups) =>
+    groups.map((group) => {
+      const edges = (selector: string) =>
+        [...group.querySelectorAll(selector)].slice(0, 2).map((el) => {
+          const { left, right } = el.getBoundingClientRect();
+          return [left, right];
+        });
+      return {
+        labels: edges(".al-head-window"),
+        bars: edges(".b-meter-bar"),
+        left: edges(".b-meter-value"),
+        resets: edges(".b-meter-reset"),
+      };
+    }),
+  );
   expect(positions.length).toBeGreaterThan(1);
   for (const group of positions) {
     for (const columns of Object.values(group)) expect(columns).toHaveLength(2);

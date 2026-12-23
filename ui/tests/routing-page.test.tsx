@@ -248,8 +248,8 @@ test("when every provider has one account there is nothing to order, and it says
 test("providers with one account are named in one line under the order of the others", async () => {
   const page = await mount();
   expect(page.text()).toContain("One account each, so nothing to order: Gemini.");
-  expect(text(page.root, "h4")).toEqual(["First"]);
-  expect(page.text()).toContain("Priority 0");
+  expect(text(page.root, "h4")).toEqual([]);
+  expect(page.text()).not.toContain("Priority");
 });
 
 test("Rules groups the rules in five sections, keeps More closed, and links Subscriptions and API keys to Order & fallbacks", async () => {
@@ -1081,7 +1081,7 @@ test("a save refused as stale, where the list still has the same version, shows 
   expect(editors(page.root)).toHaveLength(1);
 });
 
-test("account rows use the shared AccountRow with live limits, plan pill and at most one filled fix", async () => {
+test("account rows show what Accounts shows: quota, plan, and at most one filled fix", async () => {
   const page = await mount({
     "GET /accounts": ok({
       accounts: [
@@ -1101,21 +1101,21 @@ test("account rows use the shared AccountRow with live limits, plan pill and at 
       ],
     }),
   });
-  const rows = all(page.root, "div").filter((n) => attr(n, "data-part") === "account-row");
+  const rows = all(page.root, "li").filter((n) => attr(n, "data-part") === "order-row");
   expect(rows).toHaveLength(4);
   expect(page.text()).toContain("Ultra");
   expect(
     all(page.root, "span")
       .filter((n) => attr(n, "role") === "meter")
       .map((n) => attr(n, "aria-label")),
-  ).toEqual(["5h: 58% left"]);
+  ).toEqual(["5-hour: 58% left"]);
   const fixes = all(page.root, "a").filter((n) => n.textContent === "Sign in again");
-  expect(fixes.map((n) => attr(n, "data-variant"))).toEqual(["primary", "quiet"]);
+  expect(fixes.map((n) => attr(n, "data-variant"))).toEqual(["primary", "secondary"]);
   await act(async () => {
     button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
   });
   const fixesWithEditor = all(page.root, "a").filter((n) => n.textContent === "Sign in again");
-  expect(fixesWithEditor.map((n) => attr(n, "data-variant"))).toEqual(["quiet", "quiet"]);
+  expect(fixesWithEditor.map((n) => attr(n, "data-variant"))).toEqual(["secondary", "secondary"]);
   await act(async () => {
     button(page.root, "Cancel").dispatchEvent(new Event("click"));
   });
@@ -1305,9 +1305,9 @@ test("unchecked accounts are not counted as serving in the provider header when 
     "GET /accounts": ok({ accounts: [account("a1"), account("a2")] }),
     "GET /status": hiccup,
   });
-  expect(page.text()).toContain("2 accounts · 0 serving");
-  expect(page.text()).not.toContain("2 serving");
-  expect(page.text()).toContain("Not checked");
+  const words = all(page.root, "span").filter((n) => attr(n, "class") === "serving-words");
+  expect(words.map((n) => n.textContent)).toEqual(["Not checked"]);
+  expect(page.text()).not.toMatch(/\d serving/);
 });
 
 test("settings-file note collapses to one header link when every account in a provider is from config, and stays per-row on mixed providers", async () => {

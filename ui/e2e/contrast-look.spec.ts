@@ -51,17 +51,6 @@ async function addSamples(page: Page) {
       mark.textContent = "M";
       surface.append(mark, " ");
     }
-    for (const tone of ["ok", "warn", "danger"]) {
-      const meter = document.createElement("div");
-      meter.className = "meter";
-      meter.dataset.part = "meter";
-      meter.dataset.mode = "left";
-      meter.dataset.tone = tone;
-      const fill = document.createElement("span");
-      fill.style.width = "50%";
-      meter.append(fill);
-      surface.append(meter);
-    }
     const table = document.createElement("table");
     table.className = "table";
     table.innerHTML = "<thead><tr><th>Heading</th></tr></thead><tbody><tr><td>Cell</td></tr></tbody>";
@@ -207,7 +196,9 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
     });
 
-    test(`a gauge's fill and a badge's dot stand out from what they sit on: ${name}`, async ({ page }) => {
+    test(`a badge's dot and a turned-off account's dot stand out from what they sit on: ${name}`, async ({
+      page,
+    }) => {
       await open(page, theme, appearance);
       await addSamples(page);
       await page.evaluate(() => {
@@ -232,10 +223,10 @@ for (const theme of THEMES) {
         method.append(flow);
         box?.append(method);
         const offRow = document.createElement("div");
-        offRow.className = "account-row";
+        offRow.className = "al-row";
         offRow.dataset.group = "off";
         offRow.innerHTML =
-          '<span class="account-mark"><span class="provider-mark">A</span><span class="group-mark" data-group="off" data-dot=""></span></span>';
+          '<span class="al-state" data-group="off"><span class="b-chip" data-tone="muted"><span class="b-chip-dot"></span>Turned off</span></span>';
         box?.append(offRow);
       });
       const results = await page.evaluate(`(() => {
@@ -243,11 +234,6 @@ for (const theme of THEMES) {
         const out = [];
         const card = document.querySelector("#look-samples .card");
         const ground = bgOf(card);
-        for (const meter of document.querySelectorAll("#look-samples .meter")) {
-          const track = over(rgb(getComputedStyle(meter).backgroundColor), ground);
-          const fill = over(rgb(getComputedStyle(meter.firstElementChild).backgroundColor), track);
-          out.push({ what: "gauge " + meter.dataset.tone + " on its track", ratio: ratio(fill, track) });
-        }
         for (const badge of document.querySelectorAll("#look-samples .badge")) {
           const dot = over(rgb(getComputedStyle(badge, "::before").backgroundColor), ground);
           out.push({ what: "dot " + badge.dataset.tone + " on the card", ratio: ratio(dot, ground) });
@@ -271,13 +257,14 @@ for (const theme of THEMES) {
           }
           anim.play();
         }
-        const offDot = document.querySelector('#look-samples .account-row[data-group="off"] .group-mark[data-dot]');
-        const offDotColor = over(withOpacity(rgb(getComputedStyle(offDot).color), effOpacity(offDot)), ground);
+        const offDot = document.querySelector('#look-samples .al-row[data-group="off"] .b-chip-dot');
+        const ring = getComputedStyle(offDot).boxShadow.match(/rgba?\\([^)]*\\)/)[0];
+        const offDotColor = over(withOpacity(rgb(ring), effOpacity(offDot)), ground);
         out.push({ what: "turned-off dot on the row", ratio: ratio(offDotColor, ground) });
         return out;
       })()`);
       const list = results as { what: string; ratio: number }[];
-      expect(list).toHaveLength(theme === "pluxy/terminal" ? 10 : 13);
+      expect(list).toHaveLength(theme === "pluxy/terminal" ? 7 : 10);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });

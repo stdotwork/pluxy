@@ -16,11 +16,11 @@
   }
 
   .b-meter[data-tone="warn"] {
-    --b-meter-fill: var(--px-color-warning);
+    --b-meter-fill: var(--px-color-meter-mid);
   }
 
   .b-meter[data-tone="danger"] {
-    --b-meter-fill: var(--px-color-error);
+    --b-meter-fill: var(--px-color-meter-low);
   }
 
   .b-meter-label {
@@ -64,6 +64,10 @@
 
   .b-meter[data-tone="danger"] .b-meter-value {
     color: var(--px-color-danger);
+  }
+
+  .b-meter[data-tone="unread"] .b-meter-bar {
+    background: repeating-linear-gradient(135deg, var(--px-color-meter-unknown) 0 1px, transparent 1px 4px);
   }
 
   .b-meter[data-tone="unread"] .b-meter-value {

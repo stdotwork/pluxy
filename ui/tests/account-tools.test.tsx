@@ -416,6 +416,41 @@ test("when the status cannot be read, the hero does not say Serving: it says Not
   expect(controls(page.root, "Try again")).toHaveLength(1);
 });
 
+test("an account's page says In use while its requests run, like Accounts, and folds repeated requests into one line", async () => {
+  const mine = account({ id: "acc-1", label: "Main" });
+  const other = account({ id: "acc-2", label: "Spare" });
+  const event = (seq: number, at: number) => ({
+    seq,
+    id: `t${seq}`,
+    timestamp: new Date(at).toISOString(),
+    model: "m1",
+    provider: "pluxy/claude",
+    account: "acc-1",
+    latency_ms: 300,
+    failed: false,
+  });
+  const opened = (at: number) =>
+    open(mine, undefined, {
+      reply: ({ method, path }) =>
+        method === "GET" && path === "/accounts"
+          ? { status: 200, body: { accounts: [mine, other] } }
+          : undefined,
+      events: [{ status: 200, body: { events: [event(3, at), event(2, at), event(1, at)], more: false } }],
+    });
+  const heroOf = (page: { root: FakeNode }) => {
+    const hero = parts(page.root, "account-opening")[0];
+    return hero && parts(hero, "state-chip")[0]?.textContent;
+  };
+  const busy = await opened(Date.now());
+  expect(heroOf(busy)).toBe("In use");
+  expect(parts(busy.root, "request-row").map((n) => n.textContent)).toEqual([
+    expect.stringContaining("m1 ×3"),
+  ]);
+  await busy.unmount();
+  const idle = await opened(Date.now() - 3_600_000);
+  expect(heroOf(idle)).toBe("Serving");
+});
+
 test("a week and latest requests never read each say so, with Try again; core's error is not the text", async () => {
   const page = await open(account(), undefined, { usage: [hiccup], events: [hiccup] });
   expect(page.text()).toContain("Could not read this week's requests.");

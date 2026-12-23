@@ -13,7 +13,6 @@ import {
   type LineSelect,
   lineBody,
   lineFix,
-  ProviderMark,
   providerColour,
   type RunFix,
   StatePane,
@@ -47,10 +46,10 @@ import {
   type Show,
   sectionsOf,
 } from "./accounts.helpers";
+import { headsOf, SectionHead } from "./accountsSection";
 import { ConfigDialog } from "./configDialog";
 import { READ_MS, type Read, staleOf, usageQuery } from "./home.helpers";
 import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
-import { ServingWords } from "./servingWords";
 import { useInUse, useLately, useTurns } from "./turns";
 
 const t = strings("accounts", {
@@ -276,15 +275,6 @@ const lineSelect = (select: Selection | undefined, line: Line): LineSelect | und
     onChange: (on) => select.tick(line.account.id, on),
   };
 
-const HEADED_WINDOWS = 2;
-
-function headsOf(lines: readonly Line[]): Line["windows"] {
-  const heads = lines.find((l) => l.windows.length > 0)?.windows ?? [];
-  const fits = (l: Line) =>
-    l.windows.length <= HEADED_WINDOWS && l.windows.every((w, i) => w.label === heads[i]?.label);
-  return lines.every(fits) ? heads : [];
-}
-
 function SectionBlock(props: {
   section: Section;
   view: View;
@@ -300,27 +290,11 @@ function SectionBlock(props: {
   const headed = heads.length > 0;
   const Row = props.view === "cards" ? AccountCard : AccountLine;
   return (
-    <section class="accounts-section" data-part="account-provider" aria-labelledby={id}>
-      <header class="accounts-section-head">
-        <ProviderMark extension={s.extension || undefined} />
-        <span class="accounts-section-id">
-          <h2 class="accounts-section-name" id={id}>
-            {s.name}
-          </h2>
-          <ServingWords glance={s.glance} now={now} />
-        </span>
-        {headed && (
-          <span class="al-head" aria-hidden="true">
-            {heads.map((w) => (
-              <span class="al-head-window" key={w.seconds}>
-                {w.label}
-              </span>
-            ))}
-          </span>
-        )}
+    <section class="al-section" data-part="account-provider" aria-labelledby={id}>
+      <SectionHead section={s} heads={heads} id={id} now={now}>
         {s.extension && (
           <a
-            class="accounts-section-add"
+            class="al-section-add"
             href={`#/add-account?provider=${encodeURIComponent(s.extension)}`}
             aria-label={t("addTo", { provider: s.name })}
             title={t("addTo", { provider: s.name })}
@@ -328,7 +302,7 @@ function SectionBlock(props: {
             <Icon name="plus" size={16} />
           </a>
         )}
-      </header>
+      </SectionHead>
       {s.groups.map((group) => (
         <ul
           key={group.key + group.access}
@@ -526,7 +500,7 @@ export function AccountsPage() {
     wentTo.current = address.provider;
     document
       .getElementById(sectionId({ extension: address.provider }))
-      ?.closest(".accounts-section")
+      ?.closest(".al-section")
       ?.scrollIntoView({ block: "start" });
   }, [drawn, address.provider]);
 
@@ -634,7 +608,7 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-page">
+        <div class="accounts-page al-list">
           <StatePane kind="loading" title={t("loading")} rows={0} />
           <AccountsSkeleton />
         </div>
@@ -645,7 +619,7 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-page">
+        <div class="accounts-page al-list">
           <StatePane
             kind="failed"
             title={t("failed")}
@@ -661,7 +635,7 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-page">
+        <div class="accounts-page al-list">
           <Empty
             question={t("emptyQuestion")}
             sentence={t("emptySentence")}
@@ -693,7 +667,7 @@ export function AccountsPage() {
       {head}
       <RoundNotice reads={snapshots} unread={unread} ids={list.flatMap(accountIdentities)} onRetry={run} />
       <div
-        class="accounts-page"
+        class="accounts-page al-list"
         data-view={view}
         data-selecting={selecting ? "" : undefined}
         data-stale={stale ? "" : undefined}
@@ -761,7 +735,7 @@ export function AccountsPage() {
             />
           )
         ) : (
-          <div class="accounts-sections">
+          <div class="al-sections">
             {shown.map((section) => (
               <SectionBlock
                 key={section.extension}
@@ -778,7 +752,7 @@ export function AccountsPage() {
         )}
 
         {query.trim() === "" && address.show === undefined && unsigned.length > 0 && (
-          <div class="accounts-section">
+          <div class="al-section">
             <SignInLinks services={unsigned} />
           </div>
         )}

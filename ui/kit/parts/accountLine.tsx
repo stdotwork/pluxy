@@ -253,7 +253,7 @@ export interface LineProps {
   select?: LineSelect;
 }
 
-export function LineBodyText(props: LineProps & { body: LineBody; ids: readonly string[] }) {
+export function LineBodyText(props: LineProps & { body: LineBody; ids: readonly string[]; note?: string }) {
   const { account: a, body, now } = props;
   return (
     <span class="al-body">
@@ -265,11 +265,12 @@ export function LineBodyText(props: LineProps & { body: LineBody; ids: readonly 
         </span>
       ) : body === "plain" ? (
         <span class="al-plain">
-          {plainLine({
-            requests: props.status.kind === "quota_only" ? undefined : props.requests,
-            billing: billingOf(a),
-            windows: props.windowsState,
-          })}
+          {props.note ??
+            plainLine({
+              requests: props.status.kind === "quota_only" ? undefined : props.requests,
+              billing: billingOf(a),
+              windows: props.windowsState,
+            })}
         </span>
       ) : (
         <StatusSentence status={props.status} ids={props.ids} />
@@ -283,23 +284,23 @@ export function LineBodyText(props: LineProps & { body: LineBody; ids: readonly 
   );
 }
 
-export function AccountLine(props: LineProps) {
+export function lineLook(props: Pick<LineProps, "account" | "status" | "windows">) {
+  return {
+    "data-group": props.status.group,
+    "data-status": props.status.kind,
+    "data-body": lineBody(props.status, props.windows),
+    style: { "--b-colour": providerColour(props.account.extension) },
+  };
+}
+
+export function LineCells(props: LineProps & { note?: string }) {
   const a = props.account;
   const s = props.status;
   const ids = [...accountIdentities(a), a.id];
   const body = lineBody(s, props.windows);
   const fix = lineFix(s, body);
   return (
-    <li
-      class="al-row"
-      data-part="account-row"
-      data-group={s.group}
-      data-status={s.kind}
-      data-body={body}
-      data-selected={props.select?.checked ? "" : undefined}
-      style={{ "--b-colour": providerColour(a.extension) }}
-    >
-      {props.select && <LinePick select={props.select} />}
+    <>
       <span class="al-who">
         <a class="al-name" href={accountHref(a.id)} title={props.name}>
           {props.name}
@@ -314,6 +315,20 @@ export function AccountLine(props: LineProps) {
           <FixButton account={a} fix={fix} name={props.name} quiet={props.quietFix} run={props.run} />
         </span>
       )}
+    </>
+  );
+}
+
+export function AccountLine(props: LineProps) {
+  return (
+    <li
+      class="al-row"
+      data-part="account-row"
+      data-selected={props.select?.checked ? "" : undefined}
+      {...lineLook(props)}
+    >
+      {props.select && <LinePick select={props.select} />}
+      <LineCells {...props} />
     </li>
   );
 }

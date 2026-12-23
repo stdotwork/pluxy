@@ -5,7 +5,7 @@ import type { QuotaLimit } from "../kit/api/quota";
 import { factsLine, linesOf, sectionsOf } from "../kit/pages/accounts.helpers";
 import { groupAccounts, providersOf, verdictOf } from "../kit/pages/home.helpers";
 import { defaultTestAccount } from "../kit/pages/setup.helpers";
-import { AccountRow } from "../kit/parts";
+import { AccountLine, accountStatus } from "../kit/parts";
 import type { Windows } from "../kit/parts/hooks";
 
 const NOW = Date.parse("2026-12-01T03:00:00Z");
@@ -30,18 +30,23 @@ const fiveHour = (used: number, resetIn = 2 * HOUR): QuotaLimit => ({
 
 const read = (...limits: QuotaLimit[]): Windows => ({ state: "read", limits });
 
-const noop = () => undefined;
-
-test("an account row shows the Quota only chip for a quota-only account alone", () => {
-  const watched = renderToString(
-    <AccountRow account={account("w", { quota_only: true })} onTurnOn={noop} onClearCooldown={noop} />,
-  );
-  const plain = renderToString(<AccountRow account={account("p")} onTurnOn={noop} onClearCooldown={noop} />);
-  expect(watched).toContain("Quota only");
-  expect(watched).toContain('data-part="state-chip"');
-  expect(watched).toContain("Not used for requests");
+test("an account line says Quota only for a quota-only account alone", () => {
+  const line = (a: Account) =>
+    renderToString(
+      <AccountLine
+        account={a}
+        name={a.id}
+        status={accountStatus(a, { now: NOW })}
+        windows={[]}
+        windowsState="none"
+        now={NOW}
+        run={async () => undefined}
+      />,
+    );
+  const watched = line(account("w", { quota_only: true }));
+  expect(watched).toContain(">Quota only<");
   expect(watched).not.toContain(">Serving<");
-  expect(plain).not.toContain("Quota only");
+  expect(line(account("p"))).not.toContain("Quota only");
 });
 
 test("Home keeps quota-only accounts in a pool of their own, out of the serving pool, its pooled meter and the provider's state", () => {

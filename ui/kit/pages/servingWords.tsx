@@ -10,6 +10,7 @@ const t = strings("servingWords", {
   out: "None serving",
   off: "Turned off",
   quotaOnly: "Quota only",
+  notChecked: "Not checked",
 });
 
 function words(g: ProviderGlance, now: number): string {
@@ -22,6 +23,7 @@ function words(g: ProviderGlance, now: number): string {
     case "out":
       return back !== undefined && back > now ? t("outUntil", { when: clockText(back, now) }) : t("out");
     case "ok":
+      if (g.serving === 0 && g.members.some((m) => m.unchecked)) return t("notChecked");
       if (g.serving < g.counted) return t("servingOf", { serving: g.serving, total: g.counted });
       return g.counted === 1 ? t("serving") : t("servingAll", { n: g.counted });
   }

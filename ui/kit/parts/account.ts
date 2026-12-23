@@ -7,49 +7,14 @@ import { isLocalUrl } from "../loopback";
 import { packageName } from "../nav";
 import { stateText } from "../states";
 import { strings } from "../strings";
-import { clockText, daysFrom, formatTime, shortDuration } from "../time";
+import { clockText, daysFrom, formatTime } from "../time";
 import { providerTitle } from "./providers";
 
 const t = strings("parts.account", {
-  needsYou: "Needs you",
   paidPerUse: "Paid per use",
   runsLocally: "Runs locally",
-  waiting: "Waiting",
-  serving: "Serving",
-  turnedOff: "Turned off",
-  needsSignIn: "{provider} no longer accepts its sign-in.",
-  waitingForHome: "{provider} is waiting for your home to send a new sign-in.",
-  keyRefused: "{provider} refused its key. Change it in pluxy's settings file.",
-  closed: "{provider} closed this account. Check it with {provider}, then turn it back on.",
-  onHold: "{provider} put this account on hold. Appeal it with {provider}, then sign in again.",
-  cannotBeRead: "pluxy cannot read this account's saved sign-in.",
-  providerStopped: "{provider} is not running, so nothing reaches this account.",
-  limitUsedUp: "Its limit is used up.",
-  limitUsedUpBack: "Its limit is used up. Back {when}, in {duration}.",
-  rateLimited: "{provider} rate-limited it.",
-  rateLimitedBack: "{provider} rate-limited it. Back {when}, in {duration}.",
-  refused: "{provider} refused its sign-in.",
-  refusedAgain: "{provider} refused its sign-in. Trying again {when}.",
-  failing: "{provider} kept failing.",
-  failingAgain: "{provider} kept failing. Trying again {when}.",
-  paused: "{provider} kept failing, so pluxy stopped sending to it.",
-  pausedAgain: "{provider} kept failing, so pluxy stopped sending to it. Trying again {when}.",
-  modelCooling: "Cooling down on {model}, back in {duration}.",
-  modelsCooling: "Cooling down on {count} models, back in {duration}.",
-  youTurnedItOff: "You turned it off.",
-  signInAgain: "Sign in again",
-  turnOn: "Turn on",
-  clearCooldown: "Clear cooldown",
-  seeWhatToDo: "See what to do",
-  openExtensions: "Open Extensions",
   noProvider: "No provider",
-  unchecked: "Not checked",
-  uncheckedWhy: "pluxy could not check whether {provider} is running.",
   at: "at {time}",
-  fiveHours: "5h",
-  day: "day",
-  week: "wk",
-  month: "mo",
   fiveHourLimit: "5-hour limit",
   dailyLimit: "Daily limit",
   weeklyLimit: "Weekly limit",
@@ -154,12 +119,6 @@ export const conditionWord = (c: Condition) => stateText(conditionState(c), "acc
 export const conditionUnchecked = (a: Account, c: Condition, running?: ReadonlySet<string>) =>
   running === undefined && !!a.extension && (c.group === "serving" || c.group === "waiting");
 
-export const uncheckedWord = () => t("unchecked");
-export const uncheckedReason = (a: Account) => t("uncheckedWhy", { provider: providerName(a.extension) });
-
-export const conditionTall = (c: Condition) =>
-  c.group === "needs" || c.group === "waiting" || (c.kind === "serving" && c.resting.length > 0);
-
 export function backWhen(time: number, now = Date.now()): string {
   return daysFrom(time, now) <= 0 ? t("at", { time: formatTime(time, "clock") }) : clockText(time, now);
 }
@@ -167,49 +126,6 @@ export function backWhen(time: number, now = Date.now()): string {
 export function providerName(extension: string | undefined): string {
   if (!extension) return t("noProvider");
   return providerTitle(extension);
-}
-
-export function accountReason(a: Account, c: Condition, now = Date.now()): string | undefined {
-  const provider = providerName(a.extension);
-  const left = c.until !== undefined && c.until > now ? c.until : undefined;
-  const back =
-    left === undefined
-      ? undefined
-      : { when: backWhen(left, now), duration: shortDuration((left - now) / 1000) };
-  switch (c.kind) {
-    case "needs_login":
-      return a.source === "config" ? t("keyRefused", { provider }) : t("needsSignIn", { provider });
-    case "waiting_for_home":
-      return t("waitingForHome", { provider });
-    case "banned":
-      return a.state === "on_hold" ? t("onHold", { provider }) : t("closed", { provider });
-    case "broken":
-      return t("cannotBeRead");
-    case "no_provider":
-      return t("providerStopped", { provider });
-    case "exhausted":
-      return back ? t("limitUsedUpBack", back) : t("limitUsedUp");
-    case "cooling": {
-      if (c.block?.scope === "provider")
-        return back ? t("pausedAgain", { provider, when: back.when }) : t("paused", { provider });
-      if (c.block?.kind === "rate_limit")
-        return back ? t("rateLimitedBack", { provider, ...back }) : t("rateLimited", { provider });
-      const refused = c.block?.code === "auth" || c.block?.code === "permission";
-      if (refused)
-        return back ? t("refusedAgain", { provider, when: back.when }) : t("refused", { provider });
-      return back ? t("failingAgain", { provider, when: back.when }) : t("failing", { provider });
-    }
-    case "serving": {
-      const first = c.resting[0];
-      if (!first) return undefined;
-      const duration = shortDuration((Math.max(...c.resting.map((r) => r.until)) - now) / 1000);
-      return c.resting.length === 1
-        ? t("modelCooling", { model: first.model, duration })
-        : t("modelsCooling", { count: c.resting.length, duration });
-    }
-    case "off":
-      return t("youTurnedItOff");
-  }
 }
 
 export const accountHref = (id: string, under?: string) =>
@@ -222,53 +138,8 @@ export const billingOf = (a: Pick<Account, "kind" | "endpoint">): Billing | unde
 
 export const billingWord = (billing: Billing) => t(billing === "local" ? "runsLocally" : "paidPerUse");
 
-export interface Fix {
-  label: string;
-  variant: "primary" | "quiet" | "ghost";
-  href?: string;
-  run?: "turnOn" | "clearCooldown";
-}
-
-export function accountFix(a: Account, c: Condition): Fix | undefined {
-  switch (c.kind) {
-    case "needs_login":
-      return a.source !== "login"
-        ? { label: t("seeWhatToDo"), variant: "primary", href: accountHref(a.id) }
-        : { label: t("signInAgain"), variant: "primary", href: accountHref(a.id, "sign-in") };
-    case "broken":
-      return { label: t("seeWhatToDo"), variant: "primary", href: accountHref(a.id) };
-    case "no_provider":
-      return { label: t("openExtensions"), variant: "primary", href: "#/extensions" };
-    case "banned":
-      return a.state === "on_hold"
-        ? { label: t("signInAgain"), variant: "quiet", href: accountHref(a.id, "sign-in") }
-        : { label: t("turnOn"), variant: "quiet", run: "turnOn" };
-    case "off":
-      return { label: t("turnOn"), variant: "quiet", run: "turnOn" };
-    case "cooling":
-      return { label: t("clearCooldown"), variant: "ghost", run: "clearCooldown" };
-    case "serving":
-      return c.resting.length > 0
-        ? { label: t("clearCooldown"), variant: "ghost", run: "clearCooldown" }
-        : undefined;
-    case "exhausted":
-    case "waiting_for_home":
-      return undefined;
-  }
-}
-
 export const accountName = (a: Pick<Account, "id" | "name" | "label">) =>
   a.label?.trim() || a.name?.trim() || a.id;
-
-export function accountServer(a: Pick<Account, "settings">): string | undefined {
-  const base = a.settings?.base_url;
-  if (typeof base !== "string") return undefined;
-  try {
-    return new URL(base.trim()).host || undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 export function keyName(
   keyId: string | undefined,
@@ -334,15 +205,6 @@ export function rowWindows(limits: QuotaLimit[]): QuotaLimit[] {
 }
 
 const month = (s: number) => s >= 28 * DAY && s <= 31 * DAY;
-
-export function windowShort(l: QuotaLimit): string {
-  const s = l.window_seconds ?? 0;
-  if (s === 5 * HOUR) return t("fiveHours");
-  if (s === DAY) return t("day");
-  if (s === 7 * DAY) return t("week");
-  if (month(s)) return t("month");
-  return l.label || l.id;
-}
 
 export function windowName(l: QuotaLimit): string {
   if ((l.feature || l.models?.length) && l.label?.trim()) return l.label.trim();

@@ -122,7 +122,7 @@ for (const theme of THEMES) {
       const textParts = page.locator(
         [
           '[data-part="account-facts"]',
-          ".accounts-section-name",
+          ".al-section-name",
           ".serving-words",
           ".al-name",
           ".al-sentence",
@@ -145,7 +145,7 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
 
       const faded = await page
-        .locator(".al-state .b-chip-dot, .al-window, .accounts-section-head .provider-mark")
+        .locator(".al-state .b-chip-dot, .al-window, .al-section-head .provider-mark")
         .evaluateAll((els) => els.map((el) => Number.parseFloat(getComputedStyle(el).opacity)));
       expect(faded.length).toBeGreaterThanOrEqual(6);
       for (const opacity of faded) expect(opacity).toBeCloseTo(0.6, 2);

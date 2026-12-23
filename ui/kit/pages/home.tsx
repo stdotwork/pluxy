@@ -19,6 +19,7 @@ import {
   tryAgainWord,
   useFix,
   useNaming,
+  useNow,
   useShownAfter,
   useWindows,
 } from "../parts";
@@ -274,15 +275,6 @@ function useOnce() {
     readSettings: () => setSettingsRead((n) => n + 1),
     readPackages: () => setPackagesRead((n) => n + 1),
   };
-}
-
-function useNow(every = 15_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
 }
 
 function Skeleton() {
