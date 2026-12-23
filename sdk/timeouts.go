@@ -32,8 +32,8 @@ var (
 	timeoutLog   io.Writer = os.Stderr
 )
 
-// LogTimeout writes a log line naming which timeout limit fired (header, idle or total), the
-// account, and the limit's value.
+// LogTimeout writes a log line naming which timeout limit fired (header, idle, total or
+// acknowledgement), the account, and the limit's value.
 func LogTimeout(limit, accountID string, value time.Duration) {
 	timeoutLogMu.Lock()
 	w := timeoutLog
@@ -71,10 +71,15 @@ func (e *timeoutError) Timeout() bool { return true }
 func (e *timeoutError) Temporary() bool { return true }
 
 // Retryable reports whether err from an upstream HTTP request happened before the upstream could
-// have processed or answered the request (a failed dial or a timeout before any response byte).
+// have processed or answered the request (a failed dial, or a timeout of the call or the
+// connection before any response byte).
 func Retryable(err error) bool {
 	var op *net.OpError
 	if errors.As(err, &op) && op.Op == "dial" {
+		return true
+	}
+	var unacked *unackedError
+	if errors.As(err, &unacked) {
 		return true
 	}
 	var te *timeoutError
@@ -155,8 +160,9 @@ func HeaderTimeout(ctx context.Context, fallback time.Duration) time.Duration {
 
 // SilentBeforeReply returns the error for an upstream that sent nothing back for value after a
 // request went to it on a connection that was already open, such as a turn on a WebSocket, which
-// has no response headers of its own. limit names the limit that ran out ("header" or "idle"), as
-// LogTimeout writes it. It logs the timeout, and the error is sent to core as a retry-safe
+// has no response headers of its own. limit names the limit that ran out ("header", "idle" or, when
+// the connection failed with syscall.ETIMEDOUT, "acknowledgement"), as LogTimeout writes
+// it. It logs the timeout, and the error is sent to core as a retry-safe
 // extension_timeout, as a header timeout of an HTTP request is, so core moves the request to
 // another account.
 func SilentBeforeReply(ctx context.Context, limit string, value time.Duration) error {

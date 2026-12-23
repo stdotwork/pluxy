@@ -20,97 +20,9 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
-
-func dialPair(t *testing.T) (client, server net.Conn) {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	client, err = dialUpstream(context.Background(), "tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { client.Close() })
-	server, err = ln.Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { server.Close() })
-	return client, server
-}
-
-func (c *unackedConn) isWatching() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.watching
-}
-
-func waitUnwatched(t *testing.T, c *unackedConn) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for c.isWatching() {
-		if time.Now().After(deadline) {
-			t.Fatal("still watching a connection whose data is acknowledged")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-func TestDialUpstreamLimitsUnackedData(t *testing.T) {
-	client, _ := dialPair(t)
-	c := client.(*unackedConn)
-	if c.limit != 10*time.Second {
-		t.Errorf("limit = %v, want 10s", c.limit)
-	}
-	if c.isWatching() {
-		t.Error("watching a connection that sent nothing")
-	}
-}
-
-func TestUnackedWatchEndsOnceDataIsAcked(t *testing.T) {
-	client, _ := dialPair(t)
-	c := limitUnacked(client.(*unackedConn).Conn, 100*time.Millisecond).(*unackedConn)
-	for range 2 {
-		if _, err := c.Write([]byte("x")); err != nil {
-			t.Fatal(err)
-		}
-		if !c.isWatching() {
-			t.Fatal("not watching after a write")
-		}
-		waitUnwatched(t, c)
-	}
-}
-
-func TestPeerThatStopsReadingIsNotDead(t *testing.T) {
-	client, server := dialPair(t)
-	const limit = 100 * time.Millisecond
-	c := limitUnacked(client.(*unackedConn).Conn, limit).(*unackedConn)
-	const size = 64 << 20
-	wrote := make(chan error, 1)
-	go func() {
-		_, err := c.Write(make([]byte, size))
-		wrote <- err
-	}()
-	select {
-	case err := <-wrote:
-		t.Fatalf("write to a peer that does not read ended: %v", err)
-	case <-time.After(15 * limit):
-	}
-	if !c.isWatching() {
-		t.Error("not watching while data waits to be sent")
-	}
-	if _, err := io.CopyN(io.Discard, server, size); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-wrote; err != nil {
-		t.Fatal(err)
-	}
-	waitUnwatched(t, c)
-}
 
 const deadPathChild = "SDK_TEST_DEAD_PATH_CHILD"
 
@@ -244,61 +156,107 @@ func (f *farSide) serve(t *testing.T, tls bool) string {
 	return srv.URL
 }
 
+func generateCtx(proxy string) context.Context {
+	call := protocol.Call{Op: protocol.OpGenerate, Account: &protocol.Account{ID: "a", ProxyURL: proxy}}
+	ctx, _ := withUpstreamInfo(context.Background(), call)
+	return ctx
+}
+
+func postBody(ctx context.Context, client *http.Client, url string, body io.Reader) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, err = io.Copy(io.Discard, resp.Body)
+	return err
+}
+
+type cutBody struct {
+	left int
+	cut  func()
+}
+
+func (b *cutBody) Read(p []byte) (int, error) {
+	if b.left == 0 {
+		return 0, io.EOF
+	}
+	b.left--
+	if b.left == 20 {
+		time.Sleep(50 * time.Millisecond)
+		b.cut()
+	}
+	return len(p), nil
+}
+
 func requestsOnDeadPath(t *testing.T) {
 	unackedLimit = 2 * time.Second
 	far := newFarSide(t)
-	client := NewClient(TuneTransport(func(t *http.Transport) { t.TLSClientConfig = insecureTLS() }))
-	post := func(url, proxy string) error {
-		call := protocol.Call{Op: protocol.OpGenerate, Account: &protocol.Account{ID: "a", ProxyURL: proxy}}
-		ctx, _ := withUpstreamInfo(context.Background(), call)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader("hello"))
-		if err != nil {
-			return err
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		_, err = io.Copy(io.Discard, resp.Body)
-		return err
+	const block = "blackhole " + nearAddr + "/32"
+	newClient := func() *http.Client {
+		return NewClient(TuneTransport(func(t *http.Transport) { t.TLSClientConfig = insecureTLS() }))
 	}
+	client, uploader := newClient(), newClient()
 	h1, h2, proxy := far.serve(t, false), far.serve(t, true), far.serve(t, false)
+
+	for _, url := range []string{h1, h2} {
+		body := &cutBody{left: 40, cut: func() {
+			far.must(t, "route add "+block)
+			time.AfterFunc(unackedLimit*3/2, func() { far.must(t, "route del "+block) })
+		}}
+		start := time.Now()
+		if err := postBody(generateCtx(""), uploader, url, body); err != nil {
+			t.Errorf("an upload with a gap in its middle: %v", err)
+		}
+		if took := time.Since(start); took < unackedLimit*3/2 {
+			t.Errorf("the upload took %v, so it did not meet the gap", took)
+		}
+	}
+
 	ws, _, err := websocket.Dial(context.Background(), far.serve(t, false), &websocket.DialOptions{HTTPClient: client})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ws.CloseNow()
-	sends := map[string]func() error{
-		"proxy":    func() error { return post("http://upstream.test", proxy) },
-		"HTTP/1.1": func() error { return post(h1, "") },
-		"HTTP/2":   func() error { return post(h2, "") },
-		"WebSocket": func() error {
-			if err := ws.Write(context.Background(), websocket.MessageText, []byte("hello")); err != nil {
+	hello := func(url string) func(context.Context) error {
+		return func(ctx context.Context) error { return postBody(ctx, client, url, strings.NewReader("hello")) }
+	}
+	sends := map[string]struct {
+		ctx  context.Context
+		send func(context.Context) error
+	}{
+		"proxy":    {generateCtx(proxy), hello("http://upstream.test")},
+		"HTTP/1.1": {generateCtx(""), hello(h1)},
+		"HTTP/2":   {generateCtx(""), hello(h2)},
+		"WebSocket": {context.Background(), func(ctx context.Context) error {
+			if err := ws.Write(ctx, websocket.MessageText, []byte("hello")); err != nil {
 				return err
 			}
-			_, _, err := ws.Read(context.Background())
+			_, _, err := ws.Read(ctx)
 			return err
-		},
+		}},
 	}
-	for name, send := range sends {
-		for range 2 {
-			if err := send(); err != nil {
-				t.Fatalf("%s on a live path: %v", name, err)
-			}
+	for name, s := range sends {
+		if err := s.send(s.ctx); err != nil {
+			t.Fatalf("%s on a live path: %v", name, err)
 		}
 	}
-	far.must(t, "route add blackhole "+nearAddr+"/32")
+	far.must(t, "route add "+block)
+	time.Sleep(unackedLimit / 4)
 	type result struct {
 		name string
 		took time.Duration
 		err  error
 	}
 	results := make(chan result)
-	for name, send := range sends {
+	for name, s := range sends {
 		go func() {
 			start := time.Now()
-			err := send()
+			err := s.send(s.ctx)
 			results <- result{name, time.Since(start), err}
 		}()
 	}
@@ -308,16 +266,20 @@ func requestsOnDeadPath(t *testing.T) {
 		if !errors.Is(r.err, syscall.ETIMEDOUT) {
 			t.Errorf("%s: error %v, want ETIMEDOUT", r.name, r.err)
 		}
-		if Retryable(r.err) {
-			t.Errorf("%s: a request the upstream may have received is called retryable", r.name)
-		}
-		if r.took > 5*time.Second {
+		if r.took > unackedLimit*2+time.Second {
 			t.Errorf("%s: took %v, want about %v", r.name, r.took, unackedLimit)
 		}
+		if r.name == "WebSocket" {
+			continue
+		}
+		e := retrySafeTimeout(sends[r.name].ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(r.err)})
+		if e.Code != llm.CodeExtensionTimeout || !e.Retryable {
+			t.Errorf("%s: core gets code %s, retryable %v; want a retry-safe extension_timeout", r.name, e.Code, e.Retryable)
+		}
 	}
-	far.must(t, "route del blackhole "+nearAddr+"/32")
+	far.must(t, "route del "+block)
 	for _, url := range []string{h1, h2} {
-		if err := post(url, ""); err != nil {
+		if err := postBody(generateCtx(""), client, url, strings.NewReader("hello")); err != nil {
 			t.Errorf("after the path came back: %v", err)
 		}
 	}

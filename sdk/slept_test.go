@@ -86,3 +86,20 @@ func TestSleepDropsProxyTransports(t *testing.T) {
 		t.Error("after a sleep the direct transport was kept")
 	}
 }
+
+func TestSleepKeepsRegisteredProtocols(t *testing.T) {
+	base := &http.Transport{}
+	base.RegisterProtocol("record", stubTransport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: r}, nil
+	}))
+	rt := Upstream(base).(upstreamTransport)
+	rt.proxies.sleep.lead -= time.Minute
+	for range 2 {
+		resp, err := (&http.Client{Transport: rt}).Get("record://host/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		rt.proxies.sleep.lead -= time.Minute
+	}
+}

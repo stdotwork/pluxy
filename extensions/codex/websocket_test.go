@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -333,6 +337,55 @@ func TestSilentUpstreamAfterItsFirstFrameIsLost(t *testing.T) {
 	}
 	if s.current() != nil {
 		t.Error("the session kept the silent socket")
+	}
+}
+
+type cuttableConn struct {
+	net.Conn
+	cut *atomic.Bool
+}
+
+func (c cuttableConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if c.cut.Load() {
+		return 0, &net.OpError{Op: "read", Net: "tcp", Err: syscall.ETIMEDOUT}
+	}
+	return n, err
+}
+
+func TestSocketOnADeadPathIsRetrySafeOnlyBeforeItsFirstFrame(t *testing.T) {
+	for _, answered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("answered=%v", answered), func(t *testing.T) {
+			cut := &atomic.Bool{}
+			old := wsClient
+			wsClient = sdk.NewClient(sdk.TuneTransport(func(tr *http.Transport) {
+				dial := tr.DialContext
+				tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					c, err := dial(ctx, network, addr)
+					return cuttableConn{c, cut}, err
+				}
+			}))
+			t.Cleanup(func() { wsClient = old })
+			f := newFakeWS(t)
+			f.replies = func(c *websocket.Conn, _ []byte) {
+				if answered {
+					_ = c.Write(context.Background(), websocket.MessageText,
+						[]byte(`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-test","output":[]}}`))
+					time.Sleep(200 * time.Millisecond)
+				}
+				cut.Store(true)
+				_ = c.CloseNow()
+			}
+			s, err := silentSocketTurn(t, f)
+			var e *llm.Error
+			lost := errors.As(err, &e) && e.ProviderCode == openairesponses.CodeUpstreamWebsocketLost
+			if sdk.Retryable(err) == answered || lost != answered {
+				t.Fatalf("relay: %v; want it retry-safe before a frame and upstream_websocket_lost after one", err)
+			}
+			if s.current() != nil {
+				t.Error("the session kept the dead socket")
+			}
+		})
 	}
 }
 

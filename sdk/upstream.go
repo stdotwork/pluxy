@@ -29,7 +29,10 @@ import (
 // MaxIdleConns above 0 and leaves MaxIdleConnsPerHost at 0, Upstream sets MaxIdleConnsPerHost to
 // MaxIdleConns. A base that sets MaxIdleConnsPerHost keeps its value, and a base with MaxIdleConns
 // 0 keeps net/http's default per-host limit. The per-proxy and tracked copies below inherit the
-// setting. A call whose account has a proxy (Info.ProxyURL) goes through a copy of base that sends
+// setting. When the machine slept since the last request, which Upstream can tell on Linux and
+// macOS, new requests go through a fresh copy of base from then on, so none uses a connection from
+// before the sleep; protocols registered on base for http and https do not reach that copy.
+// A call whose account has a proxy (Info.ProxyURL) goes through a copy of base that sends
 // every request through that proxy, one copy per proxy, kept for reuse. A call whose account has
 // headers (Info.Headers) sends each of them on every request, in place of any value the extension
 // set for the same name, and sends none for a header whose value is empty (protocol minor version
@@ -44,11 +47,9 @@ import (
 // and no payload rules and is not recorded. A request tracked with TrackSend or TrackSendContext
 // goes through a copy of base made for it alone, through the account's proxy if it has one, with
 // keep-alives off: it dials its own connection, which no other request uses, and the copy closes
-// what it opened once the request failed or its response body is closed. When the machine slept
-// since the last request, which Upstream can tell on Linux and macOS, new requests go through a
-// fresh copy of base, so none uses a connection from before the sleep. The copies use
+// what it opened once the request failed or its response body is closed. The copies use
 // base.Clone, which does not carry protocols registered on base with RegisterProtocol: proxied
-// and tracked requests, and those after a sleep, go without them.
+// and tracked requests go without them.
 // base must be non-nil and must not be changed after use.
 func Upstream(base *http.Transport) http.RoundTripper {
 	upstreamUsed.Store(true)
@@ -98,7 +99,7 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if wantsNewConn(req.Context()) {
 		rt, err = t.oneShot(info.ProxyURL)
 	} else {
-		rt, err = t.transport(info.ProxyURL)
+		rt, err = t.transport(info.ProxyURL, req.URL)
 	}
 	if err != nil {
 		if req.Body != nil {
@@ -118,7 +119,7 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		}
 	}
 	if hasTimeouts(info) {
-		rt = timeoutTransport{next: rt, info: info}
+		rt = unackedTransport{next: timeoutTransport{next: rt, info: info}, account: info.AccountID}
 	}
 	if info.capture != nil {
 		return info.capture.roundTrip(rt, req)
@@ -213,7 +214,10 @@ func payloadRoot(ctx context.Context) string {
 	return root
 }
 
-func (t upstreamTransport) transport(proxy string) (*http.Transport, error) {
+func (t upstreamTransport) transport(proxy string, to *url.URL) (*http.Transport, error) {
+	if proxy == "" && to != nil && to.Scheme != "http" && to.Scheme != "https" {
+		return t.base, nil
+	}
 	return t.proxies.get(t.base, proxy)
 }
 

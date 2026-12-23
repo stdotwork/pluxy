@@ -1,18 +1,17 @@
 package sdk
 
-import (
-	"net"
-	"syscall"
-	"time"
-)
+import "syscall"
 
-func limitUnacked(c net.Conn, limit time.Duration) net.Conn {
-	if tcp, ok := c.(*net.TCPConn); ok {
-		if raw, err := tcp.SyscallConn(); err == nil {
-			_ = raw.Control(func(fd uintptr) {
-				_ = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_TCP, syscall.TCP_RXT_CONNDROPTIME, int(limit/time.Second))
-			})
-		}
+func unackedBytes(raw syscall.RawConn) (int, error) {
+	n := 0
+	var got error
+	err := raw.Control(func(fd uintptr) {
+		n, got = syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_NWRITE)
+	})
+	if err == nil {
+		err = got
 	}
-	return c
+	return n, err
 }
+
+func resentEnough(syscall.RawConn) bool { return true }
