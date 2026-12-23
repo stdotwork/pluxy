@@ -574,6 +574,18 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 	return exitOK
 }
 
+func alreadyRuns(configPath string, byRule bool, inUse *cred.InUseError, err error) error {
+	t, _, answered := holderStatus(&invocation{ctx: context.Background(), getenv: os.Getenv}, configPath)
+	if !answered || inUse.PID == 0 {
+		return err
+	}
+	stop := "pluxy stop"
+	if !byRule {
+		stop += " --config " + quoteArg(configPath)
+	}
+	return fmt.Errorf("this pluxy already runs at %s (process %d): %s stops it", t.url, inUse.PID, stop)
+}
+
 func defaultBundled() string {
 	exe, err := os.Executable()
 	if err != nil {
@@ -644,6 +656,10 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	if err != nil {
 		if ln != nil {
 			ln.Close()
+		}
+		var inUse *cred.InUseError
+		if errors.As(err, &inUse) {
+			return false, alreadyRuns(configPath, byRule, inUse, err)
 		}
 		var store *cred.OpenError
 		var config *core.ConfigError

@@ -90,14 +90,24 @@ func (f FileBackend) lock() (*os.File, error) {
 	return file, nil
 }
 
-func (f FileBackend) inUse(file *os.File) error {
+type InUseError struct {
+	Dir string
+	PID int
+}
+
+func (e *InUseError) Error() string {
 	holder := "another pluxy core"
+	if e.PID > 0 {
+		holder += fmt.Sprintf(" (process %d)", e.PID)
+	}
+	return fmt.Sprintf("%s is in use by %s; stop that core first, or give this one its own credentials_dir", e.Dir, holder)
+}
+
+func (f FileBackend) inUse(file *os.File) error {
 	b := make([]byte, 32)
 	n, _ := file.ReadAt(b, 0)
-	if pid, err := strconv.Atoi(strings.TrimSpace(string(b[:n]))); err == nil && pid > 0 {
-		holder += fmt.Sprintf(" (process %d)", pid)
-	}
-	return fmt.Errorf("%s is in use by %s; stop that core first, or give this one its own credentials_dir", f.Dir, holder)
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b[:n])))
+	return &InUseError{Dir: f.Dir, PID: pid}
 }
 
 func writeHolder(file *os.File) error {

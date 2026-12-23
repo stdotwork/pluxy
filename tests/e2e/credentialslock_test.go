@@ -1,12 +1,35 @@
 package e2e
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestSecondServeOfARunningPluxySaysWhereItRunsAndHowToStopIt(t *testing.T) {
+	t.Parallel()
+	pluxy, config := filepath.Join(binDir, "pluxy"), filepath.Join(t.TempDir(), "config.json")
+	base, _, _ := startOnFreePort(t, pluxy, config, func(port int) []byte {
+		return fmt.Appendf(nil, `{"listen": "127.0.0.1:%d", "client_keys": [%q], "management_key": %q, "models": {"catalogue_refresh": false}}`, port, clientKey, managementKeyHash)
+	})
+	holder, err := os.ReadFile(filepath.Join(filepath.Dir(config), "credentials", ".lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, logs, err := startCoreBin(t, pluxy, config)
+	if err == nil {
+		t.Fatal("a second core started on the config of a running one")
+	}
+	want := "pluxy already runs at " + base + " (process " + strings.TrimSpace(string(holder)) + "): pluxy stop --config " + config + " stops it"
+	if !logs.contains(want) {
+		logs.mu.Lock()
+		t.Errorf("second core's log:\n%s\nwant a line with %q", strings.Join(logs.lines, "\n"), want)
+		logs.mu.Unlock()
+	}
+}
 
 func TestSecondCoreOnOneCredentialsFolderIsRefused(t *testing.T) {
 	t.Parallel()

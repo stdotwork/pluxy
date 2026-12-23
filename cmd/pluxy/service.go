@@ -414,7 +414,7 @@ func portFree(x *invocation, path, listen string) error {
 
 func portTaken(x *invocation, path, listen string, cause error) error {
 	taken := fmt.Sprintf("%s is in use by another program, so the service could not listen there (%v).", listen, cause)
-	st, answered := holderStatus(x, path)
+	_, st, answered := holderStatus(x, path)
 	switch {
 	case !answered:
 		return fmt.Errorf("%s Whatever holds it did not answer as the pluxy of %s, so pluxy cannot tell what it is: it may be pluxy serve in a terminal, the desktop app or another program. Stop it, then run pluxy service install again", taken, path)
@@ -430,17 +430,17 @@ func portTaken(x *invocation, path, listen string, cause error) error {
 	return fmt.Errorf("%s It is a pluxy that another program started and keeps the port for, as the desktop app does with its own pluxy. Stop that program, then run pluxy service install again", taken)
 }
 
-func holderStatus(x *invocation, path string) (management.Status, bool) {
+func holderStatus(x *invocation, path string) (target, management.Status, bool) {
 	var s management.Status
 	t, err := findCore(where{configFlag: path, getenv: configOnly(x)})
 	if err != nil {
-		return s, false
+		return t, s, false
 	}
 	ctx, cancel := context.WithTimeout(x.ctx, 2*time.Second)
 	defer cancel()
 	c := &management.Client{URL: t.url, Key: t.key, HTTP: t.http}
 	_, err = c.Call(ctx, http.MethodGet, "/status", nil, nil, &s)
-	return s, err == nil
+	return t, s, err == nil
 }
 
 func serviceControl(verb string) func(x *invocation) error {
