@@ -20,13 +20,15 @@ const (
 	LinkClosed = "closed"
 )
 
-// Device is a core linked to this one, its home.
+// Device is a core linked to this one, its home. Match is the phrase a person approved it by, and
+// empty for one that joined with a join code, whose ID is then Code.
 type Device struct {
 	ID       string     `json:"id"`
 	Name     string     `json:"name"`
 	OS       string     `json:"os,omitempty"`
 	Version  string     `json:"version,omitempty"`
 	Match    string     `json:"match"`
+	Code     string     `json:"code,omitempty"`
 	LinkedAt time.Time  `json:"linked_at"`
 	Online   bool       `json:"online"`
 	Since    *time.Time `json:"since,omitempty"`
@@ -99,10 +101,50 @@ type Linking struct {
 	Until *time.Time `json:"until,omitempty"`
 }
 
+// LinkingClosed is the reply to DELETE /devices/linking.
+type LinkingClosed struct {
+	Linking
+	CodesRevoked int `json:"codes_revoked,omitempty"`
+}
+
+// JoinCodePrefix starts every join code. POST /link takes a code in place of a home's address.
+const JoinCodePrefix = "pxj_"
+
+const (
+	JoinCodeMostComputers = 1000
+	JoinCodeLongest       = 30 * 24 * time.Hour
+)
+
+// JoinCode is a join code that still links computers, without the code itself: only the reply that
+// makes one holds that.
+type JoinCode struct {
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Computers int       `json:"computers"`
+	Joined    int       `json:"joined"`
+}
+
+// MakeJoinCodeRequest asks for a join code. Computers defaults to 1, and Seconds to 10 minutes, or
+// an hour for several computers. Address is one more address computers reach this home at, tried
+// before those it works out itself.
+type MakeJoinCodeRequest struct {
+	Computers int    `json:"computers,omitempty"`
+	Seconds   int    `json:"seconds,omitempty"`
+	Address   string `json:"address,omitempty"`
+}
+
+// JoinCodeReply holds the code itself in Join. It is a password: whoever has it can link a computer.
+type JoinCodeReply struct {
+	Code JoinCode `json:"code"`
+	Join string   `json:"join"`
+}
+
 type DevicesReply struct {
 	Linking  Linking       `json:"linking"`
 	Devices  []Device      `json:"devices"`
 	Requests []LinkRequest `json:"requests"`
+	Codes    []JoinCode    `json:"codes"`
 	Accounts []LentAccount `json:"accounts"`
 	HomeAddresses
 }
@@ -206,7 +248,18 @@ type LinkEnded struct {
 	Message string    `json:"message,omitempty"`
 }
 
-// LinkStatus is this core's link to a home.
+// LinkAddress is one address of the home this core knows, in the order it prefers them: Kind is as
+// in HomeAddress, or empty until the first connection for an address a person gave. Error says why
+// the address did not work when this core last looked for its home.
+type LinkAddress struct {
+	URL   string `json:"url"`
+	Kind  string `json:"kind,omitempty"`
+	Given bool   `json:"given,omitempty"`
+	InUse bool   `json:"in_use,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// LinkStatus is this core's link to a home. Home's address is the one last connected through.
 type LinkStatus struct {
 	State      string     `json:"state"`
 	CoreID     string     `json:"core_id"`
@@ -220,6 +273,7 @@ type LinkStatus struct {
 	LastError  string     `json:"last_error,omitempty"`
 	Ended      *LinkEnded `json:"ended,omitempty"`
 
+	Addresses    []LinkAddress `json:"addresses,omitempty"`
 	AccountsHere []AccountHere `json:"accounts_here,omitempty"`
 }
 
@@ -230,6 +284,7 @@ type AccountHere struct {
 	NotMoved string `json:"not_moved,omitempty"`
 }
 
+// LinkToHomeRequest links this core. Address is the home's address, or a join code made on it.
 type LinkToHomeRequest struct {
 	Address string `json:"address"`
 	Name    string `json:"name,omitempty"`
@@ -243,6 +298,8 @@ type UnlinkReply struct {
 }
 
 func DevicePath(id string) string { return "/devices/" + url.PathEscape(id) }
+
+func JoinCodePath(id string) string { return "/devices/codes/" + url.PathEscape(id) }
 
 func LinkRequestPath(id, verb string) string {
 	return "/devices/requests/" + url.PathEscape(id) + "/" + verb

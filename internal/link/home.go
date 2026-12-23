@@ -17,7 +17,7 @@ import (
 var (
 	ErrNotFound   = errors.New("not found")
 	ErrIsNode     = errors.New("this pluxy is linked to a home, so devices cannot link to it; pluxy unlink makes it standalone first")
-	ErrIsHome     = errors.New("this pluxy is a home: devices are linked to it, or it takes link requests; pluxy device remove and pluxy device close make it standalone first")
+	ErrIsHome     = errors.New("this pluxy is a home: devices are linked to it, or it takes link requests or has a join code; pluxy device remove and pluxy device close make it standalone first")
 	ErrClosed     = errors.New("this pluxy is not taking link requests now: run pluxy device add on it, then ask again")
 	ErrTooMany    = errors.New("too many link requests are waiting; approve or decline them on the home first")
 	ErrNotPending = errors.New("the link request was already answered")
@@ -31,6 +31,7 @@ type storedDevice struct {
 	Version     string     `json:"version,omitempty"`
 	TokenSHA256 string     `json:"token_sha256"`
 	Match       string     `json:"match"`
+	Code        string     `json:"code,omitempty"`
 	LinkedAt    time.Time  `json:"linked_at"`
 	LastSeen    *time.Time `json:"last_seen,omitempty"`
 	Address     string     `json:"address,omitempty"`
@@ -42,7 +43,9 @@ type storedDevice struct {
 }
 
 type devicesFile struct {
-	Devices []storedDevice `json:"devices"`
+	Devices   []storedDevice `json:"devices"`
+	OpenUntil time.Time      `json:"open_until,omitzero"`
+	Codes     []storedCode   `json:"codes,omitempty"`
 }
 
 type request struct {
@@ -61,6 +64,8 @@ type Home struct {
 	onChange func()
 	onUsage  func(device, name string, records []json.RawMessage) (int, error)
 	onMove   func(device, move string, account json.RawMessage) (string, error)
+	onOnline func()
+	onAsked  func(management.LinkRequest)
 
 	onLimited func(s HomeSettings, accounts []string) HomeSettings
 
@@ -71,24 +76,42 @@ type Home struct {
 	mu             sync.Mutex
 	stopped        bool
 	devices        *deviceStore
-	openUntil      time.Time
 	requests       map[string]*request
 	conns          map[string]*homeConn
 	statuses       map[string]management.DeviceStatus
+	storing        map[string]*sync.Mutex
 	lent           []json.RawMessage
 	lentRev        uint64
 	keep           []string
 	keys           []LentKey
 	sharedKeys     sharedCopy[HomeKeys]
 	sharedSettings sharedCopy[HomeSettings]
-	timer          *time.Timer
+
+	sharedAddresses sharedCopy[[]management.HomeAddress]
+
+	timer *time.Timer
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{},
-		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}}
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, storing: map[string]*sync.Mutex{},
+		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}, sharedAddresses: sharedCopy[[]management.HomeAddress]{equal: slices.Equal[[]management.HomeAddress]}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
+	h.resumeLinking()
 	return h
+}
+
+func (h *Home) resumeLinking() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch until := h.devices.openUntil; {
+	case until.IsZero():
+	case !h.open() || until.After(h.now().Add(maxOpen)):
+		h.devices.takeRequestsUntil(time.Time{})
+	default:
+		log.Printf("link: taking link requests until %s, as before this pluxy started again", until.Local().Format(time.TimeOnly))
+	}
+	h.expireCodes()
+	h.schedule()
 }
 
 func (h *Home) Broken() error { return h.devices.broken }
@@ -101,7 +124,7 @@ func (h *Home) LinkBlocker() error {
 	defer h.mu.Unlock()
 	h.sweep()
 	pending := slices.ContainsFunc(slices.Collect(maps.Values(h.requests)), func(r *request) bool { return r.answer.State == answerPending })
-	if len(h.devices.list) > 0 || h.open() || pending {
+	if len(h.devices.list) > 0 || h.open() || pending || len(h.goodCodes()) > 0 {
 		return ErrIsHome
 	}
 	return nil
@@ -117,11 +140,15 @@ func (h *Home) OnLinkedChange(f func(linked bool)) {
 }
 
 func (h *Home) putDevices(list []storedDevice) error {
+	return h.saveDevices(devicesFile{Devices: list, OpenUntil: h.devices.openUntil, Codes: h.devices.codes})
+}
+
+func (h *Home) saveDevices(f devicesFile) error {
 	was := len(h.devices.list) > 0
-	if err := h.devices.put(list); err != nil {
+	if err := h.devices.keep(f); err != nil {
 		return err
 	}
-	if now := len(list) > 0; now != was && h.onLinked != nil {
+	if now := len(f.Devices) > 0; now != was && h.onLinked != nil {
 		h.onLinked(now)
 	}
 	return nil
@@ -131,6 +158,28 @@ func (h *Home) OnAsk(f func(device, account string)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.onAsk = f
+}
+
+func (h *Home) OnOnline(f func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onOnline = f
+}
+
+func (h *Home) OnAsked(f func(management.LinkRequest)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onAsked = f
+}
+
+func (h *Home) AnyOnline() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.conns) > 0
+}
+
+func (h *Home) ShareAddresses(addresses []management.HomeAddress) {
+	h.share(func() bool { return h.sharedAddresses.share(slices.Clone(addresses)) })
 }
 
 func (h *Home) OnChange(f func()) {
@@ -146,10 +195,15 @@ func (h *Home) changed() {
 }
 
 func (h *Home) schedule() {
-	next := h.openUntil
+	next := h.devices.openUntil
 	for _, r := range h.requests {
 		if r.answer.State == answerPending && (next.IsZero() || r.view.ExpiresAt.Before(next)) {
 			next = r.view.ExpiresAt
+		}
+	}
+	for _, c := range h.devices.codes {
+		if c.good() && (next.IsZero() || c.ExpiresAt.Before(next)) {
+			next = c.ExpiresAt
 		}
 	}
 	if next.IsZero() || h.stopped {
@@ -169,11 +223,12 @@ func (h *Home) tick() {
 	if h.stopped {
 		return
 	}
-	if !h.openUntil.IsZero() && !h.open() {
-		h.openUntil = time.Time{}
+	if !h.devices.openUntil.IsZero() && !h.open() {
+		h.devices.takeRequestsUntil(time.Time{})
 		h.changed()
 	}
 	h.sweep()
+	h.expireCodes()
 	h.schedule()
 }
 
@@ -215,9 +270,12 @@ func (h *Home) recordKeys(id string, keys []LentKey) {
 	}
 }
 
-func (h *Home) setMissing(id string, extensions []string) {
+func (h *Home) setMissing(c *homeConn, id string, extensions []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.replacedLocked(id, c) {
+		return
+	}
 	i := h.devices.index(id)
 	if i < 0 || slices.Equal(extensions, h.devices.list[i].Missing) || (len(extensions) == 0 && len(h.devices.list[i].Missing) == 0) {
 		return
@@ -238,10 +296,10 @@ func (h *Home) Active() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sweep()
-	return h.devices.broken != nil || len(h.devices.list) > 0 || h.open() || len(h.requests) > 0
+	return h.devices.broken != nil || len(h.devices.list) > 0 || h.open() || len(h.requests) > 0 || len(h.goodCodes()) > 0
 }
 
-func (h *Home) open() bool { return h.now().Before(h.openUntil) }
+func (h *Home) open() bool { return h.now().Before(h.devices.openUntil) }
 
 func (h *Home) Descriptor() management.Descriptor {
 	d := management.Descriptor{CoreID: h.self.CoreID, Version: h.self.Version}
@@ -250,7 +308,7 @@ func (h *Home) Descriptor() management.Descriptor {
 	switch {
 	case h.open():
 		d.Name, d.Link = h.self.Name, management.LinkOpen
-	case len(h.devices.list) > 0 || h.devices.broken != nil:
+	case len(h.devices.list) > 0 || h.devices.broken != nil || len(h.goodCodes()) > 0:
 		d.Name, d.Link = h.self.Name, management.LinkClosed
 	}
 	return d
@@ -271,30 +329,31 @@ func (h *Home) Open(d time.Duration) (management.Linking, error) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.openUntil = h.now().Add(d).Truncate(time.Second)
+	h.devices.takeRequestsUntil(h.now().Add(d).UTC().Truncate(time.Second))
 	h.schedule()
 	h.changed()
 	return h.linking(), nil
 }
 
-func (h *Home) Close() management.Linking {
+func (h *Home) Close() management.LinkingClosed {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.openUntil = time.Time{}
+	ended := h.endCodes(codeRevoked, storedCode.good)
+	h.devices.takeRequestsUntil(time.Time{})
 	for _, r := range h.requests {
 		if r.answer.State == answerPending {
 			h.settle(r, answer{State: answerDeclined})
 		}
 	}
 	h.changed()
-	return h.linking()
+	return management.LinkingClosed{Linking: h.linking(), CodesRevoked: ended}
 }
 
 func (h *Home) linking() management.Linking {
 	if !h.open() {
 		return management.Linking{}
 	}
-	until := h.openUntil
+	until := h.devices.openUntil
 	return management.Linking{Open: true, Until: &until}
 }
 
@@ -305,17 +364,29 @@ func (h *Home) List() (management.DevicesReply, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sweep()
-	out := management.DevicesReply{Linking: h.linking(), Devices: []management.Device{}, Requests: []management.LinkRequest{}}
+	out := management.DevicesReply{Linking: h.linking(), Devices: []management.Device{}, Requests: h.waiting(), Codes: h.goodCodes()}
 	for _, d := range h.devices.list {
 		out.Devices = append(out.Devices, h.view(d))
 	}
+	return out, nil
+}
+
+func (h *Home) Waiting() []management.LinkRequest {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sweep()
+	return h.waiting()
+}
+
+func (h *Home) waiting() []management.LinkRequest {
+	out := []management.LinkRequest{}
 	for _, r := range h.requests {
 		if r.answer.State == answerPending {
-			out.Requests = append(out.Requests, h.requestView(r))
+			out = append(out, h.requestView(r))
 		}
 	}
-	slices.SortFunc(out.Requests, func(a, b management.LinkRequest) int { return a.AskedAt.Compare(b.AskedAt) })
-	return out, nil
+	slices.SortFunc(out, func(a, b management.LinkRequest) int { return a.AskedAt.Compare(b.AskedAt) })
+	return out
 }
 
 func (h *Home) requestView(r *request) management.LinkRequest {
@@ -327,7 +398,7 @@ func (h *Home) requestView(r *request) management.LinkRequest {
 }
 
 func (h *Home) view(d storedDevice) management.Device {
-	v := management.Device{ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, LinkedAt: d.LinkedAt,
+	v := management.Device{ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, Code: d.Code, LinkedAt: d.LinkedAt,
 		LastSeen: d.LastSeen, Address: d.Address, LimitedTo: d.LimitedTo}
 	if c := h.conns[d.ID]; c != nil {
 		since, seen := c.since, c.seen()
@@ -381,6 +452,9 @@ func (h *Home) ask(b askBody, address string) (askReply, error) {
 	h.requests[r.view.ID] = r
 	h.schedule()
 	h.changed()
+	if h.onAsked != nil {
+		h.onAsked(h.requestView(r))
+	}
 	log.Printf("link: %s (%s) asks to link from %s; match: %s", b.Name, b.OS, address, match)
 	return askReply{ID: r.view.ID, Secret: secret, Match: match, ExpiresAt: r.view.ExpiresAt}, nil
 }
@@ -476,14 +550,8 @@ func (h *Home) approve(id string, limit func(before *[]string) *[]string) (manag
 	token := "pxd_" + randomText(32)
 	d := storedDevice{ID: r.view.CoreID, Name: r.view.Name, OS: r.view.OS, Version: r.view.Version, TokenSHA256: hashOf(token),
 		Match: r.view.Match, LinkedAt: h.stamp(), Address: r.view.Address}
-	var before *[]string
-	if i := h.devices.index(d.ID); i >= 0 {
-		before = h.devices.list[i].LimitedTo
-	}
-	d.LimitedTo = limit(before)
-	devices := slices.DeleteFunc(slices.Clone(h.devices.list), func(o storedDevice) bool { return o.ID == d.ID })
-	devices = append(devices, d)
-	if err := h.putDevices(devices); err != nil {
+	d.LimitedTo = limit(h.devices.limitOf(d.ID))
+	if err := h.putDevices(append(h.devices.without(d.ID), d)); err != nil {
 		return management.Device{}, err
 	}
 	delete(h.statuses, d.ID)
@@ -595,9 +663,13 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 		}
 	}
 	h.changed()
+	online := h.onOnline
 	h.mu.Unlock()
 	if old != nil {
-		old.end("connected again")
+		go old.end("connected again")
+	}
+	if online != nil {
+		online()
 	}
 	return true
 }
@@ -617,10 +689,16 @@ func (h *Home) EndLocallyProxied() {
 	}
 }
 
-func (h *Home) disconnected(id string, c *homeConn) {
+func (h *Home) disconnected(id string, c *homeConn) (replaced bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.dropLocked(id, c)
+	return h.replacedLocked(id, c)
+}
+
+func (h *Home) replacedLocked(id string, c *homeConn) bool {
+	now := h.conns[id]
+	return now != nil && now != c
 }
 
 func (h *Home) dropLocked(id string, c *homeConn) {

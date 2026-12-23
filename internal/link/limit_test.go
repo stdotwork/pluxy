@@ -134,6 +134,27 @@ func TestALimitedDeviceThatLinksAgainStaysLimited(t *testing.T) {
 	}
 }
 
+func TestALimitedDeviceThatJoinsAgainWithACodeStaysLimited(t *testing.T) {
+	p := newPair(t)
+	lendWorkAndPlay(p.home)
+	p.approve(t, p.link(t).Match)
+	if _, err := p.home.Limit(nodeID, &[]string{"work"}); err != nil {
+		t.Fatal(err)
+	}
+	p.node.Stop()
+	eventually(t, "the device is offline", func() bool { return !list(t, p.home).Devices[0].Online })
+
+	again := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
+	again.Start()
+	t.Cleanup(again.Stop)
+	if s, err := again.Link(t.Context(), madeCode(t, p, 1).Join, ""); err != nil || s.State != management.LinkLinked {
+		t.Fatalf("joining again with a code: %+v, %v", s, err)
+	}
+	if limit, linked := p.home.LimitOf(nodeID); !linked || limit == nil || !slices.Equal(*limit, []string{"work"}) {
+		t.Fatalf("a device limited to work that joined again with a code gets %v, linked %v; want only work", limit, linked)
+	}
+}
+
 func TestADeviceRemovedWhileItIsSentAccountsIsLetGo(t *testing.T) {
 	p := newPair(t)
 	lendWorkAndPlay(p.home)
