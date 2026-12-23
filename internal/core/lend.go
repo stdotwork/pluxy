@@ -50,24 +50,26 @@ type lender struct {
 	c    *Core
 	wake chan struct{}
 
-	loans   map[string]loan
-	notLent map[string]string
-	failing map[string]string
-	retry   map[string]time.Time
-	sent    []json.RawMessage
-	kept    []string
-	keys    []link.LentKey
+	loans    map[string]loan
+	notLent  map[string]string
+	failing  map[string]string
+	retry    map[string]time.Time
+	renewing map[string]bool
+	sent     []json.RawMessage
+	kept     []string
+	keys     []link.LentKey
 
 	mu      sync.Mutex
 	view    []management.LentAccount
 	lent    map[string]string
 	asked   map[string]time.Time
 	pending map[string]bool
+	renewed map[string]bool
 	ready   chan struct{}
 }
 
 func newLender(c *Core) *lender {
-	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, loans: map[string]loan{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}, asked: map[string]time.Time{}, pending: map[string]bool{}, ready: make(chan struct{})}
+	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, loans: map[string]loan{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}, renewing: map[string]bool{}, asked: map[string]time.Time{}, pending: map[string]bool{}, renewed: map[string]bool{}, ready: make(chan struct{})}
 }
 
 func (l *lender) awaitFirstPass(most time.Duration) bool {
@@ -122,6 +124,31 @@ func (l *lender) takeAsked() map[string]bool {
 	return out
 }
 
+func (l *lender) renew(ctx context.Context, rec cred.Record) {
+	l.renewing[rec.ID] = true
+	l.c.bgWG.Go(func() {
+		renewed := l.c.creds.Rejected(ctx, rec.ID, rec.Version)
+		l.mu.Lock()
+		l.renewed[rec.ID] = renewed
+		l.mu.Unlock()
+		l.poke()
+	})
+}
+
+func (l *lender) takeRenewed() {
+	l.mu.Lock()
+	ended := l.renewed
+	l.renewed = map[string]bool{}
+	l.mu.Unlock()
+	for id, renewed := range ended {
+		delete(l.renewing, id)
+		if !renewed {
+			delete(l.loans, id)
+			delete(l.retry, id)
+		}
+	}
+}
+
 func (l *lender) run(ctx context.Context) {
 	t := time.NewTimer(time.Hour)
 	defer t.Stop()
@@ -150,6 +177,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 	now := time.Now()
 	next := now.Add(time.Hour)
 	defer l.publish()
+	l.takeRenewed()
 	if !creds.Sharing() {
 		clear(l.loans)
 		clear(l.notLent)
@@ -184,16 +212,10 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 			}
 			continue
 		}
-		if asked[rec.ID] {
-			if _, lent := l.loans[rec.ID]; lent {
-				if creds.Rejected(ctx, rec.ID, rec.Version) {
-					continue
-				}
-				delete(l.loans, rec.ID)
-				delete(l.retry, rec.ID)
-			}
-		}
 		cur, has := l.loans[rec.ID]
+		if has && asked[rec.ID] && !l.renewing[rec.ID] {
+			l.renew(ctx, rec)
+		}
 		if has && cur.version == rec.Version && !l.due(cur, now) {
 			next = earliest(next, relendAt(cur))
 			continue
