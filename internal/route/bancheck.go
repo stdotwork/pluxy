@@ -85,7 +85,7 @@ func (s *State) banHolds(id string, now time.Time) (held, due bool) {
 	switch {
 	case !ok || ban.pass:
 		return false, false
-	case ban.check.IsZero() || ban.check.After(now):
+	case ban.check.IsZero() || TimeLeft(ban.check, now) > 0:
 		return true, false
 	}
 	return false, true
@@ -94,7 +94,7 @@ func (s *State) banHolds(id string, now time.Time) (held, due bool) {
 func (s *State) dueBans(now time.Time, routes map[string]bool) map[string]uint64 {
 	out := map[string]uint64{}
 	for id, ban := range s.bans {
-		if !routes[id] || ban.pass || ban.check.IsZero() || ban.check.After(now) {
+		if !routes[id] || ban.pass || ban.check.IsZero() || TimeLeft(ban.check, now) > 0 {
 			continue
 		}
 		ban.check = now.Add(s.banCheckAfter(ban.class, ban.level))

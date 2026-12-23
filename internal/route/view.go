@@ -36,7 +36,7 @@ func (s *State) Runtime(a Account, now time.Time) Runtime {
 			continue
 		}
 		for i, b := range st.blocks {
-			if !b.until.After(now) {
+			if !b.running(now) {
 				continue
 			}
 			rt.Cooldowns = append(rt.Cooldowns, Cooldown{Scope: k.kind, Model: k.model, Kind: blockKinds[i], Until: b.until,
@@ -81,7 +81,7 @@ func (s *State) Reset(a Account, now time.Time) int {
 			continue
 		}
 		for _, b := range st.blocks {
-			if b.until.After(now) {
+			if b.running(now) {
 				n++
 			}
 		}

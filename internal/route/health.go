@@ -130,7 +130,7 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 		}
 		for i := range st.blocks {
 			b := &st.blocks[i]
-			if !b.until.After(now) || i == kindIndex(blockCooldown) && b.reason != nil && b.reason.Code == llm.CodeNotFound {
+			if !b.running(now) || i == kindIndex(blockCooldown) && b.reason != nil && b.reason.Code == llm.CodeNotFound {
 				continue
 			}
 			if top == nil || before(b, k, i, top, topKey, topKind) {
