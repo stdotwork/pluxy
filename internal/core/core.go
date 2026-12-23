@@ -183,6 +183,7 @@ type Core struct {
 	bgCtx    context.Context
 	bgCancel context.CancelFunc
 	bgWG     sync.WaitGroup
+	reloadWG sync.WaitGroup
 	bgMu     sync.Mutex
 	bgClosed bool
 
@@ -1398,6 +1399,7 @@ func (c *Core) Stop() {
 		c.upkeep.running.Wait()
 	}
 	c.moved.running.Wait()
+	c.reloadWG.Wait()
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
 	c.stopped = true
