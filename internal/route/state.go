@@ -47,6 +47,7 @@ type block struct {
 	until     time.Time
 	level     int
 	mark      uint64
+	prior     uint64
 	reason    *llm.Error
 	told      bool
 	window    int64
@@ -795,8 +796,10 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		until = now.Add(fixed)
 	default:
 		step := b.level
-		if b.running(now) && step > 0 {
-			step--
+		if b.running(now) {
+			step = max(step-1, 0)
+		} else {
+			b.prior = b.mark
 		}
 		d := base << step
 		if d <= 0 || d >= ceiling {
@@ -891,6 +894,8 @@ func (s *State) success(a *Account, model string, seq uint64, now time.Time) {
 					s.notify()
 				}
 				*b = block{}
+			} else if b.prior < seq {
+				b.level = 0
 			}
 			if !b.until.IsZero() || b.level > 0 {
 				empty = false
