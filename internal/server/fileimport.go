@@ -143,6 +143,7 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 		Input:     input,
 		Label:     fa.Label,
 		Reauth:    existing != nil,
+		OnlyHere:  given["only_here"] == "true",
 	}
 	if existing != nil {
 		req.Registration = existing.Registration

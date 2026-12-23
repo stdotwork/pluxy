@@ -294,8 +294,26 @@ on to its end.
 
 ## Moving a sign-in to the home
 
-A sign-in or an API key a device made itself stays its own. To give it to the home, run `pluxy account move-to-home
-<account>` on the device (or Move to home on the account's page in the panel). The move:
+A sign-in or an API key added on a device (`pluxy account add`, `pluxy account import`, `pluxy setup
+use-sign-in`, the panel) goes to the home by itself, so the person signs in once, on whichever
+computer is at hand. The account works on the device from the start. With the home away it stays the
+device's own, renewed there, and moves when the device next connects, also after restarts. Only one
+pluxy holds it at a time: it moves as below.
+
+`--only-here` (`only_here` in the API) keeps a new account on the device: it is never sent to the
+home, so no other computer can use it. `pluxy account set <account> only_here=false` sends it to the
+home later, and `only_here=true` keeps an account that has not gone yet; one the home has is the
+home's (409 `conflict`). An account that has not gone yet says why (`not_moved`, shown by `pluxy
+account list` and `pluxy account show`), such as an address no move may go to, a home that does not
+run the extension, or an extension that cannot lend the account back; it stays usable and renewed on
+the device. The device tries again when it connects, when the account or the home's settings change,
+and every 10 minutes (every minute when the home was not reached). A turned-off account waits until
+it is turned on.
+
+These stay the device's own until someone sends them: an account that was there before the device was
+linked, one brought by the CLIProxyAPI setup import, and, once the link ends, one that had not gone
+yet. Send one with `only_here=false`, or with `pluxy account move-to-home <account>` (or Move to home
+on the account's page in the panel), which moves it now and says how that went. The move:
 
 1. checks that the home is online and that its address is one a move may go to (below), then marks
    the account as moving: a moving sign-in is not refreshed by the device, so only one copy of its
@@ -345,8 +363,8 @@ account is this pluxy's own again and refreshes, and `move-to-home` fails with 5
 that cannot be read, or a reply that names no account) means the home may have taken
 the account, a sign-in's refresh token included, so the move is pending: `move-to-home` fails with 502
 `move_pending`, the account stays moving (a sign-in is not refreshed, as two holders refreshing one single-use token
-would break it) and the device finishes the move the next time it connects to that home, with the
-same `move` ID, so the home takes nothing twice. A move sent again ends only when the home's pluxy
+would break it) and the device finishes the move the next time it connects to that home, or within 5
+minutes while it stays connected, with the same `move` ID, so the home takes nothing twice. A move sent again ends only when the home's pluxy
 itself refuses it, with 409 `conflict` or 400 `invalid_request`, which it answers only after looking
 for that `move` among those it took; on any other answer (401, 403, 404, 413 included), when the link
 has ended, when the home's name no longer resolves or no connection to it can be made, or when the
@@ -364,7 +382,8 @@ account is this pluxy's own again, refreshed here:
   account the backup holds under that move ends with the backup's copy, and every other pending move
   is cancelled;
 - a new sign-in to the account (`pluxy account login`, or putting a sign-in on it when a new one turns
-  out to be for it): the move is cancelled, and the sign-in's reply says so (`move_cancelled`).
+  out to be for it): the move is cancelled, and the sign-in's reply says so (`move_cancelled`). An
+  account that goes to the home by itself then goes again, with the new sign-in.
 
 The device sends a move only while the account is still in it, so a move cancelled before it is
 sent sends nothing. One cancelled while it is on its way does not count as done: when the home took

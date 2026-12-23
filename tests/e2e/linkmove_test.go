@@ -850,7 +850,7 @@ func user(t *testing.T, n int) *oauthtest.Server {
 
 func pendingMove(t *testing.T, dev linkCore, front *failingFront, srv *oauthtest.Server, id string) {
 	t.Helper()
-	deviceLogin(t, dev.base, srv, id)
+	deviceLoginWith(t, dev.base, srv, map[string]any{"id": id, "only_here": true})
 	mode, _ := front.fail.Load().(string)
 	front.fail.Store("unsent")
 	defer front.fail.Store(mode)

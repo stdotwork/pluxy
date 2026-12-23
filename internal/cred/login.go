@@ -69,6 +69,7 @@ type LoginRequest struct {
 	Input         map[string]string
 	Reauth        bool
 	LoginProxyURL string
+	OnlyHere      bool
 }
 
 type LoginView struct {
@@ -84,6 +85,8 @@ type LoginView struct {
 
 	MoveCancelled bool `json:"move_cancelled,omitempty"`
 
+	ToHome bool `json:"to_home,omitempty"`
+
 	FromThisComputer bool `json:"from_this_computer"`
 }
 
@@ -91,6 +94,7 @@ type login struct {
 	id, account, method string
 	name, extension     string
 	reauth              bool
+	onlyHere, toHome    bool
 	registration        string
 	label               string
 	fields              route.Account
@@ -110,7 +114,7 @@ type login struct {
 }
 
 func (l *login) view() LoginView {
-	return LoginView{ID: l.id, Account: l.account, Name: l.name, Extension: l.extension, Method: l.method, State: l.state, Prompt: l.prompt, Error: l.err, SameAs: l.sameAs, MoveCancelled: l.moveCancelled}
+	return LoginView{ID: l.id, Account: l.account, Name: l.name, Extension: l.extension, Method: l.method, State: l.state, Prompt: l.prompt, Error: l.err, SameAs: l.sameAs, MoveCancelled: l.moveCancelled, ToHome: l.toHome}
 }
 
 func (l *login) notifyFirst() {
@@ -171,7 +175,7 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	if err := checkLoginInputs(info.ID, info.LoginMethods[mi], req.Input); err != nil {
 		return LoginView{}, err
 	}
-	l := &login{account: id, extension: ext, method: req.Method, reauth: req.Reauth, fields: req.Account, label: req.Label, first: make(chan struct{}), state: LoginPending}
+	l := &login{account: id, extension: ext, method: req.Method, reauth: req.Reauth, onlyHere: req.OnlyHere, fields: req.Account, label: req.Label, first: make(chan struct{}), state: LoginPending}
 	m.mu.Lock()
 	m.dropOldLogins()
 	if fresh {
@@ -353,14 +357,26 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	if label == "" {
 		label = g.Label
 	}
-	rec, err := m.store.Create(Record{ID: l.account, Extension: l.extension, State: StateActive, Label: label, Named: l.label != "", ProviderLabel: g.Label,
-		Identity: g.Identity, Account: fields, Credential: *g.Credential})
+	rec, err := m.createLogin(Record{ID: l.account, Extension: l.extension, State: StateActive, Label: label, Named: l.label != "", ProviderLabel: g.Label,
+		Identity: g.Identity, Account: fields, Credential: *g.Credential}, l.onlyHere)
 	if err != nil {
 		return err
 	}
+	m.mu.Lock()
+	l.toHome = rec.ToHome != ""
+	m.mu.Unlock()
 	log.Printf("credentials: account %s added", route.LogName(rec.ID, rec.Name()))
 	m.changed()
 	return nil
+}
+
+func (m *Manager) createLogin(r Record, onlyHere bool) (Record, error) {
+	m.leaseMu.Lock()
+	defer m.leaseMu.Unlock()
+	if !onlyHere {
+		r.ToHome = m.leaseHome
+	}
+	return m.store.Create(r)
 }
 
 func (r *Record) take(g *protocol.Grant) {
@@ -401,7 +417,8 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) (bool,
 		delete(m.renewals, id)
 		m.mu.Unlock()
 		log.Printf("credentials: account %s signed in again", route.LogName(id, cur.Name()))
-		if cur.Moving != nil {
+		stays := cur.Moving != nil && cur.ToHome == ""
+		if stays {
 			log.Printf("credentials: account %s: the new sign-in cancelled its move to home %s; this pluxy keeps it and refreshes it", route.LogName(id, cur.Name()), cur.Moving.Home)
 		}
 		if m.onReauth != nil {
@@ -409,7 +426,7 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) (bool,
 		}
 		m.changed()
 		m.credentialChanged(id)
-		return cur.Moving != nil, nil
+		return stays, nil
 	}
 }
 

@@ -32,7 +32,7 @@ func runAccountShow(x *invocation) error {
 			{"PUBLIC ID", dash(a.PublicID)},
 			{"EXTENSION", dash(a.Extension)},
 			{"ACCESS", accountview.Access(a.Kind)},
-			{"SOURCE", accountSource(a.Source)},
+			{"SOURCE", accountSource(a)},
 			{"DISABLED", yesNo(a.Disabled)},
 			{"HEALTH", health},
 			{"WHY", accountview.HealthWhy(a.Health)},
@@ -40,6 +40,9 @@ func runAccountShow(x *invocation) error {
 			{"QUOTA", quotaCell(a.Quota)},
 			{"PRIORITY", strconv.Itoa(a.Priority)},
 			{"ACTIVE REQUESTS", strconv.Itoa(a.ActiveRequests)},
+		}
+		if a.NotMoved != "" {
+			rows = append(rows, []string{"NOT AT HOME YET", a.NotMoved})
 		}
 		if a.Moving != nil {
 			rows = append(rows, []string{"MOVING", "to home " + a.Moving.Home + " since " + a.Moving.Since.Local().Format(time.DateTime)})

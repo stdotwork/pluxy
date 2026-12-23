@@ -1392,7 +1392,9 @@ single-use refresh token sign each other out. In order, core:
    is active and turned on and pluxy got its credential after the file was last written; otherwise the file's replaces it;
 3. reads the file again; when the tool renewed it meanwhile, core takes the renewed one too (once);
 4. [connects](#connect-and-disconnect-a-coding-tool) the tool to core, which leaves the file's
-   ChatGPT sign-in in it but unused: the tool sends pluxy's key, and a disconnect puts the file back.
+   ChatGPT sign-in in it but unused: the tool sends pluxy's key, and a disconnect puts the file back;
+5. on a device, lets a newly added account go to the home, unless the optional JSON body says
+   `{"only_here": true}`. After a step that failed, the account stays on this pluxy.
 
 It replies 200 with `{"account", "connected", "problem"}` once the account is in pluxy: `connected` is
 what `connect` replies, and `problem`, when a later step failed, says which and what to do (press
@@ -1772,7 +1774,7 @@ An account is one way into a provider: a sign-in or an API key.
 | `GET /accounts` | `{"accounts": [...]}`: every account (see [Account fields](#account-fields)). The query `extension=<ID>`, `health=<state>` and `kind=<kind>` keep only the accounts that fit all of those given (`kind` is the credential's kind, `oauth`, `api_key` or an extension's own; `subscription` and `key` stand for `oauth` and `api_key`); one that fits nothing gives an empty list |
 | `GET /accounts/{id}` | `{"account": {...}}`: one account, as `GET /accounts` shows it. 404 `not_found` for an ID no account has |
 | `GET /login-methods` | `{"extensions": [{"extension", "methods"}]}`: how each extension core has loaded can add an account, from its kept `describe` reply, so its program need not run. A method has `method` (the name a sign-in call uses), `kind` (`browser`, `device` or `api_key`), `access` (`subscription` or `key`, as the extension declares it; absent when it does not), `label`, `about` (what the method is for, for people; absent when the extension does not say), `more` (`true` for a method most people never need) and `inputs`; each input has `name`, `label`, `secret` (the value is to be hidden as typed) and `optional` |
-| `POST /accounts` | Starts a sign-in that adds an account, and replies 202 with `{"login": {...}}`; see [Sign-ins](#sign-ins) |
+| `POST /accounts` | Starts a sign-in that adds an account, and replies 202 with `{"login": {...}}`; see [Sign-ins](#sign-ins). On a device the account then goes to the home by itself; `"only_here": true` keeps it on this pluxy, as it does in `POST /accounts/import` and, as a form field, in `POST /codex/import` and `POST /vertex/import` |
 | `POST /accounts/{id}/login` | `{"method", "input", "login_proxy_url"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `in_config` for an account set in the config; 409 `conflict` for an account lent by this pluxy's home; 409 `login_running`, with the running sign-in's ID in `error.login`, while a sign-in for the account runs |
 | `PATCH /accounts/{id}` | Changes an account; see below |
 | `DELETE /accounts/{id}` | Removes an account added by a login: 204. 409 `in_config` for an account set in the config; 409 `conflict` for an account lent by this pluxy's home (it goes when the link ends) |
@@ -1810,6 +1812,7 @@ An account's credential goes only to the extension the account belongs to, the o
 | --- | --- |
 | `disabled` | `true` or `false` |
 | `label` | The account's name for people: trimmed, one line, at most 64 characters (400 otherwise). `""` or `null` takes it away, which leaves the last label the provider gave the account (an imported credential file's e-mail address, for example), or none when it never gave one. An account with no provider's label on record treats its label as the provider's. An account set in the config has no label (its `id` is its name): 409 `conflict` |
+| `only_here` | On a device, for its own account: `false` sends the account to the home by itself, `true` keeps it on this pluxy ([link.md](link.md#moving-a-sign-in-to-the-home)). 409 `conflict` for one the home has or may have already, and for `false` on a pluxy linked to no home |
 | `api_key` | A new API key for an account whose credential is an API key: it replaces the stored key. It is what a change of address carries (below). 400 `invalid_request` for an account that signs in another way, and for an account set in the config, whose key changes only in the file |
 | `settings` | The extension's settings for the account, an object that replaces all of its settings (core passes them to the extension as they are); `null` removes them. A placeholder as `GET /accounts` shows it is accepted only where that secret is now: a list item may move within its list, a placeholder anywhere else is 400 `invalid_request`, and one that matches no secret the account's settings hold now (or that was made before core restarted) is 409 `conflict` |
 | `priority`, `weight`, `quota_only`, `spend_paid_usage`, `disable_cooling`, `max_concurrency`, `request_retry`, `prefix`, `models`, `excluded_models`, `model_alias`, `proxy_url`, `headers`, `timeouts` | The account's routing fields, by their config names ([Accounts](config.md#accounts)); `null` sets one back to its default. `quota_only` `false` (or `null`) for an account of a quota reader is 400 `invalid_request`: its accounts only show their quota |
@@ -1858,6 +1861,8 @@ when the file no longer holds the account; and with 422 `refused` when the edite
 | `created_at`, `updated_at`, `version`, `expires_at`, `refreshable`, `renewal_error` | The credential's record for an account added by a login |
 | `serves_until` | For an account added by a login whose renewal the provider refused (`reauth_required`) and that still serves requests with its access token, when that token expires and routing holds it. Absent otherwise |
 | `moving` | For a device's own sign-in with a move to its home pending ([link.md](link.md#moving-a-sign-in-to-the-home)), `{"home", "since"}`: the home's core id and when the move started. Its refresh is paused until the home confirms the move. Absent otherwise |
+| `only_here` | On a device, for its own account: `true` when it stays on this pluxy, `false` when it goes to the home by itself. Absent for a lent or moving account and on a pluxy linked to no home |
+| `not_moved` | For an account with `only_here` `false`, why it is not at the home yet and, where a person can do something, what would fix it. The account works and renews here meanwhile |
 
 `health`:
 
@@ -1995,7 +2000,7 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
   `POST /logins/{id}/update-account` can put it on that account instead. On a device the same holds
   for an account its home lends and that works there: the sign-in ends `same_account` with no
   `same_as`, since only the home changes that account.
-- A `login` is `{"id", "account", "name", "extension", "method", "state", "prompt", "error", "same_as", "move_cancelled", "from_this_computer"}`; `name` is the account's name once `state` is `done`. `move_cancelled` is `true` when the new sign-in went to an account with a move to the home pending, which it cancelled: the account is this pluxy's own again and refreshes here ([link.md](link.md#moving-a-sign-in-to-the-home)); absent otherwise. `state` is
+- A `login` is `{"id", "account", "name", "extension", "method", "state", "prompt", "error", "same_as", "move_cancelled", "to_home", "from_this_computer"}`; `name` is the account's name once `state` is `done`. `move_cancelled` is `true` when the new sign-in went to an account with a move to the home pending, which it cancelled: the account is this pluxy's own again and refreshes here ([link.md](link.md#moving-a-sign-in-to-the-home)); absent otherwise. `to_home` is `true` when the account was added on a device and goes to its home by itself; absent otherwise. `state` is
   `pending`, `done`, `failed` or `cancelled`. `prompt` is what the sign-in needs now: an address to
   open, a code to type, or fields to fill in.
 - `from_this_computer` is `true` when the call that reads the sign-in came from the computer core

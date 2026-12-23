@@ -31,6 +31,7 @@ type Record struct {
 	ID            string              `json:"id"`
 	Extension     string              `json:"extension"`
 	Home          string              `json:"home,omitempty"`
+	ToHome        string              `json:"to_home,omitempty"`
 	PublicID      string              `json:"public_id,omitempty"`
 	Registration  string              `json:"registration"`
 	Version       uint64              `json:"version"`

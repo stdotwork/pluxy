@@ -63,6 +63,9 @@ func (c *Core) moveAccountToHome(ctx context.Context, id string) (management.Mov
 	if s.State != management.LinkLinked || s.Home == nil {
 		return management.MoveToHomeReply{}, link.ErrNotLinked
 	}
+	if rec, ok := c.creds.Record(id); ok && rec.Home == s.Home.CoreID {
+		return management.MoveToHomeReply{Account: id, Home: *s.Home}, nil
+	}
 	if s.Connection != management.ConnectionOnline {
 		return management.MoveToHomeReply{}, fmt.Errorf("%w: the home is not online, so nothing was moved", link.ErrUnreachable)
 	}
@@ -201,10 +204,8 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 	switch {
 	case err != nil && refused(err):
 		c.abortMove(id, move, rec.Name())
-		log.Printf("link: account %s: the home did not take the move (%v); it stays here and refreshes again", name, err)
 		return management.MoveToHomeReply{}, &moveRefusedError{cause: err}
 	case err != nil:
-		log.Printf("link: account %s: the home did not confirm the move (%v); it stays paused and finishes when the home confirms it", name, err)
 		return management.MoveToHomeReply{}, &movePendingError{cause: err}
 	}
 	lease, _ := c.lender.lease(ctx, rec)
@@ -214,8 +215,8 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 		return management.MoveToHomeReply{}, fmt.Errorf("%w: it was removed here while it moved; the home %s has it as %s and lends it back", err, home.Name, homeID)
 	case errors.Is(err, cred.ErrMoveEnded):
 		log.Printf("link: account %s: the home took it as %s, but its move was cancelled here meanwhile; this pluxy keeps its own copy", name, homeID)
-		return management.MoveToHomeReply{}, fmt.Errorf("%w: the home %s took account %q as %s, but its move was cancelled here meanwhile, by a new sign-in or credential, or this pluxy linking to another home or becoming one: this pluxy keeps its own copy and refreshes it, and the home keeps the copy it took, so both now hold the account: remove it on the home, or remove it here and use the home's",
-			cred.ErrConflict, home.Name, id, homeID)
+		return management.MoveToHomeReply{}, fmt.Errorf("%w: the home %s took account %q as %s, but %w meanwhile, by a new sign-in or credential, or this pluxy linking to another home or becoming one: this pluxy keeps its own copy and refreshes it, and the home keeps the copy it took, so both now hold the account: remove it on the home, or remove it here and use the home's",
+			cred.ErrConflict, home.Name, id, homeID, cred.ErrMoveEnded)
 	case err != nil:
 		log.Printf("error: link: account %s: the home took it as %s, but this pluxy could not remove its own copy: %v", name, homeID, err)
 		return management.MoveToHomeReply{}, fmt.Errorf("the home %s has the account as %s, but this pluxy could not remove its own copy (%w); that copy stays paused and is removed the next time this pluxy connects to the home", home.Name, homeID, err)
@@ -229,21 +230,6 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 func (c *Core) abortMove(id, move, name string) {
 	if err := c.creds.AbortMove(id, move); err != nil {
 		log.Printf("error: link: account %s: could not resume its refresh after the home did not take the move: %v", route.LogName(id, name), err)
-	}
-}
-
-func (c *Core) resumeMoves() {
-	s := c.node.Status()
-	if s.State != management.LinkLinked || s.Home == nil {
-		return
-	}
-	for _, r := range c.creds.Moving() {
-		if r.Moving.Home != s.Home.CoreID {
-			continue
-		}
-		if _, err := c.sendMove(c.bgCtx, r.ID, r.Moving.Move, *s.Home, link.HomeDeclinedMove); err != nil {
-			log.Printf("link: account %s: sending its move to the home again: %v", route.LogName(r.ID, r.Name()), err)
-		}
 	}
 }
 
@@ -373,7 +359,7 @@ func (c *Core) takeOver(ctx context.Context, raws []json.RawMessage) (management
 
 func (c *Core) handleMoves(m *server.Management) {
 	m.Handle("POST /accounts/{id}/move-to-home", func(w http.ResponseWriter, r *http.Request) {
-		reply, err := c.moveAccountToHome(r.Context(), r.PathValue("id"))
+		reply, err := c.homeBound.moveNow(r.Context(), r.PathValue("id"))
 		if writeMoveError(w, err) {
 			return
 		}

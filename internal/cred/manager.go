@@ -1253,6 +1253,11 @@ func (m *Manager) SetLeaseHome(home string) error {
 		}
 	}
 	for _, r := range m.store.List() {
+		if r.ToHome != "" && r.ToHome != home {
+			if _, err := m.setToHome(r.ID, ""); err != nil && !errors.Is(err, ErrNotFound) {
+				errs = append(errs, err)
+			}
+		}
 		if r.Home == "" || r.Home == home {
 			continue
 		}

@@ -66,7 +66,7 @@ func (c *Core) startLink() {
 	c.creds.OnLeaseRefused(c.node.Ask)
 	c.node.OnOnline(func() {
 		c.creds.AskAgain()
-		go c.resumeMoves()
+		c.homeBound.again()
 	})
 	c.home.OnMove(c.homeAcceptsMove)
 	c.useHomeKeys(c.node.HomeKeys())
@@ -78,6 +78,11 @@ func (c *Core) startLink() {
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
 	c.node.OnChange(func() { c.publishLinkChange(management.EventLinkChanged) })
 	c.node.Start()
+	c.bgWG.Add(1)
+	go func() {
+		defer c.bgWG.Done()
+		c.homeBound.run(c.bgCtx)
+	}()
 	c.bgWG.Add(1)
 	go func() {
 		defer c.bgWG.Done()

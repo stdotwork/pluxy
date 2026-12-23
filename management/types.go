@@ -266,6 +266,8 @@ type Account struct {
 	ExpiresAt       int64              `json:"expires_at,omitempty"`
 	ServesUntil     *time.Time         `json:"serves_until,omitempty"`
 	Moving          *AccountMoving     `json:"moving,omitempty"`
+	OnlyHere        *bool              `json:"only_here,omitempty"`
+	NotMoved        string             `json:"not_moved,omitempty"`
 	Refreshable     bool               `json:"refreshable"`
 	RenewalError    *llm.Error         `json:"renewal_error,omitempty"`
 	CreatedAt       *time.Time         `json:"created_at,omitempty"`
@@ -390,6 +392,7 @@ type AddAccountRequest struct {
 	QuotaOnly     bool              `json:"quota_only,omitempty"`
 	ProxyURL      string            `json:"proxy_url,omitempty"`
 	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
+	OnlyHere      bool              `json:"only_here,omitempty"`
 }
 
 type LoginAgainRequest struct {
@@ -403,8 +406,9 @@ type LoginInputRequest struct {
 }
 
 type AuthImportRequest struct {
-	Name    string `json:"name"`
-	Content string `json:"content"`
+	Name     string `json:"name"`
+	Content  string `json:"content"`
+	OnlyHere bool   `json:"only_here,omitempty"`
 }
 
 type AuthImported struct {
@@ -879,6 +883,10 @@ type SetupSignIn struct {
 	From     string `json:"from"`
 	Label    string `json:"label"`
 	Movable  bool   `json:"movable,omitempty"`
+}
+
+type UseSignInRequest struct {
+	OnlyHere bool `json:"only_here,omitempty"`
 }
 
 type SignInMoved struct {

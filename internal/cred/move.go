@@ -56,13 +56,60 @@ func (m *Manager) StartMove(id, home, move string) (Record, error) {
 }
 
 func (m *Manager) Moving() []Record {
+	return m.which(func(r Record) bool { return r.Moving != nil })
+}
+
+func (m *Manager) ToHome() []Record {
+	return m.which(func(r Record) bool { return r.ToHome != "" && r.Home == "" && r.Moving == nil })
+}
+
+func (m *Manager) which(match func(Record) bool) []Record {
 	var out []Record
 	for _, r := range m.store.List() {
-		if r.Moving != nil {
+		if match(r) {
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+var ErrNoHome = errors.New("this pluxy is linked to no home")
+
+func (m *Manager) SetOnlyHere(id string, only bool) (Record, error) {
+	m.leaseMu.Lock()
+	defer m.leaseMu.Unlock()
+	if only {
+		return m.setToHome(id, "")
+	}
+	if m.leaseHome == "" {
+		return Record{}, fmt.Errorf("%w: %w, so account %q stays here", ErrConflict, ErrNoHome, id)
+	}
+	return m.setToHome(id, m.leaseHome)
+}
+
+func (m *Manager) setToHome(id, home string) (Record, error) {
+	for {
+		cur, ok := m.store.Get(id)
+		switch {
+		case !ok:
+			return Record{}, noAccount(id)
+		case cur.Home != "":
+			return cur, fmt.Errorf("%w: account %q is your home's already, which lends it to this pluxy: to have it on this computer only, remove it on the home, then sign in to it here and keep it here (only_here)", ErrConflict, id)
+		case cur.Moving != nil && home == "" && cur.Moving.Home == m.leaseHome:
+			return cur, fmt.Errorf("%w: account %q is on its way to your home, which may have it already; it finishes when the home confirms it", ErrConflict, id)
+		case cur.ToHome == home:
+			return cur, nil
+		}
+		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) { r.ToHome = home })
+		if errors.Is(err, ErrStale) {
+			continue
+		}
+		if err != nil {
+			return next, err
+		}
+		m.changed()
+		return next, nil
+	}
 }
 
 var ErrMoveEnded = errors.New("its move was cancelled here")
@@ -126,7 +173,7 @@ func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) erro
 		}
 		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.Home, r.Credential = cur.Moving.Home, *lease
-			r.Moving, r.Renewing, r.MovedFrom = nil, nil, nil
+			r.ToHome, r.Moving, r.Renewing, r.MovedFrom = "", nil, nil, nil
 		})
 		if errors.Is(err, ErrStale) {
 			continue
@@ -222,7 +269,7 @@ func (m *Manager) acceptMove(device, move string, r Record) (string, bool, error
 		return "", false, fmt.Errorf("%w: account %q is set in core's config", ErrConflict, r.ID)
 	}
 	if err := m.clashLocked(r.ID, nil); err != nil {
-		return "", false, fmt.Errorf("%w: this pluxy already has an account %q: %v", ErrConflict, r.ID, err)
+		return "", false, fmt.Errorf("%w: this pluxy already has another account %q: %v; remove it on the device and add it there again with an ID of its own", ErrConflict, r.ID, err)
 	}
 	for _, s := range m.store.List() {
 		if s.Credential.RefreshToken != "" && s.Credential.RefreshToken == r.Credential.RefreshToken {
@@ -230,7 +277,7 @@ func (m *Manager) acceptMove(device, move string, r Record) (string, bool, error
 		}
 	}
 	rec := r
-	rec.Home, rec.Account, rec.Moving, rec.Renewing = "", a, nil, nil
+	rec.Home, rec.ToHome, rec.Account, rec.Moving, rec.Renewing = "", "", a, nil, nil
 	rec.State, rec.Reason, rec.Disabled = StateActive, "", false
 	rec.MovedFrom = &MovedFrom{Device: device, Move: move, At: m.now().UTC()}
 	next, err := m.store.Create(rec)

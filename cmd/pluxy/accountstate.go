@@ -44,8 +44,8 @@ func runAccountList(x *invocation) error {
 			case a.Health.NextCheck != nil:
 				until = "tries again " + a.Health.NextCheck.Local().Format(time.DateTime)
 			}
-			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), accountview.Access(a.Kind), accountSource(a.Source), health, quotaCell(a.Quota), until,
-				accountview.HealthWhy(a.Health), accountview.HealthFix(a.ID, a.Extension, a.Health.Action)})
+			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), accountview.Access(a.Kind), accountSource(a), health, quotaCell(a.Quota), until,
+				accountWhy(a), accountview.HealthFix(a.ID, a.Extension, a.Health.Action)})
 		}
 		x.table(rows)
 	})
@@ -53,11 +53,23 @@ func runAccountList(x *invocation) error {
 
 const movingWords = "moving to home, refresh paused until the home confirms"
 
-func accountSource(source string) string {
-	if source == "home" {
-		return "from home"
+func accountWhy(a management.Account) string {
+	if why := accountview.HealthWhy(a.Health); why != "-" || a.NotMoved == "" {
+		return why
 	}
-	return source
+	return a.NotMoved
+}
+
+func accountSource(a management.Account) string {
+	switch {
+	case a.Source == "home":
+		return "from home"
+	case a.OnlyHere != nil && *a.OnlyHere:
+		return a.Source + ", only on this computer"
+	case a.OnlyHere != nil:
+		return a.Source + ", goes to your home"
+	}
+	return a.Source
 }
 
 func accountSwitch(verb string, disabled bool, summary string) command {

@@ -766,6 +766,7 @@ Claude Code keeps it in the Keychain, the message says to sign in with
 [`pluxy account add pluxy/claude`](#pluxy-account-add-provider) instead. It
 prints the account that now holds the sign-in, the tool it connected, and any step that failed and what to do; see
 [`POST /setup/sign-ins/{from}/use`](management-api.md#use-a-sign-in-found-on-this-computer).
+On a computer linked to a home the account then goes to the home; `--only-here` keeps it here.
 
 ### `pluxy setup scan`
 
@@ -946,6 +947,7 @@ needs nothing beyond the `--input` values reads nothing from standard input.
 | `--login-proxy <value>` | sign in through this proxy (an http, https, socks5 or socks5h URL, or direct for none); it is used for this sign-in only |
 | `--method <method>` | the sign-in method, one of those pluxy account methods lists for the extension (default: the extension's only one) |
 | `--no-wait` | print the sign-in's address or code and the command that finishes it, then stop, leaving it running in core |
+| `--only-here` | on a computer linked to a home: keep the account on this computer instead of giving it to the home, which lends it to your other computers ([link.md](link.md#moving-a-sign-in-to-the-home)) |
 | `--quota-only` | only show this account's quota and route no requests to it |
 | `--update-existing` | when the sign-in is for an account pluxy already has, put it on that account instead of adding none |
 
@@ -1010,11 +1012,11 @@ Renew an account's credential now.
 
 ### `pluxy account move-to-home <id>`
 
-Move a sign-in or an API key this pluxy holds itself to its home: the home keeps it (a sign-in with its refresh token) and lends it back to this pluxy, where it goes on working and is never refreshed again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused (exit 2) over plain `http` unless the address is this computer or one a network method encrypts (with Tailscale running here with its own network interface, not userspace networking, a machine on the tailnet, by its address or its MagicDNS name, so the home's Tailscale share works), and for an account whose `proxy_url` or a setting names this computer while the home is on another one. Prints the home's name and the ID it keeps the account under. When the home's pluxy answers without taking it (it has that account turned off or gave its ID to another one, does not run its extension, no longer knows this device, or is too old to take moves), the command fails, says why, and the account stays here, refreshing again. When the move was sent but the home did not confirm it, the command fails and says the move is pending: the account stays moving (a sign-in is not refreshed) until the home confirms it on the next connect, and `pluxy account list` and `pluxy account show` mark it as moving. When a new sign-in cancels the move while it is on its way, the command fails and says the home took a copy, which it keeps beside this pluxy's.
+Move a sign-in or an API key this pluxy holds itself to its home now. An account added while this pluxy is linked goes there by itself; for one that has gone already, the command says where it is. The home keeps it (a sign-in with its refresh token) and lends it back to this pluxy, where it goes on working and is never refreshed again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused (exit 2) over plain `http` unless the address is this computer or one a network method encrypts (with Tailscale running here with its own network interface, not userspace networking, a machine on the tailnet, by its address or its MagicDNS name, so the home's Tailscale share works), and for an account whose `proxy_url` or a setting names this computer while the home is on another one. Prints the home's name and the ID it keeps the account under. When the home's pluxy answers without taking it (it has that account turned off or gave its ID to another one, does not run its extension, no longer knows this device, or is too old to take moves), the command fails, says why, and the account stays here, refreshing again. When the move was sent but the home did not confirm it, the command fails and says the move is pending: the account stays moving (a sign-in is not refreshed) until the home confirms it on the next connect, and `pluxy account list` and `pluxy account show` mark it as moving. When a new sign-in cancels the move while it is on its way, the command fails and says the home took a copy, which it keeps beside this pluxy's.
 
 ### `pluxy account set <id> <name=value>...`
 
-Change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled back), or `api_key=-` (reads a new API key from standard input, with echo off on a terminal; a key on the command line is refused with exit 2).
+Change an account: disabled (true or false), only_here (on a computer linked to a home, true: it stays on this computer; false: it goes to the home by itself), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled and only_here back), or `api_key=-` (reads a new API key from standard input, with echo off on a terminal; a key on the command line is refused with exit 2).
 
 For an account set in core's config file, core writes the change into that account's entry in the
 file and keeps the rest of the file as it was; such an account takes no label, and its ID and key
@@ -1027,6 +1029,7 @@ Add an account from a credential file: a Google service account key (a JSON obje
 
 | Flag | What it does |
 | --- | --- |
+| `--only-here` | on a computer linked to a home: keep the account on this computer instead of giving it to the home |
 | `--location <region>` | Vertex region for a Google service account key, such as `us-central1` (default: `global`); exits 2 for any other kind of file |
 
 ### `pluxy account list`
