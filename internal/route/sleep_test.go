@@ -160,3 +160,19 @@ func TestAUsedUpAccountIsCheckedWithItsProviderAfterSleep(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAccountThatDidNotAnswerGetsItsTurnsBackAfterSleep(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b")...)
+	h.now = time.Now()
+	h.on("a", noAnswer(), ok())
+	h.runOK("m")
+	h.wantAttempts("a", "b")
+	h.sleepComputer(59 * time.Second)
+	if n := h.triesOf("a", 4, 0); n != 0 {
+		t.Errorf("a got %d of 4 requests with a second of its rest left, want 0", n)
+	}
+	h.sleepComputer(time.Second)
+	if n := h.triesOf("a", 4, 0); n != 2 {
+		t.Errorf("a got %d of 4 requests once its rest was over, want its turns back", n)
+	}
+}

@@ -300,6 +300,13 @@ reading with no window for the block leaves it. A quota block shorter than the c
 minutes) is left to run out, and so is a rate limit, except that the check of a rate limit longer
 than the interval reads usage too.
 
+An account whose upstream takes a request and sends nothing back until the request times out goes
+last for a minute: pluxy uses it only for requests no other account can take, so an only account, or
+one a request pins, is still tried. When the minute is over, one request at a time goes to it while
+the others go elsewhere. Any answer ends this; another timeout makes it last twice as long, up to 5
+minutes. `pluxy account list` says until when, and `pluxy account clear <id>` ends it. It does not
+apply when `transient_error_cooldown_ms` is set to something other than `0`.
+
 When one provider's upstream fails `pause_provider_after` times in a row, counting every account
 that sends to it, pluxy stops sending it requests for a minute. An account that fails several times
 in one request (every member of a [model pool](#model-pools), or a retry round) counts once, unless

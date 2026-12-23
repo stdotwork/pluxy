@@ -1890,6 +1890,9 @@ due. For a `banned` account it is when core next checks whether the provider too
 4 and 8 hours after each failed try); see [config.md](config.md#routing). It is absent while the
 account waits for a request to try it.
 
+An `ok` account has `why` and `until` after a request to it timed out without an answer: until then
+other accounts go first ([config.md](config.md#routing)).
+
 `failures` is the evidence of refusals in a row: `count`, `since` (the first), `last`, and the last
 refusal's `code`, `status` and `said` (the provider's words, with each value that looks like a key
 or token replaced by `[redacted]`, as [protocol.md](protocol.md#secrets) says). An `ok` account has it after one or two refusals; three take the account out. `action` is

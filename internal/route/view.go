@@ -81,7 +81,7 @@ func (s *State) Reset(a Account, now time.Time) int {
 			continue
 		}
 		for _, b := range st.blocks {
-			if b.running(now) {
+			if b.running(now) || b.rest.holds(now) {
 				n++
 			}
 		}
