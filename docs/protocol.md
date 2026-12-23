@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.72
+# pluxy extension protocol, version 0.73
 
 This is the contract between the pluxy core and an extension program, and the manifest and
 registry formats of the packages that carry them. The main kind of extension is a **provider**: a
@@ -1873,6 +1873,7 @@ Usage, in `finish.usage`; a field that is absent was not reported, which is diff
 | `raw` | The upstream's error body, as the extension got it. Core removes the account's secrets from it before passing it on, as from `message`. |
 | `usage` | Usage the upstream reported before the failure, in the same form as `finish.usage`; absent when it reported none. A reply that fails partway may still have cost tokens. |
 | `quota_window_minutes` | Since 0.6. For code `quota`: the length, in minutes, of the usage window that is used up, when the upstream said (such as 300 for a five-hour window). Core passes it on in its usage-limit reply (`routing.quota_response_mode: usage-limit`). |
+| `limit_resets_at` | Since 0.73. For a used-up limit that may open before it resets, such as when the person adds credit: when it resets by itself, in Unix seconds, without `retry_after_ms`. Core shows people the time and keeps trying the account as after any rate limit; `retry_after_ms` is a time core waits for. |
 | `dropped` | Since 0.16. Only on a refusal under the request's `drop_policy` `reject`: the paths of the request's parts the upstream's format cannot carry, as the translation's losses name them. Core tells such a refusal from an account that cannot serve the call by it (see [`count_tokens`](#count_tokens)). |
 | `headers` | Since 0.34. Documented upstream rate-limit response headers on an error reply (such as a 429), by lower-case name, subject to the same explicit allowlist, value checks and bounds as `response.start`'s `headers`, the Codex usage-limit headers (0.50) and Anthropic's plan-limit headers (0.60) included. Core removes the account's secrets and their pieces from them, drops a Codex window header in which one overlaps the family name, and forwards only headers documented for the client's format. |
 
@@ -3178,7 +3179,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.72. An extension reports the minor version it
+raise the minor version: this document is version 0.73. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3264,4 +3265,5 @@ for either.
 | 0.70 | A call that is not streamed carries no `header_ms` on the last attempt routing has, unless the account or `routing.timeouts` sets it ([Timeouts](#timeouts)). |
 | 0.71 | `about` and `more` on a login method ([Login and refresh](#login-and-refresh)). |
 | 0.72 | The `login.end` frame, after `login.done` ([Login and refresh](#login-and-refresh)). |
+| 0.73 | An error's `limit_resets_at` ([Errors](#errors)). |
 

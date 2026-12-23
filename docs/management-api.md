@@ -1868,7 +1868,7 @@ when the file no longer holds the account; and with 422 `refused` when the edite
 
 | `state` | Meaning | Comes back |
 | --- | --- | --- |
-| `ok` | Serving. When its provider said it does not have a model, `why` names the model and `until` says when pluxy tries it there again; its other models keep serving | |
+| `ok` | Serving. When its provider said it does not have a model, `why` names the model and `until` says when pluxy tries it there again; its other models keep serving. The same when a model's own limit is used up and may open before its reset, such as Claude's weekly limit of one model: `until` is that reset, and pluxy keeps trying the model until then | |
 | `cooling` | A short block: a rate limit or a failing endpoint | When `until` passes, or a request succeeds |
 | `exhausted` | A usage window ran out, or its plan limits are used up and paid usage it has at its provider is held back because its `spend_paid_usage` is off (`action` `allow_paid_usage`; [config.md](config.md#routing)) | At its reset (`until`), or sooner when a check or any usage reading finds it has room; a held account also when its `spend_paid_usage` is turned on |
 | `needs_login` | The provider refused the sign-in or key: it refused to renew the sign-in, or refused requests three times in a row. After a refused renewal the account keeps serving until its access token expires (`serves_until`), and `why` ends with that time; when a refused request started the renewal, it is held at once | When the account signs in again or gets a new key; one routing took out also when its sign-in renews, when its settings are saved with a change, when a test (`POST /accounts/{id}/test`) works, or when a try at `next_check` works |

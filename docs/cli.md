@@ -1037,7 +1037,7 @@ sign-in, including a Claude setup token), `key` for one that is `api_key`, the c
 for any other, and `-` when it has none. `QUOTA` is the tightest window of the account's last quota reading as `{n}% left (<label>)`, leaving out paid usage such as Claude's Extra usage,
 which replies keep current (see [management-api.md](management-api.md#quota-readings)); listing
 reads nothing from providers. `WHY` says what the provider said and, after refusals, how many in a row
-since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out (an `ok` account has both when its provider said it does not have a model: pluxy sends that model elsewhere until then); `FIX` is
+since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out (an `ok` account has both when its provider said it does not have a model: pluxy sends that model elsewhere until then; or when one model's own limit is used up: it resets then, and pluxy keeps trying it before); `FIX` is
 the one thing that brings the account back, as a command where there is one. An account held back so
 it does not spend paid usage once its plan runs out is `exhausted` until the plan resets, and its
 `FIX` is `pluxy account set <id> spend_paid_usage=true`, which lets the provider bill it. An account that only

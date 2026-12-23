@@ -52,6 +52,8 @@ var (
 
 const waitingForHomeWhy = "its sign-in is on your home, and the home has not sent a new one yet"
 
+const limitWhy = "its limit at the provider is used up; pluxy keeps trying it, in case it opens sooner"
+
 const unverifiedWhy = "the provider named a reset too far off to believe: held until a check"
 
 func (s *State) SetCheckInterval(d time.Duration) {
@@ -123,14 +125,23 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	}
 	var top, missing *block
 	var topKey, missingKey scopeKey
+	var limited string
+	var limitReset time.Time
 	topKind := 0
 	for k, st := range s.scopes {
 		if !s.covers(k, &a) {
 			continue
 		}
+		var reset time.Time
+		if k.kind == scopeModel {
+			reset = st.limitReset(now)
+		}
+		if reset.After(limitReset) || !reset.IsZero() && reset.Equal(limitReset) && k.model < limited {
+			limited, limitReset = k.model, reset
+		}
 		for i := range st.blocks {
 			b := &st.blocks[i]
-			if !b.until.After(now) {
+			if !b.until.After(now) || i == kindIndex(blockRateLimit) && !reset.IsZero() {
 				continue
 			}
 			if b.reason != nil && b.reason.Code == llm.CodeNotFound {
@@ -153,7 +164,9 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	}
 	if top == nil {
 		out := Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
-		if missing != nil && out.Failures == nil {
+		if !limitReset.IsZero() && out.Failures == nil {
+			out.Why, out.Source, out.Until, out.Action = "model "+limited+": "+limitWhy, SourceProvider, &limitReset, ActionWait
+		} else if missing != nil && out.Failures == nil {
 			until := missing.until
 			out.Why, out.Source, out.Until, out.Action = blockWhy(missing, missingKey, kindIndex(blockCooldown)), cmp.Or(missing.source, SourceBackoff), &until, ActionWait
 		}

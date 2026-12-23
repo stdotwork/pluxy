@@ -58,6 +58,9 @@ func refineRateLimit(e *llm.Error, body sdk.StatusBody, model string, modelLevel
 		e.Scope = llm.ScopeRequest
 	}
 	e.RetryAfterMS = int64((wait + time.Millisecond - 1) / time.Millisecond)
+	if e.Scope == llm.ScopeModel {
+		e.LimitResetsAt = modelLimitReset(body.Header, time.Now())
+	}
 }
 
 const cloudflareChallengeMessage = "the provider's site answered with a Cloudflare challenge"
