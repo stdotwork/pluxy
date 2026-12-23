@@ -36,8 +36,10 @@ func runRestart(x *invocation) error {
 	_, _ = x.client.Call(x.ctx, http.MethodGet, "/status", nil, nil, &before)
 	var update management.CoreUpdate
 	_, _ = x.client.Call(x.ctx, http.MethodGet, "/update", nil, nil, &update)
+	var set management.Settings
+	_, _ = x.client.Call(x.ctx, http.MethodGet, "/settings", nil, nil, &set)
 	var r management.RestartReply
-	return x.call(http.MethodPost, "/restart", nil, nil, &r, func() {
+	err := x.call(http.MethodPost, "/restart", nil, nil, &r, func() {
 		if r.Listen == "" {
 			x.printf("pluxy is restarting\n")
 		} else {
@@ -50,6 +52,60 @@ func runRestart(x *invocation) error {
 			x.printf("It restarts as pluxy %s, not as pluxy %s, which is installed. %s\n", x.cell(update.Version), x.cell(update.Installed), runInstalled(update.Restart, x.cell(update.Installed), ""))
 		}
 	})
+	moves := set.TLSAfterRestart != nil || r.Listen != before.Listen && !strings.HasSuffix(r.Listen, ":0")
+	if err != nil || before.StartedAt.IsZero() || x.urlGiven && moves {
+		return err
+	}
+	return waitRestarted(x, before.StartedAt)
+}
+
+func waitRestarted(x *invocation, before time.Time) error {
+	asked := time.Now()
+	deadline := asked.Add(selfUpdateRestartWait)
+	said, gone := x.json, false
+	client := x.client
+	for {
+		var now management.Status
+		_, err := client.Call(x.ctx, http.MethodGet, "/status", nil, nil, &now)
+		switch {
+		case err == nil && !now.StartedAt.Equal(before):
+			if !x.json {
+				x.printf("It answers again.\n")
+			}
+			return nil
+		case err == nil && !said && time.Since(asked) > time.Second:
+			said = true
+			x.eprintf("It first lets the requests it is serving finish, for up to %s...\n", restartQuietWait+restartDrain)
+		case err != nil:
+			if !gone {
+				gone, deadline = true, time.Now().Add(restartGoneWait)
+			}
+			client = restartedClient(x)
+		}
+		if time.Now().After(deadline) {
+			return waitingError{"core has not answered again yet: pluxy status shows whether it runs"}
+		}
+		select {
+		case <-x.ctx.Done():
+			return x.ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func restartedClient(x *invocation) *management.Client {
+	if x.urlGiven {
+		return x.client
+	}
+	w := where{configFlag: x.target.config, getenv: x.getenv}
+	if x.target.keyFrom == "--key" {
+		w.keyFlag = x.target.key
+	}
+	t, err := findCore(w)
+	if err != nil {
+		return x.client
+	}
+	return &management.Client{URL: t.url, Key: t.key, HTTP: t.http}
 }
 
 func runRequests(x *invocation) error {
