@@ -2,13 +2,13 @@ import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { HomeAddress } from "../api/devices";
-import type { NetworkMethod, NetworkProblem, NetworkShare, NetworkStatus } from "../api/network";
+import type { LocalDetail, NetworkMethod, NetworkProblem, NetworkShare, NetworkStatus } from "../api/network";
 import { Group, GroupRow, LinkButton, SkeletonRows, StateChip, type Tone } from "../base";
 import { Icon } from "../icons";
 import { StatePane } from "../parts";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { Notice, PageHead, Switch, useKit, useLoad, usePoll } from "../ui";
+import { type Loaded, Notice, PageHead, Switch, useKit, useLoad, usePoll } from "../ui";
 import { CopyButton } from "./copyButton";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
 import { LinkRow, useWarningDialog } from "./settingRows";
@@ -164,10 +164,20 @@ function NetworkMark(props: { name: "wifi" | "share" | "computer" | "globe" }) {
   );
 }
 
-export function NetworkReachability() {
+export function useNetwork(): Loaded<NetworkStatus> {
   const { api } = useKit();
   const load = useLoad(api.network);
   usePoll(load.reload, POLL_MS, !load.loading);
+  return load;
+}
+
+export function addressesAt(listen: string, status?: NetworkStatus): string[] {
+  const local = status?.methods.find((m) => m.id === "local");
+  const at = (local?.detail as LocalDetail | undefined)?.listen;
+  return at === listen ? (local?.addresses ?? []).map((a) => a.url) : [];
+}
+
+export function NetworkReachability({ load }: { load: Loaded<NetworkStatus> }) {
   const methods = load.phase !== "failed" ? load.data?.methods : undefined;
   const local = methods?.find((m) => m.id === "local");
   const tailscale = methods?.find((m) => m.id === "tailscale");

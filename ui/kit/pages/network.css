@@ -261,6 +261,12 @@
     align-items: center;
     gap: calc(var(--s) * 2);
   }
+  .network-outside-address {
+    display: inline-flex;
+    align-items: center;
+    overflow-wrap: anywhere;
+    margin-right: calc(var(--s) * 2);
+  }
   .network-stale-manual {
     margin: calc(var(--s) * 1.5) 0 0;
   }

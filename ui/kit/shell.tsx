@@ -16,6 +16,7 @@ import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
 import { useHomeLink } from "./homeLink";
 import { type Host, markCurrentHost, type Reply } from "./host";
 import { Icon } from "./icons";
+import { programOrigin } from "./loopback";
 import {
   buildNav,
   extensionPagesLabel,
@@ -882,7 +883,7 @@ export function Shell(props: {
           nav={nav}
           commands={commands}
           page={pageId}
-          address={host.address}
+          address={programOrigin(host.address)}
           onRefresh={canRefresh(pageId) ? refreshPage : undefined}
           onRunCommand={setRunning}
           onShortcuts={() => setShortcuts(true)}
