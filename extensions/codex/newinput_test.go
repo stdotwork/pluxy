@@ -11,11 +11,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"reflect"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 	"weak"
@@ -827,6 +830,73 @@ func newFrozenProxy(t *testing.T, to string) *frozenProxy {
 		}
 	}()
 	return p
+}
+
+type timingOutConn struct {
+	net.Conn
+	dead *atomic.Bool
+}
+
+func (c timingOutConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if c.dead.Load() {
+		return 0, &net.OpError{Op: "read", Net: "tcp", Err: syscall.ETIMEDOUT}
+	}
+	return n, err
+}
+
+func TestTimedOutSocketSaysWhetherTheUpstreamHadAnswered(t *testing.T) {
+	for name, frames := range map[string][]string{"no frame": nil, "a quota frame": {rateLimitsFrame}} {
+		t.Run(name, func(t *testing.T) {
+			var dead, answered atomic.Bool
+			old := wsClient
+			wsClient = sdk.NewClient(sdk.TuneTransport(func(tr *http.Transport) {
+				dial := tr.DialContext
+				tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					c, err := dial(ctx, network, addr)
+					return timingOutConn{c, &dead}, err
+				}
+			}))
+			t.Cleanup(func() { wsClient = old })
+			u := newStatefulUpstream(t)
+			u.script = func(n int) *upstreamReply {
+				if n == 1 {
+					return nil
+				}
+				return &upstreamReply{frames: frames, then: func(context.Context, *websocket.Conn) {
+					time.Sleep(100 * time.Millisecond)
+					dead.Store(true)
+				}}
+			}
+			p := testSockets(t, nil)
+			c := newClaudeConversation()
+			mustTurn(t, p, newInputAccount(u, true), c)
+			c.answered(1, "a")
+			ctx, s, a, err := accountFor(context.Background(), newInputAccount(u, true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := c.request(t)
+			ur, err := buildRequest(req, "codex", s, a, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn, ok := newTurn(ctx, sdk.Call{Account: protocol.Account{ID: "codex"}, Request: req}, ur, ur.body, s, a)
+			held := p.claim(turn)
+			if !ok || held == nil || !turn.follows(held.last) {
+				t.Fatal("the second turn does not continue the first")
+			}
+			ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotFirstResponseByte: func() { answered.Store(true) }})
+			_, _, err = p.exchange(ctx, turn, held, held.last, a, &sdk.Stream{})
+			var op *net.OpError
+			if !errors.As(err, &op) || !errors.Is(op, syscall.ETIMEDOUT) {
+				t.Errorf("the turn ended with %v, which hides the connection's timeout", err)
+			}
+			if answered.Load() != (frames != nil) {
+				t.Errorf("the trace says answered: %v", answered.Load())
+			}
+		})
+	}
 }
 
 func TestDeadIdleSocketIsReplacedBeforeTheTurn(t *testing.T) {

@@ -319,6 +319,9 @@ func (x *exchange) reply() (*http.Response, error) {
 			}
 			return nil, err
 		}
+		if trace := httptrace.ContextClientTrace(x.ctx); len(x.pending) == 0 && trace != nil && trace.GotFirstResponseByte != nil {
+			trace.GotFirstResponseByte()
+		}
 		x.pending = append(x.pending, frame)
 		var head struct {
 			Type string `json:"type"`
