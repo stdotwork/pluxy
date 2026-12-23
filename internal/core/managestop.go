@@ -15,6 +15,11 @@ func (c *Core) StopAsked() <-chan struct{} { return c.stopAsked }
 
 func (c *Core) RestartAsked() <-chan struct{} { return c.restartAsked }
 
+func (c *Core) RestartMoves() bool {
+	snap := c.cur.Load()
+	return c.Status().ListenAfterRestart != "" || snap.fileTLS != snap.Config.TLS
+}
+
 func (c *Core) SetCanRestart(on bool) { c.canRestart.Store(on) }
 
 func (c *Core) SetInheritedListen(on bool) { c.inheritedListen.Store(on) }

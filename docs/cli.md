@@ -533,7 +533,7 @@ With `--json` it prints core's reply unchanged.
 
 ### `pluxy status`
 
-Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), the devices asking to link to this pluxy (each with its match phrase and the command that approves it), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build (and, on a line of its own, this `pluxy`'s version when it is not core's), and each package rule with how often it ran,
+Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build (and, on a line of its own, this `pluxy`'s version when it is not core's), and each package rule with how often it ran,
 matched, refused a request and ran past its package's time budget, and whether core has paused the
 package's rules after repeated overruns. Each program hook follows: its phase and mode, how often it
 was called, refused, ran past its budget, found no free connection in time, failed and, for a reply
@@ -544,6 +544,8 @@ time and failed, how often core did not ask it while its breaker was open (those
 too), its p50 and p99 time, whether its breaker is open, and its last failure. When
 `routing.strategy` names a package's strategy that no package that is turned on offers, it says so
 and which built-in strategy routes meanwhile. The line `answers at <address>` says where core answers now; when the config holds another address that waits for a restart, it adds `<address> is saved for the next restart` (and, when core can restart itself, that running `pluxy restart` applies it).
+The devices asking to link to this pluxy are listed too, each with its match phrase and the command
+that approves it.
 
 ### `pluxy reload`
 
@@ -551,7 +553,7 @@ Reload the config file now.
 
 ### `pluxy restart`
 
-Restart core in place, in the same process, to apply an address or TLS change that waits for a restart ([`POST /restart`](management-api.md#core)). Core finishes the requests it is serving, stops, reads its config file again and answers at the address that file holds; a `-port` or `-listen` given to `pluxy serve` does not carry over. It prints the address core will answer at, and when that address is a change, that `pluxy tool connect --all` points the tools connected with it at the new address. The restart runs the program that runs now: when `pluxy update` has installed another version that core does not run yet (on Windows without the background service), it says so and how to run that version. Core refuses with 409 when another program owns its listening socket (`-listen-fd`, as the desktop app does: restart it there), and with 422 when the config file or its TLS does not load or the saved address cannot be opened; core then keeps running as it is.
+Restart core in place, in the same process, to apply an address or TLS change that waits for a restart ([`POST /restart`](management-api.md#core)). Core reads its config file again and answers at the address that file holds; a `-port` or `-listen` given to `pluxy serve` does not carry over. When the address and TLS stay the same, core waits as [`pluxy update`](#pluxy-update) does: until no client request runs, for up to 2 minutes, then it stops taking new connections (they wait, they are not refused) and gives the requests that still run up to 30 seconds. `pluxy stop` during that wait stops core. When the address or TLS changes, core restarts at once and gives the requests that run 10 seconds. The command prints the address core will answer at, and when that address is a change, that `pluxy tool connect --all` points the tools connected with it at the new address; it returns once core answers again, and exits 7 when core does not. With `--url` it does not wait for a core that leaves that URL. The restart runs the program that runs now: when `pluxy update` has installed another version that core does not run yet (on Windows without the background service), it says so and how to run that version. Core refuses with 409 when another program owns its listening socket (`-listen-fd`, as the desktop app does: restart it there), and with 422 when the config file or its TLS does not load or the saved address cannot be opened; core then keeps running as it is.
 
 ### `pluxy stop`
 
