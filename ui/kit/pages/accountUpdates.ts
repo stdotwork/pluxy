@@ -1,0 +1,45 @@
+import { useRef } from "preact/hooks";
+import type { Account, Chain, Package, Status } from "../api";
+import type { UsageSummary } from "../api/usage";
+import type { UsageEventsReply } from "../api/usageEvents";
+import { useCoreEvents, useKit } from "../ui";
+import { ACCOUNTS_POLL_MS, useRound } from "./accounts";
+
+export type AccountRound = {
+  accounts: { accounts: Account[] };
+  status: Status;
+  week: UsageSummary;
+  latest: UsageEventsReply;
+  chains: { chains: Chain[] };
+  packages: { packages: Package[] };
+};
+
+const SNAPSHOT_MS = 60_000;
+const SETUP_EVENTS = ["package.changed", "config.changed", "link.changed", "core.started"];
+
+export function useAccountRound(id: string) {
+  const { api } = useKit();
+  const filter = { since: "7d", account: id, model: "", provider: "", key_id: "", failed: "" };
+  const unchanged = useRef(new Set<keyof AccountRound>());
+  const following = useCoreEvents(SETUP_EVENTS, () => unchanged.current.clear());
+  return useRound<AccountRound>(
+    {
+      accounts: api.accounts,
+      status: api.status,
+      week: () => api.usage(`since=7d&account=${encodeURIComponent(id)}`),
+      latest: () => api.usageEventsBefore(filter, 0, 6),
+      chains: api.chains,
+      packages: api.packages,
+    },
+    ACCOUNTS_POLL_MS,
+    true,
+    (key, previous) => {
+      if (key === "accounts" || key === "week" || key === "latest") return true;
+      const same = unchanged.current.has(key);
+      unchanged.current.add(key);
+      return (
+        !same || !following || previous.phase === "failed" || Date.now() - (previous.at ?? 0) >= SNAPSHOT_MS
+      );
+    },
+  );
+}
