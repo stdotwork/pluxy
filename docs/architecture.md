@@ -255,9 +255,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   fewest unfinished uploads. Ten seconds after uploads were last stuck, new requests use the first
   connection alone again, and extra ones close after 90 seconds without a request. An extra
   connection that cannot be opened costs no request: it goes over the first one, and no more are
-  tried for a minute. `sdk.NewClient` keeps at most 16 KiB of unsent data in the kernel on Linux and
-  macOS (`sdk/unsent_linux.go`, `sdk/unsent_darwin.go`), so that an upload counts as finished only
-  when it nearly is. Requests through an account's proxy, tracked requests and HTTP/1.1 upstreams
+  tried for a minute. `sdk.NewClient` keeps at most 16 KiB of unsent data in the kernel on Linux
+  (`sdk/unsent_linux.go`), so that an upload counts as finished only when it nearly is. On macOS and
+  Windows the socket buffer can hide stuck uploads, so they may be noticed later. Requests through an account's proxy, tracked requests and HTTP/1.1 upstreams
   keep the connections `net/http` gives them.
 - `sdk.Redact(ctx, secret)` registers a secret a handler derived during a call. Before it writes a
   frame, the SDK removes the registered secrets and the call's credential (a session turn's also the

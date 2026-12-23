@@ -378,6 +378,9 @@ func TestSpreadFallsBackWhenAnotherConnectionIsRefused(t *testing.T) {
 	warmUp(t, up, s.URL)
 	pileUpStuck(t, s, up, stuckUploads)
 	for range 3 {
+		s.mu.Lock()
+		before := len(s.order)
+		s.mu.Unlock()
 		body := &closeCounter{Reader: strings.NewReader("turn")}
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, s.URL+"/echo", body)
 		resp, err := up.RoundTrip(req)
@@ -386,8 +389,15 @@ func TestSpreadFallsBackWhenAnotherConnectionIsRefused(t *testing.T) {
 		}
 		got, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if string(got) != "turn" || body.closed.Load() == 0 {
-			t.Errorf("the server got %q and the body was closed %d times", got, body.closed.Load())
+		if string(got) != "turn" || body.closed.Load() != 1 {
+			t.Errorf("the server got %q and the body was closed %d times, want once", got, body.closed.Load())
+		}
+		sent := 0
+		for _, n := range s.usedBy(before) {
+			sent += n
+		}
+		if sent != 1 {
+			t.Errorf("the server got the request %d times, want once", sent)
 		}
 	}
 	if got := dials.Load(); got != 2 {
@@ -424,8 +434,8 @@ func TestSpreadClosesTheBodyOfARequestCancelledBeforeItsConnection(t *testing.T)
 	if _, err := up.RoundTrip(req); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want the cancellation", err)
 	}
-	if body.closed.Load() == 0 {
-		t.Error("the request body was not closed")
+	if got := body.closed.Load(); got != 1 {
+		t.Errorf("the request body was closed %d times, want once", got)
 	}
 }
 
@@ -446,6 +456,36 @@ func mustParse(t *testing.T, raw string) *url.URL {
 		t.Fatal(err)
 	}
 	return u
+}
+
+func TestSpreadCountsReturnToZeroAfterConnectionsAreLost(t *testing.T) {
+	s := startStreamServer(t, nil)
+	up := s.transport(t)
+	warmUp(t, up, s.URL)
+	pileUpStuck(t, s, up, stuckUploads)
+	pileUp(t, s, up, 3)
+	if got := spreadLoad(up); got[0] == 0 || got[1] == 0 {
+		t.Fatalf("unfinished uploads = %v, want some on both connections", got)
+	}
+	s.mu.Lock()
+	for _, c := range s.conns {
+		c.Close()
+	}
+	s.mu.Unlock()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		up.direct.mu.Lock()
+		load := up.direct.origins[originKey(mustParse(t, s.URL))]
+		uploading, runs := load.uploading, len(load.runs)
+		up.direct.mu.Unlock()
+		if uploading == [maxOriginConns]int{} && runs == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after both connections were lost unfinished uploads = %v, with %d requests kept", uploading, runs)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func TestSpreadLeavesHTTP1Alone(t *testing.T) {
