@@ -25,11 +25,10 @@ import (
 // Upstream wraps an extension's upstream transport. Without a proxy it delegates to base,
 // preserving its connection pool, HTTP versions and timeout settings, except for a tracked
 // request (see below) and an HTTP/2 origin on which uploads are stuck: when 2 of them have each taken
-// over 500 ms, new requests may go through one of up to 5 copies of base, so that they do not all
-// share one connection. A copy
-// that cannot connect is left for base, and copies close idle connections after 90 seconds, or
-// base's IdleConnTimeout when that is shorter. A base with DisableKeepAlives or MaxConnsPerHost
-// is not copied for this. Before first use, Upstream defaults unset HTTP/2 SendPingTimeout and
+// over 500 ms, longer on a high-latency link, new requests may go through one of up to 5 copies of
+// base, so that they do not all share one connection. A copy that cannot connect is left for base,
+// and copies close idle connections after 90 seconds, or base's IdleConnTimeout when that is
+// shorter. A base with DisableKeepAlives or MaxConnsPerHost is not copied for this. Before first use, Upstream defaults unset HTTP/2 SendPingTimeout and
 // PingTimeout to 20 and 10 seconds respectively. When base sets
 // MaxIdleConns above 0 and leaves MaxIdleConnsPerHost at 0, Upstream sets MaxIdleConnsPerHost to
 // MaxIdleConns. A base that sets MaxIdleConnsPerHost keeps its value, and a base with MaxIdleConns

@@ -201,6 +201,32 @@ func TestSpreadOpensConnectionsWhileUploadsStayStuck(t *testing.T) {
 	}
 }
 
+func TestSpreadWaitsLongerOnASlowLink(t *testing.T) {
+	for _, c := range []struct{ handshake, stuck time.Duration }{
+		{0, stuckAfter},
+		{10 * time.Millisecond, stuckAfter},
+		{150 * time.Millisecond, 1200 * time.Millisecond},
+		{time.Minute, stuckAfterMost},
+	} {
+		s := &spreadTransport{base: &http.Transport{}}
+		run := s.start("https://host:443")
+		if c.handshake > 0 {
+			run.shookHands(c.handshake)
+			run.shookHands(c.handshake + time.Second)
+		}
+		run.opened(true)
+		startUploads(s, stuckUploads-1)
+		s.passTime(c.stuck - 200*time.Millisecond)
+		if got := startUploads(s, 1); got[0] != 0 {
+			t.Errorf("handshake %v: another connection opened before %v", c.handshake, c.stuck)
+		}
+		s.passTime(300 * time.Millisecond)
+		if got := startUploads(s, 1); got[0] != 1 {
+			t.Errorf("handshake %v: no other connection after %v", c.handshake, c.stuck)
+		}
+	}
+}
+
 func TestSpreadGoesBackToOneConnection(t *testing.T) {
 	s := &spreadTransport{base: &http.Transport{}}
 	var runs []*spreadRun

@@ -17,6 +17,8 @@ const (
 	stuckUploads     = 2
 	unsentLimit      = 16 << 10
 	stuckAfter       = 500 * time.Millisecond
+	stuckRoundTrips  = 8
+	stuckAfterMost   = 5 * time.Second
 	busyMemory       = 10 * time.Second
 	maxOriginConns   = 6
 	extraIdleTimeout = 90 * time.Second
@@ -40,6 +42,7 @@ type originLoad struct {
 	lastUse   [maxOriginConns]time.Time
 	inUse     int
 	lastBusy  time.Time
+	handshake time.Duration
 
 	allowed      int
 	allowedUntil time.Time
@@ -61,7 +64,15 @@ func (s *spreadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func (r *spreadRun) roundTrip(req *http.Request) (*http.Response, error) {
 	var connected atomic.Bool
+	var handshake atomic.Int64
+	began := time.Now()
 	traced := req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		TLSHandshakeStart: func() { handshake.Store(int64(time.Since(began))) },
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if err == nil {
+				r.shookHands(time.Since(began) - time.Duration(handshake.Load()))
+			}
+		},
 		GotConn: func(got httptrace.GotConnInfo) {
 			connected.Store(true)
 			r.opened(negotiatedHTTP2(got.Conn))
@@ -137,6 +148,14 @@ func (r *spreadRun) opened(http2 bool) {
 	r.load.http2 = r.load.http2 || http2
 }
 
+func (r *spreadRun) shookHands(took time.Duration) {
+	r.spread.mu.Lock()
+	defer r.spread.mu.Unlock()
+	if r.load.handshake == 0 || took < r.load.handshake {
+		r.load.handshake = took
+	}
+}
+
 func (r *spreadRun) answered(http2 bool) {
 	r.spread.mu.Lock()
 	defer r.spread.mu.Unlock()
@@ -202,9 +221,10 @@ func (l *originLoad) pick() int {
 }
 
 func (l *originLoad) stuck(conn int, now time.Time) int {
+	limit := min(max(stuckAfter, stuckRoundTrips*l.handshake), stuckAfterMost)
 	stuck := 0
 	for run := range l.runs {
-		if run.conn == conn && !run.connected.IsZero() && now.Sub(run.connected) > stuckAfter {
+		if run.conn == conn && !run.connected.IsZero() && now.Sub(run.connected) > limit {
 			stuck++
 		}
 	}
