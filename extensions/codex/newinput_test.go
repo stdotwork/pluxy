@@ -825,6 +825,19 @@ func TestSocketsAreRetiredByAgeAndIdleness(t *testing.T) {
 	}
 }
 
+func TestSocketAgeCountsTimeAsleep(t *testing.T) {
+	u := newStatefulUpstream(t)
+	p := testSockets(t, nil)
+	mustTurn(t, p, newInputAccount(u, true), newClaudeConversation())
+	for _, held := range p.held {
+		for name, at := range map[string]time.Time{"last used": held.used, "dialed": held.dialed} {
+			if strings.Contains(at.String(), " m=") {
+				t.Errorf("%s is %s: the monotonic clock stops while the machine sleeps", name, at)
+			}
+		}
+	}
+}
+
 func TestFullTableMakesRoomOnlyFromIdleConversations(t *testing.T) {
 	for name, tc := range map[string]struct {
 		evictAfter time.Duration

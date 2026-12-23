@@ -108,10 +108,12 @@ func (p *sockets) evict() bool {
 	return true
 }
 
+func wallClock() time.Time { return time.Now().Round(0) }
+
 func (p *sockets) release(t *turn, c *conversation, last *answered) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	key, used := t.conversation, time.Now()
+	key, used := t.conversation, wallClock()
 	c.busy, c.used, c.last = false, used, last
 	c.expiry = time.AfterFunc(min(p.limits.idle, p.limits.life-used.Sub(c.dialed)), func() { p.expire(key, c, used) })
 }
@@ -192,7 +194,7 @@ func (c *conversation) dial(ctx context.Context, req llm.Request, t *turn, ur *u
 	if err != nil {
 		return err
 	}
-	c.socket, c.headers, c.dialed = socket, t.headers, time.Now()
+	c.socket, c.headers, c.dialed = socket, t.headers, wallClock()
 	return nil
 }
 
