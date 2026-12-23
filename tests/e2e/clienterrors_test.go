@@ -295,6 +295,33 @@ func TestAnOutageIsNotReportedAsARateLimit(t *testing.T) {
 	}
 }
 
+func TestALongOutageTellsClientsToStopOnEveryTransport(t *testing.T) {
+	t.Parallel()
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		io.WriteString(w, `{"error":{"message":"maintenance","type":"server_error"}}`)
+	}
+	base := startExplainCore(t, u, nil, explainAccount{id: "acct-a", key: "sk-a"})
+	retryHeaders(t, base)
+	const want = "maintenance"
+	status, message, retry, after := retryHeaders(t, base)
+	if status != http.StatusServiceUnavailable || !strings.Contains(message, want) || retry != "false" || after != "" {
+		t.Errorf("HTTP: status %d, message %q, X-Should-Retry %q, Retry-After %q; want 503, %q, false and none", status, message, retry, after, want)
+	}
+	m := wsTurn(t, dialResponses(t, base), wsCreate("hi", ""))
+	headers, _ := m["headers"].(map[string]any)
+	e, _ := m["error"].(map[string]any)
+	if m["type"] != "error" || m["status"] != float64(status) || headers["X-Should-Retry"] != retry || headers["Retry-After"] != nil || e["message"] != message {
+		t.Errorf("WebSocket: %v; want an error with the status, X-Should-Retry and message of the HTTP reply", m)
+	}
+	if n := len(usedKeys(u)); n != 1 {
+		t.Errorf("the upstream got %d requests, want 1", n)
+	}
+}
+
 func TestEveryAccountNeedingSignInTellsClientsToStop(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "credentials")
