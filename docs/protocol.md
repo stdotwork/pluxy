@@ -698,7 +698,9 @@ decide. Two built-in extensions resend once, before any content has been sent to
   not be verified or decrypted), unless `drop_policy` is `reject`. With an account's
   `send_only_new_input` on, a turn that sent only its new input is also resent once, whole, when it
   is refused before the reply starts with a 400 or with the code `previous_response_not_found`; so
-  is any turn refused with `websocket_connection_limit_reached`. The upstream ran none of these.
+  is any turn refused with `websocket_connection_limit_reached`. When that second attempt is
+  refused with `websocket_connection_limit_reached` too, the turn goes over HTTP, a third time. The
+  upstream ran none of the refused ones.
 - Claude removes the web search calls, results and citations with encrypted content and resends on
   an upstream HTTP 400 whose message is one of Anthropic's three for search content it cannot
   decrypt (`Invalid encrypted_content in search_result block`, `Invalid encrypted_index in text

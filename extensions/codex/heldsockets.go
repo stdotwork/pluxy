@@ -29,6 +29,8 @@ type socketLimits struct {
 	ping       time.Duration
 	dial       time.Duration
 	refused    time.Duration
+	slowDial   time.Duration
+	slowPause  time.Duration
 }
 
 var heldSockets = newSockets(socketLimits{
@@ -40,6 +42,8 @@ var heldSockets = newSockets(socketLimits{
 	ping:       3 * time.Second,
 	dial:       10 * time.Second,
 	refused:    10 * time.Minute,
+	slowDial:   2 * time.Second,
+	slowPause:  30 * time.Second,
 })
 
 type sockets struct {
@@ -47,12 +51,12 @@ type sockets struct {
 
 	mu      sync.Mutex
 	held    map[digest]*conversation
-	refused map[string]time.Time
+	avoided map[string]time.Time
 	maxSize map[string]int
 }
 
 func newSockets(l socketLimits) *sockets {
-	return &sockets{limits: l, held: map[digest]*conversation{}, refused: map[string]time.Time{}, maxSize: map[string]int{}}
+	return &sockets{limits: l, held: map[digest]*conversation{}, avoided: map[string]time.Time{}, maxSize: map[string]int{}}
 }
 
 type conversation struct {
@@ -70,7 +74,7 @@ type conversation struct {
 func (p *sockets) claim(t *turn) *conversation {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if time.Now().Before(p.refused[t.address]) {
+	if time.Now().Before(p.avoided[t.address]) {
 		return nil
 	}
 	c := p.held[t.conversation]
@@ -139,12 +143,12 @@ func (p *sockets) discard(t *turn, c *conversation) {
 	c.close()
 }
 
-func (p *sockets) refuse(t *turn) {
+func (p *sockets) avoid(t *turn, pause time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := time.Now()
-	maps.DeleteFunc(p.refused, func(_ string, until time.Time) bool { return until.Before(now) })
-	p.refused[t.address] = now.Add(p.limits.refused)
+	maps.DeleteFunc(p.avoided, func(_ string, until time.Time) bool { return until.Before(now) })
+	p.avoided[t.address] = now.Add(pause)
 }
 
 func (p *sockets) refuseSize(t *turn) {

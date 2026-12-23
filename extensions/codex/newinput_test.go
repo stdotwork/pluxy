@@ -308,7 +308,7 @@ func newInputAccount(u *statefulUpstream, on bool) protocol.Account {
 }
 
 var testLimits = socketLimits{held: 8, life: time.Minute, idle: time.Minute, evictAfter: 0, pingAfter: time.Minute, ping: 200 * time.Millisecond,
-	dial: 5 * time.Second, refused: time.Minute}
+	dial: 5 * time.Second, refused: time.Minute, slowDial: time.Minute, slowPause: time.Minute}
 
 func testSockets(t *testing.T, change func(*socketLimits)) *sockets {
 	t.Helper()
@@ -486,6 +486,24 @@ func TestNotFoundSendsTheWholeConversationOnce(t *testing.T) {
 				t.Errorf("sent %s", got)
 			}
 		})
+	}
+}
+
+func TestSecondAttemptAtTheConnectionLimitGoesOverHTTP(t *testing.T) {
+	u := newStatefulUpstream(t)
+	u.script = func(n int) *upstreamReply {
+		if n == 2 || n == 3 {
+			return &upstreamReply{frames: []string{limitFrame}}
+		}
+		return nil
+	}
+	p := testSockets(t, nil)
+	c := newClaudeConversation()
+	mustTurn(t, p, newInputAccount(u, true), c)
+	c.answered(1, "a")
+	mustTurn(t, p, newInputAccount(u, true), c)
+	if got := u.kinds(); got != "whole new whole http" {
+		t.Errorf("sent %s", got)
 	}
 }
 
@@ -1024,7 +1042,7 @@ func TestFullTableMakesRoomOnlyFromIdleConversations(t *testing.T) {
 }
 
 func TestUpstreamWithoutWebSocketsGetsHTTP(t *testing.T) {
-	for _, status := range []int{http.StatusUpgradeRequired, http.StatusForbidden, http.StatusServiceUnavailable} {
+	for _, status := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUpgradeRequired, http.StatusNotImplemented} {
 		u := newStatefulUpstream(t)
 		u.upgrade = status
 		p := testSockets(t, nil)
@@ -1036,6 +1054,87 @@ func TestUpstreamWithoutWebSocketsGetsHTTP(t *testing.T) {
 		if got := u.kinds(); got != "http http http" || u.handshakes != 1 {
 			t.Errorf("upgrade answered %d: sent %s after %d handshakes, want HTTP after 1", status, got, u.handshakes)
 		}
+	}
+}
+
+func TestFailedDialIsTriedAgainOnTheNextTurn(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		u := newStatefulUpstream(t)
+		u.upgrade = status
+		p := testSockets(t, nil)
+		c := newClaudeConversation()
+		acct := newInputAccount(u, true)
+		mustTurn(t, p, acct, c)
+		u.upgrade = 0
+		acct.Credential = subscription("renewed", "")
+		for n := 1; n <= 2; n++ {
+			c.answered(n, "a")
+			mustTurn(t, p, acct, c)
+		}
+		if got := u.kinds(); got != "http whole new" || u.handshakes != 2 {
+			t.Errorf("upgrade answered %d once: sent %s after %d handshakes", status, got, u.handshakes)
+		}
+	}
+}
+
+func dialingThrough(t *testing.T, before func(ctx context.Context) error) {
+	t.Helper()
+	old := wsClient
+	wsClient = sdk.NewClient(sdk.TuneTransport(func(tr *http.Transport) {
+		dial := tr.DialContext
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if err := before(ctx); err != nil {
+				return nil, err
+			}
+			return dial(ctx, network, addr)
+		}
+	}))
+	t.Cleanup(func() { wsClient = old })
+}
+
+func TestNetworkDropDuringADialIsTriedAgainOnTheNextTurn(t *testing.T) {
+	var dials atomic.Int32
+	dialingThrough(t, func(context.Context) error {
+		if dials.Add(1) == 1 {
+			return &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ENETUNREACH}
+		}
+		return nil
+	})
+	u := newStatefulUpstream(t)
+	p := testSockets(t, nil)
+	c := newClaudeConversation()
+	for n := 1; n <= 3; n++ {
+		mustTurn(t, p, newInputAccount(u, true), c)
+		c.answered(n, "a")
+	}
+	if got := u.kinds(); got != "http whole new" {
+		t.Errorf("sent %s", got)
+	}
+}
+
+func TestSwallowedDialIsNotPaidForByEveryTurn(t *testing.T) {
+	var dials atomic.Int32
+	dialingThrough(t, func(ctx context.Context) error {
+		dials.Add(1)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	u := newStatefulUpstream(t)
+	p := testSockets(t, func(l *socketLimits) {
+		l.dial, l.slowDial, l.slowPause = 100*time.Millisecond, 50*time.Millisecond, 2*time.Second
+	})
+	c := newClaudeConversation()
+	for n := 1; n <= 3; n++ {
+		mustTurn(t, p, newInputAccount(u, true), c)
+		c.answered(n, "a")
+	}
+	if got := u.kinds(); got != "http http http" || dials.Load() != 1 {
+		t.Errorf("sent %s after %d dials, want one dial for the three turns", got, dials.Load())
+	}
+	time.Sleep(2 * time.Second)
+	mustTurn(t, p, newInputAccount(u, true), c)
+	if dials.Load() != 2 {
+		t.Errorf("%d dials once the pause was over, want 2", dials.Load())
 	}
 }
 

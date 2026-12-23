@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
@@ -236,12 +237,19 @@ func (p *sockets) send(ctx context.Context, req llm.Request, t *turn, ur *upstre
 			return nil, false, nil
 		}
 		if !ready {
+			started := time.Now()
 			if err := c.dial(ctx, req, t, ur, s, a, out, p.limits); err != nil {
 				p.discard(t, c)
 				if ctx.Err() != nil {
 					return nil, true, ctx.Err()
 				}
-				p.refuse(t)
+				var e *llm.Error
+				switch {
+				case errors.As(err, &e) && e.ProviderCode == openairesponses.CodeUpstreamWebsocketRefused:
+					p.avoid(t, p.limits.refused)
+				case time.Since(started) >= p.limits.slowDial:
+					p.avoid(t, p.limits.slowPause)
+				}
 				return nil, false, nil
 			}
 		}
@@ -257,7 +265,7 @@ func (p *sockets) send(ctx context.Context, req llm.Request, t *turn, ur *upstre
 			continue
 		case refusal == connectionLimitReached:
 			resp.Body.Close()
-			p.refuse(t)
+			p.avoid(t, p.limits.refused)
 			return nil, false, nil
 		}
 		return resp, true, nil
