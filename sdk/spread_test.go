@@ -8,9 +8,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,6 +46,10 @@ func startStreamServer(t *testing.T, configure func(*httptest.Server)) *streamSe
 			case <-r.Context().Done():
 				return
 			}
+		}
+		if r.URL.Path == "/echo" {
+			io.Copy(w, r.Body)
+			return
 		}
 		if r.URL.Path == "/empty" {
 			w.WriteHeader(http.StatusNoContent)
@@ -160,9 +166,41 @@ func TestSpreadPick(t *testing.T) {
 		"every connection full":                     {originLoad{http2: true, running: full}, 0},
 		"every connection full but one of the last": {originLoad{http2: true, running: uneven}, 3},
 	} {
+		for i, n := range c.load.running {
+			c.load.open[i] = n > 0
+		}
 		if got := c.load.pick(); got != c.want {
 			t.Errorf("%s: pick() = %d, want %d", name, got, c.want)
 		}
+	}
+}
+
+func TestSpreadSendsOneRequestToAConnectionBeingOpened(t *testing.T) {
+	s := &spreadTransport{base: &http.Transport{}}
+	first := s.start("https://host:443")
+	first.opened(true)
+	for range busyRequests - 1 {
+		s.start("https://host:443")
+	}
+	opener := s.start("https://host:443")
+	if opener.conn != 1 {
+		t.Fatalf("request %d went to connection %d, want 1", busyRequests+1, opener.conn)
+	}
+	if next := s.start("https://host:443"); next.conn != 0 {
+		t.Errorf("while connection 1 was being opened a request went to %d, want 0", next.conn)
+	}
+	opener.opened(true)
+	if next := s.start("https://host:443"); next.conn != 1 {
+		t.Errorf("once connection 1 was open a request went to %d, want 1", next.conn)
+	}
+	failed := s.start("https://other:443")
+	failed.opened(true)
+	for range busyRequests - 1 {
+		s.start("https://other:443")
+	}
+	s.start("https://other:443").end()
+	if retry := s.start("https://other:443"); retry.conn != 1 {
+		t.Errorf("after a connection could not be opened the next request went to %d, want 1", retry.conn)
 	}
 }
 
@@ -291,6 +329,89 @@ func TestSpreadDropsADeadConnection(t *testing.T) {
 	if used[first] != 0 || len(used) != 2 {
 		t.Errorf("requests after connection %s died went to %v, want two others", first, used)
 	}
+}
+
+func TestSpreadFallsBackWhenAnotherConnectionIsRefused(t *testing.T) {
+	s := startStreamServer(t, nil)
+	up := s.transport(t)
+	var dials atomic.Int64
+	up.base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if dials.Add(1) > 1 {
+			return nil, errors.New("too many connections")
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	warmUp(t, up, s.URL)
+	openStreams(t, up, s.URL, busyRequests)
+	for range 3 {
+		body := &closeCounter{Reader: strings.NewReader("turn")}
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, s.URL+"/echo", body)
+		resp, err := up.RoundTrip(req)
+		if err != nil {
+			t.Fatalf("a request failed though an open connection could take it: %v", err)
+		}
+		got, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(got) != "turn" || body.closed.Load() == 0 {
+			t.Errorf("the server got %q and the body was closed %d times", got, body.closed.Load())
+		}
+	}
+	if got := dials.Load(); got != 2 {
+		t.Errorf("%d connections were tried, want one refusal to stop more for a while", got)
+	}
+	up.direct.origins[originKey(mustParse(t, s.URL))].allowedUntil = time.Now()
+	resp := getStream(t, t.Context(), up, s.URL+"/short")
+	resp.Body.Close()
+	if got := dials.Load(); got != 3 {
+		t.Errorf("%d connections were tried after the pause, want 3", got)
+	}
+	if got := spreadLoad(up); got[0] != busyRequests || slices.Max(got[1:]) != 0 {
+		t.Errorf("running requests = %v, want %d on the first connection", got, busyRequests)
+	}
+}
+
+func TestSpreadClosesTheBodyOfARequestCancelledBeforeItsConnection(t *testing.T) {
+	s := startStreamServer(t, nil)
+	up := s.transport(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	var dials atomic.Int64
+	up.base.DialContext = func(dialCtx context.Context, network, addr string) (net.Conn, error) {
+		if dials.Add(1) > 1 {
+			cancel()
+			<-dialCtx.Done()
+			return nil, dialCtx.Err()
+		}
+		return (&net.Dialer{}).DialContext(dialCtx, network, addr)
+	}
+	warmUp(t, up, s.URL)
+	openStreams(t, up, s.URL, busyRequests)
+	body := &closeCounter{Reader: strings.NewReader("turn")}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+"/echo", body)
+	if _, err := up.RoundTrip(req); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want the cancellation", err)
+	}
+	if body.closed.Load() == 0 {
+		t.Error("the request body was not closed")
+	}
+}
+
+type closeCounter struct {
+	io.Reader
+	closed atomic.Int64
+}
+
+func (c *closeCounter) Close() error {
+	c.closed.Add(1)
+	return nil
+}
+
+func mustParse(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }
 
 func TestSpreadLeavesHTTP1Alone(t *testing.T) {
