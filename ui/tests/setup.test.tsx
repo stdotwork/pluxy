@@ -602,6 +602,33 @@ test("Tools lists only the installed tools and Connect asks core to connect one"
   expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
 });
 
+test("Tools says what connecting changes and that Disconnect puts it back, only where pluxy can connect a tool", async () => {
+  const says = "Connecting changes a tool's settings so it uses pluxy, and Disconnect puts them back.";
+  const init = { accounts: [WORK], picks: [CLAUDE_RUNS], skipped: ["tools"] };
+  const { m } = await mount({
+    ...init,
+    clients: [client("claude-code", "Claude Code", { can_connect: true })],
+  });
+  await goRail(m.root, "tools");
+  expect(text(m.root)).toContain(says);
+  await press(buttonIn(must(rows(m.root, "tool-row")[0]), "Connect"));
+  expect(hasButton(screen(m.root), "Disconnect")).toBe(true);
+  expect(text(m.root)).toContain(says);
+  for (const clients of [[], [client("claude-code", "Claude Code")], [CONNECTED]]) {
+    restoreDom();
+    const none = await mount({ ...init, clients });
+    await goRail(none.m.root, "tools");
+    expect(text(none.m.root)).not.toContain("Connecting changes");
+  }
+  restoreDom();
+  const host = await mount(
+    { ...init, clients: [client("claude-code", "Claude Code")] },
+    { toolConnectable: () => true, toolAction: (c) => <a href={`#/${c.id}`}>Connect</a> },
+  );
+  await goRail(host.m.root, "tools");
+  expect(text(host.m.root)).toContain(says);
+});
+
 test("Tools offers agent tools ticked beside Connect, sends the choice, and then shows them as a switch", async () => {
   const { w, m } = await mount({
     accounts: [WORK],

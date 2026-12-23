@@ -120,9 +120,13 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
 
   await expect(screen("tools")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Connect your coding tools" })).toBeFocused();
+  await expect(screen("tools")).toContainText(
+    "Connecting changes a tool's settings so it uses pluxy, and Disconnect puts them back.",
+  );
   const row = screen("tools").locator('[data-part="tool-row"]').filter({ hasText: "Claude Code" });
   await row.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(row).toContainText("Connected. Start Claude Code again so it reads the new settings.");
+  await expect(row.getByRole("button", { name: "Disconnect", exact: true })).toBeVisible();
   const keys = await core.mgmt<{ keys: { id: string; label?: string }[] }>("GET", "/client-keys");
   expect(keys.body.keys.map((k) => k.label)).toContain("Claude Code");
   const found = await core.mgmt<{ found: { clients: { id: string; state: string }[] } }>("GET", "/setup");

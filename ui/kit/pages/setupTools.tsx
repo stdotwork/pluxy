@@ -13,6 +13,7 @@ import { isUnchecked } from "./tools.helpers";
 
 const t = strings("setupTools", {
   title: "Connect your coding tools",
+  lead: "Connecting changes a tool's settings so it uses pluxy, and Disconnect puts them back.",
   none: "No coding tools found on this computer. Install one, such as Claude Code or Codex, then look again.",
   noneThere:
     "No coding tools found on the computer pluxy runs on. Install one there, such as Claude Code or Codex, then look again.",
@@ -47,11 +48,11 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     await s.tools.scan();
     props.options?.onRefresh?.();
   };
-  const firstConnectId = clients.find((c) =>
+  const connectable = (c: SetupClient) =>
     props.options?.toolConnectable
       ? props.options.toolConnectable(c)
-      : c.can_connect && c.installed && c.state !== "configured",
-  )?.id;
+      : c.can_connect && c.installed && c.state !== "configured";
+  const firstConnectId = clients.find(connectable)?.id;
   const changed = () => {
     s.reload();
     void s.tools.scan();
@@ -86,6 +87,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     <StepScreen
       step="tools"
       title={t("title")}
+      lead={clients.some((c) => connectable(c) || c.connected_by_pluxy) ? t("lead") : undefined}
       nav={props.nav}
       skip={!done}
       primary={done ? undefined : null}
