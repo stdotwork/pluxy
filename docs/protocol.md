@@ -703,20 +703,24 @@ decide. Two built-in extensions resend once, before any content has been sent to
   `generate` call reports the removed blocks as dropped losses; `count_tokens` resends the same way.
 
 The Go SDK also sends a request once more by itself, below the handler, when it took an idle
-connection that then failed within 45 seconds, before any reply byte: usually the server, a load
-balancer or a NAT had dropped the connection while it was idle. Having seen no reply byte does not
+connection that then failed before any reply byte: usually the server, a load balancer or a NAT had
+dropped the connection while it was idle. A reset or a closed connection counts only within 2
+seconds, since a stale connection shows itself in one round trip; silence (an HTTP/2 ping that goes
+unanswered, a TCP timeout) counts however long it took to notice. Having seen no reply byte does not
 prove that the provider did not run the request, so it may run it, and bill it, twice. The second
 send uses a connection of its own, within the same `timeouts`, and the call's capture shows the two
-as one exchange. Only calls that ask a model something are sent again: `generate`, `count_tokens`,
-session turns, and `endpoint` calls that compact, count input tokens or embed. These are not: calls
-that make something upstream (images, videos, files, batches), other operations, requests sent
-through `sdk.TrackSend`, requests that joined others on a busy HTTP/2 connection, requests that one
-of the `timeouts` ended or that were cancelled, requests whose own body could not be read, and
-HTTP/2 requests whose stream the server reset or whose connection it closed after a GOAWAY that
-covers them (it says that it may have run them). The SDK cannot always see that the server answered:
-when the connection goes silent after such a GOAWAY, or when the server refuses a large body early
-and closes the connection so that the answer is lost, the request is sent again. The request's
-`GetBody` must return a new reader of the whole body each time.
+as one exchange. It has 5 seconds to connect and 10 more for the TLS handshake; without a connection
+the request fails as retry-safe, since only the first send went out. Only calls that ask a model
+something are sent again: `generate`, `count_tokens`, session turns, and `endpoint` calls that
+compact, count input tokens or embed. These are not: calls that make something upstream (images,
+videos, files, batches), other operations, requests sent through `sdk.TrackSend`, requests that
+joined others on a busy HTTP/2 connection, requests that one of the `timeouts` ended or that were
+cancelled, requests whose own body could not be read, and HTTP/2 requests whose stream the server
+reset or whose connection it closed after a GOAWAY that covers them (it says that it may have run
+them). The SDK cannot always see that the server answered: when the connection goes silent after
+such a GOAWAY, or when the server refuses a large body early and closes the connection so that the
+answer is lost, the request is sent again. The request's `GetBody` must return a new reader of the
+whole body each time.
 
 ### `count_tokens`
 

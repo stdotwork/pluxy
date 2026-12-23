@@ -1,6 +1,8 @@
 package sdk
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -40,7 +42,14 @@ func (t upstreamTransport) reusing(info Info) (http.RoundTripper, error) {
 	return replayTransport{next: rt, newConn: func() (http.RoundTripper, error) { return t.oneShot(info.ProxyURL) }}, nil
 }
 
-var idleDropShowsWithin = 45 * time.Second
+const staleShowsWithin = 2 * time.Second
+
+var (
+	resendConnectsWithin   = 5 * time.Second
+	resendHandshakesWithin = 10 * time.Second
+)
+
+var errResendTimedOut = errors.New("timed out")
 
 type replayTransport struct {
 	next    http.RoundTripper
@@ -51,13 +60,15 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method != http.MethodPost || req.GetBody == nil {
 		return t.next.RoundTrip(req)
 	}
-	var tookIdle, wroteHeaders, replied, bodyFailed atomic.Bool
-	var took atomic.Int64
+	var tookIdle, http2, wroteHeaders, replied, bodyFailed atomic.Bool
+	var took atomic.Pointer[time.Time]
 	trace := &httptrace.ClientTrace{
 		GetConn: func(string) { tookIdle.Store(false) },
 		GotConn: func(c httptrace.GotConnInfo) {
-			took.Store(time.Now().UnixNano())
-			tookIdle.Store(c.WasIdle)
+			now := time.Now()
+			took.Store(&now)
+			http2.Store(speaksHTTP2(c.Conn))
+			tookIdle.Store(c.Reused && c.WasIdle)
 		},
 		WroteHeaders:         func() { wroteHeaders.Store(true) },
 		GotFirstResponseByte: func() { replied.Store(true) },
@@ -72,24 +83,66 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err == nil || !tookIdle.Load() || replied.Load() || req.Context().Err() != nil {
 		return resp, err
 	}
-	if time.Since(time.Unix(0, took.Load())) > idleDropShowsWithin || bodyFailed.Load() || !connectionFailed(err, wroteHeaders.Load()) {
+	if bodyFailed.Load() || !connectionFailed(err, wroteHeaders.Load()) {
 		return nil, err
 	}
-	rt, connErr := t.newConn()
-	if connErr != nil {
+	if time.Since(*took.Load()) > staleShowsWithin && !wentSilent(err, http2.Load()) {
 		return nil, err
 	}
-	body, bodyErr := req.GetBody()
-	if bodyErr != nil {
-		return nil, err
+	return t.sendAgain(req, err)
+}
+
+func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Response, error) {
+	rt, err := t.newConn()
+	if err != nil {
+		return nil, firstErr
 	}
-	again := *req
+	body, err := req.GetBody()
+	if err != nil {
+		return nil, firstErr
+	}
+	ctx, cancel := context.WithCancel(req.Context())
+	noConnection := time.AfterFunc(resendConnectsWithin, cancel)
+	var connected atomic.Bool
+	again := req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		TLSHandshakeStart: func() {
+			if noConnection.Stop() {
+				noConnection.Reset(resendHandshakesWithin)
+			}
+		},
+		GotConn: func(httptrace.GotConnInfo) {
+			noConnection.Stop()
+			connected.Store(true)
+		},
+	}))
 	again.Body = body
-	resp, againErr := rt.RoundTrip(&again)
-	if againErr != nil {
-		return nil, fmt.Errorf("%w; sent again on a new connection: %v", err, againErr)
+	resp, err := rt.RoundTrip(again)
+	if err != nil {
+		noConnection.Stop()
+		cancel()
+		if !connected.Load() {
+			if errors.Is(err, context.Canceled) && req.Context().Err() == nil {
+				err = errResendTimedOut
+			}
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("no new connection to send the request again: %w (first: %v)", err, firstErr)}
+		}
+		return nil, fmt.Errorf("%v; sent again on a new connection: %v", firstErr, err)
 	}
+	resp.Body = &closingBody{ReadCloser: resp.Body, done: cancel}
 	return resp, nil
+}
+
+func speaksHTTP2(c net.Conn) bool {
+	t, ok := c.(*tls.Conn)
+	return ok && t.ConnectionState().NegotiatedProtocol == "h2"
+}
+
+func wentSilent(err error, http2 bool) bool {
+	var op *net.OpError
+	if errors.As(err, &op) {
+		return op.Timeout()
+	}
+	return http2 && untyped(err)
 }
 
 type checkedBody struct {
