@@ -710,18 +710,18 @@ unanswered, a TCP timeout) counts within 45, since the ping needs 30 to notice i
 reply byte does not prove that the provider did not run the request, so it may run it, and bill it,
 twice. The second send uses a connection of its own, within the same `timeouts`, and the call's
 capture shows the two as one exchange. It has 5 seconds to connect and 10 more for the TLS
-handshake; without a connection the request fails as retry-safe, since only the first send went out.
-A failure or timeout after both went out is never retry-safe. This adds at most one send per attempt
-on an account. Only calls that ask a model something are sent again: `generate`, `count_tokens`,
-session turns, and `endpoint` calls that compact, count input tokens or embed. These are not: calls
-that make something upstream (images, videos, files, batches), other operations, requests sent
-through `sdk.TrackSend`, requests that joined others on a busy HTTP/2 connection, requests that one
-of the `timeouts` ended or that were cancelled, requests whose own body could not be read, and
-HTTP/2 requests whose stream the server reset or whose connection it closed after a GOAWAY that
-covers them (it says that it may have run them). The SDK cannot always see that the server answered:
-when the connection goes silent after such a GOAWAY, or when the server refuses a large body early
-and closes the connection so that the answer is lost, the request is sent again. The request's
-`GetBody` must return a new reader of the whole body each time.
+handshake; without a connection the request fails. Once the first send failed, no failure or timeout
+of the request is retry-safe, since the upstream may have run the first send. This adds at most one
+send per attempt on an account. Only calls that ask a model something are sent again: `generate`,
+`count_tokens`, session turns, and `endpoint` calls that compact, count input tokens or embed. These
+are not: calls that make something upstream (images, videos, files, batches), other operations,
+requests sent through `sdk.TrackSend`, requests that joined others on a busy HTTP/2 connection,
+requests that one of the `timeouts` ended or that were cancelled, requests whose own body could not
+be read, and HTTP/2 requests whose stream the server reset or whose connection it closed after a
+GOAWAY that covers them (it says that it may have run them). The SDK cannot always see that the
+server answered: when the connection goes silent after such a GOAWAY, or when the server refuses a
+large body early and closes the connection so that the answer is lost, the request is sent again.
+The request's `GetBody` must return a new reader of the whole body each time.
 
 ### `count_tokens`
 
@@ -1888,7 +1888,7 @@ Usage, in `finish.usage`; a field that is absent was not reported, which is diff
 | `message` | Human-readable; safe to show to the client. Never include credentials; core removes the account's secrets from it (see [Secrets](#secrets)). |
 | `status` | The upstream HTTP status, when there was one. |
 | `provider_code` | The upstream's own error code, when there was one. |
-| `retryable` | True only when the upstream certainly did not run the request (it was refused), so trying again, on this account later or on another account, is safe. Two exceptions, where the request went out and the upstream may have run it: a timeout before any reply byte ([Timeouts](#timeouts)), and a request the Go SDK wanted to send again but got no new connection for. For `login` and `refresh` calls, see [Errors in login and refresh calls](#errors-in-login-and-refresh-calls). |
+| `retryable` | True only when the upstream certainly did not run the request (it was refused), so trying again, on this account later or on another account, is safe. One exception, where the request went out and the upstream may have run it: a timeout before any reply byte ([Timeouts](#timeouts)). For `login` and `refresh` calls, see [Errors in login and refresh calls](#errors-in-login-and-refresh-calls). |
 | `scope` | What the failure is about: `request` (this request alone: it is bad, or the upstream's reply to it failed, such as a 2xx stream that ended before the reply finished; nothing is held against the account, model or endpoint, except an `account_closed` error, below), `credential` (this account), `model` (this model on this account), `endpoint` (the upstream endpoint). A rate limit or quota is `model` unless the provider says it covers the whole account, such as a subscription's used-up usage window; core holds back only the model for a plain 429. When `scope` is absent, core takes `model` for `rate_limit`, `quota` and `not_found`, `credential` for `auth`, `permission` and `account_closed`, and `endpoint` for `upstream`, `unavailable` and `extension_timeout`. |
 | `retry_after_ms` | When the upstream said to try again, in milliseconds from now. In Go, `sdk.RetryAfter` turns a `Retry-After` header (seconds or an HTTP date) into this value, and `sdk.RateLimitRetryAfter` falls back, for a `rate_limit` 429 without a usable `Retry-After`, to the reset headers OpenAI (`x-ratelimit-reset-*` durations) and Anthropic (`anthropic-*-reset` RFC 3339 timestamps) document. Those give when a limit is fully replenished, an upper bound, and are used only for a limit whose `remaining` header is `0` and when nothing better is given. |
 | `raw` | The upstream's error body, as the extension got it. Core removes the account's secrets from it before passing it on, as from `message`. |

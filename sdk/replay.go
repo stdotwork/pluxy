@@ -106,6 +106,7 @@ func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Res
 	if err != nil {
 		return nil, firstErr
 	}
+	timeoutRecordFrom(req.Context()).markSendFailed()
 	ctx, cancel := context.WithCancel(req.Context())
 	noConnection := time.AfterFunc(resendConnectsWithin, cancel)
 	var connected atomic.Bool
@@ -118,7 +119,6 @@ func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Res
 		GotConn: func(httptrace.GotConnInfo) {
 			noConnection.Stop()
 			connected.Store(true)
-			timeoutRecordFrom(ctx).markResent()
 		},
 	}))
 	again.Body = body
@@ -130,7 +130,7 @@ func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Res
 			if errors.Is(err, context.Canceled) && req.Context().Err() == nil {
 				err = errResendTimedOut
 			}
-			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("no new connection to send the request again: %w (first: %v)", err, firstErr)}
+			return nil, fmt.Errorf("%v; no new connection to send the request again: %v", firstErr, err)
 		}
 		return nil, fmt.Errorf("%v; sent again on a new connection: %v", firstErr, err)
 	}

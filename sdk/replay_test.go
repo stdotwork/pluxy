@@ -527,6 +527,31 @@ func TestTimeoutOfTheSecondSendIsNotRetryable(t *testing.T) {
 	}
 }
 
+func TestTimeoutWhileTheSecondSendConnectsIsNotRetryable(t *testing.T) {
+	captureTimeoutLogs(t)
+	s := newDroppingServer(t)
+	s.Start()
+	var dials atomic.Int32
+	base := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if dials.Add(1) == 1 {
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	t.Cleanup(base.CloseIdleConnections)
+	client := &http.Client{Transport: Upstream(base)}
+	s.warm(t, client, context.Background(), 1)
+	ctx := context.WithValue(context.Background(), timeoutRecordKey{}, &timeoutRecord{})
+	ctx = context.WithValue(ctx, upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, Stream: true,
+		Timeouts: &protocol.Timeouts{HeaderMS: msPtr(200)}})
+	_, err := send(ctx, client, s.URL, "{}")
+	e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(err)})
+	if err == nil || e.Retryable || s.sent() != 1 || dials.Load() != 2 {
+		t.Errorf("error %v, retryable %v after %d sends and %d dials", err, e.Retryable, s.sent(), dials.Load())
+	}
+}
+
 func TestLateSilenceIsNotSentAgain(t *testing.T) {
 	limit := silenceShowsWithin
 	silenceShowsWithin = 100 * time.Millisecond
@@ -623,8 +648,8 @@ func TestSecondSendGivesUpWithoutAConnection(t *testing.T) {
 			s.warm(t, client, ctx, 1)
 			start := time.Now()
 			_, err := send(ctx, client, s.URL, "{}")
-			if took := time.Since(start); !Retryable(err) || errors.Is(err, context.Canceled) || took > c.within || s.sent() != 1 || dials.Load() != 2 {
-				t.Errorf("error %v after %v, %d sends, %d dials; want a failed dial within %v", err, took, s.sent(), dials.Load(), c.within)
+			if took := time.Since(start); err == nil || Retryable(err) || errors.Is(err, context.Canceled) || took > c.within || s.sent() != 1 || dials.Load() != 2 {
+				t.Errorf("error %v after %v, %d sends, %d dials; want an error that is not retryable within %v", err, took, s.sent(), dials.Load(), c.within)
 			}
 		})
 	}

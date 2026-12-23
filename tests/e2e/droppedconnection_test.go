@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,23 +19,31 @@ type lastRequest struct{ at atomic.Int64 }
 
 func (l *lastRequest) note() { l.at.Store(time.Now().UnixNano()) }
 
-func (l *lastRequest) waitQuiet() {
+func (l *lastRequest) waitQuiet(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Since(time.Unix(0, l.at.Load())) < 300*time.Millisecond {
+		if time.Now().After(deadline) {
+			t.Fatal("the upstream kept getting requests for 15 seconds")
+		}
 		time.Sleep(20 * time.Millisecond)
 	}
 }
 
 type scriptedUpstream struct {
 	*httptest.Server
-	last   lastRequest
-	mu     sync.Mutex
-	script []string
-	sends  int
+	last    lastRequest
+	warming sync.WaitGroup
+	mu      sync.Mutex
+	warmUps int
+	script  []string
+	sends   int
 }
 
-func newScriptedUpstream(t *testing.T, script ...string) *scriptedUpstream {
+func newScriptedUpstream(t *testing.T, warmUps int, script []string) *scriptedUpstream {
 	t.Helper()
-	u := &scriptedUpstream{script: append([]string{"answer"}, script...)}
+	u := &scriptedUpstream{warmUps: warmUps, script: append(slices.Repeat([]string{"warm"}, warmUps), script...)}
+	u.warming.Add(warmUps)
 	u.Server = httptest.NewServer(u)
 	t.Cleanup(u.Close)
 	return u
@@ -57,6 +66,10 @@ func (u *scriptedUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 	}
 	switch act {
+	case "warm":
+		u.warming.Done()
+		u.warming.Wait()
+		okReply(w)
 	case "answer":
 		okReply(w)
 	case "silent":
@@ -77,40 +90,45 @@ func (u *scriptedUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (u *scriptedUpstream) sentAfterWarmUp() int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.sends - 1
+	return u.sends - u.warmUps
 }
 
-func TestSendsOfOneRequestOverTwoAccounts(t *testing.T) {
+func TestSendsOfOneRequest(t *testing.T) {
 	t.Parallel()
+	reset, resetTwice, gone := []string{"reset"}, []string{"reset", "reset"}, []string{"gone"}
 	for _, c := range []struct {
-		name          string
-		first, second []string
-		sends         [2]int
-		status        int
-		size          int
-		alone         bool
+		name     string
+		accounts [][]string
+		pool     int
+		sends    []int
+		status   int
+		size     int
 	}{
-		{"reset", []string{"reset"}, nil, [2]int{2, 0}, http.StatusOK, 10, false},
-		{"reset, one account", []string{"reset"}, nil, [2]int{2, 0}, http.StatusOK, 10, true},
-		{"reset during a large upload", []string{"cut"}, nil, [2]int{2, 0}, http.StatusOK, 2 << 20, false},
-		{"reset during a large upload, one account", []string{"cut"}, nil, [2]int{2, 0}, http.StatusOK, 2 << 20, true},
-		{"silence until the header limit", []string{"silent"}, nil, [2]int{1, 1}, http.StatusOK, 10, false},
-		{"header limit after the resend", []string{"reset", "silent"}, []string{"reset", "silent"}, [2]int{2, 0}, http.StatusServiceUnavailable, 10, false},
-		{"reset of the resend", []string{"reset", "reset"}, []string{"reset", "reset"}, [2]int{2, 0}, http.StatusServiceUnavailable, 10, false},
-		{"no new connection", []string{"gone"}, nil, [2]int{1, 1}, http.StatusOK, 10, false},
-		{"no new connection, second account stale too", []string{"gone"}, []string{"reset"}, [2]int{1, 2}, http.StatusOK, 10, false},
+		{"reset", [][]string{reset, nil}, 1, []int{2, 0}, http.StatusOK, 10},
+		{"reset, one account", [][]string{reset}, 1, []int{2}, http.StatusOK, 10},
+		{"reset during a large upload", [][]string{{"cut"}, nil}, 1, []int{2, 0}, http.StatusOK, 2 << 20},
+		{"reset during a large upload, one account", [][]string{{"cut"}}, 1, []int{2}, http.StatusOK, 2 << 20},
+		{"silence until the header limit", [][]string{{"silent"}, nil}, 1, []int{1, 1}, http.StatusOK, 10},
+		{"header limit after the resend", [][]string{{"reset", "silent"}, {"reset", "silent"}}, 1, []int{2, 0}, http.StatusServiceUnavailable, 10},
+		{"reset of the resend", [][]string{resetTwice, resetTwice}, 1, []int{2, 0}, http.StatusServiceUnavailable, 10},
+		{"no new connection", [][]string{gone, nil}, 1, []int{1, 0}, http.StatusServiceUnavailable, 10},
+		{"no new connection, three accounts", [][]string{gone, gone, gone}, 1, []int{1, 0, 0}, http.StatusServiceUnavailable, 10},
+		{"model pool, reset of each resend", [][]string{slices.Repeat(reset, 6)}, 3, []int{6}, http.StatusServiceUnavailable, 10},
+		{"model pool, no new connection, other idle ones alive", [][]string{gone}, 3, []int{2}, http.StatusOK, 10},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			a, b := newScriptedUpstream(t, c.first...), newScriptedUpstream(t, c.second...)
-			account := func(id, url string) map[string]any {
-				return map[string]any{"id": id, "settings": map[string]any{"base_url": url + "/v1"},
-					"credential": map[string]any{"kind": "api_key", "api_key": "sk-" + id}, "timeouts": map[string]any{"header_ms": 600}}
-			}
-			accounts, warmUps := []any{account("a", a.URL), account("b", b.URL)}, []string{"a", "b"}
-			if c.alone {
-				accounts, warmUps = accounts[:1], warmUps[:1]
-				b.sends = 1
+			var upstreams []*scriptedUpstream
+			var accounts []any
+			for i, script := range c.accounts {
+				u := newScriptedUpstream(t, c.pool, script)
+				upstreams = append(upstreams, u)
+				account := map[string]any{"id": string(rune('a' + i)), "settings": map[string]any{"base_url": u.URL + "/v1"},
+					"credential": map[string]any{"kind": "api_key", "api_key": "sk-test"}, "timeouts": map[string]any{"header_ms": 600}}
+				if c.pool > 1 {
+					account["models"] = poolOf("gpt-test", "member-1", "member-2", "member-3")
+				}
+				accounts = append(accounts, account)
 			}
 			base := runCore(t, map[string]any{
 				"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
@@ -124,7 +142,7 @@ func TestSendsOfOneRequestOverTwoAccounts(t *testing.T) {
 				req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions",
 					strings.NewReader(`{"model":"gpt-test","messages":[{"role":"user","content":"`+content+`"}]}`))
 				if err != nil {
-					t.Fatal(err)
+					return 0, err.Error()
 				}
 				req.Header.Set("Authorization", "Bearer "+clientKey)
 				if pin != "" {
@@ -132,22 +150,33 @@ func TestSendsOfOneRequestOverTwoAccounts(t *testing.T) {
 				}
 				resp, err := http.DefaultClient.Do(req)
 				if err != nil {
-					t.Fatal(err)
+					return 0, err.Error()
 				}
 				defer resp.Body.Close()
 				body, _ := io.ReadAll(resp.Body)
 				return resp.StatusCode, string(body)
 			}
-			for _, id := range warmUps {
-				if status, body := ask(id, "hi"); status != http.StatusOK {
-					t.Fatalf("warming account %s: %d %s", id, status, body)
+			var warm sync.WaitGroup
+			for i, u := range upstreams {
+				for range u.warmUps {
+					warm.Go(func() {
+						if status, body := ask(string(rune('a'+i)), "hi"); status != http.StatusOK {
+							t.Errorf("warming account %d: %d %s", i, status, body)
+						}
+					})
 				}
 			}
-			a.last.waitQuiet()
-			b.last.waitQuiet()
+			warm.Wait()
+			for _, u := range upstreams {
+				u.last.waitQuiet(t)
+			}
 			status, body := ask("", strings.Repeat("x", c.size))
-			if sends := [2]int{a.sentAfterWarmUp(), b.sentAfterWarmUp()}; sends != c.sends || status != c.status {
-				t.Errorf("sent %v times to the two accounts, status %d, body %.400s; want %v and %d", sends, status, body, c.sends, c.status)
+			var sends []int
+			for _, u := range upstreams {
+				sends = append(sends, u.sentAfterWarmUp())
+			}
+			if !slices.Equal(sends, c.sends) || status != c.status {
+				t.Errorf("sent %v times to the accounts, status %d, body %.400s; want %v and %d", sends, status, body, c.sends, c.status)
 			}
 		})
 	}

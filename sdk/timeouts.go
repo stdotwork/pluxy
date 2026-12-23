@@ -50,7 +50,7 @@ func LogTimeout(limit, accountID string, value time.Duration) {
 }
 
 type timeoutError struct {
-	afterResend atomic.Bool
+	afterFailedSend atomic.Bool
 
 	kind      string
 	limit     time.Duration
@@ -81,13 +81,13 @@ func Retryable(err error) bool {
 		return true
 	}
 	var te *timeoutError
-	return errors.As(err, &te) && te.retryable && !te.afterResend.Load()
+	return errors.As(err, &te) && te.retryable && !te.afterFailedSend.Load()
 }
 
 type timeoutRecord struct {
-	mu     sync.Mutex
-	cut    bool
-	resent bool
+	mu         sync.Mutex
+	cut        bool
+	sendFailed bool
 }
 
 type timeoutRecordKey struct{}
@@ -103,19 +103,19 @@ func (r *timeoutRecord) note(ctx context.Context, e *timeoutError) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.resent {
-		e.afterResend.Store(true)
+	if r.sendFailed {
+		e.afterFailedSend.Store(true)
 		return
 	}
 	r.cut = true
 }
 
-func (r *timeoutRecord) markResent() {
+func (r *timeoutRecord) markSendFailed() {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
-	r.resent = true
+	r.sendFailed = true
 	r.mu.Unlock()
 }
 
@@ -124,7 +124,7 @@ func (r *timeoutRecord) reset() {
 		return
 	}
 	r.mu.Lock()
-	r.cut, r.resent = false, false
+	r.cut, r.sendFailed = false, false
 	r.mu.Unlock()
 }
 
