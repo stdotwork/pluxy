@@ -45,6 +45,7 @@ func (t upstreamTransport) reusing(info Info) (http.RoundTripper, error) {
 const staleShowsWithin = 2 * time.Second
 
 var (
+	silenceShowsWithin     = 45 * time.Second
 	resendConnectsWithin   = 5 * time.Second
 	resendHandshakesWithin = 10 * time.Second
 )
@@ -86,7 +87,11 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if bodyFailed.Load() || !connectionFailed(err, wroteHeaders.Load()) {
 		return nil, err
 	}
-	if time.Since(*took.Load()) > staleShowsWithin && !wentSilent(err, http2.Load()) {
+	showsWithin := staleShowsWithin
+	if wentSilent(err, http2.Load()) {
+		showsWithin = silenceShowsWithin
+	}
+	if time.Since(*took.Load()) > showsWithin {
 		return nil, err
 	}
 	return t.sendAgain(req, err)
@@ -113,6 +118,7 @@ func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Res
 		GotConn: func(httptrace.GotConnInfo) {
 			noConnection.Stop()
 			connected.Store(true)
+			timeoutRecordFrom(ctx).markResent()
 		},
 	}))
 	again.Body = body

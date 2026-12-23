@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -49,6 +50,8 @@ func LogTimeout(limit, accountID string, value time.Duration) {
 }
 
 type timeoutError struct {
+	afterResend atomic.Bool
+
 	kind      string
 	limit     time.Duration
 	account   string
@@ -78,12 +81,13 @@ func Retryable(err error) bool {
 		return true
 	}
 	var te *timeoutError
-	return errors.As(err, &te) && te.retryable
+	return errors.As(err, &te) && te.retryable && !te.afterResend.Load()
 }
 
 type timeoutRecord struct {
-	mu  sync.Mutex
-	cut bool
+	mu     sync.Mutex
+	cut    bool
+	resent bool
 }
 
 type timeoutRecordKey struct{}
@@ -98,7 +102,20 @@ func (r *timeoutRecord) note(ctx context.Context, e *timeoutError) {
 		return
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.resent {
+		e.afterResend.Store(true)
+		return
+	}
 	r.cut = true
+}
+
+func (r *timeoutRecord) markResent() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.resent = true
 	r.mu.Unlock()
 }
 
@@ -107,7 +124,7 @@ func (r *timeoutRecord) reset() {
 		return
 	}
 	r.mu.Lock()
-	r.cut = false
+	r.cut, r.resent = false, false
 	r.mu.Unlock()
 }
 

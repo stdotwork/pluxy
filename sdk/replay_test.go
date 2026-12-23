@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -492,6 +493,76 @@ func TestLateResetIsNotSentAgain(t *testing.T) {
 	}
 }
 
+func TestTimeoutOfTheSecondSendIsNotRetryable(t *testing.T) {
+	captureTimeoutLogs(t)
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"no headers": func(http.ResponseWriter) {},
+		"no body":    func(w http.ResponseWriter) { w.(http.Flusher).Flush() },
+	} {
+		for resent, idle := range map[bool]int{true: 1, false: 0} {
+			t.Run(fmt.Sprintf("%s, sent again %v", name, resent), func(t *testing.T) {
+				s := newDroppingServer(t)
+				s.dropNew = true
+				s.drop = func(w http.ResponseWriter, r *http.Request) {
+					if resent && s.sent() == 1 {
+						reset(w, r)
+						return
+					}
+					_, _ = io.Copy(io.Discard, r.Body)
+					answer(w)
+					<-r.Context().Done()
+				}
+				s.Start()
+				c := s.client(t, idle)
+				ctx := context.WithValue(context.Background(), timeoutRecordKey{}, &timeoutRecord{})
+				ctx = context.WithValue(ctx, upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, Stream: true,
+					Timeouts: &protocol.Timeouts{HeaderMS: msPtr(200), IdleMS: msPtr(200)}})
+				_, err := send(ctx, c, s.URL, "{}")
+				e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(err)})
+				if err == nil || e.Retryable == resent {
+					t.Errorf("error %v, retryable %v after %d sends", err, e.Retryable, s.sent())
+				}
+			})
+		}
+	}
+}
+
+func TestLateSilenceIsNotSentAgain(t *testing.T) {
+	limit := silenceShowsWithin
+	silenceShowsWithin = 100 * time.Millisecond
+	t.Cleanup(func() { silenceShowsWithin = limit })
+	s := newDroppingServer(t)
+	arrived := make(chan struct{})
+	s.drop = func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(arrived)
+		<-r.Context().Done()
+	}
+	s.Start()
+	base := &http.Transport{}
+	first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ETIMEDOUT)}}
+	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		if err != nil || first.Conn != nil {
+			return conn, err
+		}
+		first.Conn = conn
+		return first, nil
+	}
+	t.Cleanup(base.CloseIdleConnections)
+	client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
+	s.warm(t, client, context.Background(), 1)
+	go func() {
+		<-arrived
+		time.Sleep(2 * silenceShowsWithin)
+		first.dead.Store(true)
+		_ = first.SetReadDeadline(time.Unix(1, 0))
+	}()
+	if _, err := send(opCtx(protocol.OpGenerate, ""), client, s.URL, "{}"); err == nil || s.sent() != 1 {
+		t.Errorf("error %v, %d sends; want one failed send", err, s.sent())
+	}
+}
+
 func shortResendLimits(t *testing.T, connect, handshake time.Duration) {
 	c, h := resendConnectsWithin, resendHandshakesWithin
 	resendConnectsWithin, resendHandshakesWithin = connect, handshake
@@ -708,6 +779,9 @@ func TestErrorAfterTwoSendsIsNeverRetryable(t *testing.T) {
 	var op *net.OpError
 	if err == nil || Retryable(err) || errors.As(err, &op) || !strings.Contains(err.Error(), "; sent again on a new connection: ") {
 		t.Errorf("error %v, want both failures named and neither passed on by type", err)
+	}
+	if s.sent() != 1 {
+		t.Errorf("%d sends reached the server after the one that was lost, want 1", s.sent())
 	}
 }
 
