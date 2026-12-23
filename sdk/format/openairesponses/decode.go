@@ -81,6 +81,16 @@ type outputContent struct {
 	Annotations json.RawMessage `json:"annotations"`
 }
 
+func (c outputContent) words() string {
+	switch c.Type {
+	case "output_text":
+		return c.Text
+	case "refusal":
+		return c.Refusal
+	}
+	return ""
+}
+
 type outputItem struct {
 	Type      string          `json:"type"`
 	CallID    string          `json:"call_id"`
@@ -120,11 +130,8 @@ func extractContentCitations(content []outputContent, budget *llm.CiteBudget) []
 	var out []llm.Citation
 	runeOffset := 0
 	for _, part := range content {
-		if part.Type != "output_text" {
-			continue
-		}
-		partRunes := utf8.RuneCountInString(part.Text)
-		if len(part.Annotations) > 0 && part.Annotations[0] == '[' {
+		partRunes := utf8.RuneCountInString(part.words())
+		if part.Type == "output_text" && len(part.Annotations) > 0 && part.Annotations[0] == '[' {
 			var list []json.RawMessage
 			if json.Unmarshal(part.Annotations, &list) == nil {
 				for _, raw := range list {
@@ -407,9 +414,7 @@ func wholeText(it outputItem) string {
 	switch it.Type {
 	case "message":
 		for _, c := range it.Content {
-			if c.Type == "output_text" {
-				text.WriteString(c.Text)
-			}
+			text.WriteString(c.words())
 		}
 	case "reasoning":
 		for _, s := range it.Summary {
@@ -419,6 +424,10 @@ func wholeText(it outputItem) string {
 		return it.Arguments
 	}
 	return text.String()
+}
+
+func refused(it outputItem) bool {
+	return it.Type == "message" && slices.ContainsFunc(it.Content, func(c outputContent) bool { return c.Type == "refusal" && c.Refusal != "" })
 }
 
 func wholeItem(out []llm.Event, index int, start llm.ItemStart, it outputItem, cites *llm.CiteBudget) []llm.Event {
@@ -491,6 +500,7 @@ type StreamDecoder struct {
 	items        map[int]*openItem
 	seen         map[string]bool
 	calls        bool
+	refused      bool
 	textParts    map[int][]int
 	annRaws      map[int][]partAnnotation
 	sources      []llm.Source
@@ -540,7 +550,8 @@ func (o *openItem) delta(text string) llm.Event {
 	return llm.Event{Type: deltaTypes[o.start.Kind], Index: o.index, Delta: text}
 }
 
-func (o *openItem) sendRest(out []llm.Event, finished outputItem) []llm.Event {
+func (d *StreamDecoder) sendRest(out []llm.Event, o *openItem, finished outputItem) []llm.Event {
+	d.refused = d.refused || refused(finished)
 	whole := o.added
 	if start, ok := startOf(finished); ok && start == o.start {
 		whole = cmp.Or(wholeText(finished), whole)
@@ -579,6 +590,7 @@ func (d *StreamDecoder) whole(out []llm.Event, raw json.RawMessage, outputIndex 
 	if !ok || d.seen[key] {
 		return out
 	}
+	d.refused = d.refused || refused(it)
 	return wholeItem(out, d.take(start, key), start, it, &d.cites)
 }
 
@@ -642,7 +654,7 @@ func (d *StreamDecoder) closeAll(out []llm.Event, final []json.RawMessage) []llm
 		if output >= 0 && output < len(final) {
 			_ = json.Unmarshal(final[output], &it)
 		}
-		out = o.sendRest(out, it)
+		out = d.sendRest(out, o, it)
 		if it.Type == "message" {
 			end.Citations = d.messageCitations(o.index, &it)
 		} else if it.Type == "" {
@@ -721,31 +733,34 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		o := &openItem{index: d.take(start, itemKey(ev.Item, ev.OutputIndex)), start: start, added: wholeText(it)}
 		d.items[ev.OutputIndex] = o
 		return append(out, llm.Event{Type: llm.EventItemStart, Index: o.index, Item: &start, Raw: raw}), nil
-	case "response.output_text.delta", "response.reasoning_summary_text.delta", "response.reasoning_text.delta", "response.function_call_arguments.delta",
-		"response.output_text.done", "response.reasoning_summary_text.done", "response.reasoning_text.done", "response.function_call_arguments.done":
+	case "response.output_text.delta", "response.refusal.delta", "response.reasoning_summary_text.delta", "response.reasoning_text.delta", "response.function_call_arguments.delta",
+		"response.output_text.done", "response.refusal.done", "response.reasoning_summary_text.done", "response.reasoning_text.done", "response.function_call_arguments.done":
 		o, open := d.items[ev.OutputIndex]
 		if !open {
 			return native(), nil
 		}
-		content, done := strings.CutSuffix(ev.Type, ".done")
+		content, done := strings.CutSuffix(strings.TrimSuffix(ev.Type, ".delta"), ".done")
 		kind := map[string]string{
 			"response.output_text":             llm.ItemMessage,
+			"response.refusal":                 llm.ItemMessage,
 			"response.reasoning_summary_text":  llm.ItemReasoning,
 			"response.reasoning_text":          llm.ItemReasoning,
 			"response.function_call_arguments": llm.ItemToolCall,
-		}[strings.TrimSuffix(content, ".delta")]
+		}[content]
 		text := ev.Delta
 		if done {
 			var whole struct {
 				Text      string `json:"text"`
+				Refusal   string `json:"refusal"`
 				Arguments string `json:"arguments"`
 			}
 			_ = json.Unmarshal(data, &whole)
-			text = whole.Text + whole.Arguments
+			text = whole.Text + whole.Refusal + whole.Arguments
 			if text == "" || o.sent > 0 || kind != o.start.Kind {
 				return native(), nil
 			}
 		}
+		d.refused = d.refused || content == "response.refusal" && text != ""
 		if kind == llm.ItemMessage && ev.ContentIndex >= 0 && ev.ContentIndex < maxContentParts {
 			parts := d.textParts[o.index]
 			for len(parts) <= ev.ContentIndex {
@@ -841,7 +856,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		delete(d.items, ev.OutputIndex)
 		var it outputItem
 		_ = json.Unmarshal(ev.Item, &it)
-		out = o.sendRest(out, it)
+		out = d.sendRest(out, o, it)
 		end := llm.Event{Type: llm.EventItemEnd, Index: o.index, Opaque: opaque(it), Raw: raw}
 		if it.Type == "message" {
 			end.Citations = d.messageCitations(o.index, &it)
@@ -886,6 +901,9 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		f := finishOf(r)
 		if d.calls && f.Reason == llm.FinishStop {
 			f.Reason = llm.FinishToolCalls
+		}
+		if d.refused {
+			f.Reason = llm.FinishContentFilter
 		}
 		if len(d.codeUnread) > 0 {
 			d.codeExecs.LeaveOut()
@@ -938,6 +956,7 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 	var codeExecs llm.CodeRuns
 	var losses []llm.Loss
 	mediaBytes := 0
+	refusal := false
 	for i, raw := range r.Output {
 		var it outputItem
 		if json.Unmarshal(raw, &it) != nil {
@@ -948,6 +967,7 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 		case ok:
 			out = wholeItem(out, next, start, it, &cites)
 			next++
+			refusal = refusal || refused(it)
 		default:
 			sources = extractWebSearchCallSources(raw, seenSrc, sources, &cites)
 			addWebSearchCallQueries(raw, &queries, &cites)
@@ -977,6 +997,9 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 		}
 	}
 	f := finishOf(r)
+	if refusal {
+		f.Reason = llm.FinishContentFilter
+	}
 	fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(r.Usage), Sources: sources, SearchQueries: queries.All(), CodeExecutions: codeExecs.List(), Raw: append(json.RawMessage(nil), body...)}
 	if l, cut := protocol.FitFinish(&fin); cut {
 		losses = llm.AddLoss(losses, l)
