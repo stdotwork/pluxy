@@ -1,6 +1,7 @@
 package sdk
 
 import (
+	"context"
 	"crypto/tls"
 	"io"
 	"net"
@@ -17,11 +18,12 @@ const (
 	stuckUploads     = 2
 	unsentLimit      = 16 << 10
 	stuckAfter       = 500 * time.Millisecond
-	stuckRoundTrips  = 8
-	stuckAfterMost   = 5 * time.Second
+	slowRoundTrips   = 8
+	mostPatience     = 5 * time.Second
 	busyMemory       = 10 * time.Second
 	maxOriginConns   = 6
 	extraIdleTimeout = 90 * time.Second
+	openAtLeast      = 3 * time.Second
 	refusedPause     = time.Minute
 	maxQuietOrigins  = 64
 )
@@ -63,7 +65,6 @@ func (s *spreadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func (r *spreadRun) roundTrip(req *http.Request) (*http.Response, error) {
-	var connected atomic.Bool
 	var handshake atomic.Int64
 	began := time.Now()
 	traced := req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
@@ -74,7 +75,6 @@ func (r *spreadRun) roundTrip(req *http.Request) (*http.Response, error) {
 			}
 		},
 		GotConn: func(got httptrace.GotConnInfo) {
-			connected.Store(true)
 			r.opened(negotiatedHTTP2(got.Conn))
 		},
 		WroteRequest: func(httptrace.WroteRequestInfo) { r.sent() },
@@ -82,31 +82,70 @@ func (r *spreadRun) roundTrip(req *http.Request) (*http.Response, error) {
 	if r.conn == 0 {
 		return r.transport.RoundTrip(traced)
 	}
-	fallback := req.WithContext(traced.Context())
-	if req.Body != nil && req.Body != http.NoBody {
-		traced.Body = unsentBody{req.Body, &connected}
-	}
-	resp, err := r.transport.RoundTrip(traced)
-	if err == nil || connected.Load() {
+	resp, err, unopened := r.openWith(traced, r.openWithin())
+	if !unopened {
 		return resp, err
 	}
-	r.refused()
 	if req.Context().Err() != nil {
 		if req.Body != nil {
 			req.Body.Close()
 		}
 		return nil, err
 	}
-	return r.transport.RoundTrip(fallback)
+	r.refused()
+	return r.transport.RoundTrip(traced)
+}
+
+const (
+	connectionOpening int32 = iota
+	connectionOpened
+	connectionGivenUp
+)
+
+func (r *spreadRun) openWith(req *http.Request, within time.Duration) (resp *http.Response, err error, unopened bool) {
+	var state atomic.Int32
+	ctx, cancel := context.WithCancel(req.Context())
+	giveUp := time.AfterFunc(within, func() {
+		if state.CompareAndSwap(connectionOpening, connectionGivenUp) {
+			cancel()
+		}
+	})
+	defer giveUp.Stop()
+	attempt := req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(got httptrace.GotConnInfo) {
+			if !state.CompareAndSwap(connectionOpening, connectionOpened) && state.Load() == connectionGivenUp && !negotiatedHTTP2(got.Conn) {
+				got.Conn.Close()
+			}
+		},
+	}))
+	if req.Body != nil && req.Body != http.NoBody {
+		attempt.Body = unsentBody{req.Body, &state}
+	}
+	resp, err = r.transport.RoundTrip(attempt)
+	if err != nil {
+		cancel()
+		return nil, err, state.Load() != connectionOpened
+	}
+	if resp.ProtoMajor == 2 {
+		resp.Body = &closingBody{ReadCloser: resp.Body, done: cancel}
+	}
+	return resp, nil, false
 }
 
 type unsentBody struct {
 	io.ReadCloser
-	connected *atomic.Bool
+	state *atomic.Int32
+}
+
+func (b unsentBody) Read(p []byte) (int, error) {
+	if b.state.Load() != connectionOpened {
+		return 0, context.Canceled
+	}
+	return b.ReadCloser.Read(p)
 }
 
 func (b unsentBody) Close() error {
-	if !b.connected.Load() {
+	if b.state.Load() != connectionOpened {
 		return nil
 	}
 	return b.ReadCloser.Close()
@@ -162,13 +201,19 @@ func (r *spreadRun) answered(http2 bool) {
 	r.load.http2 = http2
 }
 
+func (r *spreadRun) openWithin() time.Duration {
+	r.spread.mu.Lock()
+	defer r.spread.mu.Unlock()
+	return r.load.patience(openAtLeast)
+}
+
 func (r *spreadRun) refused() {
 	s := r.spread
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r.load.leave(r.conn)
 	r.load.allowed, r.load.allowedUntil = r.conn, time.Now().Add(refusedPause)
-	r.conn, r.transport = 0, s.base
+	r.conn, r.transport, r.connected = 0, s.base, time.Time{}
 	r.load.uploading[0]++
 }
 
@@ -220,8 +265,12 @@ func (l *originLoad) pick() int {
 	return conn
 }
 
+func (l *originLoad) patience(least time.Duration) time.Duration {
+	return min(max(least, slowRoundTrips*l.handshake), mostPatience)
+}
+
 func (l *originLoad) stuck(conn int, now time.Time) int {
-	limit := min(max(stuckAfter, stuckRoundTrips*l.handshake), stuckAfterMost)
+	limit := l.patience(stuckAfter)
 	stuck := 0
 	for run := range l.runs {
 		if run.conn == conn && !run.connected.IsZero() && now.Sub(run.connected) > limit {

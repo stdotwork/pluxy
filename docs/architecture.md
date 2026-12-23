@@ -254,8 +254,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   fastest TLS handshake seen, at most 5 seconds) on the least busy connection in use, a new request opens another, up to 6, and requests then go to the connection with the
   fewest unfinished uploads. Ten seconds after uploads were last stuck, new requests use the first
   connection alone again, and extra ones close after 90 seconds without a request. An extra
-  connection that cannot be opened costs no request: it goes over the first one, and no more are
-  tried for a minute. `sdk.NewClient` keeps at most 16 KiB of unsent data in the kernel on Linux
+  connection that is refused, or not open within 3 seconds (8 times the fastest TLS handshake seen
+  when that is longer, at most 5 seconds), fails no request: the one that waited for it goes over the
+  first connection, and no more are tried for a minute. `sdk.NewClient` keeps at most 16 KiB of unsent data in the kernel on Linux
   (`sdk/unsent_linux.go`), so that an upload counts as finished only when it nearly is. On macOS and
   Windows the socket buffer can hide stuck uploads, so they may be noticed later. Requests through an account's proxy, tracked requests and HTTP/1.1 upstreams
   keep the connections `net/http` gives them.

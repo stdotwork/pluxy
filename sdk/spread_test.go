@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"strings"
@@ -29,14 +30,16 @@ type streamServer struct {
 	conns map[string]net.Conn
 	order []string
 	dials int
+	seen  map[string]int
 }
 
 func startStreamServer(t *testing.T, configure func(*httptest.Server)) *streamServer {
 	t.Helper()
-	s := &streamServer{started: make(chan struct{}, 1000), finish: make(chan struct{}), conns: map[string]net.Conn{}}
+	s := &streamServer{started: make(chan struct{}, 1000), finish: make(chan struct{}), conns: map[string]net.Conn{}, seen: map[string]int{}}
 	s.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.order = append(s.order, r.RemoteAddr)
+		s.seen[r.URL.RawQuery]++
 		reply := s.reply
 		s.mu.Unlock()
 		s.started <- struct{}{}
@@ -206,7 +209,7 @@ func TestSpreadWaitsLongerOnASlowLink(t *testing.T) {
 		{0, stuckAfter},
 		{10 * time.Millisecond, stuckAfter},
 		{150 * time.Millisecond, 1200 * time.Millisecond},
-		{time.Minute, stuckAfterMost},
+		{time.Minute, mostPatience},
 	} {
 		s := &spreadTransport{base: &http.Transport{}}
 		run := s.start("https://host:443")
@@ -411,6 +414,169 @@ func TestSpreadFallsBackWhenAnotherConnectionIsRefused(t *testing.T) {
 	}
 	if got := spreadLoad(up); got[0] != stuckUploads || slices.Max(got[1:]) != 0 {
 		t.Errorf("unfinished uploads = %v, want %d on the first connection", got, stuckUploads)
+	}
+}
+
+func TestSpreadGivesUpOnAConnectionThatHangs(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { silent.Close() })
+	for name, hang := range map[string]func(context.Context) (net.Conn, error){
+		"connect": func(ctx context.Context) (net.Conn, error) {
+			select {
+			case <-ctx.Done():
+			case <-t.Context().Done():
+			}
+			return nil, errors.New("connect timed out")
+		},
+		"handshake": func(ctx context.Context) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", silent.Addr().String())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := startStreamServer(t, nil)
+			up := s.transport(t)
+			var dials atomic.Int64
+			up.base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if dials.Add(1) > 1 {
+					return hang(ctx)
+				}
+				return (&net.Dialer{}).DialContext(ctx, network, addr)
+			}
+			warmUp(t, up, s.URL)
+			pileUpStuck(t, s, up, stuckUploads)
+			for i, most := range []time.Duration{openAtLeast + 2*time.Second, time.Second} {
+				s.mu.Lock()
+				before := len(s.order)
+				s.mu.Unlock()
+				body := &closeCounter{Reader: strings.NewReader("turn")}
+				req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, s.URL+"/echo", body)
+				began := time.Now()
+				resp, err := up.RoundTrip(req)
+				if err != nil {
+					t.Fatalf("request %d failed though an open connection could take it: %v", i+1, err)
+				}
+				got, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if took := time.Since(began); took > most {
+					t.Errorf("request %d took %v, want at most %v", i+1, took, most)
+				}
+				sent := 0
+				for _, n := range s.usedBy(before) {
+					sent += n
+				}
+				if string(got) != "turn" || sent != 1 || body.closed.Load() != 1 {
+					t.Errorf("request %d: the server got %q %d times and the body was closed %d times, want once each", i+1, got, sent, body.closed.Load())
+				}
+			}
+			if got := dials.Load(); got != 2 {
+				t.Errorf("%d connections were tried, want no more after the one that hung", got)
+			}
+		})
+	}
+}
+
+func TestSpreadKeepsARequestWhoseConnectionArrived(t *testing.T) {
+	t.Parallel()
+	s := startStreamServer(t, nil)
+	up := s.transport(t)
+	warmUp(t, up, s.URL)
+	pileUpStuck(t, s, up, stuckUploads)
+	resp := openStreams(t, up, s.URL, 1)[0]
+	ended := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, resp.Body)
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		t.Errorf("a reply on an extra connection ended: %v", err)
+	case <-time.After(openAtLeast + 500*time.Millisecond):
+	}
+	if used := s.usedBy(0); len(used) != 2 {
+		t.Errorf("requests used %d connections, want 2", len(used))
+	}
+}
+
+func TestSpreadSendsOnceWhenTheConnectionAndTheLimitMeet(t *testing.T) {
+	const tries = 300
+	for _, http2 := range []bool{true, false} {
+		s := startStreamServer(t, func(srv *httptest.Server) { srv.EnableHTTP2 = http2 })
+		up := s.transport(t)
+		opens := make([]time.Duration, 0, 20)
+		attempt := func(id string, within time.Duration) (body *closeCounter, took time.Duration, unopened bool) {
+			own := &http.Transport{TLSClientConfig: up.base.TLSClientConfig.Clone(), ForceAttemptHTTP2: true}
+			defer own.CloseIdleConnections()
+			run := up.direct.start("https://host:443")
+			defer run.sent()
+			run.transport = own
+			body = &closeCounter{Reader: strings.NewReader("turn")}
+			began := time.Now()
+			ctx := onGotConn(t.Context(), func(httptrace.GotConnInfo) { took = time.Since(began) })
+			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+"/echo?"+id, body)
+			resp, err, unopened := run.openWith(req, within)
+			if err == nil {
+				io.Copy(io.Discard, resp.Body)
+				resp.Body.Close()
+			}
+			return body, took, unopened
+		}
+		for range cap(opens) {
+			_, took, _ := attempt("timing", time.Minute)
+			opens = append(opens, took)
+		}
+		slices.Sort(opens)
+		low, high := opens[0]/2, opens[len(opens)-1]
+		bodies, givenUp := map[string]*closeCounter{}, map[string]bool{}
+		for i := range tries {
+			id := fmt.Sprint(i)
+			bodies[id], _, givenUp[id] = attempt(id, low+(high-low)*time.Duration(i)/tries)
+		}
+		time.Sleep(200 * time.Millisecond)
+		s.mu.Lock()
+		unsent := 0
+		for id, body := range bodies {
+			want := 1
+			if givenUp[id] {
+				want = 0
+				unsent++
+			}
+			if got := s.seen[id]; got != want {
+				t.Errorf("HTTP/2 %v: the server got request %s %d times, want %d", http2, id, got, want)
+			}
+			if got := body.closed.Load(); got != int64(want) {
+				t.Errorf("HTTP/2 %v: the body of request %s was closed %d times, want %d", http2, id, got, want)
+			}
+		}
+		s.mu.Unlock()
+		t.Logf("HTTP/2 %v: %d of %d given up", http2, unsent, tries)
+	}
+}
+
+func TestSpreadClientLeavingDoesNotStopFurtherConnections(t *testing.T) {
+	s := startStreamServer(t, nil)
+	up := s.transport(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	var dials atomic.Int64
+	up.base.DialContext = func(dialCtx context.Context, network, addr string) (net.Conn, error) {
+		if dials.Add(1) == 2 {
+			cancel()
+			return nil, context.Canceled
+		}
+		return (&net.Dialer{}).DialContext(dialCtx, network, addr)
+	}
+	warmUp(t, up, s.URL)
+	pileUpStuck(t, s, up, stuckUploads)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.URL+"/short", nil)
+	if _, err := up.RoundTrip(req); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	openStreams(t, up, s.URL, 1)
+	if used := s.usedBy(0); len(used) != 2 || dials.Load() != 3 {
+		t.Errorf("after a client left, requests used %d connections in %d dials, want 2 in 3", len(used), dials.Load())
 	}
 }
 
