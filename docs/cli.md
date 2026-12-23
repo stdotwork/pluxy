@@ -61,7 +61,7 @@ your own config. Only to word a hint, pluxy looks at it when it is a regular fil
 at most 1 MiB; when it is a JSON object with at least one key of a pluxy config (`listen`,
 `client_keys`, `management_key` and so on), `--verbose` and the error for a missing config name it
 and say that `--config config.json` reads it. From the config come
-its `listen` address (while a change of `tls.enable` waits for a restart, commands still reach core over the scheme it answers with) and the management key: its `management_key` while that is still in clear, and
+its `listen` address (while a change of `tls.enable` waits for a restart, commands still reach core over the scheme it answers with; over plain `http` only after core has shown, without the key being sent, that it knows its local key) and the management key: its `management_key` while that is still in clear, and
 otherwise core's local key, which core writes at each start to `state/local-management-key` beside
 the config and takes only from this computer
 ([management-api.md](management-api.md#where-the-key-is-kept)). A key from the config, in clear or

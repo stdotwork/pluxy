@@ -193,17 +193,36 @@ func (t target) servedURL() string {
 	if !onThisComputer(t.url) {
 		return t.url
 	}
-	resp, err := (&http.Client{Transport: t.http.Transport, Timeout: schemeWait}).Get(t.url + "/healthz")
+	ask := &http.Client{Transport: t.http.Transport, Timeout: schemeWait}
+	resp, err := ask.Get(t.url + "/healthz")
 	if err == nil {
 		resp.Body.Close()
 	}
 	switch {
-	case errors.Is(err, http.ErrSchemeMismatch) && exists(core.LocalKeyPath(t.config)):
+	case errors.Is(err, http.ErrSchemeMismatch) && coreAnswersPlain(ask, address, t.config):
 		return "http://" + address
 	case err == nil && scheme == "http" && resp.StatusCode == http.StatusBadRequest:
 		return "https://" + address
 	}
 	return t.url
+}
+
+func coreAnswersPlain(ask *http.Client, address, config string) bool {
+	key, err := readLocalKey(core.LocalKeyPath(config))
+	if err != nil {
+		return false
+	}
+	r, err := http.NewRequest(http.MethodGet, "http://"+address+"/healthz", nil)
+	if err != nil {
+		return false
+	}
+	proven := core.AskForLocalProof(r)
+	resp, err := ask.Do(r)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return proven(resp, key)
 }
 
 func (t *target) useConfigKey(config, stored, dial string) {
