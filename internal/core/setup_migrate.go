@@ -62,9 +62,7 @@ func (c *Core) startMigrations() {
 	if _, err := c.loadSwitch(); err != nil {
 		log.Printf("migrate: %v", err)
 	}
-	c.bgWG.Add(1)
-	go func() {
-		defer c.bgWG.Done()
+	c.reloadWG.Go(func() {
 		c.migrateSetupState(c.bgCtx)
 		if c.buildFollowed(c.bgCtx) {
 			c.followAgentTools(c.bgCtx)
@@ -80,7 +78,7 @@ func (c *Core) startMigrations() {
 				c.followAgentTools(c.bgCtx)
 			}
 		}
-	}()
+	})
 }
 
 func (c *Core) movePiNames(ctx context.Context) error {

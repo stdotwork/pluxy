@@ -382,19 +382,39 @@ func (h *Home) setUsageSeq(device string, seq uint64) error {
 }
 
 func (h *Home) takeUsage(ctx context.Context, c *homeConn, device string, m usageMessage) error {
+	seq, ok := h.storeUsage(device, m)
+	if !ok {
+		return nil
+	}
+	return c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq})
+}
+
+func (h *Home) storingOf(device string) *sync.Mutex {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.storing[device] == nil {
+		h.storing[device] = &sync.Mutex{}
+	}
+	return h.storing[device]
+}
+
+func (h *Home) storeUsage(device string, m usageMessage) (seq uint64, ok bool) {
+	storing := h.storingOf(device)
+	storing.Lock()
+	defer storing.Unlock()
 	have, name := h.usageSeq(device)
 	if name == "" {
-		return nil
+		return 0, false
 	}
 	h.mu.Lock()
 	f := h.onUsage
 	h.mu.Unlock()
 	if m.Seq == 0 || len(m.Records) == 0 || len(m.Records) > MaxUsageBatch || f == nil {
-		return c.send(ctx, usageAck{Type: msgUsageAck, Seq: have})
+		return have, true
 	}
 	last := m.Seq + uint64(len(m.Records)) - 1
 	if last <= have {
-		return c.send(ctx, usageAck{Type: msgUsageAck, Seq: have})
+		return have, true
 	}
 	if m.Seq > have+1 {
 		log.Printf("link: %s (%s) did not send %d usage records, which it dropped while this home was away", name, device, m.Seq-have-1)
@@ -403,7 +423,7 @@ func (h *Home) takeUsage(ctx context.Context, c *homeConn, device string, m usag
 	kept, err := f(device, name, m.Records[base:])
 	if err != nil {
 		log.Printf("error: link: the usage records %s (%s) sent were not stored, so it sends them again later: %v", name, device, err)
-		return nil
+		return 0, false
 	}
 	upto := have
 	if kept = min(max(kept, 0), len(m.Records)-base); kept > 0 {
@@ -412,8 +432,8 @@ func (h *Home) takeUsage(ctx context.Context, c *homeConn, device string, m usag
 	if upto > have {
 		if err := h.setUsageSeq(device, upto); err != nil {
 			log.Printf("error: link: %v", err)
-			return nil
+			return 0, false
 		}
 	}
-	return c.send(ctx, usageAck{Type: msgUsageAck, Seq: upto})
+	return upto, true
 }

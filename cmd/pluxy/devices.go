@@ -28,19 +28,21 @@ var linkWait = time.Second
 
 func init() {
 	commands = append(commands, deviceCommands()...)
-	commandExamples["device list"] = []example{{"pluxy device list", "the linked devices, online or not, and the link requests waiting"}}
+	commandExamples["device list"] = []example{{"pluxy device list", "the linked devices, online or not, the link requests waiting and the join codes still good"}}
 	commandExamples["device add"] = []example{
-		{"pluxy device add", "take link requests for 10 minutes"},
-		{"pluxy device add --for 30m", "take them for 30 minutes"},
+		{"pluxy device add", "link one computer in the next 10 minutes"},
+		{"pluxy device add --computers 30 --for 12h", "link 30 computers in the next 12 hours"},
 	}
-	commandExamples["device close"] = []example{{"pluxy device close", "stop taking link requests before the time is up"}}
+	commandExamples["device code revoke"] = []example{{"pluxy device code revoke 3f9a1c07", "end the join code with this ID"}}
+	commandExamples["device close"] = []example{{"pluxy device close", "stop taking link requests and end every join code before the time is up"}}
 	commandExamples["device approve"] = []example{{"pluxy device approve amber-otter-maple", "link the device that shows this match phrase"}}
 	commandExamples["device decline"] = []example{{"pluxy device decline amber-otter-maple", "turn the request with this match phrase down"}}
 	commandExamples["device show"] = []example{{"pluxy device show laptop", "the accounts and packages of the device named laptop, and their state"}}
 	commandExamples["device remove"] = []example{{"pluxy device remove laptop", "unlink the device named laptop"}}
 	commandExamples["link"] = []example{
 		{"pluxy link", "look for homes on the machines your networks see, such as your tailnet, and offer to link to one"},
-		{"pluxy link http://192.168.1.20:7589", "ask the pluxy at that address to be this computer's home, and wait for the answer"},
+		{"pluxy link http://192.168.1.20:7589", "ask the pluxy at that address to be this computer's home, and wait for the answer; on a computer linked already, the address its home moved to"},
+		{"pluxy link pxj_...", "link with the join code pluxy device add printed on the home"},
 		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 7589, print the request as JSON and stop"},
 	}
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
@@ -55,16 +57,27 @@ func deviceCommands() []command {
 	return []command{
 		{words: "device list", aliases: []string{"devices"}, routes: []string{"GET /devices"}, summary: "the devices linked to this pluxy, its home, and the link requests waiting for an answer",
 			run: runDevices},
-		{words: "device add", aliases: []string{"devices add"}, routes: []string{"POST /devices/linking"},
-			summary: "let devices ask to link to this pluxy for a while (10 minutes unless --for says otherwise); on the device, run pluxy link with this pluxy's address, then approve its match phrase here",
+		{words: "device add", aliases: []string{"devices add"}, routes: []string{"POST /devices/linking", "POST /devices/codes"},
+			summary: "link other computers to this pluxy: prints a join code to run pluxy link with there; for one computer it also takes link requests for a while, to approve by their match phrase",
 			flags: func(fs *flag.FlagSet, o *opts) {
-				fs.DurationVar(&o.linkFor, "for", 0, "how long link requests are taken, such as 30m (default 10m, at most 1h)")
+				fs.DurationVar(&o.linkFor, "for", 0, "how long, such as 30m (default 10m, or 1h for several computers; at most 720h, and past 1h only the code links)")
+				fs.IntVar(&o.computers, "computers", 1, "how many computers the join code links, at most 1000")
+				fs.StringVar(&o.linkAddress, "address", "", "one more address of this pluxy for the join code, such as https://pluxy.example.com")
 			},
 			run: runDevicesAdd},
-		{words: "device close", aliases: []string{"devices close"}, routes: []string{"DELETE /devices/linking"}, summary: "stop taking link requests now, and decline those still waiting",
+		{words: "device code revoke", args: []string{"code"}, routes: []string{"DELETE /devices/codes/{id}"}, summary: "end a join code, named by its ID; the computers it linked stay linked",
 			run: func(x *invocation) error {
-				var l management.Linking
-				return x.call(http.MethodDelete, "/devices/linking", nil, nil, &l, func() { x.printf("link requests are closed\n") })
+				return x.call(http.MethodDelete, management.JoinCodePath(strings.TrimSpace(x.args[0])), nil, nil, nil, func() { x.printf("join code %s links no more computers\n", x.args[0]) })
+			}},
+		{words: "device close", aliases: []string{"devices close"}, routes: []string{"DELETE /devices/linking"}, summary: "stop taking link requests now, decline those still waiting, and end every join code",
+			run: func(x *invocation) error {
+				var l management.LinkingClosed
+				return x.call(http.MethodDelete, "/devices/linking", nil, nil, &l, func() {
+					x.printf("link requests are closed\n")
+					if l.CodesRevoked > 0 {
+						x.printf("%s no more computers\n", countOf(l.CodesRevoked, "join code links", "join codes link"))
+					}
+				})
 			}},
 		{words: "device approve", aliases: []string{"devices approve"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/approve"},
 			summary: "approve a link request, named by the match phrase the device shows (or its name or request ID): the device links to this pluxy",
@@ -79,7 +92,7 @@ func deviceCommands() []command {
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
 		{words: "link", args: []string{"home"}, optional: true, routes: []string{"GET /link/homes", "POST /link", "GET /link", "DELETE /link"},
-			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on the home, then waits until it is answered",
+			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on the home, then waits until it is answered. A join code made on the home, or - to read one from standard input, links at once. On a pluxy linked already, the new address of its home: the link stays",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.linkName, "name", "", "the name the home shows for this computer (default: its host name)")
 				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on the home; pluxy link status shows the result")
@@ -117,12 +130,19 @@ func runDevices(x *invocation) error {
 		if r.Linking.Open && r.Linking.Until != nil {
 			x.printf("link requests are taken until %s\n", r.Linking.Until.Local().Format(time.DateTime))
 		}
+		for _, c := range r.Codes {
+			x.printf("join code %s links computers until %s, %d of %d joined: pluxy device code revoke %s ends it\n", c.ID, c.ExpiresAt.Local().Format(time.DateTime), c.Joined, c.Computers, c.ID)
+		}
 		if len(r.Devices) == 0 && len(r.Requests) == 0 {
-			x.printf("no devices are linked to this pluxy; pluxy device add lets one ask\n")
+			x.printf("no devices are linked to this pluxy; pluxy device add links one\n")
 			return
 		}
 		if len(r.Devices) > 0 {
+			joined := slices.ContainsFunc(r.Devices, func(d management.Device) bool { return d.Code != "" })
 			rows := [][]string{{"NAME", "STATE", "VERSION", "OS", "LAST SEEN", "ADDRESS", "LAST HOUR", "TODAY", "MISSING PROVIDERS", "ID"}}
+			if joined {
+				rows[0] = append(rows[0], "JOIN CODE")
+			}
 			for _, d := range r.Devices {
 				hour, today := "-", "-"
 				if d.Requests != nil {
@@ -136,6 +156,9 @@ func runDevices(x *invocation) error {
 					seen = d.LastSeen.Local().Format(time.DateTime)
 				}
 				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
+				if joined {
+					rows[len(rows)-1] = append(rows[len(rows)-1], dash(d.Code))
+				}
 			}
 			x.table(rows)
 		}
@@ -165,32 +188,84 @@ func runDevices(x *invocation) error {
 	})
 }
 
+type addedReply struct {
+	*management.LinkingReply
+	*management.JoinCodeReply
+}
+
 func runDevicesAdd(x *invocation) error {
-	if x.opts.linkFor < 0 {
+	o := x.opts
+	switch {
+	case o.linkFor < 0:
 		return usageError{"--for must be a positive duration, such as 10m"}
+	case o.computers < 1:
+		return usageError{"--computers must be 1 or more"}
 	}
-	var l management.LinkingReply
-	return x.call(http.MethodPost, "/devices/linking", nil, management.OpenLinkingRequest{Seconds: int(x.opts.linkFor / time.Second)}, &l, func() {
-		if l.Until != nil {
-			x.printf("devices may ask to link to this pluxy until %s\n", l.Until.Local().Format(time.DateTime))
+	seconds := int(o.linkFor / time.Second)
+	var added addedReply
+	if o.computers == 1 && o.linkFor <= time.Hour {
+		added.LinkingReply = &management.LinkingReply{}
+		if _, err := x.client.Call(x.ctx, http.MethodPost, "/devices/linking", nil, management.OpenLinkingRequest{Seconds: seconds}, added.LinkingReply); err != nil {
+			return err
 		}
-		switch {
-		case l.Reachable:
-			x.printf("on the device, run: pluxy link %s (%s)\n", l.Addresses[0].URL, addressKindName(l.Addresses[0].Kind))
-			for _, a := range l.Addresses[1:] {
-				x.printf("or, at another address of this computer: pluxy link %s (%s)\n", a.URL, addressKindName(a.Kind))
-			}
-		case l.Why != "":
-			x.eprintf("warning: %s\n", noAddressWarning(l.Why, l.Note))
-			if l.Note != nil && l.Note.Fix != "" {
-				x.eprintf("to fix: %s\n", x.errCell(l.Note.Fix))
-			}
-			x.eprintf("to open this pluxy to other computers, run: pluxy settings set listen=0.0.0.0:%s (it says when pluxy restart is needed); or share it on your tailnet: pluxy network share tailscale (pluxy network shows each way in)\n", listenPort(x.target.url))
-		default:
-			x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
+	}
+	var made management.JoinCodeReply
+	_, err := x.client.Call(x.ctx, http.MethodPost, "/devices/codes", nil, management.MakeJoinCodeRequest{Computers: o.computers, Seconds: seconds, Address: o.linkAddress}, &made)
+	var refused *management.APIError
+	errors.As(err, &refused)
+	older := refused != nil && (refused.Status == http.StatusNotFound || refused.Status == http.StatusMethodNotAllowed)
+	if older {
+		err = fmt.Errorf("the pluxy at %s is older than join codes. Update it, or link without a code: pluxy device add", x.target.url)
+	}
+	switch {
+	case err == nil:
+		added.JoinCodeReply = &made
+	case added.LinkingReply == nil || o.linkAddress != "" || refused == nil:
+		return err
+	case !older && refused.Code != "not_reachable":
+		x.eprintf("warning: no join code was made: %s\n", x.errCell(refused.Message))
+	}
+	if x.json {
+		b, err := json.Marshal(added)
+		if err != nil {
+			return err
 		}
-		x.printf("then approve the match phrase it shows: pluxy device approve <match>\n")
-	})
+		return x.emit("%s\n", b)
+	}
+	if c := added.JoinCodeReply; c != nil {
+		x.printf("on the device, run: pluxy link %s\n", c.Join)
+		x.printf("this join code links %s until %s and needs no approval, so treat it like a password; to end it sooner: pluxy device code revoke %s\n",
+			countOf(c.Code.Computers, "computer", "computers"), c.Code.ExpiresAt.Local().Format(time.DateTime), c.Code.ID)
+	}
+	if added.LinkingReply != nil {
+		if added.JoinCodeReply != nil {
+			x.printf("\nwithout the code, a device asks and you approve it:\n")
+		}
+		printLinking(x, *added.LinkingReply)
+	}
+	return nil
+}
+
+func printLinking(x *invocation, l management.LinkingReply) {
+	if l.Until != nil {
+		x.printf("devices may ask to link to this pluxy until %s\n", l.Until.Local().Format(time.DateTime))
+	}
+	switch {
+	case l.Reachable:
+		x.printf("on the device, run: pluxy link %s (%s)\n", l.Addresses[0].URL, addressKindName(l.Addresses[0].Kind))
+		for _, a := range l.Addresses[1:] {
+			x.printf("or, at another address of this computer: pluxy link %s (%s)\n", a.URL, addressKindName(a.Kind))
+		}
+	case l.Why != "":
+		x.eprintf("warning: %s\n", noAddressWarning(l.Why, l.Note))
+		if l.Note != nil && l.Note.Fix != "" {
+			x.eprintf("to fix: %s\n", x.errCell(l.Note.Fix))
+		}
+		x.eprintf("to open this pluxy to other computers, run: pluxy settings set listen=0.0.0.0:%s (it says when pluxy restart is needed); or share it on your tailnet: pluxy network share tailscale (pluxy network shows each way in)\n", listenPort(x.target.url))
+	default:
+		x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
+	}
+	x.printf("then approve the match phrase it shows: pluxy device approve <match>\n")
 }
 
 func addressKindName(kind string) string {
@@ -341,6 +416,9 @@ func runDeviceShow(x *invocation) error {
 		state = "online"
 	}
 	x.printf("%s (%s), %s, pluxy %s on %s\n", x.cell(d.Name), d.ID, state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))))
+	if d.Code != "" {
+		x.printf("it joined with join code %s at %s\n", d.Code, d.LinkedAt.Local().Format(time.DateTime))
+	}
 	s := d.Status
 	if s == nil {
 		x.printf("it has not reported its accounts and packages since this pluxy started: a device reports them each time it connects, unless its pluxy is older than this one\n")
@@ -387,6 +465,13 @@ func runDeviceShow(x *invocation) error {
 func runLink(x *invocation) error {
 	if err := checkMoveAccounts(x); err != nil {
 		return err
+	}
+	if len(x.args) > 0 && x.args[0] == "-" {
+		home, err := readHome(x)
+		if err != nil {
+			return err
+		}
+		return linkTo(x, home)
 	}
 	if len(x.args) > 0 && strings.TrimSpace(x.args[0]) != "" {
 		return linkTo(x, x.args[0])
@@ -586,26 +671,51 @@ func chooseHome(x *invocation, ask func(string) (string, error)) (string, error)
 	}
 }
 
+func readHome(x *invocation) (string, error) {
+	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	defer lines.close()
+	if x.prompts() {
+		x.eprintf("join code: ")
+	}
+	r, err := lines.next(x.ctx)
+	switch {
+	case err != nil:
+		return "", err
+	case !r.ok || r.tooLong || strings.TrimSpace(r.text) == "":
+		return "", usageError{"pluxy link - reads a join code or a home's address from one line of standard input, which had none"}
+	}
+	return r.text, nil
+}
+
 func linkTo(x *invocation, address string) error {
 	var s management.LinkStatus
 	body, err := x.client.Call(x.ctx, http.MethodPost, "/link", nil, management.LinkToHomeRequest{Address: address, Name: x.opts.linkName}, &s)
 	if err != nil {
 		return err
 	}
-	home := "the home"
-	if s.Home != nil {
-		home = fmt.Sprintf("%s (%s)", x.errCell(s.Home.Name), s.Home.Address)
-	}
-	x.eprintf("asked %s to link this pluxy\n", home)
-	x.eprintf("match phrase: %s\n", s.Match)
-	x.eprintf("on the home, check that it shows the same phrase, then run: pluxy device approve %s\n", s.Match)
-	if x.opts.noWait {
+	if s.State == management.LinkLinked && !strings.HasPrefix(strings.TrimSpace(address), management.JoinCodePrefix) {
 		if x.json {
-			if err := x.writeBody(body); err != nil {
-				return err
-			}
+			return x.writeBody(body)
 		}
-		return waitingError{"waiting for the home to answer the link request: pluxy link status shows the result"}
+		x.printf("still linked to your home, %s, which this pluxy now knows at %s\n", x.cell(s.Home.Name), address)
+		return nil
+	}
+	if s.State == management.LinkWaiting {
+		home := "the home"
+		if s.Home != nil {
+			home = fmt.Sprintf("%s (%s)", x.errCell(s.Home.Name), s.Home.Address)
+		}
+		x.eprintf("asked %s to link this pluxy\n", home)
+		x.eprintf("match phrase: %s\n", s.Match)
+		x.eprintf("on the home, check that it shows the same phrase, then run: pluxy device approve %s\n", s.Match)
+		if x.opts.noWait {
+			if x.json {
+				if err := x.writeBody(body); err != nil {
+					return err
+				}
+			}
+			return waitingError{"waiting for the home to answer the link request: pluxy link status shows the result"}
+		}
 	}
 	for s.State == management.LinkWaiting {
 		select {
@@ -762,6 +872,16 @@ func printAccountsHere(x *invocation, here []management.AccountHere) {
 	}
 }
 
+func printLinkRequests(x *invocation, requests []management.LinkRequest) {
+	for _, r := range requests {
+		name := x.cell(r.Name)
+		if r.OS != "" {
+			name += " (" + x.cell(osName(r.OS)) + ")"
+		}
+		x.printf("%s asks to link to this pluxy, match phrase %s: when the device shows the same, run pluxy device approve %s\n", name, r.Match, r.Match)
+	}
+}
+
 func printLinkStatus(x *invocation, s management.LinkStatus) {
 	switch s.State {
 	case management.LinkLinked:
@@ -777,8 +897,21 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		if s.LastError != "" && s.Connection != management.ConnectionOnline {
 			x.printf("last error: %s\n", x.cell(s.LastError))
 		}
+		if s.Connection == management.ConnectionOffline {
+			x.printf("if your home has a new address, run: pluxy link <address>\n")
+		}
+		if len(s.Addresses) > 1 {
+			x.printf("addresses of your home:\n")
+			for _, a := range s.Addresses {
+				x.printf("  %s\n", homeAddressLine(x, a))
+			}
+		}
 		if s.LinkedAt != nil {
-			x.printf("linked: %s, match %s\n", s.LinkedAt.Local().Format(time.DateTime), s.Match)
+			x.printf("linked: %s", s.LinkedAt.Local().Format(time.DateTime))
+			if s.Match != "" {
+				x.printf(", match %s", s.Match)
+			}
+			x.printf("\n")
 		}
 		printAccountsHere(x, s.AccountsHere)
 	case management.LinkWaiting:
@@ -806,6 +939,23 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		}
 	}
 	x.printf("this pluxy: %s, core id %s\n", x.cell(s.Name), s.CoreID)
+}
+
+func homeAddressLine(x *invocation, a management.LinkAddress) string {
+	line := x.cell(a.URL)
+	switch a.Kind {
+	case management.AddressHome:
+		line += " (home network)"
+	case management.AddressTailnet:
+		line += " (Tailscale)"
+	}
+	switch {
+	case a.InUse:
+		return line + ", in use"
+	case a.Error != "":
+		return line + ": " + x.cell(a.Error)
+	}
+	return line
 }
 
 func runHomeTakeOver(x *invocation) error {
