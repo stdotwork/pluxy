@@ -353,18 +353,16 @@ func TestOpenAICompatibleCompactPathMissing(t *testing.T) {
 		}
 	})
 
-	t.Run("generation 404 blocks the model", func(t *testing.T) {
+	t.Run("a generation 404 that names no model holds nothing", func(t *testing.T) {
 		base, hits := run(t, nil)
-		code, _ := clientPost(t, base, "/v1/responses", generateBody, nil)
-		if code != http.StatusNotFound {
-			t.Errorf("first generation: status %d, want 404", code)
+		for i := range 2 {
+			code, _ := clientPost(t, base, "/v1/responses", generateBody, nil)
+			if code != http.StatusNotFound {
+				t.Errorf("generation %d: status %d, want the upstream's 404", i+1, code)
+			}
 		}
-		code, _ = clientPost(t, base, "/v1/responses", generateBody, nil)
-		if code == http.StatusOK {
-			t.Errorf("second generation: status 200, want the model blocked")
-		}
-		if got := hits("/v1/responses"); got != 1 {
-			t.Errorf("upstream got %d generation requests, want 1 (the second is refused by the block)", got)
+		if got := hits("/v1/responses"); got != 2 {
+			t.Errorf("upstream got %d generation requests, want 2", got)
 		}
 	})
 }
