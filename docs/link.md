@@ -370,13 +370,22 @@ on the account's page in the panel), which moves it now and says how that went. 
    refresh token is ever used;
 2. sends the account to the home, a sign-in with its refresh token and an API key with its key: `POST /v0/link/moves` with the device's
    link token and `{"move", "account"}`, where `move` is a random ID made for this move and `account`
-   is the account as the home lends one, plus its credential with the refresh token and `issued_ago`,
-   the seconds since the provider issued that credential;
+   is the account as the home lends one, plus its credential with the refresh token, `issued_ago`,
+   the seconds since the provider issued that credential, and `from_file: true` when the sign-in was
+   copied from another program's file and not renewed since, so nobody knows when it was issued;
 3. the home keeps it as its own account, with the same ID, and answers `{"account"}`, the ID it
    has there. When it already has that account (the same upstream account, or the same key for the
    same `base_url` and `proxy_url`), it adds none: it answers the ID it has it under and keeps one
-   sign-in of the two, the one issued last, or the device's when its own needs a new sign-in or is on
-   hold. The other sign-in is thrown away, so still only one is renewed. The account's record on the home says which device moved it under which `move` ID,
+   sign-in of the two. It keeps its own while that one works, unless the device's is newer: issued
+   later, or known to come from the provider while the home's was copied from a file (of two copies,
+   the one that lasts longer), or able to renew when the home's is not. A newer one takes the place
+   of the home's only after the home renewed it once with the provider, so a device cannot replace a
+   sign-in that works with one that does not. When the provider refuses it, the home keeps its own;
+   when the provider gives no clear answer, the home answers 503 `unavailable` and the move stays
+   pending. When the home's own needs a new sign-in or is on hold, it takes the device's. The other
+   sign-in is thrown away, so still only one is renewed. Two accounts count as the same one only when
+   the provider named the same details for both: with a personal and a team account of one email
+   address, the home keeps both. The account's record on the home says which device moved it under which `move` ID,
    written with the account itself, and when the account is removed there the home first adds that
    to `.moves-taken` in its credentials folder (readable by its owner only, mode 0600, the newest
    1024 kept). A move the home already took from this device under the same `move` ID gets the same
@@ -429,8 +438,8 @@ account is this pluxy's own again, refreshed here:
 - linking to another home: a move pending to the old one is cancelled when the new home approves the
   link;
 - making this pluxy the home from a backup ([below](#when-the-home-is-gone-for-good)): a move whose
-  account the backup holds under that move ends with the backup's copy, and every other pending move
-  is cancelled;
+  account the backup holds, under that move or as the same upstream account, ends with the backup's
+  copy, and every other pending move is cancelled;
 - a new sign-in to the account (`pluxy account login`, or putting a sign-in on it when a new one turns
   out to be for it): the move is cancelled, and the sign-in's reply says so (`move_cancelled`). An
   account that goes to the home by itself then goes again, with the new sign-in.
@@ -486,9 +495,11 @@ a person makes one device the new home from a backup, with one explicit action:
    another account (its own, or one set in its config; the accounts the old home lends it do not
    count, since they go with the link). A refused take-over changes nothing, the link included. Once
    every record passes, it unlinks from the old home if linked (the old home cannot be told; the
-   command says so), then takes each record as its own sign-in, under the same ID. A record whose ID
-   is an account this pluxy is still moving to that home, under the same move, takes that paused
-   account's place, since the home may have refreshed it since; every other pending move is cancelled,
+   command says so), then takes each record as its own sign-in, under the same ID. A record of an
+   account this pluxy is still moving to that home takes that paused account's place, since the home
+   may have refreshed it since: the record names that move, or it is the same upstream account and
+   works. This holds also when the home kept the account under another ID, which it then has here
+   too. Every other pending move is cancelled,
    as the backup does not hold it, and the command lists them. A record this pluxy already holds as
    its own, with the same extension and the same credential, or the same upstream account (the
    identity the provider gave) while this pluxy's copy is usable, counts as taken, so running the
