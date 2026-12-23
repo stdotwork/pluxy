@@ -173,3 +173,51 @@ test("All accounts fits a narrow window without scrolling sideways", async ({ pa
   await expect(page.getByRole("region", { name: "How pluxy uses it" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 });
+
+test("a paused model is named whole on its account's row and card, on a phone too, and healthy accounts say nothing", async ({
+  page,
+}) => {
+  await addAccount("one-paused");
+  const limited = await fetch(`${core.base}/v1/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${core.clientKey}`,
+      "Content-Type": "application/json",
+      "X-Pluxy-Account": "one-paused",
+    },
+    body: JSON.stringify({ model: "rate-limited", messages: [{ role: "user", content: "hi" }] }),
+  });
+  expect(limited.status).toBe(429);
+  await limited.text();
+
+  const reason = page.getByText(/^rate-limited is paused until .+\. Its other models still work\.$/);
+  const saysItWhole = async () => {
+    await expect(reason).toHaveCount(1);
+    await expect(reason).toBeVisible();
+    expect(await reason.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  };
+
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  await expect(accountRow(page, "one-paused")).toHaveAttribute("data-status", "serving");
+  await expect(accountRow(page, "one-paused").getByText(/is paused until/)).toHaveCount(1);
+  await expect(accountRow(page, "local-1").locator(".al-sentence")).toHaveCount(0);
+  for (const width of [1280, 800, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await saysItWhole();
+  }
+
+  await core.mgmt("PATCH", "/appearance", { layout: { list: "cards" } });
+  try {
+    await page.reload();
+    await expect(page.locator('[data-part="account-card"]').first()).toBeVisible();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await saysItWhole();
+    }
+  } finally {
+    await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
+  }
+});
