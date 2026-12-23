@@ -639,7 +639,7 @@ func (d *StreamDecoder) closeAll(out []llm.Event, final []json.RawMessage) []llm
 		o := d.items[output]
 		end := llm.Event{Type: llm.EventItemEnd, Index: o.index}
 		var it outputItem
-		if output < len(final) {
+		if output >= 0 && output < len(final) {
 			_ = json.Unmarshal(final[output], &it)
 		}
 		out = o.sendRest(out, it)
