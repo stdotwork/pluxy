@@ -573,14 +573,15 @@ fields, as [management-api.md](management-api.md#usage) describes them:
 | `tokens`, `cost_usd`, `cost_missing`, `cost_source` | the token counts and the cost as the device worked it out |
 
 The home stores each record in its own usage, tagged with the device: `device` (its core id) and
-`device_name` (the name it linked with). An account the home lends its devices is recorded under its
-account ID, as the home's own requests on it are, when the record carries the public ID the home gave
-it; every other account is recorded under the public ID the record carries, as the device sent it, so
-a device cannot write under an account of the home's that it was never lent, nor under one of the
-home's own sign-ins. An account the home keeps on its devices while it cannot make a lease of it
-(`pluxy device list` shows it as not lent, with the reason) counts as lent. After the home starts, it
-stores no record until its first pass over its accounts is done, which takes seconds; records that
-come sooner are not stored or acknowledged, and the device sends them again, within a minute. The home's own requests are this pluxy's: they have no `device`. `pluxy usage --by device`, `pluxy usage events --device <name>` and the
+`device_name` (the name it linked with). An account the home lends its devices, or has lent them
+since it started, is recorded under its account ID, as the home's own requests on it are, when the
+record carries the public ID the home gave it; every other account is recorded under the public ID
+the record carries, as the device sent it, so a device cannot write under an account of the home's
+that it was never lent, nor under one of the home's own sign-ins. An account the home keeps on its
+devices while it cannot make a lease of it (`pluxy device list` shows it as not lent, with the
+reason) counts as lent. After the home starts, it stores no record until its first pass over its
+accounts is done, which takes seconds; records that come sooner are not stored or acknowledged, and
+the device sends them again, within a minute. The home's own requests are this pluxy's: they have no `device`. `pluxy usage --by device`, `pluxy usage events --device <name>` and the
 management API's `device` filter ([management-api.md](management-api.md#usage)) read them, and
 `pluxy device list` and `GET /devices` count each device's requests in the last hour and since
 midnight. The home stores no record while its own usage statistics are off (`usage.enabled`), and

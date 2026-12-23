@@ -67,7 +67,7 @@ type lender struct {
 }
 
 func newLender(c *Core) *lender {
-	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, loans: map[string]loan{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}, asked: map[string]time.Time{}, pending: map[string]bool{}, ready: make(chan struct{})}
+	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, lent: map[string]string{}, loans: map[string]loan{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}, asked: map[string]time.Time{}, pending: map[string]bool{}, ready: make(chan struct{})}
 }
 
 func (l *lender) awaitFirstPass(most time.Duration) bool {
@@ -302,7 +302,7 @@ func (l *lender) publish() {
 	view := []management.LentAccount{}
 	out := make([]json.RawMessage, 0, len(l.loans))
 	keys := []link.LentKey{}
-	publics := map[string]string{}
+	publics := l.lentPublicIDs()
 	size := 0
 	for id := range l.failing {
 		size += len(id) + 3

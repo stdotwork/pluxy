@@ -699,7 +699,7 @@ type generation struct {
 
 func (g *generation) attempt(a route.Attempt) {
 	g.rec.Provider, g.rec.Account, g.rec.ChainStep, g.rec.Why = a.Extension, a.Account, a.Step, a.Why
-	g.rec.AccountKind, g.settings = a.Kind, a.Settings
+	g.rec.PublicID, g.rec.AccountKind, g.settings = a.Public, a.Kind, a.Settings
 	g.model = a.Model
 	g.rec.UpstreamModel = ""
 	if a.Model != g.rec.Model {
