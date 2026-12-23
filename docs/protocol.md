@@ -1884,7 +1884,7 @@ Codes an extension sends:
 | `auth` | The credential was refused. |
 | `permission` | The credential is valid but not allowed this request. |
 | `account_closed` | Since 0.20. The provider closed, suspended or deactivated the account, or refused it for a breach of terms. It counts toward taking the account out whatever its `scope`: three refusals of the account in a row take it out. When `retryable` is true, the request moves on to sibling accounts as any retry-safe account failure does, unless `scope` is `request` (the refusal is about this request's content): then it stops there. |
-| `not_found` | The model or resource does not exist upstream. |
+| `not_found` | The model or resource does not exist upstream. With `retryable` true it means this account does not have the model: core stops sending that model to the account for 12 hours. Otherwise it means something else the request names does not exist, such as a file or an earlier reply, and core holds back the model on the account for at most a minute, only while another account can take it. |
 | `rate_limit` | Too many requests; try again later. |
 | `quota` | A usage allowance is used up. |
 | `unsupported` | The extension does not support what was asked. |

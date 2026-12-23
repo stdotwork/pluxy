@@ -316,6 +316,13 @@ error the request caused never pauses a provider. An upstream that pluxy has not
 hour starts counting again from nothing, and a pause that ended over an hour ago no longer doubles.
 Clearing an account's cooldown (`pluxy account clear`) ends its provider's pause.
 
+When an upstream answers 404 because the account does not have the model, pluxy sends that model
+elsewhere for 12 hours, and the account keeps serving its other models. `pluxy account list` names
+the model and the time; `pluxy account test <id> --model <model>` asks again and, when it works,
+ends the wait. Any other 404, such as for an earlier reply or a file the request names, holds back
+the model on that account only while another account can take it, from 1 second to 1 minute,
+doubling.
+
 One refusal of an account's sign-in or key (a 401), or of the account itself (a 402 or 403, or the
 provider saying it closed or suspended the account), leaves the account serving: the request moves
 on to another account, and the next request may try it again. Three refusals in a row, with no

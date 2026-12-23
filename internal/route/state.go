@@ -925,6 +925,9 @@ func classify(e *llm.Error) (kind, scope string, fixed, base, ceiling time.Durat
 		}
 	case llm.CodeNotFound:
 		kind, fixed = blockCooldown, notFoundCooldown
+		if !e.Retryable {
+			fixed, base, ceiling = 0, failureBackoffBase, failureBackoffMax
+		}
 		if scope == "" {
 			scope = scopeModel
 		}

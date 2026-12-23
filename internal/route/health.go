@@ -121,8 +121,8 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if h.NeedsLogin {
 		return Health{State: HealthNeedsLogin, Why: cmp.Or(h.Why, "the provider refused the sign-in"), Action: signInAction(a)}
 	}
-	var top *block
-	var topKey scopeKey
+	var top, missing *block
+	var topKey, missingKey scopeKey
 	topKind := 0
 	for k, st := range s.scopes {
 		if !s.covers(k, &a) {
@@ -130,7 +130,13 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 		}
 		for i := range st.blocks {
 			b := &st.blocks[i]
-			if !b.running(now) || i == kindIndex(blockCooldown) && b.reason != nil && b.reason.Code == llm.CodeNotFound {
+			if !b.running(now) {
+				continue
+			}
+			if b.reason != nil && b.reason.Code == llm.CodeNotFound {
+				if missing == nil || before(b, k, i, missing, missingKey, i) {
+					missing, missingKey = b, k
+				}
 				continue
 			}
 			if top == nil || before(b, k, i, top, topKey, topKind) {
@@ -146,7 +152,12 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 		return Health{State: HealthExhausted, Source: SourceProvider, Why: paidUsageWhy, Until: &paid, Action: ActionAllowPaid}
 	}
 	if top == nil {
-		return Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
+		out := Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
+		if missing != nil && out.Failures == nil {
+			until := missing.until
+			out.Why, out.Source, out.Until, out.Action = blockWhy(missing, missingKey, kindIndex(blockCooldown)), cmp.Or(missing.source, SourceBackoff), &until, ActionWait
+		}
+		return out
 	}
 	out := Health{State: HealthCooling, Source: cmp.Or(top.source, SourceBackoff), Why: blockWhy(top, topKey, topKind), Action: ActionWait}
 	if top.exhausted {
