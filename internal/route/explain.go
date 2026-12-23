@@ -479,7 +479,7 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 		}
 	}
 	for n := range 2 * len(steps) {
-		i, resting := n%len(steps), n >= len(steps)
+		i, last := n%len(steps), n >= len(steps)
 		var cands []target
 		checks := map[targetKey]bool{}
 		for _, t := range stepTargetsOf(capable, i) {
@@ -491,7 +491,7 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 				checks[t.key()] = st.probe
 			}
 		}
-		if !resting {
+		if !last {
 			cands = r.state.awake(cands, now)
 		}
 		key := rotationKey(routedAs, chain, i)

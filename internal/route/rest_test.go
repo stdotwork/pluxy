@@ -84,6 +84,41 @@ func TestOneRequestAtATimeChecksAnAccountThatDidNotAnswer(t *testing.T) {
 	}
 }
 
+func TestAnAccountThatAnsweredALaterRequestDoesNotRest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		later func(h *harness) Stream
+		want  int
+	}{
+		"a later request is being answered": {later: func(h *harness) Stream {
+			s := h.r.Generate(context.Background(), Request{LLM: llm.Request{Model: "m"}, Pin: "a"})
+			s.Next()
+			return s
+		}, want: 3},
+		"no later request": {later: func(*harness) Stream { return &fakeStream{} }, want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, Config{}, accts("a", "b")...)
+			var streaming Stream
+			h.onAttempt = func(string) {
+				h.onAttempt = nil
+				h.now = h.now.Add(30 * time.Second)
+				streaming = tc.later(h)
+				h.on("a", noAnswer(), ok())
+				h.now = h.now.Add(30 * time.Second)
+			}
+			h.runOK("m")
+			defer streaming.Close()
+			h.now = h.now.Add(2 * time.Second)
+			if got := h.healthOf("a"); (got.Until == nil) != (tc.want > 0) {
+				t.Errorf("health = %+v, want a rest: %v", got, tc.want == 0)
+			}
+			if n := h.triesOf("a", 6, time.Second); n != tc.want {
+				t.Errorf("a got %d of 6 requests, want %d", n, tc.want)
+			}
+		})
+	}
+}
+
 func TestAnAccountThatDoesNotAnswerIsTriedWhenNoOtherCan(t *testing.T) {
 	t.Run("the only account", func(t *testing.T) {
 		h := newHarness(t, Config{}, accts("a")...)
