@@ -687,7 +687,9 @@ may cancel at any time, including before the first event.
 
 Core also closes the connection once it has read the terminal event. The call is over then, not
 cancelled: an extension may take a moment to read the upstream body to its end, so its connection
-can be used again. The Go SDK allows 150 milliseconds before it cancels the handler's context.
+can be used again. When the connection closes after the Go SDK began to write the terminal event,
+whether or not core has read that event, the SDK waits up to 150 milliseconds from the close for the
+handler to return before it cancels the handler's context.
 
 Write each event as soon as it is ready and do not queue events in memory without limit. When
 core cannot write to its client, it stops reading the connection; your writes then block, and
