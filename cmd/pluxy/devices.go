@@ -39,7 +39,7 @@ func init() {
 	commandExamples["device remove"] = []example{{"pluxy device remove laptop", "unlink the device named laptop"}}
 	commandExamples["link"] = []example{
 		{"pluxy link", "look for homes on the machines your networks see, such as your tailnet, and offer to link to one"},
-		{"pluxy link http://192.168.1.20:7589", "ask the pluxy at that address to be this computer's home, and wait for the answer"},
+		{"pluxy link http://192.168.1.20:7589", "ask the pluxy at that address to be this computer's home, and wait for the answer; on a computer linked already, the address its home moved to"},
 		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 7589, print the request as JSON and stop"},
 	}
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
@@ -78,7 +78,7 @@ func deviceCommands() []command {
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
 		{words: "link", args: []string{"home"}, optional: true, routes: []string{"GET /link/homes", "POST /link", "GET /link", "DELETE /link"},
-			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on the home, then waits until it is answered",
+			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on the home, then waits until it is answered. On a pluxy linked already, the new address of its home: the link stays",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.linkName, "name", "", "the name the home shows for this computer (default: its host name)")
 				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on the home; pluxy link status shows the result")
@@ -587,6 +587,13 @@ func linkTo(x *invocation, address string) error {
 	if err != nil {
 		return err
 	}
+	if s.State == management.LinkLinked {
+		if x.json {
+			return x.writeBody(body)
+		}
+		x.printf("still linked to your home, %s, which this pluxy now knows at %s\n", x.cell(s.Home.Name), address)
+		return nil
+	}
 	home := "the home"
 	if s.Home != nil {
 		home = fmt.Sprintf("%s (%s)", x.errCell(s.Home.Name), s.Home.Address)
@@ -646,6 +653,9 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		}
 		if s.LastError != "" && s.Connection != management.ConnectionOnline {
 			x.printf("last error: %s\n", x.cell(s.LastError))
+		}
+		if s.Connection == management.ConnectionOffline {
+			x.printf("if your home has a new address, run: pluxy link <address>\n")
 		}
 		if len(s.Addresses) > 1 {
 			x.printf("addresses of your home:\n")

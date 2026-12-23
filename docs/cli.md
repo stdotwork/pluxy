@@ -1181,6 +1181,10 @@ Link this pluxy to your home, the pluxy at the address given (`http://host:port`
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
 request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
 
+On a pluxy linked already, the address is its home's new one: when the pluxy there is that home, the
+link stays and nothing is approved again, and the command exits 0. Another pluxy's address changes
+nothing and exits 6; `pluxy unlink` comes first to link to another home. `--name` does nothing then.
+
 Without an address it looks for homes on the other machines the [network methods](#pluxy-network)
 see, such as your tailnet ([`GET /link/homes`](management-api.md#devices-and-home-link); it can
 take up to about 25 seconds), and lists each with its name, the machine it runs on, its address,
@@ -1191,7 +1195,7 @@ taking link requests it asks `Link to <name>? [Y/n]`; with several it numbers th
 there was nothing to look at, such as Tailscale not running here, with the fix), and 6 when no home
 found takes link requests (run `pluxy device add` on the home first). Without a terminal, or with
 `--json`, it only lists the homes (with `--json`, the reply of `GET /link/homes`), links nothing,
-and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `POST /link` would.
+and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `GET /link/homes` would.
 
 | Flag | What it does |
 | --- | --- |
@@ -1202,7 +1206,8 @@ and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `PO
 
 Whether this pluxy is linked to a home, and its connection to it. When it knows several addresses
 of its home, it lists them, with the one in use and why the others did not work the last time it
-looked ([link.md](link.md#the-addresses-a-device-knows)).
+looked ([link.md](link.md#the-addresses-a-device-knows)). While the home cannot be reached, it says
+how to give its new address.
 
 ### `pluxy unlink`
 

@@ -206,6 +206,57 @@ func TestAnotherPluxyAtOneAddressDoesNotKeepADeviceFromItsHome(t *testing.T) {
 	}
 }
 
+func TestAPersonGivesADeviceItsHomesNewAddress(t *testing.T) {
+	t.Parallel()
+	p, m, at := linkedThrough(t, atHome)
+	before := list(t, p.home).Devices[0]
+	m.lose(atHome)
+	eventually(t, "the device is offline", func() bool { return p.node.Status().Connection == management.ConnectionOffline })
+	var seen tokensSeen
+	other := httptest.NewServer(seen.watch(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		respond.JSON(w, http.StatusOK, management.Descriptor{CoreID: strings.Repeat("9", 32), Name: "someone-else", Link: management.LinkOpen})
+	})))
+	defer other.Close()
+	m.put("http://192.168.1.99:7589", other.Listener.Addr().String())
+	for address, want := range map[string]string{
+		"http://192.168.1.99:7589": "is another pluxy (someone-else): run pluxy unlink first",
+		movedTo:                    "cannot be reached",
+		"http://8.8.8.8:7589":      "plain http",
+	} {
+		if _, err := p.node.Link(t.Context(), address, ""); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Link(%s) = %v, want it refused: %s", address, err, want)
+		}
+	}
+	if _, tokens := seen.read(); len(tokens) > 0 {
+		t.Errorf("the other pluxy got the token at %v", tokens)
+	}
+	if s := p.node.Status(); s.Home.Address != atHome || len(s.Addresses) != 1 {
+		t.Errorf("addresses that are not the home's left %+v, want the link as it was", s)
+	}
+	m.put(movedTo, at)
+	s, err := p.node.Link(t.Context(), "192.168.1.30", "")
+	if err != nil || s.State != management.LinkLinked || s.Home.Address != movedTo {
+		t.Fatalf("Link at the home's new address: %+v, %v; want it linked there", s, err)
+	}
+	eventually(t, "the device is online at the new address", func() bool { return inUse(p.node) == movedTo })
+	if d := list(t, p.home).Devices; len(d) != 1 || !d[0].LinkedAt.Equal(before.LinkedAt) || d[0].Match != before.Match {
+		t.Errorf("the home lists %+v, want the same device as before: %+v", d, before)
+	}
+	restartNode(t, p, m.tune)
+	eventually(t, "the restarted device is online at the new address", func() bool { return inUse(p.node) == movedTo })
+}
+
+func TestAnAddressGivenToADeviceOnlineIsForItsNextConnection(t *testing.T) {
+	t.Parallel()
+	p, m, at := linkedThrough(t, atHome)
+	m.put(movedTo, at)
+	if s, err := p.node.Link(t.Context(), movedTo, ""); err != nil || !online(p.node) || inUse(p.node) != atHome {
+		t.Fatalf("Link while online: %+v, %v; want the connection kept", s, err)
+	}
+	m.lose(atHome)
+	eventually(t, "the device is online at the address given", func() bool { return inUse(p.node) == movedTo })
+}
+
 func TestADeviceKeepsTheAddressesItMayNeed(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)

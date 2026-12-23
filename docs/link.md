@@ -670,7 +670,7 @@ never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
 A home can move: a router gives it another address, its port changes, Tailscale is installed later
 or stops. So a device keeps more than the address it linked at, in `state/home-link.json`:
 
-- the address a person gave `pluxy link`, for as long as the link lasts;
+- the address a person gave `pluxy link`, for as long as the link lasts or until they give another;
 - the addresses its home gives ([below](#addresses-the-home-gives)), at most 12. The home sends them
   over the connection: once the device connects, when the config or a share changes, and when it
   finds others, which it looks for every 5 minutes. When the listen address or TLS changes in the config
@@ -691,6 +691,12 @@ method encrypts it, with one exception: when the address a person gave is itself
 the home network, and the device has connected there, the home's other addresses on the home
 network are used too. So a device that linked over `https` or a tailnet never goes to the home over
 plain `http` on a local network by itself; `pluxy link status` says so at that address.
+
+When the home moved while the device was away, no address the device knows may work. Then
+`pluxy link <address>` on the device gives it the new one and keeps the link: the device checks that
+its home answers there, takes the address as the one a person gave, and connects. An online device
+keeps its connection and uses the address for its next one. When another pluxy answers there, or
+none, nothing changes.
 
 `pluxy link status` lists the addresses when there are several, with the one in use and why the
 others did not work. A device of an older pluxy keeps using the one address it linked at, and one

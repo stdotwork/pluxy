@@ -30,7 +30,7 @@ import (
 )
 
 var (
-	ErrLinked    = errors.New("this pluxy is already linked to a home; pluxy unlink first")
+	ErrLinked    = errors.New("this pluxy is already linked to a home: pluxy link <address> tells it the home's new address; to link to another home, run pluxy unlink first")
 	ErrWaiting   = errors.New("this pluxy is already waiting for a home to approve it; pluxy unlink cancels that")
 	ErrNotLinked = errors.New("this pluxy is not linked to a home")
 )
@@ -366,8 +366,9 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	n.mu.Lock()
 	switch {
 	case n.link != nil:
+		l := n.link
 		n.mu.Unlock()
-		return management.LinkStatus{}, ErrLinked
+		return n.readdress(ctx, l, addr)
 	case n.attempt != nil:
 		n.mu.Unlock()
 		return management.LinkStatus{}, ErrWaiting

@@ -2,7 +2,10 @@ package link
 
 import (
 	"cmp"
+	"context"
 	"errors"
+	"fmt"
+	"log"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -161,17 +164,83 @@ func (n *Node) keepAddresses(l *homeLink, listed []management.HomeAddress) {
 	}
 }
 
-func (n *Node) arrived(l *homeLink, r *route) {
-	kind, inClear := "", false
-	if a := r.dialed.Load(); a != nil && !thismachine.IsLoopback(a.String()) {
-		kind = addressKind(*a)
-		inClear = r.plain != nil && onHomeNetwork(*a)
+func (r *route) over() (kind string, inClearAtHome bool) {
+	a := r.dialed.Load()
+	if a == nil || thismachine.IsLoopback(a.String()) {
+		return "", false
 	}
+	return addressKind(*a), r.plain != nil && onHomeNetwork(*a)
+}
+
+func (n *Node) arrived(l *homeLink, r *route) {
+	kind, inClear := r.over()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.link == l && l.used(r.address, kind, second(n.now()), inClear) {
 		n.saveLink(l)
 	}
+}
+
+func (n *Node) readdress(ctx context.Context, l *homeLink, address string) (management.LinkStatus, error) {
+	r := n.routeTo(way{address: address, plain: n.plainAllowed, refused: errPlainRefused})
+	defer r.close()
+	mctx, cancel := context.WithTimeout(ctx, reachWithin)
+	defer cancel()
+	err := r.meet(mctx, l.HomeID)
+	switch another := (*anotherPluxyError)(nil); {
+	case errors.As(err, &another):
+		return management.LinkStatus{}, &HomeError{Code: "conflict", Message: fmt.Sprintf(
+			"this pluxy is linked to %s, and %s is another pluxy (%s): run pluxy unlink first to link to that one", l.HomeName, address, another.name)}
+	case errors.Is(err, errPlainRefused):
+		return management.LinkStatus{}, &HomeError{Code: "invalid_request", Message: errPlainRefused.Error(), Cause: errPlainRefused}
+	case err != nil:
+		return management.LinkStatus{}, err
+	}
+	if err := n.give(l, r); err != nil {
+		return management.LinkStatus{}, err
+	}
+	log.Printf("link: %s is at %s", l.HomeName, address)
+	return n.Status(), nil
+}
+
+func (n *Node) give(l *homeLink, r *route) error {
+	kind, inClear := r.over()
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.link != l {
+		return ErrNotLinked
+	}
+	next := *l
+	next.Addresses = slices.Clone(l.Addresses)
+	next.giveAddress(r.address, kind, second(n.now()), inClear)
+	online := n.connection == management.ConnectionOnline
+	if online {
+		next.Address = l.Address
+	}
+	if err := n.file.save(next); err != nil {
+		return err
+	}
+	l.Address, l.Addresses, l.OnHomeNetwork = next.Address, next.Addresses, next.OnHomeNetwork
+	n.changed()
+	if !online {
+		select {
+		case n.nudge <- struct{}{}:
+		default:
+		}
+	}
+	return nil
+}
+
+func (l *homeLink) giveAddress(address, kind string, at time.Time, onHomeNetwork bool) {
+	for i := range l.Addresses {
+		l.Addresses[i].Given = false
+	}
+	if i := l.index(address); i >= 0 {
+		l.Addresses[i].Given = true
+	} else {
+		l.Addresses = append(l.Addresses, knownAddress{URL: address, Given: true})
+	}
+	l.used(address, kind, at, onHomeNetwork)
 }
 
 func (n *Node) lastAddress(l *homeLink) string {

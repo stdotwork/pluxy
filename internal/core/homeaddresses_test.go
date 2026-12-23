@@ -1,6 +1,7 @@
 package core
 
 import (
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -27,5 +28,22 @@ func TestADeviceHearsTheAddressItsHomeWillHaveAfterARestart(t *testing.T) {
 	waitFor(t, "the device knows the address its home will listen at", func() bool { return knows("http://192.168.7.7:7999") })
 	if !knows("http://192.168.7.7:7589") {
 		t.Error("the device dropped the address its home still listens at")
+	}
+}
+
+func TestPostLinkOnALinkedDeviceTakesItsHomesNewAddress(t *testing.T) {
+	setTestHome(t)
+	home, other, device := startLinkCore(t), startLinkCore(t), startLinkCore(t)
+	linkCores(t, home, device)
+	moved := serveLink(t, home)
+	rec := manageCall(t, device.Management(), http.MethodPost, "/link", `{"address":"`+moved+`"}`)
+	if rec.Code != http.StatusOK || linkOf(t, device).State != management.LinkLinked {
+		t.Fatalf("POST /link with the home's new address = %d %s, want 200 and the link kept", rec.Code, rec.Body)
+	}
+	if len(devicesOf(t, home).Requests) != 0 {
+		t.Error("the home was asked to approve the device again")
+	}
+	if rec := manageCall(t, device.Management(), http.MethodPost, "/link", `{"address":"`+serveLink(t, other)+`"}`); rec.Code != http.StatusConflict {
+		t.Errorf("POST /link with another pluxy's address = %d %s, want 409", rec.Code, rec.Body)
 	}
 }
