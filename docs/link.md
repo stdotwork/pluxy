@@ -16,14 +16,14 @@ keeps the rest of its own settings, such as its address, logs and updates.
 
 | | Standalone | Home | Device |
 | --- | --- | --- | --- |
-| Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it takes link requests for a while), then approving one | `pluxy link <home>` (or `pluxy link` to pick a home it finds), once the home approves it |
+| Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it makes a join code and takes link requests for a while), once a device joins or a request is approved | `pluxy link <join code>`; or `pluxy link <home>` (or `pluxy link` to pick a home it finds), once the home approves it |
 | Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json`, and `.moves-taken` in its credentials folder once it has removed an account a device moved to it ([below](#moving-a-sign-in-to-the-home)) | `state/home-link.json`, `state/home-usage.json`, and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings, and `state/home-usage.jsonl` while usage records wait for the home |
 | Runs | nothing for linking | one WebSocket per device online | one WebSocket to its home |
 
 A standalone pluxy runs no link code, writes no link file (beyond `state/link-ended.json`, which says why its last link or link request ended) and answers 404 to everything under
 `/v0/link/`. A pluxy is at most one of home or device: a device cannot take link requests
 (`pluxy device add` and `pluxy device approve` are refused with 409 `conflict` until
-`pluxy unlink`), and a home with devices, with link requests open or with requests still waiting
+`pluxy unlink`), and a home with devices, with a join code, with link requests open or with requests still waiting
 cannot link to a home (`pluxy link` is refused until `pluxy device remove` has taken its devices
 off and `pluxy device close` has closed linking).
 
@@ -39,8 +39,12 @@ On the home:
 pluxy device add
 ```
 
-It takes link requests for 10 minutes (`--for 30m` for longer, at most 1 hour; `pluxy devices
-close` stops it early) and prints the command to run on the device, with the home's best address
+It prints `pluxy link pxj_...`, with a [join code](#join-codes) for one computer. Run that on the
+device within 10 minutes (`--for 30m` for longer) and it is linked, with nothing to approve.
+
+Without the code, a device asks and a person approves. The same command takes link requests for that
+time too (at most 1 hour; `pluxy devices
+close` stops it early), also when pluxy restarts in that time, and prints the home's best address
 first and its other addresses after it ([below](#addresses-the-home-gives)). On the device, give
 the home's address:
 
@@ -60,14 +64,13 @@ pluxy device approve amber-otter-maple
 
 `pluxy link` waits until the request is answered, then prints `linked to your home, <name>`; with
 `--no-wait` it prints the phrase and exits 7, and `pluxy link status` shows the result later. A
-request not answered in 10 minutes expires. `pluxy device decline <match>` turns one down, and
+request not answered in 10 minutes, or before the home restarts, ends. `pluxy device decline <match>` turns one down, and
 `pluxy link` then exits 6. Ctrl-C while `pluxy link` waits withdraws the request.
 
 A new pluxy listens only on this computer, so no other computer can reach it: `pluxy device add`
 then prints a warning (still exit 0) and the fix, `pluxy settings set listen=0.0.0.0:7589`, or
 `pluxy network share tailscale`, which shares it on your tailnet and leaves it listening only on
-this computer ([cli.md](cli.md#pluxy-network-share-method)). `--json` prints what `POST
-/devices/linking` replies, with `addresses`, `reachable` and `why`.
+this computer ([cli.md](cli.md#pluxy-network-share-method)), and makes no join code.
 
 The panel and the app do the same in Settings, Devices: on the home, Let a device link shows the
 command to run on the device, with the other addresses to pick, and where no other computer can
@@ -90,6 +93,44 @@ in the last hour and today. Today starts at midnight on the home computer. For p
 pluxy counts whole hours. If midnight falls at 13:30 UTC, for example, the count for today can
 include requests from 13:00 UTC once that UTC day ends. Choose View usage to open Usage filtered
 to that device. Usage has its own time range.
+
+### Join codes
+
+A join code links a computer without a second trip to the home, for one laptop or for 30 machines
+from a script:
+
+```bash
+pluxy device add --computers 30 --for 12h     # on the home: one code for 30 computers
+pluxy link pxj_...                            # on each computer
+pluxy link - < join-code.txt                  # the same, from a file
+```
+
+A code links one computer in 10 minutes, unless `--computers` (at most 1000, then for an hour) and
+`--for` (at most 30 days) say otherwise. Whoever has it can link a computer that
+then uses the home's accounts, so treat it like a password. It is 128 random bits, with the home's
+core id and up to 8 of its addresses. The home keeps only its SHA-256, in `state/devices.json`, shows
+the code once, and never writes it to a log.
+
+The device looks for the home at the code's addresses, those with `https` first, and sends the code only to a pluxy
+that answers with the core id in it, over the same transport as a link
+([below](#addresses-and-transport)). It then has its link token, and the addresses of the code as those it
+[knows](#the-addresses-a-device-knows). When the reply is lost, the same computer joins again with the
+same code, and is counted once. On a device of that home already, the code is not used; it only gives the
+device the home's addresses, as `pluxy link <address>` does.
+
+Joining makes no link request, so the limits on requests below do not hold a rollout back. A wrong code counts
+toward the lockout of [a wrong link token](#link-routes); one that ended (used up, run out, or
+revoked) is refused with the reason and does not count, so machines that come late do not lock out
+others behind the same address. Two computers with one core id, such as clones of one disk with a
+pluxy folder on it, cannot both join: the second is refused while the first is online. Leave
+`state/account-key` out of an image. A container that will not come back runs `pluxy unlink` when it stops;
+otherwise the home lists it offline until `pluxy device remove`.
+
+`pluxy device list` shows the codes still good, by ID, with how many computers joined, and for each device
+the code it joined with; the home's log has the same. `pluxy device code revoke <id>` ends a code
+and leaves the computers it linked, which `pluxy device remove` takes off one by one. `pluxy device
+close` ends every code. A code lasts through a restart of the home. A pluxy older than join codes takes the
+code for an address and says it is not one it can reach; link it with the home's address instead.
 
 ### Finding your home
 
@@ -126,7 +167,7 @@ no method that sees other machines works here (such as Tailscale not installed o
 with that method's fix), or no other machine is online.
 
 The match phrase is how you tell your device's request from anyone else's: anyone who can reach
-the home while it takes requests can ask, and the home links nothing without a person's approval.
+the home while it takes requests can ask, and the home links nothing without a person's approval or a join code.
 The home keeps at most 16 requests waiting, at most 4 from one address. Requests that come through a
 proxy on the home, such as its Tailscale share, all come from `127.0.0.1` (unless the proxy is listed in
 `trusted_proxies`, which then names the client), so at most 4 of them wait at once: one device that
@@ -143,9 +184,9 @@ to a home.
 
 When the home approves a request it makes a **link token** for the device: `pxd_` and 256 random
 bits. The home keeps only the token's SHA-256 in `state/devices.json`, with the device's core id,
-name, operating system, version, match phrase, when it linked, when it was last seen and the
+name, operating system, version, match phrase (or the ID of the join code it joined with), when it linked, when it was last seen and the
 address it last connected from. The device keeps the token in `state/home-link.json`, with the
-home's core id, name and address. Both files are readable by their owner only (mode 0600).
+home's core id, name and [addresses](#the-addresses-a-device-knows). Both files are readable by their owner only (mode 0600).
 
 A link token opens the link routes below and nothing else: it is not a management key, and the
 management API refuses it.
@@ -163,8 +204,11 @@ Removing the last device stops it.
 
 ## The connection
 
-A linked device keeps one WebSocket open to its home, `GET /v0/link/connect` with its token. Each
-side sends JSON messages:
+A linked device keeps one WebSocket open to its home, `GET /v0/link/connect` with its token. Before
+it sends the token, here and with a move or `pluxy unlink`, it reads the address's
+`/.well-known/pluxy`, without the token, and goes on only when the core id is its home's, on a
+connection to the same machine. So a device whose home's address now belongs to another computer
+never gives that computer its token; `last_error` says what answered. Each side sends JSON messages:
 
 | Message | From | What it says |
 | --- | --- | --- |
@@ -174,6 +218,7 @@ side sends JSON messages:
 | `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
 | `{"type": "keys", "client", "quota"}` | home | the home's client keys and quota keys, whole: sent when the device connects and again each time one is added, removed or renamed. Each is `{"id", "sha256", "masked", "label"}`: its ID and label as `pluxy key list` shows them on the home, its masked form, and the SHA-256 of the key in hex, never the key itself. The device keeps exactly these, as below |
 | `{"type": "settings", "format", "config", "packages"}` | home | the settings the home owns, whole: sent when the device connects and again each time one changes. `format` is `1`; a device ignores a `format` it does not know and keeps what it had. `config` is a JSON object, at most 1 MiB, in the config file's own keys: the home's `routing` section and, for each extension with model names, its `model_alias` and `excluded_models` under `extensions`. `packages` lists the packages installed on the home (at most 256), each `{"id", "enabled", "version"}`: `version` is the version the home runs, left out for a package the home runs as a trial. The device keeps exactly these, as below, and leaves out a `version` that is not a valid version; a home that sends no `version` (an older one) is followed as before, without versions |
+| `{"type": "addresses", "addresses"}` | home | the home's addresses, whole, each `{"url", "kind"}`: sent once the home knows them after the device connects, and again each time one changes ([below](#the-addresses-a-device-knows)). An older device ignores the message |
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "status", "accounts", "more_accounts", "packages", "more_packages"}` | device | the device's accounts and packages and their state, whole: sent when the device connects and again when one changes, at most every 5 seconds. Each account is `{"id", "name", "label", "extension", "source", "state", "reason", "disabled"}`, as `GET /accounts` on the device gives them (`source` is `home` for an account the home lends, `login` or `config` for its own; `state` is its health), each package `{"id", "version", "state", "error"}`. The device sends at most 200 accounts and 100 packages, in ID order, fewer when the message would pass 60 KiB, and counts the rest in `more_accounts` and `more_packages`; it cuts each text to 128 characters (300 for `reason` and `error`). The home checks the same limits, keeps the last report in memory until it stops or the device is removed, and shows it read-only ([`GET /devices`](management-api.md#devices-and-home-link) `status`, `pluxy device show`). An older home ignores the message |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
@@ -182,10 +227,15 @@ side sends JSON messages:
 | `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and always right after `hello`: the device sends no `usage` until that first one comes ([below](#usage-a-device-sends-its-home)) |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
-to 60 seconds. When the home answers 401 or 404 to its token, the device reads the address's
-`/.well-known/pluxy`: when it is still the same home (the same core id), the home has forgotten the
-device, which then unlinks as if it had been told; when it is another pluxy, the device keeps its
-link and keeps trying. Any other answer, a closed connection or none, only makes it try again.
+to 60 seconds, less a random part of up to half, so devices that lost their home together do not
+all come back at the same moment. Each try looks at every address it knows. A request that meets a lent account whose token ran out makes the device check its
+link at once, at most once every 5 seconds however many requests come. While it waits to reconnect,
+it tries now, and later waits grow as before. While it is online it sends a ping, and closes the
+connection and reconnects when no message comes within 3 seconds; a connection made in the last 10
+seconds is left alone, as its first messages may still be on their way. The request itself never
+waits for this ([below](#accounts-a-home-lends)). When the home answers 401 or 404 to its token, the device reads the address's
+`/.well-known/pluxy` again: when it is still the same home, the home has forgotten the device, which
+then unlinks as if it had been told; when it is not, the device keeps its link and keeps trying. Any other answer, a closed connection or none, only makes it try again.
 
 A home that cannot read `state/devices.json` at start (a damaged file, a disk error) says so in its
 log, answers 503 `unavailable` to every link call and refuses `pluxy device list`, `device add`,
@@ -642,7 +692,7 @@ interface. An address in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` counts only th
 range is also the one some internet providers use for their own address translation, and with
 Tailscale stopped or in userspace networking, traffic to a tailnet address of either range leaves
 the device unencrypted. The device checks each address it dials, after resolving a name, on
-every call and every reconnect, on a new connection each time. A plain `http` address anywhere
+every call and every reconnect. A plain `http` address anywhere
 else is refused before connecting, with a message to link to the home's tailnet address, with
 Tailscale running on the device on its own network interface, not in userspace networking, or else
 to give the home's `https://` address: `pluxy link` and
@@ -655,9 +705,47 @@ to userspace networking), it closes the connection at once and goes `offline` wi
 `last_error` (`pluxy link status`). So after Tailscale stops, the device keeps using that
 connection, no longer encrypted, for up to 30 seconds and the time Tailscale takes to answer, though
 it never sends its token again on it. It opens no new connection until Tailscale encrypts the
-address again, then connects again. Anything that answers at a plain `http` address can read the
-device's token, so use plain `http` only on a network you trust. Link calls go to the home directly,
+address again, then connects again. A core id is no secret, so over plain `http` a computer that pretends to be the
+home, or that carries the traffic, can still read the device's token: use plain `http` only on a
+network you trust. Link calls go to the home directly,
 never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
+
+### The addresses a device knows
+
+A home can move: a router gives it another address, its port changes, Tailscale is installed later
+or stops. So a device keeps more than the address it linked at, in `state/home-link.json`:
+
+- the address a person gave `pluxy link`, for as long as the link lasts or until they give another;
+- the addresses its home gives ([below](#addresses-the-home-gives)), at most 12. The home sends them
+  over the connection: once the device connects, when the config or a share changes, and when it
+  finds others, which it looks for every 5 minutes. When the listen address or TLS changes in the config
+  but waits for a restart, it sends the addresses it will have then too;
+- the address it uses, and the last 4 others that worked, for a home that no longer lists them.
+
+To connect, the device asks every address it knows at once for its `/.well-known/pluxy`, for at
+most 15 seconds. Of those that answer with its home's core id it takes the most direct one: the
+home network before a tailnet, a tailnet before the rest, and of two alike the one that worked last.
+It waits at most 0.3 seconds for a better one once an address has answered. When the connection
+with the token then fails, it goes on to the next. It stays on a connection that works, also when a
+more direct address appears. `pluxy unlink` finds the home the same way; so does a move, among the
+addresses that are safe for one.
+
+An address is only a hint, and never lowers the protection the person chose. The checks above
+hold for each. An `http` address that the home gave, and no person, is used only while a network
+method encrypts it, with one exception: when the address a person gave is itself plain `http` on
+the home network, and the device has connected there, the home's other addresses on the home
+network are used too. So a device that linked over `https` or a tailnet never goes to the home over
+plain `http` on a local network by itself; `pluxy link status` says so at that address.
+
+When the home moved while the device was away, no address the device knows may work. Then
+`pluxy link <address>` on the device gives it the new one and keeps the link: the device checks that
+its home answers there, takes the address as the one a person gave, and connects. An online device
+keeps its connection and uses the address for its next one. When another pluxy answers there, or
+none, nothing changes.
+
+`pluxy link status` lists the addresses when there are several, with the one in use and why the
+others did not work. A device of an older pluxy keeps using the one address it linked at, and one
+linked to an older home knows only that address.
 
 ### Addresses the home gives
 
@@ -728,11 +816,12 @@ under `/v0/link/` that is no call (404 `not_found`) and for a call made with ano
 | `POST /v0/link/requests` | a device | `{"core_id", "name", "os", "version"}` (at most 4 KiB; `name` at most 64 characters): asks to link. 202 `{"id", "secret", "match", "expires_at"}`. 403 `link_closed` while the home takes no requests, 429 `too_many_requests` over the limits above, 409 `conflict` when the core id is the home's own |
 | `GET /v0/link/requests/{id}` | the device that asked, with `Authorization: Bearer <secret>` | The answer so far: `{"state": "pending"}`, `{"state": "declined"}`, or `{"state": "approved", "token", "core_id", "name"}` with the home's core id and name. With `?wait=1` it waits up to 25 seconds for an answer. 404 once the request expired or was withdrawn |
 | `DELETE /v0/link/requests/{id}` | the device that asked, with its secret | Withdraws the request. After an approval, before the device first connects, it also removes the device that approval linked. 204; 500 `internal` when the home cannot save its devices file |
+| `POST /v0/link/join` | a device, with `Authorization: Bearer <the join code's secret>` | The body of `POST /v0/link/requests`: links the device at once ([Join codes](#join-codes)). 200 `{"state": "approved", "token", "core_id", "name"}`. 403 `code_ended` for a code used up, run out or revoked, 409 `conflict` when the core id is the home's own or that of a device online now |
 | `GET /v0/link/connect` | a device, with `Authorization: Bearer <link token>` | The WebSocket above |
 | `DELETE /v0/link/device` | a device, with its link token | The home forgets the device. 204 |
 | `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in or an API key the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home already has the account ID or refresh token or does not run the account's extension, 400 `invalid_request` for a record it cannot read |
 
-A wrong secret or link token is 401 `unauthorized` and counts toward the same per-address lockout
+A wrong secret, join code or link token is 401 `unauthorized` and counts toward the same per-address lockout
 as a wrong management key from another machine ([management-api.md](management-api.md#where-a-call-comes-from)):
 five in a row block the address for 30 minutes, for link calls and for management calls from
 other machines alike, and a call Tailscale passes on to `127.0.0.1` whose tailnet device core learns
