@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -238,7 +239,7 @@ func captureCodingLog(t *testing.T) *bytes.Buffer {
 	return &b
 }
 
-func TestBadRequestToACompressedBodyIsTriedPlainAndRemembered(t *testing.T) {
+func TestBadRequestIsSentOnceAndTheNextRequestGoesPlain(t *testing.T) {
 	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
 		log := captureCodingLog(t)
 		url, received := answeringUpstream(t, func(encoding string, _ int) int {
@@ -247,11 +248,28 @@ func TestBadRequestToACompressedBodyIsTriedPlainAndRemembered(t *testing.T) {
 			}
 			return http.StatusOK
 		})
+		c, body := NewClient(), jsonOfSize(100<<10)
+		req, err := http.NewRequestWithContext(with(context.Background()), http.MethodPost, url, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if want := fmt.Sprintf("secret reply to %q", coding); err != nil || resp.StatusCode != http.StatusBadRequest || string(reply) != want {
+			t.Fatalf("status %d, reply %q, %v; want the 400 as the upstream sent it", resp.StatusCode, reply, err)
+		}
+		if got := received(); !slices.Equal(got, []string{coding}) {
+			t.Fatalf("encodings %q after the 400, want one send", got)
+		}
 		other, withOther := "gzip", WithGzipBody
 		if coding == "gzip" {
 			other, withOther = "zstd", WithZstdBody
 		}
-		c, body := NewClient(), jsonOfSize(100<<10)
 		for _, ctx := range []context.Context{with(context.Background()), with(context.Background()), withOther(context.Background())} {
 			if status := sendBody(t, c, ctx, url, body, nil); status != http.StatusOK {
 				t.Fatalf("status %d", status)
@@ -260,7 +278,7 @@ func TestBadRequestToACompressedBodyIsTriedPlainAndRemembered(t *testing.T) {
 		if got, want := received(), []string{coding, "", "", other}; !slices.Equal(got, want) {
 			t.Fatalf("encodings %q, want %q", got, want)
 		}
-		want := fmt.Sprintf("upstream compression: %q refused a %s request body with status 400; it gets uncompressed ones from now on\n",
+		want := fmt.Sprintf("upstream compression: %q answered a %s request body with status 400, so it gets uncompressed ones\n",
 			strings.TrimPrefix(url, "http://"), coding)
 		if log.String() != want {
 			t.Fatalf("logged %q, want %q", log, want)
@@ -268,62 +286,33 @@ func TestBadRequestToACompressedBodyIsTriedPlainAndRemembered(t *testing.T) {
 	})
 }
 
-func TestBadRequestBothWaysReturnsThePlainReplyAndProvesNothing(t *testing.T) {
-	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
-		log := captureCodingLog(t)
-		url, received := answeringUpstream(t, func(string, int) int { return http.StatusBadRequest })
-		c := NewClient()
-		for range 2 {
-			req, err := http.NewRequestWithContext(with(context.Background()), http.MethodPost, url, strings.NewReader(jsonOfSize(100<<10)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Header.Set("Content-Type", "application/json")
-			resp, err := c.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			reply, err := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if err != nil || resp.StatusCode != http.StatusBadRequest || string(reply) != `secret reply to ""` {
-				t.Fatalf("status %d, reply %q, %v; want the 400 to the plain body", resp.StatusCode, reply, err)
-			}
-		}
-		if got, want := received(), []string{coding, "", coding, ""}; !slices.Equal(got, want) {
-			t.Fatalf("encodings %q, want %q", got, want)
-		}
-		if log.Len() != 0 {
-			t.Fatalf("logged %q", log)
-		}
-	})
-}
-
 func TestOnlyASuccessProvesACoding(t *testing.T) {
 	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
-		for _, tc := range []struct {
-			first int
-			want  []string
-		}{
-			{http.StatusOK, []string{coding, coding}},
-			{http.StatusUnauthorized, []string{coding, coding, ""}},
-			{http.StatusTooManyRequests, []string{coding, coding, ""}},
-			{http.StatusForbidden, []string{coding, coding, ""}},
-			{http.StatusInternalServerError, []string{coding, coding, ""}},
+		captureCodingLog(t)
+		for first, third := range map[int]string{
+			http.StatusOK:                  coding,
+			http.StatusUnauthorized:        "",
+			http.StatusForbidden:           "",
+			http.StatusTooManyRequests:     "",
+			http.StatusInternalServerError: "",
 		} {
 			url, received := answeringUpstream(t, func(_ string, sent int) int {
-				if sent == 1 {
-					return tc.first
+				switch sent {
+				case 1:
+					return first
+				case 2:
+					return http.StatusBadRequest
 				}
-				return http.StatusBadRequest
+				return http.StatusOK
 			})
 			c, body := NewClient(), jsonOfSize(100<<10)
-			for _, want := range []int{tc.first, http.StatusBadRequest} {
+			for _, want := range []int{first, http.StatusBadRequest, http.StatusOK} {
 				if status := sendBody(t, c, with(context.Background()), url, body, nil); status != want {
 					t.Fatalf("status %d, want %d", status, want)
 				}
 			}
-			if got := received(); !slices.Equal(got, tc.want) {
-				t.Errorf("a %d and then a 400: encodings %q, want %q", tc.first, got, tc.want)
+			if got, want := received(), []string{coding, coding, third}; !slices.Equal(got, want) {
+				t.Errorf("a %d and then a 400: encodings %q, want %q", first, got, want)
 			}
 		}
 	})
@@ -353,10 +342,10 @@ func TestUnsupportedMediaTypeCountsAfterASuccess(t *testing.T) {
 	})
 }
 
-func TestConcurrentFirstBadRequestsAllGetThePlainReply(t *testing.T) {
+func TestConcurrentFirstBadRequestsAreEachSentOnce(t *testing.T) {
 	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
 		log := captureCodingLog(t)
-		url, _ := answeringUpstream(t, func(encoding string, _ int) int {
+		url, received := answeringUpstream(t, func(encoding string, _ int) int {
 			if encoding != "" {
 				return http.StatusBadRequest
 			}
@@ -364,96 +353,127 @@ func TestConcurrentFirstBadRequestsAllGetThePlainReply(t *testing.T) {
 		})
 		c, body := NewClient(), jsonOfSize(100<<10)
 		var wg sync.WaitGroup
-		for range 16 {
+		var refused atomic.Int64
+		const requests = 16
+		for range requests {
 			wg.Go(func() {
-				if status := sendBody(t, c, with(context.Background()), url, body, nil); status != http.StatusOK {
-					t.Errorf("status %d", status)
+				if sendBody(t, c, with(context.Background()), url, body, nil) == http.StatusBadRequest {
+					refused.Add(1)
 				}
 			})
 		}
 		wg.Wait()
+		compressed := 0
+		for _, encoding := range received() {
+			if encoding == coding {
+				compressed++
+			}
+		}
+		if sent := len(received()); sent != requests || compressed == 0 || int64(compressed) != refused.Load() {
+			t.Fatalf("%d sends, %d of them compressed, and %d replies of 400; want %d sends and a 400 for each compressed one", sent, compressed, refused.Load(), requests)
+		}
 		if strings.Count(log.String(), "\n") != 1 {
 			t.Fatalf("logged %q, want one line", log)
 		}
 	})
 }
 
-func TestBadRequestAfterAnotherRequestsSuccessIsFinal(t *testing.T) {
+func TestOverlappingAnswersKeepTheStrongestProof(t *testing.T) {
+	const bad, ok, unsupported = http.StatusBadRequest, http.StatusOK, http.StatusUnsupportedMediaType
 	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
-		var mu sync.Mutex
-		var got []string
-		arrived, proved := make(chan struct{}), make(chan struct{})
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
-			mu.Lock()
-			got = append(got, r.Header.Get("Content-Encoding"))
-			first := len(got) == 1
-			mu.Unlock()
-			if first {
-				close(arrived)
-				<-proved
-				w.WriteHeader(http.StatusBadRequest)
-			}
-		}))
-		t.Cleanup(srv.Close)
-		c, body := NewClient(), jsonOfSize(100<<10)
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			if status := sendBody(t, c, with(context.Background()), srv.URL, body, nil); status != http.StatusBadRequest {
-				t.Errorf("status %d, want the 400", status)
-			}
-		})
-		<-arrived
-		if status := sendBody(t, c, with(context.Background()), srv.URL, body, nil); status != http.StatusOK {
-			t.Errorf("status %d", status)
-		}
-		close(proved)
-		wg.Wait()
-		if want := []string{coding, coding}; !slices.Equal(got, want) {
-			t.Fatalf("encodings %q, want %q", got, want)
+		for name, tc := range map[string]struct {
+			answers [2]int
+			want    []string
+		}{
+			"a 2xx, then a 400": {[2]int{ok, bad}, []string{coding, coding, coding}},
+			"a 400, then a 2xx": {[2]int{bad, ok}, []string{coding, coding, coding}},
+			"a 415, then a 2xx": {[2]int{unsupported, ok}, []string{coding, coding, "", ""}},
+			"a 415, then a 400": {[2]int{unsupported, bad}, []string{coding, coding, "", ""}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				captureCodingLog(t)
+				var mu sync.Mutex
+				var got []string
+				arrived := make(chan int)
+				release := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					_, _ = io.Copy(io.Discard, r.Body)
+					mu.Lock()
+					n := len(got)
+					got = append(got, r.Header.Get("Content-Encoding"))
+					mu.Unlock()
+					if n < 2 {
+						arrived <- n
+						<-release[n]
+						w.WriteHeader(tc.answers[n])
+					}
+				}))
+				t.Cleanup(srv.Close)
+				c, body := NewClient(), jsonOfSize(100<<10)
+				var seen [2]chan int
+				for i := range seen {
+					seen[i] = make(chan int, 1)
+					go func() { seen[i] <- sendBody(t, c, with(context.Background()), srv.URL, body, nil) }()
+					<-arrived
+				}
+				for i, answer := range tc.answers {
+					close(release[i])
+					want := answer
+					if answer == unsupported {
+						want = ok
+					}
+					if status := <-seen[i]; status != want {
+						t.Errorf("request %d: status %d, want %d", i+1, status, want)
+					}
+				}
+				if status := sendBody(t, c, with(context.Background()), srv.URL, body, nil); status != ok {
+					t.Errorf("the next request: status %d", status)
+				}
+				if !slices.Equal(got, tc.want) {
+					t.Fatalf("encodings %q, want %q", got, tc.want)
+				}
+			})
 		}
 	})
 }
 
 func TestARefusalThatNeverEndsDelaysNothingAndKeepsHTTP2Open(t *testing.T) {
 	eachCoding(t, func(t *testing.T, _ string, with func(context.Context) context.Context) {
-		for _, refusal := range []int{http.StatusBadRequest, http.StatusUnsupportedMediaType} {
-			captureCodingLog(t)
-			var mu sync.Mutex
-			clients := map[string]bool{}
-			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, _ = io.Copy(io.Discard, r.Body)
-				mu.Lock()
-				clients[r.Proto+" "+r.RemoteAddr] = true
-				mu.Unlock()
-				if r.Header.Get("Content-Encoding") != "" {
-					w.WriteHeader(refusal)
-					_, _ = io.WriteString(w, "no")
-					w.(http.Flusher).Flush()
-					<-r.Context().Done()
-				}
-			}))
-			srv.EnableHTTP2 = true
-			srv.StartTLS()
-			t.Cleanup(srv.Close)
-			trusted := srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
-			c := NewClient(TuneTransport(func(t *http.Transport) { t.TLSClientConfig = &tls.Config{RootCAs: trusted} }))
-			ctx, cancel := context.WithTimeout(with(context.Background()), 10*time.Second)
-			if status := sendBody(t, c, ctx, srv.URL, jsonOfSize(100<<10), nil); status != http.StatusOK {
-				t.Fatalf("status %d", status)
-			}
-			cancel()
+		captureCodingLog(t)
+		var mu sync.Mutex
+		clients := map[string]bool{}
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
 			mu.Lock()
-			if len(clients) != 1 {
-				t.Errorf("connections %v, want one", clients)
-			}
-			for client := range clients {
-				if !strings.HasPrefix(client, "HTTP/2.0 ") {
-					t.Errorf("connection %s, want HTTP/2.0", client)
-				}
-			}
+			clients[r.Proto+" "+r.RemoteAddr] = true
 			mu.Unlock()
+			if r.Header.Get("Content-Encoding") != "" {
+				w.WriteHeader(http.StatusUnsupportedMediaType)
+				_, _ = io.WriteString(w, "no")
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+			}
+		}))
+		srv.EnableHTTP2 = true
+		srv.StartTLS()
+		t.Cleanup(srv.Close)
+		trusted := srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+		c := NewClient(TuneTransport(func(t *http.Transport) { t.TLSClientConfig = &tls.Config{RootCAs: trusted} }))
+		ctx, cancel := context.WithTimeout(with(context.Background()), 10*time.Second)
+		if status := sendBody(t, c, ctx, srv.URL, jsonOfSize(100<<10), nil); status != http.StatusOK {
+			t.Fatalf("status %d", status)
 		}
+		cancel()
+		mu.Lock()
+		if len(clients) != 1 {
+			t.Errorf("connections %v, want one", clients)
+		}
+		for client := range clients {
+			if !strings.HasPrefix(client, "HTTP/2.0 ") {
+				t.Errorf("connection %s, want HTTP/2.0", client)
+			}
+		}
+		mu.Unlock()
 	})
 }
 

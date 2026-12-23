@@ -250,8 +250,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   bodies compressed that way: `sdk.Upstream` then compresses a JSON body of 16 KiB or more
   (`sdk/compressedbody.go`), after the payload rules and below the capture, so request logs keep the
   readable body. A host that answers 415 gets the request again uncompressed, and no body in that
-  coding after that. So does a host that answers 400 before it has answered any such body with a 2xx,
-  if the uncompressed request then gets a 2xx; after a first 2xx a 400 is final. Claude asks for gzip only at `https://api.anthropic.com`, where Claude Code compresses
+  coding after that. A 400 goes back to the caller and is never sent again, but it also ends that
+  coding for a host that has not answered any such body with a 2xx. Claude asks for gzip only at `https://api.anthropic.com`, where Claude Code compresses
   its own large requests, and Gemini only at Google's own Gemini API and Vertex AI hosts. Codex asks
   for zstd only for a ChatGPT subscription's `POST /responses` to `https://chatgpt.com`, where the
   Codex CLI does; its API keys, Sign in with ChatGPT accounts, compaction and WebSocket turns are

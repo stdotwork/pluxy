@@ -36,9 +36,9 @@ type bodyCodingKey struct{}
 // is 16 KiB or more and compressing it saves at least a tenth. Use it only for a host known to
 // accept such bodies. Payload rules, and a capture core asked for, see the body before it is
 // compressed. When the host answers 415, Upstream sends the request again uncompressed and
-// uses that coding no more for that host while the extension runs. Until the host has answered such a
-// body with a 2xx, a 400 is treated the same way, except that the coding is given up only when the
-// uncompressed request gets a 2xx. The account's timeouts cover each of those two sends on its own, and not the time spent compressing. A request with a
+// uses that coding no more for that host while the extension runs. A 400 is never sent
+// again: it is returned as it is, and unless the host has answered such a body with a 2xx, Upstream
+// compresses no later request for it with that coding. The account's timeouts cover each of the two sends after a 415 on its own, and not the time spent compressing. A request with a
 // Content-Encoding of its own, one without GetBody, and one tracked with TrackSend or
 // TrackSendContext are sent as they are.
 func WithGzipBody(ctx context.Context) context.Context {
@@ -70,6 +70,7 @@ type codingAnswer int
 const (
 	codingUnknown codingAnswer = iota
 	codingAccepted
+	codingDoubted
 	codingRefused
 )
 
@@ -81,7 +82,7 @@ type compressingTransport struct {
 
 func (t compressingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	key := hostCoding{host: req.URL.Host, coding: t.coding}
-	if t.answer(key) == codingRefused {
+	if answer := t.answer(key); answer == codingDoubted || answer == codingRefused {
 		return t.next.RoundTrip(req)
 	}
 	compressed, err := t.coding.request(req)
@@ -100,21 +101,17 @@ func (t compressingTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	switch {
 	case resp.StatusCode == http.StatusUnsupportedMediaType:
 		if before, _ := t.answers.Swap(key, codingRefused); before != codingRefused {
-			logRefusedCoding(key, resp.StatusCode)
+			logStoppedCoding(key, resp.StatusCode)
 		}
 		resp.Body.Close()
 		return t.next.RoundTrip(req)
-	case resp.StatusCode == http.StatusBadRequest && t.answer(key) != codingAccepted:
-		resp.Body.Close()
-		plain, err := t.next.RoundTrip(req)
-		if err == nil && succeeded(plain) {
-			if _, known := t.answers.LoadOrStore(key, codingRefused); !known {
-				logRefusedCoding(key, resp.StatusCode)
-			}
+	case resp.StatusCode == http.StatusBadRequest:
+		if _, known := t.answers.LoadOrStore(key, codingDoubted); !known {
+			logStoppedCoding(key, resp.StatusCode)
 		}
-		return plain, err
-	case succeeded(resp):
+	case resp.StatusCode/100 == 2:
 		t.answers.LoadOrStore(key, codingAccepted)
+		t.answers.CompareAndSwap(key, codingDoubted, codingAccepted)
 	}
 	req.Body.Close()
 	return resp, nil
@@ -126,17 +123,15 @@ func (t compressingTransport) answer(key hostCoding) codingAnswer {
 	return known
 }
 
-func succeeded(resp *http.Response) bool { return resp.StatusCode/100 == 2 }
-
 var (
 	codingLogMu sync.Mutex
 	codingLog   io.Writer = os.Stderr
 )
 
-func logRefusedCoding(key hostCoding, status int) {
+func logStoppedCoding(key hostCoding, status int) {
 	codingLogMu.Lock()
 	defer codingLogMu.Unlock()
-	fmt.Fprintf(codingLog, "upstream compression: %q refused a %s request body with status %d; it gets uncompressed ones from now on\n",
+	fmt.Fprintf(codingLog, "upstream compression: %q answered a %s request body with status %d, so it gets uncompressed ones\n",
 		key.host, key.coding.name, status)
 }
 
