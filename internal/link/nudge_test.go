@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/testenv/halfopen"
 	"github.com/stdotwork/pluxy/management"
 )
@@ -38,6 +39,10 @@ func restartNode(t *testing.T, p *pair, tune func(*Node)) {
 	tune(p.node)
 	p.node.Start()
 	t.Cleanup(p.node.Stop)
+}
+
+func describeHome(w http.ResponseWriter, _ *http.Request) {
+	respond.JSON(w, http.StatusOK, management.Descriptor{CoreID: homeID, Name: "server-x", Link: management.LinkClosed})
 }
 
 func online(n *Node) bool { return n.Status().Connection == management.ConnectionOnline }
@@ -109,6 +114,7 @@ func TestANudgeLeavesAConnectionJustMadeAlone(t *testing.T) {
 
 func homeThatAnswersPingsWhenTold(connects *atomic.Int32, pings chan<- struct{}, answer <-chan struct{}) *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+WellKnown, describeHome)
 	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) {
 		ws, err := websocket.Accept(w, r, nil)
 		if err != nil {

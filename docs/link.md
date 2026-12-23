@@ -163,8 +163,11 @@ Removing the last device stops it.
 
 ## The connection
 
-A linked device keeps one WebSocket open to its home, `GET /v0/link/connect` with its token. Each
-side sends JSON messages:
+A linked device keeps one WebSocket open to its home, `GET /v0/link/connect` with its token. Before
+it sends the token, here and with a move or `pluxy unlink`, it reads the address's
+`/.well-known/pluxy`, without the token, and goes on only when the core id is its home's, on a
+connection to the same machine. So a device whose home's address now belongs to another computer
+never gives that computer its token; `last_error` says what answered. Each side sends JSON messages:
 
 | Message | From | What it says |
 | --- | --- | --- |
@@ -188,9 +191,8 @@ it tries now, and later waits grow as before. While it is online it sends a ping
 connection and reconnects when no message comes within 3 seconds; a connection made in the last 10
 seconds is left alone, as its first messages may still be on their way. The request itself never
 waits for this ([below](#accounts-a-home-lends)). When the home answers 401 or 404 to its token, the device reads the address's
-`/.well-known/pluxy`: when it is still the same home (the same core id), the home has forgotten the
-device, which then unlinks as if it had been told; when it is another pluxy, the device keeps its
-link and keeps trying. Any other answer, a closed connection or none, only makes it try again.
+`/.well-known/pluxy` again: when it is still the same home, the home has forgotten the device, which
+then unlinks as if it had been told; when it is not, the device keeps its link and keeps trying. Any other answer, a closed connection or none, only makes it try again.
 
 A home that cannot read `state/devices.json` at start (a damaged file, a disk error) says so in its
 log, answers 503 `unavailable` to every link call and refuses `pluxy device list`, `device add`,
@@ -643,7 +645,7 @@ interface. An address in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` counts only th
 range is also the one some internet providers use for their own address translation, and with
 Tailscale stopped or in userspace networking, traffic to a tailnet address of either range leaves
 the device unencrypted. The device checks each address it dials, after resolving a name, on
-every call and every reconnect, on a new connection each time. A plain `http` address anywhere
+every call and every reconnect. A plain `http` address anywhere
 else is refused before connecting, with a message to link to the home's tailnet address, with
 Tailscale running on the device on its own network interface, not in userspace networking, or else
 to give the home's `https://` address: `pluxy link` and
@@ -656,8 +658,9 @@ to userspace networking), it closes the connection at once and goes `offline` wi
 `last_error` (`pluxy link status`). So after Tailscale stops, the device keeps using that
 connection, no longer encrypted, for up to 30 seconds and the time Tailscale takes to answer, though
 it never sends its token again on it. It opens no new connection until Tailscale encrypts the
-address again, then connects again. Anything that answers at a plain `http` address can read the
-device's token, so use plain `http` only on a network you trust. Link calls go to the home directly,
+address again, then connects again. A core id is no secret, so over plain `http` a computer that pretends to be the
+home, or that carries the traffic, can still read the device's token: use plain `http` only on a
+network you trust. Link calls go to the home directly,
 never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
 
 ### Addresses the home gives

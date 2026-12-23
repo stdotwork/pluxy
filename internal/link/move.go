@@ -15,7 +15,6 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/thismachine"
-	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const (
@@ -219,19 +218,23 @@ func (n *Node) MoveAccount(ctx context.Context, id, move string, account json.Ra
 	if err := n.MoveSafe(ctx, l.Address); err != nil {
 		return "", err
 	}
-	client := n.clientFor(l.Address)
-	if wirecase.HasScheme(l.Address, "http") {
-		client = n.moves
+	r, err := n.reach(ctx, l, n.sealed, ErrMoveUnsafe)
+	if err != nil {
+		if errors.Is(err, ErrMoveUnsafe) {
+			return "", ErrMoveUnsafe
+		}
+		return "", markNotSent(err)
 	}
+	defer r.close()
 	var reply struct {
 		Account string `json:"account"`
 	}
-	if err := callWith(ctx, client, http.MethodPost, l.Address+movesPath, l.Token, moveMessage{Move: move, Account: account}, &reply); err != nil {
+	if err := callWith(ctx, r.client, http.MethodPost, r.address+movesPath, l.Token, moveMessage{Move: move, Account: account}, &reply); err != nil {
 		return "", err
 	}
 	if reply.Account != id {
 		return "", &HomeError{Code: "unexpected", Status: http.StatusOK,
-			Message: fmt.Sprintf("%s did not answer as a pluxy home: its reply names account %q, not %q", l.Address, cleanTo(reply.Account, maxName), id)}
+			Message: fmt.Sprintf("%s did not answer as a pluxy home: its reply names account %q, not %q", r.address, cleanTo(reply.Account, maxName), id)}
 	}
 	return reply.Account, nil
 }

@@ -829,6 +829,7 @@ func TestTheHomeClosesOnAMessageOfTheWrongShape(t *testing.T) {
 func TestADeviceDropsAMessageOfTheWrongShapeAndStaysLinked(t *testing.T) {
 	sent := make(chan struct{})
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+WellKnown, describeHome)
 	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) {
 		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 		if err != nil {

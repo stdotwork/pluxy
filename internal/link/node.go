@@ -18,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -77,7 +76,6 @@ type Node struct {
 	ctx     context.Context
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
-	moves   *http.Client
 	plain   *http.Client
 	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	dialIP  func(ctx context.Context, network, address string) (net.Conn, error)
@@ -127,7 +125,6 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	}
 	n.dialIP = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
-	n.moves = newPlainClient(n.dialOnly(n.sealed, ErrMoveUnsafe))
 	n.plain = newPlainClient(n.dialOnly(n.plainAllowed, errPlainRefused))
 	n.ended = n.loadEnded()
 	l, found, err := readLink(path)
@@ -539,7 +536,7 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 			n.cancelConn = nil
 		}
 		n.mu.Unlock()
-		err := n.call(ctx, http.MethodDelete, l.Address+devicePath, l.Token, nil, nil)
+		err := n.leave(ctx, l)
 		var he *HomeError
 		told := err == nil || errors.As(err, &he) && he.Code == "unauthorized"
 		if err := n.drop(l, management.EndedUnlinked, "unlinked here"); err != nil {
@@ -548,6 +545,15 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 		return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: told}, nil
 	}
 	return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: true}, nil
+}
+
+func (n *Node) leave(ctx context.Context, l *homeLink) error {
+	r, err := n.reach(ctx, l, n.plainAllowed, errPlainRefused)
+	if err != nil {
+		return err
+	}
+	defer r.close()
+	return callWith(ctx, r.client, http.MethodDelete, r.address+devicePath, l.Token, nil, nil)
 }
 
 func (n *Node) drop(l *homeLink, why, msg string) error {
@@ -675,23 +681,20 @@ type goneError struct{ why string }
 func (e *goneError) Error() string { return e.why }
 
 func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
-	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	dctx, cancel := context.WithTimeout(ctx, reachWithin)
 	defer cancel()
-	u := "ws" + strings.TrimPrefix(l.Address, "http") + connectPath
-	client, plainTo := n.sessionClient(l.Address)
-	ws, resp, err := websocket.Dial(dctx, u, &websocket.DialOptions{HTTPClient: client,
+	r, err := n.reach(dctx, l, n.plainAllowed, errPlainRefused)
+	if err != nil {
+		return false, connectError(err)
+	}
+	defer r.close()
+	ws, resp, err := websocket.Dial(dctx, "ws"+strings.TrimPrefix(r.address, "http")+connectPath, &websocket.DialOptions{HTTPClient: r.client,
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + l.Token}}, CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound) {
-			return false, n.forgotten(ctx, l, err)
+			return false, forgotten(ctx, l, r, err)
 		}
-		if errors.Is(err, errPlainRefused) {
-			return false, errPlainRefused
-		}
-		if errors.Is(err, syscall.ECONNREFUSED) {
-			return false, errHomeRefused
-		}
-		return false, homeUnreachable(err)
+		return false, connectError(err)
 	}
 	defer ws.CloseNow()
 	ws.SetReadLimit(maxLeases)
@@ -763,7 +766,7 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 					return
 				}
 			case <-t.C:
-				if a := plainTo.Load(); a != nil && !n.plainAllowed(sctx, *a) {
+				if a := r.plainTo.Load(); a != nil && !n.plainAllowed(sctx, *a) {
 					scancel(errPlainRefused)
 					return
 				}
@@ -844,13 +847,13 @@ func (n *Node) keep(l *homeLink, set func()) {
 	}
 }
 
-func (n *Node) forgotten(ctx context.Context, l *homeLink, dialErr error) error {
-	var d management.Descriptor
-	if err := n.call(ctx, http.MethodGet, l.Address+WellKnown, "", nil, &d); err != nil {
-		return homeUnreachable(dialErr)
+func forgotten(ctx context.Context, l *homeLink, r *route, dialErr error) error {
+	err := r.meet(ctx, l.HomeID)
+	if another := (*anotherPluxyError)(nil); errors.As(err, &another) {
+		return err
 	}
-	if d.CoreID != l.HomeID {
-		return fmt.Errorf("the address %s now answers as another pluxy (%s), not the home this one linked to", l.Address, cmpOr(clean(d.Name), clean(d.CoreID)))
+	if err != nil {
+		return homeUnreachable(dialErr)
 	}
 	return &goneError{why: EndedByHome}
 }
@@ -913,20 +916,6 @@ func (n *Node) clientFor(address string) *http.Client {
 	return tlsClient
 }
 
-func (n *Node) sessionClient(address string) (*http.Client, *atomic.Pointer[netip.Addr]) {
-	var dialed atomic.Pointer[netip.Addr]
-	if !wirecase.HasScheme(address, "http") {
-		return tlsClient, &dialed
-	}
-	return newPlainClient(func(ctx context.Context, network, address string) (net.Conn, error) {
-		c, a, err := n.dialAllowed(ctx, n.plainAllowed, errPlainRefused, network, address)
-		if err == nil {
-			dialed.Store(&a)
-		}
-		return c, err
-	}), &dialed
-}
-
 func (n *Node) plainAllowed(ctx context.Context, a netip.Addr) bool {
 	n.mu.Lock()
 	f := n.encrypts
@@ -967,10 +956,7 @@ func callWith(ctx context.Context, client *http.Client, method, u, token string,
 		if errors.Is(err, errPlainRefused) {
 			return &HomeError{Code: "invalid_request", Message: errPlainRefused.Error(), Cause: errPlainRefused}
 		}
-		if NotSent(err) {
-			return markNotSent(homeUnreachable(err))
-		}
-		return homeUnreachable(err)
+		return &unreachableError{cause: err}
 	}
 	defer resp.Body.Close()
 	b, err := bounded.ReadAll(resp.Body, maxMessage)
