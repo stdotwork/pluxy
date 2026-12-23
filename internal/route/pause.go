@@ -45,6 +45,11 @@ type pause struct {
 	seen      time.Time
 }
 
+type cut struct {
+	since time.Time
+	last  time.Time
+}
+
 func (c *Config) PauseAfter() int {
 	if c.PauseProviderAfter == nil {
 		return defaultPauseAfter
@@ -143,10 +148,10 @@ func (c *call) upstreamOutcome(a *Account, seq uint64, e *llm.Error) {
 	failed := e != nil && endpointFailure(e)
 	if !failed && (e == nil || upstreamAnswered(e)) {
 		delete(c.failedUpstream, a.ID)
-		delete(c.cutAt, key)
+		delete(c.cuts, key)
 	}
-	cutAt, cut := c.cutAt[key]
-	repeat := c.failedUpstream[a.ID] || cut && now.Sub(cutAt) < incidentWindow
+	wave := c.cuts[key]
+	repeat := c.failedUpstream[a.ID] || now.Sub(wave.since) < incidentWindow
 	counted, skipped := c.r.state.upstreamOutcome(a, seq, e, now, c.r.cfg.PauseAfter(), repeat)
 	if counted {
 		if c.failedUpstream == nil {
@@ -154,11 +159,15 @@ func (c *call) upstreamOutcome(a *Account, seq uint64, e *llm.Error) {
 		}
 		c.failedUpstream[a.ID] = true
 	}
-	if skipped && !cut {
-		if c.cutAt == nil {
-			c.cutAt = map[string]time.Time{}
+	if skipped && now.Sub(wave.last) >= incidentWindow {
+		wave.since = now
+	}
+	if failed && !wave.since.IsZero() {
+		if c.cuts == nil {
+			c.cuts = map[string]cut{}
 		}
-		c.cutAt[key] = now
+		wave.last = now
+		c.cuts[key] = wave
 	}
 }
 

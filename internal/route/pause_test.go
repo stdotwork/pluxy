@@ -446,6 +446,24 @@ func TestRequestsCutTogetherCountLikeOneRequestOnEveryAccount(t *testing.T) {
 	}
 }
 
+func TestARequestCutInASecondWaveAddsNothingWithItsQuickRetry(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}), accts("a", "b")...)
+	a, b := h.account("a"), h.account("b")
+	waiting := &call{r: h.r}
+	for wave := 1; wave <= 2; wave++ {
+		seqs := reserveMany(t, h.r.state, a, h.now, 2)
+		(&call{r: h.r}).upstreamOutcome(a, seqs[0], upstream500)
+		waiting.upstreamOutcome(a, seqs[1], upstream500)
+		h.now = h.now.Add(20 * time.Millisecond)
+		retry := reserveMany(t, h.r.state, b, h.now, 1)
+		waiting.upstreamOutcome(b, retry[0], upstream500)
+		if got := h.r.state.pauses[a.upstreamKey()].fails; got != wave {
+			t.Errorf("wave %d: counted %d failures, want %d, one for each wave", wave, got, wave)
+		}
+		h.now = h.now.Add(10 * time.Second)
+	}
+}
+
 func TestAnIncidentAfterAnAnswerIsCountedAnew(t *testing.T) {
 	s, now := NewState(), time.Unix(1_700_000_000, 0)
 	a := &Account{ID: "a", upstream: "x"}
