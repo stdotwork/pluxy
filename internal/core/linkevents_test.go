@@ -150,3 +150,50 @@ func TestDevicesChangedWhenLinkingClosesByItselfAndWhenADeclineIsSent(t *testing
 	})
 	awaitChange(t, homeSub, management.EventDevicesChanged, "linking closed by itself", func() bool { return !devicesOf(t, home).Linking.Open })
 }
+
+func TestADeviceThatAsksToLinkIsAnnounced(t *testing.T) {
+	setTestHome(t)
+	home, device := startLinkCore(t), startLinkCore(t)
+	address := serveLink(t, home)
+	sub := home.events.Subscribe([]string{management.EventDeviceAsked}, "")
+	t.Cleanup(sub.Close)
+	if rec := manageCall(t, home.Management(), http.MethodPost, "/devices/linking", ""); rec.Code != http.StatusOK {
+		t.Fatalf("POST /devices/linking = %d %s", rec.Code, rec.Body)
+	}
+	if rec := manageCall(t, device.Management(), http.MethodPost, "/link", `{"address":"`+address+`","name":"laptop"}`); rec.Code != http.StatusAccepted {
+		t.Fatalf("POST /link = %d %s", rec.Code, rec.Body)
+	}
+	want := devicesOf(t, home).Requests[0]
+	select {
+	case ev := <-sub.Events():
+		var asked management.LinkRequest
+		if ev.Type != management.EventDeviceAsked || json.Unmarshal(ev.Data, &asked) != nil || asked != want {
+			t.Fatalf("event %s %s, want %s with %+v", ev.Type, ev.Data, management.EventDeviceAsked, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no event says that a device asks to link")
+	}
+	waiting := func() [2][]management.LinkRequest {
+		var status management.Status
+		var glance management.GlanceReply
+		for path, into := range map[string]any{"/status": &status, "/glance": &glance} {
+			if rec := manageCall(t, home.Management(), http.MethodGet, path, ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), into) != nil {
+				t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body)
+			}
+		}
+		return [2][]management.LinkRequest{status.LinkRequests, glance.LinkRequests}
+	}
+	for _, got := range waiting() {
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("the requests waiting are %+v, want %+v", got, want)
+		}
+	}
+	if rec := manageCall(t, home.Management(), http.MethodPost, "/devices/requests/"+want.ID+"/decline", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("decline = %d %s", rec.Code, rec.Body)
+	}
+	for _, got := range waiting() {
+		if len(got) != 0 {
+			t.Errorf("a declined request still waits: %+v", got)
+		}
+	}
+}
