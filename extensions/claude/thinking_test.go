@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/sdk/format/openaichat"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -86,6 +87,31 @@ func TestBuildBodyThinkingPerModel(t *testing.T) {
 		}
 		if got := lossPaths(tr); !slices.Equal(got, c.losses) {
 			t.Errorf("%s: losses %q, want %q", c.name, got, c.losses)
+		}
+	}
+}
+
+func TestBuildBodyFitsThinkingToParallelToolResults(t *testing.T) {
+	const call = `{"id":"c1","type":"function","function":{"name":"w","arguments":"{}"}}`
+	const result = `{"role":"tool","tool_call_id":"c1","content":"ok"}`
+	second := strings.NewReplacer("c1", "c2")
+	for name, turn := range map[string][2]string{
+		"one result":  {call, result},
+		"two results": {call + "," + second.Replace(call), result + "," + second.Replace(result)},
+	} {
+		req, err := openaichat.ParseRequest([]byte(`{"model":"claude-sonnet-4-5","reasoning_effort":"high","messages":[{"role":"user","content":"w?"},{"role":"assistant","content":null,"tool_calls":[` + turn[0] + `]},` + turn[1] + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, tr, err := buildBody(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fields(body, "thinking"); got != "thinking=-" {
+			t.Errorf("%s: %s, want none: the assistant turn has no thinking block, which budget thinking requires", name, got)
+		}
+		if got := lossPaths(tr); !slices.Equal(got, []string{"dropped thinking"}) {
+			t.Errorf("%s: losses %q, want the dropped thinking", name, got)
 		}
 	}
 }
