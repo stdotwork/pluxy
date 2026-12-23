@@ -478,7 +478,8 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 			emit(t, cmp.Or(pinPick(req.Pin), WhySession), r.standing(t, now, false).probe)
 		}
 	}
-	for i := range steps {
+	for n := range 2 * len(steps) {
+		i, resting := n%len(steps), n >= len(steps)
 		var cands []target
 		checks := map[targetKey]bool{}
 		for _, t := range stepTargetsOf(capable, i) {
@@ -489,6 +490,9 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 				cands = append(cands, t)
 				checks[t.key()] = st.probe
 			}
+		}
+		if !resting {
+			cands = r.state.awake(cands, now)
 		}
 		key := rotationKey(routedAs, chain, i)
 		if virtual {
@@ -565,7 +569,7 @@ func (r *Router) planBound(known []*Account, b binding) *PlanBound {
 }
 
 func (r *Router) boundMembers(capable []target, b binding, now time.Time) []target {
-	free := slices.DeleteFunc(slices.Clone(capable), func(t target) bool { return !r.standing(t, now, false).free() })
+	free := slices.DeleteFunc(r.state.awake(capable, now), func(t target) bool { return !r.standing(t, now, false).free() })
 	t, ok := matchCandidate(free, b)
 	if !ok {
 		return nil
