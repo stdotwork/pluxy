@@ -160,7 +160,19 @@ func (s *State) accountFailure(a *Account, class string, seq uint64, e *llm.Erro
 
 func (s *State) Renewed(id string) bool { return s.liftSignInBan(id, "its credential was renewed") }
 
-func (s *State) Answered(id string) bool { return s.liftSignInBan(id, "a test request was answered") }
+func (s *State) Answered(a Account, model string) bool {
+	lifted := s.liftSignInBan(a.ID, "a test request was answered")
+	model, _ = llm.SplitThinkingSuffix(model)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, banned := s.bans[a.ID]; banned {
+		return false
+	}
+	for _, k := range keysFor(&a, model) {
+		s.drop(k)
+	}
+	return lifted
+}
 
 func (s *State) liftSignInBan(id, how string) bool {
 	s.mu.Lock()
