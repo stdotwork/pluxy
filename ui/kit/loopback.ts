@@ -19,3 +19,19 @@ export function isLoopbackHost(host: string): boolean {
     return false;
   }
 }
+
+export function isEveryHost(host: string): boolean {
+  return host === "" || host === "0.0.0.0" || host === "::" || host === "[::]";
+}
+
+export function programOrigin(origin: string | undefined): string | undefined {
+  if (!origin) return undefined;
+  try {
+    const u = new URL(origin);
+    if (!isEveryHost(u.hostname)) return origin;
+    u.hostname = u.hostname === "[::]" ? "[::1]" : "127.0.0.1";
+    return u.origin;
+  } catch {
+    return origin;
+  }
+}
