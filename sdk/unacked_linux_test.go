@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -60,7 +62,10 @@ const (
 	farAddr  = "10.99.0.2"
 )
 
-type farSide struct{ run chan func() }
+type farSide struct {
+	run  chan func()
+	held atomic.Int32
+}
 
 func ip(args string) error {
 	out, err := exec.Command("ip", strings.Fields(args)...).CombinedOutput()
@@ -127,6 +132,11 @@ func (f *farSide) serve(t *testing.T, tls bool) string {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/hold" {
+			f.held.Add(1)
+			<-r.Context().Done()
+			return
+		}
 		if r.Header.Get("Upgrade") == "" {
 			io.Copy(io.Discard, r.Body)
 			io.WriteString(w, r.Proto)
@@ -245,23 +255,59 @@ func requestsOnDeadPath(t *testing.T) {
 			t.Fatalf("%s on a live path: %v", name, err)
 		}
 	}
-	far.must(t, "route add "+block)
-	time.Sleep(unackedLimit / 4)
+	small, err := dialUpstream(context.Background(), "tcp", strings.TrimPrefix(h1, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer small.Close()
+	if err := small.(*unackedConn).Conn.(*net.TCPConn).SetWriteBuffer(1); err != nil {
+		t.Fatal(err)
+	}
+	const waiting = 3
 	type result struct {
 		name string
 		took time.Duration
 		err  error
 	}
-	results := make(chan result)
-	for name, s := range sends {
-		go func() {
-			start := time.Now()
-			err := s.send(s.ctx)
+	results := make(chan result, waiting+len(sends)+1)
+	var start time.Time
+	var sending sync.WaitGroup
+	run := func(name string, send func() error) {
+		sending.Go(func() {
+			err := send()
 			results <- result{name, time.Since(start), err}
-		}()
+		})
 	}
-	for range sends {
-		r := <-results
+	for i := range waiting {
+		name := fmt.Sprintf("HTTP/2 waiting %d", i+1)
+		s := sends["HTTP/2"]
+		s.ctx = generateCtx("")
+		s.send = hello(h2 + "/hold")
+		sends[name] = s
+	}
+	start = time.Now()
+	for name, s := range sends {
+		if strings.HasPrefix(name, "HTTP/2 waiting") {
+			run(name, func() error { return s.send(s.ctx) })
+		}
+	}
+	for far.held.Load() < waiting {
+		time.Sleep(5 * time.Millisecond)
+	}
+	far.must(t, "route add "+block)
+	time.Sleep(unackedLimit / 4)
+	for name, s := range sends {
+		if !strings.HasPrefix(name, "HTTP/2 waiting") {
+			run(name, func() error { return s.send(s.ctx) })
+		}
+	}
+	run("blocked write", func() error {
+		_, err := small.Write(make([]byte, 1<<20))
+		return err
+	})
+	sending.Wait()
+	close(results)
+	for r := range results {
 		t.Logf("%s failed after %v: %v", r.name, r.took, r.err)
 		if !errors.Is(r.err, syscall.ETIMEDOUT) {
 			t.Errorf("%s: error %v, want ETIMEDOUT", r.name, r.err)
@@ -269,13 +315,16 @@ func requestsOnDeadPath(t *testing.T) {
 		if r.took > unackedLimit*2+time.Second {
 			t.Errorf("%s: took %v, want about %v", r.name, r.took, unackedLimit)
 		}
-		if r.name == "WebSocket" {
+		if r.name == "WebSocket" || r.name == "blocked write" {
 			continue
 		}
 		e := retrySafeTimeout(sends[r.name].ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(r.err)})
 		if e.Code != llm.CodeExtensionTimeout || !e.Retryable {
 			t.Errorf("%s: core gets code %s, retryable %v; want a retry-safe extension_timeout", r.name, e.Code, e.Retryable)
 		}
+	}
+	if n := far.held.Load(); n != waiting {
+		t.Errorf("the upstream got %d waiting requests, want each of the %d once", n, waiting)
 	}
 	far.must(t, "route del "+block)
 	for _, url := range []string{h1, h2} {

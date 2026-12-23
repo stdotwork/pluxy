@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-const unackedWritePiece = 32 << 10
+const (
+	unackedWritePiece = 32 << 10
+	guardedWritePiece = 4 << 10
+)
 
 func limitUnacked(c net.Conn, limit time.Duration) net.Conn {
 	tcp, ok := c.(*net.TCPConn)
@@ -51,7 +54,7 @@ func (c *unackedConn) Write(p []byte) (int, error) {
 	c.guardIfQuiet()
 	written := 0
 	for {
-		piece := p[written:min(len(p), written+unackedWritePiece)]
+		piece := p[written:min(len(p), written+c.writePiece())]
 		n, err := c.Conn.Write(piece)
 		written += n
 		c.addOutstanding(n)
@@ -82,6 +85,15 @@ func (c *unackedConn) guardIfQuiet() {
 	}
 	c.guarding, c.since, c.outstanding = true, time.Now(), unacked
 	c.next = time.AfterFunc(c.limit/10, c.check)
+}
+
+func (c *unackedConn) writePiece() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.guarding {
+		return guardedWritePiece
+	}
+	return unackedWritePiece
 }
 
 func (c *unackedConn) addOutstanding(n int) {
