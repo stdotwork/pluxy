@@ -162,42 +162,53 @@ func startUploads(s *spreadTransport, n int) (conns []int) {
 	return conns
 }
 
-func TestSpreadKeepsOneConnectionWhileUploadsFinish(t *testing.T) {
-	s := &spreadTransport{base: &http.Transport{}}
-	for range 100 {
-		run := s.start("https://host:443")
-		run.opened(true)
-		run.sent()
-		if run.conn != 0 {
-			t.Fatalf("a request went to connection %d though every upload before it had finished", run.conn)
+func (s *spreadTransport) passTime(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, load := range s.origins {
+		for run := range load.runs {
+			run.connected = run.connected.Add(-d)
 		}
-	}
-	if got := startUploads(s, busyUploads); slices.Max(got) != 0 {
-		t.Errorf("%d unfinished uploads used connections %v, want only 0", busyUploads, got)
 	}
 }
 
-func TestSpreadOpensConnectionsAsUploadsPileUp(t *testing.T) {
+func TestSpreadKeepsOneConnectionUnlessUploadsAreStuck(t *testing.T) {
 	s := &spreadTransport{base: &http.Transport{}}
-	startUploads(s, busyUploads*maxOriginConns)
-	load := s.origins["https://host:443"]
-	for i, n := range load.uploading {
-		if n != busyUploads {
-			t.Errorf("connection %d has %d unfinished uploads, want %d", i, n, busyUploads)
-		}
+	if got := startUploads(s, 40); slices.Max(got) != 0 {
+		t.Errorf("40 uploads that just began used connections %v, want only 0", got)
 	}
-	if got := startUploads(s, maxOriginConns); slices.Max(load.uploading[:]) != busyUploads+1 {
-		t.Errorf("past the last connection requests went to %v, want one each", got)
+	one := &spreadTransport{base: &http.Transport{}}
+	startUploads(one, stuckUploads-1)
+	one.passTime(2 * stuckAfter)
+	if got := startUploads(one, 1); got[0] != 0 {
+		t.Errorf("with %d stuck uploads a request went to connection %d, want 0", stuckUploads-1, got[0])
+	}
+}
+
+func TestSpreadOpensConnectionsWhileUploadsStayStuck(t *testing.T) {
+	s := &spreadTransport{base: &http.Transport{}}
+	most := 0
+	for range 10 * maxOriginConns {
+		most = max(most, slices.Max(startUploads(s, stuckUploads)))
+		s.passTime(2 * stuckAfter)
+	}
+	if most != maxOriginConns-1 {
+		t.Errorf("the last connection used is %d, want %d", most, maxOriginConns-1)
+	}
+	load := s.origins["https://host:443"]
+	if low, high := slices.Min(load.uploading[:]), slices.Max(load.uploading[:]); high-low > stuckUploads {
+		t.Errorf("unfinished uploads per connection = %v, want them spread evenly", load.uploading)
 	}
 }
 
 func TestSpreadGoesBackToOneConnection(t *testing.T) {
 	s := &spreadTransport{base: &http.Transport{}}
 	var runs []*spreadRun
-	for range busyUploads + 1 {
+	for range stuckUploads + 1 {
 		run := s.start("https://host:443")
 		run.opened(true)
 		runs = append(runs, run)
+		s.passTime(2 * stuckAfter)
 	}
 	for _, run := range runs {
 		run.sent()
@@ -213,22 +224,23 @@ func TestSpreadGoesBackToOneConnection(t *testing.T) {
 		used[next()] = true
 	}
 	if len(used) != 2 {
-		t.Errorf("just after uploads piled up requests used %d connections, want both open ones", len(used))
+		t.Errorf("just after uploads were stuck requests used %d connections, want both open ones", len(used))
 	}
 	load := s.origins["https://host:443"]
 	load.lastBusy = time.Now().Add(-busyMemory - time.Second)
 	for range 4 {
 		if conn := next(); conn != 0 {
-			t.Errorf("%v after uploads last piled up a request went to connection %d, want 0", busyMemory, conn)
+			t.Errorf("%v after uploads were last stuck a request went to connection %d, want 0", busyMemory, conn)
 		}
 	}
 }
 func TestSpreadSendsOneRequestToAConnectionBeingOpened(t *testing.T) {
 	s := &spreadTransport{base: &http.Transport{}}
-	startUploads(s, busyUploads)
+	startUploads(s, stuckUploads)
+	s.passTime(2 * stuckAfter)
 	opener := s.start("https://host:443")
 	if opener.conn != 1 {
-		t.Fatalf("with %d unfinished uploads a request went to connection %d, want 1", busyUploads, opener.conn)
+		t.Fatalf("with %d stuck uploads a request went to connection %d, want 1", stuckUploads, opener.conn)
 	}
 	if next := s.start("https://host:443"); next.conn != 0 {
 		t.Errorf("while connection 1 was being opened a request went to %d, want 0", next.conn)
@@ -238,6 +250,12 @@ func TestSpreadSendsOneRequestToAConnectionBeingOpened(t *testing.T) {
 		t.Errorf("once connection 1 was open a request went to %d, want 1", next.conn)
 	}
 }
+func pileUpStuck(t *testing.T, s *streamServer, up upstreamTransport, n int) {
+	t.Helper()
+	pileUp(t, s, up, n)
+	up.direct.passTime(2 * stuckAfter)
+}
+
 func pileUp(t *testing.T, s *streamServer, up upstreamTransport, n int) {
 	t.Helper()
 	for len(s.started) > 0 {
@@ -271,9 +289,10 @@ func TestSpreadUnfinishedUploadsUseMoreConnections(t *testing.T) {
 	s := startStreamServer(t, nil)
 	up := s.transport(t)
 	warmUp(t, up, s.URL)
-	pileUp(t, s, up, busyUploads+1)
+	pileUpStuck(t, s, up, stuckUploads)
+	pileUp(t, s, up, 1)
 	if used := s.usedBy(0); len(used) != 2 {
-		t.Errorf("%d unfinished uploads used %d connections, want 2", busyUploads+1, len(used))
+		t.Errorf("after %d stuck uploads the next used %d connections in all, want 2", stuckUploads, len(used))
 	}
 }
 func TestSpreadCountsARequestUntilItIsSent(t *testing.T) {
@@ -301,7 +320,8 @@ func TestSpreadDropsADeadConnection(t *testing.T) {
 	s := startStreamServer(t, nil)
 	up := s.transport(t)
 	warmUp(t, up, s.URL)
-	pileUp(t, s, up, busyUploads+1)
+	pileUpStuck(t, s, up, stuckUploads)
+	pileUp(t, s, up, 1)
 	s.mu.Lock()
 	first := s.order[0]
 	s.conns[first].Close()
@@ -330,7 +350,7 @@ func TestSpreadFallsBackWhenAnotherConnectionIsRefused(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}
 	warmUp(t, up, s.URL)
-	pileUp(t, s, up, busyUploads)
+	pileUpStuck(t, s, up, stuckUploads)
 	for range 3 {
 		body := &closeCounter{Reader: strings.NewReader("turn")}
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, s.URL+"/echo", body)
@@ -353,8 +373,8 @@ func TestSpreadFallsBackWhenAnotherConnectionIsRefused(t *testing.T) {
 	if got := dials.Load(); got != 3 {
 		t.Errorf("%d connections were tried after the pause, want 3", got)
 	}
-	if got := spreadLoad(up); got[0] != busyUploads || slices.Max(got[1:]) != 0 {
-		t.Errorf("unfinished uploads = %v, want %d on the first connection", got, busyUploads)
+	if got := spreadLoad(up); got[0] != stuckUploads || slices.Max(got[1:]) != 0 {
+		t.Errorf("unfinished uploads = %v, want %d on the first connection", got, stuckUploads)
 	}
 }
 
@@ -372,7 +392,7 @@ func TestSpreadClosesTheBodyOfARequestCancelledBeforeItsConnection(t *testing.T)
 		return (&net.Dialer{}).DialContext(dialCtx, network, addr)
 	}
 	warmUp(t, up, s.URL)
-	pileUp(t, s, up, busyUploads)
+	pileUpStuck(t, s, up, stuckUploads)
 	body := &closeCounter{Reader: strings.NewReader("turn")}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+"/echo", body)
 	if _, err := up.RoundTrip(req); !errors.Is(err, context.Canceled) {
@@ -405,8 +425,9 @@ func mustParse(t *testing.T, raw string) *url.URL {
 func TestSpreadLeavesHTTP1Alone(t *testing.T) {
 	s := startStreamServer(t, func(srv *httptest.Server) { srv.EnableHTTP2 = false })
 	up := s.transport(t)
-	const n = 2 * busyUploads
-	pileUp(t, s, up, n)
+	const n = 2*stuckUploads + 1
+	pileUpStuck(t, s, up, n-1)
+	pileUp(t, s, up, 1)
 	if used := s.usedBy(0); len(used) != n {
 		t.Errorf("%d HTTP/1.1 requests used %d connections, want one each", n, len(used))
 	}
@@ -422,7 +443,7 @@ func TestSpreadKeepsTheServersStreamLimit(t *testing.T) {
 	})
 	up := s.transport(t)
 	warmUp(t, up, s.URL)
-	pileUp(t, s, up, 3*busyUploads)
+	pileUp(t, s, up, 4*limit)
 	for addr, n := range s.usedBy(1) {
 		if n > limit {
 			t.Errorf("connection %s carries %d requests, over the server's limit of %d", addr, n, limit)
@@ -440,7 +461,7 @@ func TestSpreadOnlyDirectSharedRequests(t *testing.T) {
 			up := s.transport(t)
 			tune(up.base)
 			warmUp(t, up, s.URL)
-			openStreams(t, up, s.URL, busyUploads+1)
+			openStreams(t, up, s.URL, stuckUploads+1)
 			if up.direct.extra != nil || up.direct.origins != nil {
 				t.Error("a transport with its own connection rule was spread")
 			}
@@ -478,7 +499,10 @@ func TestSpreadExtraConnectionsCloseWhenIdle(t *testing.T) {
 	s := startStreamServer(t, nil)
 	up := s.transport(t)
 	warmUp(t, up, s.URL)
-	t.Run("uploads", func(t *testing.T) { pileUp(t, s, up, 2*busyUploads) })
+	t.Run("uploads", func(t *testing.T) {
+		pileUpStuck(t, s, up, stuckUploads)
+		pileUp(t, s, up, 1)
+	})
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		(&http.Client{Transport: up}).CloseIdleConnections()

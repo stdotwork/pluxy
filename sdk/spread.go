@@ -14,7 +14,9 @@ import (
 )
 
 const (
-	busyUploads      = 3
+	stuckUploads     = 2
+	unsentLimit      = 16 << 10
+	stuckAfter       = 500 * time.Millisecond
 	busyMemory       = 10 * time.Second
 	maxOriginConns   = 6
 	extraIdleTimeout = 90 * time.Second
@@ -33,6 +35,7 @@ type spreadTransport struct {
 type originLoad struct {
 	http2     bool
 	uploading [maxOriginConns]int
+	runs      map[*spreadRun]struct{}
 	open      [maxOriginConns]bool
 	lastUse   [maxOriginConns]time.Time
 	inUse     int
@@ -104,6 +107,7 @@ type spreadRun struct {
 	load      *originLoad
 	conn      int
 	transport *http.Transport
+	connected time.Time
 	done      bool
 }
 
@@ -115,18 +119,21 @@ func (s *spreadTransport) start(origin string) *spreadRun {
 		if s.origins == nil {
 			s.origins = map[string]*originLoad{}
 		}
-		load = &originLoad{}
+		load = &originLoad{runs: map[*spreadRun]struct{}{}}
 		s.origins[origin] = load
 	}
 	conn := load.pick()
 	load.uploading[conn]++
-	return &spreadRun{spread: s, origin: origin, load: load, conn: conn, transport: s.transport(conn)}
+	run := &spreadRun{spread: s, origin: origin, load: load, conn: conn, transport: s.transport(conn)}
+	load.runs[run] = struct{}{}
+	return run
 }
 
 func (r *spreadRun) opened(http2 bool) {
 	r.spread.mu.Lock()
 	defer r.spread.mu.Unlock()
 	r.load.open[r.conn] = true
+	r.connected = time.Now()
 	r.load.http2 = r.load.http2 || http2
 }
 
@@ -154,6 +161,7 @@ func (r *spreadRun) sent() {
 		return
 	}
 	r.done = true
+	delete(r.load.runs, r)
 	r.load.leave(r.conn)
 	if len(s.origins) > maxQuietOrigins && r.load.uploading == [maxOriginConns]int{} {
 		delete(s.origins, r.origin)
@@ -181,7 +189,7 @@ func (l *originLoad) pick() int {
 		inUse = 1
 	}
 	conn, opening := l.leastUploading(inUse)
-	if l.uploading[conn] >= busyUploads {
+	if l.stuck(conn, now) >= stuckUploads {
 		l.lastBusy = now
 		if inUse < allowed && !opening {
 			conn = inUse
@@ -191,6 +199,16 @@ func (l *originLoad) pick() int {
 	l.inUse = inUse
 	l.lastUse[conn] = now
 	return conn
+}
+
+func (l *originLoad) stuck(conn int, now time.Time) int {
+	stuck := 0
+	for run := range l.runs {
+		if run.conn == conn && !run.connected.IsZero() && now.Sub(run.connected) > stuckAfter {
+			stuck++
+		}
+	}
+	return stuck
 }
 
 func (l *originLoad) leastUploading(inUse int) (least int, opening bool) {
