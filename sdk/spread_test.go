@@ -571,6 +571,33 @@ func TestSpreadSendsOnceWhenTheConnectionAndTheLimitMeet(t *testing.T) {
 	}
 }
 
+func TestSpreadSendsNothingWhenTheConnectionArrivesBeforeTheCancel(t *testing.T) {
+	for _, http2 := range []bool{true, false} {
+		s := startStreamServer(t, func(srv *httptest.Server) { srv.EnableHTTP2 = http2 })
+		up := s.transport(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		attempt := &connectionAttempt{cancel: cancel}
+		attempt.state.Store(connectionGivenUp)
+		req, _ := http.NewRequestWithContext(onGotConn(ctx, func(got httptrace.GotConnInfo) {
+			if ctx.Err() != nil {
+				t.Error("the context was cancelled before the connection arrived")
+			}
+			attempt.arrived(got.Conn)
+		}), http.MethodGet, s.URL+"/short?late", nil)
+		if resp, err := up.base.RoundTrip(req); err == nil {
+			resp.Body.Close()
+			t.Errorf("HTTP/2 %v: a request that was given up was answered", http2)
+		}
+		time.Sleep(50 * time.Millisecond)
+		s.mu.Lock()
+		if got := s.seen["late"]; got != 0 {
+			t.Errorf("HTTP/2 %v: the server got a request that was given up %d times", http2, got)
+		}
+		s.mu.Unlock()
+	}
+}
+
 func TestSpreadClientLeavingDoesNotStopFurtherConnections(t *testing.T) {
 	s := startStreamServer(t, nil)
 	up := s.transport(t)

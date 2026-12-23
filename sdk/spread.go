@@ -104,29 +104,42 @@ const (
 	connectionGivenUp
 )
 
+type connectionAttempt struct {
+	state  atomic.Int32
+	cancel context.CancelFunc
+}
+
+func (a *connectionAttempt) giveUp() {
+	if a.state.CompareAndSwap(connectionOpening, connectionGivenUp) {
+		a.cancel()
+	}
+}
+
+func (a *connectionAttempt) arrived(conn net.Conn) {
+	if a.state.CompareAndSwap(connectionOpening, connectionOpened) || a.state.Load() == connectionOpened {
+		return
+	}
+	a.cancel()
+	if !negotiatedHTTP2(conn) {
+		conn.Close()
+	}
+}
+
 func (r *spreadRun) openWith(req *http.Request, within time.Duration) (resp *http.Response, err error, unopened bool) {
-	var state atomic.Int32
 	ctx, cancel := context.WithCancel(req.Context())
-	giveUp := time.AfterFunc(within, func() {
-		if state.CompareAndSwap(connectionOpening, connectionGivenUp) {
-			cancel()
-		}
-	})
-	defer giveUp.Stop()
-	attempt := req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		GotConn: func(got httptrace.GotConnInfo) {
-			if !state.CompareAndSwap(connectionOpening, connectionOpened) && state.Load() == connectionGivenUp && !negotiatedHTTP2(got.Conn) {
-				got.Conn.Close()
-			}
-		},
+	attempt := &connectionAttempt{cancel: cancel}
+	limit := time.AfterFunc(within, attempt.giveUp)
+	defer limit.Stop()
+	first := req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(got httptrace.GotConnInfo) { attempt.arrived(got.Conn) },
 	}))
 	if req.Body != nil && req.Body != http.NoBody {
-		attempt.Body = unsentBody{req.Body, &state}
+		first.Body = unsentBody{req.Body, &attempt.state}
 	}
-	resp, err = r.transport.RoundTrip(attempt)
+	resp, err = r.transport.RoundTrip(first)
 	if err != nil {
 		cancel()
-		return nil, err, state.Load() != connectionOpened
+		return nil, err, attempt.state.Load() != connectionOpened
 	}
 	if resp.ProtoMajor == 2 {
 		resp.Body = &closingBody{ReadCloser: resp.Body, done: cancel}
