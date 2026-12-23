@@ -20,11 +20,13 @@ func movedAccount(id string, c protocol.Credential) lentAccount {
 }
 
 func TestMoveRecordKeepsTheRefreshTokenThatLendingWouldStrip(t *testing.T) {
-	rec, err := moveRecord(movedAccount("mine", protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "a", RefreshToken: "r"}))
+	a := movedAccount("mine", protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "a", RefreshToken: "r"})
+	a.FromFile = true
+	rec, err := moveRecord(a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec.Credential.RefreshToken != "r" || rec.ID != "mine" || rec.Extension != "example/oauth" {
+	if rec.Credential.RefreshToken != "r" || !rec.FromFile || rec.ID != "mine" || rec.Extension != "example/oauth" {
 		t.Fatalf("moveRecord = %+v", rec)
 	}
 }

@@ -242,11 +242,11 @@ func (n *Node) CanMove(ctx context.Context) error {
 	return err
 }
 
-func (n *Node) MoveAccount(ctx context.Context, move string, account json.RawMessage) (string, error) {
+func (n *Node) MoveAccount(ctx context.Context, home, move string, account json.RawMessage) (string, error) {
 	n.mu.Lock()
 	l := n.link
 	n.mu.Unlock()
-	if l == nil {
+	if l == nil || l.HomeID != home {
 		return "", ErrNotLinked
 	}
 	ways, err := n.waysForAMove(ctx, l)

@@ -85,6 +85,7 @@ type Manager struct {
 	onReauth           func(id string)
 	onRemove           func(id string)
 	sharing            bool
+	accepting          sync.Mutex
 	leaseMu            sync.Mutex
 	leaseHome          string
 	shareWake          chan struct{}
@@ -968,7 +969,7 @@ func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
 			return cur, fmt.Errorf("%w: account %q's credential is being renewed", ErrConflict, id)
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
-			r.Credential, r.Moving = c, nil
+			r.Credential, r.Moving, r.FromFile = c, nil, true
 			r.State, r.Reason = StateActive, ""
 		})
 		if errors.Is(err, ErrStale) {

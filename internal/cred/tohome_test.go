@@ -90,3 +90,55 @@ func TestANewSignInToAnAccountOnItsWayStillGoesToTheHome(t *testing.T) {
 		t.Fatalf("going to the home: %+v, want mine, to be sent with its new sign-in", got)
 	}
 }
+
+func TestAnAccountGoesHomeByItselfOnlyWhileItIsMarkedForThatHome(t *testing.T) {
+	for name, change := range map[string]func(*Manager) error{
+		"kept here since":        func(m *Manager) error { _, err := m.SetOnlyHere("mine", true); return err },
+		"linked to another home": func(m *Manager) error { return m.SetLeaseHome("home-2") },
+		"marked for the other home": func(m *Manager) error {
+			return errors.Join(m.SetLeaseHome("home-2"), second(m.SetOnlyHere("mine", false)))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := deviceManager(t)
+			runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "mine"}})
+			if err := change(m); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.StartHomeBound("mine", "home-1", "move-a"); !errors.Is(err, ErrMoveEnded) || !errors.Is(err, ErrConflict) {
+				t.Fatalf("StartHomeBound = %v, want that the account no longer goes to home-1", err)
+			}
+			if r, _ := m.Record("mine"); r.Moving != nil || !m.Refreshable(r) {
+				t.Fatalf("the account is %+v, want it kept and renewed here", r)
+			}
+		})
+	}
+	m, _ := deviceManager(t)
+	runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "mine"}})
+	if r, err := m.StartHomeBound("mine", "home-1", "move-a"); err != nil || r.Moving == nil {
+		t.Fatalf("StartHomeBound while it is marked = %+v, %v; want it moving", r, err)
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
+
+func TestASignInAgainKeptHereNoLongerGoesHome(t *testing.T) {
+	for name, moving := range map[string]bool{"waiting to go": false, "on its way": true} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := deviceManager(t)
+			runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "mine"}})
+			if moving {
+				if _, err := m.StartHomeBound("mine", "home-1", "move-a"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			v := runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "mine"}, Reauth: true, OnlyHere: true})
+			if v.State != LoginDone || v.ToHome || v.MoveCancelled != moving {
+				t.Fatalf("the sign-in ended %+v; want done, staying here, and its move cancelled %v", v, moving)
+			}
+			if r, _ := m.Record("mine"); r.ToHome != "" || r.Moving != nil {
+				t.Fatalf("the account is %+v, want it kept here", r)
+			}
+		})
+	}
+}
