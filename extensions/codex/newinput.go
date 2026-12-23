@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -266,9 +267,11 @@ func (p *sockets) send(ctx context.Context, req llm.Request, t *turn, ur *upstre
 const connectionLimitReached = "websocket_connection_limit_reached"
 
 func refusesContinuation(resp *http.Response, code string, continued bool) bool {
-	switch resp.StatusCode {
-	case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict:
-		return continued || code == connectionLimitReached
+	switch code {
+	case connectionLimitReached:
+		return true
+	case openairesponses.CodePreviousResponseNotFound:
+		return continued
 	}
-	return false
+	return continued && resp.StatusCode == http.StatusBadRequest
 }

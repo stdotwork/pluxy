@@ -452,6 +452,9 @@ func TestNotFoundSendsTheWholeConversationOnce(t *testing.T) {
 		"not found":                notFoundFrame,
 		"not found without status": `{"type":"error","error":{"type":"invalid_request_error","code":"previous_response_not_found","message":"gone"}}`,
 		"not found, bare":          `{"type":"error","code":"previous_response_not_found","message":"gone","param":"previous_response_id"}`,
+		"not found with a 404":     strings.Replace(notFoundFrame, "400", "404", 1),
+		"not found with a 409":     strings.Replace(notFoundFrame, "400", "409", 1),
+		"not found with a 500":     strings.Replace(notFoundFrame, "400", "500", 1),
 		"60 minutes are up":        limitFrame,
 		"no such tool call":        `{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"No tool call found for function call output with call_id call_1."}}`,
 	} {
@@ -495,6 +498,88 @@ func TestRefusedWholeConversationIsNotSentAgain(t *testing.T) {
 	}
 	if got := u.kinds(); got != "whole" {
 		t.Errorf("sent %s", got)
+	}
+}
+
+func TestOtherRefusalsOfAContinuationReachTheClient(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		u := newStatefulUpstream(t)
+		u.script = func(n int) *upstreamReply {
+			if n == 2 {
+				return &upstreamReply{frames: []string{fmt.Sprintf(`{"type":"error","status":%d,"error":{"message":"no"}}`, status)}}
+			}
+			return nil
+		}
+		p := testSockets(t, nil)
+		c := newClaudeConversation()
+		mustTurn(t, p, newInputAccount(u, true), c)
+		c.answered(1, "a")
+		if _, err := runTurnOn(context.Background(), p, newInputAccount(u, true), c.request(t)); err == nil {
+			t.Errorf("%d: the client got no error", status)
+		}
+		if got := u.kinds(); got != "whole new" {
+			t.Errorf("%d: sent %s", status, got)
+		}
+	}
+}
+
+func TestResponseIDStaysWithTheKeyAndAccountThatGotIt(t *testing.T) {
+	turn := func(n int) string {
+		input := []any{map[string]any{"role": "user", "content": "hi"}}
+		for i := 1; i < n; i++ {
+			for _, item := range replyItems(1) {
+				input = append(input, item)
+			}
+			input = append(input, map[string]any{"type": "function_call_output", "call_id": "call_1", "output": "ok"})
+		}
+		return string(raw(map[string]any{"model": "gpt-test", "prompt_cache_key": "shared", "store": false, "input": input}))
+	}
+	u, elsewhere := newStatefulUpstream(t), newStatefulUpstream(t)
+	for _, up := range []*statefulUpstream{u, elsewhere} {
+		up.script = func(n int) *upstreamReply {
+			return &upstreamReply{frames: framesFor(n, replyItems(1))}
+		}
+	}
+	own := newInputAccount(u, true)
+	other := own
+	other.ID = "other"
+	moved := newInputAccount(elsewhere, true)
+	p := testSockets(t, nil)
+	send := func(up *statefulUpstream, acct protocol.Account, caller string, n int) string {
+		t.Helper()
+		req := wsRequest(t, turn(n))
+		req.Caller = caller
+		if _, err := runTurnOn(context.Background(), p, acct, req); err != nil {
+			t.Fatal(err)
+		}
+		sent := up.sent()
+		last := sent[len(sent)-1]
+		if string(last.fields["prompt_cache_key"]) != `"shared"` {
+			t.Fatalf("prompt_cache_key %s, want the client's own", last.fields["prompt_cache_key"])
+		}
+		var id string
+		_ = json.Unmarshal(last.fields["previous_response_id"], &id)
+		return id
+	}
+	for _, step := range []struct {
+		name   string
+		up     *statefulUpstream
+		acct   protocol.Account
+		caller string
+		turn   int
+		want   string
+	}{
+		{"first turn", u, own, "key-a", 1, ""},
+		{"another client key", u, own, "key-b", 2, ""},
+		{"another account", u, other, "key-a", 2, ""},
+		{"the same account at another address", elsewhere, moved, "key-a", 2, ""},
+		{"the first key and account again", u, own, "key-a", 2, "resp_1"},
+		{"the other key again", u, own, "key-b", 3, "resp_2"},
+		{"the other account again", u, other, "key-a", 3, "resp_3"},
+	} {
+		if got := send(step.up, step.acct, step.caller, step.turn); got != step.want {
+			t.Errorf("%s: previous_response_id %q, want %q", step.name, got, step.want)
+		}
 	}
 }
 
@@ -825,16 +910,27 @@ func TestSocketsAreRetiredByAgeAndIdleness(t *testing.T) {
 	}
 }
 
-func TestSocketAgeCountsTimeAsleep(t *testing.T) {
+func TestSocketUnusedThroughASleepIsCheckedBeforeTheTurn(t *testing.T) {
 	u := newStatefulUpstream(t)
+	proxy := newFrozenProxy(t, u.Listener.Addr().String())
 	p := testSockets(t, nil)
-	mustTurn(t, p, newInputAccount(u, true), newClaudeConversation())
+	acct := newInputAccount(u, true)
+	acct.Settings = raw(map[string]any{"base_url": "http://" + proxy.Addr().String(), "websockets": true, "send_only_new_input": true})
+	c := newClaudeConversation()
+	mustTurn(t, p, acct, c)
+	proxy.mu.Lock()
+	proxy.frozen = true
+	proxy.mu.Unlock()
 	for _, held := range p.held {
-		for name, at := range map[string]time.Time{"last used": held.used, "dialed": held.dialed} {
-			if strings.Contains(at.String(), " m=") {
-				t.Errorf("%s is %s: the monotonic clock stops while the machine sleeps", name, at)
-			}
+		if strings.Contains(held.used.String(), " m=") || strings.Contains(held.dialed.String(), " m=") {
+			t.Errorf("used %s, dialed %s: the monotonic clock stops while the machine sleeps", held.used, held.dialed)
 		}
+		held.used = held.used.Add(-2 * testLimits.pingAfter)
+	}
+	c.answered(1, "a")
+	mustTurn(t, p, acct, c)
+	if got := u.kinds(); got != "whole whole" || u.handshakes != 2 {
+		t.Errorf("sent %s on %d sockets, want both whole on a socket each", got, u.handshakes)
 	}
 }
 
