@@ -14,7 +14,8 @@ import (
 )
 
 const (
-	busyRequests     = 8
+	busyUploads      = 3
+	busyMemory       = 10 * time.Second
 	maxOriginConns   = 6
 	extraIdleTimeout = 90 * time.Second
 	refusedPause     = time.Minute
@@ -30,9 +31,12 @@ type spreadTransport struct {
 }
 
 type originLoad struct {
-	http2   bool
-	running [maxOriginConns]int
-	open    [maxOriginConns]bool
+	http2     bool
+	uploading [maxOriginConns]int
+	open      [maxOriginConns]bool
+	lastUse   [maxOriginConns]time.Time
+	inUse     int
+	lastBusy  time.Time
 
 	allowed      int
 	allowedUntil time.Time
@@ -44,33 +48,27 @@ func (s *spreadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	run := s.start(originKey(req.URL))
 	resp, err := run.roundTrip(req)
+	run.sent()
 	if err != nil {
-		run.end()
 		return nil, err
 	}
 	run.answered(resp.ProtoMajor == 2)
-	if resp.ProtoMajor != 2 {
-		run.end()
-		return resp, nil
-	}
-	resp.Body = &runningBody{ReadCloser: resp.Body, end: sync.OnceFunc(run.end)}
 	return resp, nil
 }
 
 func (r *spreadRun) roundTrip(req *http.Request) (*http.Response, error) {
-	if !r.opening {
-		return r.transport.RoundTrip(req)
-	}
 	var connected atomic.Bool
 	traced := req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
 		GotConn: func(got httptrace.GotConnInfo) {
 			connected.Store(true)
 			r.opened(negotiatedHTTP2(got.Conn))
 		},
+		WroteRequest: func(httptrace.WroteRequestInfo) { r.sent() },
 	}))
 	if r.conn == 0 {
 		return r.transport.RoundTrip(traced)
 	}
+	fallback := req.WithContext(traced.Context())
 	if req.Body != nil && req.Body != http.NoBody {
 		traced.Body = unsentBody{req.Body, &connected}
 	}
@@ -85,7 +83,7 @@ func (r *spreadRun) roundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return nil, err
 	}
-	return r.transport.RoundTrip(req)
+	return r.transport.RoundTrip(fallback)
 }
 
 type unsentBody struct {
@@ -106,7 +104,7 @@ type spreadRun struct {
 	load      *originLoad
 	conn      int
 	transport *http.Transport
-	opening   bool
+	done      bool
 }
 
 func (s *spreadTransport) start(origin string) *spreadRun {
@@ -121,8 +119,8 @@ func (s *spreadTransport) start(origin string) *spreadRun {
 		s.origins[origin] = load
 	}
 	conn := load.pick()
-	load.running[conn]++
-	return &spreadRun{spread: s, origin: origin, load: load, conn: conn, transport: s.transport(conn), opening: !load.http2 || !load.open[conn]}
+	load.uploading[conn]++
+	return &spreadRun{spread: s, origin: origin, load: load, conn: conn, transport: s.transport(conn)}
 }
 
 func (r *spreadRun) opened(http2 bool) {
@@ -145,50 +143,68 @@ func (r *spreadRun) refused() {
 	r.load.leave(r.conn)
 	r.load.allowed, r.load.allowedUntil = r.conn, time.Now().Add(refusedPause)
 	r.conn, r.transport = 0, s.base
-	r.load.running[0]++
+	r.load.uploading[0]++
 }
 
-func (r *spreadRun) end() {
+func (r *spreadRun) sent() {
 	s := r.spread
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if r.done {
+		return
+	}
+	r.done = true
 	r.load.leave(r.conn)
-	if len(s.origins) > maxQuietOrigins && r.load.total() == 0 {
+	if len(s.origins) > maxQuietOrigins && r.load.uploading == [maxOriginConns]int{} {
 		delete(s.origins, r.origin)
 	}
 }
 
 func (l *originLoad) leave(conn int) {
-	l.running[conn]--
-	if l.running[conn] == 0 {
+	l.uploading[conn]--
+	if l.uploading[conn] == 0 {
 		l.open[conn] = false
 	}
-}
-
-func (l *originLoad) total() int {
-	total := 0
-	for _, n := range l.running {
-		total += n
-	}
-	return total
 }
 
 func (l *originLoad) pick() int {
 	if !l.http2 {
 		return 0
 	}
-	needed := min(l.total()/busyRequests+1, maxOriginConns)
-	if time.Now().Before(l.allowedUntil) {
-		needed = min(needed, l.allowed)
+	now := time.Now()
+	allowed := maxOriginConns
+	if now.Before(l.allowedUntil) {
+		allowed = l.allowed
 	}
-	least := 0
-	for i, n := range l.running[:needed] {
-		beingOpened := n > 0 && !l.open[i]
-		if n < l.running[least] && !beingOpened {
+	inUse := min(max(l.inUse, 1), allowed)
+	if now.Sub(l.lastBusy) > busyMemory {
+		inUse = 1
+	}
+	conn, opening := l.leastUploading(inUse)
+	if l.uploading[conn] >= busyUploads {
+		l.lastBusy = now
+		if inUse < allowed && !opening {
+			conn = inUse
+			inUse++
+		}
+	}
+	l.inUse = inUse
+	l.lastUse[conn] = now
+	return conn
+}
+
+func (l *originLoad) leastUploading(inUse int) (least int, opening bool) {
+	least = -1
+	for i, n := range l.uploading[:inUse] {
+		if n > 0 && !l.open[i] {
+			opening = true
+			continue
+		}
+		if least < 0 || n < l.uploading[least] || n == l.uploading[least] && l.lastUse[i].Before(l.lastUse[least]) {
 			least = i
 		}
 	}
-	return least
+	return max(least, 0), opening
 }
 
 func (s *spreadTransport) transport(conn int) *http.Transport {
@@ -222,23 +238,4 @@ func (s *spreadTransport) CloseIdleConnections() {
 
 func originKey(u *url.URL) string {
 	return strings.ToLower(u.Scheme + "://" + u.Hostname() + ":" + originPort(u))
-}
-
-type runningBody struct {
-	io.ReadCloser
-	end func()
-}
-
-func (b *runningBody) Read(p []byte) (int, error) {
-	n, err := b.ReadCloser.Read(p)
-	if err != nil {
-		b.end()
-	}
-	return n, err
-}
-
-func (b *runningBody) Close() error {
-	err := b.ReadCloser.Close()
-	b.end()
-	return err
 }
