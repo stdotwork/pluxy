@@ -49,15 +49,16 @@ type upstreamReply struct {
 
 type statefulUpstream struct {
 	*httptest.Server
-	t           *testing.T
-	upgrade     int
-	readLimit   int64
-	script      func(n int) *upstreamReply
-	mu          sync.Mutex
-	handshakes  int
-	turns       []sentTurn
-	closed      chan int
-	connections []*websocket.Conn
+	t             *testing.T
+	upgrade       int
+	upgradeHeader http.Header
+	readLimit     int64
+	script        func(n int) *upstreamReply
+	mu            sync.Mutex
+	handshakes    int
+	turns         []sentTurn
+	closed        chan int
+	connections   []*websocket.Conn
 }
 
 func newStatefulUpstream(t *testing.T) *statefulUpstream {
@@ -96,6 +97,7 @@ func (u *statefulUpstream) serve(w http.ResponseWriter, r *http.Request) {
 	socket := u.handshakes
 	u.mu.Unlock()
 	if u.upgrade != 0 {
+		maps.Copy(w.Header(), u.upgradeHeader)
 		w.WriteHeader(u.upgrade)
 		return
 	}
@@ -1042,7 +1044,7 @@ func TestFullTableMakesRoomOnlyFromIdleConversations(t *testing.T) {
 }
 
 func TestUpstreamWithoutWebSocketsGetsHTTP(t *testing.T) {
-	for _, status := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUpgradeRequired, http.StatusNotImplemented} {
+	for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUpgradeRequired, http.StatusNotImplemented} {
 		u := newStatefulUpstream(t)
 		u.upgrade = status
 		p := testSockets(t, nil)
@@ -1054,6 +1056,20 @@ func TestUpstreamWithoutWebSocketsGetsHTTP(t *testing.T) {
 		if got := u.kinds(); got != "http http http" || u.handshakes != 1 {
 			t.Errorf("upgrade answered %d: sent %s after %d handshakes, want HTTP after 1", status, got, u.handshakes)
 		}
+	}
+}
+
+func TestChallengedUpgradeIsRememberedAsARefusal(t *testing.T) {
+	u := newStatefulUpstream(t)
+	u.upgrade, u.upgradeHeader = http.StatusForbidden, http.Header{"Cf-Mitigated": {"challenge"}}
+	p := testSockets(t, nil)
+	c := newClaudeConversation()
+	for n := 1; n <= 2; n++ {
+		mustTurn(t, p, newInputAccount(u, true), c)
+		c.answered(n, "a")
+	}
+	if got := u.kinds(); got != "http http" || u.handshakes != 1 {
+		t.Errorf("sent %s after %d handshakes, want HTTP after 1", got, u.handshakes)
 	}
 }
 

@@ -549,7 +549,7 @@ modalities, or an account that names its `models` itself, gets its images.
   reply's items came back with the same encrypted reasoning, text, and tool calls. It keeps hashes and
   the response ID, never content, per client key, account, address, model and `prompt_cache_key`.
   Anything else is sent whole, and a conversation whose socket is busy, or an upstream that refuses
-  the WebSocket (an answer of 400, 404, 405, 426 or 501 to the upgrade, remembered for 10 minutes) or
+  the WebSocket (an answer of 400, 403, 404, 405, 426 or 501 to the upgrade, remembered for 10 minutes) or
   the message's size, gets the usual HTTP request. So does a turn whose dial failed another way; the
   next one dials again, after a 30 second pause when the failed dial took 2 seconds or more. A turn
   is sent again only when the upstream refused it before its reply; one whose connection was lost is not.

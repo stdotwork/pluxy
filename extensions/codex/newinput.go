@@ -243,9 +243,8 @@ func (p *sockets) send(ctx context.Context, req llm.Request, t *turn, ur *upstre
 				if ctx.Err() != nil {
 					return nil, true, ctx.Err()
 				}
-				var e *llm.Error
 				switch {
-				case errors.As(err, &e) && e.ProviderCode == openairesponses.CodeUpstreamWebsocketRefused:
+				case keepsRefusingSockets(err):
 					p.avoid(t, p.limits.refused)
 				case time.Since(started) >= p.limits.slowDial:
 					p.avoid(t, p.limits.slowPause)
@@ -270,6 +269,12 @@ func (p *sockets) send(ctx context.Context, req llm.Request, t *turn, ur *upstre
 		}
 		return resp, true, nil
 	}
+}
+
+func keepsRefusingSockets(err error) bool {
+	var e *llm.Error
+	return errors.As(err, &e) && (e.ProviderCode == openairesponses.CodeUpstreamWebsocketRefused ||
+		e.Status == http.StatusForbidden || e.Message == cloudflareChallengeMessage)
 }
 
 const connectionLimitReached = "websocket_connection_limit_reached"
