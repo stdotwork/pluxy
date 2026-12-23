@@ -971,6 +971,11 @@ func (c *call) attempts() llm.Event {
 			}
 			return errorEvent(&llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf("no account can serve model %q", model)})
 		}
+		if last == nil {
+			if e := c.modelRefused(next, now); e != nil {
+				return errorEvent(e)
+			}
+		}
 		wait := max(next.Sub(now), 0)
 		if rounded {
 			if !more || last != nil && (last.Code == llm.CodeAuth || last.Code == llm.CodeNotFound) {
@@ -1602,6 +1607,26 @@ func (c *call) banned() *llm.Error {
 	}
 	ban := *reason
 	return &ban
+}
+
+func (c *call) modelRefused(next, now time.Time) *llm.Error {
+	var refusal *llm.Error
+	for _, t := range c.capable {
+		until, reason, _ := c.r.state.availability(t.a, t.model, now)
+		if c.r.state.IsBanned(t.a.ID) {
+			continue
+		}
+		if until.IsZero() || reason == nil || reason.Code != llm.CodePermission {
+			return nil
+		}
+		refusal = cmp.Or(refusal, reason)
+	}
+	if refusal == nil {
+		return nil
+	}
+	e := *refusal
+	e.Message += fmt.Sprintf(" (pluxy asks the provider again in %s)", llm.WholeSeconds(next.Sub(now)))
+	return &e
 }
 
 const (
