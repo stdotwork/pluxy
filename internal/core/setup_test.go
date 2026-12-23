@@ -930,7 +930,7 @@ func TestSetupScansOnlyAtFirstStart(t *testing.T) {
 	}
 	c.SetListenAddr("127.0.0.1:1234")
 	var kept time.Time
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(twoAddonsReadTwice); ; time.Sleep(20 * time.Millisecond) {
 		_, scanning, at, found := c.setup.snapshot()
 		if !scanning && at != nil {
 			kept = *at

@@ -89,22 +89,30 @@ func readFileOr(path string) string {
 	return string(b)
 }
 
+const twoAddonsReadTwice = 2 * 2 * inspectTimeout
+
+func finishedScan(t *testing.T, read func() management.Setup) management.Setup {
+	t.Helper()
+	for deadline := time.Now().Add(twoAddonsReadTwice); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if s := read(); !s.Scanning && s.ScannedAt != nil {
+			return s
+		}
+	}
+	t.Fatalf("the scan did not end in %s", twoAddonsReadTwice)
+	return management.Setup{}
+}
+
 func setupClientNamed(t *testing.T, h http.Handler, id string) management.SetupClient {
 	t.Helper()
 	if rec := manageCall(t, h, http.MethodPost, "/setup/scan", ""); rec.Code != http.StatusOK && rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /setup/scan = %d %s", rec.Code, rec.Body)
 	}
-	var s management.Setup
-	for i := 0; i < 200; i++ {
-		rec := manageCall(t, h, http.MethodGet, "/setup", "")
-		if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil {
+	s := finishedScan(t, func() (s management.Setup) {
+		if err := json.Unmarshal(manageCall(t, h, http.MethodGet, "/setup", "").Body.Bytes(), &s); err != nil {
 			t.Fatal(err)
 		}
-		if !s.Scanning && s.ScannedAt != nil {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return s
+	})
 	i := slices.IndexFunc(s.Found.Clients, func(c management.SetupClient) bool { return c.ID == id })
 	if i < 0 {
 		t.Fatalf("GET /setup lists no %s: %+v", id, s.Found.Clients)
