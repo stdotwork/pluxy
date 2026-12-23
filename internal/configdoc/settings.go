@@ -97,7 +97,7 @@ var Settings = []*Setting{
 	{Name: "routing.disable_cooling", Kind: Boolean, Default: false, YAML: []string{"routing.cooldown.disable-cooling", "disable-cooling"},
 		About: "Gives a failed account no rest time; it is tried again at once."},
 	{Name: "routing.transient_error_cooldown_ms", Kind: Integer, Unit: "ms", Default: 0, YAML: []string{"routing.cooldown.transient-error-cooldown-seconds", "transient-error-cooldown-seconds"}, YAMLSeconds: true,
-		About: "Rest time after a server error or timeout that names none; 0 backs off from 1 second to 1 minute (2 seconds when no connection could be made), -1 never rests.", Min: limit(-1), Max: limit(monthMS)},
+		About: "Rest time after a server error or timeout that names none; 0 backs off from 1 second to 1 minute (2 seconds when a connection fails at once), -1 never rests.", Min: limit(-1), Max: limit(monthMS)},
 	{Name: "routing.quota_response_mode", Kind: Text, Values: []string{route.QuotaUsageLimit, route.QuotaRetryable}, Default: route.QuotaUsageLimit,
 		YAML:  []string{"routing.cooldown.quota-response-mode", "quota-cooldown-response-mode"},
 		About: "When every account is out until a reset: usage-limit tells the tool when it resets, retryable sends a plain 429."},

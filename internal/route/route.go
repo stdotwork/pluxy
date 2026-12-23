@@ -1325,7 +1325,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	if ev.Type == llm.EventError {
 		s.Close()
 		transient := r.cfg.TransientErrorCooldown()
-		if neverConnected(ev.Error) && r.now().Sub(began) <= noConnectionCooldown {
+		if neverConnected(ev.Error) && r.now().Sub(began) <= quickDialFailure {
 			if transient == 0 {
 				transient = noConnectionCooldown
 			}

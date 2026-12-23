@@ -20,6 +20,7 @@ const (
 	maxTimeoutsPerUpstream     = 2
 	maxTimeoutsPerRequest      = 4
 	noConnectionCooldown       = 2 * time.Second
+	quickDialFailure           = 250 * time.Millisecond
 	incidentWindow             = 3 * time.Second
 	ProviderPaused             = "provider_paused"
 	ScopeProvider              = "provider"

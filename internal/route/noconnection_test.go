@@ -107,11 +107,39 @@ func TestAnOutageDuringAPausesTryDoesNotLengthenThePause(t *testing.T) {
 }
 
 func TestASlowDialKeepsTheOrdinaryBackoffAndPause(t *testing.T) {
-	h := newHarness(t, noBlocks(Config{}), accts("a")...)
-	h.onAttempt = func(string) { h.now = h.now.Add(30 * time.Second) }
-	h.failing([]string{"a"}, 5, unreachable)
-	if e := wantPaused(t, h.run(h.req("m"))); e.RetryAfterMS != time.Minute.Milliseconds() {
-		t.Errorf("paused for %d ms, want a minute", e.RetryAfterMS)
+	for _, dial := range []time.Duration{quickDialFailure + time.Millisecond, time.Second, 30 * time.Second} {
+		h := newHarness(t, noBlocks(Config{}), accts("a")...)
+		h.onAttempt = func(string) { h.now = h.now.Add(dial) }
+		h.failing([]string{"a"}, 5, unreachable)
+		if e := wantPaused(t, h.run(h.req("m"))); e.RetryAfterMS != time.Minute.Milliseconds() {
+			t.Errorf("dials that fail after %v: paused for %d ms, want a minute", dial, e.RetryAfterMS)
+		}
+	}
+}
+
+func TestADeadAccountDelaysAPoolByNoMoreThanAQuickDial(t *testing.T) {
+	for _, dial := range []time.Duration{5 * time.Millisecond, quickDialFailure, quickDialFailure + time.Millisecond, time.Second, 2 * time.Second} {
+		h := newHarness(t, Config{Strategy: StrategyFillFirst},
+			Account{ID: "dead", Settings: []byte(`{"base_url":"https://dead.example"}`)},
+			Account{ID: "healthy", Settings: []byte(`{"base_url":"https://up.example"}`)})
+		h.on("dead", unreachable())
+		h.onAttempt = func(id string) {
+			if id == "dead" {
+				h.now = h.now.Add(dial)
+			}
+		}
+		slow, end := 0, h.now.Add(10*time.Minute)
+		for h.now.Before(end) {
+			began := h.now
+			h.runOK("m")
+			if h.now.Sub(began) > quickDialFailure {
+				slow++
+			}
+			h.now = began.Add(max(200*time.Millisecond, h.now.Sub(began)))
+		}
+		if slow > 20 {
+			t.Errorf("dials that fail after %v held up %d requests in ten minutes by more than %v, want 20 at most", dial, slow, quickDialFailure)
+		}
 	}
 }
 

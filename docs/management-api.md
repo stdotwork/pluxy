@@ -568,7 +568,7 @@ otherwise.
 | `routing.max_wait_ms` | Milliseconds one request may wait for a blocked account, 0 to 30 days (default `0`) |
 | `routing.request_retry` | Rounds a request may run after its first, 0 to 1000. `GET` shows `null` while the config leaves rounds to core's own rules; `null` in a `PATCH` sets that back |
 | `routing.disable_cooling` | `true`: failures leave no cooldown |
-| `routing.transient_error_cooldown_ms` | Milliseconds a failing upstream cools down: `0` (default) for core's own backoff (2 seconds when no connection could be made), `-1` for none, up to 30 days |
+| `routing.transient_error_cooldown_ms` | Milliseconds a failing upstream cools down: `0` (default) for core's own backoff (2 seconds when a connection fails at once), `-1` for none, up to 30 days |
 | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
 | `routing.nonstream_keepalive_ms` | Milliseconds between the blank lines that keep a reply that is not streamed open, except while an attempt is in flight that another account could still take over from; `0` turns them off, up to 30 days (default `15000`) |
 | `routing.pause_provider_after` | Failures in a row of one provider's upstream after which pluxy pauses it; `0` never pauses (default `5`) |
