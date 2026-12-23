@@ -514,8 +514,9 @@ A `pluxy` program that `install.sh` did not place is not removed: uninstall name
 ### `pluxy glance`
 
 What needs you and the quota left, from `GET /glance`: how many accounts need attention, then for each
-provider that has quota readings its pooled limits (the share left and when it resets). With `--json`
-it prints core's reply.
+provider that has quota readings its pooled limits (the share left and when it resets). A device
+that asks to link to this pluxy is named with its match phrase and the command that approves it.
+With `--json` it prints core's reply.
 
 ### `pluxy pieces <slot>`
 
@@ -532,7 +533,7 @@ With `--json` it prints core's reply unchanged.
 
 ### `pluxy status`
 
-Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build (and, on a line of its own, this `pluxy`'s version when it is not core's), and each package rule with how often it ran,
+Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), the devices asking to link to this pluxy (each with its match phrase and the command that approves it), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build (and, on a line of its own, this `pluxy`'s version when it is not core's), and each package rule with how often it ran,
 matched, refused a request and ran past its package's time budget, and whether core has paused the
 package's rules after repeated overruns. Each program hook follows: its phase and mode, how often it
 was called, refused, ran past its budget, found no free connection in time, failed and, for a reply

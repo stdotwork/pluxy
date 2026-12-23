@@ -78,6 +78,7 @@ func (c *Core) startLink() {
 	c.home.OnUsage(c.takeDeviceUsage)
 	c.usage.OnAdd(c.shareUsage)
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
+	c.home.OnAsked(func(r management.LinkRequest) { c.publishLinkEvent(management.EventDeviceAsked, r) })
 	c.node.OnChange(func() { c.publishLinkChange(management.EventLinkChanged) })
 	c.node.Start()
 	c.bgWG.Add(1)
@@ -102,11 +103,13 @@ func (c *Core) startLink() {
 	}()
 }
 
-func (c *Core) publishLinkChange(typ string) {
+func (c *Core) publishLinkChange(typ string) { c.publishLinkEvent(typ, struct{}{}) }
+
+func (c *Core) publishLinkEvent(typ string, data any) {
 	if c.events == nil || !c.events.Listening() {
 		return
 	}
-	if err := c.events.Publish(typ, struct{}{}); err != nil {
+	if err := c.events.Publish(typ, data); err != nil {
 		log.Printf("events: %v", err)
 	}
 }

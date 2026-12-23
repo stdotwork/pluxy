@@ -1493,6 +1493,9 @@ func (c *Core) Status() Status {
 	for _, g := range draining {
 		s.Extensions = append(s.Extensions, ExtensionStatus{Status: g.Status()})
 	}
+	if c.home != nil {
+		s.LinkRequests = c.home.Waiting()
+	}
 	return s
 }
 

@@ -639,6 +639,16 @@ func linkTo(x *invocation, address string) error {
 	return nil
 }
 
+func printLinkRequests(x *invocation, requests []management.LinkRequest) {
+	for _, r := range requests {
+		name := x.cell(r.Name)
+		if r.OS != "" {
+			name += " (" + x.cell(osName(r.OS)) + ")"
+		}
+		x.printf("%s asks to link to this pluxy, match phrase %s: when the device shows the same, run pluxy device approve %s\n", name, r.Match, r.Match)
+	}
+}
+
 func printLinkStatus(x *invocation, s management.LinkStatus) {
 	switch s.State {
 	case management.LinkLinked:

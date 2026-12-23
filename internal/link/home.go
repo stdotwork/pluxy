@@ -62,6 +62,7 @@ type Home struct {
 	onUsage  func(device, name string, records []json.RawMessage) (int, error)
 	onMove   func(device, move string, account json.RawMessage) (string, error)
 	onOnline func()
+	onAsked  func(management.LinkRequest)
 
 	ctx      context.Context
 	stop     context.CancelFunc
@@ -153,6 +154,12 @@ func (h *Home) OnOnline(f func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.onOnline = f
+}
+
+func (h *Home) OnAsked(f func(management.LinkRequest)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onAsked = f
 }
 
 func (h *Home) AnyOnline() bool {
@@ -346,17 +353,29 @@ func (h *Home) List() (management.DevicesReply, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sweep()
-	out := management.DevicesReply{Linking: h.linking(), Devices: []management.Device{}, Requests: []management.LinkRequest{}}
+	out := management.DevicesReply{Linking: h.linking(), Devices: []management.Device{}, Requests: h.waiting()}
 	for _, d := range h.devices.list {
 		out.Devices = append(out.Devices, h.view(d))
 	}
+	return out, nil
+}
+
+func (h *Home) Waiting() []management.LinkRequest {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sweep()
+	return h.waiting()
+}
+
+func (h *Home) waiting() []management.LinkRequest {
+	out := []management.LinkRequest{}
 	for _, r := range h.requests {
 		if r.answer.State == answerPending {
-			out.Requests = append(out.Requests, h.requestView(r))
+			out = append(out, h.requestView(r))
 		}
 	}
-	slices.SortFunc(out.Requests, func(a, b management.LinkRequest) int { return a.AskedAt.Compare(b.AskedAt) })
-	return out, nil
+	slices.SortFunc(out, func(a, b management.LinkRequest) int { return a.AskedAt.Compare(b.AskedAt) })
+	return out
 }
 
 func (h *Home) requestView(r *request) management.LinkRequest {
@@ -422,6 +441,9 @@ func (h *Home) ask(b askBody, address string) (askReply, error) {
 	h.requests[r.view.ID] = r
 	h.schedule()
 	h.changed()
+	if h.onAsked != nil {
+		h.onAsked(h.requestView(r))
+	}
 	log.Printf("link: %s (%s) asks to link from %s; match: %s", b.Name, b.OS, address, match)
 	return askReply{ID: r.view.ID, Secret: secret, Match: match, ExpiresAt: r.view.ExpiresAt}, nil
 }
