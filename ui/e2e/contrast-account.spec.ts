@@ -73,6 +73,10 @@ async function openStaleAccount(page: Page, theme: string, appearance: (typeof A
   await expect(page.locator('[data-part="account-page"][data-stale]')).toBeVisible();
 }
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 for (const theme of THEMES) {
   for (const appearance of APPEARANCES) {
     const name = `${theme || "pluxy/default"} in ${appearance}`;

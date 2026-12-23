@@ -4,6 +4,10 @@ import { goTo, nav, openPanel, signIn, useCore } from "./support";
 const quota = (page: Page) => page.locator('[data-part="home-quota"]');
 const requests = (page: Page) => page.locator('[data-part="home-requests"]');
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test.describe("a new install", () => {
   const core = useCore({ firstRun: true });
 
