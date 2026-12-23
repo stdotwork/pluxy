@@ -93,6 +93,7 @@ type Manager struct {
 	leaseCh            chan struct{}
 	lapsing            map[string]chan struct{}
 	spent              map[string]spentToken
+	handed             map[string]handover
 	stopping           bool
 	adding             sync.Mutex
 }
@@ -134,7 +135,7 @@ func NewManager(store *Store, provs Providers, opts Options) *Manager {
 	m := &Manager{store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
 		onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
 		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{},
-		refused: map[string]refusal{}, leaseCh: make(chan struct{}), lapsing: map[string]chan struct{}{}, spent: map[string]spentToken{}}
+		refused: map[string]refusal{}, leaseCh: make(chan struct{}), lapsing: map[string]chan struct{}{}, spent: map[string]spentToken{}, handed: map[string]handover{}}
 	if m.reserved == nil {
 		m.reserved = func(string) bool { return false }
 	}
@@ -1103,9 +1104,10 @@ func (m *Manager) SetLeased(home string, leases []Record, keep []string) []error
 			continue
 		}
 		kept[next.ID] = true
+		m.homeLent(next.ID)
 	}
 	for _, r := range m.store.List() {
-		if r.Home == "" || r.Home != home || kept[r.ID] {
+		if r.Home == "" || r.Home != home || kept[r.ID] || m.AwaitsLease(r.ID) {
 			continue
 		}
 		if err := m.remove(r.ID); err != nil && !errors.Is(err, ErrNotFound) {
@@ -1337,6 +1339,7 @@ func (m *Manager) forget(id string) {
 	delete(m.renewals, id)
 	delete(m.refused, id)
 	delete(m.spent, id)
+	delete(m.handed, id)
 	m.wakeExpiryLocked(id)
 	for _, l := range m.logins {
 		if l.account == id && l.state == LoginPending {
