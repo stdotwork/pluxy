@@ -301,8 +301,9 @@ func TestRequestsCutTogetherCountAsOneFailure(t *testing.T) {
 				slices.Reverse(seqs)
 			}
 			for i, seq := range seqs {
-				if !s.upstreamOutcome(accounts[i%2], seq, upstream500, now, defaultPauseAfter, false) {
-					t.Errorf("%d cut, newest first %v: failure %d is not marked as part of the incident", n, newestFirst, i+1)
+				counted, skipped := s.upstreamOutcome(accounts[i%2], seq, upstream500, now, defaultPauseAfter, false)
+				if counted != (i == 0) || skipped != (i > 0) {
+					t.Errorf("%d cut, newest first %v: failure %d counted %v, skipped %v; want only the first counted", n, newestFirst, i+1, counted, skipped)
 				}
 			}
 			if got := s.pauses["x"].fails; got != 1 {
@@ -398,6 +399,71 @@ func TestAFailureAtTheEndOfTheIncidentWindowCounts(t *testing.T) {
 	}
 }
 
+func TestRetriesOfRequestsCutTogetherPauseADeadUpstream(t *testing.T) {
+	const streams, try = 30, 400 * time.Millisecond
+	h := newHarness(t, noBlocks(Config{}), accts("a")...)
+	a, start := h.account("a"), h.now
+	calls := make([]*call, streams)
+	for i := range calls {
+		calls[i] = &call{r: h.r}
+	}
+	for h.now.Sub(start) < 2*incidentWindow {
+		seqs := reserveMany(t, h.r.state, a, h.now, streams)
+		h.now = h.now.Add(try)
+		for i, c := range calls {
+			c.upstreamOutcome(a, seqs[i], upstream500)
+			h.r.state.end(a, seqs[i])
+		}
+		p := h.r.state.pauses[a.upstreamKey()]
+		if took := h.now.Sub(start); took < incidentWindow && p.fails != 1 {
+			t.Fatalf("counted %d failures after %v, want 1 while the retries are quick", p.fails, took)
+		}
+		if !p.until.IsZero() {
+			return
+		}
+	}
+	t.Errorf("%d requests retried for %v without a pause", streams, h.now.Sub(start))
+}
+
+func TestRequestsCutTogetherCountLikeOneRequestOnEveryAccount(t *testing.T) {
+	const streams = 30
+	for _, n := range []int{2, 3} {
+		h := newHarness(t, noBlocks(Config{}), accts([]string{"a", "b", "c"}[:n]...)...)
+		calls := make([]*call, streams)
+		for i := range calls {
+			calls[i] = &call{r: h.r}
+		}
+		for try := range n {
+			seqs := reserveMany(t, h.r.state, h.account("a"), h.now, streams)
+			for i, c := range calls {
+				h.now = h.now.Add(time.Millisecond)
+				c.upstreamOutcome(h.account([]string{"a", "b", "c"}[(i+try)%n]), seqs[i], upstream500)
+			}
+		}
+		if got := h.r.state.pauses[h.account("a").upstreamKey()].fails; got != n {
+			t.Errorf("%d accounts: counted %d failures, want %d, one for each account the counted request tried", n, got, n)
+		}
+	}
+}
+
+func TestARequestCutInASecondWaveAddsNothingWithItsQuickRetry(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}), accts("a", "b")...)
+	a, b := h.account("a"), h.account("b")
+	waiting := &call{r: h.r}
+	for wave := 1; wave <= 2; wave++ {
+		seqs := reserveMany(t, h.r.state, a, h.now, 2)
+		(&call{r: h.r}).upstreamOutcome(a, seqs[0], upstream500)
+		waiting.upstreamOutcome(a, seqs[1], upstream500)
+		h.now = h.now.Add(20 * time.Millisecond)
+		retry := reserveMany(t, h.r.state, b, h.now, 1)
+		waiting.upstreamOutcome(b, retry[0], upstream500)
+		if got := h.r.state.pauses[a.upstreamKey()].fails; got != wave {
+			t.Errorf("wave %d: counted %d failures, want %d, one for each wave", wave, got, wave)
+		}
+		h.now = h.now.Add(10 * time.Second)
+	}
+}
+
 func TestAnIncidentAfterAnAnswerIsCountedAnew(t *testing.T) {
 	s, now := NewState(), time.Unix(1_700_000_000, 0)
 	a := &Account{ID: "a", upstream: "x"}
@@ -447,7 +513,7 @@ func TestAFailureOlderThanAnAnswerIsNotCounted(t *testing.T) {
 	older, _ := s.reserve(a, "m", now)
 	newer, _ := s.reserve(a, "m", now)
 	s.upstreamOutcome(a, newer, nil, now, 1, false)
-	if s.upstreamOutcome(a, older, upstream500, now, 1, false) {
+	if counted, _ := s.upstreamOutcome(a, older, upstream500, now, 1, false); counted {
 		t.Error("a failure older than an answer was reported as counted")
 	}
 }
@@ -477,7 +543,7 @@ func TestAProbeThatFailsAgainInItsRequestStillCounts(t *testing.T) {
 	if !ok {
 		t.Fatal("no request was let through after the pause")
 	}
-	if !s.upstreamOutcome(a, probe, upstream500, now, defaultPauseAfter, true) {
+	if counted, _ := s.upstreamOutcome(a, probe, upstream500, now, defaultPauseAfter, true); !counted {
 		t.Error("the probe's failure was not counted")
 	}
 	s.end(a, probe)

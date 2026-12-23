@@ -269,7 +269,7 @@ link lasts, and the device keeps its own in its file for when the link ends
 | `max_wait_ms` | whole number | `0` | Longest one request waits in total for a blocked account (with `request_retry`: before each extra round). `0`: never waits; when every account is blocked the request fails at once. 0 to 30 days. It does not cover a wait inside an extension once a reply has started: when Antigravity pauses a long reply and the request for its next part is refused with a 503 or 429 that asks for a wait of 5 seconds or less, `pluxy/antigravity` waits and asks again, up to 3 times. |
 | `request_retry` | whole number | unset | Rounds after the first, each trying every eligible account again. Unset: rounds are bounded only by `max_attempts` and the wait. |
 | `disable_cooling` | bool | `false` | Records no blocks after failures. An account's own value wins. |
-| `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or a connection that broke or took over 2 seconds to fail, on any of its accounts, each account counted once per request until the upstream answers it, and requests cut together counted once) after which pluxy stops sending it requests for a while (see below). `0`: never. |
+| `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or a connection that broke or took over 2 seconds to fail, on any of its accounts, each account counted once per request until the upstream answers it, and requests cut together counted like one request) after which pluxy stops sending it requests for a while (see below). `0`: never. |
 | `max_provider_attempts` | whole number | `3` | Most attempts one request makes, in a round, that fail at one provider's upstream and move on to another account or pool member (an overload, a timeout or an unreachable upstream; a plain 5xx ends the request at once, except on a member of a [model pool](#model-pools), where it moves to the account's next member), counting every account that sends to it (see below); then the request moves to the next step of its fallback chain, or fails. An account's own refusal (a 401, a 429, a used-up limit) does not count. `0`: no limit. |
 | `transient_error_cooldown_ms` | whole number | `0` | Block time of an upstream that failed with a 5xx or timeout (an extension that stopped answering too) and sent no `Retry-After`. `0`: back off from 1 second to 1 minute, doubling, or block for 2 seconds when no connection could be made (see below). Above `0`: block that long, up to 30 days. Below `0`: no block. |
 | `nonstream_keepalive_ms` | whole number | `15000` | Keeps a request that is not streamed from looking dead while pluxy works on it: when this long passes without the answer, pluxy sends status 200 and a blank line, then another blank line each interval until the JSON answer follows (JSON allows leading whitespace). The count starts when the request arrives, with one exception: while an attempt is in flight that another account, pool member or fallback-chain step could still take over from if it fails, pluxy sends nothing. When no count is running, one starts when the request waits for a blocked account (`max_wait_ms`, or before a `request_retry` round), when the request's last attempt starts, or when an attempt's reply has begun (after which the request cannot move); a count already running goes on. An attempt is the last when, should it time out, routing would have nothing it could move the request to at once: no other account, pool member or chain step left that is free, untried and within `max_attempts`, `max_accounts`, `max_provider_attempts` and the timeouts allowed per upstream and per request, and none the failure itself would take out (a provider pause it would set off, or the same account or `endpoint` when the failure cools it: `disable_cooling` is off and `transient_error_cooldown_ms` is not below 0; a pool member's failure holds back only that member). So with one account, or while pluxy waits, the blank lines come as before; and when every attempt fails and the last one fails within this interval, the client gets the real error status and headers (such as 504 after timeouts, with `X-Pluxy-Account` and the other routing headers, and `Retry-After` where it applies). The cost: while an earlier attempt is silent the client hears nothing until that attempt's `header_ms` ends it (60 seconds by default, see `timeouts`). A client that drops a connection idle for less than that may give up before pluxy moves the request on; give such accounts a shorter `header_ms`, or give the client a longer timeout. Where routing cannot tell whether it will move on (for example when it would wait for a cooling account, or start another `request_retry` round), it counts the attempt as the last and keeps the connection alive. Once pluxy has started the reply to keep it open, an error that comes later arrives as the format's own error body (the same object the client would get with an error status, such as Anthropic's `{"type": "error", ...}`) under status 200, the request is recorded as failed with the error's code (usage events, logs, Activity), and headers decided after that point (`X-Pluxy-Account` and the other routing headers, rate-limit headers, `Retry-After`, `X-Should-Retry`) are not sent. Streamed requests, token counting and the other endpoints are not affected. `0` turns it off. 0 to 30 days. |
@@ -305,20 +305,22 @@ that sends to it, pluxy stops sending it requests for a minute. An account that 
 in one request (every member of a [model pool](#model-pools), or a retry round) counts once, unless
 the upstream answered it in between. A request that was already under way when a failure was
 counted, and that fails less than 3 seconds after it, belongs to the same incident and adds nothing
-to the count, so a dropped connection counts once however many requests it cuts. A failure 3 seconds
-or more after the counted one counts again, and so does any failure of a request sent after it.
-While paused, a request for it fails at once with a 503 `provider_paused` that says when pluxy tries
-again (with `Retry-After`), or moves on to the next step of a fallback chain, and its accounts show
-as cooling down until then. Accounts that set the same `endpoint` send to the same upstream;
-accounts that set none send to the same upstream when they have the same provider, `proxy_url` and
-address settings (the provider's settings whose names hold `url`, `endpoint` or `host`, and
-`location` or `region`). When the minute is over, the next request is let through alone, and the
-accounts stay cooling until it ends: if the upstream answers, the pause ends; if it fails, the pause
-starts again for twice as long, up to 5 minutes. Any answer from the upstream that is not such a
-failure (a reply, a 400, a 401, a 429) resets the count, so an error the request caused never pauses
-a provider. An upstream that pluxy has not heard from for an hour starts counting again from
-nothing, and a pause that ended over an hour ago no longer doubles. Clearing an account's cooldown
-(`pluxy account clear`) ends its provider's pause.
+to the count, and neither do that request's own retries at the provider, on any of its accounts, for
+3 seconds from then. So requests cut together count like one request: once, plus once for each other
+account on which the counted request's own retry fails too. A failure 3 seconds or more after the
+counted one counts again, and so does any failure of a new request sent after it. While paused, a
+request for it fails at once with a 503 `provider_paused` that says when pluxy tries again (with
+`Retry-After`), or moves on to the next step of a fallback chain, and its accounts show as cooling
+down until then. Accounts that set the same `endpoint` send to the same upstream; accounts that set
+none send to the same upstream when they have the same provider, `proxy_url` and address settings
+(the provider's settings whose names hold `url`, `endpoint` or `host`, and `location` or `region`).
+When the minute is over, the next request is let through alone, and the accounts stay cooling until
+it ends: if the upstream answers, the pause ends; if it fails, the pause starts again for twice as
+long, up to 5 minutes. Any answer from the upstream that is not such a failure (a reply, a 400, a
+401, a 429) resets the count, so an error the request caused never pauses a provider. An upstream
+that pluxy has not heard from for an hour starts counting again from nothing, and a pause that ended
+over an hour ago no longer doubles. Clearing an account's cooldown (`pluxy account clear`) ends its
+provider's pause.
 
 A request that could not connect at all (the network is down, the name does not resolve, the
 connection is refused) says nothing about how the provider is doing. When that shows within 2

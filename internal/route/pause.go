@@ -46,6 +46,11 @@ type pause struct {
 	seen      time.Time
 }
 
+type cut struct {
+	since time.Time
+	last  time.Time
+}
+
 func (c *Config) PauseAfter() int {
 	if c.PauseProviderAfter == nil {
 		return defaultPauseAfter
@@ -144,22 +149,37 @@ func upstreamAnswered(e *llm.Error) bool {
 }
 
 func (c *call) upstreamOutcome(a *Account, seq uint64, e *llm.Error) {
+	key, now := a.upstreamKey(), c.r.now()
 	failed := e != nil && endpointFailure(e)
 	if !failed && (e == nil || upstreamAnswered(e)) {
 		delete(c.failedUpstream, a.ID)
+		delete(c.cuts, key)
 	}
-	if c.r.state.upstreamOutcome(a, seq, e, c.r.now(), c.r.cfg.PauseAfter(), c.failedUpstream[a.ID]) {
+	wave := c.cuts[key]
+	repeat := c.failedUpstream[a.ID] || now.Sub(wave.since) < incidentWindow
+	counted, skipped := c.r.state.upstreamOutcome(a, seq, e, now, c.r.cfg.PauseAfter(), repeat)
+	if counted {
 		if c.failedUpstream == nil {
 			c.failedUpstream = map[string]bool{}
 		}
 		c.failedUpstream[a.ID] = true
 	}
+	if skipped && now.Sub(wave.last) >= incidentWindow {
+		wave.since = now
+	}
+	if failed && !wave.since.IsZero() {
+		if c.cuts == nil {
+			c.cuts = map[string]cut{}
+		}
+		wave.last = now
+		c.cuts[key] = wave
+	}
 }
 
-func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.Time, after int, repeat bool) bool {
+func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.Time, after int, repeat bool) (counted, skipped bool) {
 	failed := e != nil && endpointFailure(e)
 	if e != nil && !failed && !upstreamAnswered(e) {
-		return false
+		return false, false
 	}
 	key := a.upstreamKey()
 	s.mu.Lock()
@@ -173,27 +193,27 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 			if after > 0 {
 				s.pauses[key] = &pause{provider: a.Extension, answered: seq, seen: now}
 			}
-			return false
+			return false, false
 		}
 		if seq <= p.last && seq != p.probe {
-			return false
+			return false, false
 		}
 		if !p.until.IsZero() {
 			log.Printf("routing: %s is answering again: pluxy no longer holds back its accounts", p.provider)
 			s.notify()
 		}
 		*p = pause{provider: p.provider, answered: max(p.answered, seq), seen: now}
-		return false
+		return false, false
 	}
 	if p == nil {
 		if after <= 0 {
-			return false
+			return false, false
 		}
 		p = &pause{provider: a.Extension, seen: now}
 		s.pauses[key] = p
 	}
 	if seq < p.answered {
-		return false
+		return false, false
 	}
 	p.reason = Brief(e)
 	if seq != 0 && seq == p.probe {
@@ -201,17 +221,17 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 		p.until = now.Add(pauseLength(p.level))
 		log.Printf("routing: %s still fails; pluxy tries it again in %s", p.provider, llm.WholeSeconds(p.until.Sub(now)))
 		s.notify()
-		return true
+		return true, false
 	}
 	if !p.until.IsZero() {
-		return false
+		return false, false
 	}
 	p.last = max(p.last, seq)
 	if repeat {
-		return false
+		return false, false
 	}
 	if seq <= p.counted && now.Sub(p.countedAt) < incidentWindow {
-		return true
+		return false, true
 	}
 	p.counted, p.countedAt = s.seq, now
 	p.fails++
@@ -220,7 +240,7 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 		log.Printf("error: routing: %s failed %d times in a row: pluxy holds back its accounts for %s", p.provider, p.fails, llm.WholeSeconds(p.until.Sub(now)))
 		s.notify()
 	}
-	return true
+	return true, false
 }
 
 func (s *State) pausesOnNextFailure(a *Account, after int) bool {

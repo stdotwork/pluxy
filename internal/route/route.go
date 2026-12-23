@@ -524,6 +524,7 @@ type call struct {
 	last     bool
 
 	failedUpstream map[string]bool
+	cuts           map[string]cut
 
 	pinnedTo   string
 	pinSession string
