@@ -67,6 +67,8 @@ type Status struct {
 	Built              string                  `json:"built"`
 	ManagementAPI      int                     `json:"management_api"`
 	CoreID             string                  `json:"core_id"`
+	StartsWithComputer *bool                   `json:"starts_with_computer,omitempty"`
+	ServiceCommand     string                  `json:"service_command,omitempty"`
 	Listen             string                  `json:"listen,omitempty"`
 	ListenAfterRestart string                  `json:"listen_after_restart,omitempty"`
 	CanRestart         bool                    `json:"can_restart,omitempty"`

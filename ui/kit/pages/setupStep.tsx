@@ -28,6 +28,7 @@ export interface SetupState {
   accounts: Account[];
   packages?: Package[];
   running?: ReadonlySet<string>;
+  serviceCommand?: string;
   remote: boolean;
   tools: ToolsState;
   connected: SetupClient[];

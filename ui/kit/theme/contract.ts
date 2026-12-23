@@ -837,6 +837,7 @@ export const PARTS = [
   "setup-provider",
   "setup-pool",
   "setup-pooled",
+  "setup-start",
   "setup-switch",
   "setup-switch-across",
   "setup-switch-card",

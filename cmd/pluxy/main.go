@@ -769,6 +769,9 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	c.SetListeners(listeners)
 	o.trial.serving(ln.Addr().String(), tlsConfig != nil)
 	c.SetCanRestart(listenFD < 0 || o.ownsListenFD)
+	if listenFD < 0 || o.ownsListenFD {
+		go reportStartsWithComputer(ctx, c, os.Getenv, absPath(configPath))
+	}
 	if len(tries) > 0 {
 		go tryOnStart(ctx, c, tries)
 	}

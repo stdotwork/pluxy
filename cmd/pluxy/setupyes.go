@@ -99,6 +99,7 @@ func runSetupYes(x *invocation) error {
 		return err
 	}
 	r.updateCheck()
+	r.rep.Core.ServiceCommand = f.serviceCommand
 	r.add(r.doneStep(f))
 	return r.end()
 }
@@ -537,8 +538,11 @@ func (r *setupRun) end() error {
 		}
 	} else if waiting || failed {
 		r.x.printf("Setup is not finished: do what the steps above say, then run pluxy setup --yes again.\n")
-	} else if len(rep.Next) > 0 {
-		r.x.printf("Try it: %s sends one short message through pluxy, as that tool would.\n", r.x.cell(rep.Next[0]))
+	} else {
+		if len(rep.Next) > 0 {
+			r.x.printf("Try it: %s sends one short message through pluxy, as that tool would.\n", r.x.cell(rep.Next[0]))
+		}
+		r.x.sayStartsWithComputer(rep.Core.ServiceCommand)
 	}
 	switch {
 	case failed:

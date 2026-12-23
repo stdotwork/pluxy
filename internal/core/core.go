@@ -138,6 +138,7 @@ type Core struct {
 	restartAsked    chan struct{}
 	restartOnce     sync.Once
 	canRestart      atomic.Bool
+	computerStart   atomic.Pointer[computerStart]
 	inheritedListen atomic.Bool
 
 	switchMu  sync.Mutex
@@ -1470,6 +1471,9 @@ func (c *Core) Status() Status {
 		s.Listen = c.shownListen(listen)
 		s.ListenAfterRestart = pendingListen(cur, s.Listen)
 		s.CanRestart = c.canRestart.Load()
+		if start := c.computerStart.Load(); start != nil {
+			s.StartsWithComputer, s.ServiceCommand = &start.starts, start.command
+		}
 		var undone []string
 		if n := c.self.undoneNotice(); n != "" {
 			undone = []string{n}

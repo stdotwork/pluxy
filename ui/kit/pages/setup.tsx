@@ -286,6 +286,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
     accounts: accountList,
     packages: packages.data?.packages,
     running,
+    serviceCommand: status.data?.service_command,
     remote,
     tools,
     connected,

@@ -65,6 +65,21 @@ func (e *listenEnv) status(t *testing.T) management.Status {
 	return s
 }
 
+func TestStatusSaysWhetherPluxyStartsWithTheComputer(t *testing.T) {
+	e := startListenEnv(t, nil)
+	if body := manageCall(t, e.h, http.MethodGet, "/status", "").Body.String(); strings.Contains(body, "starts_with_computer") || strings.Contains(body, "service_command") {
+		t.Errorf("before core knows: %s", body)
+	}
+	e.c.SetStartsWithComputer(false, "pluxy stop && pluxy service install")
+	if st := e.status(t); st.StartsWithComputer == nil || *st.StartsWithComputer || st.ServiceCommand != "pluxy stop && pluxy service install" {
+		t.Errorf("started by hand: %+v %q", st.StartsWithComputer, st.ServiceCommand)
+	}
+	e.c.SetStartsWithComputer(true, "")
+	if st := e.status(t); st.StartsWithComputer == nil || !*st.StartsWithComputer || st.ServiceCommand != "" {
+		t.Errorf("run by the service: %+v %q", st.StartsWithComputer, st.ServiceCommand)
+	}
+}
+
 func (e *listenEnv) setListen(t *testing.T, addr string) (int, string) {
 	t.Helper()
 	rec := manageCall(t, e.h, http.MethodPatch, "/settings", fmt.Sprintf(`{"listen":%q}`, addr))

@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { problem, type QuotaLimit } from "../api";
-import { Button, Info } from "../base";
+import { Button, CopyButton, Info } from "../base";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerName, timeTaken, useNaming } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -57,6 +57,11 @@ const t = strings("setupDone", {
   failed: "{account} did not answer: {word}. {message}",
   noModels: "{account} lists no models, so there is nothing to test it with.",
   signInAgain: "Sign in again",
+  startHere:
+    "pluxy will not start by itself after this computer restarts. To change that, run this in a terminal:",
+  startThere:
+    "pluxy will not start by itself after the computer it runs on restarts. To change that, run this in a terminal there:",
+  copyCommand: "Copy {command}",
   updates: "Check extensions for updates once a day",
   updatesAbout: "pluxy also turns off any extension withdrawn for safety.",
   updatesFailed: "Could not change this: {error}.",
@@ -172,6 +177,20 @@ function TryIt() {
         </Notice>
       )}
       {outcome?.kind === "no-models" && <Notice tone="warn">{t("noModels", { account: name })}</Notice>}
+    </section>
+  );
+}
+
+function StartWithComputer() {
+  const { serviceCommand, remote } = useSetupState();
+  if (!serviceCommand) return null;
+  return (
+    <section class="setup-start" data-part="setup-start">
+      <p class="setup-quiet">{t(remote ? "startThere" : "startHere")}</p>
+      <div class="setup-command">
+        <code class="mono">{serviceCommand}</code>
+        <CopyButton value={serviceCommand} name={t("copyCommand", { command: serviceCommand })} />
+      </div>
     </section>
   );
 }
@@ -294,6 +313,7 @@ export function DoneStep(props: { nav: SetupNav }) {
         </section>
       </div>
       {working && <TryIt />}
+      <StartWithComputer />
       <Updates />
       {left.length > 0 && (
         <p class="setup-quiet setup-promise">

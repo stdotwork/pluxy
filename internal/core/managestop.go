@@ -17,6 +17,15 @@ func (c *Core) RestartAsked() <-chan struct{} { return c.restartAsked }
 
 func (c *Core) SetCanRestart(on bool) { c.canRestart.Store(on) }
 
+type computerStart struct {
+	starts  bool
+	command string
+}
+
+func (c *Core) SetStartsWithComputer(starts bool, command string) {
+	c.computerStart.Store(&computerStart{starts: starts, command: command})
+}
+
 func (c *Core) SetInheritedListen(on bool) { c.inheritedListen.Store(on) }
 
 func (c *Core) handleStop(m *server.Management) {

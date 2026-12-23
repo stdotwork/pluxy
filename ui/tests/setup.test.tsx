@@ -891,6 +891,37 @@ test("the update check switch tells core and undoes itself when core refuses", a
   expect(text(refused.m.root)).toContain("Could not change this: disk full.");
 });
 
+test("Done says when pluxy will not start with the computer and gives core's command to copy, and says nothing otherwise", async () => {
+  const command = "pluxy stop && pluxy service install";
+  const done = async (status: object, address?: string) => {
+    restoreDom();
+    const { m } = await mount({
+      ...READY,
+      address,
+      reply: (c) =>
+        c.path === "/status"
+          ? { status: 200, body: { extensions: [{ id: "pluxy/claude" }], ...status } }
+          : undefined,
+    });
+    expect(atStep(m.root)).toBe("done");
+    return m;
+  };
+  const here = await done({ starts_with_computer: false, service_command: command });
+  const note = must(rows(here.root, "setup-start")[0]);
+  expect(note.textContent).toContain(
+    "pluxy will not start by itself after this computer restarts. To change that, run this in a terminal:",
+  );
+  expect(must(all(note, "code")[0]).textContent).toBe(command);
+  expect(all(note, "button")).toHaveLength(1);
+  const there = await done({ starts_with_computer: false, service_command: command }, THERE);
+  expect(must(rows(there.root, "setup-start")[0]).textContent).toContain(
+    "pluxy will not start by itself after the computer it runs on restarts. To change that, run this in a terminal there:",
+  );
+  for (const status of [{}, { starts_with_computer: true }]) {
+    expect(rows((await done(status)).root, "setup-start")).toHaveLength(0);
+  }
+});
+
 test("Done names the steps left and says Home keeps a reminder", async () => {
   const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
   expect(text(m.root)).toContain(

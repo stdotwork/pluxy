@@ -364,6 +364,16 @@ is the JSON object named in its row; `204` means an empty reply.
 | `GET /extensions/{id}/config` | `{"schema": ..., ...}`: the settings schema the extension's manifest declares, and their stored values. A text setting the schema marks `writeOnly`, or whose name says it is a secret (`api_key`, `client_secret`, `password`, ...) and that has no `enum`, never has its stored value returned: its name is in `set` and the schema served marks it `writeOnly` (a `default` the manifest gives it stays in the schema, as the manifest is public). 404 `not_found` when the extension is not running or declares no settings |
 | `PATCH /extensions/{id}/config` | `{"values": {...}}`: changes those settings and replies as `GET` does. 400 `invalid_request` when `values` is missing; 404 `not_found` as for `GET`; 422 `invalid_config` when a value fails the schema, or a `writeOnly` text value is under 8 bytes (`null` clears one), and nothing is changed |
 
+`GET /status` also says whether pluxy starts by itself after the computer restarts, in
+`starts_with_computer`: `true` when pluxy's [background service](cli.md#background-service) runs this
+config, `false` when nothing core can see starts it (`pluxy serve` in a terminal, or the background
+process `pluxy setup` starts). With `false` comes `service_command`, the command that turns the
+service on, to run on the computer core runs on. A login item, startup folder entry or scheduled task
+of your own is not seen, and reads as `false`. Both are left out when core cannot tell: on a socket
+another program handed it (the desktop app's own core), under a service manager of your own, where
+there is no service manager pluxy can use (a container), when the service runs another config, and
+for a moment after core starts.
+
 ### Updating pluxy
 
 Core updates itself from pluxy's releases on GitHub when it runs from an install it owns: one that
