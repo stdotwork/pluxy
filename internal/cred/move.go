@@ -14,6 +14,19 @@ import (
 )
 
 func (m *Manager) StartMove(id, home, move string) (Record, error) {
+	return m.startMove(id, home, move, func(Record) error { return nil })
+}
+
+func (m *Manager) StartHomeBound(id, home, move string) (Record, error) {
+	return m.startMove(id, home, move, func(r Record) error {
+		if r.ToHome != home {
+			return fmt.Errorf("%w: account %q stays on this pluxy: %w", ErrConflict, id, ErrMoveEnded)
+		}
+		return nil
+	})
+}
+
+func (m *Manager) startMove(id, home, move string, allowed func(Record) error) (Record, error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
@@ -27,6 +40,9 @@ func (m *Manager) StartMove(id, home, move string) (Record, error) {
 				return cur, fmt.Errorf("%w: account %q already has a move pending to home %s; it finishes when that home confirms it", ErrConflict, id, cur.Moving.Home)
 			}
 			return cur, nil
+		}
+		if err := allowed(cur); err != nil {
+			return cur, err
 		}
 		if !cur.Usable() {
 			return cur, fmt.Errorf("%w: account %q is %s, so it cannot move", ErrConflict, id, describeState(cur))

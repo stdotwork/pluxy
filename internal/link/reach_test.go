@@ -69,7 +69,7 @@ func TestADeviceGivesItsTokenOnlyToItsHome(t *testing.T) {
 			eventually(t, "the device says who answers at its home's address", func() bool {
 				return strings.Contains(p.node.Status().LastError, c.says)
 			})
-			if _, err := p.node.MoveAccount(context.Background(), "m1", json.RawMessage(`{"secret":"x"}`)); !NotSent(err) || !MoveRefused(err) || HomeDeclinedMove(err) {
+			if _, err := p.node.MoveAccount(context.Background(), homeOf(p.node), "m1", json.RawMessage(`{"secret":"x"}`)); !NotSent(err) || !MoveRefused(err) || HomeDeclinedMove(err) {
 				t.Errorf("a move to it: %v, want it not sent, and no answer from the home", err)
 			}
 			if s := p.node.Status(); s.State != management.LinkLinked {
@@ -107,7 +107,7 @@ func TestAMoveThatFindsNoHomeKeepsTheReason(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	p.srv.Close()
-	_, err := p.node.MoveAccount(context.Background(), "m1", json.RawMessage(`{}`))
+	_, err := p.node.MoveAccount(context.Background(), homeOf(p.node), "m1", json.RawMessage(`{}`))
 	if !NotSent(err) || !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("a move with no home at its address: %v, want the home unreachable and nothing sent", err)
 	}

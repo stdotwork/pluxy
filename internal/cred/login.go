@@ -333,7 +333,7 @@ func (m *Manager) runLogin(l *login) {
 
 func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	if l.reauth {
-		cancelled, err := m.signInAgain(l.account, l.registration, g, l.fromFile)
+		cancelled, err := m.signInAgain(l, l.account, l.registration, g)
 		m.mu.Lock()
 		l.moveCancelled = cancelled
 		m.mu.Unlock()
@@ -399,7 +399,7 @@ func (r *Record) take(g *protocol.Grant) {
 	}
 }
 
-func (m *Manager) signInAgain(id, registration string, g *protocol.Grant, fromFile bool) (bool, error) {
+func (m *Manager) signInAgain(l *login, id, registration string, g *protocol.Grant) (bool, error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok || cur.Registration != registration {
@@ -409,9 +409,12 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant, fromFi
 			log.Printf("credentials: new login to account %s refused: %v", route.LogName(cur.ID, cur.Name()), err)
 			return false, err
 		}
-		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
+		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.take(g)
-			r.FromFile = fromFile
+			r.FromFile = l.fromFile
+			if l.onlyHere {
+				r.ToHome = ""
+			}
 			r.Account.Settings = withMissingSettings(r.Account.Settings, g.Settings)
 		})
 		if errors.Is(err, ErrStale) {
@@ -424,7 +427,7 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant, fromFi
 		delete(m.renewals, id)
 		m.mu.Unlock()
 		log.Printf("credentials: account %s signed in again", route.LogName(id, cur.Name()))
-		stays := cur.Moving != nil && cur.ToHome == ""
+		stays := cur.Moving != nil && next.ToHome == ""
 		if stays {
 			log.Printf("credentials: account %s: the new sign-in cancelled its move to home %s; this pluxy keeps it and refreshes it", route.LogName(id, cur.Name()), cur.Moving.Home)
 		}
@@ -510,7 +513,7 @@ func (m *Manager) UpdateFromLogin(id string) (LoginView, error) {
 	case rec.Home != "":
 		err = leasedError(target)
 	default:
-		cancelled, err = m.signInAgain(target, rec.Registration, g, l.fromFile)
+		cancelled, err = m.signInAgain(l, target, rec.Registration, g)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

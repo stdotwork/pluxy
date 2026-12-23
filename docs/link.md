@@ -350,7 +350,8 @@ computer is at hand. The account works on the device from the start. With the ho
 device's own, renewed there, and moves when the device next connects, also after restarts. Only one
 pluxy holds it at a time: it moves as below.
 
-`--only-here` (`only_here` in the API) keeps a new account on the device: it is never sent to the
+`--only-here` (`only_here` in the API) keeps a new account, or one signed in or imported again before
+it went, on the device: it is never sent to the
 home, so no other computer can use it. `pluxy account set <account> only_here=false` sends it to the
 home later, and `only_here=true` keeps an account that has not gone yet; one the home has is the
 home's (409 `conflict`). An account that has not gone yet says why (`not_moved`, shown by `pluxy

@@ -58,7 +58,7 @@ func (e *moveRefusedError) Error() string {
 
 func (e *moveRefusedError) Unwrap() error { return e.cause }
 
-func (c *Core) moveAccountToHome(ctx context.Context, id string) (management.MoveToHomeReply, error) {
+func (c *Core) moveAccountToHome(ctx context.Context, id string, start func(id, home, move string) (cred.Record, error)) (management.MoveToHomeReply, error) {
 	s := c.node.Status()
 	if s.State != management.LinkLinked || s.Home == nil {
 		return management.MoveToHomeReply{}, link.ErrNotLinked
@@ -78,7 +78,7 @@ func (c *Core) moveAccountToHome(ctx context.Context, id string) (management.Mov
 		}
 	}
 	move := newMoveID()
-	if _, err := c.creds.StartMove(id, s.Home.CoreID, move); err != nil {
+	if _, err := start(id, s.Home.CoreID, move); err != nil {
 		return management.MoveToHomeReply{}, err
 	}
 	return c.sendMove(ctx, id, move, *s.Home, link.MoveRefused)
@@ -200,7 +200,7 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 		return management.MoveToHomeReply{}, err
 	}
 	name := route.LogName(rec.ID, rec.Name())
-	homeID, err := c.node.MoveAccount(ctx, move, raw)
+	homeID, err := c.node.MoveAccount(ctx, home.CoreID, move, raw)
 	switch {
 	case err != nil && refused(err):
 		c.abortMove(id, move, rec.Name())
