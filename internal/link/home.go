@@ -17,7 +17,7 @@ import (
 var (
 	ErrNotFound   = errors.New("not found")
 	ErrIsNode     = errors.New("this pluxy is linked to a home, so devices cannot link to it; pluxy unlink makes it standalone first")
-	ErrIsHome     = errors.New("this pluxy is a home: devices are linked to it, or it takes link requests; pluxy device remove and pluxy device close make it standalone first")
+	ErrIsHome     = errors.New("this pluxy is a home: devices are linked to it, or it takes link requests or has a join code; pluxy device remove and pluxy device close make it standalone first")
 	ErrClosed     = errors.New("this pluxy is not taking link requests now: run pluxy device add on it, then ask again")
 	ErrTooMany    = errors.New("too many link requests are waiting; approve or decline them on the home first")
 	ErrNotPending = errors.New("the link request was already answered")
@@ -31,6 +31,7 @@ type storedDevice struct {
 	Version     string     `json:"version,omitempty"`
 	TokenSHA256 string     `json:"token_sha256"`
 	Match       string     `json:"match"`
+	Code        string     `json:"code,omitempty"`
 	LinkedAt    time.Time  `json:"linked_at"`
 	LastSeen    *time.Time `json:"last_seen,omitempty"`
 	Address     string     `json:"address,omitempty"`
@@ -43,6 +44,7 @@ type storedDevice struct {
 type devicesFile struct {
 	Devices   []storedDevice `json:"devices"`
 	OpenUntil time.Time      `json:"open_until,omitzero"`
+	Codes     []storedCode   `json:"codes,omitempty"`
 }
 
 type request struct {
@@ -104,8 +106,9 @@ func (h *Home) resumeLinking() {
 		h.devices.takeRequestsUntil(time.Time{})
 	default:
 		log.Printf("link: taking link requests until %s, as before this pluxy started again", until.Local().Format(time.TimeOnly))
-		h.schedule()
 	}
+	h.expireCodes()
+	h.schedule()
 }
 
 func (h *Home) Broken() error { return h.devices.broken }
@@ -118,7 +121,7 @@ func (h *Home) LinkBlocker() error {
 	defer h.mu.Unlock()
 	h.sweep()
 	pending := slices.ContainsFunc(slices.Collect(maps.Values(h.requests)), func(r *request) bool { return r.answer.State == answerPending })
-	if len(h.devices.list) > 0 || h.open() || pending {
+	if len(h.devices.list) > 0 || h.open() || pending || len(h.goodCodes()) > 0 {
 		return ErrIsHome
 	}
 	return nil
@@ -134,11 +137,15 @@ func (h *Home) OnLinkedChange(f func(linked bool)) {
 }
 
 func (h *Home) putDevices(list []storedDevice) error {
+	return h.saveDevices(devicesFile{Devices: list, OpenUntil: h.devices.openUntil, Codes: h.devices.codes})
+}
+
+func (h *Home) saveDevices(f devicesFile) error {
 	was := len(h.devices.list) > 0
-	if err := h.devices.put(list); err != nil {
+	if err := h.devices.keep(f); err != nil {
 		return err
 	}
-	if now := len(list) > 0; now != was && h.onLinked != nil {
+	if now := len(f.Devices) > 0; now != was && h.onLinked != nil {
 		h.onLinked(now)
 	}
 	return nil
@@ -191,6 +198,11 @@ func (h *Home) schedule() {
 			next = r.view.ExpiresAt
 		}
 	}
+	for _, c := range h.devices.codes {
+		if c.good() && (next.IsZero() || c.ExpiresAt.Before(next)) {
+			next = c.ExpiresAt
+		}
+	}
 	if next.IsZero() || h.stopped {
 		return
 	}
@@ -213,6 +225,7 @@ func (h *Home) tick() {
 		h.changed()
 	}
 	h.sweep()
+	h.expireCodes()
 	h.schedule()
 }
 
@@ -286,7 +299,7 @@ func (h *Home) Active() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sweep()
-	return h.devices.broken != nil || len(h.devices.list) > 0 || h.open() || len(h.requests) > 0
+	return h.devices.broken != nil || len(h.devices.list) > 0 || h.open() || len(h.requests) > 0 || len(h.goodCodes()) > 0
 }
 
 func (h *Home) open() bool { return h.now().Before(h.devices.openUntil) }
@@ -298,7 +311,7 @@ func (h *Home) Descriptor() management.Descriptor {
 	switch {
 	case h.open():
 		d.Name, d.Link = h.self.Name, management.LinkOpen
-	case len(h.devices.list) > 0 || h.devices.broken != nil:
+	case len(h.devices.list) > 0 || h.devices.broken != nil || len(h.goodCodes()) > 0:
 		d.Name, d.Link = h.self.Name, management.LinkClosed
 	}
 	return d
@@ -325,9 +338,10 @@ func (h *Home) Open(d time.Duration) (management.Linking, error) {
 	return h.linking(), nil
 }
 
-func (h *Home) Close() management.Linking {
+func (h *Home) Close() management.LinkingClosed {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	ended := h.endCodes(codeRevoked, storedCode.good)
 	h.devices.takeRequestsUntil(time.Time{})
 	for _, r := range h.requests {
 		if r.answer.State == answerPending {
@@ -335,7 +349,7 @@ func (h *Home) Close() management.Linking {
 		}
 	}
 	h.changed()
-	return h.linking()
+	return management.LinkingClosed{Linking: h.linking(), CodesRevoked: ended}
 }
 
 func (h *Home) linking() management.Linking {
@@ -353,7 +367,7 @@ func (h *Home) List() (management.DevicesReply, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sweep()
-	out := management.DevicesReply{Linking: h.linking(), Devices: []management.Device{}, Requests: h.waiting()}
+	out := management.DevicesReply{Linking: h.linking(), Devices: []management.Device{}, Requests: h.waiting(), Codes: h.goodCodes()}
 	for _, d := range h.devices.list {
 		out.Devices = append(out.Devices, h.view(d))
 	}
@@ -387,7 +401,7 @@ func (h *Home) requestView(r *request) management.LinkRequest {
 }
 
 func (h *Home) view(d storedDevice) management.Device {
-	v := management.Device{ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, LinkedAt: d.LinkedAt,
+	v := management.Device{ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, Code: d.Code, LinkedAt: d.LinkedAt,
 		LastSeen: d.LastSeen, Address: d.Address}
 	if c := h.conns[d.ID]; c != nil {
 		since, seen := c.since, c.seen()
@@ -531,9 +545,7 @@ func (h *Home) Approve(id string) (management.Device, error) {
 	token := "pxd_" + randomText(32)
 	d := storedDevice{ID: r.view.CoreID, Name: r.view.Name, OS: r.view.OS, Version: r.view.Version, TokenSHA256: hashOf(token),
 		Match: r.view.Match, LinkedAt: h.stamp(), Address: r.view.Address}
-	devices := slices.DeleteFunc(slices.Clone(h.devices.list), func(o storedDevice) bool { return o.ID == d.ID })
-	devices = append(devices, d)
-	if err := h.putDevices(devices); err != nil {
+	if err := h.putDevices(append(h.devices.without(d.ID), d)); err != nil {
 		return management.Device{}, err
 	}
 	delete(h.statuses, d.ID)

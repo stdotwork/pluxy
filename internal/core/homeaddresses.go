@@ -62,3 +62,23 @@ func (c *Core) addressesForDevices(ctx context.Context) []management.HomeAddress
 	}
 	return out
 }
+
+func (c *Core) codeAddresses(ctx context.Context, given string) ([]string, error) {
+	var out []string
+	if given != "" {
+		address, err := link.NormalizeAddress(given)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, address)
+	}
+	for _, a := range c.addressesForDevices(ctx) {
+		if address, err := link.NormalizeAddress(a.URL); err == nil && !slices.Contains(out, address) {
+			out = append(out, address)
+		}
+	}
+	if len(out) == 0 {
+		return nil, &link.HomeError{Code: "not_reachable", Message: "no other computer can reach this pluxy, so a join code would link none: let it listen beyond this computer (pluxy settings set listen=0.0.0.0:7589), share it on your tailnet (pluxy network share tailscale), or give the address other computers reach it at"}
+	}
+	return out, nil
+}

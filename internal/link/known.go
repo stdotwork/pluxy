@@ -13,6 +13,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const (
@@ -105,6 +106,21 @@ func (l *homeLink) learn(listed []management.HomeAddress) bool {
 	})
 	l.Addresses = next
 	return !same
+}
+
+func (l *homeLink) alsoAt(addresses []string) {
+	for _, address := range addresses {
+		if l.index(address) >= 0 {
+			continue
+		}
+		a := knownAddress{URL: address, Given: !wirecase.HasScheme(address, "http"), Listed: true}
+		if u, err := url.Parse(address); err == nil {
+			if ip, err := netip.ParseAddr(u.Hostname()); err == nil {
+				a.Kind = addressKind(ip)
+			}
+		}
+		l.Addresses = append(l.Addresses, a)
+	}
 }
 
 func (l *homeLink) used(address, kind string, at time.Time, onHomeNetwork bool) bool {

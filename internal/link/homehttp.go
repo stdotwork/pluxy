@@ -37,6 +37,7 @@ func (h *Home) Handler(gate Gate) http.Handler {
 	mux.HandleFunc("POST "+requestsPath, h.serveAsk)
 	mux.HandleFunc("GET "+requestsPath+"/{id}", func(w http.ResponseWriter, r *http.Request) { h.serveAnswer(w, r, gate) })
 	mux.HandleFunc("DELETE "+requestsPath+"/{id}", func(w http.ResponseWriter, r *http.Request) { h.serveWithdraw(w, r, gate) })
+	mux.HandleFunc("POST "+joinPath, func(w http.ResponseWriter, r *http.Request) { h.serveJoin(w, r, gate) })
 	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) { h.serveConnect(w, r, gate) })
 	mux.HandleFunc("DELETE "+devicePath, func(w http.ResponseWriter, r *http.Request) { h.serveLeave(w, r, gate) })
 	mux.HandleFunc("POST "+movesPath, func(w http.ResponseWriter, r *http.Request) { h.serveMove(w, r, gate) })
@@ -59,18 +60,26 @@ func (h *Home) ServeDescriptor(w http.ResponseWriter, _ *http.Request) {
 	respond.JSON(w, http.StatusOK, h.Descriptor())
 }
 
-func (h *Home) serveAsk(w http.ResponseWriter, r *http.Request) {
+func (h *Home) askOf(w http.ResponseWriter, r *http.Request) (askBody, bool) {
 	var b askBody
 	if raw, ok := respond.Body(w, r, maxBody); !ok || !respond.Decode(w, raw, &b) {
-		return
+		return askBody{}, false
 	}
 	b.Name, b.OS, b.Version = clean(b.Name), clean(b.OS), clean(b.Version)
 	if !ValidCoreID(b.CoreID) || b.Name == "" {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", "a link request needs the device's core_id (32 hex digits) and a name")
-		return
+		return askBody{}, false
 	}
 	if b.CoreID == h.self.CoreID {
 		respond.Error(w, http.StatusConflict, "conflict", "this is the pluxy asking: a pluxy cannot link to itself")
+		return askBody{}, false
+	}
+	return b, true
+}
+
+func (h *Home) serveAsk(w http.ResponseWriter, r *http.Request) {
+	b, ok := h.askOf(w, r)
+	if !ok {
 		return
 	}
 	reply, err := h.ask(b, server.ClientIP(r).String())

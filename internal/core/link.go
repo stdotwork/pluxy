@@ -169,6 +169,27 @@ func (c *Core) handleLink(m *server.Management) {
 	m.Handle("DELETE /devices/linking", func(w http.ResponseWriter, r *http.Request) {
 		respond.JSON(w, http.StatusOK, c.home.Close())
 	})
+	m.Handle("POST /devices/codes", func(w http.ResponseWriter, r *http.Request) {
+		var req management.MakeJoinCodeRequest
+		if r.ContentLength != 0 && !respond.ReadJSON(w, r, &req) {
+			return
+		}
+		addresses, err := c.codeAddresses(r.Context(), req.Address)
+		var made management.JoinCodeReply
+		if err == nil {
+			made, err = c.home.NewCode(req.Computers, time.Duration(req.Seconds)*time.Second, addresses)
+		}
+		if writeLinkError(w, err, "") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, made)
+	})
+	m.Handle("DELETE /devices/codes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if writeLinkError(w, c.home.RevokeCode(r.PathValue("id")), "join code") {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	m.Handle("POST /devices/requests/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
 		d, err := c.home.Approve(r.PathValue("id"))
 		if writeLinkError(w, err, "link request") {
@@ -226,7 +247,7 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 	case errors.Is(err, link.ErrNotFound):
 		respond.Error(w, http.StatusNotFound, "not_found", "no such "+what)
 	case errors.Is(err, link.ErrNotPending), errors.Is(err, link.ErrIsHome), errors.Is(err, link.ErrIsNode),
-		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrNotLinked):
+		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrNotLinked), errors.Is(err, link.ErrTooManyCodes):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case errors.As(err, &he):
 		switch he.Code {
@@ -234,6 +255,10 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", he.Message)
 		case "link_closed":
 			respond.Error(w, http.StatusConflict, "link_closed", he.Message)
+		case "code_ended":
+			respond.Error(w, http.StatusConflict, "code_ended", he.Message)
+		case "not_reachable":
+			respond.Error(w, http.StatusConflict, "not_reachable", he.Message)
 		case "conflict":
 			respond.Error(w, http.StatusConflict, "conflict", he.Message)
 		default:

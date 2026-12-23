@@ -351,8 +351,9 @@ func (n *Node) Status() management.LinkStatus {
 }
 
 func (n *Node) Link(ctx context.Context, address, name string) (management.LinkStatus, error) {
+	joining := IsJoinCode(address)
 	addr, err := NormalizeAddress(address)
-	if err != nil {
+	if err != nil && !joining {
 		return management.LinkStatus{}, err
 	}
 	if n.isHome != nil {
@@ -362,6 +363,9 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	}
 	if name = clean(name); name == "" {
 		name = n.self.Name
+	}
+	if joining {
+		return n.join(ctx, address, name)
 	}
 	n.mu.Lock()
 	switch {
@@ -462,7 +466,9 @@ func (n *Node) await(ctx context.Context, a *attempt) {
 			n.endAttempt(a, management.EndedDeclined, "the home declined the link request")
 			return
 		case answerApproved:
-			n.approved(a, ans)
+			if err := n.approved(a, ans, nil); err != nil {
+				n.endAttempt(a, management.EndedFailed, err.Error())
+			}
 			return
 		default:
 			n.endAttempt(a, management.EndedFailed, fmt.Sprintf("the home answered %q, which this pluxy does not know", ans.State))
@@ -484,27 +490,24 @@ func (n *Node) endAttempt(a *attempt, why, msg string) {
 	log.Printf("link: linking to %s ended: %s", home.Name, msg)
 }
 
-func (n *Node) approved(a *attempt, ans answer) {
+func (n *Node) approved(a *attempt, ans answer, others []string) error {
 	if ans.CoreID != a.home.CoreID || !strings.HasPrefix(ans.Token, "pxd_") || !wordy(strings.TrimPrefix(ans.Token, "pxd_"), 64) {
-		n.endAttempt(a, management.EndedFailed, "the home's approval names another pluxy than the one asked")
-		return
+		return errors.New("the home's approval names another pluxy than the one asked")
 	}
 	l := &homeLink{HomeID: a.home.CoreID, HomeName: cmpOr(clean(ans.Name), a.home.Name), Address: a.home.Address, Token: ans.Token,
 		Name: a.name, CoreID: n.self.CoreID, Match: a.match, LinkedAt: second(n.now())}
 	l.knowsItsAddress()
+	l.alsoAt(others)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.attempt != a {
-		return
+		return errors.New("the link request was withdrawn")
+	}
+	if err := n.file.save(*l); err != nil {
+		return err
 	}
 	n.attempt = nil
-	if err := n.file.save(*l); err != nil {
-		home := a.home
-		n.setEnded(&management.LinkEnded{Why: management.EndedFailed, At: second(n.now()), Home: &home, Message: err.Error()})
-		n.changed()
-		log.Printf("error: %v", err)
-		return
-	}
+	n.setEnded(nil)
 	n.link = l
 	n.usage.load(l.HomeID)
 	if n.onHome != nil {
@@ -513,6 +516,7 @@ func (n *Node) approved(a *attempt, ans answer) {
 	log.Printf("link: linked to %s (%s)", l.HomeName, l.Address)
 	n.connect()
 	n.changed()
+	return nil
 }
 
 func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {

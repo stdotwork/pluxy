@@ -53,6 +53,7 @@ type deviceStore struct {
 	broken    error
 	list      []storedDevice
 	openUntil time.Time
+	codes     []storedCode
 }
 
 func openDevices(path string) *deviceStore {
@@ -63,14 +64,14 @@ func openDevices(path string) *deviceStore {
 		log.Printf("error: link: %v. Until then devices cannot connect, and keep their link", s.broken)
 		return s
 	}
-	s.list, s.openUntil = f.Devices, f.OpenUntil
+	s.list, s.openUntil, s.codes = f.Devices, f.OpenUntil, f.Codes
 	return s
 }
 
-func (s *deviceStore) put(list []storedDevice) error {
-	err := s.write(devicesFile{Devices: list, OpenUntil: s.openUntil})
+func (s *deviceStore) keep(f devicesFile) error {
+	err := s.write(f)
 	if err == nil {
-		s.list = list
+		s.list, s.openUntil, s.codes = f.Devices, f.OpenUntil, f.Codes
 	}
 	return err
 }
@@ -80,16 +81,23 @@ func (s *deviceStore) takeRequestsUntil(until time.Time) {
 		return
 	}
 	s.openUntil = until
-	if err := s.write(devicesFile{Devices: s.list, OpenUntil: until}); err != nil {
+	if err := s.write(devicesFile{Devices: s.list, OpenUntil: until, Codes: s.codes}); err != nil {
 		log.Printf("error: until when this pluxy takes link requests is not kept for a restart: %v", err)
 	}
 }
 
 func (s *deviceStore) write(f devicesFile) error {
-	if len(f.Devices) == 0 && f.OpenUntil.IsZero() {
+	if s.broken != nil {
+		return s.broken
+	}
+	if len(f.Devices) == 0 && f.OpenUntil.IsZero() && !slices.ContainsFunc(f.Codes, storedCode.good) {
 		return s.file.remove()
 	}
 	return s.file.save(f)
+}
+
+func (s *deviceStore) without(id string) []storedDevice {
+	return slices.DeleteFunc(slices.Clone(s.list), func(d storedDevice) bool { return d.ID == id })
 }
 
 func (s *deviceStore) index(id string) int {

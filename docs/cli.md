@@ -1117,7 +1117,9 @@ How a home and its devices link is in [link.md](link.md).
 
 ### `pluxy device list`
 
-The devices linked to this pluxy, its home, and the link requests waiting for an answer. For a
+The devices linked to this pluxy, its home, the link requests waiting for an answer, and the join
+codes that still link computers, with how many joined. `JOIN CODE` names the code a device joined
+with, by its ID, once some device joined with one. For a
 device online, `MISSING PROVIDERS` names the extensions of the accounts this pluxy lends it that it
 does not run, such as a provider it has not installed ([link.md](link.md#accounts-a-home-lends)).
 `LAST HOUR` and `TODAY` count the requests the device served in the last hour and since midnight, from the
@@ -1128,22 +1130,38 @@ device sent (`darwin`, `linux`, `windows`).
 
 ### `pluxy device add`
 
-Let devices ask to link to this pluxy for a while (10 minutes unless `--for` says otherwise); on the
-device, run `pluxy link` with this pluxy's address, then approve its match phrase here. It prints
+Link other computers to this pluxy. It prints `pluxy link pxj_...`, to run on the device: the **join
+code** in it links one computer in the next 10 minutes, with nothing to approve
+([link.md](link.md#join-codes)). `--computers 30` makes one code for 30 computers, good for an hour
+unless `--for` says otherwise. Treat a code like a password. The code is printed once, and
+[`pluxy device code revoke`](#pluxy-device-code-revoke-code) ends it early.
+
+For one computer and at most an hour, devices may also ask to link without the code in that time: on the
+device, run `pluxy link` with this pluxy's address, then approve its match phrase here. For that it prints
 `pluxy link <address>` for the best address of this computer (a share through a network method,
 then a tailnet's, then a home network's) and the others after it, each marked with its kind. When
 no other computer can reach this pluxy (it listens only on this computer and is not shared), it
 prints a warning and the fixes on standard error, `pluxy settings set listen=0.0.0.0:7589` or
-[`pluxy network share tailscale`](#pluxy-network-share-method), and still exits 0. `--json` prints the reply of [`POST
-/devices/linking`](management-api.md#devices-and-home-link), with `addresses`, `reachable` and `why`.
+[`pluxy network share tailscale`](#pluxy-network-share-method), makes no join code, and still exits 0; with
+`--computers` it exits 6. `--json` prints the replies of [`POST /devices/linking` and `POST
+/devices/codes`](management-api.md#devices-and-home-link) as one object: `open`, `until`, `addresses`,
+`reachable` and `why`, and `code` and `join` (the join code) when one was made.
 
 | Flag | What it does |
 | --- | --- |
-| `--for <duration>` | how long link requests are taken, such as 30m (default 10m, at most 1h) |
+| `--for <duration>` | how long, such as 30m (default 10m, or 1h for several computers; at most 720h, and past 1h only the code links) |
+| `--computers <n>` | how many computers the join code links, at most 1000 (default 1); with several, only the code links |
+| `--address <address>` | one more address of this pluxy for the join code, tried first, such as `https://pluxy.example.com` behind a reverse proxy |
+
+### `pluxy device code revoke <code>`
+
+End a join code, named by the ID `pluxy device add` and `pluxy device list` show: it links no more
+computers. The computers it linked stay linked; `pluxy device list` shows which they are, and `pluxy
+device remove` takes one off.
 
 ### `pluxy device close`
 
-Stop taking link requests now, and decline those still waiting.
+Stop taking link requests now, decline those still waiting, and end every join code.
 
 ### `pluxy device approve <match>`
 
@@ -1181,6 +1199,12 @@ Link this pluxy to your home, the pluxy at the address given (`http://host:port`
 `host[:port]` for http on port 7589): prints a match phrase to approve on the home on standard error,
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
 request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
+
+With a join code (`pxj_...`, from [`pluxy device add`](#pluxy-device-add) on the home) in place of the
+address, it links at once and exits 0, and nothing is approved. `pluxy link -` reads the code (or the
+address) from one line of standard input, which keeps it out of the shell's history and the process
+list. It exits 6 when the code ended (used up, run out or revoked), and 2 when it is not whole or
+the home does not know it. On a pluxy linked to that home already, the code is not used.
 
 On a pluxy linked already, the address is its home's new one: when the pluxy there is that home, the
 link stays and nothing is approved again, and the command exits 0. Another pluxy's address changes
