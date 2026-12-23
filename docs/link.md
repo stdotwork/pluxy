@@ -203,7 +203,8 @@ so each one, at its next connection, finds the same home answering 404 (401 whil
 devices or takes link requests) and unlinks.
 
 `pluxy link status` (or `GET /v0/management/link`) shows the link: `online`, `connecting` or
-`offline`, since when, and the last error. `pluxy device list` on the home shows each device online or
+`offline`, since when (while it is not online: since the device lost its home, however often it tried
+again), and the last error. `pluxy device list` on the home shows each device online or
 offline, with its version and when it was last seen.
 
 ## Unlinking
@@ -223,8 +224,9 @@ offline, with its version and when it was last seen.
 - On the device, `pluxy unlink` tells the home to forget it and deletes `state/home-link.json`,
   `state/home-keys.json`, `state/home-settings.json`, `state/home-usage.json` and
   `state/home-usage.jsonl`, so usage records it had not sent yet stay only in its own usage. When
-  the home cannot be reached, the device unlinks anyway and says so; the home lists it until it is
-  removed there. `pluxy unlink` also withdraws a request still waiting.
+  the home cannot be reached or does not answer within 5 seconds, the device unlinks anyway and says
+  so; the home lists it until it is removed there. `pluxy unlink` also withdraws a request still
+  waiting.
 
 ## Accounts a home lends
 

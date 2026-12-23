@@ -506,10 +506,14 @@ func (n *Node) approved(a *attempt, ans answer) {
 	n.changed()
 }
 
+var unlinkTellWait = 5 * time.Second
+
 func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 	n.mu.Lock()
 	a, l := n.attempt, n.link
 	n.mu.Unlock()
+	tell, cancel := context.WithTimeout(ctx, unlinkTellWait)
+	defer cancel()
 	switch {
 	case a != nil && a.cancel == nil:
 		return management.UnlinkReply{}, ErrWaiting
@@ -527,7 +531,7 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 		n.mu.Unlock()
 		a.cancel()
 		path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
-		err := n.call(ctx, http.MethodDelete, path, a.secret, nil, nil)
+		err := n.call(tell, http.MethodDelete, path, a.secret, nil, nil)
 		return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: err == nil}, nil
 	case l != nil:
 		n.mu.Lock()
@@ -536,13 +540,15 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 			n.cancelConn = nil
 		}
 		n.mu.Unlock()
-		err := n.leave(ctx, l)
+		err := n.leave(tell, l)
 		var he *HomeError
 		told := err == nil || errors.As(err, &he) && he.Code == "unauthorized"
 		if err := n.drop(l, management.EndedUnlinked, "unlinked here"); err != nil {
 			return management.UnlinkReply{}, err
 		}
-		return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: told}, nil
+		s := n.Status()
+		s.Name = cmpOr(l.Name, s.Name)
+		return management.UnlinkReply{LinkStatus: s, HomeTold: told}, nil
 	}
 	return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: true}, nil
 }
@@ -620,9 +626,10 @@ func (n *Node) setConnection(l *homeLink, state, lastErr string) {
 		return
 	}
 	was, wasErr := n.connection, n.lastErr
-	if n.connection != state {
-		n.connection, n.since = state, n.now()
+	if (n.connection == management.ConnectionOnline) != (state == management.ConnectionOnline) {
+		n.since = n.now()
 	}
+	n.connection = state
 	if lastErr != "" || state == management.ConnectionOnline {
 		n.lastErr = cleanTo(lastErr, maxReason)
 	}
