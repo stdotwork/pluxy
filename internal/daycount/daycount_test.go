@@ -162,7 +162,7 @@ func blockedPath(t *testing.T) (path string, unblock func()) {
 		if err := os.Remove(folder); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Mkdir(folder, 0o700); err != nil {
+		if err := os.MkdirAll(folder, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
