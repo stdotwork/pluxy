@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { render } from "preact";
+import { act } from "preact/test-utils";
 import type { UsageEvent } from "../kit/api/usageEvents";
 import { dayRuns, RequestsTable, stepKey } from "../kit/pages/requestsTable";
 import { formatRange } from "../kit/time";
@@ -29,7 +31,7 @@ const event = (seq: number, minutesAgo: number, more: Partial<UsageEvent> = {}):
 async function table(events: UsageEvent[], more: { expanded?: number; priced?: boolean } = {}) {
   const opened: [number, boolean][] = [];
   const toggled: [number, boolean][] = [];
-  const page = await mountIn(
+  const tree = (events: UsageEvent[]) => (
     <RequestsTable
       days={dayRuns(events, NOW)}
       running={[]}
@@ -39,14 +41,17 @@ async function table(events: UsageEvent[], more: { expanded?: number; priced?: b
       keys={{ onStep: () => {}, onEnter: () => {} }}
       onOpen={(seq, open) => opened.push([seq, open])}
       onExpand={(run, open) => toggled.push([run.key, open])}
-    />,
+    />
   );
+  const page = await mountIn(tree(events));
+  const show = (events: UsageEvent[]) =>
+    act(async () => render(tree(events), page.root as unknown as Element));
   const rows = () =>
     all(page.root, "tr").flatMap((tr) => {
       const part = attr(tr, "data-part");
       return part ? [{ part, text: all(tr, "td").map((td) => td.textContent), tr }] : [];
     });
-  return { ...page, rows, opened, toggled };
+  return { ...page, show, rows, opened, toggled };
 }
 
 const click = (node: FakeNode | undefined) => node?.dispatchEvent(new Event("click"));
@@ -112,4 +117,13 @@ test("a run shows its first and last minute in the reader's clock, once when the
 
 test("the arrow keys and j and k step through the list", () => {
   expect(["ArrowDown", "j", "ArrowUp", "k", "x"].map(stepKey)).toEqual([1, 1, -1, -1, undefined]);
+});
+
+test("a row that a newer request joins keeps its button, so the keyboard stays where it was", async () => {
+  const page = await table([event(1, 1)]);
+  const button = () => all(page.root, "button")[0];
+  const before = button();
+  await page.show([event(2, 0), event(1, 1)]);
+  expect(page.rows().map((r) => r.part)).toEqual(["request-run"]);
+  expect(button()).toBe(before);
 });
