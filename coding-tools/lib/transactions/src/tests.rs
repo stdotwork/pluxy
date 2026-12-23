@@ -1989,6 +1989,34 @@ fn a_held_file_changed_between_tries_is_not_replaced_or_removed() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn a_held_file_whose_permissions_change_between_tries_is_not_replaced_or_removed() {
+    for new in [Some(&b"new"[..]), None] {
+        let t = Tmp::new();
+        let a = t.put("one/a.json", "old");
+        chmod(&a, 0o644);
+        let held = hold_without_delete_sharing(&a);
+        let path = a.clone();
+        let change = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            chmod(&path, 0o600);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(held);
+        });
+        let r = replace_held(&a, new);
+        change.join().unwrap();
+        let e = r.unwrap_err();
+        assert!(
+            e.ends_with("was modified by another program meanwhile"),
+            "{e}"
+        );
+        assert_eq!(read(&a).as_deref(), Some("old"));
+        assert_eq!(mode_of(&a), 0o600);
+        assert_eq!(names_in(&t.at("one")), ["a.json"]);
+    }
+}
+
 #[test]
 fn wsl_localhost_paths_are_inside_a_distribution() {
     for p in [

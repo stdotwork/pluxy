@@ -867,6 +867,7 @@ impl Target {
         doing: &str,
         from_id: Option<Option<Id>>,
         from: &Option<String>,
+        from_mode: &Option<Mode>,
         attempt: impl Fn() -> std::io::Result<()>,
     ) -> Result<(), Error> {
         let mut pauses = IN_USE_PAUSES_MS.into_iter();
@@ -880,6 +881,9 @@ impl Target {
             };
             std::thread::sleep(Duration::from_millis(ms));
             self.check_unchanged(from_id, from)?;
+            if self.mode_now()? != *from_mode {
+                return Err(self.modified());
+            }
         }
     }
 
@@ -897,8 +901,9 @@ impl Target {
             written: None,
         };
         self.check_unchanged(from_id, from).map_err(before)?;
+        let now = self.mode_now().map_err(before)?;
         let Some(bytes) = bytes else {
-            self.retry_while_in_use("removing", from_id, from, || {
+            self.retry_while_in_use("removing", from_id, from, &now, || {
                 self.dir.remove_file(&self.name)
             })
             .map_err(before)?;
@@ -920,8 +925,7 @@ impl Target {
                 MAX_FILE >> 10
             ))));
         }
-        let now = self.mode_now().map_err(before)?;
-        let give = protection(rule, mode, now);
+        let give = protection(rule, mode, now.clone());
         let tmp = PathBuf::from(format!(
             ".{}.pluxy-{}.tmp",
             self.name.to_string_lossy(),
@@ -940,7 +944,7 @@ impl Target {
                 return Err(before(e));
             }
         };
-        let renamed = self.retry_while_in_use("replacing", from_id, from, || {
+        let renamed = self.retry_while_in_use("replacing", from_id, from, &now, || {
             rename_temp(&f, &self.dir, &tmp, &self.name)
         });
         drop(f);
