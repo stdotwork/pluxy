@@ -235,7 +235,8 @@ as passed on, and its wrong keys go on the same count of 50.
   wait. A call from a blocked client is refused before its key is checked.
 - **Core's local key.** At each start, before it serves, core writes a new random key to
   `state/local-management-key` beside its config, readable by your user only, and removes it at a
-  clean stop. Core takes it as a management key only in a call from this machine, as above; from
+  clean stop. While the file cannot be written, as on a full disk, core tries again every second.
+  Core takes it as a management key only in a call from this machine, as above; from
   another machine it is a wrong key, counted like any other. It is never written into the config or
   logged, and a new management key does not change it. The `pluxy` command uses it when it is given
   no key and the config holds only a hash, and the desktop app uses it for the pluxy it runs itself.

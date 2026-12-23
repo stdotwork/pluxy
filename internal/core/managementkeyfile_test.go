@@ -355,6 +355,39 @@ func TestLocalManagementKey(t *testing.T) {
 	}
 }
 
+func TestLocalManagementKeyIsWrittenOnceItCanBe(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-clear-key"}`)
+	file := LocalKeyPath(path)
+	if err := os.MkdirAll(file, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Start(Options{ConfigPath: path, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	var b []byte
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if b, err = os.ReadFile(file); err == nil {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatalf("the local key core could not write at its start is still not written: %v", err)
+	}
+	if code := localKeyCall(c, strings.TrimSpace(string(b)), "127.0.0.1", false); code != http.StatusOK {
+		t.Errorf("the local key written later: %d, want 200", code)
+	}
+	c.Stop()
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Errorf("after a stop, the local key file: %v", err)
+	}
+}
+
 func TestRedactionKeepsLocalKeyOut(t *testing.T) {
 	c, path := startAt(t, "config.json", `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-clear-key"}`)
 	b, err := os.ReadFile(filepath.Join(StateDir(path), "local-management-key"))
