@@ -32,21 +32,49 @@ func (l *lastRequest) waitQuiet(t *testing.T) {
 
 type scriptedUpstream struct {
 	*httptest.Server
-	last    lastRequest
-	warming sync.WaitGroup
-	mu      sync.Mutex
-	warmUps int
-	script  []string
-	sends   int
+	last       lastRequest
+	warmed     chan struct{}
+	warmFailed chan struct{}
+	failWarm   sync.Once
+	mu         sync.Mutex
+	warmUps    int
+	arrived    int
+	script     []string
+	sends      int
 }
 
 func newScriptedUpstream(t *testing.T, warmUps int, script []string) *scriptedUpstream {
 	t.Helper()
-	u := &scriptedUpstream{warmUps: warmUps, script: append(slices.Repeat([]string{"warm"}, warmUps), script...)}
-	u.warming.Add(warmUps)
+	u := &scriptedUpstream{warmUps: warmUps, script: append(slices.Repeat([]string{"warm"}, warmUps), script...),
+		warmed: make(chan struct{}), warmFailed: make(chan struct{})}
 	u.Server = httptest.NewServer(u)
 	t.Cleanup(u.Close)
 	return u
+}
+
+func (u *scriptedUpstream) allWarmUpsArrive(ctx context.Context) bool {
+	u.mu.Lock()
+	u.arrived++
+	if u.arrived == u.warmUps {
+		close(u.warmed)
+	}
+	u.mu.Unlock()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	select {
+	case <-u.warmFailed:
+		return false
+	default:
+	}
+	select {
+	case <-u.warmed:
+		return true
+	case <-u.warmFailed:
+	case <-ctx.Done():
+	case <-deadline.C:
+	}
+	u.failWarm.Do(func() { close(u.warmFailed) })
+	return false
 }
 
 func (u *scriptedUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -67,8 +95,10 @@ func (u *scriptedUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch act {
 	case "warm":
-		u.warming.Done()
-		u.warming.Wait()
+		if !u.allWarmUpsArrive(r.Context()) {
+			http.Error(w, "a warm-up request is missing", http.StatusBadRequest)
+			return
+		}
 		okReply(w)
 	case "answer":
 		okReply(w)
@@ -167,6 +197,9 @@ func TestSendsOfOneRequest(t *testing.T) {
 				}
 			}
 			warm.Wait()
+			if t.Failed() {
+				return
+			}
 			for _, u := range upstreams {
 				u.last.waitQuiet(t)
 			}
