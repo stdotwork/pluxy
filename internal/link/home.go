@@ -41,7 +41,8 @@ type storedDevice struct {
 }
 
 type devicesFile struct {
-	Devices []storedDevice `json:"devices"`
+	Devices   []storedDevice `json:"devices"`
+	OpenUntil time.Time      `json:"open_until,omitzero"`
 }
 
 type request struct {
@@ -69,7 +70,6 @@ type Home struct {
 	mu             sync.Mutex
 	stopped        bool
 	devices        *deviceStore
-	openUntil      time.Time
 	requests       map[string]*request
 	conns          map[string]*homeConn
 	statuses       map[string]management.DeviceStatus
@@ -90,7 +90,21 @@ func NewHome(path string, self Self) *Home {
 	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, storing: map[string]*sync.Mutex{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}, sharedAddresses: sharedCopy[[]management.HomeAddress]{equal: slices.Equal[[]management.HomeAddress]}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
+	h.resumeLinking()
 	return h
+}
+
+func (h *Home) resumeLinking() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch until := h.devices.openUntil; {
+	case until.IsZero():
+	case !h.open() || until.After(h.now().Add(maxOpen)):
+		h.devices.takeRequestsUntil(time.Time{})
+	default:
+		log.Printf("link: taking link requests until %s, as before this pluxy started again", until.Local().Format(time.TimeOnly))
+		h.schedule()
+	}
 }
 
 func (h *Home) Broken() error { return h.devices.broken }
@@ -164,7 +178,7 @@ func (h *Home) changed() {
 }
 
 func (h *Home) schedule() {
-	next := h.openUntil
+	next := h.devices.openUntil
 	for _, r := range h.requests {
 		if r.answer.State == answerPending && (next.IsZero() || r.view.ExpiresAt.Before(next)) {
 			next = r.view.ExpiresAt
@@ -187,8 +201,8 @@ func (h *Home) tick() {
 	if h.stopped {
 		return
 	}
-	if !h.openUntil.IsZero() && !h.open() {
-		h.openUntil = time.Time{}
+	if !h.devices.openUntil.IsZero() && !h.open() {
+		h.devices.takeRequestsUntil(time.Time{})
 		h.changed()
 	}
 	h.sweep()
@@ -268,7 +282,7 @@ func (h *Home) Active() bool {
 	return h.devices.broken != nil || len(h.devices.list) > 0 || h.open() || len(h.requests) > 0
 }
 
-func (h *Home) open() bool { return h.now().Before(h.openUntil) }
+func (h *Home) open() bool { return h.now().Before(h.devices.openUntil) }
 
 func (h *Home) Descriptor() management.Descriptor {
 	d := management.Descriptor{CoreID: h.self.CoreID, Version: h.self.Version}
@@ -298,7 +312,7 @@ func (h *Home) Open(d time.Duration) (management.Linking, error) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.openUntil = h.now().Add(d).Truncate(time.Second)
+	h.devices.takeRequestsUntil(h.now().Add(d).UTC().Truncate(time.Second))
 	h.schedule()
 	h.changed()
 	return h.linking(), nil
@@ -307,7 +321,7 @@ func (h *Home) Open(d time.Duration) (management.Linking, error) {
 func (h *Home) Close() management.Linking {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.openUntil = time.Time{}
+	h.devices.takeRequestsUntil(time.Time{})
 	for _, r := range h.requests {
 		if r.answer.State == answerPending {
 			h.settle(r, answer{State: answerDeclined})
@@ -321,7 +335,7 @@ func (h *Home) linking() management.Linking {
 	if !h.open() {
 		return management.Linking{}
 	}
-	until := h.openUntil
+	until := h.devices.openUntil
 	return management.Linking{Open: true, Until: &until}
 }
 

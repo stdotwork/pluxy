@@ -209,6 +209,7 @@ func TestLinkApproveAndRemove(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(p.nodeDir, "home-link.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("home-link.json stays after the home unlinked the device: %v", err)
 	}
+	p.home.Close()
 	if _, err := os.Stat(filepath.Join(p.homeDir, "devices.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("devices.json stays with no device in it: %v", err)
 	}
@@ -249,10 +250,9 @@ func TestDeviceUnlinkTellsTheHome(t *testing.T) {
 func TestLinkSurvivesRestartOfBoth(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
+	p.home.Close()
 	p.node.Stop()
-	p.home.Stop()
-	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
-	p.serveHome()
+	restartHome(p)
 	p.node = p.newNode(t)
 	eventually(t, "the device reconnects after both restart", func() bool {
 		l := list(t, p.home)
@@ -263,6 +263,67 @@ func TestLinkSurvivesRestartOfBoth(t *testing.T) {
 	}
 	if d := p.home.Descriptor(); d.Link != management.LinkClosed {
 		t.Errorf("a home with devices and linking closed: link %q, want closed", d.Link)
+	}
+}
+
+func restartHome(p *pair) {
+	p.home.Stop()
+	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
+	p.serveHome()
+}
+
+func TestAHomeTakesLinkRequestsAsLongAsItSaidThroughARestart(t *testing.T) {
+	p := newPair(t)
+	opened, err := p.home.Open(2 * time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restartHome(p)
+	if l := list(t, p.home).Linking; !l.Open || !l.Until.Equal(*opened.Until) {
+		t.Fatalf("after a restart the home's linking is %+v, want it open until %s as before", l, opened.Until)
+	}
+	eventually(t, "the restarted home stops taking requests on time", func() bool { return !list(t, p.home).Linking.Open })
+	eventually(t, "the file is gone with nothing left in it", func() bool {
+		_, err := os.Stat(filepath.Join(p.homeDir, "devices.json"))
+		return errors.Is(err, os.ErrNotExist)
+	})
+}
+
+func TestARestartNeverOpensLinkingAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.json")
+	for name, until := range map[string]time.Time{"its time passed": time.Now().Add(-time.Minute), "longer than a home takes requests": time.Now().Add(maxOpen + time.Hour)} {
+		if err := (jsonFile[devicesFile]{path: path}).save(devicesFile{OpenUntil: until}); err != nil {
+			t.Fatal(err)
+		}
+		h := NewHome(path, Self{CoreID: homeID, Name: "server-x"})
+		t.Cleanup(h.Stop)
+		if l := list(t, h).Linking; l.Open {
+			t.Errorf("%s: linking is %+v after the restart, want it closed", name, l)
+		}
+	}
+	h := NewHome(path, Self{CoreID: homeID, Name: "server-x"})
+	if _, err := h.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+	h.Stop()
+	h = NewHome(path, Self{CoreID: homeID, Name: "server-x"})
+	t.Cleanup(h.Stop)
+	if l := list(t, h).Linking; l.Open {
+		t.Errorf("linking closed by a person is %+v after a restart", l)
+	}
+}
+
+func TestClosingLinkingLeavesADevicesFileThatCannotBeRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.json")
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHome(path, Self{CoreID: homeID, Name: "server-x"})
+	t.Cleanup(h.Stop)
+	h.Close()
+	if b, err := os.ReadFile(path); err != nil || string(b) != "{" {
+		t.Fatalf("the file is %q, %v; want it left for a person to fix", b, err)
 	}
 }
 

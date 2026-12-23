@@ -40,7 +40,7 @@ pluxy device add
 ```
 
 It takes link requests for 10 minutes (`--for 30m` for longer, at most 1 hour; `pluxy devices
-close` stops it early) and prints the command to run on the device, with the home's best address
+close` stops it early), also when pluxy restarts in that time, and prints the command to run on the device, with the home's best address
 first and its other addresses after it ([below](#addresses-the-home-gives)). On the device, give
 the home's address:
 
@@ -60,7 +60,7 @@ pluxy device approve amber-otter-maple
 
 `pluxy link` waits until the request is answered, then prints `linked to your home, <name>`; with
 `--no-wait` it prints the phrase and exits 7, and `pluxy link status` shows the result later. A
-request not answered in 10 minutes expires. `pluxy device decline <match>` turns one down, and
+request not answered in 10 minutes, or before the home restarts, ends. `pluxy device decline <match>` turns one down, and
 `pluxy link` then exits 6. Ctrl-C while `pluxy link` waits withdraws the request.
 
 A new pluxy listens only on this computer, so no other computer can reach it: `pluxy device add`

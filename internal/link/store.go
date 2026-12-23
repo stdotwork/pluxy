@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
 )
@@ -48,9 +49,10 @@ func (f jsonFile[T]) remove() error {
 }
 
 type deviceStore struct {
-	file   jsonFile[devicesFile]
-	broken error
-	list   []storedDevice
+	file      jsonFile[devicesFile]
+	broken    error
+	list      []storedDevice
+	openUntil time.Time
 }
 
 func openDevices(path string) *deviceStore {
@@ -61,21 +63,33 @@ func openDevices(path string) *deviceStore {
 		log.Printf("error: link: %v. Until then devices cannot connect, and keep their link", s.broken)
 		return s
 	}
-	s.list = f.Devices
+	s.list, s.openUntil = f.Devices, f.OpenUntil
 	return s
 }
 
 func (s *deviceStore) put(list []storedDevice) error {
-	var err error
-	if len(list) == 0 {
-		err = s.file.remove()
-	} else {
-		err = s.file.save(devicesFile{Devices: list})
-	}
+	err := s.write(devicesFile{Devices: list, OpenUntil: s.openUntil})
 	if err == nil {
 		s.list = list
 	}
 	return err
+}
+
+func (s *deviceStore) takeRequestsUntil(until time.Time) {
+	if s.broken != nil || s.openUntil.Equal(until) {
+		return
+	}
+	s.openUntil = until
+	if err := s.write(devicesFile{Devices: s.list, OpenUntil: until}); err != nil {
+		log.Printf("error: until when this pluxy takes link requests is not kept for a restart: %v", err)
+	}
+}
+
+func (s *deviceStore) write(f devicesFile) error {
+	if len(f.Devices) == 0 && f.OpenUntil.IsZero() {
+		return s.file.remove()
+	}
+	return s.file.save(f)
 }
 
 func (s *deviceStore) index(id string) int {
