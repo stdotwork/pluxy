@@ -56,14 +56,17 @@ test("retrying a failed first run puts keyboard focus on the recovered step", as
   await expect(alert).toContainText("Could not read setup.");
   await alert.getByRole("button", { name: "Try again" }).press("Enter");
 
-  await expect(page.getByRole("heading", { level: 2, name: "Here is what pluxy found" })).toBeFocused();
-  const again = page.getByRole("button", { name: "Look again" });
-  await expect(again).toBeEnabled();
+  await expect(page.getByRole("heading", { level: 2, name: "Which AI accounts do you have?" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(again).toBeFocused();
+  await expect(
+    page.locator('[data-part="setup-provider"][data-provider="claude"]').getByRole("button", {
+      name: "Sign in",
+      exact: true,
+    }),
+  ).toBeFocused();
 });
 
-test("a first run opens Setup, and its steps lead from Found to Home", async ({ page }) => {
+test("a first run opens Setup, and its steps lead from an account to a tool to Home", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
 
@@ -73,22 +76,17 @@ test("a first run opens Setup, and its steps lead from Found to Home", async ({ 
   await expect(setupFocus(page)).toBeVisible();
   await expect(nav(page)).toHaveCount(0);
   const rail = page.locator('[data-part="setup-rail"] li');
-  await expect(rail).toHaveCount(5);
+  await expect(rail).toHaveCount(3);
   await expect(rail.nth(0)).toHaveAttribute("data-state", "now");
   const screen = (step: string) => page.locator(`[data-part="setup-step"][data-step="${step}"]`);
   const primary = page.locator('[data-part="setup-foot"] [data-variant="primary"]');
   await expect(page.locator('[data-part="setup-step"]')).toHaveCount(1);
 
-  await expect(screen("found")).toContainText("Claude Code");
-  await primary.click();
-
-  await expect(screen("install")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "What should pluxy install?" })).toBeFocused();
-  const kind = page.locator('[data-part="setup-pick"][data-pick="pluxy/claude"]');
-  await expect(kind.getByRole("checkbox")).toBeChecked();
-  await expect(kind).toContainText("Claude Code is installed on this computer");
-  await page.getByRole("button", { name: "Install Claude", exact: true }).click();
   await expect(screen("accounts")).toBeVisible();
+  const kind = page.locator('[data-part="setup-provider"][data-provider="claude"]');
+  await expect(kind).toContainText("Claude Code is installed on this computer");
+  await kind.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(kind.locator('[data-part="method"]').first()).toBeVisible({ timeout: 20_000 });
   const packages = await core.mgmt<{ packages: { id: string; enabled: boolean }[] }>("GET", "/packages");
   expect(packages.body.packages).toContainEqual(
     expect.objectContaining({ id: "pluxy/claude", enabled: true }),

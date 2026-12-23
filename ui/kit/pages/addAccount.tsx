@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   type Account,
   type Gate,
@@ -22,6 +22,7 @@ import {
   providerName,
   providerPools,
   StatePane,
+  tryAgainWord,
   useNaming,
   useWindows,
 } from "../parts";
@@ -58,6 +59,7 @@ const t = strings("addAccount", {
   installAnyway: "Install anyway",
   installWaiting: "Installed. Starting {service}…",
   installSlow: "{service} is installed but has not started yet.",
+  preparing: "Getting {service} ready…",
   bySubscription: "With your subscription",
   byKey: "With an API key, paid per use",
   byOther: "Other ways",
@@ -127,6 +129,7 @@ export interface ProviderChoice {
   id: string;
   title?: string;
   account?: string;
+  pick?: SetupPick;
 }
 
 export interface MethodGroup {
@@ -295,45 +298,68 @@ type Installing =
 
 const START_TRIES = 15;
 
-function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: () => void }) {
+function useServiceInstall(pick: SetupPick, onWait: () => void) {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<Installing>({ phase: "idle" });
-  const service = kindTitle(props.pick);
   const installer = useInstaller<Package | undefined>(() => {
     setState({ phase: "waiting", tries: 0 });
-    props.onWait();
+    onWait();
   });
   usePoll(
     () => {
       if (state.phase !== "waiting") return;
       setState({ phase: "waiting", tries: state.tries + 1 });
-      props.onWait();
+      onWait();
     },
     1000,
     state.phase === "waiting" && state.tries < START_TRIES,
   );
   const anyway = (gate: Gate) =>
     installer.ask(
-      installAttempt(api, props.pick.id, gate, (reply) => {
-        const result = reply.body?.results.find((x) => x.id === props.pick.id);
+      installAttempt(api, pick.id, gate, (reply) => {
+        const result = reply.body?.results.find((x) => x.id === pick.id);
         if (result?.status === "error") setState({ phase: "failed", error: result.error ?? "" });
       }),
       gate,
     );
   const install = async () => {
     setState({ phase: "busy" });
-    const r = await api.applySetup([props.pick.id]);
+    const r = await api.applySetup([pick.id]);
     if (r.status === 401) return unauthorized();
     const why = problem(r);
     if (why !== undefined) return setState({ phase: "failed", error: why });
-    const result = r.body?.results.find((x) => x.id === props.pick.id);
+    const result = r.body?.results.find((x) => x.id === pick.id);
     if (result?.status === "unverified") return setState({ phase: "unverified", gate: result.gate });
     if (result?.status === "error") return setState({ phase: "failed", error: result.error ?? "" });
     setState({ phase: "waiting", tries: 0 });
-    props.onWait();
+    onWait();
   };
   const busy =
     installer.busy || state.phase === "busy" || (state.phase === "waiting" && state.tries < START_TRIES);
+  return { state, busy, asking: installer.busy, install, anyway, dialog: installer.dialog };
+}
+
+function InstallProblem(props: { service: string; state: Installing }) {
+  const { service, state } = props;
+  if (state.phase === "unverified") return <Notice tone="warn">{t("installUnverified", { service })}</Notice>;
+  if (state.phase === "failed")
+    return <Notice tone="danger">{t("installFailed", { service, error: state.error })}</Notice>;
+  return null;
+}
+
+function InstallAnyway(props: { gate?: Gate; onAsk: (gate: Gate) => void }) {
+  const { gate } = props;
+  if (!gate) return <a href="#/extensions">{t("openExtensions")}</a>;
+  return (
+    <Button variant="danger" onClick={() => props.onAsk(gate)}>
+      {t("installAnyway")}
+    </Button>
+  );
+}
+
+function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: () => void }) {
+  const { state, busy, asking, install, anyway, dialog } = useServiceInstall(props.pick, props.onWait);
+  const service = kindTitle(props.pick);
   return (
     <section
       class="install-service card"
@@ -347,10 +373,7 @@ function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: ()
           <p class="muted">{t("installLead", { service })}</p>
         </div>
       </div>
-      {state.phase === "unverified" && <Notice tone="warn">{t("installUnverified", { service })}</Notice>}
-      {state.phase === "failed" && (
-        <Notice tone="danger">{t("installFailed", { service, error: state.error })}</Notice>
-      )}
+      <InstallProblem service={service} state={state} />
       {state.phase === "waiting" && (
         <p class="muted" role="status">
           {state.tries < START_TRIES ? t("installWaiting", { service }) : t("installSlow", { service })}
@@ -358,24 +381,47 @@ function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: ()
       )}
       <div class="actions">
         {state.phase === "unverified" ? (
-          state.gate ? (
-            <Button variant="danger" onClick={() => state.gate && anyway(state.gate)}>
-              {t("installAnyway")}
-            </Button>
-          ) : (
-            <a href="#/extensions">{t("openExtensions")}</a>
-          )
+          <InstallAnyway gate={state.gate} onAsk={anyway} />
         ) : (
           <Button variant="primary" disabled={busy} onClick={install}>
             <Icon name="download" size={14} />
             {state.phase === "busy" ? t("installing") : t("installNow")}
           </Button>
         )}
-        <Button variant="ghost" disabled={state.phase === "busy" || installer.busy} onClick={props.onBack}>
+        <Button variant="ghost" disabled={state.phase === "busy" || asking} onClick={props.onBack}>
           {t("back")}
         </Button>
       </div>
-      {installer.dialog}
+      {dialog}
+    </section>
+  );
+}
+
+function PrepareService(props: { pick: SetupPick; onWait: () => void }) {
+  const { state, busy, install, anyway, dialog } = useServiceInstall(props.pick, props.onWait);
+  const service = kindTitle(props.pick);
+  useEffect(() => {
+    void install();
+  }, []);
+  const slow = state.phase === "waiting" && !busy;
+  return (
+    <section class="install-service" data-part="install-service" aria-label={service}>
+      <p class="muted" role="status">
+        {busy && t("preparing", { service })}
+        {slow && t("installSlow", { service })}
+      </p>
+      <InstallProblem service={service} state={state} />
+      {state.phase === "unverified" && (
+        <div class="actions">
+          <InstallAnyway gate={state.gate} onAsk={anyway} />
+        </div>
+      )}
+      {(slow || state.phase === "failed") && (
+        <div class="actions">
+          <Button onClick={install}>{tryAgainWord()}</Button>
+        </div>
+      )}
+      {dialog}
     </section>
   );
 }
@@ -711,8 +757,10 @@ export function AddAccountPage(
   const groups = (data: { extensions: LoginMethodsExtension[] }) =>
     groupMethods(data.extensions ?? [], props.providers);
   const missingOf = (data: { extensions: LoginMethodsExtension[] }): SetupPick[] => {
-    if (props.embedded || !setup.data) return [];
     const have = new Set(groups(data).map((g) => g.extension));
+    if (props.embedded)
+      return (props.providers ?? []).flatMap(({ pick }) => (pick && !have.has(pick.id) ? [pick] : []));
+    if (!setup.data) return [];
     const picks = providerPicks(setup.data).filter((pick) => !pick.installed && !have.has(pick.id));
     const main = MAIN_KINDS.flatMap((kind) => picks.filter((pick) => pick.id === kind.id));
     return [...main, ...picks.filter((pick) => !main.includes(pick))];
@@ -759,6 +807,9 @@ export function AddAccountPage(
           >
             {(data) => {
               const { all, missing, alone, open } = scopeOf(data);
+              if (props.embedded && missing[0]) {
+                return <PrepareService pick={missing[0]} onWait={methods.reload} />;
+              }
               const toInstall =
                 missing.find((pick) => pick.id === provider) ??
                 (installing?.id === provider ? installing : undefined);

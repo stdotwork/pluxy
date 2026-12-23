@@ -1,7 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions, type SetupClient } from "../api";
-import { Button } from "../base";
 import { Focus, FocusedContext } from "../focus";
 import { Icon } from "../icons";
 import { StatePane, tryAgainWord } from "../parts";
@@ -9,11 +8,9 @@ import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Notice, useKit, useLoad } from "../ui";
 import {
-  type Choices,
   connectedTools,
   isSkippable,
   onThisMachine,
-  type Results,
   resumeStep,
   type SetupFacts,
   type StepId,
@@ -23,8 +20,6 @@ import {
 } from "./setup.helpers";
 import { AccountsStep } from "./setupAccounts";
 import { DoneStep } from "./setupDone";
-import { FoundStep } from "./setupFound";
-import { InstallStep } from "./setupInstall";
 import { forgetLater, rememberLater } from "./setupLater";
 import { type SetupNav, type SetupState, SetupStateContext } from "./setupStep";
 import { SwitchStep } from "./setupSwitch";
@@ -37,16 +32,13 @@ const t = strings("setup", {
   loading: "Checking what pluxy already has…",
   failed: "Could not read setup.",
   steps: "Setup steps",
-  "rail.found": "Found",
   "rail.switch": "CLIProxyAPI",
-  "rail.install": "Install",
   "rail.accounts": "Accounts",
   "rail.tools": "Tools",
   "rail.done": "Done",
   stepOf: "Step {n} of {count}",
   done: "done",
   skipped: "skipped",
-  finishLater: "Finish later",
   finishFailed: "Could not finish setup: {error}.",
   skipFailed: "Could not skip this step: {error}.",
 });
@@ -64,9 +56,7 @@ export interface SetupOptions {
 }
 
 const STEP_VIEWS: Record<StepId, (props: { nav: SetupNav; options?: SetupOptions }) => ComponentChildren> = {
-  found: FoundStep,
   switch: SwitchStep,
-  install: InstallStep,
   accounts: AccountsStep,
   tools: ToolsStep,
   done: DoneStep,
@@ -171,8 +161,6 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const setup = loaded.data;
   const accountList = accounts.data?.accounts;
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
-  const [choices, setChoices] = useState<Choices>({});
-  const [results, setResults] = useState<Results>({});
   const [added, setAdded] = useState<string>();
   const [at, setAt] = useState<StepId>();
   const [moved, setMoved] = useState(false);
@@ -203,16 +191,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
 
   const connected = connectedTools(setup, options?.extraTools);
   const facts: SetupFacts | undefined =
-    setup && accountList
-      ? {
-          setup,
-          accounts: accountList,
-          running,
-          results,
-          packages: packages.data?.packages,
-          tools: connected,
-        }
-      : undefined;
+    setup && accountList ? { setup, accounts: accountList, running, tools: connected } : undefined;
   const ready =
     facts && (status.data || status.phase === "failed") && (packages.data || packages.phase === "failed");
   const started = useRef(false);
@@ -238,8 +217,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
     if (r.status === 401) return unauthorized();
     const why = problem(r);
     if (why !== undefined) return setProblemText(t("finishFailed", { error: why.replace(/\.$/, "") }));
-    const open =
-      facts && stepsFor(facts.setup).some((s) => s !== "found" && s !== "done" && !stepDone(s, facts));
+    const open = facts && stepsFor(facts.setup).some((s) => isSkippable(s) && !stepDone(s, facts));
     if (open) rememberLater(host);
     else forgetLater(host);
     options?.onFinish?.();
@@ -275,7 +253,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   }
 
   const steps = stepsFor(setup);
-  const current: StepId = steps.includes(at) ? at : "found";
+  const current: StepId = steps.includes(at) ? at : resumeStep(facts);
   const index = steps.indexOf(current);
   const go = (step: StepId) => {
     setProblemText(undefined);
@@ -311,30 +289,16 @@ export function SetupPage(props: { options?: SetupOptions }) {
     remote,
     tools,
     connected,
-    choices,
-    setChoices: (update) => setChoices(update),
-    results,
-    setResults: (r) => {
-      setResults(r);
-      reload();
-      extensionsChanged();
-    },
     added,
     setAdded: (id) => {
       setAdded(id);
-      accounts.reload();
-      loaded.reload();
+      reload();
+      extensionsChanged();
     },
     reload,
     finishing,
     switchBusy,
     setSwitchBusy,
-    later:
-      setup.first_run && current !== "done" ? (
-        <Button size="small" variant="ghost" disabled={finishing || switchBusy} onClick={() => finish()}>
-          {t("finishLater")}
-        </Button>
-      ) : undefined,
   };
 
   const View = STEP_VIEWS[current];

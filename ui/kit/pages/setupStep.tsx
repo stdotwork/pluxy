@@ -5,7 +5,7 @@ import type { Account, Package, Setup, SetupClient } from "../api";
 import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
 import { strings } from "../strings";
-import type { Choices, Results, StepId } from "./setup.helpers";
+import type { StepId } from "./setup.helpers";
 import type { ToolsState } from "./tools";
 
 const t = strings("setupStep", {
@@ -31,17 +31,12 @@ export interface SetupState {
   remote: boolean;
   tools: ToolsState;
   connected: SetupClient[];
-  choices: Choices;
-  setChoices: (update: (c: Choices) => Choices) => void;
-  results: Results;
-  setResults: (r: Results) => void;
   added?: string;
   setAdded: (id?: string) => void;
   reload(): void;
   finishing: boolean;
   switchBusy: boolean;
   setSwitchBusy: (busy: boolean) => void;
-  later?: ComponentChildren;
 }
 
 export const SetupStateContext = createContext<SetupState | null>(null);
@@ -53,9 +48,7 @@ export function useSetupState(): SetupState {
 }
 
 export const STEP_ICONS: Record<StepId, IconName> = {
-  found: "search",
   switch: "routing",
-  install: "download",
   accounts: "key",
   tools: "plug",
   done: "check",
@@ -86,7 +79,6 @@ export function StepScreen(props: {
   children?: ComponentChildren;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const state = useContext(SetupStateContext);
   useEffect(() => {
     if (props.nav.moved) heading.current?.focus();
   }, [props.step]);
@@ -128,7 +120,6 @@ export function StepScreen(props: {
             )}
           </span>
         </div>
-        {state?.later && <div class="setup-dock-later">{state.later}</div>}
       </div>
     </section>
   );

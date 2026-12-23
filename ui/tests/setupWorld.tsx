@@ -164,7 +164,7 @@ export function world(init: WorldInit = {}) {
     if (method === "GET" && path === "/login-methods") {
       return ok({
         extensions: state.setup.picks
-          .filter((p) => p.kind === "provider")
+          .filter((p) => p.kind === "provider" && p.installed)
           .map((p) => ({
             extension: p.id,
             methods: [{ method: "browser", kind: "browser", label: `${p.title} sign-in` }],
@@ -313,11 +313,10 @@ export async function tick(input: FakeNode, checked: boolean) {
   await flush();
 }
 
-export const pickRows = (root: FakeNode) => withPart(root, "setup-pick");
-export const pickIds = (root: FakeNode) => pickRows(root).map((row) => attribute(row, "data-pick"));
-export function pickRow(root: FakeNode, id: string): FakeNode {
-  const row = pickRows(root).find((r) => attribute(r, "data-pick") === id);
-  if (!row) throw new Error(`no pick ${id}`);
-  return row;
-}
-export const box = (row: FakeNode) => must(all(row, "input")[0], "checkbox");
+export const kindRows = (root: FakeNode) => withPart(root, "setup-provider");
+export const kindIds = (root: FakeNode) => kindRows(root).map((row) => attribute(row, "data-provider"));
+export const kindRow = (root: FakeNode, id: string) =>
+  must(
+    kindRows(root).find((row) => attribute(row, "data-provider") === id),
+    `account kind ${id}`,
+  );

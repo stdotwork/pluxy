@@ -136,8 +136,6 @@ test("the first launch screen is one question and three buttons, the recommended
   expect(m.text()).toContain("Where should pluxy run?");
   expect(all(m.root, "li").map((li) => li.textContent)).toEqual([
     "Where it runs",
-    "Found",
-    "Install",
     "Accounts",
     "Tools",
     "Done",

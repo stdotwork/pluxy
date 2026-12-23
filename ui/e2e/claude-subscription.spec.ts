@@ -9,9 +9,11 @@ test("Claude subscription checks read limits during setup and on the account pag
   await openPanel(page, core);
   await signIn(page, core);
   const primary = page.locator('[data-part="setup-foot"] [data-variant="primary"]');
-  await primary.click();
-  await page.getByRole("button", { name: "Install Claude", exact: true }).click();
   const accounts = page.locator('[data-part="setup-step"][data-step="accounts"]');
+  await accounts
+    .locator('[data-part="setup-provider"][data-provider="claude"]')
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
   const browser = accounts.locator('[data-part="method"]').filter({ hasText: "Test browser" });
   await browser.getByRole("button", { name: /^Start/ }).click();
   await accounts.getByLabel("Address the browser ended on").fill("http://localhost/callback?code=ok");

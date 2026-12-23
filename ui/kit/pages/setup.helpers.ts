@@ -13,14 +13,7 @@ import type {
 } from "../api";
 import type { Attempt } from "../extensions/consent";
 import type { Reply } from "../host";
-import { accountCondition, isQuotaOnly, providerAccount, providerPhrase, providerTitle } from "../parts";
-
-export type Choices = Record<string, boolean>;
-
-export type Results = Record<
-  string,
-  { status: "done" | "error" | "unverified"; error?: string; gate?: Gate }
->;
+import { accountCondition, isQuotaOnly, providerAccount, providerTitle } from "../parts";
 
 const MAIN_IDS = [
   "pluxy/claude",
@@ -31,54 +24,20 @@ const MAIN_IDS = [
   "pluxy/openai-compatible",
 ] as const;
 
-export const MAIN_KINDS: readonly { id: string; title: string; phrase: string; account: string }[] =
-  MAIN_IDS.map((id) => ({
-    id,
-    title: providerTitle(id),
-    phrase: providerPhrase(id),
-    account: providerAccount(id),
-  }));
+export const MAIN_KINDS: readonly { id: string; title: string; account: string }[] = MAIN_IDS.map((id) => ({
+  id,
+  title: providerTitle(id),
+  account: providerAccount(id),
+}));
 
 export const kindTitle = (pick: Pick<SetupPick, "id" | "title">): string =>
   providerTitle(pick.id, pick.title);
-
-export const kindPhrase = (pick: Pick<SetupPick, "id" | "title">): string =>
-  providerPhrase(pick.id, pick.title);
 
 export const kindAccount = (pick: Pick<SetupPick, "id" | "title">): string =>
   providerAccount(pick.id, pick.title);
 
 export function providerPicks(setup: Setup): SetupPick[] {
   return setup.picks.filter((pick) => pick.kind === "provider");
-}
-
-export function orderedKinds(setup: Setup): SetupPick[] {
-  const { main, more } = installOrder(setup);
-  return [...main, ...more];
-}
-
-export function isInstalled(pick: SetupPick, results: Results): boolean {
-  return pick.installed || results[pick.id]?.status === "done";
-}
-
-export function isTicked(pick: SetupPick, choices: Choices, results: Results): boolean {
-  return !isInstalled(pick, results) && (choices[pick.id] ?? pick.suggested);
-}
-
-export function withResults(results: Results, reply: SetupApplyResult[]): Results {
-  const next = { ...results };
-  for (const r of reply) next[r.id] = { status: r.status, error: r.error, gate: r.gate };
-  return next;
-}
-
-export async function start(
-  api: Pick<Api, "applySetup">,
-  ids: string[],
-  results: Results,
-  consents: SetupConsent[] = [],
-): Promise<{ reply: Reply<{ results: SetupApplyResult[] }>; results: Results }> {
-  const reply = await api.applySetup(ids, { consents });
-  return { reply, results: reply.body ? withResults(results, reply.body.results) : results };
 }
 
 export function settleApply(
@@ -120,67 +79,34 @@ const failedStates = new Set(["failed", "crashed", "quarantined"]);
 
 const packageRuns = (p: Package) => p.enabled && !failedStates.has(p.state);
 
-export type PickStatus =
-  | { state: "offered" }
-  | { state: "install-failed"; error?: string }
-  | { state: "running" }
-  | { state: "stopped"; why: "disabled" }
-  | { state: "stopped"; why: "start" | "failed"; error?: string };
-
-export interface PickWithStatus {
-  pick: SetupPick;
-  status: PickStatus;
+export interface AccountKind {
+  id: string;
+  title?: string;
+  account?: string;
+  pick?: SetupPick;
+  runs: boolean;
 }
 
-export function pickStatus(pick: SetupPick, results: Results, pkg?: Package): PickStatus {
-  const result = results[pick.id];
-  const startError = result?.status === "error" ? result.error : undefined;
-  if (!isInstalled(pick, results)) {
-    return result?.status === "error" ? { state: "install-failed", error: startError } : { state: "offered" };
-  }
-  if (!pkg) {
-    return result?.status === "error"
-      ? { state: "stopped", why: "start", error: startError }
-      : { state: "running" };
-  }
-  if (failedStates.has(pkg.state)) return { state: "stopped", why: "failed", error: startError ?? pkg.error };
-  if (!pkg.enabled) return { state: "stopped", why: "disabled" };
-  return { state: "running" };
-}
-
-export function pickStatuses(setup: Setup, results: Results, packages: Package[] = []): PickWithStatus[] {
-  return providerPicks(setup).map((pick) => ({
-    pick,
-    status: pickStatus(
-      pick,
-      results,
-      packages.find((p) => p.id === pick.id),
-    ),
-  }));
-}
-
-export function runningKinds(
+export function accountKinds(
   setup: Setup,
-  results: Results,
   packages: Package[] = [],
-): { id: string; title?: string; phrase?: string; account?: string }[] {
-  const picked = new Set(setup.picks.map((pick) => pick.id));
-  const statuses = new Map(pickStatuses(setup, results, packages).map((s) => [s.pick.id, s.status]));
-  return [
-    ...orderedKinds(setup)
-      .filter((pick) => statuses.get(pick.id)?.state === "running")
-      .map((pick) => ({
-        id: pick.id,
-        title: kindTitle(pick),
-        phrase: kindPhrase(pick),
-        account: kindAccount(pick),
-      })),
-    ...packages.filter((p) => !picked.has(p.id) && packageRuns(p)).map((p) => ({ id: p.id })),
-  ];
-}
-
-export function hasProvider(setup: Setup, results: Results, packages: Package[] = []): boolean {
-  return runningKinds(setup, results, packages).length > 0;
+): { main: AccountKind[]; more: AccountKind[] } {
+  const { main, more } = installOrder(setup);
+  const kind = (pick: SetupPick): AccountKind => {
+    const pkg = packages.find((p) => p.id === pick.id);
+    return {
+      id: pick.id,
+      title: kindTitle(pick),
+      account: kindAccount(pick),
+      pick,
+      runs: pick.installed && (!pkg || packageRuns(pkg)),
+    };
+  };
+  const offered = new Set(setup.picks.map((pick) => pick.id));
+  const others = packages
+    .filter((p) => !offered.has(p.id) && packageRuns(p) && p.kinds?.includes("provider") !== false)
+    .map((p) => ({ id: p.id, runs: true }));
+  return { main: [...main.map(kind), ...others], more: more.map(kind) };
 }
 
 export function connectedTools(setup: Setup | undefined, extra: SetupClient[] = []): SetupClient[] {
@@ -232,16 +158,14 @@ export function onThisMachine(address?: string): boolean {
   }
 }
 
-export type StepId = "found" | "switch" | "install" | "accounts" | "tools" | "done";
+export type StepId = "switch" | "accounts" | "tools" | "done";
 
-export type SkippableStep = Exclude<StepId, "found" | "done">;
+export type SkippableStep = Exclude<StepId, "done">;
 
 export interface SetupFacts {
   setup: Setup;
   accounts: Account[];
   running?: ReadonlySet<string>;
-  results: Results;
-  packages?: Package[];
   tools: SetupClient[];
 }
 
@@ -251,26 +175,19 @@ export function cpaFound(setup: Setup): SetupImport | undefined {
 }
 
 export function stepsFor(setup: Setup): StepId[] {
-  const steps: StepId[] = ["found"];
-  if (cpaFound(setup)) steps.push("switch");
-  steps.push("install", "accounts", "tools", "done");
-  return steps;
+  return [...(cpaFound(setup) ? (["switch"] as const) : []), "accounts", "tools", "done"];
 }
 
 export function isSkippable(step: StepId): step is SkippableStep {
-  return step !== "found" && step !== "done";
+  return step !== "done";
 }
 
 export function stepDone(step: StepId, facts: SetupFacts): boolean {
   switch (step) {
-    case "found":
-      return facts.setup.scanned_at !== undefined;
     case "switch": {
       const cpa = cpaFound(facts.setup);
       return !!cpa && (cpa.switched !== undefined || cpa.last_import !== undefined);
     }
-    case "install":
-      return hasProvider(facts.setup, facts.results, facts.packages);
     case "accounts":
       return facts.accounts.some((a) => canServe(a, facts.running));
     case "tools":
@@ -289,24 +206,21 @@ export function stepSkipped(step: StepId, setup: Setup): boolean {
 }
 
 export function resumeStep(facts: SetupFacts): StepId {
-  const steps = stepsFor(facts.setup).filter((s) => s !== "found" && s !== "done");
-  const touched = steps.some((s) => stepDone(s, facts) || stepSkipped(s, facts.setup));
-  if (!touched) return "found";
-  if (!facts.setup.first_run) return steps.find((s) => !stepDone(s, facts)) ?? "found";
-  return steps.find((s) => !stepDone(s, facts) && !stepSkipped(s, facts.setup)) ?? "done";
+  const left = stepsFor(facts.setup).filter(
+    (step) =>
+      isSkippable(step) &&
+      !stepDone(step, facts) &&
+      !(facts.setup.first_run && stepSkipped(step, facts.setup)),
+  );
+  return left[0] ?? "done";
 }
 
 const INSTALL_ORDER = MAIN_KINDS.map((kind) => kind.id);
 
-export function installOrder(setup: Setup): { main: SetupPick[]; more: SetupPick[]; extras: SetupPick[] } {
-  const offered = setup.picks.filter((p) => p.kind !== "client");
-  const providers = offered.filter((p) => p.kind === "provider");
+export function installOrder(setup: Setup): { main: SetupPick[]; more: SetupPick[] } {
+  const providers = providerPicks(setup);
   const ranked = INSTALL_ORDER.flatMap((id) => providers.filter((p) => p.id === id));
   const found = providers.filter((p) => (p.installed || p.suggested) && !ranked.includes(p));
   const main = [...ranked, ...found];
-  return {
-    main,
-    more: providers.filter((p) => !main.includes(p)),
-    extras: offered.filter((p) => p.kind !== "provider"),
-  };
+  return { main, more: providers.filter((p) => !main.includes(p)) };
 }

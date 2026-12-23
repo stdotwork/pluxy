@@ -175,7 +175,7 @@ test("the offer explains what CLIProxyAPI is, says whether it runs, and has two 
     "CLIProxyAPI keeps running as it is. pluxy gets copies of its accounts, keys and settings. Where both use the same sign-in, both renew it, and one signs the other out.",
   );
   expect(checked(m.root)).toEqual([]);
-  expect(footButtons(m.root)).toEqual(["Back", "Skip for now"]);
+  expect(footButtons(m.root)).toEqual(["Skip for now"]);
   expect(text).not.toContain("Preview");
 });
 
@@ -242,7 +242,7 @@ test("picking Switch to pluxy checks at once, and the preview replaces the expla
   expect(across).not.toContain("claude-api-key[0]");
   expect(text).not.toContain("pluxy service install");
   expect(text).not.toContain("cli-proxy-api (PID");
-  expect(footButtons(m.root)).toEqual(["Back", "Skip for now", "Switch now"]);
+  expect(footButtons(m.root)).toEqual(["Skip for now", "Switch now"]);
   expect(buttonIn(foot(m.root), "Switch now").disabled).toBe(false);
   expect(w.sent("POST", "/setup/import")).toHaveLength(0);
 });
@@ -288,7 +288,7 @@ test("changing the card runs the other preview, and nothing is sent that changes
   expect(text).toContain(
     "CLIProxyAPI is still running. Where it and pluxy use the same sign-in, both renew it, and one signs the other out.",
   );
-  expect(footButtons(m.root)).toEqual(["Back", "Skip for now", "Copy now"]);
+  expect(footButtons(m.root)).toEqual(["Skip for now", "Copy now"]);
 });
 
 test("Switch now shows progress, disables the controls, then says what is true now with the advice that still applies", async () => {
@@ -326,10 +326,10 @@ test("Switch now shows progress, disables the controls, then says what is true n
   expect(text).toContain("pluxy stops when this computer restarts.");
   expect(text).toContain("What came across");
   expect(text).toContain("2 Claude sign-ins");
-  expect(text).not.toContain("Next, install");
+  expect(w.sent("POST", "/setup/apply")).toHaveLength(0);
   expect(w.sent("GET", "/setup").length).toBeGreaterThan(loadsBefore);
   expect(w.changed.times).toBe(1);
-  expect(footButtons(m.root)).toEqual(["Back", "Continue"]);
+  expect(footButtons(m.root)).toEqual(["Continue"]);
   expect(hasButton(step(m.root), "Switch back")).toBe(true);
   expect(text).toContain("Switching back gives CLIProxyAPI its address and its sign-ins again.");
 });
@@ -369,7 +369,7 @@ test("a failed switch names the step, says what was put back and offers Try agai
   ]);
   expect(steps(m.root)[2]?.textContent).toContain("Failed");
   expect(steps(m.root)[3]?.textContent).toContain("Put back");
-  expect(footButtons(m.root)).toEqual(["Back", "Cancel", "Skip for now", "Try again"]);
+  expect(footButtons(m.root)).toEqual(["Cancel", "Skip for now", "Try again"]);
   await press(buttonIn(foot(m.root), "Try again"));
   expect(sentTo(w, "/setup/switch").map((b) => b.dry_run)).toEqual([true, false, true]);
   expect(state(m.root)).toBe("preview");
@@ -394,7 +394,7 @@ test("a failed restart after a failed switch tells the person to start CLIProxyA
   expect(step(m.root).textContent).not.toContain("stay in pluxy");
 });
 
-test("only copying sends the import, ticks what the copied accounts need and says what the count is", async () => {
+test("only copying sends the import, installs what the copied accounts need and says what the count is", async () => {
   const w = switching(CPA, (c, dry) =>
     c.path === "/setup/import" ? { status: 200, body: copyReport(dry) } : undefined,
   );
@@ -408,15 +408,10 @@ test("only copying sends the import, ticks what the copied accounts need and say
   const text = step(m.root).textContent;
   expect(text).toContain("Copied");
   expect(text).toContain("CLIProxyAPI is as it was.");
-  expect(text).toContain("Next, install Claude: the copied accounts use it.");
-  expect(text).toContain(
-    "3 accounts need it".replace("3 accounts need it", "2 sign-ins and 1 API key use Claude."),
-  );
+  expect(text).toContain("2 sign-ins and 1 API key use Claude.");
   expect(text).toContain("CLIProxyAPI is still running.");
-  expect(w.changed.times).toBe(0);
-  await press(buttonIn(foot(m.root), "Continue"));
-  const row = must(withPart(m.root, "setup-pick").find((r) => attribute(r, "data-pick") === "pluxy/claude"));
-  expect(must(all(row, "input")[0]).checked).toBe(true);
+  expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([{ picks: ["pluxy/claude"] }]);
+  expect(w.changed.times).toBe(1);
 });
 
 test("an account kind this pluxy does not offer is said, with a way to Extensions", async () => {
@@ -434,7 +429,7 @@ test("an account kind this pluxy does not offer is said, with a way to Extension
   await press(buttonIn(foot(m.root), "Copy now"));
   const text = step(m.root).textContent;
   expect(text).toContain("This pluxy does not offer Qwen, so the accounts that need it cannot be used yet.");
-  expect(text).not.toContain("Next, install");
+  expect(w.sent("POST", "/setup/apply")).toHaveLength(0);
   expect(all(step(m.root), "a").map((a) => a.textContent)).toContain("Open Extensions");
 });
 
@@ -488,7 +483,7 @@ test("already switched says so in one line with the time in the local zone and o
   );
   expect(when).toContain(parts.find((p) => p.type === "timeZoneName")?.value ?? "?");
   expect(text).toContain("Switching back gives CLIProxyAPI its address and its sign-ins again.");
-  expect(footButtons(m.root)).toEqual(["Back", "Continue"]);
+  expect(footButtons(m.root)).toEqual(["Continue"]);
   expect(hasButton(step(m.root), "Switch back")).toBe(true);
   expect(all(step(m.root), "input")).toHaveLength(0);
 });
@@ -514,7 +509,7 @@ test("Switch back previews in the right direction, then says where each answers 
   expect(text).not.toContain("Answer on");
   expect(text).not.toContain("leave 127.0.0.1:8317 to");
   expect(text).not.toContain("This page is open at");
-  expect(footButtons(m.root)).toEqual(["Back", "Cancel", "Skip for now", "Switch back now"]);
+  expect(footButtons(m.root)).toEqual(["Cancel", "Skip for now", "Switch back now"]);
   await press(buttonIn(foot(m.root), "Switch back now"));
   expect(sentTo(w, "/setup/switch/back")).toEqual([{ dry_run: true }, { dry_run: false }]);
   expect(state(m.root)).toBe("back-done");
@@ -629,7 +624,7 @@ test("an older core without the switch says so and has no retry", async () => {
   expect(step(m.root).textContent).toContain(
     "This pluxy is too old to switch from here. Only copying still works.",
   );
-  expect(footButtons(m.root)).toEqual(["Back", "Cancel", "Skip for now"]);
+  expect(footButtons(m.root)).toEqual(["Cancel", "Skip for now"]);
 });
 
 test("copy refusals keep their messages, and a 400 is tried again after looking again", async () => {
@@ -819,7 +814,7 @@ test("with privacy on, the names in the list of every setting are masked, and sh
 
 const railButtons = (root: Root) => all(must(withPart(root, "setup-rail")[0]), "button");
 
-test("while pluxy is asked for the switch preview or runs the switch, the rail and Finish later are off; after the reply they work", async () => {
+test("while pluxy is asked for the switch preview or runs the switch, the rail is off; after the reply it works", async () => {
   let release: (() => void) | undefined;
   let hold = true;
   let ran = false;
@@ -847,18 +842,15 @@ test("while pluxy is asked for the switch preview or runs the switch, the rail a
   expect(state(m.root)).toBe("asking");
   expect(railButtons(m.root).length).toBeGreaterThan(1);
   expect(railButtons(m.root).every((b) => b.disabled)).toBe(true);
-  expect(buttonIn(m.root, "Finish later").disabled).toBe(true);
   release?.();
   await asking;
   await flush();
   expect(state(m.root)).toBe("preview");
   expect(railButtons(m.root).every((b) => !b.disabled)).toBe(true);
-  expect(buttonIn(m.root, "Finish later").disabled).toBe(false);
   const running = press(buttonIn(foot(m.root), "Switch now"));
   await flush();
   expect(state(m.root)).toBe("running");
   expect(railButtons(m.root).every((b) => b.disabled)).toBe(true);
-  expect(buttonIn(m.root, "Finish later").disabled).toBe(true);
   hold = false;
   release?.();
   await running;
@@ -866,7 +858,6 @@ test("while pluxy is asked for the switch preview or runs the switch, the rail a
   expect(ran).toBe(true);
   expect(state(m.root)).toBe("done");
   expect(railButtons(m.root).every((b) => !b.disabled)).toBe(true);
-  expect(buttonIn(m.root, "Finish later").disabled).toBe(false);
 });
 
 test("addresses read as people say them, and the page link follows the page's own scheme and host", () => {

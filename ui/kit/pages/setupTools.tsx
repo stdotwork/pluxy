@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { SetupClient } from "../api";
-import { LinkButton } from "../base";
+import { Button, LinkButton } from "../base";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 import { Notice } from "../ui";
@@ -13,8 +13,13 @@ import { isUnchecked } from "./tools.helpers";
 
 const t = strings("setupTools", {
   title: "Connect your coding tools",
-  none: "No coding tools found on this computer.",
-  noneThere: "No coding tools found on the computer pluxy runs on.",
+  none: "No coding tools found on this computer. Install one, such as Claude Code or Codex, then look again.",
+  noneThere:
+    "No coding tools found on the computer pluxy runs on. Install one there, such as Claude Code or Codex, then look again.",
+  looking: "Looking for coding tools on this computer…",
+  lookingThere: "Looking for coding tools on the computer pluxy runs on…",
+  lookFailed: "Could not look: {error}.",
+  lookAgain: "Look again",
   other: "Using a tool not listed here?",
   openTools: "Point any tool at pluxy",
   byHand: "Set up on Tools",
@@ -37,6 +42,11 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const hostNotes = props.options?.notes?.(everyTool);
   const localPages = props.options?.localPages ?? [];
   const done = s.connected.length > 0;
+  const scanning = s.setup.scanning || s.tools.scanBusy;
+  const lookAgain = async () => {
+    await s.tools.scan();
+    props.options?.onRefresh?.();
+  };
   const firstConnectId = clients.find((c) =>
     props.options?.toolConnectable
       ? props.options.toolConnectable(c)
@@ -89,14 +99,29 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </Notice>
       )}
       {hostNotes?.above && <div class="tools-card-note">{hostNotes.above}</div>}
-      {clients.length === 0 ? (
+      {!scanning && s.tools.scanError && (
+        <Notice tone="danger">{t("lookFailed", { error: s.tools.scanError.replace(/\.$/, "") })}</Notice>
+      )}
+      {clients.length === 0 && scanning && (
+        <div class="setup-looking" role="status">
+          <span class="setup-looking-text">{s.remote ? t("lookingThere") : t("looking")}</span>
+          <span class="setup-looking-bar" aria-hidden="true">
+            <span />
+          </span>
+        </div>
+      )}
+      {clients.length === 0 && !scanning && (
         <div class="setup-empty">
           <span class="setup-empty-icon" aria-hidden="true">
             <Icon name="terminal" size={20} />
           </span>
           <p>{s.remote ? t("noneThere") : t("none")}</p>
+          <Button size="small" icon="refresh" onClick={lookAgain}>
+            {t("lookAgain")}
+          </Button>
         </div>
-      ) : (
+      )}
+      {clients.length > 0 && (
         <div class="tool-rows setup-tools">
           {clients.map((client) => {
             const note = noteOf(client.id);

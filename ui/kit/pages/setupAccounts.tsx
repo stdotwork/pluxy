@@ -1,6 +1,8 @@
 import { useState } from "preact/hooks";
 import type { Account } from "../api";
 import { Button } from "../base";
+import type { Reply } from "../host";
+import { Icon } from "../icons";
 import {
   accountCondition,
   conditionWord,
@@ -16,18 +18,32 @@ import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
 import { AddAccountPage } from "./addAccount";
 import { servingKind } from "./routing.helpers";
-import { canServe, joinNames, onComputer, runningKinds, type SetupFacts } from "./setup.helpers";
+import {
+  type AccountKind,
+  accountKinds,
+  canServe,
+  joinNames,
+  onComputer,
+  type SetupFacts,
+  settleApply,
+} from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
 const t = strings("setupAccounts", {
-  title: "Sign in to your accounts",
-  nothing: "There is nothing to sign in with yet. Install at least one kind of AI account first.",
-  toInstall: "Go to Install",
+  title: "Which AI accounts do you have?",
+  lead: "Add one to start. Subscriptions and API keys both work.",
+  nothing:
+    "This copy of pluxy has no kinds of AI account to offer. Extensions lists where pluxy looks for them.",
+  openExtensions: "Open Extensions",
+  more: "More ({count})",
+  hideMore: "Fewer",
   signIn: "Sign in",
   addAnother: "Add another",
+  turnOn: "Turn on",
+  turningOn: "Turning on…",
+  turnOnFailed: "Could not turn on {provider}: {error}",
   close: "Done adding",
   cancel: "Cancel",
-  none: "No account yet.",
   found: "{label}: sign in with the same account.",
   movable:
     "{label}. pluxy can take that sign-in over and point Codex at pluxy, so only pluxy keeps it signed in.",
@@ -104,11 +120,7 @@ function PoolBar(props: { accounts: Account[]; running?: ReadonlySet<string> }) 
   );
 }
 
-function Provider(props: {
-  kind: { id: string; title?: string; account?: string };
-  open: boolean;
-  onOpen: (open: boolean) => void;
-}) {
+function Provider(props: { kind: AccountKind; open: boolean; onOpen: (open: boolean) => void }) {
   const s = useSetupState();
   const naming = useNaming(s.accounts);
   const { id } = props.kind;
@@ -122,23 +134,40 @@ function Provider(props: {
   const servingNow = servingKind(s.accounts.filter((a) => a.extension === id));
   const found = s.setup.found.sign_ins.find((x) => x.provider === id);
   const signIn = found?.movable || count === 0 ? found : undefined;
+  const because = count === 0 && !signIn ? props.kind.pick?.because : undefined;
   const { api, unauthorized } = useKit();
   const [using, setUsing] = useState(false);
   const [usedNote, setUsedNote] = useState<{ tone: "ok" | "danger"; text: string }>();
+  const fail = (word: "useFailed" | "turnOnFailed", r: Reply<unknown>) => {
+    if (r.status === 401) return unauthorized();
+    setUsedNote({ tone: "danger", text: t(word, { provider, error: r.error?.message ?? String(r.status) }) });
+  };
+  const running = async (word: "useFailed" | "turnOnFailed"): Promise<boolean> => {
+    if (props.kind.runs) return true;
+    const installed = settleApply(await api.applySetup([id]), id);
+    if (installed.kind === "gate") props.onOpen(true);
+    if (installed.kind === "failed") fail(word, installed.reply);
+    return installed.kind === "done";
+  };
   const take = async (from: string) => {
     setUsing(true);
     setUsedNote(undefined);
-    const r = await api.useSignIn(from);
+    if (await running("useFailed")) {
+      const r = await api.useSignIn(from);
+      if (r.body) {
+        setUsedNote(
+          r.body.problem ? { tone: "danger", text: r.body.problem } : { tone: "ok", text: t("moved") },
+        );
+        s.setAdded(r.body.account);
+      } else fail("useFailed", r);
+    }
     setUsing(false);
-    if (r.status === 401) return unauthorized();
-    if (!r.body)
-      return setUsedNote({
-        tone: "danger",
-        text: t("useFailed", { error: r.error?.message ?? String(r.status) }),
-      });
-    setUsedNote(r.body.problem ? { tone: "danger", text: r.body.problem } : { tone: "ok", text: t("moved") });
-    s.setAdded(r.body.account);
-    s.reload();
+  };
+  const turnOn = async () => {
+    setUsing(true);
+    setUsedNote(undefined);
+    if (await running("turnOnFailed")) s.reload();
+    setUsing(false);
   };
   const serving = first ? first.accounts.filter((a) => canServe(a, s.running)) : [];
   return (
@@ -153,30 +182,35 @@ function Provider(props: {
           <ProviderMark extension={id} size="medium" />
         </span>
         <h3>{provider}</h3>
-        <span class="setup-provider-count">
-          {count === 0
-            ? t("none")
-            : [
-                live > 0 ? t("poolCount", { count: live }) : "",
-                aside > 0 ? t("asideCount", { count: aside }) : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-        </span>
+        {count > 0 && (
+          <span class="setup-provider-count">
+            {[
+              live > 0 ? t("poolCount", { count: live }) : "",
+              aside > 0 ? t("asideCount", { count: aside }) : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        )}
         {props.open ? (
           <Button size="small" variant="ghost" onClick={() => props.onOpen(false)}>
             {count === 0 ? t("cancel") : t("close")}
           </Button>
+        ) : count > 0 && !props.kind.runs ? (
+          <Button size="small" variant="primary" busy={using} onClick={turnOn}>
+            {using ? t("turningOn") : t("turnOn")}
+          </Button>
         ) : (
           <Button
             size="small"
-            variant={count === 0 ? "primary" : "secondary"}
+            variant={count === 0 && (because || (signIn && !signIn.movable)) ? "primary" : "secondary"}
             onClick={() => props.onOpen(true)}
           >
             {count === 0 ? t(knownProvider(id)?.keyOnly ? "addKey" : "signIn") : t("addAnother")}
           </Button>
         )}
       </div>
+      {because && <p class="setup-provider-note">{onComputer(because, s.remote)}</p>}
       {signIn && !signIn.movable && (
         <p class="setup-provider-note">{t("found", { label: onComputer(signIn.label, s.remote) })}</p>
       )}
@@ -218,7 +252,7 @@ function Provider(props: {
       ))}
       {props.open && (
         <div class="setup-embed">
-          <AddAccountPage embedded providers={[props.kind]} onSuccess={(account) => s.setAdded(account)} />
+          <AddAccountPage embedded providers={[props.kind]} onSuccess={s.setAdded} />
         </div>
       )}
     </li>
@@ -227,10 +261,15 @@ function Provider(props: {
 
 export function AccountsStep(props: { nav: SetupNav }) {
   const s = useSetupState();
-  const kinds = runningKinds(s.setup, s.results, s.packages);
+  const { main, more } = accountKinds(s.setup, s.packages);
+  const has = (kind: AccountKind) => s.accounts.some((a) => a.extension === kind.id);
+  const running = [...main, ...more].filter((kind) => kind.runs);
   const [open, setOpen] = useState<string | undefined>(
-    s.accounts.length === 0 && kinds.length === 1 ? kinds[0]?.id : undefined,
+    s.accounts.length === 0 && running.length === 1 ? running[0]?.id : undefined,
   );
+  const [all, setAll] = useState(false);
+  const inUse = more.some((kind) => kind.runs || has(kind));
+  const shown = all || inUse ? [...main, ...more] : main;
   const done = s.accounts.some((a) => canServe(a, s.running));
   const addedHere = open !== undefined && s.accounts.some((a) => a.id === s.added && a.extension === open);
   const primary = !done ? null : open === undefined ? undefined : addedHere ? (
@@ -239,17 +278,22 @@ export function AccountsStep(props: { nav: SetupNav }) {
     </Button>
   ) : null;
   return (
-    <StepScreen step="accounts" title={t("title")} nav={props.nav} skip={!done} primary={primary}>
-      {kinds.length === 0 ? (
+    <StepScreen
+      step="accounts"
+      title={t("title")}
+      lead={done || shown.length === 0 ? undefined : t("lead")}
+      nav={props.nav}
+      skip={!done}
+      primary={primary}
+    >
+      {shown.length === 0 ? (
         <div class="setup-empty">
           <p>{t("nothing")}</p>
-          <Button size="small" onClick={() => props.nav.go("install")}>
-            {t("toInstall")}
-          </Button>
+          <a href="#/extensions">{t("openExtensions")}</a>
         </div>
       ) : (
         <ul class="setup-providers">
-          {kinds.map((kind) => (
+          {shown.map((kind) => (
             <Provider
               key={kind.id}
               kind={kind}
@@ -258,6 +302,12 @@ export function AccountsStep(props: { nav: SetupNav }) {
             />
           ))}
         </ul>
+      )}
+      {more.length > 0 && !inUse && (
+        <button type="button" class="setup-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          <Icon name={all ? "chevronDown" : "plus"} size={14} />
+          {all ? t("hideMore") : t("more", { count: more.length })}
+        </button>
       )}
     </StepScreen>
   );

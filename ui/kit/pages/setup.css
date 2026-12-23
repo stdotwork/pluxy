@@ -634,22 +634,6 @@
     min-width: 112px;
   }
 
-  .setup-dock-later {
-    display: flex;
-    justify-content: flex-end;
-  }
-
-  .setup-dock-later .b-button {
-    --b-button-h: auto;
-    padding-block: calc(var(--s) * 1);
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-  }
-
-  .setup-dock-later .b-button:hover:not(:disabled) {
-    color: var(--px-color-text);
-  }
-
   .setup-quiet {
     margin: 0;
     color: var(--px-color-text-muted);
@@ -809,273 +793,12 @@
     }
   }
 
-  .setup-looking-ghosts {
-    display: grid;
-    gap: calc(var(--s) * 2);
-  }
-
-  .setup-looking-ghosts > span {
-    height: 60px;
-    border-radius: var(--setup-radius);
-    background: var(--px-color-skeleton);
-  }
-
-  .setup-looking-ghosts > span + span {
-    opacity: 0.6;
-  }
-
-  :root[data-panel-animations="on"] .setup-looking-ghosts > span {
-    animation: setup-ghost 1.6s ease-in-out infinite;
-  }
-
-  @keyframes setup-ghost {
-    50% {
-      opacity: 0.45;
-    }
-  }
-
-  .setup-found-group {
-    display: grid;
-    gap: calc(var(--s) * 2);
-  }
-
-  .setup-found-count {
-    display: inline-grid;
-    place-items: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 calc(var(--s) * 1.5);
-    box-sizing: border-box;
-    border-radius: 999px;
-    background: var(--px-color-surface-raised);
-    color: var(--px-color-text-muted);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .setup-found-group ul,
-  .setup-picks,
   .setup-providers,
   .setup-summary-list {
     display: grid;
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-
-  .setup-found-group ul {
-    border: var(--px-shape-border) solid var(--px-color-card-border);
-    border-radius: var(--setup-radius);
-    overflow: hidden;
-  }
-
-  .setup-found-row {
-    display: grid;
-    grid-template-columns: var(--setup-tile) minmax(0, 1fr) auto;
-    align-items: center;
-    gap: calc(var(--s) * 3.5);
-    padding: calc(var(--s) * 3) calc(var(--s) * 3.5);
-  }
-
-  .setup-found-row + .setup-found-row {
-    border-top: var(--px-shape-border) solid var(--px-color-border);
-  }
-
-  .setup-found-mark {
-    position: relative;
-    display: inline-grid;
-    place-items: center;
-    width: var(--setup-tile);
-    height: var(--setup-tile);
-  }
-
-  .setup-found-mark .tool-mark-tile[data-size="large"] {
-    width: var(--setup-tile);
-    height: var(--setup-tile);
-    border-radius: var(--setup-radius);
-  }
-
-  .setup-found-row[data-on] .setup-found-mark::after {
-    content: "";
-    position: absolute;
-    right: -3px;
-    bottom: -3px;
-    width: 10px;
-    height: 10px;
-    border: 2px solid var(--px-color-card);
-    border-radius: 999px;
-    background: var(--px-color-success);
-  }
-
-  .setup-found-glyph {
-    color: var(--px-color-text-muted);
-  }
-
-  .setup-found-row[data-on] .setup-found-glyph {
-    color: var(--px-color-message-action);
-  }
-
-  .setup-found-text {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .setup-found-title {
-    font-weight: var(--px-font-weight-medium);
-  }
-
-  .setup-found-detail {
-    overflow: hidden;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .setup-picks-group {
-    display: grid;
-    gap: calc(var(--s) * 2);
-  }
-
-  .setup-picks {
-    gap: calc(var(--s) * 2);
-  }
-
-  .setup-pick {
-    border: var(--px-shape-border) solid var(--px-color-card-border);
-    border-radius: var(--setup-radius);
-    background: var(--px-color-card);
-    transition:
-      border-color 120ms ease-out,
-      box-shadow 120ms ease-out,
-      background-color 120ms ease-out;
-  }
-
-  .setup-pick label {
-    display: grid;
-    grid-template-columns: var(--setup-tile) minmax(0, 1fr) auto;
-    align-items: center;
-    gap: calc(var(--s) * 3.5);
-    padding: calc(var(--s) * 3) calc(var(--s) * 3.5);
-    cursor: pointer;
-  }
-
-  .setup-pick input {
-    grid-column: 3;
-    grid-row: 1;
-    appearance: none;
-    display: inline-grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    margin: 0;
-    border: 1.5px solid var(--px-color-text-muted);
-    border-radius: 999px;
-    background: var(--px-color-card);
-    cursor: inherit;
-  }
-
-  .setup-pick-mark {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .setup-pick-text {
-    grid-column: 2;
-    grid-row: 1;
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .setup-pick:hover:not([data-state="added"], [data-state="stopped"]) {
-    border-color: var(--px-color-control-border);
-  }
-
-  .setup-pick[data-state="ticked"] {
-    border-color: var(--px-color-message-action);
-    box-shadow: 0 0 0 var(--px-shape-border) var(--px-color-message-action);
-    background: color-mix(in srgb, var(--px-color-message-action) 5%, var(--px-color-card));
-  }
-
-  .setup-pick[data-state="added"],
-  .setup-pick[data-state="stopped"] {
-    background: var(--px-color-surface);
-  }
-
-  .setup-pick[data-state="added"] label,
-  .setup-pick[data-state="stopped"] label {
-    cursor: default;
-  }
-
-  .setup-pick input:checked {
-    border-color: var(--px-color-message-action);
-    background: var(--px-color-message-action);
-  }
-
-  .setup-pick input:checked::after {
-    content: "";
-    width: 4px;
-    height: 8px;
-    margin-top: -2px;
-    border: solid var(--px-color-message-action-foreground);
-    border-width: 0 2px 2px 0;
-    transform: rotate(45deg);
-  }
-
-  .setup-pick[data-state="added"] input:checked {
-    border-color: var(--px-color-success);
-    background: var(--px-color-success);
-  }
-
-  .setup-pick input:disabled {
-    opacity: 0.7;
-  }
-
-  .setup-pick input:focus-visible {
-    outline: 2px solid var(--px-color-focus);
-    outline-offset: 2px;
-  }
-
-  .setup-pick-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: calc(var(--s) * 2);
-    font-weight: var(--px-font-weight-medium);
-  }
-
-  .setup-pick-summary {
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    line-height: 1.45;
-  }
-
-  .setup-pick-because {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(var(--s) * 1.5);
-    color: var(--px-color-ok);
-    font-size: var(--px-font-size-small);
-  }
-
-  .setup-pick-because > svg {
-    flex: none;
-  }
-
-  .setup-pick-error {
-    display: grid;
-    justify-items: start;
-    gap: calc(var(--s) * 2);
-    margin: 0;
-    padding: 0 calc(var(--s) * 3.5) calc(var(--s) * 3) calc(var(--s) * 7 + var(--setup-tile));
-    color: var(--px-color-danger);
-    font-size: var(--px-font-size-small);
-  }
-
-  .setup-pick-error p {
-    margin: 0;
   }
 
   .setup-more {
@@ -1416,17 +1139,10 @@
 
   @media (prefers-reduced-motion: reduce) {
     :root[data-panel-animations="on"]
-      :is(
-        .setup-turn,
-        .setup-pool-seg,
-        .setup-hero,
-        .setup-looking-bar > span,
-        .setup-looking-ghosts > span
-      ) {
+      :is(.setup-turn, .setup-pool-seg, .setup-hero, .setup-looking-bar > span) {
       animation: none;
     }
 
-    .setup-pick,
     .setup-switch-card {
       transition: none;
     }
@@ -1505,12 +1221,6 @@
 
     .setup-hero {
       margin-bottom: calc(var(--s) * 1);
-    }
-
-    .setup-found-row,
-    .setup-pick label {
-      gap: calc(var(--s) * 3);
-      padding: calc(var(--s) * 2.5) calc(var(--s) * 3);
     }
 
     .setup-try-line {

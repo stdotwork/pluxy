@@ -77,8 +77,8 @@ fn page(app: &AppHandle) -> Value {
 }
 
 const TOOL_ROW: &str = "[...document.querySelectorAll('[data-part=tool-row]')].find((e) => e.textContent.includes('Claude Code'))";
-const PICK_ROW: &str =
-    "document.querySelector('[data-part=setup-pick][data-pick=\"pluxy/claude\"]')";
+const CLAUDE_ROW: &str =
+    "document.querySelector('[data-part=setup-provider][data-provider=claude]')";
 const CURRENT_STEP: &str =
     "document.querySelector('[data-part=setup-step]')?.getAttribute('data-step') ?? null";
 
@@ -120,17 +120,6 @@ fn go_step(app: &AppHandle, step: &str) -> bool {
 const REFUSED: &str = "Could not connect Claude Code. pluxy serves no model yet, and Claude Code needs one to start with: add an account first";
 const FOCUSED: &str = "location.hash === '#/setup' && document.querySelector('[data-part=setup-focus] [data-part=page-title]')?.textContent === 'Set up pluxy' && document.querySelector('[data-part=nav]') === null";
 
-fn press_any(app: &AppHandle, label: &str) -> bool {
-    until(
-        app,
-        10,
-        &format!(
-            "(() => {{ const b = [...document.querySelectorAll('main button')].find((b) => b.textContent.trim() === {label}); if (!b || b.disabled) return false; b.click(); return true; }})()",
-            label = json!(label),
-        ),
-    )
-}
-
 fn shell(c: &mut Checks, app: &AppHandle) -> bool {
     c.check(
         until(
@@ -167,9 +156,9 @@ fn first(c: &mut Checks, app: &AppHandle) {
         format!("GET /packages through the app's host lists nothing installed at first ({r})"),
     );
     c.check(
-        on_step(app, 15, "found"),
+        on_step(app, 15, "accounts"),
         format!(
-            "the first screen is Found ({})",
+            "the first screen is Accounts ({})",
             main_eval(app, CURRENT_STEP).unwrap_or(Value::Null)
         ),
     );
@@ -185,56 +174,37 @@ fn first(c: &mut Checks, app: &AppHandle) {
         until(
             app,
             30,
-            "document.querySelector('[data-part=setup-step][data-step=found]')?.textContent.includes('Claude Code') === true",
+            &format!("{CLAUDE_ROW}?.textContent.includes('Claude Code is installed on this computer') === true"),
         ),
-        "Found lists Claude Code",
+        "the Claude row says Claude Code is installed on this computer",
     );
-    shot("found");
+    shot("accounts");
 
     if !c.check(
-        press(app, "found", "Continue"),
-        "\"Continue\" on Found is there, enabled, and pressed",
-    ) {
-        return;
-    }
-    c.check(
-        on_step(app, 10, "install"),
-        format!(
-            "Install is next ({})",
-            main_eval(app, CURRENT_STEP).unwrap_or(Value::Null)
-        ),
-    );
-    let ticked = until(
-        app,
-        30,
-        &format!("{PICK_ROW}?.querySelector('input[type=checkbox]')?.checked === true"),
-    );
-    c.check(ticked, "the Claude kind is ticked");
-    c.check(
         until(
             app,
-            5,
-            &format!("{PICK_ROW}?.textContent.includes('Claude Code is installed on this computer') === true"),
+            10,
+            &format!("(() => {{ const b = [...({CLAUDE_ROW}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Sign in'); if (!b || b.disabled) return false; b.click(); return true; }})()"),
         ),
-        "the Claude kind says Claude Code is installed on this computer",
-    );
-    shot("install");
-
-    if !c.check(
-        press(app, "install", "Install Claude"),
-        "\"Install Claude\" is there, enabled, and pressed",
+        "\"Sign in\" in the Claude row is there, enabled, and pressed",
     ) {
         return;
     }
-    let added = on_step(app, 90, "accounts");
+    let ready = until(
+        app,
+        90,
+        &format!("{CLAUDE_ROW}?.querySelector('[data-part=method]') != null"),
+    );
     let notices = main_eval(
         app,
         "[...document.querySelectorAll('[role=alert], [role=status]')].map((e) => e.textContent).join(' | ')",
     )
     .unwrap_or(Value::Null);
     c.check(
-        added,
-        format!("after Install, Accounts opens (notices: {notices})"),
+        ready,
+        format!(
+            "the Claude row gets what it needs and offers its ways to sign in (notices: {notices})"
+        ),
     );
     let r = core(app, "GET", "/packages");
     let listed = r["body"]["packages"]
@@ -244,15 +214,7 @@ fn first(c: &mut Checks, app: &AppHandle) {
         r["status"] == 200 && listed,
         format!("GET /packages through the app's host lists {PICK}, enabled ({r})"),
     );
-    c.check(
-        until(
-            app,
-            15,
-            "document.querySelector('[data-part=setup-provider][data-provider=claude]') !== null",
-        ),
-        "Accounts has a block for Claude, the kind just installed",
-    );
-    shot("accounts");
+    shot("sign-in");
 
     if !c.check(
         press(app, "accounts", "Skip for now") && on_step(app, 15, "tools"),
@@ -356,8 +318,8 @@ fn first(c: &mut Checks, app: &AppHandle) {
     );
 
     if !c.check(
-        press_any(app, "Finish later"),
-        "\"Finish later\" is there, enabled, and pressed",
+        go_step(app, "done") && press(app, "done", "Go to Home"),
+        "\"Go to Home\" on Done is there, enabled, and pressed",
     ) {
         return;
     }
@@ -367,7 +329,7 @@ fn first(c: &mut Checks, app: &AppHandle) {
             30,
             "location.hash !== '#/setup' && document.querySelector('[data-part=page-title]')?.textContent === 'Home' && document.querySelector('[data-part=nav]') !== null",
         ),
-        format!("Finish later lands on Home, in the frame ({})", page(app)),
+        format!("Go to Home lands on Home, in the frame ({})", page(app)),
     );
     c.check(
         until(app, 15, LATER_CARD),
@@ -375,12 +337,8 @@ fn first(c: &mut Checks, app: &AppHandle) {
     );
     c.check(
         main_eval(app, LATER_STEPS)
-            == Some(json!([
-                ["Install", "done"],
-                ["Accounts", "todo"],
-                ["Coding tools", "todo"]
-            ])),
-        "the card lists Install done, and Accounts and Coding tools still to do",
+            == Some(json!([["Accounts", "todo"], ["Coding tools", "todo"]])),
+        "the card lists Accounts and Coding tools still to do",
     );
     shot("later");
     let r = core(app, "GET", "/setup");
@@ -446,28 +404,26 @@ fn second(c: &mut Checks, app: &AppHandle) {
     )
     .unwrap_or(Value::Null);
     c.check(
-        rail == json!(["before", "found", "install", "accounts", "tools", "done"]),
-        format!("the rail has the app's own step, then Found, Install, Accounts, Tools and Done ({rail})"),
+        rail == json!(["before", "accounts", "tools", "done"]),
+        format!("the rail has the app's own step, then Accounts, Tools and Done ({rail})"),
     );
     let frame = main_eval(
         app,
-        "({ later: [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Finish later'), \
-         close: document.querySelector('[data-part=flow-frame] a[aria-label=\"Close setup\"]') !== null, \
+        "({ close: document.querySelector('[data-part=flow-frame] a[aria-label=\"Close setup\"]') !== null, \
          nav: document.querySelector('[data-part=nav]') !== null })",
     );
     c.check(
-        frame == Some(json!({"later": false, "close": true, "nav": false})),
-        format!("Setup, opened again, fills the window with \"Close setup\" and no \"Finish later\" button ({frame:?})"),
+        frame == Some(json!({"close": true, "nav": false})),
+        format!("Setup, opened again, fills the window with \"Close setup\" ({frame:?})"),
     );
     shot("finished");
     c.check(
-        go_step(app, "install")
-            && until(
-                app,
-                15,
-                &format!("{PICK_ROW}?.getAttribute('data-state') === 'added'"),
-            ),
-        "Install, opened from the rail, shows Claude as installed",
+        until(
+            app,
+            15,
+            &format!("{CLAUDE_ROW}?.querySelector('[data-part=method]') != null"),
+        ),
+        "the Claude row, got ready on the first run, offers its ways to sign in at once",
     );
 
     let _ = app.run_on_main_thread(|| {

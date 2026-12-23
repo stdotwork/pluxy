@@ -158,7 +158,6 @@ const t = strings("setupSwitch", {
     other:
       "{count} accounts that share a sign-in with CLIProxyAPI are now off in pluxy, so the two never renew the same sign-in. They are still in pluxy: switching to pluxy again turns them back on.",
   },
-  nextInstall: "Next, install {names}: the copied accounts use it.",
   needLine: { one: "{what} uses {name}.", other: "{what} use {name}." },
   needSignIns: { one: "{count} sign-in", other: "{count} sign-ins" },
   needKeys: { one: "{count} API key", other: "{count} API keys" },
@@ -764,8 +763,10 @@ export function SwitchStep(props: { nav: SetupNav }) {
     busy.current = true;
     setScreen({ ...plan, kind: "running" });
     const out = await call(api, plan.mode, plan.target, false, plan.version);
-    busy.current = false;
-    if (out.status === 401) return unauthorized();
+    if (out.status === 401) {
+      busy.current = false;
+      return unauthorized();
+    }
     if (out.status === 0) {
       setScreen({ kind: "lost", mode: plan.mode, lastBefore: cpaFound(latest.current)?.last_import?.at });
     } else if (!out.plan) {
@@ -776,14 +777,13 @@ export function SwitchStep(props: { nav: SetupNav }) {
         refusal: { status: out.status, message: out.message },
       });
     } else {
-      const needs = (out.plan.import?.needs ?? []).filter((need) => offered.has(need.pick));
-      if (needs.length > 0) {
-        s.setChoices((c) => ({ ...c, ...Object.fromEntries(needs.map((need) => [need.pick, true])) }));
-      }
+      const needs = (out.plan.import?.needs ?? []).map((need) => need.pick).filter((id) => offered.has(id));
+      if (plan.mode === "copy" && needs.length > 0) await api.applySetup(needs);
       setScreen({ kind: "result", mode: plan.mode, plan: out.plan, left: plan.left, was: plan.was });
     }
+    busy.current = false;
     s.reload();
-    if (plan.mode !== "copy") kit.extensionsChanged();
+    kit.extensionsChanged();
   };
 
   const checkAgain = async (mode: Mode) => {
@@ -981,7 +981,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
         );
       }
       const needs = plan.import?.needs ?? [];
-      const ticked = needs.filter((need) => offered.has(need.pick));
+      const ready = needs.filter((need) => offered.has(need.pick));
       const missing = needs.filter((need) => !offered.has(need.pick));
       const link = panelAt(origin, plan.address ?? "");
       const start = plan.steps.find((x) => x.what === "start CLIProxyAPI");
@@ -1027,11 +1027,10 @@ export function SwitchStep(props: { nav: SetupNav }) {
               )}
             </>
           )}
-          {ticked.length > 0 && (
+          {ready.length > 0 && (
             <section class="setup-switch-section">
-              <p>{t("nextInstall", { names: joinNames(ticked.map((need) => pickName(need.pick))) })}</p>
               {plan.import &&
-                ticked.map((need) => {
+                ready.map((need) => {
                   const counts = plan.import ? needCounts(plan.import, need) : undefined;
                   return counts ? (
                     <p class="muted" key={need.pick}>

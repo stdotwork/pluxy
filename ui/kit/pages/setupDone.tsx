@@ -14,11 +14,11 @@ import {
   quotaCheckText,
 } from "./accountQuotaCheck";
 import {
+  accountKinds,
   canServe,
   defaultTestAccount,
+  isSkippable,
   joinNames,
-  runningKinds,
-  type StepId,
   stepDone,
   stepsFor,
 } from "./setup.helpers";
@@ -43,7 +43,6 @@ const t = strings("setupDone", {
   },
   left: "Not done yet: {steps}. Home shows a reminder on this device until you finish them or hide it.",
   "step.switch": "the switch from CLIProxyAPI",
-  "step.install": "installing a kind of AI account",
   "step.accounts": "signing in to an account",
   "step.tools": "connecting a coding tool",
   test: "Send a test message",
@@ -203,25 +202,18 @@ function Updates() {
 
 export function DoneStep(props: { nav: SetupNav }) {
   const s = useSetupState();
-  const facts = {
-    setup: s.setup,
-    accounts: s.accounts,
-    running: s.running,
-    results: s.results,
-    packages: s.packages,
-    tools: s.connected,
-  };
-  const serving = runningKinds(s.setup, s.results, s.packages)
+  const facts = { setup: s.setup, accounts: s.accounts, running: s.running, tools: s.connected };
+  const { main, more } = accountKinds(s.setup, s.packages);
+  const serving = [...main, ...more]
     .map((kind) => ({
       kind,
       count: s.accounts.filter((a) => a.extension === kind.id && canServe(a, s.running)).length,
     }))
     .filter(({ count }) => count > 0);
   const working = s.accounts.some((a) => canServe(a, s.running));
-  const left = stepsFor(s.setup).filter(
-    (step): step is Exclude<StepId, "found" | "done"> =>
-      step !== "found" && step !== "done" && !stepDone(step, facts),
-  );
+  const left = stepsFor(s.setup)
+    .filter(isSkippable)
+    .filter((step) => !stepDone(step, facts));
   const tools = s.connected.map((c) => c.name);
   return (
     <StepScreen
