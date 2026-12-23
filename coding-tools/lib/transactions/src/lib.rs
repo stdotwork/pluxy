@@ -42,6 +42,8 @@ const RESTORE_BACKUP: &str = "restore-backup";
 
 const KEEP: usize = 32;
 
+const MAX_PIECE: usize = 512 << 10;
+
 pub type Image<'a> = dyn Fn(usize, &Pin, Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> + 'a;
 
 pub trait Vault {
@@ -247,6 +249,15 @@ impl<'a> Transactions<'a> {
     }
 
     fn put(&self, label: &str, bytes: &[u8]) -> Result<String, Error> {
+        let (first, rest) = bytes.split_at(bytes.len().min(MAX_PIECE));
+        let mut ids = self.put_piece(label, first)?;
+        for piece in rest.chunks(MAX_PIECE) {
+            ids = format!("{ids} {}", self.put_piece(label, piece)?);
+        }
+        Ok(ids)
+    }
+
+    fn put_piece(&self, label: &str, bytes: &[u8]) -> Result<String, Error> {
         let v = self.vault.vault(
             "backup.put",
             fields(
@@ -264,9 +275,17 @@ impl<'a> Transactions<'a> {
     }
 
     fn get(&self, backup: &Value) -> Result<Option<Vec<u8>>, Error> {
-        let Some(id) = backup.as_str() else {
+        let Some(ids) = backup.as_str() else {
             return Ok(None);
         };
+        let pieces: Vec<Vec<u8>> = ids
+            .split(' ')
+            .map(|id| self.get_piece(id))
+            .collect::<Result<_, _>>()?;
+        Ok(Some(pieces.concat()))
+    }
+
+    fn get_piece(&self, id: &str) -> Result<Vec<u8>, Error> {
         let v = self
             .vault
             .vault("backup.get", fields(json!({"backup": id})))?;
@@ -274,7 +293,6 @@ impl<'a> Transactions<'a> {
             .as_str()
             .ok_or_else(|| Error::internal("the vault gave a backup without its bytes"))?;
         b64::decode(data)
-            .map(Some)
             .ok_or_else(|| Error::internal("the vault gave a backup that is not base64"))
     }
 
@@ -296,6 +314,11 @@ impl<'a> Transactions<'a> {
                 keep.push(f["backup"].clone());
             }
         }
+        let keep: Vec<&str> = keep
+            .iter()
+            .filter_map(Value::as_str)
+            .flat_map(|ids| ids.split(' '))
+            .collect();
         let Ok(list) = self.vault.vault("backup.list", Map::new()) else {
             return;
         };
@@ -303,7 +326,7 @@ impl<'a> Transactions<'a> {
             let ours = b["label"]
                 .as_str()
                 .is_some_and(|l| l.starts_with(LABEL) || l.starts_with(backups::MANUAL));
-            if ours && !keep.contains(&b["backup"]) {
+            if ours && !b["backup"].as_str().is_some_and(|id| keep.contains(&id)) {
                 let _ = self
                     .vault
                     .vault("backup.delete", fields(json!({"backup": b["backup"]})));

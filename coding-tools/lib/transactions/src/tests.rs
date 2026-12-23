@@ -48,6 +48,9 @@ impl Vault for Mem {
                     }
                     self.puts_left.set(Some(n - 1));
                 }
+                if s("data").len() > (512 << 10) / 3 * 4 + 4 {
+                    return Err(Error::invalid_request("a backup is at most 512 KiB"));
+                }
                 let id = self.id("b");
                 self.backups
                     .borrow_mut()
@@ -790,6 +793,40 @@ fn reconcile_rolls_back_commits_and_keeps_competing_edits() {
     let p = pins(&tx, "s", &sel);
     tx.clear("s", &p, &Json, &mut none).unwrap();
     assert_eq!((read(&a).unwrap(), b.exists()), ("{}\n".into(), false));
+}
+
+#[test]
+fn a_file_larger_than_one_backup_is_cleared_restored_and_reconciled_byte_for_byte() {
+    let t = Tmp::new();
+    let text = |n: usize| format!("{{\"digits\":   \"{}\"}}\n", "0123456789".repeat(n));
+    let original = text(200_000);
+    let a = t.put("one/a.json", &original);
+    let b = t.put("two/b.json", "{}\n");
+    let (mem, data) = (Mem::default(), t.at("data"));
+    std::fs::create_dir(&data).unwrap();
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone()), Selection::File(b)];
+
+    let j = crash(&tx, &mem, "s", &sel, 0, json!({"x": 1}));
+    assert_ne!(read(&a).unwrap(), original);
+    let r = tx.reconcile(&[j]).unwrap();
+    assert_eq!(r[0]["outcome"], "rolled_back");
+    assert_eq!(read(&a).unwrap(), original);
+
+    let p = pins(&tx, "s", &sel);
+    tx.apply("s", &p, &values(json!({"x": 1})), &Json, &mut none)
+        .unwrap();
+    assert_eq!(mem.backups.borrow().len(), 10);
+    tx.clear("s", &pins(&tx, "s", &sel), &Json, &mut none)
+        .unwrap();
+    assert_eq!(read(&a).unwrap(), original);
+    assert!(mem.backups.borrow().is_empty());
+
+    let over = text(MAX_FILE / 10);
+    std::fs::write(&a, &over).unwrap();
+    let e = tx.preview("s", &sel).unwrap_err();
+    assert!(e.message.ends_with("a.json is larger than 4 MiB"), "{e}");
+    assert_eq!(read(&a).unwrap(), over);
 }
 
 #[test]
