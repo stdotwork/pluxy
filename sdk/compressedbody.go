@@ -17,7 +17,6 @@ import (
 const (
 	minCompressedBody = 16 << 10
 	gzipLevel         = 4
-	maxDroppedReply   = 64 << 10
 )
 
 type bodyCoding struct {
@@ -69,7 +68,8 @@ type hostCoding struct {
 type codingAnswer int
 
 const (
-	codingAccepted codingAnswer = iota + 1
+	codingUnknown codingAnswer = iota
+	codingAccepted
 	codingRefused
 )
 
@@ -81,8 +81,7 @@ type compressingTransport struct {
 
 func (t compressingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	key := hostCoding{host: req.URL.Host, coding: t.coding}
-	answer, _ := t.answers.Load(key)
-	if answer == codingRefused {
+	if t.answer(key) == codingRefused {
 		return t.next.RoundTrip(req)
 	}
 	compressed, err := t.coding.request(req)
@@ -103,10 +102,10 @@ func (t compressingTransport) RoundTrip(req *http.Request) (*http.Response, erro
 		if before, _ := t.answers.Swap(key, codingRefused); before != codingRefused {
 			logRefusedCoding(key, resp.StatusCode)
 		}
-		dropReply(resp)
+		resp.Body.Close()
 		return t.next.RoundTrip(req)
-	case resp.StatusCode == http.StatusBadRequest && answer == nil:
-		dropReply(resp)
+	case resp.StatusCode == http.StatusBadRequest && t.answer(key) != codingAccepted:
+		resp.Body.Close()
 		plain, err := t.next.RoundTrip(req)
 		if err == nil && succeeded(plain) {
 			if _, known := t.answers.LoadOrStore(key, codingRefused); !known {
@@ -121,12 +120,13 @@ func (t compressingTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	return resp, nil
 }
 
-func succeeded(resp *http.Response) bool { return resp.StatusCode/100 == 2 }
-
-func dropReply(resp *http.Response) {
-	_, _ = io.CopyN(io.Discard, resp.Body, maxDroppedReply)
-	resp.Body.Close()
+func (t compressingTransport) answer(key hostCoding) codingAnswer {
+	answer, _ := t.answers.Load(key)
+	known, _ := answer.(codingAnswer)
+	return known
 }
+
+func succeeded(resp *http.Response) bool { return resp.StatusCode/100 == 2 }
 
 var (
 	codingLogMu sync.Mutex
