@@ -221,3 +221,34 @@ func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
 		t.Fatalf("a token after five wrong ones: %d, want 403 blocked with Retry-After", r.StatusCode)
 	}
 }
+
+func TestLinkSeveralCoresWithOneJoinCode(t *testing.T) {
+	t.Parallel()
+	home, first, second := startLinkCore(t), startLinkCore(t), startLinkCore(t)
+	r := home.cli(t, "device", "add", "--computers", "2", "--address", home.base, "--json")
+	var made mgmt.JoinCodeReply
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &made) != nil || made.Join == "" {
+		t.Fatalf("pluxy device add --computers 2: %+v", r)
+	}
+	if r := first.cli(t, "link", made.Join); r.code != 0 || !strings.Contains(r.stdout, "linked to your home") {
+		t.Fatalf("pluxy link <join code>: %+v", r)
+	}
+	if r := runCLIStdin(t, second.env, made.Join+"\n", "link", "-", "--name", "second", "--json"); r.code != 0 || !strings.Contains(r.stdout, `"state":"linked"`) {
+		t.Fatalf("pluxy link - --json: %+v", r)
+	}
+	within(t, 20*time.Second, "both devices are online", func() bool {
+		d := home.devices(t)
+		return len(d.Devices) == 2 && d.Devices[0].Online && d.Devices[1].Online
+	})
+	d := home.devices(t)
+	if len(d.Requests) != 0 || len(d.Codes) != 0 || d.Devices[0].Code != made.Code.ID || d.Devices[1].Code != made.Code.ID || d.Devices[1].Name != "second" {
+		t.Errorf("the home lists %+v, want both devices with the code they joined with, and the code used up", d)
+	}
+	if r := startLinkCore(t).cli(t, "link", made.Join); r.code == 0 || !strings.Contains(r.stderr, "linked every computer it was made for") || strings.Contains(r.stderr, "pxj_") {
+		t.Errorf("a third computer with a code for two: %+v", r)
+	}
+	stored, err := os.ReadFile(filepath.Join(home.state, "devices.json"))
+	if err != nil || strings.Contains(string(stored), made.Join) {
+		t.Errorf("the home's devices file: %v, or it holds the join code", err)
+	}
+}

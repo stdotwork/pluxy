@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,10 @@ import (
 type homeCredentials struct {
 	err      *llm.Error
 	rejected []uint64
+	wanted   []string
 }
+
+func (c *homeCredentials) LeaseWanted(id string) { c.wanted = append(c.wanted, id) }
 
 func (c *homeCredentials) Credential(context.Context, string, string) (*protocol.Credential, uint64, *llm.Error) {
 	if c.err != nil {
@@ -318,5 +322,31 @@ func TestWaitingLentAccountsAreNamedUpToACap(t *testing.T) {
 	}
 	if !strings.Contains(e.Message, "2 more accounts wait for their providers") {
 		t.Fatalf("message %q does not count the accounts it leaves out", e.Message)
+	}
+}
+
+func TestARequestThatMeetsAnAccountWaitingForItsHomeAsksForItsLease(t *testing.T) {
+	serves := func(id, held string) Account {
+		return Account{ID: id, Models: []ModelEntry{{Name: "m"}}, Held: held}
+	}
+	for _, tc := range []struct {
+		name     string
+		accounts []Account
+		want     []string
+	}{
+		{"alone", []Account{serves("a", HealthWaitingForHome)}, []string{"a"}},
+		{"beside one that serves", []Account{serves("a", HealthWaitingForHome), serves("b", "")}, []string{"a"}},
+		{"for another model", []Account{{ID: "a", Models: []ModelEntry{{Name: "other"}}, Held: HealthWaitingForHome}, serves("b", "")}, nil},
+		{"turned off", []Account{serves("a", HealthDisabled)}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{}, tc.accounts...)
+			creds := &homeCredentials{}
+			h.r.UseCredentials(creds)
+			h.run(h.req("m"))
+			if !slices.Equal(creds.wanted, tc.want) {
+				t.Fatalf("leases asked for: %q, want %q", creds.wanted, tc.want)
+			}
+		})
 	}
 }

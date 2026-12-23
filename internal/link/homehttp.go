@@ -37,6 +37,7 @@ func (h *Home) Handler(gate Gate) http.Handler {
 	mux.HandleFunc("POST "+requestsPath, h.serveAsk)
 	mux.HandleFunc("GET "+requestsPath+"/{id}", func(w http.ResponseWriter, r *http.Request) { h.serveAnswer(w, r, gate) })
 	mux.HandleFunc("DELETE "+requestsPath+"/{id}", func(w http.ResponseWriter, r *http.Request) { h.serveWithdraw(w, r, gate) })
+	mux.HandleFunc("POST "+joinPath, func(w http.ResponseWriter, r *http.Request) { h.serveJoin(w, r, gate) })
 	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) { h.serveConnect(w, r, gate) })
 	mux.HandleFunc("DELETE "+devicePath, func(w http.ResponseWriter, r *http.Request) { h.serveLeave(w, r, gate) })
 	mux.HandleFunc("POST "+movesPath, func(w http.ResponseWriter, r *http.Request) { h.serveMove(w, r, gate) })
@@ -59,18 +60,26 @@ func (h *Home) ServeDescriptor(w http.ResponseWriter, _ *http.Request) {
 	respond.JSON(w, http.StatusOK, h.Descriptor())
 }
 
-func (h *Home) serveAsk(w http.ResponseWriter, r *http.Request) {
+func (h *Home) askOf(w http.ResponseWriter, r *http.Request) (askBody, bool) {
 	var b askBody
 	if raw, ok := respond.Body(w, r, maxBody); !ok || !respond.Decode(w, raw, &b) {
-		return
+		return askBody{}, false
 	}
 	b.Name, b.OS, b.Version = clean(b.Name), clean(b.OS), clean(b.Version)
 	if !ValidCoreID(b.CoreID) || b.Name == "" {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", "a link request needs the device's core_id (32 hex digits) and a name")
-		return
+		return askBody{}, false
 	}
 	if b.CoreID == h.self.CoreID {
 		respond.Error(w, http.StatusConflict, "conflict", "this is the pluxy asking: a pluxy cannot link to itself")
+		return askBody{}, false
+	}
+	return b, true
+}
+
+func (h *Home) serveAsk(w http.ResponseWriter, r *http.Request) {
+	b, ok := h.askOf(w, r)
+	if !ok {
 		return
 	}
 	reply, err := h.ask(b, server.ClientIP(r).String())
@@ -180,7 +189,7 @@ func (c *homeConn) poke() {
 }
 
 func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
-	var sentLeases, sentKeys, sentSettings uint64
+	var sentLeases, sentKeys, sentSettings, sentAddresses uint64
 	var sentLimit *[]string
 	for {
 		select {
@@ -200,6 +209,9 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
 		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysFor(limit))
 		if err == nil {
 			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, h.settingsFor(limit))
+		}
+		if err == nil {
+			err = sendCopy(ctx, h, c, &h.sharedAddresses, &sentAddresses, addressesOut)
 		}
 		if err != nil {
 			c.end("")
@@ -283,18 +295,19 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		c.end(EndedByHome)
 		return
 	}
+	defer func() {
+		replaced := h.disconnected(d.ID, c)
+		c.end("")
+		if !replaced {
+			log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
+		}
+	}()
 	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
 	if seq, _ := h.usageSeq(d.ID); c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
-		c.end("")
 		return
 	}
 	c.poke()
 	go h.sendShared(ctx, c, d.ID)
-	defer func() {
-		h.disconnected(d.ID, c)
-		c.end("")
-		log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
-	}()
 	_ = c.serve(ctx, h.fromDevice(c, d.ID), func() { c.touch(h.stamp()) })
 }
 
@@ -309,12 +322,12 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 				}
 			}
 			slices.Sort(kept)
-			h.setMissing(device, kept)
+			h.setMissing(c, device, kept)
 			return nil
 		}),
 		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),
 		msgStatus: on(func(_ context.Context, m statusMessage) error {
-			h.takeStatus(device, m)
+			h.takeStatus(c, device, m)
 			return nil
 		}),
 		msgLeasesAgain: func(context.Context, json.RawMessage) error {
