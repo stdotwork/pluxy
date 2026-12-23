@@ -4,7 +4,7 @@
     --b-meter-track: color-mix(in srgb, var(--px-color-text) 10%, transparent);
     display: grid;
     grid-template-columns: auto minmax(2.5rem, 1fr) var(--b-meter-value, 3.25ch) minmax(
-        var(--b-meter-reset, 5.5ch),
+        var(--b-meter-reset, 8.5ch),
         auto
       );
     grid-template-areas: "label bar value reset";
@@ -86,5 +86,19 @@
     color: var(--px-color-text-muted);
     font-size: 12px;
     white-space: nowrap;
+  }
+
+  .b-meter[data-stacked] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "bar bar"
+      "value reset";
+    row-gap: calc(var(--b-s) * 1.5);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .b-meter[data-stacked] .b-meter-value {
+    text-align: start;
   }
 }

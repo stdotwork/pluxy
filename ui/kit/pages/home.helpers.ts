@@ -1,20 +1,18 @@
 import type { Account } from "../api/accounts";
-import type { ClientKey } from "../api/config";
 import type { QuotaLimit } from "../api/quota";
 import type { SetupClient } from "../api/setup";
-import type { UsageBucket, UsageGroup } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import type { MemberWindow, PoolMember } from "../base/pool";
-import { poolMaths } from "../base/pool";
 import { type PlanLook, planAbout, planLook } from "../base/tiers";
 import {
   accountCondition,
   accountName,
+  type Billing,
   backWhen,
+  billingOf,
   type Condition,
   conditionUnchecked,
   type Group,
-  keyName,
   leftPercent,
   providerName,
   rowWindows,
@@ -25,7 +23,6 @@ import { isQuotaOnly } from "../parts/quotaOnly";
 import { keptAside, statusWord } from "../parts/status";
 import { failureGroupOf, failureWord } from "../states";
 import { strings } from "../strings";
-import { succeededPercent } from "./activity";
 import { servingKind } from "./routing.helpers";
 
 const t = strings("home.logic", {
@@ -69,6 +66,7 @@ const t = strings("home.logic", {
   weekly: "Weekly",
   monthly: "Monthly",
   api: "API",
+  notChecked: "Not checked",
 });
 
 export interface Counts {
@@ -454,31 +452,6 @@ export function verdictOf(input: {
   return { kind: "serving", tone: "good", headline: t("everythingServing") };
 }
 
-export interface Share {
-  id: string;
-  name: string;
-  requests: number;
-  failed: number;
-  extension?: string;
-  href: string;
-}
-
-export function byTool(
-  groups: UsageGroup[],
-  keys: ClientKey[] | undefined,
-  mask: (label: string) => string = (l) => l,
-): { shares: Share[]; named: boolean } {
-  const shares = groups.map((g) => ({
-    id: g.name,
-    name: keyName(g.name, keys, undefined, mask) ?? g.name,
-    requests: g.total_requests,
-    failed: g.failure_count,
-    href: `#/requests?key=${encodeURIComponent(g.name)}`,
-  }));
-  const named = groups.some((g) => !!keys?.find((k) => k.id === g.name)?.label?.trim());
-  return { shares, named };
-}
-
 export interface FailureGroup {
   word: string;
   model?: string;
@@ -518,11 +491,6 @@ export const DAYS = 7;
 export const weekStart = (_now?: Date) => `${DAYS}d`;
 
 export const usageQuery = (_now?: Date) => `since=${weekStart()}&bucket=1h`;
-
-export function successPercent(success: number, total: number): string | undefined {
-  if (total <= 0) return undefined;
-  return succeededPercent(success, total);
-}
 
 export interface ToolLine {
   text: string;
@@ -572,102 +540,118 @@ export function staleOf(reads: Read<unknown>[]): { at?: number; error?: string }
   return { at: times.length > 0 ? Math.min(...times) : undefined, error: stale[0]?.error };
 }
 
-export interface WindowGlance {
-  seconds: number;
-  label: string;
-  members: PoolMember[];
-  left?: number;
-  read: number;
-  refill?: { at: number; gain: number };
-  resetsAt?: number;
-}
-
-export type ProviderState = "out" | "low" | "ok" | "off" | "watch";
+export type ProviderState = "out" | "ok" | "off" | "watch";
 
 export interface ProviderGlance {
   provider: Provider;
-  main: Pool[];
-  aside: Pool[];
-  watched: Pool[];
+  members: Member[];
+  pools: Pool[];
   serving: number;
   counted: number;
-  live: boolean;
   state: ProviderState;
-  week?: { requests: number; failed: number };
 }
 
-export const LOW_LEFT = 20;
-
-export function windowGlance(w: PoolWindow, now: number): WindowGlance {
-  const maths = poolMaths(w.members, now);
-  const read = maths.segments.filter((x) => x.left !== undefined).length;
-  let resetsAt: number | undefined;
-  for (const m of w.members)
-    if (m.usedPercent !== undefined && m.resetsAt !== undefined && m.resetsAt > now)
-      resetsAt = Math.min(resetsAt ?? m.resetsAt, m.resetsAt);
-  const glance: WindowGlance = { seconds: w.seconds, label: w.label, members: w.members, read };
-  if (maths.left !== undefined) glance.left = maths.left;
-  if (maths.nextRefill && w.members.length > 1) glance.refill = maths.nextRefill;
-  if (resetsAt !== undefined) glance.resetsAt = resetsAt;
-  return glance;
-}
-
-export function glanceOf(
-  provider: Provider,
-  now: number,
-  week?: ReadonlyMap<string, { requests: number; failed: number }>,
-): ProviderGlance {
+export function glanceOf(provider: Provider): ProviderGlance {
   const main = provider.pools.filter((x) => x.serves);
-  const aside = provider.pools.filter((x) => !x.serves && !x.quotaOnly);
   const watched = provider.pools.filter((x) => x.quotaOnly);
-  const counted = main.flatMap((x) => x.members);
-  const live = counted.some((m) => m.condition.group !== "off");
-  const lefts = main.flatMap((x) => x.windows.map((w) => poolMaths(w.members, now).left));
+  const pools = main.length > 0 ? main : watched;
+  const live = main.flatMap((x) => x.members).filter((m) => m.condition.group !== "off");
   const state: ProviderState = provider.out
     ? "out"
     : main.length === 0 && watched.length > 0
       ? "watch"
-      : !live
+      : live.length === 0
         ? "off"
-        : lefts.some((l) => l !== undefined && l <= LOW_LEFT)
-          ? "low"
-          : "ok";
-  const glance: ProviderGlance = {
+        : "ok";
+  return {
     provider,
-    main,
-    aside,
-    watched,
+    pools,
+    members: pools
+      .flatMap((x) => x.members)
+      .filter((m) => m.condition.group !== "off" && m.condition.group !== "needs"),
     serving: main.reduce((n, x) => n + x.serving, 0),
-    counted: counted.length,
-    live,
+    counted: live.length,
     state,
   };
-  const used = week?.get(provider.extension);
-  if (used) glance.week = used;
-  return glance;
 }
 
-export interface DayCount {
-  day: number;
-  requests: number;
-  failed: number;
+export interface Seat {
+  member: Member;
+  turn?: "now" | "next";
+  left?: number;
+  label?: string;
+  resetsAt?: number;
+  word?: string;
+  back?: number;
+  access?: Billing;
 }
 
-export function dailyCounts(series: UsageBucket[], now: number, days = DAYS): DayCount[] {
-  const today = new Date(now);
-  const out: DayCount[] = Array.from({ length: days }, (_, i) => ({
-    day: new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1 - i)).getTime(),
-    requests: 0,
-    failed: 0,
-  }));
-  for (const b of series) {
-    const at = Date.parse(b.start);
-    if (Number.isNaN(at)) continue;
-    let slot: DayCount | undefined;
-    for (const d of out) if (d.day <= at) slot = d;
-    if (!slot) continue;
-    slot.requests += b.requests;
-    slot.failed += b.failure_count;
+export const SEATS_SHOWN = 6;
+
+export interface Seats {
+  shown: Seat[];
+  rest?: { count: number; serving: number; waiting: number; unchecked: number };
+}
+
+function tightest(member: Member, pools: readonly Pool[]): Pick<Seat, "left" | "label" | "resetsAt"> {
+  let best: Pick<Seat, "left" | "label" | "resetsAt"> = {};
+  for (const w of pools.flatMap((x) => x.windows)) {
+    const read = w.members.find((m) => m.id === member.account.id);
+    if (read?.usedPercent === undefined) continue;
+    const left = 100 - read.usedPercent;
+    if (best.left === undefined || left < best.left) best = { left, label: w.label, resetsAt: read.resetsAt };
   }
-  return out;
+  return best;
+}
+
+export function seatsOf(
+  glance: ProviderGlance,
+  turns: { places: ReadonlyMap<string, number>; next?: string; inUse: (a: Account) => boolean },
+): Seats {
+  const last = Number.MAX_SAFE_INTEGER;
+  const place = (m: Member) =>
+    m.condition.group === "serving" ? (turns.places.get(m.account.id) ?? last) : last;
+  const until = (m: Member) => m.condition.until ?? last;
+  const members = [...glance.members].sort(
+    (a, b) =>
+      Number(a.unchecked) - Number(b.unchecked) ||
+      Number(a.condition.group === "waiting") - Number(b.condition.group === "waiting") ||
+      place(a) - place(b) ||
+      until(a) - until(b) ||
+      (b.account.priority ?? 0) - (a.account.priority ?? 0) ||
+      a.name.localeCompare(b.name),
+  );
+  const alone = glance.counted <= 1;
+  const seat = (member: Member): Seat => {
+    const { account, condition } = member;
+    if (member.unchecked) return { member, word: t("notChecked") };
+    if (condition.group !== "serving")
+      return {
+        member,
+        word: statusWord(account, condition),
+        ...(condition.group === "waiting" ? { back: condition.until } : {}),
+      };
+    const using = !alone && turns.inUse(account);
+    const turn = using ? "now" : !alone && turns.next === account.id ? "next" : undefined;
+    const read = tightest(member, glance.pools);
+    return {
+      member,
+      ...(turn && { turn }),
+      ...read,
+      ...(read.left === undefined ? { access: billingOf(account) } : {}),
+    };
+  };
+  const seats = members.map(seat);
+  if (seats.length <= SEATS_SHOWN) return { shown: seats };
+  const picked = new Set(
+    [...seats].sort((a, b) => Number(b.turn === "now") - Number(a.turn === "now")).slice(0, SEATS_SHOWN),
+  );
+  const rest = { count: 0, serving: 0, waiting: 0, unchecked: 0 };
+  for (const { member } of seats.filter((s) => !picked.has(s))) {
+    rest.count++;
+    if (member.unchecked) rest.unchecked++;
+    else if (member.condition.group === "serving") rest.serving++;
+    else rest.waiting++;
+  }
+  return { shown: seats.filter((s) => picked.has(s)), rest };
 }

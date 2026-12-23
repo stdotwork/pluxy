@@ -11,7 +11,7 @@ export { Info } from "./info";
 export { KeyRow, Sparkline, sparkPoints } from "./keyRow";
 export type { Timers } from "./loading";
 export { MenuButton, type MenuItem } from "./menu";
-export { Meter, type MeterTone, resetShort } from "./meter";
+export { Meter, type MeterTone, resetWhen } from "./meter";
 export { PlanPill, ProviderPlanPill, StateChip, type Tone } from "./pill";
 export {
   leftOf,

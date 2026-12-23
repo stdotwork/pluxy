@@ -19,3 +19,11 @@ export function isLoopbackHost(host: string): boolean {
     return false;
   }
 }
+
+const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)|\.(local|lan|internal|home\.arpa)$/i;
+
+export function isLocalUrl(url: string | undefined): boolean {
+  if (!url || !URL.canParse(url)) return false;
+  const { hostname } = new URL(url);
+  return isLoopbackHost(hostname) || PRIVATE.test(hostname);
+}

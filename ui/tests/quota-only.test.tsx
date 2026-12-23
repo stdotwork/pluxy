@@ -104,7 +104,7 @@ test("Home counts quota-only accounts apart from those serving, and says so when
   expect(verdictOf({ counts: routableOff.counts, now: NOW }).kind).toBe("nothing-serving");
 });
 
-test("the Accounts page counts quota-only accounts apart from those serving, and groups them under Quota only", () => {
+test("the Accounts page counts quota-only accounts apart from those serving, and lists them after those", () => {
   const sections = sectionsOf({
     accounts: [account("a"), account("w", { quota_only: true })],
     windows: new Map(),
@@ -117,9 +117,9 @@ test("the Accounts page counts quota-only accounts apart from those serving, and
     ["Serving", 1],
     ["Quota only", 1],
   ]);
-  expect(sections[0]?.groups.map((g) => [g.title, g.lines.map((l) => l.account.id)])).toEqual([
-    ["Subscription", ["a"]],
-    ["Quota only", ["w"]],
+  expect(sections[0]?.groups.map((g) => [g.key, g.lines.map((l) => l.account.id)])).toEqual([
+    ["main", ["a"]],
+    ["quota", ["w"]],
   ]);
 });
 

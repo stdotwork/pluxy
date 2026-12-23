@@ -85,7 +85,7 @@ for (const theme of THEMES) {
       await open(page, theme, appearance);
       await goTo(page, "Home");
       await expect(page.locator('[data-part="home-status"][data-verdict="nothing-serving"]')).toBeVisible();
-      await expect(page.locator('[data-part="home-activity"]')).toBeVisible();
+      await expect(page.locator('[data-part="home-requests"]')).toBeVisible();
       await expect(page.locator('[data-part="home-quota"]')).toBeVisible();
       const parts = page.locator(
         [
@@ -93,11 +93,12 @@ for (const theme of THEMES) {
           ".home-section-title",
           ".home-section-link",
           ".hq-name",
-          ".hq-meta",
-          ".ha-col-title",
-          ".ha-figures dt",
-          ".ha-row-name",
-          ".ha-row-count",
+          ".serving-words",
+          ".hq-seat-name",
+          ".hq-seat-note",
+          ".hr-name",
+          ".hr-model",
+          ".hr-time",
         ].join(", "),
       );
       const measured = await measureContrast(parts);

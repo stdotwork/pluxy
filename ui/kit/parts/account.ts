@@ -3,6 +3,7 @@ import type { ClientKey } from "../api/config";
 import type { Package } from "../api/packages";
 import type { QuotaLimit } from "../api/quota";
 import type { UsageEvent } from "../api/usageEvents";
+import { isLocalUrl } from "../loopback";
 import { packageName } from "../nav";
 import { stateText } from "../states";
 import { strings } from "../strings";
@@ -11,6 +12,8 @@ import { providerTitle } from "./providers";
 
 const t = strings("parts.account", {
   needsYou: "Needs you",
+  paidPerUse: "Paid per use",
+  runsLocally: "Runs locally",
   waiting: "Waiting",
   serving: "Serving",
   turnedOff: "Turned off",
@@ -211,6 +214,13 @@ export function accountReason(a: Account, c: Condition, now = Date.now()): strin
 
 export const accountHref = (id: string, under?: string) =>
   `#/accounts/${encodeURIComponent(id)}${under ? `/${under}` : ""}`;
+
+export type Billing = "paid" | "local";
+
+export const billingOf = (a: Pick<Account, "kind" | "endpoint">): Billing | undefined =>
+  a.kind !== "api_key" ? undefined : isLocalUrl(a.endpoint) ? "local" : "paid";
+
+export const billingWord = (billing: Billing) => t(billing === "local" ? "runsLocally" : "paidPerUse");
 
 export interface Fix {
   label: string;

@@ -39,12 +39,14 @@ import {
   verdictOf,
   weekStart,
 } from "./home.helpers";
-import { Activity } from "./homeActivity";
 import { QuotaList } from "./homeQuota";
+import { HomeRequests } from "./homeRequests";
 import { StaleToolsNotice } from "./network";
 import { notSignedIn } from "./notSignedIn";
+import { finishedEvent, withNewer } from "./requestsLive";
 import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
+import { useInUse, useTurns } from "./turns";
 
 const HOME_KINDS = 4;
 
@@ -80,6 +82,7 @@ export const EVENT_SETTLE_MS = 250;
 export const QUOTA_AFTER_MS = 1_000;
 export const COUNTS_AFTER_MS = 10_000;
 export const FAILED_READ = 200;
+export const LATEST_READ = 40;
 const NEEDS_SHOWN = 3;
 
 interface Round {
@@ -87,6 +90,7 @@ interface Round {
   status: Read<Status>;
   week: Read<UsageSummary>;
   failed: Read<UsageEvent[]>;
+  latest: Read<UsageEvent[]>;
 }
 
 const LOADING: Round = {
@@ -94,6 +98,7 @@ const LOADING: Round = {
   status: { phase: "loading" },
   week: { phase: "loading" },
   failed: { phase: "loading" },
+  latest: { phase: "loading" },
 };
 
 function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T> {
@@ -105,7 +110,7 @@ function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T>
 const unreachable = (): Reply<never> => ({ status: 0, error: { code: "unreachable", message: "" } });
 
 type Part = keyof Round;
-const PARTS: readonly Part[] = ["accounts", "status", "week", "failed"];
+const PARTS: readonly Part[] = ["accounts", "status", "week", "failed", "latest"];
 
 function useRound() {
   const { api, unauthorized } = useKit();
@@ -118,7 +123,7 @@ function useRound() {
       live.current = false;
     };
   }, []);
-  const asked = useRef<Record<Part, number>>({ accounts: 0, status: 0, week: 0, failed: 0 });
+  const asked = useRef<Record<Part, number>>({ accounts: 0, status: 0, week: 0, failed: 0, latest: 0 });
   const readParts = useCallback(
     async (parts: readonly Part[]): Promise<void> => {
       let refused = false;
@@ -151,6 +156,13 @@ function useRound() {
           "failed",
           () => api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ),
           (prev, r) => ({ failed: settle(prev.failed, r, (b) => b.events ?? []) }),
+        ),
+        read(
+          "latest",
+          () => api.usageEventsBefore({ since: weekStart() }, 0, LATEST_READ),
+          (prev, r) => ({
+            latest: settle(prev.latest, r, (b) => withNewer(b.events ?? [], prev.latest.data ?? [])),
+          }),
         ),
       ]);
     },
@@ -198,7 +210,18 @@ function useRound() {
     if (signal.kind !== "event" || document.visibilityState !== "visible") return;
     const { type } = signal.event;
     if (type === "quota.updated") return readAfter(type, QUOTA_AFTER_MS, ["accounts"]);
-    if (type === "request.finished") return readAfter(type, COUNTS_AFTER_MS, ["week", "failed"]);
+    if (type === "request.finished") {
+      const finished = finishedEvent(signal.event);
+      if (finished)
+        setRound((prev) => ({
+          ...prev,
+          latest: {
+            ...prev.latest,
+            data: withNewer(prev.latest.data ?? [], [finished]).slice(0, LATEST_READ),
+          },
+        }));
+      return readAfter(type, COUNTS_AFTER_MS, ["week", "failed"]);
+    }
     clearTimeout(settling.current);
     settling.current = setTimeout(() => void again(), EVENT_SETTLE_MS);
   });
@@ -410,12 +433,14 @@ function NoAccounts(props: { setup?: Setup }) {
 export function HomePage() {
   const { api } = useKit();
   const p = usePrivacy();
-  const naming = useNaming();
   const { round, again } = useRound();
+  const naming = useNaming(round.accounts.data);
   const { setup, keys, packages, settings, readSettings } = useOnce();
   const now = useNow(30_000);
-  const { accounts, status, week, failed } = round;
+  const { accounts, status, week, failed, latest } = round;
   const list = accounts.data;
+  const using = useInUse(!!list?.length, latest.data);
+  const turns = useTurns(week.data?.models, list);
   const running = runningExtensions(status.data);
   const statusFailed = status.phase === "failed" && status.data === undefined;
   const grouped =
@@ -502,7 +527,7 @@ export function HomePage() {
     week: record?.enabled ? { total: record.total_requests, failed: record.failure_count } : undefined,
     now,
   });
-  const stale = staleOf([accounts, status, week, failed]);
+  const stale = staleOf([accounts, status, week, failed, latest]);
   const config = status.data;
   const refusedConfig =
     config && config.desired.revision !== config.active.revision ? config.desired : undefined;
@@ -534,12 +559,20 @@ export function HomePage() {
         />
         <Alert verdict={verdict} />
         <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
-        <QuotaList providers={providers} unsigned={notSignedIn(packages, list)} now={now} />
+        <QuotaList
+          providers={providers}
+          unsigned={notSignedIn(packages, list)}
+          turns={turns}
+          inUse={using.has}
+          now={now}
+        />
         <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
-        <Activity
+        <HomeRequests
           week={week}
+          latest={latest}
           failed={failed}
-          keys={keys}
+          running={using.running}
+          names={{ account: naming.byId, keys, packages }}
           clients={setup?.found.clients}
           onRetry={again}
           now={now}

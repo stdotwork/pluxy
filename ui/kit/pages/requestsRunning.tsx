@@ -55,7 +55,7 @@ export function runningFor(startedAt: number, now: number): string {
   return seconds < 60 ? t("seconds", { count: seconds }) : timeTaken(seconds * 1_000);
 }
 
-function useSeconds() {
+export function useSeconds() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1_000);

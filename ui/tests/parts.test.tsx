@@ -28,6 +28,7 @@ import {
 import { backWhen, providerName } from "../kit/parts/account";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { failureWord, stateText } from "../kit/states";
+import { formatTime } from "../kit/time";
 import { ConfirmButton, type Kit, KitContext, type Loaded, Switch } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
@@ -456,7 +457,7 @@ test("each limit is the shared meter: what is left, neutral from 20%, amber unde
   expect(seven).toContain("width:7%");
   expect(attr(seven, "aria-label")).toBe("5h: 7% left");
   expect(attr(seven, "aria-valuetext")).toMatch(/^7% left, Resets in 1h 25m, /);
-  expect(plain(seven)).toBe("5h7%1h 25m");
+  expect(plain(seven)).toBe(`5h7%${formatTime(NOW + 85 * 60_000, "clock")}`);
   const half = limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 42 }]);
   expect(half).toContain('data-tone="ok"');
   expect(half).toContain("width:58%");

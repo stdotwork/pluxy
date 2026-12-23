@@ -612,8 +612,8 @@ test("the page renders the header mark, plan pill, full-width limits with resets
     expect.arrayContaining(["How pluxy uses it", "Quota", "This week"]),
   );
   expect(meters(page.root)).toEqual([
-    ["5-hour limit: 18% left", "18%", "2h"],
-    ["Weekly limit: 80% left", "80%", "3d"],
+    ["5-hour limit: 18% left", "18%", formatTime(now + 2 * 3600_000, "clock")],
+    ["Weekly limit: 80% left", "80%", formatTime(now + 3 * 86_400_000, "weekday")],
   ]);
   expect(page.text()).not.toMatch(/at this pace|runs out (at|in|within) /i);
   expect(page.text()).toContain("$42.10 left");
@@ -639,8 +639,8 @@ test("an exhausted account keeps both limits", async () => {
   );
   expect(page.text()).toContain("Limit used up");
   expect(meters(page.root)).toEqual([
-    ["5-hour limit: 0% left", "0%", "1h"],
-    ["Weekly limit: 10% left", "10%", "3d"],
+    ["5-hour limit: 0% left", "0%", formatTime(now + hour, "clock")],
+    ["Weekly limit: 10% left", "10%", formatTime(now + 72 * hour, "weekday")],
   ]);
   expect(page.text()).not.toContain("Running out fast");
 });

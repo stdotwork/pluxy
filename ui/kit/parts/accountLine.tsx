@@ -3,18 +3,19 @@ import type { Account } from "../api/accounts";
 import { Button, LinkButton, Meter, PlanPill, StateChip } from "../base";
 import type { PoolMember } from "../base/pool";
 import type { PlanLook } from "../base/tiers";
-import { Icon } from "../icons";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { useKit } from "../ui";
-import { accountHref } from "./account";
+import { accountHref, type Billing, billingOf, billingWord } from "./account";
 import { keepWindow, type Outcome, useOutcome } from "./hooks";
 import { providerId } from "./providers";
 import { type AccountStatus, type FixRun, type StatusFix, statusTone } from "./status";
 
 const t = strings("parts.accountLine", {
   checked: "Checked just now",
-  paidPerUse: "Paid per use",
+  now: "In use",
+  next: "Next",
+  nextFor: "Next for {model}",
   fromHome: "From your home",
   moving: "Moving to your home: not refreshed until it confirms",
   movingKey: "Moving to your home: waiting for it to confirm",
@@ -121,22 +122,15 @@ export function FixButton(props: {
 }
 
 export function StatusMark(props: { group: AccountStatus["group"] }) {
-  const tone = statusTone(props.group);
   return (
     <span
-      class="al-mark"
+      class="b-chip al-mark"
       data-part="account-state-mark"
-      data-tone={tone}
+      data-tone={statusTone(props.group)}
       data-group={props.group}
       aria-hidden="true"
     >
-      {props.group === "waiting" ? (
-        <Icon name="clock" size={14} />
-      ) : props.group === "needs" ? (
-        <Icon name="alert" size={14} />
-      ) : (
-        <span class="al-mark-dot" />
-      )}
+      <span class="b-chip-dot" />
     </span>
   );
 }
@@ -158,34 +152,66 @@ export interface LineWindow {
   member?: PoolMember;
 }
 
-const SAID = new Set<AccountStatus["group"]>(["needs", "waiting", "unchecked"]);
+export type Turn = "now" | "next";
 
-export function StatusLine(props: { status: AccountStatus; ids: readonly string[]; chip?: boolean }) {
+const SAID = new Set<AccountStatus["group"]>(["needs", "waiting", "unchecked", "serving"]);
+
+export function StateWord(props: {
+  status: AccountStatus;
+  turn?: Turn;
+  model?: string;
+  ids: readonly string[];
+}) {
   const p = usePrivacy();
-  const s = props.status;
+  const { status: s, turn } = props;
   const sentence = s.sentence ? p.text(s.sentence, props.ids) : undefined;
+  const title = turn === "next" && props.model ? t("nextFor", { model: props.model }) : sentence;
   return (
-    <span class="al-status" data-part="account-status" title={sentence}>
-      {props.chip !== false && <StateChip tone={statusTone(s.group)}>{s.word}</StateChip>}
-      {sentence && SAID.has(s.group) && <span class="al-sentence">{sentence}</span>}
+    <span class="al-state" data-part="account-status" data-group={s.group} data-turn={turn} title={title}>
+      <StateChip tone={statusTone(s.group)}>{turn ? t(turn) : s.word}</StateChip>
+    </span>
+  );
+}
+
+export function StatusSentence(props: { status: AccountStatus; ids: readonly string[] }) {
+  const p = usePrivacy();
+  const { group, sentence } = props.status;
+  if (!sentence || !SAID.has(group)) return null;
+  const words = p.text(sentence, props.ids);
+  return (
+    <span class="al-sentence" title={words}>
+      {words}
     </span>
   );
 }
 
 export type WindowsState = "reading" | "read" | "none";
 
-export function plainLine(input: { requests?: number; key: boolean; windows: WindowsState }): string {
-  const { requests } = input;
+export function plainLine(input: { requests?: number; billing?: Billing; windows: WindowsState }): string {
+  const { requests, billing } = input;
   const used =
     requests === undefined
       ? undefined
       : requests === 0
         ? t("noRequestsWeek")
         : t("requestsWeek", { count: requests, n: requests.toLocaleString() });
-  if (input.key) return [t("paidPerUse"), used].filter(Boolean).join(" · ");
+  if (billing) return [billingWord(billing), used].filter(Boolean).join(" · ");
   if (input.windows === "reading") return t("reading");
   return used ?? t("notReadYet");
 }
+
+export type LineBody = "windows" | "sentence" | "plain";
+
+export function lineBody(s: AccountStatus, windows: readonly LineWindow[]): LineBody {
+  const read = windows.some((w) => w.member?.usedPercent !== undefined);
+  if (s.kind === "exhausted" && read) return "windows";
+  if (s.sentence && SAID.has(s.group)) return "sentence";
+  if (s.group === "serving" || s.group === "aside") return windows.length > 0 ? "windows" : "plain";
+  return "sentence";
+}
+
+export const lineFix = (s: AccountStatus, body: LineBody): StatusFix | undefined =>
+  s.kind === "kept_aside" || (s.kind === "exhausted" && body === "windows") ? undefined : s.fix;
 
 export interface LineSelect {
   checked: boolean;
@@ -194,10 +220,29 @@ export interface LineSelect {
   onChange: (on: boolean) => void;
 }
 
-export function AccountLine(props: {
+export function LinePick(props: { select: LineSelect }) {
+  const { select } = props;
+  return (
+    <label class="al-pick">
+      <input
+        type="checkbox"
+        class="b-check"
+        data-part="select"
+        aria-label={select.label}
+        checked={select.checked}
+        disabled={select.disabled}
+        onChange={(e) => select.onChange(e.currentTarget.checked)}
+      />
+    </label>
+  );
+}
+
+export interface LineProps {
   account: Account;
   name: string;
   status: AccountStatus;
+  turn?: Turn;
+  model?: string;
   plan?: PlanLook;
   windows: LineWindow[];
   windowsState: WindowsState;
@@ -206,88 +251,67 @@ export function AccountLine(props: {
   quietFix?: boolean;
   run: RunFix;
   select?: LineSelect;
-}) {
+}
+
+export function LineBodyText(props: LineProps & { body: LineBody; ids: readonly string[] }) {
+  const { account: a, body, now } = props;
+  return (
+    <span class="al-body">
+      {body === "windows" ? (
+        <span class="al-windows">
+          {props.windows.map((w) => (
+            <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} />
+          ))}
+        </span>
+      ) : body === "plain" ? (
+        <span class="al-plain">
+          {plainLine({
+            requests: props.status.kind === "quota_only" ? undefined : props.requests,
+            billing: billingOf(a),
+            windows: props.windowsState,
+          })}
+        </span>
+      ) : (
+        <StatusSentence status={props.status} ids={props.ids} />
+      )}
+      {a.moving && (
+        <span class="al-moving" data-part="account-moving">
+          {t(a.kind === "api_key" ? "movingKey" : "moving")}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function AccountLine(props: LineProps) {
   const a = props.account;
   const s = props.status;
-  const href = accountHref(a.id);
   const ids = [...accountIdentities(a), a.id];
-  const quiet = (s.kind === "serving" || s.kind === "kept_aside") && !s.sentence;
-  const hasReading = props.windows.some((w) => w.member?.usedPercent !== undefined);
-  const waitingBars = s.group === "waiting" && hasReading && props.windows.length > 0;
-  const bars = ((quiet || s.kind === "quota_only") && props.windows.length > 0) || waitingBars;
-  const plain = (quiet || s.kind === "quota_only") && props.windows.length === 0;
-  const noted = !quiet && s.kind !== "quota_only";
+  const body = lineBody(s, props.windows);
+  const fix = lineFix(s, body);
   return (
     <li
       class="al-row"
       data-part="account-row"
       data-group={s.group}
       data-status={s.kind}
-      data-bars={bars ? "" : undefined}
-      data-noted={noted ? "" : undefined}
+      data-body={body}
       data-selected={props.select?.checked ? "" : undefined}
       style={{ "--b-colour": providerColour(a.extension) }}
     >
-      {props.select && (
-        <label class="al-pick">
-          <input
-            type="checkbox"
-            class="b-check"
-            data-part="select"
-            aria-label={props.select.label}
-            checked={props.select.checked}
-            disabled={props.select.disabled}
-            onChange={(e) => props.select?.onChange(e.currentTarget.checked)}
-          />
-        </label>
-      )}
+      {props.select && <LinePick select={props.select} />}
       <span class="al-who">
-        <StatusMark group={s.group} />
-        <a class="al-name" href={href} title={props.name}>
+        <a class="al-name" href={accountHref(a.id)} title={props.name}>
           {props.name}
         </a>
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
-        {s.kind === "quota_only" && <StateChip tone="muted">{s.word}</StateChip>}
         {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
       </span>
-      {bars ? (
-        <span class="al-body">
-          <span class="al-windows">
-            {!noted && s.kind !== "quota_only" && <span class="sr-only">{s.word}. </span>}
-            {props.windows.map((w) => (
-              <MiniWindow key={w.seconds} label={w.label} member={w.member} now={props.now} />
-            ))}
-          </span>
-        </span>
-      ) : (
-        plain && (
-          <span class="al-body">
-            <span class="al-plain">
-              <span class="sr-only">{s.word}. </span>
-              {plainLine({
-                requests: s.kind === "quota_only" ? undefined : props.requests,
-                key: a.kind === "api_key",
-                windows: props.windowsState,
-              })}
-            </span>
-          </span>
-        )
-      )}
-      {(noted || a.moving || (s.fix && !noted)) && (
-        <span class="al-note">
-          {noted && (
-            <StatusLine status={s} ids={ids} chip={s.kind !== "serving" && s.kind !== "kept_aside"} />
-          )}
-          <span class="al-act">
-            {a.moving && (
-              <span class="al-moving" data-part="account-moving">
-                {t(a.kind === "api_key" ? "movingKey" : "moving")}
-              </span>
-            )}
-            {s.fix && (
-              <FixButton account={a} fix={s.fix} name={props.name} quiet={props.quietFix} run={props.run} />
-            )}
-          </span>
+      <StateWord status={s} turn={props.turn} model={props.model} ids={ids} />
+      <LineBodyText {...props} body={body} ids={ids} />
+      {fix && (
+        <span class="al-act">
+          <FixButton account={a} fix={fix} name={props.name} quiet={props.quietFix} run={props.run} />
         </span>
       )}
     </li>

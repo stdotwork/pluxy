@@ -78,12 +78,11 @@ async function addSamples(page: Page) {
     stale.className = "home";
     stale.dataset.stale = "";
     stale.innerHTML =
-      '<section class="hq-card"><span class="hq-card-name">Serving</span><span class="hq-mini-left">58%</span><span class="hq-provider-count">2 of 3 serving</span></section>';
+      '<a class="hq-row"><span class="hq-name">Serving</span><span class="serving-words">2 of 3 serving</span><span class="hq-turn" data-turn="now">In use</span></a>';
     host.append(stale);
     const off = document.createElement("div");
     off.className = "home";
-    off.innerHTML =
-      '<section class="hq-card" data-group="off"><a class="hq-card-head"><span class="hq-card-name">Turned off</span></a></section>';
+    off.innerHTML = '<a class="hq-row" data-state="off"><span class="hq-name">Turned off</span></a>';
     host.append(off);
     document.querySelector("main")?.prepend(host);
   }, PLAN_STEPS);
@@ -157,10 +156,10 @@ for (const theme of THEMES) {
           '#look-samples .b-plan[data-tier="20"]',
           '#look-samples .b-plan[data-tier="free"]',
           "#look-samples .provider-mark[data-initial]",
-          "#look-samples .home[data-stale] .hq-card-name",
-          "#look-samples .home[data-stale] .hq-mini-left",
-          "#look-samples .home[data-stale] .hq-provider-count",
-          '#look-samples .hq-card[data-group="off"] .hq-card-name',
+          "#look-samples .home[data-stale] .hq-name",
+          "#look-samples .home[data-stale] .serving-words",
+          "#look-samples .home[data-stale] .hq-turn",
+          '#look-samples .hq-row[data-state="off"] .hq-name',
         ].join(", "),
       );
       const measured = await measureContrast(parts);
@@ -283,9 +282,7 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
     });
 
-    test(`Home's quota fills, activity bars and status shapes stand out from what they sit on: ${name}`, async ({
-      page,
-    }) => {
+    test(`the quota fills stand out from their tracks: ${name}`, async ({ page }) => {
       await open(page, theme, appearance);
       await addSamples(page);
       await page.evaluate(() => {
@@ -312,32 +309,22 @@ for (const theme of THEMES) {
         stale.dataset.stale = "";
         host?.append(stale);
         meter(stale, "stale", "ok");
-        const day = document.createElement("span");
-        day.className = "ha-day-bar";
-        day.dataset.sample = "activity day";
-        day.style.width = "24px";
-        day.style.height = "24px";
-        box?.append(day);
       });
       const results = await page.evaluate(`(() => {
         ${rgbScript()}
         const out = [];
         const shown = (el, under) => over(withOpacity(rgb(getComputedStyle(el).backgroundColor), effOpacity(el)), under);
         for (const sample of document.querySelectorAll("#look-samples [data-sample]")) {
-          const bar = sample.classList.contains("b-meter") ? sample.querySelector(".b-meter-bar") : sample;
+          const bar = sample.querySelector(".b-meter-bar");
           const under = bgOf(bar.parentElement);
           const trackColour = shown(bar, under);
-          if (sample.classList.contains("b-meter")) {
-            const fill = shown(bar.firstElementChild, trackColour);
-            out.push({ what: "quota fill (" + sample.dataset.sample + ") on its track", ratio: ratio(fill, trackColour) });
-          } else {
-            out.push({ what: sample.dataset.sample + " on its card", ratio: ratio(trackColour, under) });
-          }
+          const fill = shown(bar.firstElementChild, trackColour);
+          out.push({ what: "quota fill (" + sample.dataset.sample + ") on its track", ratio: ratio(fill, trackColour) });
         }
         return out;
       })()`);
       const list = results as { what: string; ratio: number }[];
-      expect(list).toHaveLength(5);
+      expect(list).toHaveLength(4);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });
