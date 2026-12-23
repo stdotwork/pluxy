@@ -1623,8 +1623,8 @@ func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
 		msg = fmt.Sprintf("account %q cannot serve model %q: its provider refused its sign-in or key", pin, model)
 	}
 	msg += "; sign in again or enter a new key"
-	if retry.After(now) {
-		msg += fmt.Sprintf(" (pluxy tries again in %s)", llm.WholeSeconds(retry.Sub(now)))
+	if left := TimeLeft(retry, now); left > 0 {
+		msg += fmt.Sprintf(" (pluxy tries again in %s)", llm.WholeSeconds(left))
 	}
 	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, ProviderCode: "account_signed_out", Message: msg}
 }
