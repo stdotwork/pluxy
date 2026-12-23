@@ -808,8 +808,8 @@ func TestEveryAccountBannedAnswersWithTheBan(t *testing.T) {
 	if last.Type != llm.EventError || last.Error == nil || last.Error.Code != llm.CodeAccountClosed {
 		t.Fatalf("second request = %+v, want the ban", last.Error)
 	}
-	if last.Error.Message != "Your account has been suspended." {
-		t.Errorf("second request's message = %q, want the provider's words", last.Error.Message)
+	if !strings.HasSuffix(last.Error.Message, "The provider said: Your account has been suspended.") {
+		t.Errorf("second request's message = %q, want it to end with the provider's words", last.Error.Message)
 	}
 	h.wantAttempts("a")
 }

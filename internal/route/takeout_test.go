@@ -243,6 +243,44 @@ func TestEveryAccountParkedAnswersWithTheFix(t *testing.T) {
 	h.wantAttempts()
 }
 
+func TestEveryAccountRefusedByItsProviderAnswersWithTheWayBack(t *testing.T) {
+	refusedFor := func(words string) script {
+		return fail(llm.Error{Code: llm.CodePermission, Status: 402, Retryable: true, Scope: llm.ScopeCredential, Message: words})
+	}
+	for _, c := range []struct {
+		name   string
+		a, b   script
+		pin    string
+		later  time.Duration
+		status int
+		code   string
+		want   string
+	}{
+		{name: "every account", a: closed(), b: refusedFor("Payment overdue."), status: 403, code: llm.CodeAccountClosed,
+			want: `no account can serve model "m": pluxy took out every account that serves it, because the provider kept refusing them; fix it with the provider, then run pluxy account enable (pluxy checks again in 1h0m0s). The provider said: Your account has been suspended.`},
+		{name: "the account the request asked for", a: closed(), b: ok(), pin: "a", later: 20 * time.Minute, status: 403, code: llm.CodeAccountClosed,
+			want: `account "a" cannot serve model "m": pluxy took it out, because its provider kept refusing it; fix it with the provider, then run pluxy account enable (pluxy checks again in 40m0s). The provider said: Your account has been suspended.`},
+		{name: "a refusal beside a refused sign-in", a: keyRefused(), b: refusedFor("Payment overdue."), status: 402, code: llm.CodePermission,
+			want: `no account can serve model "m": pluxy took out every account that serves it, because the provider kept refusing them; fix it with the provider, then run pluxy account enable (pluxy checks again in 30m0s). The provider said: Payment overdue.`},
+		{name: "a refusal without words", a: refusedFor(""), b: refusedFor(""), status: 402, code: llm.CodePermission,
+			want: `no account can serve model "m": pluxy took out every account that serves it, because the provider kept refusing them; fix it with the provider, then run pluxy account enable (pluxy checks again in 1h0m0s)`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+			h.on("a", c.a)
+			h.on("b", c.b)
+			h.takeOut("m")
+			h.now = h.now.Add(c.later)
+			h.attempts = nil
+			e := lastError(t, h.run(Request{LLM: llm.Request{Model: "m"}, Pin: c.pin}))
+			if e.Message != c.want || e.Status != c.status || e.Code != c.code {
+				t.Errorf("reply %d %s %q\nwant %d %s %q", e.Status, e.Code, e.Message, c.status, c.code, c.want)
+			}
+			h.wantAttempts()
+		})
+	}
+}
+
 func TestAParkKeepsItsClassAndEvidenceAcrossARestart(t *testing.T) {
 	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
 	h.on("a", keyRefused())

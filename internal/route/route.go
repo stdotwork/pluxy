@@ -1585,12 +1585,11 @@ func (c *call) banned() *llm.Error {
 		if e == nil {
 			return nil
 		}
-		if reason == nil {
+		if reason == nil || signedOut && class != outSignIn {
 			reason = e
 		}
-		if class != outSignIn {
-			signedOut = false
-		} else if !check.IsZero() && (retry.IsZero() || check.Before(retry)) {
+		signedOut = signedOut && class == outSignIn
+		if !check.IsZero() && (retry.IsZero() || check.Before(retry)) {
 			retry = check
 		}
 	}
@@ -1600,8 +1599,24 @@ func (c *call) banned() *llm.Error {
 	if signedOut {
 		return signedOutError(c.req.LLM.Model, c.req.Pin, retry, c.r.now())
 	}
-	ban := *reason
-	return &ban
+	return refusedError(c.req.LLM.Model, c.req.Pin, reason, retry, c.r.now())
+}
+
+func refusedError(model, pin string, reason *llm.Error, check, now time.Time) *llm.Error {
+	msg := fmt.Sprintf("no account can serve model %q: pluxy took out every account that serves it, because the provider kept refusing them", model)
+	if pin != "" {
+		msg = fmt.Sprintf("account %q cannot serve model %q: pluxy took it out, because its provider kept refusing it", pin, model)
+	}
+	msg += "; fix it with the provider, then run pluxy account enable"
+	if check.After(now) {
+		msg += fmt.Sprintf(" (pluxy checks again in %s)", llm.WholeSeconds(check.Sub(now)))
+	}
+	if reason.Message != "" {
+		msg += ". The provider said: " + reason.Message
+	}
+	e := *reason
+	e.Message = msg
+	return &e
 }
 
 const (
