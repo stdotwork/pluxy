@@ -559,6 +559,64 @@ func TestBackoffWithoutRetryAfter(t *testing.T) {
 	}
 }
 
+func TestBackoffWhileOtherRequestsSucceed(t *testing.T) {
+	limited := &llm.Error{Code: llm.CodeRateLimit, Status: 429, Retryable: true, Message: "too many concurrent requests"}
+	start := func() (*State, *Account, func(now time.Time) uint64) {
+		st, a := NewState(), &Account{ID: "a"}
+		st.rand = func() float64 { return 0 }
+		return st, a, func(now time.Time) uint64 {
+			seq, ok := st.reserve(a, "m", now)
+			if !ok {
+				t.Fatalf("no request could be sent at %v", now)
+			}
+			return seq
+		}
+	}
+
+	t.Run("a request sent after the last refusal succeeds", func(t *testing.T) {
+		st, a, send := start()
+		now := time.Unix(1_800_000_000, 0)
+		for round := range 6 {
+			served := []uint64{send(now), send(now), send(now)}
+			refused := []uint64{send(now), send(now), send(now)}
+			for i := range refused {
+				st.failure(a, "m", refused[i], limited, now, 0)
+				st.success(a, "m", served[i], now)
+			}
+			until, _, _ := st.availability(a, "m", now)
+			if d := until.Sub(now); d != limitBackoffBase/2 {
+				t.Fatalf("round %d: held back %v, want %v: requests keep succeeding", round+1, d, limitBackoffBase/2)
+			}
+			for _, seq := range append(served, refused...) {
+				st.end(a, seq)
+			}
+			now = until
+		}
+	})
+
+	t.Run("only a request sent before the last refusal succeeds", func(t *testing.T) {
+		st, a, send := start()
+		now := time.Unix(1_800_000_000, 0)
+		var old []uint64
+		for range 6 {
+			old = append(old, send(now))
+		}
+		var got []time.Duration
+		for i := range 4 {
+			st.failure(a, "m", send(now), limited, now, 0)
+			until, _, _ := st.availability(a, "m", now)
+			got = append(got, until.Sub(now))
+			if i > 0 {
+				st.success(a, "m", old[i], now)
+			}
+			now = until
+		}
+		if want := []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second}; !slices.Equal(got, want) {
+			t.Errorf("held back %v, want %v: nothing sent since the refusals began has succeeded", got, want)
+		}
+	})
+}
+
 func TestScopes(t *testing.T) {
 	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Endpoint: "e"}, Account{ID: "b", Endpoint: "e"}, Account{ID: "c"})
 	h.on("a", fail(llm.Error{Code: llm.CodeRateLimit, Retryable: true, Scope: llm.ScopeModel, RetryAfterMS: 60_000}), ok())

@@ -2817,7 +2817,7 @@ before core sends the next. A strategy's call:
 | `strategy.model` | The model the accounts are asked for: the client's, or the current step's of a chain or a virtual model. |
 | `strategy.reason`, `strategy.failed` | `first` for the request's first account; `retry` after an attempt failed, with `failed`: that attempt's `model`, `account` and `code`. |
 | `strategy.request`, `model.request` | The client's request without its content, as a [hook call](#hook-connections)'s `request`. |
-| `strategy.candidates` | The accounts core would choose between now, always at least two: the highest priority of the step, not cooling down, not at their concurrency limit and not tried yet by this request. Each has `id` (its public ID, as replies and hooks name it), `provider`, `kind` (its credential's kind), `model` (its name upstream), `priority`, `weight`, `active` (requests it serves now) and, when core has a quota reading, `plan`, `plan_tier`, `limits` (as a [quota](#quota) result's) and `quota_at` (when it was read, Unix seconds). Never a credential. |
+| `strategy.candidates` | The accounts core would choose between now, always at least two: the highest priority of the step, not cooling down, not at their concurrency limit, not tried yet by this request, and not resting after a timeout while another account can take it. Each has `id` (its public ID, as replies and hooks name it), `provider`, `kind` (its credential's kind), `model` (its name upstream), `priority`, `weight`, `active` (requests it serves now) and, when core has a quota reading, `plan`, `plan_tier`, `limits` (as a [quota](#quota) result's) and `quota_at` (when it was read, Unix seconds). Never a credential. |
 
 A virtual model's call has `"kind": "model"` and a `model` object:
 

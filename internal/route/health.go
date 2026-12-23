@@ -141,7 +141,7 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 		}
 		for i := range st.blocks {
 			b := &st.blocks[i]
-			if !b.until.After(now) || i == kindIndex(blockRateLimit) && !reset.IsZero() {
+			if !b.running(now) || i == kindIndex(blockRateLimit) && !reset.IsZero() {
 				continue
 			}
 			if b.reason != nil && b.reason.Code == llm.CodeNotFound {
@@ -161,6 +161,9 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	}
 	if held && (top == nil || paid.After(top.until)) {
 		return Health{State: HealthExhausted, Source: SourceProvider, Why: paidUsageWhy, Until: &paid, Action: ActionAllowPaid}
+	}
+	if out, ok := s.restHealth(&a, now); ok && top == nil {
+		return out
 	}
 	if top == nil {
 		out := Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
