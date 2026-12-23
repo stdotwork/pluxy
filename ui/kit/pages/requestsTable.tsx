@@ -340,17 +340,13 @@ function RunLines(props: {
     <FigureCells events={run.events} priced={priced} />
   );
   if (!many)
-    return (
+    return line(
+      e,
+      false,
       <>
-        {line(
-          e,
-          false,
-          <>
-            {asked}
-            {figures}
-          </>,
-        )}
-      </>
+        {asked}
+        {figures}
+      </>,
     );
   return (
     <>
