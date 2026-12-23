@@ -72,6 +72,7 @@ type Home struct {
 	requests       map[string]*request
 	conns          map[string]*homeConn
 	statuses       map[string]management.DeviceStatus
+	storing        map[string]*sync.Mutex
 	lent           []json.RawMessage
 	lentRev        uint64
 	keep           []string
@@ -82,7 +83,7 @@ type Home struct {
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{},
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, storing: map[string]*sync.Mutex{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
 	return h
@@ -218,9 +219,12 @@ func (h *Home) recordKeys(id string, keys []LentKey) {
 	}
 }
 
-func (h *Home) setMissing(id string, extensions []string) {
+func (h *Home) setMissing(c *homeConn, id string, extensions []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.replacedLocked(id, c) {
+		return
+	}
 	i := h.devices.index(id)
 	if i < 0 || slices.Equal(extensions, h.devices.list[i].Missing) || (len(extensions) == 0 && len(h.devices.list[i].Missing) == 0) {
 		return
@@ -587,7 +591,7 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 	h.changed()
 	h.mu.Unlock()
 	if old != nil {
-		old.end("connected again")
+		go old.end("connected again")
 	}
 	return true
 }
@@ -607,10 +611,16 @@ func (h *Home) EndLocallyProxied() {
 	}
 }
 
-func (h *Home) disconnected(id string, c *homeConn) {
+func (h *Home) disconnected(id string, c *homeConn) (replaced bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.dropLocked(id, c)
+	return h.replacedLocked(id, c)
+}
+
+func (h *Home) replacedLocked(id string, c *homeConn) bool {
+	now := h.conns[id]
+	return now != nil && now != c
 }
 
 func (h *Home) dropLocked(id string, c *homeConn) {

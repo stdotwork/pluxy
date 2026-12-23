@@ -275,18 +275,19 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		c.end(EndedByHome)
 		return
 	}
+	defer func() {
+		replaced := h.disconnected(d.ID, c)
+		c.end("")
+		if !replaced {
+			log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
+		}
+	}()
 	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
 	if seq, _ := h.usageSeq(d.ID); c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
-		c.end("")
 		return
 	}
 	c.poke()
 	go h.sendShared(ctx, c, d.ID)
-	defer func() {
-		h.disconnected(d.ID, c)
-		c.end("")
-		log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
-	}()
 	_ = c.serve(ctx, h.fromDevice(c, d.ID), func() { c.touch(h.stamp()) })
 }
 
@@ -301,12 +302,12 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 				}
 			}
 			slices.Sort(kept)
-			h.setMissing(device, kept)
+			h.setMissing(c, device, kept)
 			return nil
 		}),
 		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),
 		msgStatus: on(func(_ context.Context, m statusMessage) error {
-			h.takeStatus(device, m)
+			h.takeStatus(c, device, m)
 			return nil
 		}),
 		msgLeasesAgain: func(context.Context, json.RawMessage) error {
