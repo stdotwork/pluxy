@@ -2,6 +2,8 @@ use super::*;
 use crate::backups::KEEP_BACKUPS;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+#[cfg(windows)]
+use std::io::Write as _;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt as _;
 #[cfg(target_os = "linux")]
@@ -1891,6 +1893,100 @@ fn a_file_held_open_or_read_only_is_left_as_it_was() {
     tx.apply("s", &p, &values(json!({"x": 1})), &Json, &mut none)
         .unwrap();
     assert_eq!(read(&a).unwrap(), "{\n  \"x\": 1\n}\n");
+}
+
+#[cfg(windows)]
+fn hold_without_delete_sharing(p: &Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .open(p)
+        .unwrap()
+}
+
+#[cfg(windows)]
+fn replace_held(a: &Path, new: Option<&[u8]>) -> Result<(), String> {
+    let t = target::Target::resolve(&Selection::File(a.to_path_buf())).unwrap();
+    t.replace(
+        Some(t.pin.file_id),
+        &t.pin.sha256,
+        new,
+        None,
+        WriteMode::Keep,
+    )
+    .map(|_| ())
+    .map_err(|f| {
+        assert_eq!(f.written, None);
+        f.error.message
+    })
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_held_open_for_a_moment_is_replaced_or_removed_once_released() {
+    for new in [Some(&b"new"[..]), None] {
+        let t = Tmp::new();
+        let a = t.put("one/a.json", "old");
+        let held = hold_without_delete_sharing(&a);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        let r = replace_held(&a, new);
+        release.join().unwrap();
+        assert_eq!(r, Ok(()), "{new:?}");
+        assert_eq!(read(&a).as_deref(), new.map(|_| "new"));
+        assert_eq!(names_in(&t.at("one")).len(), usize::from(new.is_some()));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_held_open_past_the_limit_is_left_as_it_was() {
+    for (new, doing) in [(Some(&b"new"[..]), "replacing"), (None, "removing")] {
+        let t = Tmp::new();
+        let a = t.put("one/a.json", "old");
+        let id = pluxy_files::id_of_path(&a).unwrap();
+        let held = hold_without_delete_sharing(&a);
+        let started = std::time::Instant::now();
+        let e = replace_held(&a, new).unwrap_err();
+        let took = started.elapsed();
+        assert!(e.starts_with(&format!("{doing} {}: ", a.display())), "{e}");
+        assert!(
+            (2..10).contains(&took.as_secs()),
+            "{doing} gave up after {took:?}"
+        );
+        drop(held);
+        assert_eq!(pluxy_files::id_of_path(&a).unwrap(), id);
+        assert_eq!(read(&a).as_deref(), Some("old"));
+        assert_eq!(names_in(&t.at("one")), ["a.json"]);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_held_file_changed_between_tries_is_not_replaced_or_removed() {
+    for new in [Some(&b"new"[..]), None] {
+        let t = Tmp::new();
+        let a = t.put("one/a.json", "old");
+        let mut held = hold_without_delete_sharing(&a);
+        let change = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            held.write_all(b"theirs").unwrap();
+            held
+        });
+        let e = replace_held(&a, new).unwrap_err();
+        drop(change.join().unwrap());
+        assert!(
+            e.ends_with("was modified by another program meanwhile"),
+            "{e}"
+        );
+        assert_eq!(read(&a).as_deref(), Some("theirs"));
+        assert_eq!(names_in(&t.at("one")), ["a.json"]);
+    }
 }
 
 #[test]
