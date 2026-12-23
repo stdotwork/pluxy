@@ -304,6 +304,9 @@ pluxy device accounts laptop none                     # no accounts
 pluxy device accounts laptop all                      # every account again
 ```
 
+To choose before the device gets anything, approve it with the choice: `pluxy device approve <match>
+--accounts claude-work` (or `none`, and more later).
+
 The home then lends that device only those accounts. One it had is removed there at once, or when it
 next connects; the command lists the keys it had that go on working until they are replaced at the
 provider. An account added to the home later is not among them until it is named, and one removed from

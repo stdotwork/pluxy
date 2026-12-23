@@ -69,7 +69,7 @@ type opts struct {
 	start, cpa                                     string
 	tools                                          stringSliceFlag
 	linkFor                                        time.Duration
-	linkName, moveAccounts                         string
+	linkName, moveAccounts, deviceAccounts         string
 	requestID                                      string
 	session                                        string
 	ifMatch, label, errorCode, health, fields      string

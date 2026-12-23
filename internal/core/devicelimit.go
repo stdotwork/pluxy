@@ -11,12 +11,38 @@ import (
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/management"
 )
 
-func (c *Core) limitDevice(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		LimitedTo json.RawMessage `json:"limited_to"`
+type deviceLimit struct {
+	LimitedTo json.RawMessage `json:"limited_to"`
+}
+
+func (c *Core) approveDevice(w http.ResponseWriter, r *http.Request) {
+	var req deviceLimit
+	if !respond.ReadOptional(w, r, &req) {
+		return
 	}
+	var d management.Device
+	var err error
+	if len(req.LimitedTo) == 0 {
+		d, err = c.home.Approve(r.PathValue("id"))
+	} else {
+		accounts, bad := c.chosenAccounts(req.LimitedTo)
+		if bad != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", bad.Error())
+			return
+		}
+		d, err = c.home.ApproveFor(r.PathValue("id"), accounts)
+	}
+	if writeLinkError(w, err, "link request") {
+		return
+	}
+	respond.JSON(w, http.StatusOK, management.DeviceReply{Device: d})
+}
+
+func (c *Core) limitDevice(w http.ResponseWriter, r *http.Request) {
+	var req deviceLimit
 	if !respond.ReadStrict(w, r, &req) {
 		return
 	}

@@ -1154,6 +1154,10 @@ Stop taking link requests now, and decline those still waiting.
 Approve a link request, named by the match phrase the device shows (or its name or request ID): the
 device links to this pluxy.
 
+| Flag | What it does |
+| --- | --- |
+| `--accounts <all, none or id,id>` | which of this pluxy's accounts the device gets, from the start, as [`pluxy device accounts`](#pluxy-device-accounts-device-allnoneids) sets it later (default: all, or what it got before when a device links again) |
+
 ### `pluxy device decline <match>`
 
 Decline a link request, named by its match phrase (or the device's name or the request ID).

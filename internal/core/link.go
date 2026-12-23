@@ -165,13 +165,7 @@ func (c *Core) handleLink(m *server.Management) {
 	m.Handle("DELETE /devices/linking", func(w http.ResponseWriter, r *http.Request) {
 		respond.JSON(w, http.StatusOK, c.home.Close())
 	})
-	m.Handle("POST /devices/requests/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
-		d, err := c.home.Approve(r.PathValue("id"))
-		if writeLinkError(w, err, "link request") {
-			return
-		}
-		respond.JSON(w, http.StatusOK, management.DeviceReply{Device: d})
-	})
+	m.Handle("POST /devices/requests/{id}/approve", c.approveDevice)
 	m.Handle("POST /devices/requests/{id}/decline", func(w http.ResponseWriter, r *http.Request) {
 		if writeLinkError(w, c.home.Decline(r.PathValue("id")), "link request") {
 			return

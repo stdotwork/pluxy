@@ -449,6 +449,14 @@ func (h *Home) Find(key string) (management.LinkRequest, bool) {
 }
 
 func (h *Home) Approve(id string) (management.Device, error) {
+	return h.approve(id, func(before *[]string) *[]string { return before })
+}
+
+func (h *Home) ApproveFor(id string, accounts *[]string) (management.Device, error) {
+	return h.approve(id, func(*[]string) *[]string { return accounts })
+}
+
+func (h *Home) approve(id string, limit func(before *[]string) *[]string) (management.Device, error) {
 	if h.devices.broken != nil {
 		return management.Device{}, h.devices.broken
 	}
@@ -468,9 +476,11 @@ func (h *Home) Approve(id string) (management.Device, error) {
 	token := "pxd_" + randomText(32)
 	d := storedDevice{ID: r.view.CoreID, Name: r.view.Name, OS: r.view.OS, Version: r.view.Version, TokenSHA256: hashOf(token),
 		Match: r.view.Match, LinkedAt: h.stamp(), Address: r.view.Address}
+	var before *[]string
 	if i := h.devices.index(d.ID); i >= 0 {
-		d.LimitedTo = h.devices.list[i].LimitedTo
+		before = h.devices.list[i].LimitedTo
 	}
+	d.LimitedTo = limit(before)
 	devices := slices.DeleteFunc(slices.Clone(h.devices.list), func(o storedDevice) bool { return o.ID == d.ID })
 	devices = append(devices, d)
 	if err := h.putDevices(devices); err != nil {

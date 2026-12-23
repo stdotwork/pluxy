@@ -3,6 +3,7 @@ package e2e
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	mgmt "github.com/stdotwork/pluxy/management"
 )
 
 func (c linkCore) fromHome(t *testing.T) string {
@@ -149,4 +152,32 @@ func TestHoldingBackAProviderLeavesTheDevicesOwnAccountsWorking(t *testing.T) {
 	if got := dev.sources(t); len(got) != 2 || got["mine"] != "login" || got["work"] != "home" {
 		t.Fatalf("the device has %v, want its own account and work", got)
 	}
+}
+
+func TestADeviceApprovedWithChosenAccountsNeverGetsTheOthers(t *testing.T) {
+	t.Parallel()
+	home, dev := oauthLinkCore(t), oauthLinkCore(t)
+	deviceLogin(t, home.base, user(t, 1), "work")
+	deviceLogin(t, home.base, user(t, 2), "hidden-play")
+	if r := home.cli(t, "device", "add"); r.code != 0 {
+		t.Fatalf("pluxy device add: %+v", r)
+	}
+	r := dev.cli(t, "link", home.base, "--no-wait", "--json")
+	var s mgmt.LinkStatus
+	if json.Unmarshal([]byte(r.stdout), &s) != nil || s.Match == "" {
+		t.Fatalf("pluxy link --no-wait: %+v", r)
+	}
+	if r := home.cli(t, "device", "approve", s.Match, "--accounts", "nobody"); r.code == 0 {
+		t.Fatalf("approving with an account the home does not have: %+v", r)
+	}
+	if r := home.cli(t, "device", "approve", s.Match, "--accounts", "work"); r.code != 0 || !strings.Contains(r.stdout, "gets only work") {
+		t.Fatalf("pluxy device approve --accounts: %+v", r)
+	}
+	within(t, 30*time.Second, "the device has the account chosen for it", func() bool {
+		got := dev.sources(t)
+		if got["hidden-play"] != "" {
+			t.Fatalf("the device was sent an account held back from it: %v", got)
+		}
+		return got["work"] == "home"
+	})
 }

@@ -34,7 +34,10 @@ func init() {
 		{"pluxy device add --for 30m", "take them for 30 minutes"},
 	}
 	commandExamples["device close"] = []example{{"pluxy device close", "stop taking link requests before the time is up"}}
-	commandExamples["device approve"] = []example{{"pluxy device approve amber-otter-maple", "link the device that shows this match phrase"}}
+	commandExamples["device approve"] = []example{
+		{"pluxy device approve amber-otter-maple", "link the device that shows this match phrase"},
+		{"pluxy device approve amber-otter-maple --accounts work-claude", "link it with only this account"},
+	}
 	commandExamples["device decline"] = []example{{"pluxy device decline amber-otter-maple", "turn the request with this match phrase down"}}
 	commandExamples["device show"] = []example{{"pluxy device show laptop", "the accounts and packages of the device named laptop, and their state"}}
 	commandExamples["device remove"] = []example{{"pluxy device remove laptop", "unlink the device named laptop"}}
@@ -69,7 +72,10 @@ func deviceCommands() []command {
 			}},
 		{words: "device approve", aliases: []string{"devices approve"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/approve"},
 			summary: "approve a link request, named by the match phrase the device shows (or its name or request ID): the device links to this pluxy",
-			run:     func(x *invocation) error { return runAnswer(x, "approve") }},
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.StringVar(&o.deviceAccounts, "accounts", "", "the accounts it gets: all, none or IDs (id,id) (default: all, or what it got before)")
+			},
+			run: func(x *invocation) error { return runAnswer(x, "approve") }},
 		{words: "device decline", aliases: []string{"devices decline"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/decline"},
 			summary: "decline a link request, named by its match phrase (or the device's name or the request ID)",
 			run:     func(x *invocation) error { return runAnswer(x, "decline") }},
@@ -277,11 +283,18 @@ func runAnswer(x *invocation, verb string) error {
 			x.printf("declined the link request of %s (%s)\n", x.cell(q.Name), q.Match)
 		})
 	}
+	var body any
+	if x.opts.deviceAccounts != "" {
+		body = chosenLimit(x.opts.deviceAccounts)
+	}
 	var d management.DeviceReply
-	return x.call(http.MethodPost, management.LinkRequestPath(q.ID, verb), nil, nil, &d, func() {
+	return x.call(http.MethodPost, management.LinkRequestPath(q.ID, verb), nil, body, &d, func() {
 		x.printf("%s is linked to this pluxy (match %s)\n", x.cell(d.Device.Name), d.Device.Match)
 		if q.Replaces != "" {
 			x.printf("it took the place of %s, which is unlinked\n", x.cell(q.Replaces))
+		}
+		if d.Device.LimitedTo != nil {
+			x.printf("%s\n", deviceGets(x, d.Device))
 		}
 	})
 }
@@ -313,16 +326,19 @@ func printKeysLeft(x *invocation, keys []management.LentKey) {
 	x.printf("replace each key at its provider, then in pluxy: pluxy account set <id> api_key=- (or pluxy account login <id> for a sign-in)\n")
 }
 
-func runDeviceAccounts(x *invocation) error {
-	var limit management.DeviceLimit
-	switch ids := []string{}; x.args[1] {
+func chosenLimit(choice string) management.DeviceLimit {
+	ids := []string{}
+	switch choice {
 	case "all":
+		return management.DeviceLimit{}
 	case "none":
-		limit.LimitedTo = &ids
 	default:
-		ids = strings.Split(x.args[1], ",")
-		limit.LimitedTo = &ids
+		ids = strings.Split(choice, ",")
 	}
+	return management.DeviceLimit{LimitedTo: &ids}
+}
+
+func runDeviceAccounts(x *invocation) error {
 	var r management.DevicesReply
 	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
 		return err
@@ -332,7 +348,7 @@ func runDeviceAccounts(x *invocation) error {
 		return err
 	}
 	var d management.DeviceLimited
-	return x.call(http.MethodPatch, management.DevicePath(found.ID), nil, limit, &d, func() {
+	return x.call(http.MethodPatch, management.DevicePath(found.ID), nil, chosenLimit(x.args[1]), &d, func() {
 		x.printf("%s\n", deviceGets(x, d.Device))
 		if d.Device.LimitedTo == nil {
 			return
