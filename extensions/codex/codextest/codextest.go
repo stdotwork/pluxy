@@ -64,6 +64,7 @@ type Server struct {
 	RefreshDelay    time.Duration
 	RefreshNoID     bool
 	Catalog         []map[string]any
+	Responses       func(w http.ResponseWriter, body map[string]any)
 
 	mu          sync.Mutex
 	logMu       sync.Mutex
@@ -677,6 +678,10 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 		return
 	default:
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"type": "invalid_request_error", "code": "token_expired", "message": "token expired"}})
+		return
+	}
+	if s.Responses != nil {
+		s.Responses(w, body)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
