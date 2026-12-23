@@ -356,9 +356,6 @@ func TestRemoveLeftoversTakesOnlyTheFoldersOfExtensionsThatNoLongerRun(t *testin
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(tmp) })
-	for _, v := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(v, tmp)
-	}
 	minutesAgo := time.Now().Add(-2 * time.Minute)
 	mk := func(name string) string {
 		d := filepath.Join(tmp, name)
@@ -389,10 +386,10 @@ func TestRemoveLeftoversTakesOnlyTheFoldersOfExtensionsThatNoLongerRun(t *testin
 		}
 	}
 
-	removed := RemoveLeftovers()
+	removed := RemoveLeftovers(tmp)
 	slices.Sort(removed)
 	if want := []string{empty, dead}; !slices.Equal(removed, want) {
-		t.Errorf("RemoveLeftovers() = %q, want %q", removed, want)
+		t.Errorf("RemoveLeftovers(tmp) = %q, want %q", removed, want)
 	}
 	for _, tc := range []struct {
 		dir  string
