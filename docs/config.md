@@ -326,9 +326,9 @@ Clearing an account's cooldown (`pluxy account clear`) ends its provider's pause
 When an upstream answers 404 because the account does not have the model, pluxy sends that model
 elsewhere for 12 hours, and the account keeps serving its other models. `pluxy account list` names
 the model and the time; `pluxy account test <id> --model <model>` asks again and, when it works,
-ends the wait. Any other 404, such as for an earlier reply or a file the request names, holds back
-the model on that account only while another account can take it, from 1 second to 1 minute,
-doubling.
+ends the wait. After any other 404, such as for an earlier reply or a file the request names, the
+account goes last for that model for 1 second to 1 minute, doubling: it gets the model's requests
+only when no other account can take them.
 
 One refusal of an account's sign-in or key (a 401), or of the account itself (a 402 or 403, or the
 provider saying it closed or suspended the account), leaves the account serving: the request moves

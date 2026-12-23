@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/sdk/limitkind"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -79,6 +81,29 @@ func RefusesModel(message string) bool {
 	return false
 }
 
+// NamesModel reports whether message names model by its whole name: "gpt-5" is named by
+// "models/gpt-5:generate" and "openai/gpt-5", not by "gpt-5-codex", "gpt-5.1" or "file-gpt-5".
+func NamesModel(message, model string) bool {
+	if model == "" {
+		return false
+	}
+	for end := 0; ; {
+		i := strings.Index(message[end:], model)
+		if i < 0 {
+			return false
+		}
+		start := end + i
+		end = start + len(model)
+		before, _ := utf8.DecodeLastRuneInString(strings.TrimRight(message[:start], "-."))
+		after, _ := utf8.DecodeRuneInString(strings.TrimLeft(message[end:], "-."))
+		if !inName(before) && !inName(after) {
+			return true
+		}
+	}
+}
+
+func inName(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
 // StatusError builds the error for a non-2xx reply of an upstream, from its status, headers and
 // body (already read, at most 1 MiB is meant). Each provider extension calls it instead of
 // classifying statuses itself.
@@ -95,7 +120,7 @@ func RefusesModel(message string) bool {
 //   - 401: auth, credential, retryable; a 403 whose message RefusesModel: permission, model,
 //     retryable; other 403 and 402: permission, credential, retryable;
 //   - 404: not_found, model; retryable when the code is "model_not_found" or the message names
-//     Options.Model;
+//     Options.Model, as NamesModel says;
 //   - 429: rate_limit, model (credential without Options.Model), retryable, and quota for the code
 //     "insufficient_quota" or when limitkind.Of says the error's text names a used-up quota;
 //     RetryAfterMS from RateLimitRetryAfter: Retry-After, and for rate_limit the documented
@@ -145,7 +170,7 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case status == http.StatusNotFound:
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
-		e.Retryable = e.ProviderCode == "model_not_found" || (opts.Model != "" && strings.Contains(e.Message, opts.Model))
+		e.Retryable = e.ProviderCode == "model_not_found" || NamesModel(e.Message, opts.Model)
 	case status == http.StatusTooManyRequests:
 		e.Code, e.Scope, e.Retryable = llm.CodeRateLimit, llm.ScopeModel, true
 		if opts.Model == "" {

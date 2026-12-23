@@ -439,7 +439,7 @@ func TestStaleFailureOnlyOnScopesTheSuccessCovers(t *testing.T) {
 	st := NewState()
 	a, b := &Account{ID: "a", Endpoint: "e"}, &Account{ID: "b", Endpoint: "e"}
 	now := time.Unix(1_800_000_000, 0)
-	notFound := &llm.Error{Code: llm.CodeNotFound, Scope: llm.ScopeModel}
+	notFound := &llm.Error{Code: llm.CodeNotFound, Retryable: true, Scope: llm.ScopeModel}
 	down := &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, RetryAfterMS: 60_000}
 
 	older, _ := st.reserve(a, "m1", now)
@@ -1289,7 +1289,7 @@ func TestAFullModelTableKeepsANewFailure(t *testing.T) {
 	limited := func(msg string) *llm.Error {
 		return &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: time.Hour.Milliseconds(), Message: msg}
 	}
-	missing := &llm.Error{Code: llm.CodeNotFound, Scope: llm.ScopeModel, Message: "no such model"}
+	missing := &llm.Error{Code: llm.CodeNotFound, Retryable: true, Scope: llm.ScopeModel, Message: "no such model"}
 	st.failure(a, "real-1", 0, limited("real-1 limited"), now, 0)
 	st.failure(a, "made-up-1", 0, missing, now, 0)
 	st.failure(a, "made-up-2", 0, missing, now, 0)
@@ -1926,7 +1926,7 @@ func TestAFullModelTableKeepsTheMarkOfANewerSuccess(t *testing.T) {
 	fresh, _ := st.reserve(a, "m", now)
 	st.success(a, "m", fresh, now)
 	st.end(a, fresh)
-	missing := &llm.Error{Code: llm.CodeNotFound, Scope: llm.ScopeModel, Message: "no such model"}
+	missing := &llm.Error{Code: llm.CodeNotFound, Retryable: true, Scope: llm.ScopeModel, Message: "no such model"}
 	st.failure(a, "x1", 0, missing, now, 0)
 	st.failure(a, "x2", 0, missing, now, 0)
 	st.failure(a, "m", old, &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: time.Hour.Milliseconds()}, now, 0)

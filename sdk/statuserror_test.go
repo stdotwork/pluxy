@@ -313,6 +313,32 @@ func TestStatusError(t *testing.T) {
 	}
 }
 
+func TestA404NamesTheModelOnlyByItsWholeName(t *testing.T) {
+	for _, tc := range []struct {
+		model, message string
+		want           bool
+	}{
+		{"gpt-5", "The model `gpt-5` does not exist", true},
+		{"gpt-5", "No such model: gpt-5.", true},
+		{"gpt-5", "gpt-5-codex runs on gpt-5, which does not exist", true},
+		{"openai/gpt-5", "openai/gpt-5: not found", true},
+		{"gpt-5", "No endpoint serves openai/gpt-5", true},
+		{"gemini-x", "models/gemini-x is not found for API version v1beta", true},
+		{"gemini-x", "models/gemini-x:generateContent is not found", true},
+		{"o3", "No such File object: file-Abo3XyZ", false},
+		{"o3", "No such File object: file-o3", false},
+		{"o3", "No such File object: file_o3", false},
+		{"gpt-5", "The model `gpt-5-codex` does not exist", false},
+		{"gpt-5", "The model `gpt-5.1` does not exist", false},
+		{"", "No such File object: file-Abo3XyZ", false},
+	} {
+		body, _ := json.Marshal(map[string]any{"error": map[string]string{"message": tc.message}})
+		if got := StatusError(http.StatusNotFound, nil, body, StatusOptions{Model: tc.model}).Retryable; got != tc.want {
+			t.Errorf("model %q, %q: retryable = %v, want %v", tc.model, tc.message, got, tc.want)
+		}
+	}
+}
+
 func TestStatusErrorBoundsTheMessageAndKeepsRaw(t *testing.T) {
 	const secret = "sk-test-0123456789"
 	body := `{"error":{"message":"bad key ` + secret + ` ` + strings.Repeat("x ", 2000) + `"}}`

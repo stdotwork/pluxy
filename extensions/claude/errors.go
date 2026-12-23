@@ -33,7 +33,7 @@ func statusOptions(status int, model string, modelLevelCooling bool) sdk.StatusO
 		Refine: func(e *llm.Error, body sdk.StatusBody) {
 			e.ProviderCode = anthropicErrorType(body.Raw)
 			if e.Code == llm.CodeNotFound {
-				e.Retryable = model != "" && strings.Contains(e.Message, model)
+				e.Retryable = sdk.NamesModel(e.Message, model)
 			}
 			switch {
 			case cloudflareChallenge(status, body.Header, body.Raw):
