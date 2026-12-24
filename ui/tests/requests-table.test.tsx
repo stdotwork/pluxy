@@ -76,7 +76,7 @@ test("repeated requests are one row with a count, sums and an average; opening i
   expect(wide.opened).toEqual([[2, true]]);
 });
 
-test("a failed request says why where its figures would be, and None when no account took it", async () => {
+test("a failed request says why where its figures would be, and that no account took it", async () => {
   const page = await table([
     event(1, 0, {
       failed: true,
@@ -87,7 +87,7 @@ test("a failed request says why where its figures would be, and None when no acc
     }),
   ]);
   const [row] = page.rows();
-  expect(row?.text.slice(1)).toEqual(["Codex", "opus", "None", "Rate limited"]);
+  expect(row?.text.slice(1)).toEqual(["Codex", "opus", "NoneNo account took it", "Rate limited"]);
   expect(attr(row?.tr as FakeNode, "data-failed")).toBe("");
 });
 
