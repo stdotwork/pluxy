@@ -7,8 +7,10 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func (m *Manager) StartMove(id, home, move string) (Record, error) {
@@ -99,6 +101,59 @@ func (m *Manager) FinishMove(id, move string) error {
 		m.forget(id)
 		return nil
 	}
+}
+
+var HandoverWait = 30 * time.Second
+
+type handover struct{ until time.Time }
+
+func (m *Manager) HandOver(id, move string, lease *protocol.Credential) error {
+	m.leaseMu.Lock()
+	defer m.leaseMu.Unlock()
+	for {
+		cur, ok := m.store.Get(id)
+		if !ok {
+			return noAccount(id)
+		}
+		if cur.Home != "" || cur.Moving == nil || cur.Moving.Move != move {
+			return moveEnded(id)
+		}
+		if lease == nil || cur.Moving.Home != m.leaseHome || protocol.LeaseProblem(&cur.Credential, lease) != "" {
+			return m.FinishMove(id, move)
+		}
+		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
+			r.Home, r.Credential = cur.Moving.Home, *lease
+			r.Moving, r.Renewing, r.MovedFrom = nil, nil, nil
+		})
+		if errors.Is(err, ErrStale) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		m.mu.Lock()
+		delete(m.renewals, id)
+		delete(m.refused, id)
+		delete(m.spent, id)
+		m.handed[id] = handover{until: m.now().Add(HandoverWait)}
+		m.mu.Unlock()
+		m.changed()
+		m.credentialChanged(id)
+		return nil
+	}
+}
+
+func (m *Manager) AwaitsLease(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	h, ok := m.handed[id]
+	return ok && m.now().Before(h.until)
+}
+
+func (m *Manager) homeLent(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.handed, id)
 }
 
 func (m *Manager) AbortMove(id, move string) error {

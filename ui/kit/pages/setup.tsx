@@ -166,8 +166,8 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const options = props.options;
   const tools = useToolsState();
   const { setup: loaded, accounts } = tools;
-  const packages = useLoad(api.packages);
-  const status = useLoad(api.status);
+  const packages = useLoad("packages", api.packages);
+  const status = useLoad("status", api.status);
   const setup = loaded.data;
   const accountList = accounts.data?.accounts;
   const running = useMemo(() => runningExtensions(status.data), [status.data]);

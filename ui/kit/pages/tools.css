@@ -228,6 +228,10 @@
     border-top: var(--px-shape-border) solid var(--px-color-border);
   }
 
+  .tools-stale-wrap:empty {
+    display: none;
+  }
+
   .tools-stale-wrap .notice {
     margin: 0;
   }
@@ -998,7 +1002,7 @@
   }
 
   .tool-key-used > span:last-child {
-    min-inline-size: 17ch;
+    min-inline-size: 21ch;
     text-align: end;
   }
 
@@ -1019,7 +1023,7 @@
     display: block;
     block-size: 100%;
     border-radius: inherit;
-    background: var(--px-tone-info);
+    background: color-mix(in srgb, var(--px-color-text) 78%, transparent);
   }
 
   @container (max-width: 34em) {

@@ -5,9 +5,17 @@ import type { Command as ExtensionCommand } from "./api/extensions";
 import { AppFrame, FlowFrame, type FrameHead, type PageWidth } from "./appFrame";
 import { useNeedsYou } from "./attention";
 import { Button, Tabs, ToastStack, Toasts } from "./base";
-import { CommandMenu, canRefresh } from "./command";
+import { CommandMenu } from "./command";
 import { CommandRun } from "./commandRun";
-import { isApple, openKeys, opensMenu, opensShortcuts, pageCommands, shortcutRows } from "./commands";
+import {
+  isApple,
+  openKeys,
+  opensMenu,
+  opensShortcuts,
+  pageCommands,
+  refreshesPage,
+  shortcutRows,
+} from "./commands";
 import { type Mismatch, needsNewerPluxy, type Surface } from "./compat";
 import type { PageDef } from "./destinations";
 import { createEventHub } from "./events";
@@ -16,6 +24,7 @@ import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
 import { useHomeLink } from "./homeLink";
 import { type Host, markCurrentHost, type Reply } from "./host";
 import { Icon } from "./icons";
+import { programOrigin } from "./loopback";
 import {
   buildNav,
   extensionPagesLabel,
@@ -36,8 +45,8 @@ import { createNotificationFeed, NOTIFICATION_EVENT, notificationToast } from ".
 import { CopyButton } from "./pages/copyButton";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
 import { SettingRow } from "./parts";
-import { expireWindows } from "./parts/hooks";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
+import { createRefreshHub } from "./refresh";
 import { SettingsModal } from "./settingsModal";
 import { ShortcutsDialog } from "./shortcuts";
 import type { CoreStatus, NavBadge, NavLink } from "./sidebar";
@@ -422,7 +431,7 @@ function titleOf(route: Route): string {
   }
 }
 
-function useGoKeys(on: boolean, nav: Nav) {
+function usePageKeys(on: boolean, nav: Nav, refresh: () => boolean) {
   useEffect(() => {
     if (!on) return;
     let waiting = false;
@@ -437,6 +446,7 @@ function useGoKeys(on: boolean, nav: Nav) {
       clearTimeout(timer);
       waiting = step.kind === "wait";
       if (waiting) timer = setTimeout(() => (waiting = false), GO_WAIT_MS);
+      if (step.kind === "ignore" && refreshesPage(e) && refresh()) e.preventDefault();
       if (step.kind === "go") {
         const to = goAddress(nav, step.to);
         if (to === undefined) return;
@@ -449,7 +459,7 @@ function useGoKeys(on: boolean, nav: Nav) {
       clearTimeout(timer);
       document.removeEventListener("keydown", onKey);
     };
-  }, [on, nav]);
+  }, [on, nav, refresh]);
 }
 
 export function Shell(props: {
@@ -698,7 +708,15 @@ export function Shell(props: {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [signedIn, framed]);
-  useGoKeys(signedIn && framed && menu === undefined, nav);
+  const [pageRefresh] = useState(createRefreshHub);
+  const [settingsRefresh] = useState(createRefreshHub);
+  const shownRefresh = route?.kind === "settings" ? settingsRefresh : pageRefresh;
+  const refreshPage = useCallback(() => {
+    if (!shownRefresh.state().offered) return false;
+    void shownRefresh.refresh();
+    return true;
+  }, [shownRefresh]);
+  usePageKeys(signedIn && framed && menu === undefined, nav, refreshPage);
   const [shortcuts, setShortcuts] = useState(false);
   useEffect(() => {
     if (!signedIn || !framed) return setShortcuts(false);
@@ -712,16 +730,6 @@ export function Shell(props: {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [signedIn, framed]);
-
-  const [shownAgain, setShownAgain] = useState(0);
-  const refreshPage = useCallback(() => {
-    const again = () => {
-      expireWindows();
-      setShownAgain((n) => n + 1);
-    };
-    for (const guard of leaveGuards) if (guard(again)) return;
-    again();
-  }, []);
 
   const commands = useMemo(() => pageCommands(nav), [nav]);
   const shortcutList = useMemo(() => shortcutRows(commands), [commands]);
@@ -842,6 +850,7 @@ export function Shell(props: {
         head={head}
         page={shownPageDef?.id ?? ""}
         width={shown ? widthOf(shown) : undefined}
+        refresh={pageRefresh}
         rootRef={rootRef}
         announced={announced}
         overlay={
@@ -864,17 +873,16 @@ export function Shell(props: {
                 ) : undefined
               }
               end={<NamesHiddenButton privacy={privacy} />}
+              refresh={settingsRefresh}
             >
-              <Fragment key={`${settingsOpen.section.id}/${settingsOpen.view.id}/${shownAgain}`}>
+              <Fragment key={`${settingsOpen.section.id}/${settingsOpen.view.id}`}>
                 {settingsOpen.view.page.render()}
               </Fragment>
             </SettingsModal>
           )
         }
       >
-        {shownPageDef && (
-          <Fragment key={`${shownPageDef.id}/${shownAgain}`}>{shownPageDef.render()}</Fragment>
-        )}
+        {shownPageDef && <Fragment key={shownPageDef.id}>{shownPageDef.render()}</Fragment>}
       </AppFrame>
       {menu && (
         <CommandMenu
@@ -882,8 +890,8 @@ export function Shell(props: {
           nav={nav}
           commands={commands}
           page={pageId}
-          address={host.address}
-          onRefresh={canRefresh(pageId) ? refreshPage : undefined}
+          address={programOrigin(host.address)}
+          onRefresh={shownRefresh.state().offered ? refreshPage : undefined}
           onRunCommand={setRunning}
           onShortcuts={() => setShortcuts(true)}
           onClose={() => setMenu(undefined)}

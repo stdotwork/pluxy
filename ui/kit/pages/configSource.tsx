@@ -4,7 +4,6 @@ import type { ConfigDocument } from "../api/config";
 import { Button as BaseButton, Search } from "../base";
 import { lineDiff } from "../diff";
 import { Icon } from "../icons";
-import { RefreshButton } from "../parts";
 import { usePrivacy } from "../privacy";
 import { Button, Notice, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
@@ -27,7 +26,6 @@ export interface ConfigSourceProps {
   text: string;
   setText: (text: string) => void;
   saved: (doc: ConfigDocument) => void;
-  reload: () => void;
   refused: () => void;
 }
 
@@ -146,7 +144,6 @@ export function ConfigSource(props: ConfigSourceProps) {
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [review, setReview] = useState(false);
-  const [refreshAsk, setRefreshAsk] = useState(false);
   const [query, setQuery] = useState("");
   const [match, setMatch] = useState({ query: "", text: "", index: -1 });
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -310,14 +307,6 @@ export function ConfigSource(props: ConfigSourceProps) {
         <Button disabled={busy} onClick={check}>
           {t("check")}
         </Button>
-        <RefreshButton
-          disabled={busy}
-          onClick={() => {
-            if (dirty) return setRefreshAsk(true);
-            clear();
-            props.reload();
-          }}
-        />
         <span class="config-actions-end">
           {dirty && (
             <Button
@@ -376,23 +365,6 @@ export function ConfigSource(props: ConfigSourceProps) {
             <Button disabled={busy} onClick={() => setReview(false)}>
               {t("cancel")}
             </Button>
-          </div>
-        </ConfigDialog>
-      )}
-      {refreshAsk && (
-        <ConfigDialog title={t("refreshQuestion")} close={() => setRefreshAsk(false)}>
-          <div class="actions">
-            <Button
-              variant="danger"
-              onClick={() => {
-                setRefreshAsk(false);
-                clear();
-                props.reload();
-              }}
-            >
-              {t("refresh")}
-            </Button>
-            <Button onClick={() => setRefreshAsk(false)}>{t("cancel")}</Button>
           </div>
         </ConfigDialog>
       )}

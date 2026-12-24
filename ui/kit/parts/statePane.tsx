@@ -3,28 +3,19 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, EmptyRecipe, LinkButton, SkeletonBars } from "../base";
 import { Icon, type IconName } from "../icons";
 import { usePrivacy } from "../privacy";
+import type { ReadName } from "../reads";
+import { useSaidInHeader } from "../refresh";
 import { strings } from "../strings";
 import { clockText } from "../time";
 import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice } from "../ui";
 
 const t = strings("parts.statePane", {
   tryAgain: "Try again",
-  refresh: "Refresh",
   details: "Details",
   stale: "Could not refresh. Showing what pluxy said at {time}.",
 });
 
 export const tryAgainWord = () => t("tryAgain");
-
-export function RefreshButton(props: { onClick: () => unknown; disabled?: boolean }) {
-  return (
-    <span class="refresh-action">
-      <Button size="small" variant="ghost" icon="refresh" onClick={props.onClick} disabled={props.disabled}>
-        {t("refresh")}
-      </Button>
-    </span>
-  );
-}
 
 export interface PaneAction {
   label: string;
@@ -135,8 +126,16 @@ export function StatePane(props: PaneProps) {
 export const staleWords = (at?: number) =>
   t("stale", { time: at === undefined ? "?" : clockText(at, Date.now()) });
 
-export function StaleNotice(props: { at?: number; error?: string; onRetry: () => unknown }) {
+export function StaleNotice(props: {
+  of?: readonly { what?: ReadName }[];
+  at?: number;
+  error?: string;
+  onRetry: () => unknown;
+}) {
   const p = usePrivacy();
+  const whats = (props.of ?? []).map((read) => read.what);
+  const said = useSaidInHeader(whats.filter((what) => what !== undefined));
+  if (said && !whats.includes(undefined)) return null;
   return (
     <div class="stale-notice" title={p.text(props.error)}>
       <Notice tone="warn">
@@ -177,7 +176,9 @@ export function Phases<T>(props: {
   if (l.data === undefined) return <>{props.empty}</>;
   return (
     <>
-      {l.phase === "failed" && <StaleNotice at={seen.current.at} error={l.error} onRetry={l.reload} />}
+      {l.phase === "failed" && (
+        <StaleNotice of={[l]} at={seen.current.at} error={l.error} onRetry={l.reload} />
+      )}
       {props.isEmpty(l.data) ? props.empty : props.children(l.data)}
     </>
   );

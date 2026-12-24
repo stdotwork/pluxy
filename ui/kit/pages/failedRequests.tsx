@@ -4,6 +4,7 @@ import { Button, Empty as EmptyState, LinkButton } from "../base";
 import { sectionAddress } from "../nav";
 import { Phases } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
@@ -50,8 +51,8 @@ function LogText(props: { content: string; label: string }) {
 export function FailedRequests(props: { save: (name: string, content: string) => void; open?: OpenTrace }) {
   const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
-  const files = useLoad(api.errorLogs);
-  const settings = useLoad(api.coreSettings);
+  const files = useLoad("failedFiles", api.errorLogs);
+  const settings = useLoad("settings", api.coreSettings);
   const everyRequest = settings.data?.logs.request_log === true;
   const [field, setField] = useState(props.open?.trace ?? "");
   const [refused, setRefused] = useState(false);
@@ -256,6 +257,7 @@ function traceInAddress(): string | undefined {
 }
 
 export function FailedRequestsPage() {
+  usePageRefresh();
   const privacy = usePrivacy();
   const saved = useSave();
   const save = (name: string, content: string) => saved.save(name, content, "text/plain;charset=utf-8");

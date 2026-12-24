@@ -1,4 +1,3 @@
-import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions } from "../api";
 import { Button, Empty, LinkButton, PlanPill, Search, Select, StateChip } from "../base";
@@ -8,14 +7,16 @@ import {
   AccountLine,
   accountHref,
   FixButton,
+  LineBodyText,
+  LinePick,
+  type LineProps,
   type LineSelect,
-  MiniWindow,
-  ProviderMark,
-  plainLine,
+  lineBody,
+  lineFix,
   providerColour,
   type RunFix,
   StatePane,
-  StatusLine,
+  StateWord,
   StatusMark,
   staleWords,
   tryAgainWord,
@@ -26,6 +27,14 @@ import {
 } from "../parts";
 import type { AccountStatus } from "../parts/status";
 import { accountIdentities, usePrivacy } from "../privacy";
+import { isReadName, type ReadName } from "../reads";
+import {
+  type RefreshOutcome,
+  type Unread,
+  usePageRefresh,
+  useRefreshSource,
+  useSaidInHeader,
+} from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll, useThemeState } from "../ui";
@@ -41,14 +50,15 @@ import {
   firstNeeding,
   type Line,
   linesOf,
-  type PoolGroup,
   type Section,
   type Show,
   sectionsOf,
 } from "./accounts.helpers";
+import { headsOf, SectionHead } from "./accountsSection";
 import { ConfigDialog } from "./configDialog";
-import { READ_MS, type Read, staleOf, usageQuery } from "./home.helpers";
-import { NotSignedIn, notSignedIn } from "./notSignedIn";
+import { failedReads, READ_MS, type Read, staleOf, usageQuery } from "./home.helpers";
+import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
+import { useInUse, useLately, useTurns } from "./turns";
 
 const t = strings("accounts", {
   title: "Accounts",
@@ -67,7 +77,6 @@ const t = strings("accounts", {
   clearSearch: "Clear search",
   noneShown: "No account is in this list now.",
   showAll: "Show all accounts",
-  showOnly: "Show only these",
   sortBy: "Sort",
   sortOrder: "Order pluxy uses",
   sortName: "Name",
@@ -101,11 +110,7 @@ const t = strings("accounts", {
   },
   failure: "{name}: {error}",
   addTo: "Add an account for {provider}",
-  windowLeft: "{window} left",
-  resetsHead: "Resets",
-  about: "About {title}",
   fromHome: "From your home",
-  sectionServing: "{serving} of {total} serving",
 });
 
 export const ACCOUNTS_POLL_MS = 10_000;
@@ -123,7 +128,7 @@ function settleRead<T>(prev: Read<T>, r: Reply<T>, at: number): Read<T> {
 
 export type Reads<T> = { [K in keyof T]: Read<T[K]> };
 
-export function useRound<T extends Record<string, unknown>>(
+export function useRound<T extends Partial<Record<ReadName, unknown>>>(
   loads: { [K in keyof T]: () => Promise<Reply<T[K]>> },
   ms: number,
   active = true,
@@ -135,7 +140,7 @@ export function useRound<T extends Record<string, unknown>>(
   );
   const loadsRef = useRef(loads);
   loadsRef.current = loads;
-  const inflight = useRef<Promise<void>>(undefined);
+  const inflight = useRef<Promise<RefreshOutcome>>(undefined);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -144,26 +149,40 @@ export function useRound<T extends Record<string, unknown>>(
     };
   }, []);
   const read = useCallback(
-    (include?: (key: keyof T) => boolean): Promise<void> => {
+    (include?: (key: keyof T) => boolean): Promise<RefreshOutcome> => {
       if (inflight.current) return inflight.current;
       const p = (async () => {
         const now = loadsRef.current;
-        const keys: (keyof T)[] = [];
+        const keys: (keyof T & ReadName)[] = [];
         for (const key in now) {
-          if (Object.hasOwn(now, key) && (!include || include(key))) keys.push(key);
+          if (isReadName(key) && (!include || include(key))) keys.push(key);
         }
-        if (!keys.length) return;
+        if (!keys.length) return true;
         const replies = await Promise.all(
-          keys.map(async (key) => ({ key, reply: await now[key]().catch(unreachable) })),
+          keys.map(async (key) => ({
+            key,
+            reply: await answerWithin(now[key](), READ_MS, t("readLate")).catch(unreachable),
+          })),
         );
-        if (!live.current) return;
-        if (replies.some(({ reply }) => reply.status === 401)) return unauthorized();
+        if (!live.current) return false;
+        if (replies.some(({ reply }) => reply.status === 401)) {
+          unauthorized();
+          return false;
+        }
         const at = Date.now();
         setReads((prev) => {
           const next = { ...prev };
           for (const { key, reply } of replies) next[key] = settleRead(prev[key], reply, at);
           return next;
         });
+        const unread: Unread[] = replies
+          .filter(({ reply }) => problem(reply) !== undefined)
+          .map(({ key }) => ({ what: key }));
+        answered(
+          unread,
+          replies.map(({ key }) => key),
+        );
+        return unread;
       })().finally(() => {
         inflight.current = undefined;
       });
@@ -175,8 +194,13 @@ export function useRound<T extends Record<string, unknown>>(
   const run = useCallback(() => read(), [read]);
   const again = useCallback(async () => {
     await inflight.current;
-    if (live.current) await run();
+    return live.current && (await run());
   }, [run]);
+  const answered = useRefreshSource("accounts", async (progress) => {
+    await inflight.current;
+    progress();
+    return again();
+  });
   useEffect(() => {
     void run();
   }, [run]);
@@ -185,15 +209,17 @@ export function useRound<T extends Record<string, unknown>>(
 }
 
 export function RoundNotice(props: {
-  reads: Read<unknown>[];
+  reads: Partial<Record<ReadName, Read<unknown>>>;
   unread: string[];
   ids: readonly string[];
   onRetry: () => unknown;
 }) {
   const p = usePrivacy();
-  const stale = staleOf(props.reads);
+  const reads = Object.values(props.reads);
+  const said = useSaidInHeader(failedReads(props.reads).map((read) => read.what));
+  const stale = said ? undefined : staleOf(reads);
   if (!stale && props.unread.length === 0) return null;
-  const error = stale?.error ?? props.reads.find((r) => r.phase === "failed")?.error;
+  const error = stale?.error ?? reads.find((r) => r.phase === "failed")?.error;
   const words = [stale && staleWords(stale.at), ...props.unread].filter(Boolean).join(" ");
   return (
     <div class="stale-notice" data-part="round-notice" title={p.text(error, props.ids)}>
@@ -226,83 +252,37 @@ interface Report {
   errors: string[];
 }
 
-export const listStatus = (s: AccountStatus): AccountStatus =>
-  s.kind === "kept_aside" && !s.chain
-    ? { ...s, sentence: undefined, fix: undefined }
-    : s.kind === "quota_only"
-      ? { ...s, sentence: undefined }
-      : s;
-
-function AccountCard(props: {
-  line: Line;
-  now: number;
-  requests?: number;
-  quietFix: boolean;
-  run: RunFix;
-  select?: LineSelect;
-}) {
-  const { line, now } = props;
-  const a = line.account;
-  const s = listStatus(line.status);
+function AccountCard(props: LineProps) {
+  const a = props.account;
+  const s = props.status;
   const ids = [...accountIdentities(a), a.id];
-  const quiet = (s.kind === "serving" || s.kind === "kept_aside") && !s.sentence;
-  const hasReading = line.windows.some((w) => w.member?.usedPercent !== undefined);
-  const waitingBars = s.group === "waiting" && hasReading;
-  const bars = ((quiet || s.kind === "quota_only") && line.windows.length > 0) || waitingBars;
-  const select = props.select;
+  const body = lineBody(s, props.windows);
+  const fix = lineFix(s, body);
   return (
     <li
       class="ac-card"
       data-part="account-card"
       data-group={s.group}
       data-status={s.kind}
-      data-selected={select?.checked ? "" : undefined}
+      data-body={body}
+      data-stale={props.miss ? "" : undefined}
+      data-selected={props.select?.checked ? "" : undefined}
       style={{ "--b-colour": providerColour(a.extension) }}
     >
       <div class="ac-card-top">
-        {select && (
-          <label class="al-pick">
-            <input
-              type="checkbox"
-              class="b-check"
-              data-part="select"
-              aria-label={select.label}
-              checked={select.checked}
-              disabled={select.disabled}
-              onChange={(e) => select.onChange(e.currentTarget.checked)}
-            />
-          </label>
-        )}
-        <a class="ac-card-head" href={accountHref(a.id)}>
-          <StatusMark group={s.group} />
-          <span class="ac-card-name">{line.name}</span>
+        {props.select && <LinePick select={props.select} />}
+        <a class="ac-card-name" href={accountHref(a.id)} title={props.name}>
+          {props.name}
         </a>
-        {line.plan && <PlanPill name={line.plan.name} step={line.plan.step} about={line.plan.about} />}
-        {s.kind === "quota_only" && <StateChip tone="muted">{s.word}</StateChip>}
+        {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
       </div>
-      {bars ? (
-        <div class="ac-card-windows">
-          {s.kind !== "quota_only" && !waitingBars && <span class="sr-only">{s.word}. </span>}
-          {line.windows.map((w) => (
-            <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} />
-          ))}
-        </div>
-      ) : quiet ? (
-        <p class="ac-card-quiet">
-          <span class="sr-only">{s.word}. </span>
-          {plainLine({ requests: props.requests, key: a.kind === "api_key", windows: line.windowsState })}
-        </p>
-      ) : null}
-      {(!quiet || waitingBars) && s.kind !== "quota_only" && (
-        <div class="ac-card-note">
-          <StatusLine status={s} ids={ids} chip={s.kind !== "serving"} />
-        </div>
-      )}
-      {(s.fix || a.source === "home") && (
+      <StateWord status={s} turn={props.turn} model={props.model} ids={ids} />
+      <LineBodyText {...props} body={body} ids={ids} />
+      {(fix || a.source === "home") && (
         <div class="ac-card-fix">
           {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
-          {s.fix && (
-            <FixButton account={a} fix={s.fix} name={line.name} quiet={props.quietFix} run={props.run} />
+          {fix && (
+            <FixButton account={a} fix={fix} name={props.name} quiet={props.quietFix} run={props.run} />
           )}
         </div>
       )}
@@ -325,9 +305,8 @@ const lineSelect = (select: Selection | undefined, line: Line): LineSelect | und
     onChange: (on) => select.tick(line.account.id, on),
   };
 
-function GroupBlock(props: {
-  group: PoolGroup;
-  labelled: boolean;
+function SectionBlock(props: {
+  section: Section;
   view: View;
   now: number;
   requests: (id: string) => number | undefined;
@@ -335,89 +314,17 @@ function GroupBlock(props: {
   run: RunFix;
   select?: Selection;
 }) {
-  const { group, now, select } = props;
-  const heads = props.view === "list" ? headsOf(group.lines) : [];
-  return (
-    <div class="accounts-pool" data-part="account-pool" data-pool={group.key}>
-      {(props.labelled || heads.length > 0) && (
-        <div class="accounts-pool-head">
-          <h3 class="accounts-pool-title" title={group.hint}>
-            {props.labelled ? group.title : ""}
-          </h3>
-          {heads.length > 0 && (
-            <span class="al-head" aria-hidden="true">
-              {heads.map((w) => (
-                <span class="al-head-window" key={w.seconds}>
-                  {w.label}
-                </span>
-              ))}
-            </span>
-          )}
-        </div>
-      )}
-      {props.view === "cards" ? (
-        <ul class="ac-cards">
-          {group.lines.map((line) => (
-            <AccountCard
-              key={line.account.id}
-              line={line}
-              now={now}
-              requests={props.requests(line.account.id)}
-              quietFix={props.quietFix(line.account.id)}
-              run={props.run}
-              select={lineSelect(select, line)}
-            />
-          ))}
-        </ul>
-      ) : (
-        <ul class="al-rows" data-headed={heads.length > 0 ? "" : undefined}>
-          {group.lines.map((line) => (
-            <AccountLine
-              key={line.account.id}
-              account={line.account}
-              name={line.name}
-              status={listStatus(line.status)}
-              plan={line.plan}
-              windows={line.windows}
-              windowsState={line.windowsState}
-              requests={props.requests(line.account.id)}
-              now={now}
-              quietFix={props.quietFix(line.account.id)}
-              run={props.run}
-              select={lineSelect(select, line)}
-            />
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-const HEADED_WINDOWS = 2;
-
-function headsOf(lines: Line[]): Line["windows"] {
-  const heads = lines.find((l) => l.windows.length > 0)?.windows ?? [];
-  const fits = (l: Line) =>
-    l.windows.length <= HEADED_WINDOWS && l.windows.every((w, i) => w.label === heads[i]?.label);
-  return lines.every(fits) ? heads : [];
-}
-
-function SectionBlock(props: { section: Section; children: ComponentChildren }) {
-  const s = props.section;
+  const { section: s, now, select } = props;
   const id = sectionId(s);
+  const heads = props.view === "list" ? headsOf(linesOf([s])) : [];
+  const headed = heads.length > 0;
+  const Row = props.view === "cards" ? AccountCard : AccountLine;
   return (
-    <section class="accounts-section" data-part="account-provider" aria-labelledby={id}>
-      <header class="accounts-section-head">
-        <ProviderMark extension={s.extension || undefined} />
-        <h2 class="accounts-section-name" id={id}>
-          {s.name}
-        </h2>
-        <span class="accounts-section-meta">
-          {s.serving < s.total ? t("sectionServing", { serving: s.serving, total: s.total }) : s.total}
-        </span>
+    <section class="al-section" data-part="account-provider" aria-labelledby={id}>
+      <SectionHead section={s} heads={heads} id={id} now={now}>
         {s.extension && (
           <a
-            class="accounts-section-add"
+            class="al-section-add"
             href={`#/add-account?provider=${encodeURIComponent(s.extension)}`}
             aria-label={t("addTo", { provider: s.name })}
             title={t("addTo", { provider: s.name })}
@@ -425,13 +332,42 @@ function SectionBlock(props: { section: Section; children: ComponentChildren }) 
             <Icon name="plus" size={16} />
           </a>
         )}
-      </header>
-      {props.children}
+      </SectionHead>
+      {s.groups.map((group) => (
+        <ul
+          key={group.key + group.access}
+          class={props.view === "cards" ? "ac-cards" : "al-rows"}
+          data-part="account-pool"
+          data-pool={group.key}
+          data-headed={headed ? "" : undefined}
+        >
+          {group.lines.map((line) => (
+            <Row
+              key={line.account.id}
+              account={line.account}
+              name={line.name}
+              status={line.status}
+              turn={line.turn}
+              model={s.model}
+              plan={line.plan}
+              windows={line.windows}
+              windowsState={line.windowsState}
+              miss={line.miss}
+              requests={props.requests(line.account.id)}
+              now={now}
+              quietFix={props.quietFix(line.account.id)}
+              run={props.run}
+              select={lineSelect(select, line)}
+            />
+          ))}
+        </ul>
+      ))}
     </section>
   );
 }
 
-const sectionId = (s: Section) => `accounts-${s.extension.replace(/[^a-z0-9-]/gi, "-") || "other"}`;
+const sectionId = (s: Pick<Section, "extension">) =>
+  `accounts-${s.extension.replace(/[^a-z0-9-]/gi, "-") || "other"}`;
 
 function useAddress(): [Address, (a: Address) => void] {
   const [address, setAddress] = useState<Address>(() => accountsAddress(location.hash));
@@ -511,13 +447,12 @@ const LIST_EVENTS = [
 
 function useAccountList(active: boolean) {
   const { api } = useKit();
-  const bounded = <T,>(request: Promise<Reply<T>>) => answerWithin(request, READ_MS, t("readLate"));
   const loads = {
-    accounts: () => bounded(api.accounts()),
-    status: () => bounded(api.status()),
-    week: () => bounded(api.usage(usageQuery())),
-    chains: () => bounded(api.chains()),
-    packages: () => bounded(api.packages()),
+    accounts: api.accounts,
+    status: api.status,
+    week: () => api.usage(usageQuery()),
+    chains: api.chains,
+    packages: api.packages,
   };
   const pending = useRef(new Set<keyof typeof loads>());
   const [visible, setVisible] = useState(true);
@@ -588,7 +523,21 @@ export function AccountsPage() {
     if (list) setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
   }, [list]);
 
+  const wentTo = useRef<string>(undefined);
+  const drawn = !!list && status.phase !== "loading";
+  useEffect(() => {
+    if (!drawn || !address.provider || wentTo.current === address.provider) return;
+    wentTo.current = address.provider;
+    document
+      .getElementById(sectionId({ extension: address.provider }))
+      ?.closest(".al-section")
+      ?.scrollIntoView({ block: "start" });
+  }, [drawn, address.provider]);
+
   const windows = useWindows(list, running);
+  const turns = useTurns(week.data?.models, list);
+  const inUse = useInUse(!!list?.length, useLately());
+  usePageRefresh();
   const now = Date.now();
   const sections = sectionsOf({
     accounts: list ?? [],
@@ -599,6 +548,8 @@ export function AccountsPage() {
     packages: packages.data?.packages,
     now,
     mask: (_, a) => naming.of(a),
+    turns,
+    inUse: inUse.has,
   });
   const all = linesOf(sections);
   const shown = arrange(sections, { query, show: address.show, sort: address.sort });
@@ -688,7 +639,7 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-page">
+        <div class="accounts-page al-list">
           <StatePane kind="loading" title={t("loading")} rows={0} />
           <AccountsSkeleton />
         </div>
@@ -699,7 +650,7 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-page">
+        <div class="accounts-page al-list">
           <StatePane
             kind="failed"
             title={t("failed")}
@@ -715,7 +666,7 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-page">
+        <div class="accounts-page al-list">
           <Empty
             question={t("emptyQuestion")}
             sentence={t("emptySentence")}
@@ -731,8 +682,8 @@ export function AccountsPage() {
     );
   }
 
-  const snapshots = [accounts, status, week, chains, packages];
-  const stale = staleOf(snapshots);
+  const snapshots = { accounts, status, week, chains, packages };
+  const stale = staleOf(Object.values(snapshots));
   const unread = [
     statusFailed ? t("statusUnread") : "",
     week.phase === "failed" && week.data === undefined ? t("weekUnread") : "",
@@ -747,7 +698,7 @@ export function AccountsPage() {
       {head}
       <RoundNotice reads={snapshots} unread={unread} ids={list.flatMap(accountIdentities)} onRetry={run} />
       <div
-        class="accounts-page"
+        class="accounts-page al-list"
         data-view={view}
         data-selecting={selecting ? "" : undefined}
         data-stale={stale ? "" : undefined}
@@ -815,28 +766,27 @@ export function AccountsPage() {
             />
           )
         ) : (
-          <div class="accounts-sections">
+          <div class="al-sections">
             {shown.map((section) => (
-              <SectionBlock key={section.extension} section={section}>
-                {section.groups.map((group) => (
-                  <GroupBlock
-                    key={group.key + group.access}
-                    labelled={section.groups.length > 1}
-                    group={group}
-                    view={view}
-                    now={now}
-                    requests={weekCount}
-                    quietFix={(id) => firstRepairId !== undefined && id !== firstRepairId}
-                    run={fix}
-                    select={select}
-                  />
-                ))}
-              </SectionBlock>
+              <SectionBlock
+                key={section.extension}
+                section={section}
+                view={view}
+                now={now}
+                requests={weekCount}
+                quietFix={(id) => firstRepairId !== undefined && id !== firstRepairId}
+                run={fix}
+                select={select}
+              />
             ))}
           </div>
         )}
 
-        {query.trim() === "" && address.show === undefined && <NotSignedIn services={unsigned} />}
+        {query.trim() === "" && address.show === undefined && unsigned.length > 0 && (
+          <div class="al-section">
+            <SignInLinks services={unsigned} />
+          </div>
+        )}
 
         {selecting && (
           <div class="accounts-batch" data-part="batch" role="toolbar" aria-label={t("actions")}>

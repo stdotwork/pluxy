@@ -156,6 +156,7 @@
 
   .b-button-text {
     overflow: hidden;
+    line-height: 1.4;
     text-overflow: ellipsis;
   }
 

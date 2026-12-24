@@ -54,7 +54,7 @@ export interface Environment {
 
 export function useEnvironment(pkg: string, onChange: () => void): Environment {
   const { host } = useKit();
-  const known = useLoad(() =>
+  const known = useLoad("environments", () =>
     nativeReply<{ available: boolean; environments: EnvRecord[] }>("environments_get"),
   );
   const [chosen, setChosen] = useState<Selection>(() => parseSelection(host.prefs.get(prefKey(pkg))));

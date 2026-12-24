@@ -3,6 +3,7 @@ import { type DevicePackage, type DeviceRegistry, newest } from "../src/device";
 import { DevicePage } from "../src/devicePage";
 import { openInfo, restoreDom } from "./fakeDom";
 import { mount } from "./pageMount";
+import { RefreshFrame } from "./refreshFrame";
 
 afterEach(() => {
   restoreDom();
@@ -94,12 +95,17 @@ const offered = (over: Partial<DeviceRegistry> = {}): DeviceRegistry => ({
   ...over,
 });
 const page = (handlers: Record<string, unknown> = {}) =>
-  mount(<DevicePage onChanged={() => {}} />, {
-    device_list: catalog([]),
-    device_registries: [],
-    access_list: { signers: [], grants: [] },
-    ...handlers,
-  });
+  mount(
+    <RefreshFrame>
+      <DevicePage onChanged={() => {}} />
+    </RefreshFrame>,
+    {
+      device_list: catalog([]),
+      device_registries: [],
+      access_list: { signers: [], grants: [] },
+      ...handlers,
+    },
+  );
 const open = async (m: Awaited<ReturnType<typeof page>>, id: string) => {
   await m.click(id);
 };
@@ -151,7 +157,11 @@ test("a reply to an older read does not replace a newer one", async () => {
   await Bun.sleep(0);
   older(catalog([pkg({ id: "example/old" })]));
   await Bun.sleep(0);
-  await m.show(<DevicePage onChanged={() => {}} />);
+  await m.show(
+    <RefreshFrame>
+      <DevicePage onChanged={() => {}} />
+    </RefreshFrame>,
+  );
   expect(m.text()).toContain("example/new");
   expect(m.text()).not.toContain("example/old");
 });
