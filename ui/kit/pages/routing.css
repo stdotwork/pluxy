@@ -380,13 +380,8 @@
       white-space: normal;
     }
 
-    .order-provider .al-rows[data-headed] .b-meter {
-      grid-template-areas: "label bar value reset";
-      grid-template-columns: 7ch minmax(2.5rem, 1fr) var(--b-meter-value) minmax(var(--b-meter-reset), auto);
-    }
-
     .order-provider .al-rows[data-headed] .b-meter-label {
-      display: block;
+      display: inline;
     }
   }
 
@@ -1263,10 +1258,6 @@
   .route-quota {
     grid-area: quota;
     min-width: 0;
-  }
-
-  .route-quota .al-window {
-    grid-template-columns: max-content minmax(2.5rem, 1fr) 2.8em auto;
   }
 
   .route-flags {

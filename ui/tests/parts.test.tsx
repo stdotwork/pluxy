@@ -372,11 +372,11 @@ test("the shared meter says what is left, neutral from 20%, amber under 20% and 
   expect(seven).toContain("width:7%");
   expect(attr(seven, "aria-label")).toBe("5-hour: 7% left");
   expect(attr(seven, "aria-valuetext")).toMatch(/^7% left, Resets in 1h 25m, /);
-  expect(plain(seven)).toBe(`5-hour7%${formatTime(NOW + 85 * 60_000, "clock")}`);
+  expect(plain(seven)).toBe(`5-hour7% leftresets ${formatTime(NOW + 85 * 60_000, "clock")}`);
   const half = meterOf(42);
   expect(half).toContain('data-tone="ok"');
   expect(half).toContain("width:58%");
-  expect(plain(half)).toBe("5-hour58%");
+  expect(plain(half)).toBe("5-hour58% left");
   expect(meterOf(80)).toContain('data-tone="ok"');
   expect(meterOf(81)).toContain('data-tone="warn"');
   expect(meterOf(95)).toContain('data-tone="warn"');
@@ -412,7 +412,8 @@ test("a theme moves where the meter changes colour with meter.mid-below and mete
 
 test("a reset that has passed shows no countdown, and the limits are asked for again once core had time to read them", async () => {
   const past = line(account(), { windows: [windowOf(50, NOW - 60_000)] });
-  expect(past).not.toContain("b-meter-reset");
+  expect(past).toContain("5-hour");
+  expect(past).not.toContain("resets ");
   expect(attr(past, "aria-valuetext")).toBe("50% left");
 
   const reply = (resetsAt: number) => ({
