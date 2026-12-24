@@ -351,7 +351,7 @@ for (const size of SIZES) {
         [bare.slice(0, 60), /part of a join code/],
         [bare.slice(20), /part of a join code/],
         [`xj_${bare.slice(0, 44)}`, /part of a join code/],
-        [bare.slice(0, 44), /write http:\/\/ before it/],
+        [bare.slice(0, 44), /type the name in small letters/],
         [`${middle}.invalid`, /Nothing answered at that address/],
       ] as const) {
         await modal.getByRole("button", { name: "Link to a home" }).click();

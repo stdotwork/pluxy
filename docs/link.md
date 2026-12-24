@@ -149,15 +149,20 @@ text built like a join code, before it looks up any name and without repeating i
 
 - text with `pxj_` in it, in capitals or small letters, wherever it is in a URL;
 - the first 23 characters or more after a damaged `pxj_`, such as `xj_` or `pxj-`;
-- the first 46 characters or more, which have the first of the home's addresses, with or without a
-  scheme, port or domain;
+- the first 46 characters or more, which have the start of the home's first address, whatever that address is, with
+  or without a scheme, port or domain;
 - the end of a code that has one of the home's IP addresses, an `https` address or the filling of a short code in it;
 - 23 to 45 characters that start as every join code does after `pxj_` (a capital `A`, then a letter from `Q` to
-  `Z` or `a` to `f`), typed with no scheme, port or dot. A long computer name such as
-  `Adams-MacBook-Pro-14-inch` is built the same way: write `http://` before it.
+  `Z` or `a` to `f`), typed with no scheme, port or dot.
 
-Any other piece, such as one from the middle of a code, cannot be told from a name. pluxy looks it up
-like one, so your name server sees it, and any computer it leads to. Until a home there takes the link request, though, pluxy
+A long computer name can be built the same way, such as `Adams-MacBook-Pro-14-inch` or
+`Abigails-MacBook-Pro-16-inch-2024-Media-Server`. Type it in small letters: name servers and certificates do not
+tell capitals from small letters, and every sign of a code above but `pxj_` itself has a capital in it, so pluxy takes a
+name in small letters for a name, with or without `http://`. Do not do that with text from a join code.
+
+Any other piece cannot be told from a name: one from the middle of a code, an end of a code whose addresses are all names
+without `https`, or 23 to 45 characters from its start with a scheme, port or dot. pluxy looks it up
+like a name, so your name server sees it, and any computer it leads to. Until a home there takes the link request, though, pluxy
 shows no host name it was given in `pluxy link status`, in Settings, Devices or in an error: only that
 linking is under way or why it failed. It shows an IP address as given. Once a home takes the request, its address is
 kept and shown as typed. Revoke a join code that went somewhere it should not have:

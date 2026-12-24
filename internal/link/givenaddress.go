@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/management"
 )
@@ -23,6 +24,8 @@ import (
 const (
 	codeHead   = 1 + 2*codeHalf
 	prefixLong = len(management.JoinCodePrefix)
+
+	addressMarks = "!\"$&'()*+,-.;<=>[]_~:/ "
 )
 
 var (
@@ -31,16 +34,15 @@ var (
 	damagedPrefix    = regexp.MustCompile(`^(?:(?i:pxj)[.-]?|(?i:[pxj]{0,3})_)` + versionedPayload)
 	versionStart     = regexp.MustCompile(`^A[Q-Za-f]`)
 	codeText         = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	addressText      = regexp.MustCompile(`^[A-Za-z0-9.:/\[\] -]+$`)
 	encodedAddress   = regexp.MustCompile(`https://|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9A-Fa-f:]{0,4}:[0-9A-Fa-f:.]{3,}| {4}`)
 
-	errPieceOfCode = &HomeError{Code: "invalid_request", Message: "that is a part of a join code, or a join code in an address: copy all of it, from " + management.JoinCodePrefix + " on, and nothing else"}
-	errNameOrPiece = &HomeError{Code: "invalid_request", Message: "that starts like a join code without its " + management.JoinCodePrefix + ": copy all of the code. If it is the name of your home's computer, write http:// before it"}
+	errHoldsCode   = &HomeError{Code: "invalid_request", Message: "that has a join code in it: copy all of it, from " + management.JoinCodePrefix + " on, and nothing else"}
+	errNameOrPiece = &HomeError{Code: "invalid_request", Message: "that is built like a part of a join code: copy all of it, from " + management.JoinCodePrefix + " on. If it is the name of your home's computer instead, type the name in small letters"}
 )
 
 func GivenAddress(s string) (string, error) {
 	if strings.Contains(strings.ToLower(s), management.JoinCodePrefix) {
-		return "", errPieceOfCode
+		return "", errHoldsCode
 	}
 	address, err := NormalizeAddress(s)
 	if err != nil {
@@ -50,9 +52,7 @@ func GivenAddress(s string) (string, error) {
 	switch {
 	case isPlainIP(host):
 		return address, nil
-	case damagedPrefix.MatchString(host), slices.ContainsFunc(strings.Split(host, "."), holdsCodeAddresses):
-		return "", errPieceOfCode
-	case bareHead.MatchString(strings.Trim(strings.TrimSpace(s), "/")):
+	case damagedPrefix.MatchString(host), slices.ContainsFunc(strings.Split(host, "."), holdsCodeAddresses), bareHead.MatchString(strings.Trim(strings.TrimSpace(s), "/")):
 		return "", errNameOrPiece
 	}
 	return address, nil
@@ -64,7 +64,7 @@ func holdsCodeAddresses(label string) bool {
 	}
 	for lost := range min(prefixLong+1, len(label)) {
 		payload := label[lost:]
-		if b := decoded(payload); versionStart.MatchString(payload) && len(b) > codeHead && addressText.Match(b[codeHead:]) {
+		if b := decoded(payload); versionStart.MatchString(payload) && len(b) > codeHead && startsAddresses(b[codeHead:]) {
 			return true
 		}
 	}
@@ -74,6 +74,18 @@ func holdsCodeAddresses(label string) bool {
 		}
 	}
 	return false
+}
+
+func startsAddresses(b []byte) bool {
+	for len(b) > 0 && utf8.FullRune(b) {
+		r, size := utf8.DecodeRune(b)
+		plain := r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || strings.ContainsRune(addressMarks, r)
+		if r == utf8.RuneError || r < utf8.RuneSelf && !plain {
+			return false
+		}
+		b = b[size:]
+	}
+	return true
 }
 
 func decoded(text string) []byte {

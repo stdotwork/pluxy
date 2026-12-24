@@ -17,10 +17,12 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/management"
 )
@@ -56,9 +58,10 @@ func TestTextWithTheStructureOfAJoinCodeIsRefusedBeforeAnyLookup(t *testing.T) {
 		lookups.Add(1)
 		return nil, errors.New("looked up")
 	}
-	kinds := [][]string{nil, {"https://home.example.net"}, {"http://[fd7a:115c:a1e0::5]:7589"}, {"http://box:7589"}, {"https://home.example.net", "http://192.168.1.20:7589", "http://10.0.0.7:9000"}}
+	kinds := [][]string{nil, {"https://home.example.net"}, {"http://[fd7a:115c:a1e0::5]:7589"}, {"http://box:7589"}, {"http://my_nas:7589"}, {"http://my_nas.lan:9000"}, {"http://büro-nas:7589"}, {"https://home.example.net", "http://192.168.1.20:7589", "http://10.0.0.7:9000"}}
 	for i := range 200 {
-		bare := exampleCode(t, i, kinds[i%len(kinds)]...)
+		addresses := kinds[i%len(kinds)]
+		bare := exampleCode(t, i, addresses...)
 		whole := management.JoinCodePrefix + bare
 		pieces := map[string]string{
 			"all but the prefix": bare, "https and all but the prefix": "https://" + bare + ":7589", "the prefix in capitals": "PXJ_" + bare, "the code as a host": "http://" + whole,
@@ -66,10 +69,17 @@ func TestTextWithTheStructureOfAJoinCodeIsRefusedBeforeAnyLookup(t *testing.T) {
 			"the code as a port": "http://home.invalid:" + whole, "the code after a bad escape": "http://%zz" + whole, "a code with a stray character": whole[:40] + "!" + whole[40:],
 			"the code in a domain": whole[:50] + ".lan", "a start with a port": "http://pxj_" + bare[:30] + ":7589",
 			"60 characters as a host": "https://" + bare[:60], "50 characters with a port": bare[:50] + ":7589", "50 characters in a domain": bare[:50] + ".lan", "46 characters": bare[:46],
-			"the end": bare[20:], "the end with no whole secret": bare[30:], "the end in a domain": "https://" + bare[24:60] + ".lan",
+		}
+		if !strings.Contains(strings.Join(addresses, " "), "my_nas.lan") {
+			pieces["the end"], pieces["the end with a port"] = bare[20:], bare[20:]+":7589"
+			pieces["the end with no whole secret"] = bare[30:]
 		}
 		for _, n := range []int{23, 30, 44, 45, 55, 60, 63} {
 			pieces[fmt.Sprintf("the first %d characters", n)] = bare[:n]
+		}
+		for n := 46; n <= 63; n++ {
+			pieces[fmt.Sprintf("the first %d characters with a port", n)] = bare[:n] + ":7589"
+			pieces[fmt.Sprintf("https and the first %d characters", n)] = "https://" + bare[:n]
 		}
 		for _, prefix := range []string{"_", "j_", "xj_", "XJ_", "pj_", "px_", "pjx_", "pxj", "pxj-", "Pxj-", "pxj."} {
 			for _, n := range []int{23, 40, 55} {
@@ -120,10 +130,73 @@ func TestAComputersNameOrIPAddressIsTaken(t *testing.T) {
 	}
 }
 
-func TestALongNameThatStartsLikeAJoinCodeIsAskedForWithItsScheme(t *testing.T) {
-	const name = "Adams-MacBook-Pro-14-inch"
-	if _, err := GivenAddress(name); err == nil || !strings.Contains(err.Error(), "write http:// before it") || repeats(err.Error(), name) {
-		t.Errorf("GivenAddress = %v, want it to say how to give a name", err)
+func TestANameBuiltLikeAPieceOfACodeIsTakenInSmallLetters(t *testing.T) {
+	for _, name := range []string{
+		"Adams-MacBook-Pro-14-inch", "Abigails-MacBook-Pro-16-inch-2024-Media-Server", "http://Abigails-MacBook-Pro-16-inch-2024-Media-Server",
+		"https://Abigails-MacBook-Pro-16-inch-2024-Media-Server.lan:9000", "_Abigails-MacBook-Pro-14-inch",
+	} {
+		_, err := GivenAddress(name)
+		if err == nil || !strings.Contains(err.Error(), "type the name in small letters") || repeats(err.Error(), name) {
+			t.Errorf("GivenAddress(%q) = %v, want it to say how to give a name", name, err)
+		}
+		small := strings.ToLower(name)
+		want, err := NormalizeAddress(small)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := GivenAddress(small); err != nil || got != want {
+			t.Errorf("GivenAddress(%q) = %q, %v; want %q", small, got, err, want)
+		}
+	}
+	if _, err := GivenAddress("http://home.invalid/pxj_abc"); err == nil || strings.Contains(err.Error(), "small letters") {
+		t.Errorf("GivenAddress of text with pxj_ = %v, want no advice that would not help", err)
+	}
+}
+
+func TestNoPartOfACodeThatIsRefusedIsAllInSmallLetters(t *testing.T) {
+	const small = "abcdefghijklmnopqrstuvwxyz0123456789-_"
+	seed := sha256.Sum256([]byte("small letters"))
+	for range 20000 {
+		name := make([]byte, 0, longestLabel)
+		for len(name) < longestLabel {
+			seed = sha256.Sum256(seed[:])
+			for _, b := range seed {
+				name = append(name, small[int(b)%len(small)])
+			}
+		}
+		if _, err := GivenAddress("http://" + string(name[:longestLabel])); errors.Is(err, errNameOrPiece) {
+			t.Fatalf("%s is refused as a part of a join code", name[:longestLabel])
+		}
+	}
+	marked := regexp.MustCompile(`^[a-z0-9_-]+$`)
+	for _, address := range []string{"https://", "1.1.1.1", "255.255.255.255", "[fd7a:115c:a1e0::5]", "[::ffff:1.2.3.4]", "    "} {
+		for before := range 3 {
+			text := base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("x", before) + address))
+			if marked.MatchString(text) {
+				t.Errorf("%q after %d bytes is all in small letters in a code", address, before)
+			}
+		}
+	}
+}
+
+func TestEveryCharacterAHomesAddressCanHaveIsKnownInACode(t *testing.T) {
+	for b := range rune(utf8.RuneSelf) {
+		host := "a" + string(b) + "b"
+		if _, err := NormalizeAddress("http://" + host); err == nil && !startsAddresses([]byte(host)) {
+			t.Errorf("a home can be at %q, but a part of its code is not known by it", host)
+		}
+	}
+	for _, addresses := range []string{"büro-nas", "https://[fd7a:115c:a1e0::5]:9000 my_nas ~x"} {
+		for end := range len(addresses) + 1 {
+			if !startsAddresses([]byte(addresses[:end])) {
+				t.Errorf("%q cut after %d bytes is not known as addresses", addresses, end)
+			}
+		}
+	}
+	for _, other := range []string{"a\x00", "a\xff\xfe", "a\n", "a\x7f"} {
+		if startsAddresses([]byte(other)) {
+			t.Errorf("%q is taken for addresses", other)
+		}
 	}
 }
 
@@ -297,21 +370,25 @@ func TestANameBeingLookedUpIsNotShown(t *testing.T) {
 }
 
 func TestANameThatLeadsToAHomeLinks(t *testing.T) {
-	p := newPair(t)
-	if _, err := p.home.Open(0); err != nil {
-		t.Fatal(err)
-	}
-	p.node.resolve = func(context.Context, string) ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
-	}
-	u, err := url.Parse(p.srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := "http://WDMyCloudEX2Ultra:" + u.Port()
-	s, err := p.node.Link(t.Context(), address, "")
-	if err != nil || s.State != management.LinkWaiting || s.Home == nil || s.Home.Address != address {
-		t.Fatalf("Link = %+v, %v; want it waiting for the home by the name given", s, err)
+	for _, name := range []string{"WDMyCloudEX2Ultra", "abigails-macbook-pro-16-inch-2024-media-server"} {
+		t.Run(name, func(t *testing.T) {
+			p := newPair(t)
+			if _, err := p.home.Open(0); err != nil {
+				t.Fatal(err)
+			}
+			p.node.resolve = func(context.Context, string) ([]netip.Addr, error) {
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			}
+			u, err := url.Parse(p.srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			address := "http://" + name + ":" + u.Port()
+			s, err := p.node.Link(t.Context(), address, "")
+			if err != nil || s.State != management.LinkWaiting || s.Home == nil || s.Home.Address != address {
+				t.Fatalf("Link = %+v, %v; want it waiting for the home by the name given", s, err)
+			}
+		})
 	}
 }
 
