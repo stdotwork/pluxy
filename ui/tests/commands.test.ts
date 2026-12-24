@@ -73,6 +73,7 @@ describe("what it lists", () => {
       "Models",
       "Logs & history",
       "Log",
+      "Failed requests",
       "Updates",
       "Network",
       "Remote access",
@@ -88,6 +89,10 @@ describe("what it lists", () => {
     expect(sections.find((c) => c.label === "Log")).toMatchObject({
       hint: "Logs & history",
       href: "#/settings/logging/log",
+    });
+    expect(sections.find((c) => c.label === "Failed requests")).toMatchObject({
+      hint: "Logs & history",
+      href: "#/settings/logging/failed",
     });
     expect(sections.every((c) => c.kind === "setting")).toBe(true);
   });

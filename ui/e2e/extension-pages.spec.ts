@@ -243,7 +243,9 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
   canaryHits.length = 0;
 });
 
-test("a benign extension page works through the channel and follows the theme", async ({ page }) => {
+test("a benign extension page uses the kit defaults and follows the theme through the channel", async ({
+  page,
+}) => {
   expect(
     (await mgmt("PATCH", "/extensions/test/alpha/config", { values: { greeting: "set by the test" } }))
       .status,
@@ -262,6 +264,11 @@ test("a benign extension page works through the channel and follows the theme", 
   expect(frame.parentFrame()).toBe(page.mainFrame());
   const lightBg = await token(page);
   expect(await token(frame)).toBe(lightBg);
+  await shot(page, "extension-page-light.png");
+  const button = f.getByRole("button", { name: "Set the greeting from this page" });
+  await expect(button).toHaveCSS("min-height", "32px");
+  await expect(button).toHaveCSS("border-radius", "8px");
+  await expect(f.getByRole("heading", { name: "Alpha usage" })).toHaveCSS("font-size", "28px");
 
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(f.locator("#appearance")).toHaveText("dark");
@@ -270,7 +277,7 @@ test("a benign extension page works through the channel and follows the theme", 
   await expect.poll(() => token(frame)).toBe(darkBg);
   await shot(page, "extension-page-dark.png");
 
-  await f.getByRole("button", { name: "Set the greeting from this page" }).click();
+  await button.click();
   await expect(f.locator("#greeting")).toHaveText("hello from the page");
   expect((await mgmt("GET", "/extensions/test/alpha/config")).body.values.greeting).toBe(
     "hello from the page",
@@ -280,6 +287,21 @@ test("a benign extension page works through the channel and follows the theme", 
   await expect(page.getByText("closed its connection")).toBeVisible();
   await page.getByRole("button", { name: "Reload" }).click();
   await expect(f.locator("#state")).toHaveText("connected as test/alpha, page usage");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(button).toBeInViewport({ ratio: 1 });
+  await shot(page, "extension-page-phone.png");
+});
+
+test("the installed package inventory opens its contributed page", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "Extensions");
+  await extensionRow(page, "test/alpha").getByRole("link").click();
+  const inventory = page.getByRole("region", { name: "What it adds" });
+  await inventory.getByRole("link", { name: "Open Alpha usage" }).click();
+  await expect(page.frameLocator('iframe[title="Alpha usage"]').locator("#state")).toHaveText(
+    "connected as test/alpha, page usage",
+  );
 });
 
 test("the panel draws an extension's settings form from its schema, and saves through core", async ({
@@ -304,7 +326,8 @@ test("the panel draws an extension's settings form from its schema, and saves th
   expect((await mgmt("GET", "/extensions/test/alpha/config")).body).toEqual(before);
 
   await interval.fill("120");
-  await form.getByRole("combobox", { name: "Unit" }).selectOption("requests");
+  await form.getByRole("combobox", { name: "Unit" }).click();
+  await page.getByRole("option", { name: "requests", exact: true }).click();
   await form.getByRole("switch", { name: "Detailed view" }).check();
   await token.fill("fake-export-token");
   await form.getByRole("button", { name: "Save" }).click();
@@ -323,7 +346,7 @@ test("the panel draws an extension's settings form from its schema, and saves th
   await expect(form).toBeVisible();
   await expect(greeting).toHaveValue("from the form");
   await expect(interval).toHaveValue("120");
-  await expect(form.getByRole("combobox", { name: "Unit" })).toHaveValue("requests");
+  await expect(form.getByRole("combobox", { name: "Unit" })).toHaveText("requests");
   await expect(form.getByRole("switch", { name: "Detailed view" })).toBeChecked();
   await expect(token).toHaveValue("");
   await expect(form.getByText("A value is set.")).toBeVisible();
@@ -377,7 +400,8 @@ test("a person turns an extension on and off, removes it, and installs it again"
   await page.getByRole("tab", { name: /^Add more/ }).click();
   await page.getByRole("button", { name: "Install Beta", exact: true }).click();
   await page.getByRole("tab", { name: /^Installed/ }).click();
-  await expect(extensionState(row)).toHaveText("On");
+  await expect(row).toBeVisible();
+  await expect(extensionState(row)).toHaveCount(0);
   expect((await packageState("test/beta"))?.enabled).toBe(true);
   await shot(page, "extensions.png");
 });

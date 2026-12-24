@@ -23,7 +23,7 @@ import type { Nav } from "./nav";
 import { useNaming } from "./parts/hooks";
 import { ADD_ACCOUNT_WORDS } from "./searchWords";
 import { strings } from "./strings";
-import { useKit, useLoad } from "./ui";
+import { copyText, useKit, useLoad } from "./ui";
 
 const t = strings("command", {
   title: "Search pluxy",
@@ -144,12 +144,7 @@ export function CommandMenu(props: CommandMenuProps) {
         keywords: ["url", "base", "endpoint"],
         icon: "copy",
         async run() {
-          try {
-            await navigator.clipboard.writeText(address);
-          } catch {
-            return { failed: t("copyFailed") };
-          }
-          return { done: t("copied") };
+          return (await copyText(address)) === "copied" ? { done: t("copied") } : { failed: t("copyFailed") };
         },
       });
     if (props.nav.pages.some((p) => p.id === "add-account"))
@@ -227,6 +222,24 @@ export function CommandMenu(props: CommandMenuProps) {
       : undefined;
   const flat = [...groups.flatMap((g) => g.items), ...(retry ? [retry] : [])];
   const at = Math.min(active, Math.max(0, flat.length - 1));
+
+  const [more, setMore] = useState(false);
+  const readMore = () => {
+    const el = list.current;
+    if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+  };
+  useLayoutEffect(readMore);
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    el.addEventListener("scroll", readMore, { passive: true });
+    const sized = typeof ResizeObserver === "function" ? new ResizeObserver(readMore) : undefined;
+    sized?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", readMore);
+      sized?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     if (!byKeyboard.current) return;
@@ -379,6 +392,7 @@ export function CommandMenu(props: CommandMenuProps) {
           id={`${id}-list`}
           role="listbox"
           aria-label={t("results")}
+          data-more={more ? "" : undefined}
           ref={list}
         >
           {groups.map(shown)}

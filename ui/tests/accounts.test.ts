@@ -11,10 +11,12 @@ import {
   matchesSearch,
   nameProblem,
   orderWord,
+  providerAccountsHash,
   sectionsOf,
   showOf,
   signsInWith,
 } from "../kit/pages/accounts.helpers";
+import type { Turns } from "../kit/pages/turns";
 import { accountCondition } from "../kit/parts";
 import { clockText } from "../kit/time";
 
@@ -53,24 +55,80 @@ test("sections follow the AI services; inside one, the pool serving requests com
     account("gem", { extension: "pluxy/gemini", kind: "oauth" }),
   ]);
   expect(sections.map((s) => s.name)).toEqual(["Claude", "Gemini"]);
-  expect(sections[0]?.groups.map((g) => [g.key, g.title])).toEqual([
-    ["main", "Subscription"],
-    ["aside", "API key · kept aside"],
-    ["quota", "Quota only"],
+  expect(sections[0]?.groups.map((g) => [g.key, g.lines.map((l) => l.account.id)])).toEqual([
+    ["main", ["sub"]],
+    ["aside", ["key"]],
+    ["quota", ["quota"]],
   ]);
-  expect(sections[1]?.groups.map((g) => g.title)).toEqual(["Subscription"]);
 });
 
-test("a pool of several accounts is titled pooled, and rows come by priority, then name", () => {
-  const sections = sectionsFor([
-    account("zeta", { kind: "oauth" }),
-    account("alpha", { kind: "oauth", label: "Work" }),
-    account("top", { kind: "oauth", priority: 5 }),
+test("rows come serving first by core's order, then waiting by when they are back, then needing you, then off", () => {
+  const cooling = (minutes: number) => [
+    { scope: "account" as const, kind: "rate_limit" as const, until: at(minutes) },
+  ];
+  const list = [
+    account("off", { disabled: true, priority: 9 }),
+    account("signed-out", { state: "reauth_required" }),
+    account("late", { cooldowns: cooling(30) }),
+    account("soon", { cooldowns: cooling(10) }),
+    account("zeta"),
+    account("alpha"),
+    account("top", { priority: 5 }),
+  ];
+  const ids = (turns?: Map<string, Turns>) => linesOf(sectionsFor(list, { turns })).map((l) => l.account.id);
+  const rest = ["soon", "late", "signed-out", "off"];
+  expect(ids()).toEqual(["top", "zeta", "alpha", ...rest]);
+  const groups = [["top"], ["alpha", "zeta"]];
+  expect(ids(new Map([["pluxy/claude", { model: "opus", groups }]]))).toEqual([
+    "top",
+    "zeta",
+    "alpha",
+    ...rest,
   ]);
-  const group = sections[0]?.groups[0];
-  expect(group?.title).toBe("Subscriptions · pooled");
-  expect(group?.hint).toBe("pluxy shares Claude requests between them and moves on when one runs out.");
-  expect(group?.lines.map((l) => l.account.id)).toEqual(["top", "alpha", "zeta"]);
+  const split = [["top"], ["alpha"], ["zeta"]];
+  expect(ids(new Map([["pluxy/claude", { model: "opus", groups: split }]]))).toEqual([
+    "top",
+    "alpha",
+    "zeta",
+    ...rest,
+  ]);
+});
+
+test("a line says when it is in use or next; a lone account and one that is out never do", () => {
+  const turns = new Map([["pluxy/claude", { model: "opus", groups: [["a"], ["b"], ["c"]] }]]);
+  const turnsFor = (list: Account[], ...using: string[]) =>
+    linesOf(sectionsFor(list, { turns, inUse: (a) => using.includes(a.id) })).map((l) => [
+      l.account.id,
+      l.turn,
+    ]);
+  const three = [account("a"), account("b"), account("c")];
+  expect(turnsFor(three, "a")).toEqual([
+    ["a", "now"],
+    ["b", "next"],
+    ["c", undefined],
+  ]);
+  expect(turnsFor([account("a")], "a")).toEqual([["a", undefined]]);
+  expect(turnsFor([account("a", { disabled: true }), account("b"), account("c")], "a", "b")).toEqual([
+    ["b", "now"],
+    ["c", "next"],
+    ["a", undefined],
+  ]);
+  const aside = [
+    account("a", { kind: "oauth" }),
+    account("b", { kind: "oauth" }),
+    account("k", { kind: "api_key" }),
+  ];
+  expect(turnsFor(aside, "k").at(-1)).toEqual(["k", "now"]);
+});
+
+test("a section counts the accounts that share the work, without the ones turned off or kept aside", () => {
+  const [section] = sectionsFor([
+    account("one", { kind: "oauth", priority: 5 }),
+    account("two", { kind: "oauth", state: "reauth_required" }),
+    account("off", { kind: "oauth", disabled: true }),
+    account("key", { kind: "api_key" }),
+  ]);
+  expect([section?.glance.serving, section?.glance.counted]).toEqual([1, 2]);
 });
 
 test("each line carries its state: the word, and the one fix", () => {
@@ -143,38 +201,35 @@ test("showOf puts each line in one list: kept aside and quota only apart, not ch
 });
 
 test("the facts line leaves out every zero count", () => {
-  const facts = (list: Account[], services: number, statusFailed = false) =>
-    factsLine({ lines: linesOf(sectionsFor(list, { statusFailed })), services, now: NOW }).map((f) => f.text);
+  const facts = (list: Account[], statusFailed = false) =>
+    factsLine({ lines: linesOf(sectionsFor(list, { statusFailed })) }).map((f) => [f.text, f.count]);
   expect(
-    facts(
-      [
-        account("a"),
-        account("b", { extension: "pluxy/gemini" }),
-        account("c", { state: "reauth_required" }),
-        account("d", { disabled: true }),
-      ],
-      2,
-    ),
-  ).toEqual(["4 accounts across 2 AI services", "1 needs you", "2 serving", "1 turned off"]);
-  expect(facts([account("a")], 1)).toEqual(["1 account across 1 AI service", "1 serving"]);
-  expect(
-    facts(
-      [
-        account("a", { state: "reauth_required" }),
-        account("b", { health: { state: "banned" } }),
-        account("c", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(5) }] }),
-      ],
-      1,
-    ),
+    facts([
+      account("a"),
+      account("b", { extension: "pluxy/gemini" }),
+      account("c", { state: "reauth_required" }),
+      account("d", { disabled: true }),
+    ]),
   ).toEqual([
-    "3 accounts across 1 AI service",
-    "2 need you",
-    `1 waiting until ${clockText(NOW + 5 * 60_000, NOW)}`,
+    ["Needs you", 1],
+    ["Serving", 2],
+    ["Turned off", 1],
   ]);
-  expect(facts([account("a"), account("b")], 0, true)).toEqual(["2 accounts", "2 not checked"]);
+  expect(facts([account("a")])).toEqual([["Serving", 1]]);
+  expect(
+    facts([
+      account("a", { state: "reauth_required" }),
+      account("b", { health: { state: "banned" } }),
+      account("c", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(5) }] }),
+    ]),
+  ).toEqual([
+    ["Needs you", 2],
+    ["Waiting", 1],
+  ]);
+  expect(facts([account("a"), account("b")], true)).toEqual([["Not checked", 2]]);
 });
 
-test("the facts line counts kept aside and quota only apart, and gives the first return among several waiting", () => {
+test("the facts line counts kept aside and quota only apart, and counts every account waiting", () => {
   const list = [
     account("sub", { kind: "oauth" }),
     account("key", { kind: "api_key" }),
@@ -182,30 +237,27 @@ test("the facts line counts kept aside and quota only apart, and gives the first
     account("w1", { kind: "oauth", cooldowns: [{ scope: "account", kind: "rate_limit", until: at(30) }] }),
     account("w2", { kind: "oauth", cooldowns: [{ scope: "account", kind: "rate_limit", until: at(10) }] }),
   ];
-  expect(factsLine({ lines: linesOf(sectionsFor(list)), services: 1, now: NOW }).map((f) => f.text)).toEqual([
-    "5 accounts across 1 AI service",
-    "1 serving",
-    `2 waiting, the first until ${clockText(NOW + 10 * 60_000, NOW)}`,
-    "1 kept aside",
-    "1 quota only",
+  expect(factsLine({ lines: linesOf(sectionsFor(list)) }).map((f) => [f.text, f.count])).toEqual([
+    ["Serving", 1],
+    ["Waiting", 2],
+    ["Kept aside", 1],
+    ["Quota only", 1],
   ]);
 });
 
 test("each count in the facts line names the list it shows, and the list being shown stays at zero", () => {
   const list = [account("a"), account("b", { state: "reauth_required" }), account("c", { disabled: true })];
   const lines = linesOf(sectionsFor(list));
-  expect(factsLine({ lines, services: 1, now: NOW })).toEqual([
-    { text: "3 accounts across 1 AI service" },
-    { text: "1 needs you", show: "needs" },
-    { text: "1 serving", show: "serving" },
-    { text: "1 turned off", show: "off" },
+  expect(factsLine({ lines })).toEqual([
+    { text: "Needs you", count: 1, show: "needs" },
+    { text: "Serving", count: 1, show: "serving" },
+    { text: "Turned off", count: 1, show: "off" },
   ]);
   const fixed = linesOf(sectionsFor([account("a"), account("c", { disabled: true })]));
-  expect(factsLine({ lines: fixed, services: 1, now: NOW, showing: "needs" }).map((f) => f.text)).toEqual([
-    "2 accounts across 1 AI service",
-    "0 need you",
-    "1 serving",
-    "1 turned off",
+  expect(factsLine({ lines: fixed, showing: "needs" })).toEqual([
+    { text: "Needs you", count: 0, show: "needs" },
+    { text: "Serving", count: 1, show: "serving" },
+    { text: "Turned off", count: 1, show: "off" },
   ]);
 });
 
@@ -237,8 +289,8 @@ test("arrange sorts inside each group by name, or puts what needs the person fir
   const ids = (sort: "order" | "name" | "needs") =>
     arrange(sections, { query: "", sort }).map((s) => [s.name, linesOf([s]).map((l) => l.account.id)]);
   expect(ids("order")).toEqual([
-    ["Claude", ["b-ok", "a-off", "c-wait"]],
-    ["Gemini", ["gem-need", "gem-ok"]],
+    ["Claude", ["b-ok", "c-wait", "a-off"]],
+    ["Gemini", ["gem-ok", "gem-need"]],
   ]);
   expect(ids("name")).toEqual([
     ["Claude", ["a-off", "b-ok", "c-wait"]],
@@ -250,10 +302,10 @@ test("arrange sorts inside each group by name, or puts what needs the person fir
   ]);
   expect(linesOf(sections).map((l) => l.account.id)).toEqual([
     "b-ok",
-    "a-off",
     "c-wait",
-    "gem-need",
+    "a-off",
     "gem-ok",
+    "gem-need",
   ]);
 });
 
@@ -261,6 +313,8 @@ test("the Accounts address keeps the list and the sort, and drops what it does n
   expect(accountsAddress("#/accounts")).toEqual({ show: undefined, sort: "order" });
   expect(accountsAddress("#/accounts?show=needs&sort=name")).toEqual({ show: "needs", sort: "name" });
   expect(accountsAddress("#/accounts?show=broken&sort=sideways")).toEqual({ show: undefined, sort: "order" });
+  expect(accountsAddress("#/accounts?provider=pluxy%2Fclaude").provider).toBe("pluxy/claude");
+  expect(providerAccountsHash("pluxy/claude")).toBe("#/accounts?provider=pluxy%2Fclaude");
   expect(accountsHash({ show: "needs", sort: "order" })).toBe("#/accounts?show=needs");
   expect(accountsHash({ sort: "needs" })).toBe("#/accounts?sort=needs");
   expect(accountsHash({ sort: "order" })).toBe("#/accounts");

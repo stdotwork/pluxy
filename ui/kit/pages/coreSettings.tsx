@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { ConfigDocument } from "../api/config";
 import type { CoreSettings } from "../api/settings";
+import { Button } from "../base";
 import type { Reply } from "../host";
 import { StaleNotice, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
-import { Button, Notice, useKit, useLoad } from "../ui";
+import { Notice, useKit, useLoad } from "../ui";
 import { fileError, configText as t } from "./configStrings";
 import { settingAt } from "./routing.rules";
 import { SettingsColumn, SettingsSearchScope } from "./settingGroup";
@@ -213,7 +214,10 @@ export function CoreSettingsFrame(props: {
       <SettingsColumn class={props.class}>
         {fileBroken !== undefined && (
           <Notice tone="danger">
-            {t("fileBroken", { error: p.text(fileBroken) })} <Button onClick={reload}>{t("tryAgain")}</Button>
+            {t("fileBroken", { error: p.text(fileBroken) })}{" "}
+            <Button size="small" onClick={reload}>
+              {t("tryAgain")}
+            </Button>
           </Notice>
         )}
         {notInUse && (
