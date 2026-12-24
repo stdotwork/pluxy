@@ -242,6 +242,8 @@ func credImportError(err error) *ImportError {
 		return importError(http.StatusConflict, "in_config", err.Error())
 	case errors.Is(err, cred.ErrExists), errors.Is(err, cred.ErrConflict), errors.Is(err, cred.ErrStale):
 		return importError(http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, cred.ErrChanged):
+		return importError(http.StatusPreconditionFailed, "conflict", err.Error())
 	case errors.Is(err, cred.ErrInvalid):
 		return importError(http.StatusBadRequest, "invalid_request", err.Error())
 	}

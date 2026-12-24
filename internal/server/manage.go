@@ -434,7 +434,7 @@ func (m *Management) view(r cred.Record) AccountView {
 		source = "home"
 	}
 	v := AccountView{ID: r.ID, Name: r.Name(), Source: source, Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
-		Disabled: r.Disabled, Reason: r.Reason, Label: r.Label, Version: r.Version, ExpiresAt: r.Credential.ExpiresAt,
+		Disabled: r.Disabled, Reason: r.Reason, Label: r.Label, Version: r.Version, SignIn: r.SignInID(), ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
 	created, updated := r.CreatedAt, r.UpdatedAt
 	v.CreatedAt, v.UpdatedAt = &created, &updated
@@ -925,6 +925,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var disabled, onlyHere *bool
+	var onlyIf *management.AccountCondition
 	var label *string
 	var settings json.RawMessage
 	var apiKey string
@@ -957,6 +958,15 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		if name == "only_here" {
 			if err := json.Unmarshal(raw, &onlyHere); err != nil || onlyHere == nil {
 				respond.Error(w, http.StatusBadRequest, "invalid_request", "only_here must be true or false")
+				return
+			}
+			continue
+		}
+		if name == "only_if" {
+			conditions := json.NewDecoder(bytes.NewReader(raw))
+			conditions.DisallowUnknownFields()
+			if _, sent := req["only_here"]; !sent || len(req) != 2 || conditions.Decode(&onlyIf) != nil || onlyIf == nil || onlyIf.SignIn == "" {
+				respond.Error(w, http.StatusBadRequest, "invalid_request", "only_if must be an object with sign_in and, if wanted, home, and goes with only_here alone")
 				return
 			}
 			continue
@@ -1003,7 +1013,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, only_here, label, settings, api_key or a routing field")
 			return
 		}
-		m.setOnlyHere(w, id, *onlyHere)
+		m.setOnlyHere(w, id, *onlyHere, onlyIf)
 		return
 	}
 	var probe route.Account
@@ -1062,14 +1072,20 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		m.state.Unban(id)
 	}
 	if onlyHere != nil && !*onlyHere {
-		m.setOnlyHere(w, id, false)
+		m.setOnlyHere(w, id, false, nil)
 		return
 	}
 	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
 }
 
-func (m *Management) setOnlyHere(w http.ResponseWriter, id string, only bool) {
-	rec, err := m.creds.SetOnlyHere(id, only)
+func (m *Management) setOnlyHere(w http.ResponseWriter, id string, only bool, onlyIf *management.AccountCondition) {
+	var rec cred.Record
+	var err error
+	if onlyIf == nil {
+		rec, err = m.creds.SetOnlyHere(id, only)
+	} else {
+		rec, err = m.creds.SetOnlyHereIf(id, only, onlyIf.SignIn, onlyIf.Home)
+	}
 	if err != nil {
 		writeCredError(w, err)
 		return

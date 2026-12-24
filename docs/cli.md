@@ -1236,7 +1236,10 @@ plain `http` on a home network, for example, the link works but no account goes,
 account's secret. It exits 7 when the home has not confirmed one in that time. An account that is gone
 from this computer is not taken for one the home has, also when the home lends another under the same
 ID or name: unless the home confirmed that very account, the command says that it is not known and
-exits 7. The link stays either
+exits 7. Only the sign-in you chose is sent, and only to the home you chose: one signed in again here
+meanwhile stays, and the command exits 6 and gives it when run again. A core that lists no `sign_in`
+for its accounts can only be told an ID, so there the command sends nothing it sees was changed, but
+cannot stop a change made as it asks. The link stays either
 way, and `pluxy link status` shows the accounts still here (`pluxy account list` on a core whose link
 status does not list them). A core older than this choice does not send an account to the home by
 itself: the command then moves each as

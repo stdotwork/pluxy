@@ -2,9 +2,12 @@ package cred
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func deviceManager(t *testing.T) (*Manager, *immediateLoginProvider) {
@@ -140,6 +143,123 @@ func TestASignInAgainKeptHereNoLongerGoesHome(t *testing.T) {
 				t.Fatalf("the account is %+v, want it kept here", r)
 			}
 		})
+	}
+}
+
+func signInOver(t *testing.T, m *Manager) {
+	t.Helper()
+	if v := runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "mine"}, Reauth: true}); v.State != LoginDone {
+		t.Fatalf("signing in again ended %+v", v)
+	}
+}
+
+func replaceMine(t *testing.T, m *Manager) {
+	t.Helper()
+	if err := m.Remove("mine"); err != nil {
+		t.Fatal(err)
+	}
+	runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "mine"}, OnlyHere: true})
+}
+
+func TestAChoiceHoldsOnlyForTheSignInAndTheHomeItWasMadeFor(t *testing.T) {
+	for name, change := range map[string]func(*testing.T, *Manager){
+		"signed in again":         signInOver,
+		"removed and added again": replaceMine,
+		"linked to another home": func(t *testing.T, m *Manager) {
+			if err := m.SetLeaseHome("home-2"); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := deviceManager(t)
+			runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "mine"}, OnlyHere: true})
+			chosen, _ := m.Record("mine")
+			change(t, m)
+			if _, err := m.SetOnlyHereIf("mine", false, chosen.SignInID(), "home-1"); !errors.Is(err, ErrChanged) {
+				t.Errorf("SetOnlyHereIf = %v, want ErrChanged", err)
+			}
+			if r, _ := m.Record("mine"); r.ToHome != "" {
+				t.Errorf("the account now there goes to %s, want it left alone", r.ToHome)
+			}
+		})
+	}
+}
+
+func TestAChoiceIsCheckedAgainWhenTheAccountChangesBeforeTheWrite(t *testing.T) {
+	for name, change := range map[string]func(*testing.T, *Manager){"signed in again": signInOver, "removed and added again": replaceMine} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := deviceManager(t)
+			runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "mine"}, OnlyHere: true})
+			chosen, _ := m.Record("mine")
+			checks := 0
+			_, err := m.setToHome("mine", "home-1", true, func(r Record) error {
+				checks++
+				if r.SignInID() != chosen.SignInID() {
+					return ErrChanged
+				}
+				change(t, m)
+				return nil
+			})
+			if r, _ := m.Record("mine"); !errors.Is(err, ErrChanged) || checks != 2 || r.ToHome != "" {
+				t.Errorf("after %d checks: %v, and the account goes to %q; want a second check that refuses it", checks, err, r.ToHome)
+			}
+		})
+	}
+}
+
+func TestAChoiceEndsWhenAnotherSignInMayHaveTakenTheAccount(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first, second *protocol.Grant
+		goes          bool
+	}{
+		"the same identity":       {grantLabelled("jane@example.test", jane), grantLabelled("jane@example.test", jane), true},
+		"the same label":          {grantLabelled("jane@example.test", nil), grantLabelled("jane@example.test", nil), true},
+		"nothing says who it is":  {grantLabelled("", nil), grantLabelled("", nil), false},
+		"the new one says no one": {grantLabelled("jane@example.test", nil), grantLabelled("", nil), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, p := deviceManager(t)
+			p.grant = tc.first
+			runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "mine"}, OnlyHere: true})
+			chosen, _ := m.Record("mine")
+			if r, err := m.SetOnlyHereIf("mine", false, chosen.SignInID(), "home-1"); err != nil || r.ToHome != "home-1" {
+				t.Fatalf("choosing it: %+v, %v", r, err)
+			}
+			p.grant = tc.second
+			signInOver(t, m)
+			_, err := m.StartHomeBound("mine", "home-1", "move-a")
+			if goes := err == nil; goes != tc.goes {
+				t.Errorf("after the new sign-in it goes to the home: %v (%v), want %v", goes, err, tc.goes)
+			}
+		})
+	}
+}
+
+func TestWhatTellsAnAccountApartOutlivesARestart(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "credentials")
+	store, err := openStore(t, FileBackend{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.now = func() time.Time {
+		return time.Date(2026, 12, 24, 15, 12, 27, 331663551, time.FixedZone("here", 11*3600))
+	}
+	made, err := store.Create(ownSignIn("mine", "refresh-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := store.Update("mine", made.Registration, made.Version, func(r *Record) { r.newSignIn(false) })
+	if err != nil || next.SignInID() == made.SignInID() {
+		t.Fatalf("a new sign-in: %v, told apart %v", err, next.SignInID() != made.SignInID())
+	}
+	store.Close()
+	if store, err = openStore(t, FileBackend{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	kept, _ := store.Get("mine")
+	if !kept.CreatedAt.Equal(made.CreatedAt) || kept.CreatedAt.Nanosecond() != 331663551 || kept.SignInID() != next.SignInID() {
+		t.Errorf("after a restart the account was made at %s with sign-in %s, want %s and %s", kept.CreatedAt.Format(time.RFC3339Nano), kept.SignInID(), made.CreatedAt.Format(time.RFC3339Nano), next.SignInID())
 	}
 }
 

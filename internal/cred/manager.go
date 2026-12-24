@@ -970,6 +970,7 @@ func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
 			return cur, fmt.Errorf("%w: account %q's credential is being renewed", ErrConflict, id)
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
+			r.newSignIn(false)
 			r.Credential, r.Moving, r.FromFile = c, nil, true
 			r.State, r.Reason = StateActive, ""
 		})
@@ -1041,7 +1042,8 @@ func (m *Manager) UpdateAccount(id string, check func(Record) error, change func
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.Account = a
-			if newKey != "" {
+			if newKey != "" && newKey != r.Credential.APIKey {
+				r.newSignIn(false)
 				r.Credential.APIKey = newKey
 			}
 			if disabled != nil {
@@ -1323,7 +1325,7 @@ func (m *Manager) SetLeaseHome(home string) error {
 	}
 	for _, r := range m.store.List() {
 		if r.ToHome != "" && r.ToHome != home {
-			if _, err := m.setToHome(r.ID, ""); err != nil && !errors.Is(err, ErrNotFound) {
+			if _, err := m.setToHome(r.ID, "", false, func(Record) error { return nil }); err != nil && !errors.Is(err, ErrNotFound) {
 				errs = append(errs, err)
 			}
 		}

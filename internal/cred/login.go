@@ -392,6 +392,7 @@ func (m *Manager) createLogin(r Record, l *login) (Record, error) {
 }
 
 func (r *Record) take(g *protocol.Grant) {
+	r.newSignIn(len(r.Identity) > 0 || r.identityLabel() != "" && strings.EqualFold(r.identityLabel(), g.Label))
 	r.Credential, r.Moving = *g.Credential, nil
 	r.State, r.Reason = StateActive, ""
 	if g.Label != "" {
@@ -422,7 +423,7 @@ func (m *Manager) signInAgain(l *login, id, registration string, g *protocol.Gra
 			r.take(g)
 			r.FromFile = l.fromFile
 			if l.onlyHere {
-				r.ToHome = ""
+				r.ToHome, r.ToHomeChosen = "", false
 			}
 			r.Account.Settings = withMissingSettings(r.Account.Settings, g.Settings)
 		})
