@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -107,14 +106,17 @@ func Parse(data []byte) (Unit, error) {
 }
 
 func cleanPath(dirs []string) string {
-	transient := transientDirs()
+	return keepEntries(dirs, transientDirs())
+}
+
+func keepEntries(dirs []string, transient []string) string {
 	seen := make(map[string]bool)
 	var keep []string
 	for _, d := range dirs {
 		if !filepath.IsAbs(d) || strings.ContainsFunc(d, isControl) || strings.Contains(d, ":") {
 			continue
 		}
-		d = filepath.Clean(d)
+		d = trimTrailingSlashes(d)
 		if seen[d] || underAny(d, transient) {
 			continue
 		}
@@ -124,12 +126,15 @@ func cleanPath(dirs []string) string {
 	return strings.Join(keep, ":")
 }
 
-func transientDirs() []string {
-	dirs := []string{"/tmp", "/var/tmp", "/dev/shm", "/run/user", "/var/folders", "/private/tmp", "/private/var/tmp", "/private/var/folders"}
-	if t := os.TempDir(); filepath.IsAbs(t) && t != string(filepath.Separator) {
-		dirs = append(dirs, filepath.Clean(t))
+func trimTrailingSlashes(d string) string {
+	if t := strings.TrimRight(d, "/"); t != "" {
+		return t
 	}
-	return dirs
+	return "/"
+}
+
+func transientDirs() []string {
+	return []string{"/tmp", "/var/tmp", "/dev/shm", "/run/user", "/var/folders", "/private/tmp", "/private/var/tmp", "/private/var/folders"}
 }
 
 func underAny(d string, roots []string) bool {

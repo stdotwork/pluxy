@@ -23,7 +23,7 @@ func TestHourlyOverflowMatchesFullReplay(t *testing.T) {
 		t.Helper()
 		s.Flush()
 		f := Filter{Since: c.now().Add(-7 * 24 * time.Hour)}
-		want := s.Summarize(f, time.Hour, 169)
+		want := replaySummary(s, f, time.Hour, 169)
 		got := s.Summarize(f, time.Hour, 0)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("incremental summary differs from full replay at %v: got %+v, want %+v", c.now(), got, want)

@@ -879,13 +879,21 @@ func joinNames(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-func (f walkFacts) accountName(id string) string {
-	for _, a := range f.accounts {
-		if a.ID == id {
-			return cmpOr(a.Name, a.ID)
+func (f walkFacts) accountNames(ids []string) []string {
+	accounts := make([]namedAccount, 0, len(ids))
+	for _, id := range ids {
+		named := namedAccount{id: id}
+		if i := slices.IndexFunc(f.accounts, func(a management.Account) bool { return a.ID == id }); i >= 0 {
+			named.name, named.provider = f.accounts[i].Name, f.accounts[i].Extension
 		}
+		accounts = append(accounts, named)
 	}
-	return id
+	labels := distinctNames(accounts)
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		names = append(names, labels[id])
+	}
+	return names
 }
 
 func (f walkFacts) hasAccount(provider string) bool {
@@ -993,10 +1001,7 @@ func (w *setupWalk) poolAfter(accountID string, words providerWords) (bool, erro
 	if i < 0 {
 		return false, nil
 	}
-	names := make([]string, 0, len(f.setup.Pools[i].Accounts))
-	for _, id := range f.setup.Pools[i].Accounts {
-		names = append(names, f.accountName(id))
-	}
+	names := f.accountNames(f.setup.Pools[i].Accounts)
 	if len(names) >= 2 {
 		w.say("%s: %d accounts, pooled: pluxy shares the work between %s and moves on when one runs out.\n", w.x.cell(words.title), len(names), w.x.cell(joinNames(names)))
 		return false, nil
@@ -1059,10 +1064,7 @@ func (w *setupWalk) finish(f walkFacts) error {
 		w.say("Accounts: none yet.\n")
 	}
 	for _, p := range s.Pools {
-		names := make([]string, 0, len(p.Accounts))
-		for _, id := range p.Accounts {
-			names = append(names, f.accountName(id))
-		}
+		names := f.accountNames(p.Accounts)
 		w.say("%s: %s (%s)\n", w.x.cell(f.providerWords(p.Provider).title), countOf(len(p.Accounts), "account", "accounts"), w.x.cell(strings.Join(names, ", ")))
 	}
 	var used []string

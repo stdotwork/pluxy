@@ -7,6 +7,7 @@ import { sseParser } from "./sse";
 const API = "/v0/management";
 const ROTATE = "/management-key/rotate";
 const ROTATION_WAIT_MS = 10_000;
+export const HIDDEN_STREAM_MS = 5_000;
 const KEY = "pluxy.key";
 const PREFS = "pluxy.";
 const REPLACED_AGAIN = {
@@ -418,9 +419,36 @@ export function browserHost(options?: {
 
   const host: BrowserHost = {
     events(types, on, ended) {
-      const control = new AbortController();
-      follow(types, on, ended, control.signal);
-      return () => control.abort();
+      let stream: AbortController | undefined;
+      let hiding: ReturnType<typeof setTimeout> | undefined;
+      const hidden = () => document.visibilityState === "hidden";
+      const close = () => {
+        stream?.abort();
+        stream = undefined;
+      };
+      const open = () => {
+        const mine = new AbortController();
+        stream = mine;
+        const lost = (why?: string) => {
+          if (mine.signal.aborted) return;
+          stop();
+          ended(why);
+        };
+        void follow(types, on, lost, mine.signal);
+      };
+      const visibilityChanged = () => {
+        clearTimeout(hiding);
+        if (hidden()) hiding = setTimeout(close, HIDDEN_STREAM_MS);
+        else if (!stream) open();
+      };
+      const stop = () => {
+        clearTimeout(hiding);
+        document.removeEventListener("visibilitychange", visibilityChanged);
+        close();
+      };
+      document.addEventListener("visibilitychange", visibilityChanged);
+      if (!hidden()) open();
+      return stop;
     },
     async call<T>(method: Method, path: string, body?: unknown, callOptions?: CallOptions) {
       if (!key) return { status: 401, error: { code: "unauthorized", message: "not signed in" } };

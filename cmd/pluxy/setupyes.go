@@ -341,13 +341,13 @@ func installedProviders(f walkFacts) []string {
 
 func (r *setupRun) accountsStep(f walkFacts) setupStep {
 	if f.done("accounts") {
-		var names []string
+		var working []string
 		for _, a := range f.accounts {
 			if accountServes(a, f.running) {
-				names = append(names, cmpOr(a.Name, a.ID))
+				working = append(working, a.ID)
 			}
 		}
-		return setupStep{Step: "accounts", State: stepDone, Text: "working accounts: " + joinNames(names)}
+		return setupStep{Step: "accounts", State: stepDone, Text: "working accounts: " + joinNames(f.accountNames(working))}
 	}
 	if f.skipped("accounts") {
 		return setupStep{Step: "accounts", State: stepSkipped, Text: "skipped earlier; pluxy takes no requests until an account works"}

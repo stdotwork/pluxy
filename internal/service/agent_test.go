@@ -182,7 +182,7 @@ func TestAgentPathKeepsToolFoldersOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "<key>PATH</key>\n\t\t<string>/opt/homebrew/bin:/usr/bin</string>\n"
+	const want = "<key>PATH</key>\n\t\t<string>/opt/homebrew/bin:/Users/a/scratch/run/bin:/usr/bin</string>\n"
 	if !strings.Contains(string(data), want) {
 		t.Errorf("agent lacks %q:\n%s", want, data)
 	}

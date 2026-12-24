@@ -310,7 +310,7 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, base := range socketBases() {
+	for _, base := range SocketBases() {
 		sweepOnce(base)
 	}
 	dir, err := makeSocketDir()

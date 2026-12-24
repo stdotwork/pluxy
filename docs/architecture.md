@@ -65,7 +65,8 @@ Core is one Go process. Its packages under `internal/`:
 | `quotastore` | Accounts' quota readings on disk: the last one of each in `state/quota.json` and a history in `state/quota-history.jsonl` (30 days, 64 MiB, at most one reading per 5 minutes per account plus every change of plan, limits, reset or used-up state), written in the background |
 | `daycount` | Packages' daily counters behind their UI pieces (rule matches and refusals, hook refusals, timeouts and overloads): per local day, the last 8 days, saved to `state/counters.json` at most every 10 seconds; deleted with the package |
 | `pages` | Serves extension pages on a separate origin |
-| `panel` | Embeds the built web panel (`internal/panel/dist`, built by `go generate ./internal/panel`) and serves it: files with a content hash in their name are cached for a year, `index.html` and any other file are revalidated by ETag |
+| `panel` | Embeds the built web panel (`internal/panel/dist`, built by `go generate ./internal/panel`) and serves it: files with a content hash in their name are cached for a year, `index.html` and any other file are revalidated by ETag. Each file of 1 KiB or more that gzip makes at least a tenth smaller is compressed once, on its first request, and that copy, with an ETag of its own, goes to a browser whose `Accept-Encoding` allows gzip |
+| `gzipped` | Gzip for core's own replies: whether a request's `Accept-Encoding` allows gzip (`Accepted`), the panel's compressed copies (`Compress`), and `JSON`, which the management routes reply through: it compresses a JSON reply once it reaches 1 KiB, and sends a smaller one, any other type and anything flushed before then as it is |
 | `mediatype` | The one table of the media types core serves files with, by extension, for the panel and extension pages |
 | `home` | Finds pluxy's home folder |
 | `toolenv` | Where each coding tool keeps its settings: the variables it reads (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME`, `PI_CODING_AGENT_DIR`, `HERMES_HOME`, `GROK_HOME` and the others), their values from the `tools.env` setting first and core's environment second, and `Folder`, the folder of a tool as the tool resolves it. Detection and the add-ons' environment (`core/setup_toolenv.go`) use it; each coding-tool add-on repeats the same rule for its own tool |
@@ -573,8 +574,10 @@ modalities, or an account that names its `models` itself, gets its images.
   notes in the record (`renewing`) that one is out; while a note that got no clear answer stands,
   core keeps using the access token and sends the refresh token again only shortly before it expires
   ([protocol.md](protocol.md#refresh)).
-  Usage: `internal/usage` (events in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
-  closed-day summaries in `usage/summary/`), metered in `internal/server/usage.go`. On a home,
+  Usage: `internal/usage` (events and today's hourly totals in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
+  closed-day summaries in `usage/summary/`), metered in `internal/server/usage.go`. Today's hourly
+  totals take today's file as append-only: core reads only its new end, so an earlier line rewritten
+  in place, with the last line read left as it was, is not noticed until core restarts or the day ends. On a home,
   the records its devices send are added to the same store with the device's core id and name
   (`device`, `device_name`), so every read and day summary counts them and can filter by device;
   on a device, the store tells core of each record it adds (`OnAdd`), and core queues it for the
@@ -636,7 +639,8 @@ state, packages, models, the event stream and extension commands) and `internal/
 the `manage` routes and calls the `manage*.go` files for the rest); types and the Go client are in
 `management`. Management replies, and those of the link routes a home core serves, are written
 through `internal/manage/respond`, and JSON request bodies read through it; usage import, theme
-upload and file import read their own bodies, for their own size limits. Errors take the shape
+upload and file import read their own bodies, for their own size limits. `Management.route` hands each
+management reply to `internal/gzipped`, which gzip-compresses JSON replies for a client that accepts it. Errors take the shape
 management-api.md's Errors rule gives; `TestManagementErrorTable` checks each code the management
 routes write is in its table (the link routes' codes are in link.md). The CLI ([cli.md](cli.md)) is in `cmd/pluxy`: `cli.go` holds the command table and its flags,
 each command's code sits in the file of its area (such as `account.go`, `theme.go` or `usage.go`), and
@@ -681,7 +685,8 @@ runs itself, then removes the keys and sign-in entry the app kept and deletes it
 including `~/Library/WebKit/<bundle identifier>`, where WebKit keeps the window's web data).
 
 The panel and the app are two builds of one UI kit, `ui/kit`, which calls the management API
-through `ui/kit/api`. The panel (`ui/panel`) runs in a browser with the management key;
+through `ui/kit/api`. A read that several parts ask for in the same turn is one request
+(`ui/kit/sharedReads.ts`). The panel (`ui/panel`) runs in a browser with the management key;
 core embeds it and serves it at `/panel/`. The desktop app (`desktop`) runs the same kit in a Tauri
 window: its webview never holds the management key, and the Rust side (`core_call` in
 `desktop/src-tauri/src`) adds the key and sends only to `<core>/v0/management/...`. The app either
@@ -700,9 +705,13 @@ the app adds its own Tailscale row to that page (`desktop/src/tailscaleSetup.tsx
 state as the app's `tailscale` CLI reads it, and the step that fixes it (sign in, open the
 Tailscale app, or a command to copy).
 The kit follows core's event stream (`GET /v0/management/events`) through one
-subscription per window (`ui/kit/events.ts`), so pages reload when core reports a change
+subscription per window (`ui/kit/events.ts`), opened once for every type a page follows
+(`PAGE_EVENTS`; a type outside it opens the stream again), so pages reload when core reports a change
 instead of polling: the panel reads the stream with `fetch` (`ui/panel/sse.ts`), the app through
 `core_events_open` (`desktop/src-tauri/src/core_events.rs`), which adds the key as `core_call` does.
+A browser allows six connections to one address over HTTP/1.1, so a panel tab closes its stream once
+it has been hidden for 5 seconds, opens none while it starts hidden, and when shown opens one and
+re-reads its page (`ui/panel/browserHost.ts`). The app keeps its stream while its window is hidden.
 A new Tauri command goes in `command_names.rs`, `generate_handler!` in `lib.rs` and
 `capabilities/main.json`; unit tests check the three agree. The app's tray icon, its menu and the
 status line it shows are in `desktop/src-tauri/src/tray.rs`; the menu's remembered launches come

@@ -25,6 +25,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/buildinfo"
 	"github.com/stdotwork/pluxy/internal/cred"
+	"github.com/stdotwork/pluxy/internal/gzipped"
 	"github.com/stdotwork/pluxy/internal/jsonerr"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/proxyurl"
@@ -218,7 +219,7 @@ func (m *Management) route(w http.ResponseWriter, r *http.Request) {
 	version, _, _ := buildinfo.Get()
 	w.Header().Set(management.APIHeader, strconv.Itoa(management.APIVersion))
 	w.Header().Set(management.VersionHeader, version)
-	respond.Mux(m.mux, w, r, "management")
+	gzipped.JSON(w, r, func(w http.ResponseWriter) { respond.Mux(m.mux, w, r, "management") })
 }
 
 func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what string, valid func(token string) bool) (string, bool) {

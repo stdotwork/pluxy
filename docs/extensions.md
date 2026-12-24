@@ -47,7 +47,9 @@ those packages through the same pipeline, checks their app program for its platf
 start them as extension programs. Core installs none of them until you ask; setup offers the ones marked so.
 
 The Claude and Codex providers run as `pluxy-claude` and `pluxy-codex` (`.exe` on Windows), not as
-`claude` and `codex`, so stopping Claude Code or Codex by process name leaves them running.
+`claude` and `codex`. An exact process-name match, such as `pkill -x codex`, matches only the
+program named `codex`, so it leaves the `pluxy-codex` helper running. Ordinary `pkill` and `pgrep`
+patterns are regular expressions matched against process names, so they can match the helpers too.
 
 A package installed from the bundled registry follows the pluxy it runs in. When core starts as a
 build whose bundled packages differ from the ones it last started with, it reads its bundled
