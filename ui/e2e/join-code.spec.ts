@@ -221,6 +221,7 @@ for (const size of SIZES) {
         const cancel = modal.getByRole("button", { name: "Cancel" });
         await expect(cancel).toBeDisabled();
         await expect(modal.getByText(/^Linking…/)).toBeVisible();
+        await expect(modal.getByText(/^Linking…/)).toBeInViewport({ ratio: 1, timeout: 2000 });
         await expect(field).not.toBeEditable();
         expect(await linkState()).toBe("none");
 
@@ -390,6 +391,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(modal).toBeVisible();
       await expect(modal.getByRole("button", { name: "Add a computer" })).toBeFocused();
       await expect(modal.getByText("Join code for one computer")).toBeVisible();
+      await page.unrouteAll({ behavior: "wait" });
       await modal.getByRole("button", { name: "Stop and end the join code" }).click();
       await expect(modal.getByText("Let your other computers link to this pluxy")).toBeVisible();
     });
