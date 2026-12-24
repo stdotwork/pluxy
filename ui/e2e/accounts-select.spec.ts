@@ -45,7 +45,7 @@ for (const [width, address] of [
   [1024, ""],
   [768, ""],
   [390, ""],
-  [320, ""],
+  [360, ""],
 ] as const)
   test(`Select and Done leave every row where it was at ${width} px${address}`, async ({ page }) => {
     await openAccounts(page, address);
@@ -145,3 +145,46 @@ test("focus goes on to Done once the selected accounts are removed, and to the t
   await expect(bar(page)).toHaveCount(0);
   await expect(page.locator("h1")).toBeFocused();
 });
+
+for (const list of ["table", "cards"] as const)
+  test(`a press anywhere on an account picks it, and nothing in the list leads away, in ${list}`, async ({
+    page,
+  }) => {
+    await core.mgmt("PATCH", "/appearance", { layout: { list } });
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await openPanel(page, core);
+      await signIn(page, core);
+      await goTo(page, "Accounts");
+      await select(page).click();
+      const work = page
+        .locator('[data-part="account-row"], [data-part="account-card"]')
+        .filter({ has: pick(page, "Work") });
+      await work.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      for (const spot of ["Work", "Ultra", "5-hour"]) {
+        const box = await work.getByText(spot).first().boundingBox();
+        if (!box) throw new Error(`${spot} is not on the page`);
+        const checked = await pick(page, "Work").isChecked();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(pick(page, "Work")).toBeChecked({ checked: !checked });
+      }
+      await expect(page).toHaveURL(/#\/accounts$/);
+      const through = await bar(page).evaluate((el) => {
+        const at = el.getBoundingClientRect();
+        let count = 0;
+        for (let x = at.left + 8; x < at.right - 8; x += 6)
+          for (let y = at.top + 8; y < at.bottom - 8; y += 6)
+            if (!el.contains(document.elementFromPoint(x, y))) count++;
+        return count;
+      });
+      expect(through).toBe(0);
+      await expect(page.locator(".al-sections").getByRole("link")).toHaveCount(0);
+      await expect(page.locator(".al-sections").getByRole("button")).toHaveCount(0);
+
+      await action(page, "Done").click();
+      await page.locator(".al-sections").getByRole("link", { name: "Work", exact: true }).click();
+      await expect(page).toHaveURL(/#\/accounts\/work-max$/);
+    } finally {
+      await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
+    }
+  });

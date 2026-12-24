@@ -6,9 +6,9 @@ import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
   AccountLine,
-  accountHref,
   FixButton,
   LineBodyText,
+  LineName,
   LinePick,
   type LineProps,
   type LineSelect,
@@ -276,9 +276,7 @@ function AccountCard(props: LineProps) {
     >
       <div class="ac-card-top">
         {props.select && <LinePick select={props.select} />}
-        <a class="ac-card-name" href={accountHref(a.id)} title={props.name}>
-          {props.name}
-        </a>
+        <LineName account={a} name={props.name} class="ac-card-name" select={props.select} />
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
       </div>
       <StateWord status={s} turn={props.turn} model={props.model} ids={ids} />

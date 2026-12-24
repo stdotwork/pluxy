@@ -235,10 +235,19 @@ export interface LineSelect {
   onChange: (on: boolean) => void;
 }
 
+export function LineName(props: { account: Account; name: string; class: string; select?: LineSelect }) {
+  if (props.select) return <span class={props.class}>{props.name}</span>;
+  return (
+    <a class={props.class} href={accountHref(props.account.id)} title={props.name}>
+      {props.name}
+    </a>
+  );
+}
+
 export function LinePick(props: { select: LineSelect }) {
   const { select } = props;
   return (
-    <label class="al-pick">
+    <label class="al-pick" title={select.label}>
       <input
         type="checkbox"
         class="b-check"
@@ -320,9 +329,7 @@ export function LineCells(props: LineProps & { note?: string }) {
   return (
     <>
       <span class="al-who">
-        <a class="al-name" href={accountHref(a.id)} title={props.name}>
-          {props.name}
-        </a>
+        <LineName account={a} name={props.name} class="al-name" select={props.select} />
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
         {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
       </span>

@@ -139,7 +139,7 @@
     outline: none;
   }
 
-  .al-row :is(.al-pick, .al-act, .al-state[title], .al-sentence, .b-plan) {
+  .al-row :is(.al-act, .al-state[title], .al-sentence, .b-plan) {
     position: relative;
     z-index: 1;
   }
@@ -155,6 +155,19 @@
     width: 24px;
     height: 24px;
     margin-block: calc(var(--b-s) * -1);
+  }
+
+  :is(.al-row, .ac-card) .al-pick::after {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    cursor: pointer;
+  }
+
+  .al-pick > input {
+    position: relative;
+    z-index: 3;
   }
 
   .al-who {

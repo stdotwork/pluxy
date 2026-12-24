@@ -98,6 +98,10 @@
     visibility: hidden;
   }
 
+  .accounts-page .al-sections {
+    isolation: isolate;
+  }
+
   .accounts-page[data-view="cards"] .al-section {
     overflow: visible;
     border: 0;
@@ -130,6 +134,7 @@
 
   .ac-card {
     --b-colour: var(--px-quota-fallback);
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: calc(var(--b-s) * 3);
@@ -176,7 +181,7 @@
     text-overflow: ellipsis;
   }
 
-  .ac-card-name:hover {
+  a.ac-card-name:hover {
     text-decoration: underline;
     text-underline-offset: 2px;
   }
