@@ -10,14 +10,15 @@ import type {
   UnlinkReply,
 } from "../api/devices";
 import { Button, StateChip } from "../base";
+import { homePanel } from "../homeLink";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
-import { ConfirmButton, Notice, Time, useKit } from "../ui";
+import { ConfirmButton, Notice, Time, useCoreEvents, useKit, useLoad } from "../ui";
 import { kindName } from "./addComputer";
 import { ConfigDialog } from "./configDialog";
-import { codeEnd, connectionTone, homeName, readLinkInput } from "./devices.helpers";
+import { codeEnd, connectionTone, homeName, onThisComputer, readLinkInput } from "./devices.helpers";
 import { SettingGroup } from "./settingGroup";
 
 const t = strings("deviceLink", {
@@ -26,6 +27,7 @@ const t = strings("deviceLink", {
   recovery: "Replace a lost home",
   restore: "Restore sign-ins from a backup",
   thisComputer: "This computer",
+  thisPluxy: "This pluxy",
   makeHomeAbout: "Only if your old home is gone for good. Your other devices will need to link here.",
   makeHomeTitle: "Make this pluxy the home?",
   makeHomeText:
@@ -123,6 +125,8 @@ const t = strings("deviceLink", {
   given: "given by you",
   homeVersion: "pluxy {version}",
   usesAccounts: "This pluxy uses your home's accounts and sends its requests straight to the providers.",
+  shared: { one: "Uses {count} account from your home", other: "Uses {count} accounts from your home" },
+  openHome: "Open your home",
   unlink: "Unlink",
   unlinkQuestion: "Unlink from {home}? This pluxy stops using its accounts at once.",
   notTold:
@@ -697,12 +701,17 @@ function Waiting(props: { link: LinkStatus; reload: () => void }) {
   );
 }
 
+const ACCOUNT_EVENTS = ["account.changed"];
+
 function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: string) => void }) {
-  const { api } = useKit();
+  const { api, host } = useKit();
   const p = usePrivacy();
   const act = useLinkRun(props.reload);
   const l = props.link;
   const home = homeName(l.home);
+  const accounts = useLoad(api.accounts);
+  useCoreEvents(ACCOUNT_EVENTS, () => accounts.reload());
+  const shared = accounts.data?.accounts.filter((a) => a.source === "home").length ?? 0;
   const connection = l.connection ?? "offline";
   const away = useRef(false);
   if (connection !== "connecting") away.current = connection === "offline";
@@ -722,7 +731,9 @@ function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: s
         >
           <div>
             <Icon name="computer" size={20} />
-            <span class="devices-muted">{t("thisComputer")}</span>
+            <span class="devices-muted">
+              {t(onThisComputer(host.address) ? "thisComputer" : "thisPluxy")}
+            </span>
             <strong>{l.name}</strong>
           </div>
           <div class="devices-pair-wire">
@@ -736,6 +747,20 @@ function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: s
         </div>
         <div class="setting-piece devices-device">
           <div class="devices-device-main">
+            {connection !== "online" &&
+              (away.current || l.last_error ? (
+                <Notice tone="warn">
+                  {l.last_error && <p>{t("lastError", { error: p.text(l.last_error) })}</p>}
+                  <p>{t("reconnecting")}</p>
+                </Notice>
+              ) : (
+                <span class="devices-muted">{t("reconnecting")}</span>
+              ))}
+            {shared > 0 && (
+              <a class="devices-shared" href="#/accounts">
+                {t("shared", { count: shared })}
+              </a>
+            )}
             <div class="devices-device-head">
               {l.since && (
                 <span class="devices-muted">
@@ -748,15 +773,17 @@ function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: s
               {l.home?.version && <span>{t("homeVersion", { version: l.home.version })}</span>}
               {l.linked_at && <span>{rich(t("linkedSince"), { time: <Time value={l.linked_at} /> })}</span>}
             </span>
-            {connection !== "online" && <span class="devices-muted">{t("reconnecting")}</span>}
-            {connection !== "online" && l.last_error && (
-              <span class="devices-error">{t("lastError", { error: p.text(l.last_error) })}</span>
-            )}
             {away.current && <HomeMoved reload={props.reload} />}
             {(l.addresses?.length ?? 0) > 1 && <HomeAddresses addresses={l.addresses ?? []} />}
             {act.error && <LinkError error={act.error} />}
           </div>
           <div class="devices-actions">
+            {connection === "online" && l.home?.address && (
+              <a class="devices-open-home" href={homePanel(l.home.address)}>
+                {t("openHome")}
+                <Icon name="arrowUpRight" size={14} />
+              </a>
+            )}
             <ConfirmButton question={t("unlinkQuestion", { home })} onConfirm={unlink}>
               {t("unlink")}
             </ConfirmButton>

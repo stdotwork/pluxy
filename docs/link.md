@@ -86,13 +86,15 @@ where no other computer can reach this pluxy a warning with a way to Settings, N
 on the device, Link to a home lists the homes core finds ([below](#finding-your-home)), each with
 the machine it runs on, the method that found it and whether it takes link requests, fills in the
 address of the one picked (or takes an address or a join code typed), and shows the phrase until the
-home answers. Look again looks once more. While a device cannot reach its home, the same page takes
-the home's new address. The app's first launch offers the same: On this computer, as a device of my
+home answers. Look again looks once more. A linked device's page says how many of the home's accounts
+it uses and links to the home's own panel. While a device cannot reach its home, the same page says why
+and takes the home's new address. The app's first launch offers the same: On this computer, as a device of my
 home starts pluxy on this computer and opens Settings, Devices with Link to a home open.
 The home shows its devices as a map, a timeline, cards or a list, and remembers the
 choice in that browser or app: each device online, offline (with when it was last seen) or not
 connected yet, the waiting requests, the providers a device lacks and the accounts the home lends.
-Choosing a device opens the same Remove and missing-provider details the list shows. Each device
+Choosing a device opens the same details the list shows: Remove, and for a provider it lacks the
+command to run on that device. Each device
 also shows what it last reported of itself, folded under one line ("Reported 2m ago: 3 accounts and
 2 packages"): its accounts, with the ones the home lends marked as such, their state, and its
 packages. It is read-only, and a home shows it only for a device that reports it.
