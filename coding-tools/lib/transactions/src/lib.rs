@@ -364,9 +364,6 @@ impl<'a> Transactions<'a> {
         self.apply_all(&[part], written)
     }
 
-    /// Applies several sets as one operation: either all of them are applied, or every file this
-    /// wrote is put back, except one another program changed meanwhile. A set that needs no change
-    /// must still be as it was read when the others are written.
     pub fn apply_all(
         &self,
         parts: &[Part<'_>],
