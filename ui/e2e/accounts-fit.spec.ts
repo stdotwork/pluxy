@@ -3,6 +3,9 @@ import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
 
+const LONG_NAME = "Production workspace of the Brisbane office for a customer with a long name";
+const LONG_PLAN = "ChatGPT Business Enterprise Annual Commitment";
+
 const box = async (at: Locator) => {
   const found = await at.boundingBox();
   if (!found) throw new Error(`${at} is not on the page`);
@@ -10,6 +13,7 @@ const box = async (at: Locator) => {
 };
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+const isCut = (at: Locator) => at.evaluate((el) => el.scrollWidth > el.clientWidth);
 
 for (const width of [1440, 1280, 1024, 768, 600, 390, 320])
   test(`search, Sort and Select fill their rows on Accounts at ${width} px`, async ({ page }) => {
@@ -28,4 +32,49 @@ for (const width of [1440, 1280, 1024, 768, 600, 390, 320])
     if (first.y >= filter.y + filter.height) expect(first.x).toBeCloseTo(list.x, 0);
     if (find.y < sort.y) expect(find.width).toBeCloseTo(list.width, 0);
     expect(await overflow(page)).toBe(0);
+  });
+
+for (const list of ["table", "cards"] as const)
+  test(`a long plan is cut short before it hides the account's name or state, in ${list}`, async ({
+    page,
+  }) => {
+    await page.route("**/v0/management/accounts", async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as {
+        accounts: { id: string; label?: string; name?: string; quota?: { quota?: { plan?: string } } }[];
+      };
+      for (const a of body.accounts) {
+        if (a.id === "home-max") a.label = a.name = LONG_NAME;
+        if (["home-max", "work-max"].includes(a.id) && a.quota?.quota) a.quota.quota.plan = LONG_PLAN;
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await core.mgmt("PATCH", "/appearance", { layout: { list } });
+    try {
+      await openPanel(page, core);
+      await signIn(page, core);
+      await goTo(page, "Accounts");
+      const rows = page.locator('[data-part="account-row"], [data-part="account-card"]');
+      for (const width of [1440, 1024, 768, 390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        for (const name of [LONG_NAME, "Work"]) {
+          const link = page.getByRole("link", { name, exact: true });
+          const row = rows.filter({ has: link });
+          const pill = row.locator('[data-part="plan-pill"]');
+          await expect(pill).toHaveAttribute("title", LONG_PLAN);
+          const pillAt = await box(pill);
+          const state = await box(row.locator('[data-part="account-status"]'));
+          expect(await isCut(pill.locator(".b-plan-name"))).toBe(true);
+          expect(await isCut(link)).toBe(name === LONG_NAME);
+          expect((await box(link)).width).toBeGreaterThan(name === LONG_NAME ? 60 : 20);
+          expect(pillAt.x + pillAt.width <= state.x || pillAt.y + pillAt.height <= state.y).toBe(true);
+        }
+        const plain = page.getByRole("link", { name: "Studio", exact: true });
+        const plainPill = rows.filter({ has: plain }).locator('[data-part="plan-pill"] .b-plan-name');
+        expect(await isCut(plainPill)).toBe(false);
+        expect(await overflow(page)).toBe(0);
+      }
+    } finally {
+      await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
+    }
   });
