@@ -859,7 +859,7 @@ func runHomeTakeOver(x *invocation) error {
 		}
 		x.printf("this pluxy is now a home, with %d sign-ins: %s\n", len(r.Accounts), strings.Join(r.Accounts, ", "))
 		if len(r.MovesCancelled) > 0 {
-			x.printf("moves to the old home cancelled, as the backup does not hold them: %s; this pluxy keeps and refreshes them\n", strings.Join(r.MovesCancelled, ", "))
+			x.printf("moves to the old home cancelled, as the backup has no working copy from them: %s; this pluxy keeps and refreshes them\n", strings.Join(r.MovesCancelled, ", "))
 		}
 		x.printf("other devices: run pluxy unlink, then pluxy link to this pluxy's address\n")
 	})

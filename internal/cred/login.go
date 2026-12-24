@@ -31,9 +31,19 @@ const (
 	CodeSameAccount      = "same_account"
 )
 
-type sameAccountError struct{ id, name string }
+type sameAccountError struct {
+	id, name  string
+	lent, off bool
+}
 
 func (e *sameAccountError) Error() string {
+	if e.lent {
+		msg := fmt.Sprintf("this sign-in is for account %q, which your home already lends to this pluxy, so no account was added", e.name)
+		if e.off {
+			msg += fmt.Sprintf("; it is turned off here: turn it on to use it (pluxy account set %s disabled=false)", e.id)
+		}
+		return msg
+	}
 	return fmt.Sprintf("this sign-in is for account %q, which pluxy already has, so no account was added; update that account's sign-in with it instead", e.name)
 }
 
@@ -81,6 +91,7 @@ type login struct {
 	id, account, method string
 	name, extension     string
 	reauth              bool
+	fromFile            bool
 	registration        string
 	label               string
 	fields              route.Account
@@ -161,7 +172,7 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	if err := checkLoginInputs(info.ID, info.LoginMethods[mi], req.Input); err != nil {
 		return LoginView{}, err
 	}
-	l := &login{account: id, extension: ext, method: req.Method, reauth: req.Reauth, fields: req.Account, label: req.Label, first: make(chan struct{}), state: LoginPending}
+	l := &login{account: id, extension: ext, method: req.Method, reauth: req.Reauth, fromFile: takesFile(info.LoginMethods[mi], req.Input), fields: req.Account, label: req.Label, first: make(chan struct{}), state: LoginPending}
 	m.mu.Lock()
 	m.dropOldLogins()
 	if fresh {
@@ -218,6 +229,10 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	return m.loginView(l), nil
 }
 
+func takesFile(method protocol.LoginMethod, input map[string]string) bool {
+	return method.File != nil && input[method.File.Input] != ""
+}
+
 func checkLoginInputs(extension string, method protocol.LoginMethod, input map[string]string) error {
 	var unknown []string
 	for name := range input {
@@ -272,7 +287,10 @@ func (m *Manager) runLogin(l *login) {
 				var same *sameAccountError
 				switch {
 				case errors.As(err, &same):
-					l.err.Code, l.sameAs, l.held = CodeSameAccount, same.id, r.Grant
+					l.err.Code = CodeSameAccount
+					if !same.lent {
+						l.sameAs, l.held = same.id, r.Grant
+					}
 				case errors.Is(err, ErrIdentity):
 					l.err.Code = CodeDifferentAccount
 				case errors.Is(err, ErrExists), errors.Is(err, ErrNotFound), errors.Is(err, ErrStale), errors.Is(err, ErrConflict):
@@ -310,7 +328,7 @@ func (m *Manager) runLogin(l *login) {
 
 func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	if l.reauth {
-		cancelled, err := m.signInAgain(l.account, l.registration, g)
+		cancelled, err := m.signInAgain(l.account, l.registration, g, l.fromFile)
 		m.mu.Lock()
 		l.moveCancelled = cancelled
 		m.mu.Unlock()
@@ -326,9 +344,9 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	}
 	m.adding.Lock()
 	defer m.adding.Unlock()
-	if same, ok := m.sameAccount(l.extension, g, fields); ok {
+	if same, ok := m.sameAccount(l.extension, g, fields, m.servesHere); ok {
 		log.Printf("credentials: a new sign-in is for account %s, which is already stored; no account was added", route.LogName(same.ID, same.Name()))
-		return &sameAccountError{id: same.ID, name: same.Name()}
+		return &sameAccountError{id: same.ID, name: same.Name(), lent: same.Home != "", off: same.Disabled}
 	}
 	if m.reserved(l.account) {
 		return fmt.Errorf("%w: account %q is now set in core's config", ErrInConfig, l.account)
@@ -341,7 +359,7 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 		label = g.Label
 	}
 	rec, err := m.store.Create(Record{ID: l.account, Extension: l.extension, State: StateActive, Label: label, Named: l.label != "", ProviderLabel: g.Label,
-		Identity: g.Identity, Account: fields, Credential: *g.Credential})
+		Identity: g.Identity, Account: fields, Credential: *g.Credential, FromFile: l.fromFile})
 	if err != nil {
 		return err
 	}
@@ -350,7 +368,21 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	return nil
 }
 
-func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) (bool, error) {
+func (r *Record) take(g *protocol.Grant) {
+	r.Credential, r.Moving = *g.Credential, nil
+	r.State, r.Reason = StateActive, ""
+	if g.Label != "" {
+		if !r.Named {
+			r.Label = g.Label
+		}
+		r.ProviderLabel = g.Label
+	}
+	if len(g.Identity) > 0 {
+		r.Identity = g.Identity
+	}
+}
+
+func (m *Manager) signInAgain(id, registration string, g *protocol.Grant, fromFile bool) (bool, error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok || cur.Registration != registration {
@@ -361,18 +393,9 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) (bool,
 			return false, err
 		}
 		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
-			r.Credential, r.Moving = *g.Credential, nil
+			r.take(g)
+			r.FromFile = fromFile
 			r.Account.Settings = withMissingSettings(r.Account.Settings, g.Settings)
-			r.State, r.Reason = StateActive, ""
-			if g.Label != "" {
-				if !r.Named {
-					r.Label = g.Label
-				}
-				r.ProviderLabel = g.Label
-			}
-			if len(g.Identity) > 0 {
-				r.Identity = g.Identity
-			}
 		})
 		if errors.Is(err, ErrStale) {
 			continue
@@ -396,12 +419,17 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) (bool,
 	}
 }
 
-func (m *Manager) sameAccount(extension string, g *protocol.Grant, fields route.Account) (Record, bool) {
+func (m *Manager) servesHere(r Record) bool {
+	waiting, _ := m.WaitingForHome(r, m.now())
+	return !waiting
+}
+
+func (m *Manager) sameAccount(extension string, g *protocol.Grant, fields route.Account, counts func(Record) bool) (Record, bool) {
 	if g == nil || g.Credential == nil {
 		return Record{}, false
 	}
 	for _, r := range m.store.List() {
-		if r.Extension != extension || r.Home != "" {
+		if r.Extension != extension || !counts(r) {
 			continue
 		}
 		if len(r.Identity) > 0 && len(g.Identity) > 0 {
@@ -464,7 +492,7 @@ func (m *Manager) UpdateFromLogin(id string) (LoginView, error) {
 	case rec.Home != "":
 		err = leasedError(target)
 	default:
-		cancelled, err = m.signInAgain(target, rec.Registration, g)
+		cancelled, err = m.signInAgain(target, rec.Registration, g, l.fromFile)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

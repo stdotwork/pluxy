@@ -6,7 +6,7 @@ import { billingWord, ProviderMark, QuotaMissed, quotaMiss } from "../parts";
 import { strings } from "../strings";
 import { providerAccountsHash } from "./accounts.helpers";
 import { glanceOf, type Provider, type ProviderGlance, type Seat, type Seats, seatsOf } from "./home.helpers";
-import { leaveHomeAt, returnHomeTo } from "./homeVisit";
+import { keepHomePlace, leaveHomeAt } from "./homeVisit";
 import { SignInLinks } from "./notSignedIn";
 import { ServingWords } from "./servingWords";
 import { nextOf, placesOf, type Turns } from "./turns";
@@ -124,9 +124,7 @@ export function QuotaList(props: {
   now: number;
 }) {
   const list = useRef<HTMLUListElement>(null);
-  useLayoutEffect(() => {
-    if (list.current) returnHomeTo(list.current);
-  }, []);
+  useLayoutEffect(() => (list.current ? keepHomePlace(list.current) : undefined), []);
   return (
     <section class="home-quota" data-part="home-quota" aria-label={t("title")}>
       <header class="home-section-head">

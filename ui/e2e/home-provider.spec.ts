@@ -132,3 +132,61 @@ test("a provider picked among accounts that all serve goes too, and one with non
   await page.getByRole("button", { name: "Show all accounts", exact: true }).click();
   await expect(sections(page)).toHaveText(["Claude", "Gemini"]);
 });
+
+test("Back returns to the same place on Home while the requests below are still being read", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openHome(page);
+  await expect(page.locator('[data-part="home-failed"]')).toBeVisible();
+  const row = homeRow(page, "xai");
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const top = (await row.boundingBox())?.y ?? Number.NaN;
+  await row.click();
+  await expect(sections(page)).toHaveText(["Grok (xAI)"]);
+
+  const held = Promise.withResolvers<void>();
+  await page.route(/\/v0\/management\/usage/, async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  await page.goBack();
+  await expect(row).toBeFocused();
+  await expect(page.locator('[data-part="home-failed"]')).toHaveCount(0);
+  held.resolve();
+  await expect(page.locator('[data-part="home-failed"]')).toBeVisible();
+  await expect.poll(async () => Math.abs(((await row.boundingBox())?.y ?? Number.NaN) - top)).toBeLessThan(2);
+});
+
+test("Home left by another link after a return is not taken back to the provider", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openHome(page);
+  const row = homeRow(page, "xai");
+  await row.click();
+  await expect(sections(page)).toHaveText(["Grok (xAI)"]);
+  await page.goBack();
+  await expect(row).toBeFocused();
+  await page.goForward();
+  await expect(sections(page)).toHaveText(["Grok (xAI)"]);
+  await page.goBack();
+  await expect(row).toBeFocused();
+
+  const allAccounts = page.getByRole("link", { name: "All accounts", exact: true });
+  for (const leave of [
+    () => allAccounts.click(),
+    async () => {
+      await allAccounts.focus();
+      await page.keyboard.press("Enter");
+    },
+  ]) {
+    await leave();
+    await expect(sections(page)).toHaveText(EVERY);
+    await page.goBack();
+    await expect(row).toBeVisible();
+    await expect(page.locator("h1")).toBeFocused();
+    await row.click();
+    await expect(sections(page)).toHaveText(["Grok (xAI)"]);
+    await page.goBack();
+    await expect(row).toBeFocused();
+  }
+});
