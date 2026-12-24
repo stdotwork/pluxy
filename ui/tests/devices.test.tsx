@@ -986,7 +986,7 @@ test("linking to a home asks with the address and name, then shows the phrase wh
   await w.click(button(m.root, "Link to a home"));
   const [address, name] = all(m.root, "input");
   await w.submit(all(m.root, "form")[0] as FakeNode);
-  expect(m.text()).toContain("Give your home's address or a join code.");
+  expect(m.text()).toContain("Paste a join code or address.");
   expect(w.calls.some((c) => c.method === "POST" && c.path === "/link")).toBe(false);
   expect(name?.attributes.find((a) => a.name === "placeholder")?.value).toBe("laptop");
   await w.type(address as FakeNode, " 192.168.1.20 ");
@@ -1090,7 +1090,7 @@ test("a home that takes no requests, or that nothing answers at, is said in plai
   for (const [code, says] of [
     ["link_closed", "That pluxy is not taking link requests now."],
     ["home_unreachable", "Nothing answered at that address."],
-    ["invalid_request", "plain http goes only to this computer"],
+    ["invalid_request", "That address is not on your home network."],
   ] as const) {
     const w = world({
       devices: standalone(),
@@ -1145,7 +1145,7 @@ test("the link form asks core for the homes on the machines its networks see, an
   const m = await w.mount();
   await w.click(button(m.root, "Link to a home"));
   expect(w.calls.filter((c) => c.method === "GET" && c.path === "/link/homes")).toHaveLength(1);
-  expect(m.text()).toContain("Homes found on your networks");
+  expect(m.text()).toContain("Nearby homes");
   expect(m.text()).toContain("serverfound through TailscaleTaking link requests");
   expect(m.text()).toContain("Attic homeon atticfound through TailscaleNot taking link requests now");
   expect(m.text()).not.toContain("tailnet");
@@ -1211,12 +1211,10 @@ test("while it looks it says so, and with none found or no network to look on it
   });
   const m = await w.mount();
   await w.click(button(m.root, "Link to a home"));
-  expect(m.text()).toContain("Looking for your home on the machines your networks see…");
-  expect(m.text()).not.toContain("Look again");
+  expect(m.text()).toContain("Looking for nearby homes…");
+  expect(attr(button(m.root, "Look again"), "aria-busy")).toBe("true");
   await w.settle(async () => answer({ status: 200, body: found([]) }));
-  expect(m.text()).toContain(
-    "None of the 3 machines online runs a pluxy home this computer can reach. Type your home's address.",
-  );
+  expect(m.text()).toContain("No home found. On your home, choose Add a computer, then look again.");
   await w.click(button(m.root, "Look again"));
   expect(asked).toBe(2);
   await w.settle(async () =>
@@ -1234,9 +1232,43 @@ test("while it looks it says so, and with none found or no network to look on it
       }),
     }),
   );
-  expect(m.text()).toContain("Tailscale does not work here: Tailscale is turned off on this computer.");
-  expect(m.text()).toContain("To fix: turn Tailscale on.");
-  expect(m.text()).not.toContain("None of the");
+  expect(nearbyStatus(m.root).textContent).toBe(
+    "pluxy cannot look for homes from this computer. A join code or address still works.",
+  );
+  expect(lookDetails(m.root)).toContain(
+    "Tailscale does not work here: Tailscale is turned off on this computer. To fix: turn Tailscale on.",
+  );
+});
+
+test("the code or address comes first, and a look that never ends holds up neither it nor linking", async () => {
+  const w = world({ devices: standalone(), nearby: () => new Promise<Reply<HomesNearby>>(() => {}) });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  const form = all(m.root, "form")[0] as FakeNode;
+  const text = form.textContent;
+  expect(text.indexOf("Join code or address")).toBe(0);
+  expect(text.indexOf("Nearby homes")).toBeGreaterThan(text.indexOf("Ask to link"));
+  await w.type(all(form, "input")[0] as FakeNode, `pluxy link ${JOIN}`);
+  await w.submit(form);
+  expect(w.calls.find((c) => c.method === "POST" && c.path === "/link")?.body).toEqual({ address: JOIN });
+  expect(m.text()).toContain("Your home");
+});
+
+test("picking another home drops what the last try said", async () => {
+  const w = world({
+    devices: standalone(),
+    nearby: homesFound,
+    linkError: { status: 502, code: "home_unreachable", message: "dial tcp: connection refused" },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  await w.click(homeButton(m.root, "server"));
+  await w.submit(all(m.root, "form")[0] as FakeNode);
+  expect(m.text()).toContain("Nothing answered at that address.");
+  expect(lookDetails(m.root)).toContain("dial tcp: connection refused");
+  await w.click(homeButton(m.root, "Attic home"));
+  expect(m.text()).not.toContain("Nothing answered at that address.");
+  expect(m.text()).toContain("Attic home is not taking link requests now.");
 });
 
 test("a look that ran out of time says how far it got, and a refused look says why", async () => {
@@ -1247,9 +1279,9 @@ test("a look that ran out of time says how far it got, and a refused look says w
   const m = await w.mount();
   await w.click(button(m.root, "Link to a home"));
   expect(nearbyStatus(m.root).textContent).toBe(
-    "pluxy looked at 100 of the 120 machines online and stopped there. To reach another one, type its address.",
+    "pluxy looked at 100 of 120 computers. If your home is not here, use its join code or address.",
   );
-  expect(m.text()).not.toContain("None of the");
+  expect(m.text()).not.toContain("No home found");
   await m.unmount();
 
   const refused = world({
@@ -1261,9 +1293,10 @@ test("a look that ran out of time says how far it got, and a refused look says w
   });
   const n = await refused.mount();
   await refused.click(button(n.root, "Link to a home"));
-  expect(n.text()).toContain(
-    "Could not look for homes: this pluxy is already linked to a home. Type your home's address.",
+  expect(nearbyStatus(n.root).textContent).toBe(
+    "pluxy could not look for homes. A join code or address still works.",
   );
+  expect(lookDetails(n.root)).toContain("this pluxy is already linked to a home");
 });
 
 test("a look some machines did not answer in time says so instead of saying no home runs on them", async () => {
@@ -1272,7 +1305,7 @@ test("a look some machines did not answer in time says so instead of saying no h
   const m = await w.mount();
   await w.click(button(m.root, "Link to a home"));
   expect(nearbyStatus(m.root).textContent).toBe(
-    "None of the 3 machines online answered in time, so pluxy cannot tell whether a home runs there. Look again in a moment, or type your home's address.",
+    "None of the 3 computers online answered. Look again, or use a join code or address.",
   );
   reply = found([tailscaleHome("server", "server", "http://100.90.1.3:7589", "open")], {
     unanswered: 1,
@@ -1281,13 +1314,13 @@ test("a look some machines did not answer in time says so instead of saying no h
   await w.click(button(m.root, "Look again"));
   expect(m.text()).toContain("serverfound through TailscaleTaking link requests");
   expect(nearbyStatus(m.root).textContent).toContain(
-    "1 of the 3 machines online did not answer in time, so pluxy cannot tell whether a home runs there.",
+    "1 of 3 computers did not answer. If it is your home, look again.",
   );
-  expect(m.text()).not.toContain("stopped there");
+  expect(m.text()).not.toContain("pluxy looked at");
   expect(m.text()).not.toContain("None of the");
 });
 
-test("a look that tried only https says why beside how many machines it looked at", async () => {
+test("a look that tried only https says it can miss a home, and why in its details", async () => {
   const w = world({
     devices: standalone(),
     nearby: found([], {
@@ -1301,8 +1334,10 @@ test("a look that tried only https says why beside how many machines it looked a
   });
   const m = await w.mount();
   await w.click(button(m.root, "Link to a home"));
-  const text = nearbyStatus(m.root).textContent ?? "";
-  expect(text).toContain("None of the 3 machines online runs a pluxy home this computer can reach.");
+  expect(nearbyStatus(m.root).textContent).toBe(
+    "No home found, but this search can miss one. A join code or address still works.",
+  );
+  const text = lookDetails(m.root);
   expect(text).toContain("because Tailscale here runs in userspace networking");
   expect(text).toContain(
     "To fix: run Tailscale with its own network interface, or give the home's https:// address.",
@@ -1336,7 +1371,7 @@ test("a home whose addresses need https says Tailscale's userspace networking is
 test("the Devices page opens the link form at once when its address asks for it, then drops the ask so a reload does not open it again", async () => {
   const w = world({ devices: standalone(), nearby: homesFound, hash: "#/settings/devices?link" });
   const m = await w.mount();
-  expect(m.text()).toContain("Homes found on your networks");
+  expect(m.text()).toContain("Nearby homes");
   expect(m.text()).toContain("Ask to link");
   expect(location.hash).toBe("#/settings/devices");
   await m.unmount();
@@ -1345,6 +1380,13 @@ test("the Devices page opens the link form at once when its address asks for it,
   const n = await reloaded.mount();
   expect(n.text()).not.toContain("Ask to link");
 });
+
+const lookDetails = (root: FakeNode) => {
+  const [details, ...more] = all(root, "details").filter((d) => d.textContent.startsWith("Details"));
+  if (!details || more.length > 0) throw new Error("not one Details");
+  expect(attr(details, "open")).toBeFalsy();
+  return details.textContent;
+};
 
 const nearbyStatus = (root: FakeNode) => {
   const status = all(root, "div").find((d) => attr(d, "data-part") === "nearby-status");
@@ -1363,15 +1405,13 @@ test("what the look finds is said in a polite live region: looking, the homes fo
   const status = nearbyStatus(m.root);
   expect(attr(status, "role")).toBe("status");
   expect(attr(status, "aria-live")).toBe("polite");
-  expect(status.textContent).toBe("Looking for your home on the machines your networks see…");
+  expect(status.textContent).toBe("Looking for nearby homes…");
   await w.settle(async () => answer({ status: 200, body: homesFound }));
   expect(nearbyStatus(m.root)).toBe(status);
   expect(status.textContent).toBe("Found 2 homes.");
   await w.click(button(m.root, "Look again"));
   await w.settle(async () => answer({ status: 200, body: found([]) }));
-  expect(status.textContent).toBe(
-    "None of the 3 machines online runs a pluxy home this computer can reach. Type your home's address.",
-  );
+  expect(status.textContent).toBe("No home found. On your home, choose Add a computer, then look again.");
 });
 
 test("two machines that claim to be the same home are both listed, each saying to check which is yours", async () => {

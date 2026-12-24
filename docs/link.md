@@ -75,10 +75,12 @@ this computer ([cli.md](cli.md#pluxy-network-share-method)), and makes no join c
 The panel and the app do the same in Settings, Devices: on the home, Add a computer makes a join code
 and shows, once, the command to run on the device, with the way without a code folded under it, and
 where no other computer can reach this pluxy a warning with a way to Settings, Network, and to sharing it on your tailnet instead (Settings, Remote access; `pluxy network share tailscale`). It lists the join codes still good, to revoke, and each waiting request with its match phrase, to approve or decline;
-on the device, Link to a home lists the homes core finds ([below](#finding-your-home)), each with
-the machine it runs on, the method that found it and whether it takes link requests, fills in the
-address of the one picked (or takes an address or a join code typed), and shows the phrase until the
-home answers. Look again looks once more. A linked device's page says how many of the home's accounts
+on the device, Link to a home takes a join code or an address first. Under it are the homes core finds
+([below](#finding-your-home)), each with the machine it runs on, the method that found it and whether
+it takes link requests; picking one fills in its address. When core cannot look for homes, the page
+says so in one line with the reason under Details, and a join code or an address works all the same,
+also while core still looks. Look again looks once more. The page shows the phrase until the home
+answers. A linked device's page says how many of the home's accounts
 it uses and links to the home's own panel. While a device cannot reach its home, the same page says why
 and takes the home's new address. The app's first launch offers the same: On this computer, as a device of my
 home starts pluxy on this computer and opens Settings, Devices with Link to a home open.

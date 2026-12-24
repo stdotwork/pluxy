@@ -42,7 +42,7 @@ test("Link to a home says in plain words when nothing answers at the address", a
   await goTo(page, "Devices");
   const modal = settingsModal(page);
   await modal.getByRole("button", { name: "Link to a home" }).click();
-  await modal.getByLabel("Your home's address or a join code").fill("http://127.0.0.1:1");
+  await modal.getByLabel("Join code or address").fill("http://127.0.0.1:1");
   await modal.getByRole("button", { name: "Ask to link" }).click();
   await expect(modal.getByText("Nothing answered at that address.", { exact: false })).toBeVisible();
   const link = await core.mgmt("GET", "/link");
