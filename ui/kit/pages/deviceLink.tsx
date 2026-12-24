@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type {
   HomeNearby,
   HomesNearby,
@@ -430,7 +430,7 @@ export function LinkToHome(props: {
   const field = useRef<HTMLInputElement>(null);
   const submitter = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) field.current?.focus();
     else if (cancelled.current) opener.current?.focus();
   }, [open]);
