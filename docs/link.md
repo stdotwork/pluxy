@@ -453,6 +453,13 @@ account is this pluxy's own again, refreshed here:
 - a new sign-in to the account (`pluxy account login`, or putting a sign-in on it when a new one turns
   out to be for it): the move is cancelled, and the sign-in's reply says so (`move_cancelled`).
 
+While a move is pending, the account's API key cannot be replaced (`pluxy account set <id> api_key=-`, or
+`api_key` in a `PATCH`): the home may hold the current key already, and finishing the move would drop
+the new key or send it. The call answers 409 `conflict` and changes nothing, not even the other members
+sent with the key; edits that leave the key as it is still go through. Replace the key on the home once
+it confirms the move, or sign in to the account again with the new key, which cancels the move and keeps
+the account here.
+
 The device sends a move only while the account is still in it, so a move cancelled before it is
 sent sends nothing. One cancelled while it is on its way does not count as done: when the home took
 it, `move-to-home` fails with 409 `conflict` and says so, this pluxy keeps its own copy (the new

@@ -71,6 +71,10 @@ func moveEnded(id string) error {
 	return fmt.Errorf("%w: account %q is no longer moving to the home: %w, by a new sign-in or credential, or this pluxy linking to another home or becoming one", ErrConflict, id, ErrMoveEnded)
 }
 
+func keyMovingError(id string) error {
+	return fmt.Errorf("%w: account %q is moving to the home, which has not confirmed it yet and may already hold the current API key, so the key cannot be replaced now and nothing was changed: once the home confirms the move, replace the key on the home; to keep the account on this pluxy with the new key instead, sign in to it again (pluxy account login %s), which cancels the move, then remove the account on the home if it took it", ErrConflict, id, id)
+}
+
 func (m *Manager) InMove(id, home, move string) (Record, error) {
 	cur, ok := m.store.Get(id)
 	if !ok {

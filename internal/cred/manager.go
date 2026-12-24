@@ -1030,6 +1030,9 @@ func (m *Manager) UpdateAccount(id string, check func(Record) error, change func
 				if cur.Credential.Kind != protocol.CredentialAPIKey {
 					return Record{}, Record{}, fmt.Errorf("%w: account %q does not sign in with an API key", ErrInvalid, id)
 				}
+				if cur.Moving != nil && a.Credential.APIKey != cur.Credential.APIKey {
+					return Record{}, cur, keyMovingError(id)
+				}
 				newKey = a.Credential.APIKey
 			}
 			a.ID, a.Credential = cur.Account.ID, nil
