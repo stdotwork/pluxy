@@ -140,6 +140,22 @@ struct Change {
     after_mode: Option<Mode>,
 }
 
+impl Change {
+    fn merged(
+        &self,
+        merge: &dyn Merge,
+        i: usize,
+        original: Option<&[u8]>,
+        applied: Option<&[u8]>,
+        now: Option<&[u8]>,
+    ) -> Result<Bytes, Error> {
+        merge.merge(i, original, applied, now).map_err(|e| {
+            let at = self.target.pin.target.display();
+            Error::new(&e.code, format!("{at}: {}", e.message))
+        })
+    }
+}
+
 fn place(pin: &Pin) -> Value {
     let (selected, path) = match &pin.selection {
         Selection::File(f) => (f.clone(), None),
@@ -558,7 +574,13 @@ impl<'a> Transactions<'a> {
                 Err(e) if e.code == "not_found" => continue,
                 Err(e) => return Err(e),
             };
-            image = merge.merge(i, original.as_deref(), written.as_deref(), image.as_deref())?;
+            image = c.merged(
+                merge,
+                i,
+                original.as_deref(),
+                written.as_deref(),
+                image.as_deref(),
+            )?;
             mode = Mode::from_json(&k["original_mode"]);
         }
         Ok((image, mode))
@@ -732,17 +754,13 @@ impl<'a> Transactions<'a> {
                 let original = self.get(&t["original"])?;
                 c.after_mode = Mode::from_json(&t["original_mode"]);
                 c.after = match merge {
-                    Some(m) => m
-                        .merge(
-                            i,
-                            original.as_deref(),
-                            self.get(&t["applied"])?.as_deref(),
-                            self.without_kept_writes(&state, m, i, c)?.0.as_deref(),
-                        )
-                        .map_err(|e| {
-                            let at = c.target.pin.target.display();
-                            Error::new(&e.code, format!("{at}: {}", e.message))
-                        })?,
+                    Some(m) => c.merged(
+                        m,
+                        i,
+                        original.as_deref(),
+                        self.get(&t["applied"])?.as_deref(),
+                        self.without_kept_writes(&state, m, i, c)?.0.as_deref(),
+                    )?,
                     None => original,
                 };
             }
