@@ -154,6 +154,7 @@ export interface KnownAddress {
 export interface LinkAttempt {
   started_at: string;
   ended_at?: string;
+  join_code?: boolean;
   address?: string;
   code?: string;
   error?: string;
