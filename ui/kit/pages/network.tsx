@@ -1,18 +1,26 @@
 import { useState } from "preact/hooks";
 import type { CoreSettings, StaleClient } from "../api/settings";
-import { isLoopbackHost } from "../loopback";
+import { Button, StateChip } from "../base";
+import { Icon } from "../icons";
+import { isEveryHost, isLoopbackHost, programOrigin } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
-import { Button, List, Notice, PageHead, Switch, useKit } from "../ui";
+import { List, Notice, PageHead, Switch, useKit } from "../ui";
 import { accessWarning, movedOrigin, parseListen, type Reach, type Warning } from "./configAccess.rules";
 import { CopyButton } from "./copyButton";
 import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
+import { addressesAt, NetworkReachability, useNetwork } from "./remoteAccess";
 import { SettingGroup } from "./settingGroup";
 import { type Field, FieldRow, FieldRows, ListRow, useWarningDialog } from "./settingRows";
 
 const t = strings("network", {
   title: "Network",
+  listening: "Listening address",
+  nextListen: "After restart",
+  addressUnavailable: "No listening address reported",
+  httpScheme: "HTTP",
+  httpsScheme: "HTTPS",
   whoCanReach: "Who can reach pluxy",
   openToOthers: "Open to other computers",
   openToOthersAbout:
@@ -31,6 +39,8 @@ const t = strings("network", {
   staleFailed: "Could not update {name}: {reason}",
   outsideReaders:
     "Programs pluxy cannot update itself, such as T3 Code on another computer, need the new address: {address}",
+  outsideReadersNoAddress:
+    "Programs pluxy cannot update itself, such as T3 Code on another computer, need the new address.",
   copyAddress: "Copy {address}",
   movedOrigin: "pluxy now answers at {next}. Open it there to carry on.",
   openNewOrigin: "Open {next}",
@@ -233,7 +243,7 @@ export function StaleToolsNotice(props: {
               {t("staleTitle", { address: props.address, names: props.stale.map((c) => c.name).join(", ") })}
             </span>
             {connectable.length > 0 && (
-              <Button variant="quiet" disabled={busy} onClick={() => void updateAll()}>
+              <Button size="small" disabled={busy} onClick={() => void updateAll()}>
                 {busy ? t("staleUpdating") : t("staleAction")}
               </Button>
             )}
@@ -258,26 +268,67 @@ export function StaleToolsNotice(props: {
   );
 }
 
-function OutsideReadersNotice(props: { address: string }) {
+const everyAddress = (listen: string) => isEveryHost(parseListen(listen)?.host ?? "");
+
+function OutsideReadersNotice(props: { addresses: readonly string[] }) {
+  if (props.addresses.length === 0) return <Notice tone="muted">{t("outsideReadersNoAddress")}</Notice>;
   return (
     <Notice tone="muted">
-      <div class="network-stale-body">
-        <span>{t("outsideReaders", { address: props.address })}</span>
-        <CopyButton value={props.address} name={t("copyAddress", { address: props.address })} />
-      </div>
+      {rich(t("outsideReaders"), {
+        address: props.addresses.map((address) => (
+          <span key={address} class="network-outside-address">
+            {address}
+            <CopyButton value={address} name={t("copyAddress", { address })} />
+          </span>
+        )),
+      })}
     </Notice>
+  );
+}
+
+function ListeningCard(props: { settings: CoreSettings }) {
+  const { listen, listen_after_restart: pending, tls } = props.settings;
+  return (
+    <SettingGroup title={t("listening")}>
+      <div class="setting-piece network-listen">
+        <span class="network-mark">
+          <Icon name="server" size={22} />
+        </span>
+        <div class="network-listen-main">
+          <strong>{listen || t("addressUnavailable")}</strong>
+          {listen && tls && (
+            <StateChip tone={tls.enable ? "good" : "muted"}>
+              {tls.enable ? t("httpsScheme") : t("httpScheme")}
+            </StateChip>
+          )}
+        </div>
+        {listen && !everyAddress(listen) && (
+          <CopyButton value={listen} name={t("copyAddress", { address: listen })} />
+        )}
+      </div>
+      {pending && pending !== listen && (
+        <div class="setting-piece network-listen-pending">
+          <span class="setting-description">{t("nextListen")}</span>
+          <span class="network-listen-value">{pending}</span>
+        </div>
+      )}
+    </SettingGroup>
   );
 }
 
 export function NetworkPage() {
   const { host } = useKit();
   const state = useCoreSettings();
+  const network = useNetwork();
   const [listenChanged, setListenChanged] = useState(false);
   const core = {
     ...state,
     change: async (key: string, value: unknown) => {
       const reply = await state.change(key, value);
-      if (key === "listen" && reply.status >= 200 && reply.status < 300) setListenChanged(true);
+      if (key === "listen" && reply.status >= 200 && reply.status < 300) {
+        setListenChanged(true);
+        network.reload();
+      }
       return reply;
     },
   };
@@ -297,7 +348,8 @@ export function NetworkPage() {
             !host.features.has("followsCoreAddress") && !settings.listen_after_restart
               ? movedOrigin(host.address, settings.listen)
               : undefined;
-          const answersAt = moved ?? host.address;
+          const answersAt = programOrigin(moved ?? host.address);
+          const listen = settings.listen_after_restart ?? settings.listen ?? "";
           return (
             <>
               {moved && (
@@ -314,8 +366,14 @@ export function NetworkPage() {
                 />
               )}
               {listenChanged && (
-                <OutsideReadersNotice address={settings.listen_after_restart ?? settings.listen ?? ""} />
+                <OutsideReadersNotice
+                  addresses={everyAddress(listen) ? addressesAt(listen, network.data) : [listen]}
+                />
               )}
+              <div class="network-overview">
+                <ListeningCard settings={settings} />
+                <NetworkReachability load={network} />
+              </div>
               <SettingGroup title={t("whoCanReach")}>
                 <OpenToOtherComputersRow
                   settings={settings}

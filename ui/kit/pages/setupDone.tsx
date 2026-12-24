@@ -1,11 +1,12 @@
 import { useState } from "preact/hooks";
 import { problem, type QuotaLimit } from "../api";
+import { Button, Info } from "../base";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerName, timeTaken, useNaming } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
-import { Button, Notice, Switch, useKit } from "../ui";
+import { Notice, Switch, useKit } from "../ui";
 import {
   CheckedLimits,
   checkSubscriptionQuota,
@@ -22,6 +23,7 @@ import {
   stepsFor,
 } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { ToolMark } from "./tools";
 
 const t = strings("setupDone", {
   ready: "pluxy is ready",
@@ -46,6 +48,8 @@ const t = strings("setupDone", {
   "step.tools": "connecting a coding tool",
   test: "Send a test message",
   testAgain: "Test again",
+  testShort: "Send one short message through pluxy.",
+  testInfo: "About the test message",
   testAbout:
     "Sends one short message through {account}. It counts against that account's limits, and does not show in Requests.",
   quotaAbout: "Reads usage limits for {account} without sending a message.",
@@ -58,6 +62,7 @@ const t = strings("setupDone", {
   updatesAbout: "pluxy also turns off any extension withdrawn for safety.",
   updatesFailed: "Could not change this: {error}.",
   home: "Go to Home",
+  connected: "Connected",
 });
 
 type Outcome =
@@ -116,8 +121,21 @@ function TryIt() {
   return (
     <section class="setup-try" data-part="setup-test" data-state={outcome?.kind ?? "idle"}>
       <div class="setup-try-line">
-        <p class="setup-quiet">{t(quotaCheck ? "quotaAbout" : "testAbout", { account: name })}</p>
-        <Button onClick={send}>
+        <span class="setup-try-icon" aria-hidden="true">
+          <Icon name="zap" size={16} />
+        </span>
+        <div class="setup-try-text">
+          <p class="setup-quiet">
+            {quotaCheck ? (
+              t("quotaAbout", { account: name })
+            ) : (
+              <>
+                {t("testShort")} <Info label={t("testInfo")}>{t("testAbout", { account: name })}</Info>
+              </>
+            )}
+          </p>
+        </div>
+        <Button size="small" onClick={send}>
           {quotaCheck ? quotaCheckText("check") : outcome ? t("testAgain") : t("test")}
         </Button>
       </div>
@@ -211,38 +229,85 @@ export function DoneStep(props: { nav: SetupNav }) {
       title={working ? t("ready") : t("notReady")}
       lead={working ? t("leadReady") : t("leadNotReady")}
       nav={props.nav}
+      hero={{ icon: working ? "check" : "alert", tone: working ? "ok" : "warn" }}
       primary={
-        <Button variant="primary" busy={s.finishing} onClick={() => props.nav.finish()}>
+        <Button size="small" variant="primary" busy={s.finishing} onClick={() => props.nav.finish()}>
           {t("home")}
         </Button>
       }
     >
-      <section class="setup-summary" aria-label={t("accounts")}>
-        <h3>{t("accounts")}</h3>
-        {serving.length === 0 ? (
-          <p class="setup-quiet">{t("noAccounts")}</p>
-        ) : (
-          <ul class="setup-summary-list">
-            {serving.map(({ kind, count }) => (
-              <li key={kind.id}>
-                <ProviderMark extension={kind.id} size="small" />
-                <span>{kind.title ?? providerName(kind.id)}</span>
-                <span class="setup-quiet">{t("pool", { count })}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section class="setup-summary" aria-label={t("tools")}>
-        <h3>{t("tools")}</h3>
-        <p class={tools.length > 0 ? undefined : "setup-quiet"}>
-          {tools.length > 0 ? t("toolsUse", { count: tools.length, tools: joinNames(tools) }) : t("noTools")}
-        </p>
-      </section>
+      <div class="setup-results">
+        <section
+          class="setup-result"
+          aria-label={t("accounts")}
+          data-state={serving.length > 0 ? "ok" : "none"}
+        >
+          <h3>
+            <span class="setup-result-icon" aria-hidden="true">
+              <Icon name={serving.length > 0 ? "check" : "key"} size={14} />
+            </span>
+            {t("accounts")}
+            <span class="setup-result-num" aria-hidden="true">
+              {serving.reduce((sum, kind) => sum + kind.count, 0)}
+            </span>
+          </h3>
+          {serving.length === 0 ? (
+            <p class="setup-quiet">{t("noAccounts")}</p>
+          ) : (
+            <ul class="setup-summary-list">
+              {serving.map(({ kind, count }) => (
+                <li key={kind.id}>
+                  <span class="setup-mark-tile" data-size="small" aria-hidden="true">
+                    <ProviderMark extension={kind.id} size="small" />
+                  </span>
+                  <span class="setup-summary-name">{kind.title ?? providerName(kind.id)}</span>
+                  <span class="setup-quiet">{t("pool", { count })}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section
+          class="setup-result"
+          aria-label={t("tools")}
+          data-state={s.connected.length > 0 ? "ok" : "none"}
+        >
+          <h3>
+            <span class="setup-result-icon" aria-hidden="true">
+              <Icon name={s.connected.length > 0 ? "check" : "plug"} size={14} />
+            </span>
+            {t("tools")}
+            <span class="setup-result-num" aria-hidden="true">
+              {s.connected.length}
+            </span>
+          </h3>
+          {s.connected.length > 0 && (
+            <ul class="setup-summary-list">
+              {s.connected.map((client) => (
+                <li key={client.id}>
+                  <ToolMark id={client.id} name={client.name} />
+                  <span class="setup-summary-name">{client.name}</span>
+                  <span class="setup-chip" data-tone="ok">
+                    {t("connected")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p class="setup-quiet">
+            {tools.length > 0
+              ? t("toolsUse", { count: tools.length, tools: joinNames(tools) })
+              : t("noTools")}
+          </p>
+        </section>
+      </div>
       {working && <TryIt />}
       <Updates />
       {left.length > 0 && (
-        <p class="setup-quiet">{t("left", { steps: joinNames(left.map((step) => t(`step.${step}`))) })}</p>
+        <p class="setup-quiet setup-promise">
+          <Icon name="info" size={14} />
+          {t("left", { steps: joinNames(left.map((step) => t(`step.${step}`))) })}
+        </p>
       )}
     </StepScreen>
   );

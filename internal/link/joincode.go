@@ -5,14 +5,21 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
@@ -38,13 +45,19 @@ const (
 	// https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4: a DNS label has at most 63 characters,
 	// so an older pluxy, which takes a join code for a host name, never asks a name server for it.
 	codeShortest = 48
+
+	longestName = 253
 )
 
 var (
 	ErrTooManyCodes = fmt.Errorf("this pluxy has %d join codes already: revoke one first, or wait until one runs out", maxCodes)
 	errBadCode      = &HomeError{Code: "invalid_request", Message: "that is not a whole join code: copy all of it, from " + management.JoinCodePrefix + " on"}
 	errNewerCode    = &HomeError{Code: "invalid_request", Message: "a newer pluxy made that join code: update this one, or link with the home's address"}
+	errCodeAddress  = &HomeError{Code: "invalid_request", Message: "a join code cannot hold an address of this pluxy, as no other computer could use it: give the address other computers reach it at, as http://host:port or https://host"}
 	errDeviceOnline = errors.New("a device with this computer's core id is linked and online: a copied pluxy folder gives two computers one core id, so start this one with its own")
+
+	hostLabel = regexp.MustCompile(`^[\pL\p{Nd}_](?:[\pL\pM\p{Nd}_-]{0,61}[\pL\pM\p{Nd}_])?$`)
+	onlyDigit = regexp.MustCompile(`^[0-9]+$`)
 )
 
 type joinCode struct {
@@ -68,37 +81,89 @@ func (c joinCode) encode() (string, error) {
 	}
 	var short []string
 	for _, a := range c.addresses {
-		if host, ok := wirecase.CutScheme(a, "http"); ok {
-			a = strings.TrimSuffix(host, fmt.Sprintf(":%d", DefaultPort))
-		}
-		short = append(short, a)
+		short = append(short, shortAddress(a))
 	}
+	return management.JoinCodePrefix + base64.RawURLEncoding.EncodeToString(packCode(home, secret, short)), nil
+}
+
+func shortAddress(address string) string {
+	if host, ok := wirecase.CutScheme(address, "http"); ok {
+		return strings.TrimSuffix(host, fmt.Sprintf(":%d", DefaultPort))
+	}
+	return address
+}
+
+func packCode(home, secret []byte, short []string) []byte {
 	b := slices.Concat([]byte{codeVersion}, home, secret, []byte(strings.Join(short, " ")))
 	if n := codeShortest - len(b); n > 0 {
 		b = append(b, bytes.Repeat([]byte(" "), n)...)
 	}
-	return management.JoinCodePrefix + base64.RawURLEncoding.EncodeToString(b), nil
+	return b
 }
 
 func parseJoinCode(s string) (joinCode, error) {
-	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(strings.Join(strings.Fields(s), ""), management.JoinCodePrefix))
+	b, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimPrefix(strings.Join(strings.Fields(s), ""), management.JoinCodePrefix))
 	switch {
 	case err != nil || len(b) < codeShortest:
 		return joinCode{}, errBadCode
 	case b[0] != codeVersion:
 		return joinCode{}, errNewerCode
 	}
-	home, secret, addresses := b[1:1+codeHalf], b[1+codeHalf:1+2*codeHalf], b[1+2*codeHalf:]
+	home, secret := b[1:1+codeHalf], b[1+codeHalf:1+2*codeHalf]
+	short := strings.Fields(string(b[1+2*codeHalf:]))
+	if len(short) > codeAddresses || !bytes.Equal(b, packCode(home, secret, short)) {
+		return joinCode{}, errBadCode
+	}
 	c := joinCode{home: hex.EncodeToString(home), secret: base64.RawURLEncoding.EncodeToString(secret)}
-	for _, a := range strings.Fields(string(addresses)) {
-		if a, err := NormalizeAddress(a); err == nil && len(c.addresses) < codeAddresses {
-			c.addresses = append(c.addresses, a)
+	for _, a := range short {
+		if withoutZone, ok := cutZone(a); ok {
+			if _, ok := codeAddress(withoutZone); !ok {
+				return joinCode{}, errBadCode
+			}
+			continue
 		}
+		address, ok := codeAddress(a)
+		if !ok {
+			return joinCode{}, errBadCode
+		}
+		c.addresses = append(c.addresses, address)
 	}
 	if len(c.addresses) == 0 {
 		return joinCode{}, errBadCode
 	}
 	return c, nil
+}
+
+func cutZone(short string) (string, bool) {
+	before, after, zoned := strings.Cut(short, "%")
+	zone, rest, closed := strings.Cut(after, "]")
+	return before + "]" + rest, zoned && closed && hostLabel.MatchString(zone)
+}
+
+func codeAddress(short string) (string, bool) {
+	address, err := NormalizeAddress(short)
+	if err != nil || shortAddress(address) != short {
+		return "", false
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return "", false
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return "", false
+		}
+	}
+	return address, isHost(u.Hostname())
+}
+
+func isHost(host string) bool {
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
+	return len(host) <= longestName && !onlyDigit.MatchString(labels[len(labels)-1]) &&
+		!slices.ContainsFunc(labels, func(label string) bool { return !hostLabel.MatchString(label) })
 }
 
 type storedCode struct {
@@ -179,14 +244,17 @@ func (h *Home) NewCode(computers int, lasts time.Duration, addresses []string) (
 	if h.devices.broken != nil {
 		return management.JoinCodeReply{}, h.devices.broken
 	}
-	if h.isNode != nil && h.isNode() {
-		return management.JoinCodeReply{}, ErrIsNode
+	if err := h.NodeBlocker(); err != nil {
+		return management.JoinCodeReply{}, err
 	}
 	secret := randomText(codeHalf)
 	code := joinCode{home: h.self.CoreID, secret: secret, addresses: addresses[:min(len(addresses), codeAddresses)]}
 	text, err := code.encode()
 	if err != nil {
 		return management.JoinCodeReply{}, err
+	}
+	if _, err := parseJoinCode(text); err != nil {
+		return management.JoinCodeReply{}, errCodeAddress
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -245,8 +313,8 @@ func (h *Home) codeFor(secret string) (storedCode, bool) {
 }
 
 func (h *Home) join(secret string, b askBody, address string) (answer, error) {
-	if h.isNode != nil && h.isNode() {
-		return answer{}, ErrIsNode
+	if err := h.NodeBlocker(); err != nil {
+		return answer{}, err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -318,7 +386,7 @@ func (h *Home) serveJoin(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 }
 
-func (n *Node) join(ctx context.Context, text, name string) (management.LinkStatus, error) {
+func (n *Node) join(ctx context.Context, text, name string) (_ management.LinkStatus, err error) {
 	code, err := parseJoinCode(text)
 	if err != nil {
 		return management.LinkStatus{}, err
@@ -330,18 +398,17 @@ func (n *Node) join(ctx context.Context, text, name string) (management.LinkStat
 		n.mu.Unlock()
 		return management.LinkStatus{}, ErrLinked
 	case l == nil && n.attempt != nil:
+		err := n.attempt.refusal()
 		n.mu.Unlock()
-		return management.LinkStatus{}, ErrWaiting
+		return management.LinkStatus{}, err
 	case l == nil:
-		n.attempt = a
+		n.startAttempt(a, management.LinkAttempt{JoinCode: true})
 	}
 	online := n.connection == management.ConnectionOnline
 	n.mu.Unlock()
 	defer func() {
-		n.mu.Lock()
-		defer n.mu.Unlock()
-		if n.attempt == a {
-			n.attempt = nil
+		if err != nil {
+			n.failAttempt(ctx, a, err)
 		}
 	}()
 	if l != nil && online {
@@ -387,9 +454,36 @@ func (n *Node) waysOf(code joinCode) []way {
 func (s *search) noneReached() error {
 	var why []string
 	for _, w := range s.ways {
-		why = append(why, w.address+": "+connectError(s.errs[w.address]).Error())
+		if reason := joinTrouble(s.errs[w.address]); !slices.Contains(why, reason) {
+			why = append(why, reason)
+		}
 	}
-	return &unreachableError{fmt.Errorf("this computer reaches its pluxy at none of the addresses in the join code (%s)", strings.Join(why, "; "))}
+	return &unreachableError{fmt.Errorf("this computer reaches its pluxy at none of the addresses in the join code. Check that pluxy runs there and that this computer is on its network or tailnet, or make another code on it with pluxy device add (%s)", strings.Join(why, "; "))}
+}
+
+func joinTrouble(err error) string {
+	var (
+		another   *anotherPluxyError
+		lookup    *net.DNSError
+		untrusted *tls.CertificateVerificationError
+		dial      *net.OpError
+		request   net.Error
+	)
+	switch {
+	case errors.Is(err, errPlainRefused):
+		return "plain http outside a home network needs a tailnet: use https"
+	case errors.As(err, &another):
+		return "another pluxy answered"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "a connection was refused"
+	case errors.As(err, &lookup):
+		return "a name could not be looked up"
+	case errors.As(err, &untrusted):
+		return "a certificate is not one this computer trusts"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &dial) && dial.Timeout(), errors.As(err, &request) && request.Timeout():
+		return "no answer came in time"
+	}
+	return "no pluxy home answered"
 }
 
 func joinError(err *HomeError) error {

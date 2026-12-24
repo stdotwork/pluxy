@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Package, Registry, UpdatesReply } from "../api";
 import { problem } from "../api";
-import { Button, clockText, Empty, StateChip, Tabs } from "../base";
+import { Button, clockText, Empty, Group, Search, Select, SkeletonRows, StateChip, Tabs } from "../base";
 import { AddFromDialog } from "../extensions/addFrom";
 import {
   catalog,
@@ -15,12 +15,15 @@ import {
   presentGroups,
   presentSlots,
   sections,
+  shelves,
   slotLabel,
+  sourceText,
 } from "../extensions/catalog";
 import { type Mode, useInstaller } from "../extensions/consent";
-import { ExtMark, KindChips, PackageState, TrustBadge } from "../extensions/look";
+import { ExtMark, KindChips, PackageState, ShelfHead, stateOf, TrustBadge } from "../extensions/look";
 import { Icon } from "../icons";
 import { StatePane } from "../parts";
+import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -36,7 +39,7 @@ const t = strings("extensions", {
   find: "Find an extension",
   views: "Which extensions",
   kind: "Kind",
-  all: "All",
+  all: "All kinds",
   showsOn: "Shows on",
   anywhere: "Anywhere",
   updates: "Updates",
@@ -44,7 +47,7 @@ const t = strings("extensions", {
   available: "Add more",
   checked: "Checked for updates {time}",
   neverChecked: "Not checked for updates yet",
-  checkNow: "Check now",
+  checkNow: "Check for updates",
   checking: "Checking…",
   checkFailed: "Could not check for updates: {reason}",
   checkIncomplete: {
@@ -66,7 +69,7 @@ const t = strings("extensions", {
   noneRunsHere: "Not for this computer",
   noMatch: 'No extension matches "{search}".',
   noMatchFilter: "No extension of this kind yet.",
-  clearSearch: "Clear search",
+  reset: "Reset filters",
   showAll: "Show all",
   noneInstalled: "Nothing installed yet",
   noneInstalledLine: "Pick one below, or add one from a link or a file.",
@@ -113,8 +116,9 @@ export function listHash(a: Address): string {
 
 export const entryHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
 
-function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
+function Row(props: { entry: Entry; onChanged: () => void; update?: boolean; chips?: boolean }) {
   const { api, toasts, unauthorized } = useKit();
+  const priv = usePrivacy();
   const e = props.entry;
   const p = e.installed;
   const undoUpdate = async (id: string) => {
@@ -151,6 +155,7 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
   const installer = useInstaller(done);
   const newest = e.offer?.newest;
   const registry = e.offer?.registry;
+  const source = p ? (p.source?.registry ?? p.registry) || sourceText(p.source) : registry;
   const start = (mode: Mode) => {
     if (mode === "update") {
       return installer.start({ mode, name: e.title, run: (consent) => api.updatePackage(e.id, consent) });
@@ -178,24 +183,28 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
       data-tier={e.trust.tier}
       data-state={p ? p.state : "available"}
     >
-      <a class="ext-row-main" href={entryHref(e.id)}>
+      <a class="ext-row-main" href={entryHref(e.id)} title={e.summary || e.title}>
         <ExtMark entry={e} />
         <span class="ext-row-text">
           <span class="ext-row-title">
             <span class="ext-row-name">{e.title}</span>
             <span class="ext-row-by">{e.publisher}</span>
+            {!p && e.summary && props.chips !== false && <KindChips kinds={e.kinds} />}
           </span>
-          {e.summary && <span class="ext-row-summary">{e.summary}</span>}
+          {e.summary ? <span class="ext-row-summary">{e.summary}</span> : <KindChips kinds={e.kinds} />}
         </span>
       </a>
-      <span class="ext-row-meta">
-        <KindChips kinds={e.kinds} />
-        <TrustBadge trust={e.trust} />
-      </span>
+      {e.trust.tier !== "bundled" && (
+        <span class="ext-row-meta">
+          {source && <span class="ext-source">{priv.text(source)}</span>}
+          <TrustBadge trust={e.trust} />
+        </span>
+      )}
       <span class="ext-row-end">
         {props.update && p?.update ? (
           <Button
             size="small"
+            variant="primary"
             busy={installer.busy}
             disabled={installer.busy}
             label={t("updateName", { name: e.title, version: p.update })}
@@ -206,7 +215,8 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
         ) : p ? (
           <>
             {p.home && <StateChip tone="info">{t("fromHome")}</StateChip>}
-            <PackageState pkg={p} />
+            {stateOf(p).tone !== "good" && <PackageState pkg={p} />}
+            <Icon name="chevron" size={14} />
           </>
         ) : newest ? (
           <>
@@ -222,6 +232,7 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
             </Button>
             <Button
               size="small"
+              icon="download"
               busy={installer.busyMode === "install"}
               disabled={installer.busy}
               label={t("installName", { name: e.title })}
@@ -244,28 +255,56 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
   );
 }
 
-function Group(props: {
+function PackageGroup(props: {
   id: string;
   title: string;
   entries: Entry[];
   onChanged: () => void;
   update?: boolean;
   head?: ComponentChildren;
+  searching?: boolean;
+  shelved?: boolean;
 }) {
+  const titled = props.update || props.searching;
+  const rows = (entries: Entry[], chips = true) =>
+    entries.map((e) => (
+      <Row key={e.id} entry={e} onChanged={props.onChanged} update={props.update} chips={chips} />
+    ));
+  const store = props.id === "ext-available";
+  const split = store && props.shelved ? shelves(props.entries) : [];
   return (
-    <section class="ext-group" aria-labelledby={props.id} data-part="ext-group" data-group={props.id}>
-      <header class="ext-group-head">
-        <h2 id={props.id} class="ext-group-title">
-          {props.title}
-          <span class="ext-group-count">{props.entries.length}</span>
-        </h2>
-        {props.head}
-      </header>
-      <ul class="ext-rows">
-        {props.entries.map((e) => (
-          <Row key={e.id} entry={e} onChanged={props.onChanged} update={props.update} />
-        ))}
-      </ul>
+    <section class="ext-group" aria-label={props.title} data-part="ext-group" data-group={props.id}>
+      {(titled || props.head) && (
+        <header class="ext-group-head">
+          {titled && (
+            <h2 class="ext-group-title">
+              {props.title}
+              <span class="ext-group-count">{props.entries.length}</span>
+            </h2>
+          )}
+          {props.head}
+        </header>
+      )}
+      {split.length > 1 ? (
+        <div class="ext-shelves">
+          {split.map((shelf) => (
+            <section
+              key={shelf.id}
+              class="ext-shelf"
+              aria-labelledby={`ext-shelf-${shelf.id}`}
+              data-part="ext-shelf"
+              data-shelf={shelf.id}
+            >
+              <ShelfHead id={shelf.id} count={shelf.entries.length} headingId={`ext-shelf-${shelf.id}`} />
+              <ul class="ext-store">{rows(shelf.entries, false)}</ul>
+            </section>
+          ))}
+        </div>
+      ) : store ? (
+        <ul class="ext-store">{rows(props.entries)}</ul>
+      ) : (
+        <Group>{rows(props.entries)}</Group>
+      )}
     </section>
   );
 }
@@ -292,17 +331,19 @@ function useUpdatesHead(saved: UpdatesReply | undefined, onChecked: () => void) 
   };
   return (
     <span class="ext-group-tools">
-      <span class="muted" data-part="ext-checked">
-        {at ? t("checked", { time: clockText(new Date(at).getTime(), Date.now()) }) : t("neverChecked")}
-      </span>
       {failedSources > 0 && (
         <span role="status">
           <StateChip tone="warn">{t("checkIncomplete", { count: failedSources })}</StateChip>
         </span>
       )}
-      <Button size="small" variant="ghost" icon="refresh" busy={busy} disabled={busy} onClick={check}>
-        {busy ? t("checking") : t("checkNow")}
-      </Button>
+      <span
+        data-part="ext-checked"
+        title={at ? t("checked", { time: clockText(new Date(at).getTime(), Date.now()) }) : t("neverChecked")}
+      >
+        <Button size="small" variant="ghost" icon="refresh" busy={busy} disabled={busy} onClick={check}>
+          {busy ? t("checking") : t("checkNow")}
+        </Button>
+      </span>
       {error && (
         <span class="ext-row-error" role="alert">
           {t("checkFailed", { reason: error })}
@@ -313,55 +354,36 @@ function useUpdatesHead(saved: UpdatesReply | undefined, onChecked: () => void) 
 }
 
 function Filters(props: { entries: Entry[]; filter: Address; onChange: (a: Address) => void }) {
-  const groups = presentGroups(props.entries);
-  const slots = presentSlots(props.entries);
   const f = props.filter;
+  const groups = presentGroups(props.entries);
+  if (f.group && !groups.includes(f.group)) groups.push(f.group);
+  const slots = presentSlots(props.entries);
+  if (f.slot && !slots.includes(f.slot)) slots.push(f.slot);
   return (
     <div class="ext-filters" data-part="ext-filters">
-      <label class="ext-find">
-        <Icon name="search" size={14} />
-        <span class="sr-only">{t("find")}</span>
-        <input
-          data-slot="input"
-          type="search"
-          placeholder={t("find")}
-          value={f.query}
-          onInput={(e) => props.onChange({ ...f, query: e.currentTarget.value })}
+      <Search label={t("find")} value={f.query} onInput={(query) => props.onChange({ ...f, query })} />
+      {(groups.length > 1 || f.group) && (
+        <Select
+          label={t("kind")}
+          value={f.group ?? ""}
+          options={[
+            { value: "", label: t("all") },
+            ...groups.map((g) => ({ value: g, label: groupLabel(g) })),
+          ]}
+          onChange={(g) => props.onChange({ ...f, group: isKindGroup(g) ? g : undefined })}
         />
-      </label>
-      {groups.length > 1 && (
-        <fieldset class="ext-chips" data-part="ext-chips">
-          <legend class="sr-only">{t("kind")}</legend>
-          {[undefined, ...groups].map((g) => (
-            <label key={g ?? "all"} class="ext-chip" data-part="ext-chip">
-              <input
-                type="radio"
-                name="ext-kind"
-                class="sr-only"
-                checked={f.group === g}
-                onChange={() => props.onChange({ ...f, group: g })}
-              />
-              <span>{g ? groupLabel(g) : t("all")}</span>
-            </label>
-          ))}
-        </fieldset>
       )}
-      {(slots.length > 0 || f.slot) && (
-        <label class="ext-slot">
-          <span class="ext-slot-label">{t("showsOn")}</span>
-          <select
-            data-slot="select-trigger"
-            value={f.slot ?? ""}
-            onChange={(e) => props.onChange({ ...f, slot: e.currentTarget.value || undefined })}
-          >
-            <option value="">{t("anywhere")}</option>
-            {[...new Set([...(f.slot ? [f.slot] : []), ...slots])].map((s) => (
-              <option key={s} value={s}>
-                {slotLabel(s)}
-              </option>
-            ))}
-          </select>
-        </label>
+      {slots.length > 0 && (
+        <Select
+          label={t("showsOn")}
+          prefix={t("showsOn")}
+          value={f.slot ?? ""}
+          options={[
+            { value: "", label: t("anywhere") },
+            ...slots.map((slot) => ({ value: slot, label: slotLabel(slot) })),
+          ]}
+          onChange={(slot) => props.onChange({ ...f, slot: slot || undefined })}
+        />
       )}
     </div>
   );
@@ -422,7 +444,7 @@ export function ExtensionsPage() {
     <PageHead
       title={t("title")}
       actions={
-        <Button icon="plus" onClick={() => setAdding(true)}>
+        <Button size="small" icon="plus" onClick={() => setAdding(true)}>
           {t("add")}
         </Button>
       }
@@ -461,8 +483,9 @@ export function ExtensionsPage() {
   }
 
   const broken = lists.filter((r) => r.error);
-  const filtered = address.query !== "" || address.group !== undefined || address.slot !== undefined;
+  const listFailed = registries.phase === "failed" || broken.length > 0;
   const searching = address.query.trim() !== "";
+  const filtered = searching || address.group !== undefined || address.slot !== undefined;
   const mine = searching || address.view === "installed";
   const more = searching || address.view === "add";
   const nothing = (!mine || s.installed.length === 0) && (!more || s.available.length === 0);
@@ -483,38 +506,44 @@ export function ExtensionsPage() {
             onChange={(view) => setAddress({ ...address, view })}
           />
           <Filters
-            entries={address.view === "installed" ? all.installed : all.available}
+            entries={searching ? entries : address.view === "installed" ? all.installed : all.available}
             filter={address}
             onChange={setAddress}
           />
         </div>
-        {registries.phase === "failed" && (
+        {listFailed && (
           <Notice tone="warn">
-            {t("listsFailed", { error: registries.error ?? "" })}{" "}
-            <Button size="small" onClick={registries.reload}>
+            <span class="ext-list-failures">
+              {registries.phase === "failed"
+                ? t("listsFailed", { error: registries.error ?? "" })
+                : broken.map((r) => (
+                    <span class="ext-list-failure" key={r.name}>
+                      {t("listFailed", { name: r.name, error: r.error ?? "" })}
+                    </span>
+                  ))}
+            </span>{" "}
+            <Button size="small" icon="refresh" busy={registries.loading} onClick={registries.reload}>
               {t("tryAgain")}
             </Button>
           </Notice>
         )}
-        {broken.map((r) => (
-          <Notice key={r.name} tone="warn">
-            {t("listFailed", { name: r.name, error: r.error ?? "" })}
-          </Notice>
-        ))}
-        {nothing && filtered ? (
+        {nothing && more && registries.phase === "loading" ? (
+          <SkeletonRows label={t("loading")} rows={4} height="64px" />
+        ) : nothing && filtered && !(more && listFailed) ? (
           <Empty
-            question={address.query ? t("noMatch", { search: address.query }) : t("noMatchFilter")}
+            icon="search"
+            question={searching ? t("noMatch", { search: address.query }) : t("noMatchFilter")}
             sentence=""
             actions={
               <Button onClick={() => setAddress({ view: address.view, query: "" })}>
-                {address.query ? t("clearSearch") : t("showAll")}
+                {searching ? t("reset") : t("showAll")}
               </Button>
             }
           />
         ) : (
           <div class="ext-groups">
             {mine && s.updates.length > 0 && (
-              <Group
+              <PackageGroup
                 id="ext-updates"
                 title={t("updates")}
                 entries={s.updates}
@@ -524,26 +553,47 @@ export function ExtensionsPage() {
               />
             )}
             {!mine ? null : s.installed.length > 0 ? (
-              <Group
+              <PackageGroup
                 id="ext-installed"
+                searching={searching}
                 title={t("installed")}
                 entries={s.installed}
                 onChanged={changed}
                 head={s.updates.length === 0 ? updatesHead : undefined}
               />
             ) : (
-              !filtered && <Empty question={t("noneInstalled")} sentence={t("noneInstalledLine")} />
+              !filtered && (
+                <Empty
+                  icon="extensions"
+                  question={t("noneInstalled")}
+                  sentence={t("noneInstalledLine")}
+                  actions={
+                    <Button icon="plus" onClick={() => setAddress({ view: "add", query: "" })}>
+                      {t("available")}
+                    </Button>
+                  }
+                />
+              )
             )}
             {more && s.available.length > 0 && (
-              <Group id="ext-available" title={t("available")} entries={s.available} onChanged={changed} />
+              <PackageGroup
+                searching={searching}
+                shelved={!filtered}
+                id="ext-available"
+                title={t("available")}
+                entries={s.available}
+                onChanged={changed}
+              />
             )}
             {more &&
               !filtered &&
               s.available.length === 0 &&
               lists.length > 0 &&
-              broken.length < lists.length && <p class="muted ext-note">{t("nothingMore")}</p>}
+              registries.phase === "ready" &&
+              broken.length === 0 && <p class="muted ext-note">{t("nothingMore")}</p>}
             {more && lists.length === 0 && registries.phase === "ready" && (
               <Empty
+                icon="extensions"
                 question={t("noLists")}
                 sentence={t("noListsLine")}
                 actions={

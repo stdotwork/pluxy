@@ -3,27 +3,30 @@ import { type Account, problem, runningExtensions } from "../api";
 import type { Reply } from "../host";
 import {
   expireWindows,
-  type Outcome,
   RefreshButton,
   StaleNotice,
   StatePane,
   tryAgainWord,
+  useFix,
+  useNaming,
+  useNow,
   useShownAfter,
   useWindows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { fullTime, relativeTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice, PageHead, useKit } from "../ui";
+import { sectionsOf } from "./accounts.helpers";
 import { Fallbacks } from "./routingFallbacks";
 import { AccountOrder } from "./routingOrder";
 import { RoutePreview } from "./routingPreview";
+import { SettingsColumn } from "./settingGroup";
+import { useInUse, useLately, useTurns } from "./turns";
 
 const t = strings("routing", {
   title: "Order & fallbacks",
   tab: "Order & fallbacks",
-  updated: "Updated {when}",
   loading: "Loading the order…",
   failed: "Could not read the order.",
   orderHeading: "Account order",
@@ -35,26 +38,6 @@ const place = (a: Account, to: { priority?: number; weight?: number | null }): A
   ...(to.priority !== undefined ? { priority: to.priority } : {}),
   ...(to.weight !== undefined ? { weight: to.weight ?? undefined } : {}),
 });
-
-function useNow(every = 15_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
-}
-
-function Freshness(props: { at?: number }) {
-  const now = useNow();
-  if (props.at === undefined) return null;
-  const current = Math.max(now, Date.now(), props.at);
-  return (
-    <span class="routing-fresh" title={fullTime(new Date(props.at))}>
-      {t("updated", { when: relativeTime(new Date(props.at), current) })}
-    </span>
-  );
-}
 
 function RoutingSkeleton() {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
@@ -119,6 +102,8 @@ export function RoutingPage() {
   const models = useTimedLoad(api.servedModels);
   const config = useTimedLoad(api.config);
   const status = useTimedLoad(api.status);
+  const packages = useTimedLoad(api.packages);
+  const week = useTimedLoad(() => api.usage("since=7d"));
   const [error, setError] = useState<string>();
   const [yaml, setYaml] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -133,13 +118,7 @@ export function RoutingPage() {
   const [saving, setSaving] = useState(0);
   const read = useRef(accounts.data);
   read.current = accounts.data;
-
-  const allLoads = [accounts, settings, chains, models, config, status];
-  const primaryTimes = [accounts, settings, chains]
-    .map((l) => l.at)
-    .filter((at): at is number => at !== undefined);
-  const allTimes = allLoads.map((l) => l.at).filter((at): at is number => at !== undefined);
-  const lastAt = primaryTimes.length > 0 ? Math.min(...allTimes) : undefined;
+  const allLoads = [accounts, settings, chains, models, config, status, packages];
 
   const list = useMemo(
     () =>
@@ -150,6 +129,23 @@ export function RoutingPage() {
   );
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const windows = useWindows(accounts.data ? list : undefined, running, refreshed);
+
+  const naming = useNaming(list);
+  const turns = useTurns(week.data?.models, accounts.data && list);
+  const inUse = useInUse(list.length > 0, useLately());
+  const now = useNow();
+  const sections = sectionsOf({
+    accounts: list,
+    windows,
+    running,
+    statusFailed: status.phase === "failed" && status.data === undefined,
+    chains: chains.data?.chains,
+    packages: packages.data?.packages,
+    now,
+    mask: (_, a) => naming.of(a),
+    turns,
+    inUse: inUse.has,
+  });
 
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const save = async (id: string, patch: { priority?: number; weight?: number | null }) => {
@@ -174,18 +170,16 @@ export function RoutingPage() {
     queue.current = done.catch(() => {});
     return done;
   };
-  const fixed = async (reply: Promise<Reply<unknown>>): Promise<Outcome> => {
-    const r = await reply;
-    if (problem(r) === undefined) accounts.reload();
-    return r;
-  };
-  const turnOn = (id: string) => fixed(api.setDisabled(id, false));
-  const clearCooldown = (id: string) => fixed(api.resetCooldown(id));
+  const fix = useFix(() => {
+    accounts.reload();
+    status.reload();
+    packages.reload();
+  });
 
   const reloadAll = () => {
     expireWindows();
     setRefreshed((n) => n + 1);
-    for (const load of [accounts, settings, chains, models, config, status]) load.reload();
+    for (const load of [...allLoads, week]) load.reload();
   };
 
   const all = [accounts, settings, chains];
@@ -203,15 +197,7 @@ export function RoutingPage() {
   const weighted = settings.data?.routing.strategy === "weighted";
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={
-          <>
-            <Freshness at={lastAt} />
-            <RefreshButton onClick={reloadAll} />
-          </>
-        }
-      />
+      <PageHead title={t("title")} actions={<RefreshButton onClick={reloadAll} />} />
       {nothingYet ? (
         <>
           <StatePane kind="loading" title={t("loading")} rows={0} />
@@ -225,20 +211,13 @@ export function RoutingPage() {
           primary={{ label: tryAgainWord(), onClick: reloadAll }}
         />
       ) : (
-        <div class="routing-page">
+        <SettingsColumn width="full" class="routing-page">
           {stale && <StaleNotice at={stale.at} error={stale.error} onRetry={reloadAll} />}
           <div class="routing-main">
-            {accounts.data !== undefined && (
-              <RoutePreview
-                accounts={list}
-                windows={windows}
-                models={models.data?.models}
-                chains={chains.data?.chains}
-                version={`${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`}
-              />
-            )}
             <section class="routing-order" aria-labelledby="routing-order-h">
-              <h2 id="routing-order-h">{t("orderHeading")}</h2>
+              <header class="routing-section-head">
+                <h2 id="routing-order-h">{t("orderHeading")}</h2>
+              </header>
               {error && <Notice tone="danger">{p.text(error, list.flatMap(accountIdentities))}</Notice>}
               {accounts.phase === "loading" ? (
                 <StatePane kind="loading" title={t("loadingOrder")} />
@@ -252,14 +231,13 @@ export function RoutingPage() {
               ) : (
                 <AccountOrder
                   accounts={list}
-                  windows={windows}
-                  running={running}
+                  sections={sections}
+                  now={now}
                   weighted={weighted}
                   busy={saving > 0}
                   quietAllFixes={editorOpen}
                   change={change}
-                  onTurnOn={turnOn}
-                  onClearCooldown={clearCooldown}
+                  run={fix}
                 />
               )}
             </section>
@@ -273,8 +251,17 @@ export function RoutingPage() {
               onOpenChange={setEditorOpen}
               onRetry={reloadAll}
             />
+            {accounts.data !== undefined && (
+              <RoutePreview
+                accounts={list}
+                windows={windows}
+                models={models.data?.models}
+                chains={chains.data?.chains}
+                version={`${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`}
+              />
+            )}
           </div>
-        </div>
+        </SettingsColumn>
       )}
     </>
   );

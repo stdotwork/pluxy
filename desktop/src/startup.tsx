@@ -179,15 +179,17 @@ function KeepRunningRow() {
   return (
     <SettingRow
       name={STARTUP.keepRunning}
-      description={
+      description={STARTUP.keepRunningAbout}
+      note={
         view?.state === "taken"
           ? (view.asked ? STARTUP.keepRunningTakenAsked : STARTUP.keepRunningTaken).replace(
               "{config}",
               view.config ? STARTUP.keepRunningTakenConfig.replace("{config}", view.config) : "",
             )
-          : STARTUP.keepRunningAbout
+          : on
+            ? STARTUP.keepRunningLogs.replace("{logs}", view.logs)
+            : undefined
       }
-      note={on ? STARTUP.keepRunningLogs.replace("{logs}", view.logs) : undefined}
       saving={snap.saving !== undefined}
       error={
         readError !== undefined
@@ -356,7 +358,7 @@ export function AppStartRows(props: { managed: boolean; tray?: boolean }) {
       {signIn ? (
         startupRow(s, "autostart_enabled", STARTUP.signIn, STARTUP.signInAbout)
       ) : (
-        <SettingRow name={STARTUP.signIn} description={STARTUP.localBuild}>
+        <SettingRow name={STARTUP.signIn} note={STARTUP.localBuild}>
           {null}
         </SettingRow>
       )}

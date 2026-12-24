@@ -67,23 +67,36 @@ pluxy device approve amber-otter-maple
 request not answered in 10 minutes, or before the home restarts, ends. `pluxy device decline <match>` turns one down, and
 `pluxy link` then exits 6. Ctrl-C while `pluxy link` waits withdraws the request.
 
+Before that, and for all of a join with a code, this pluxy looks for the home and waits for its first
+answer, which can take a minute or more when the home is slow. The home may have taken the request or used the code
+already, so nothing here can take it back: `pluxy unlink` and a second `pluxy link` are refused (exit 6) and
+say so, and so is `pluxy device add`. `pluxy link status`, and Settings, Devices opened again, show that it is linking and since when, never
+the join code, and then the result: linked, waiting for approval, or why it failed. When the command or the page
+that started it closes first (Ctrl-C, a reload), core stops and they say that; link again, with the same join
+code if you used one. Closing only Settings stops nothing.
+
 A new pluxy listens only on this computer, so no other computer can reach it: `pluxy device add`
 then prints a warning (still exit 0) and the fix, `pluxy settings set listen=0.0.0.0:7589`, or
 `pluxy network share tailscale`, which shares it on your tailnet and leaves it listening only on
 this computer ([cli.md](cli.md#pluxy-network-share-method)), and makes no join code.
 
-The panel and the app do the same in Settings, Devices: on the home, Let a device link shows the
-command to run on the device, with the other addresses to pick, and where no other computer can
-reach this pluxy a warning with a way to Settings, Network, and to sharing it on your tailnet instead (Settings, Remote access; `pluxy network share tailscale`) and each waiting request with its match phrase, to approve or decline;
-on the device, Link to a home lists the homes core finds ([below](#finding-your-home)), each with
-the machine it runs on, the method that found it and whether it takes link requests, fills in the
-address of the one picked (or takes one typed), and shows the phrase until the home answers. Look
-again looks once more. The app's first launch offers the same: On this computer, as a device of my
+The panel and the app do the same in Settings, Devices: on the home, Add a computer makes a join code
+and shows, once, the command to run on the device, with the way without a code folded under it, and
+where no other computer can reach this pluxy a warning with a way to Settings, Network, and to sharing it on your tailnet instead (Settings, Remote access; `pluxy network share tailscale`). It lists the join codes still good, to revoke, and each waiting request with its match phrase, to approve or decline;
+on the device, Link to a home takes a join code or an address first. Under it are the homes core finds
+([below](#finding-your-home)), each with the machine it runs on, the method that found it and whether
+it takes link requests; picking one fills in its address. When core cannot look for homes, the page
+says so in one line with the reason under Details, and a join code or an address works all the same,
+also while core still looks. Look again looks once more. The page shows the phrase until the home
+answers. A linked device's page says how many of the home's accounts
+it uses and links to the home's own panel. While a device cannot reach its home, the same page says why
+and takes the home's new address. The app's first launch offers the same: On this computer, as a device of my
 home starts pluxy on this computer and opens Settings, Devices with Link to a home open.
 The home shows its devices as a map, a timeline, cards or a list, and remembers the
 choice in that browser or app: each device online, offline (with when it was last seen) or not
 connected yet, the waiting requests, the providers a device lacks and the accounts the home lends.
-Choosing a device opens the same Remove and missing-provider details the list shows. Each device
+Choosing a device opens the same details the list shows: Remove, and for a provider it lacks the
+command to run on that device. Each device
 also shows what it last reported of itself, folded under one line ("Reported 2m ago: 3 accounts and
 2 packages"): its accounts, with the ones the home lends marked as such, their state, and its
 packages. It is read-only, and a home shows it only for a device that reports it.
@@ -118,6 +131,10 @@ that answers with the core id in it, over the same transport as a link
 same code, and is counted once. On a device of that home already, the code is not used; it only gives the
 device the home's addresses, as `pluxy link <address>` does.
 
+A code with a malformed address in it, as a damaged paste often has, is refused whole before any of its
+addresses is looked up. When the home answers at none of them, the error says why and what to do, but
+never shows an address from the code.
+
 Joining makes no link request, so the limits on requests below do not hold a rollout back. A wrong code counts
 toward the lockout of [a wrong link token](#link-routes); one that ended (used up, run out, or
 revoked) is refused with the reason and does not count, so machines that come late do not lock out
@@ -131,6 +148,33 @@ the code it joined with; the home's log has the same. `pluxy device code revoke 
 and leaves the computers it linked, which `pluxy device remove` takes off one by one. `pluxy device
 close` ends every code. A code lasts through a restart of the home. A pluxy older than join codes takes the
 code for an address and says it is not one it can reach; link it with the home's address instead.
+
+#### A part of a join code
+
+A join code copied without its start or end can look like a host name. Where an address is typed
+(`pluxy link`, `pluxy device add --address`, and the same fields in Settings, Devices), pluxy refuses
+text built like a join code, before it looks up any name and without repeating it:
+
+- text with `pxj_` in it, in capitals or small letters, wherever it is in a URL;
+- the first 23 characters or more after a damaged `pxj_`, such as `xj_` or `pxj-`;
+- the first 46 characters or more, which have the start of the home's first address, whatever that address is, with
+  or without a scheme, port or domain;
+- the end of a code that has one of the home's IP addresses, an `https` address or the filling of a short code in it;
+- 23 to 45 characters that start as every join code does after `pxj_` (a capital `A`, then a letter from `Q` to
+  `Z` or `a` to `f`), typed with no scheme, port or dot.
+
+A long computer name can be built the same way, such as `Adams-MacBook-Pro-14-inch` or
+`Abigails-MacBook-Pro-16-inch-2024-Media-Server`. Type it in small letters: name servers and certificates do not
+tell capitals from small letters, and every sign of a code above but `pxj_` itself has a capital in it, so pluxy takes a
+name in small letters for a name, with or without `http://`. Do not do that with text from a join code.
+
+Any other piece cannot be told from a name: one from the middle of a code, an end of a code whose addresses are all names
+without `https`, or 23 to 45 characters from its start with a scheme, port or dot. pluxy looks it up
+like a name, so your name server sees it, and any computer it leads to. Until a home there takes the link request, though, pluxy
+shows no host name it was given in `pluxy link status`, in Settings, Devices or in an error: only that
+linking is under way or why it failed. It shows an IP address as given. Once a home takes the request, its address is
+kept and shown as typed. Revoke a join code that went somewhere it should not have:
+`pluxy device code revoke <id>`.
 
 ### Finding your home
 
