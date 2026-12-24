@@ -29,6 +29,7 @@ type wsUpstream struct {
 	limited  map[string]int
 	silent   map[string]bool
 	takes    map[string]int64
+	policy   string
 	sent     []wsSent
 }
 
@@ -74,6 +75,12 @@ func newWSUpstream(t *testing.T) *wsUpstream {
 		}
 		limit, limited := u.limited[keyOf(r)]
 		u.mu.Unlock()
+		if foreign := encryptedFor(body); foreign != "" && foreign != keyOf(r) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, foreignReasoningFrame)
+			return
+		}
 		if limited && posted > limit {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -207,7 +214,7 @@ func startWSCoreAccounts(t *testing.T, u *wsUpstream, websockets bool, configure
 		}
 		accounts = append(accounts, acct)
 	}
-	return runCore(t, map[string]any{
+	cfg := map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
 		"management_key": managementKeyHash,
@@ -216,7 +223,11 @@ func startWSCoreAccounts(t *testing.T, u *wsUpstream, websockets bool, configure
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
 			"accounts": accounts,
 		},
-	})
+	}
+	if u.policy != "" {
+		cfg["drop_policy"] = u.policy
+	}
+	return runCore(t, cfg)
 }
 
 func dialResponses(t *testing.T, base string, headers ...string) *websocket.Conn {
@@ -831,6 +842,51 @@ func TestResponsesWebSocketMovesAConversationWithReasoningOfTheOtherAccount(t *t
 	defer u.mu.Unlock()
 	if len(u.posts) != 0 {
 		t.Errorf("upstream got %d HTTP requests, want none", len(u.posts))
+	}
+}
+
+func TestResponsesWebSocketMoveKeepsDropPolicyForReasoningOfTheOtherAccount(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		policy   string
+		sent     int
+		answered bool
+	}{
+		{policy: "report", sent: 2, answered: true},
+		{policy: "reject", sent: 1},
+	} {
+		t.Run(tc.policy, func(t *testing.T) {
+			t.Parallel()
+			u := newWSUpstream(t)
+			u.limited, u.policy = map[string]int{"sk-a": 1}, tc.policy
+			base := startWSCoreAccounts(t, u, true, func(i int, acct map[string]any) {
+				if i == 0 {
+					acct["priority"] = 10
+				}
+			}, "sk-a", "sk-b")
+			c := dialResponses(t, base)
+			opening := wsCreate("one", "")
+			opening["input"] = append(opening["input"].([]any), map[string]any{"type": "reasoning", "id": "rs_1", "summary": []any{}, "encrypted_content": "sk-a"})
+			first := wsTurn(t, c, opening)
+			second := wsTurn(t, c, wsCreate("two", responseID(first)))
+			if tc.answered != (second["type"] == "response.completed") {
+				t.Errorf("the turn that moved ended with %v, want it answered: %v", second, tc.answered)
+			}
+			if e, _ := second["error"].(map[string]any); !tc.answered && (second["status"] != 400.0 || e["code"] != "invalid_encrypted_content") {
+				t.Errorf("the turn that moved ended with %v; want the upstream's 400", second)
+			}
+			u.mu.Lock()
+			defer u.mu.Unlock()
+			toB := 0
+			for _, sent := range u.sent {
+				if sent.key == "sk-b" {
+					toB++
+				}
+			}
+			if toB != tc.sent {
+				t.Errorf("sk-b got the turn %d times, want %d: %+v", toB, tc.sent, u.sent)
+			}
+		})
 	}
 }
 

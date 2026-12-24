@@ -569,6 +569,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 				s.noSession[ext+"\x00"+a.ID] = true
 			case replayed && e.Status == http.StatusRequestEntityTooLarge:
 				s.tooBig = len(httpTurn.Body)
+			case replayed && e.ProviderCode == openairesponses.CodeInvalidEncryptedContent && req.DropPolicy != llm.DropReject:
 			default:
 				return nil
 			}

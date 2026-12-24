@@ -2322,13 +2322,15 @@ after applying the turn's [payload rules](#payload-rules) to it.
 - When a turn with which core starts a moved conversation on a session (below) fails before any
   other event with an `error` of status 413, core closes the session and sends that turn again as a
   `generate` call. The client socket's later turns also go out that way while the conversation is at
-  least that large.
+  least that large. Core does the same for that one turn when its `error` has `provider_code`
+  `invalid_encrypted_content` and the request's `drop_policy` is not `reject`; the next turn starts
+  on a session again.
 - Any other error of a session turn is that turn's failure.
 - A turn that continues nothing may carry reasoning encrypted for another account, because the
-  conversation moved. Core does not remove it or send the turn again without it: an extension whose
-  upstream refuses such reasoning has to do so itself, before any event of the turn. The Codex
-  extension sends the turn once more without its encrypted reasoning, unless `drop_policy` is
-  `reject`.
+  conversation moved. Core does not remove it. An extension whose upstream refuses such reasoning
+  should send the turn once more without it, before any event of the turn and unless `drop_policy`
+  is `reject`, as the Codex extension does; its `generate` call should do the same. If it does not
+  on a session, the conversation is sent whole over HTTP each turn.
 - A turn that continues a response the session no longer holds (its connection was lost) fails
   before any other event with an `error`: code `invalid_request`, status 409, scope `request`,
   `provider_code` `previous_response_not_found`. The client must send the whole conversation again,

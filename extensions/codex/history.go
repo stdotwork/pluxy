@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -154,7 +155,7 @@ func foreignReasoning(e *llm.Error) bool {
 	if e == nil || e.Status != 400 {
 		return false
 	}
-	if e.ProviderCode == "invalid_encrypted_content" {
+	if e.ProviderCode == openairesponses.CodeInvalidEncryptedContent {
 		return true
 	}
 	msg := strings.ToLower(e.Message)
