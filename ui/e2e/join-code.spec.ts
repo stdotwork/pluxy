@@ -235,6 +235,18 @@ for (const size of SIZES) {
       }
     });
 
+    test("opening the form has the field focused before the next key arrives", async ({ page }) => {
+      const modal = await openDevices(page, other);
+      const opener = modal.getByRole("button", { name: "Link to a home" });
+      await expect(opener).toBeVisible();
+      const focusedBeforePaint = await opener.evaluate(async (el: HTMLElement) => {
+        el.click();
+        await new Promise((painted) => requestAnimationFrame(painted));
+        return document.activeElement?.closest("label")?.textContent ?? "";
+      });
+      expect(focusedBeforePaint).toContain("Join code or address");
+    });
+
     test("with no way to look for homes, the code comes first and the reason waits in Details", async ({
       page,
     }) => {
