@@ -144,7 +144,7 @@ export function MiniWindow(props: { label?: string; member?: PoolMember; now: nu
   const at = m?.resetsAt !== undefined && m.resetsAt > props.now ? m.resetsAt : undefined;
   return (
     <span class="al-window" data-part="account-window" data-unread={left === undefined ? "" : undefined}>
-      <Meter label={props.label} left={left} resetsAt={at} now={props.now} />
+      <Meter stacked label={props.label} left={left} resetsAt={at} now={props.now} />
     </span>
   );
 }

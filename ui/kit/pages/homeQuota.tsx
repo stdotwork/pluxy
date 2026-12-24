@@ -31,7 +31,7 @@ function SeatLine(props: { seat: Seat; model?: string; now: number }) {
     <span
       class="hq-seat"
       data-part="home-account"
-      data-group={member.condition.group}
+      data-condition={member.condition.kind}
       data-turn={seat.turn}
       data-stale={quotaMiss(member.windows) ? "" : undefined}
     >
@@ -51,7 +51,7 @@ function SeatLine(props: { seat: Seat; model?: string; now: number }) {
         )}
       </span>
       {seat.left !== undefined ? (
-        <Meter stacked left={seat.left} resetsAt={seat.resetsAt} now={now} name={seat.label} />
+        <Meter stacked left={seat.left} resetsAt={seat.resetsAt} now={now} label={seat.label} />
       ) : (
         <span class="hq-word">
           {seat.word ?? (seat.access ? billingWord(seat.access) : t("unknown"))}

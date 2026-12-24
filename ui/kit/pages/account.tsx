@@ -51,7 +51,14 @@ import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { fullTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
-import { balanceLabel, isBalanceLimit, limitTitle, paidUsageReason, resetLabel } from "./account.helpers";
+import {
+  balanceLabel,
+  isBalanceLimit,
+  isUnreadWindow,
+  limitTitle,
+  paidUsageReason,
+  resetLabel,
+} from "./account.helpers";
 import { AccountEdit, AccountSettings } from "./accountSettings";
 import { type Reads, RoundNotice } from "./accounts";
 import { linesOf, nameProblem, orderWord, sectionsOf, signsInWith } from "./accounts.helpers";
@@ -1022,7 +1029,7 @@ function AccountLimit(props: {
   }
   const title = limitTitle(l);
   const left = leftPercent(l);
-  if (left === undefined) {
+  if (left === undefined && !isUnreadWindow(l, props.now)) {
     const reset = resetLabel(l, props.now);
     return (
       <div class="account-limit account-limit-plain">

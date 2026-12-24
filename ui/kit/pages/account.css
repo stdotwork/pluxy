@@ -269,20 +269,13 @@
   }
 
   .account-limit .b-meter {
-    grid-template-columns: minmax(10rem, 16rem) minmax(4rem, 1fr) 3.25ch 5.5ch;
-  }
-
-  .account-limit .b-meter-label {
-    color: var(--px-color-text);
-    font-size: 13px;
+    grid-template-columns: minmax(0, min(16rem, 40%)) minmax(0, auto) minmax(0, 1fr);
   }
 
   .account-limit-name {
     min-width: 0;
-    overflow: hidden;
     font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .account-limit-note {
@@ -802,11 +795,11 @@
 
   @media (max-width: 640px) {
     .account-limit .b-meter {
-      grid-template-columns: minmax(0, 1fr) 3.25ch 5.5ch;
+      grid-template-columns: minmax(0, auto) minmax(0, 1fr);
       grid-template-areas:
-        "label label label"
-        "bar value reset";
-      row-gap: calc(var(--s) * 1.5);
+        "label label"
+        "bar bar"
+        "value reset";
     }
 
     .account-limit-pace,
