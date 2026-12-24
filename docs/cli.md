@@ -890,6 +890,40 @@ Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI also gives i
 | `--label <value>` | a name for the client key made for the tool (default: the tool's name) |
 | `--model <value>` | model the tool starts with, one from pluxy model list (default: the best match) |
 
+#### Use Claude Code Mode with a subscription
+
+Anthropic [excludes gateways from Code Mode](https://code.claude.com/docs/en/code-mode#requirements).
+Leave your usual `claude` connected to pluxy. For Code Mode, start a separate terminal session
+that signs in directly to Claude. Its requests use your subscription outside pluxy's account
+pool, logs and usage totals. If your organization requires a gateway, keep using it and leave
+Code Mode off.
+
+On Linux, macOS or WSL, use the native Claude Code CLI (v2.1.323 or later) and Bash.
+Save [the launcher](../examples/claude-code-mode) as `~/claude-code-mode`. Run these commands
+from the project you want to work on, in a fresh terminal outside any agent session.
+
+```bash
+chmod +x ~/claude-code-mode
+~/claude-code-mode
+```
+
+If a wrapper sets your gateway, give the launcher the absolute path to the native CLI instead,
+for example `~/claude-code-mode /usr/bin/claude`.
+
+1. On first launch, choose the Claude subscription sign-in. Keep the new
+   [configuration directory](https://code.claude.com/docs/en/env-vars)
+   `~/.claude-code-mode` for direct use only. Leave your usual settings and credentials in place.
+2. Before sending a prompt, check `/status` for your subscription and Code Mode. If you see a
+   gateway, API key or a startup warning, exit and check
+   [Anthropic's troubleshooting steps](https://code.claude.com/docs/en/code-mode#troubleshooting).
+3. Run `~/claude-code-mode` again for that profile, or `claude` for pluxy. You can run both at once.
+
+The launcher clears inherited gateway, model and sign-in overrides for this process and sets
+`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`. It uses `--setting-sources user` so project and local
+settings cannot put the gateway back. **Their permission rules and hooks also stay out of this
+session.** Managed settings still apply. Check any safeguards you rely on before you work.
+The separate profile has its own user settings, plugins and history.
+
 ### `pluxy tool agent-tools <tool> on|off`
 
 Add [`pluxy mcp`](#pluxy-mcp) to a Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI that pluxy connected, as `pluxy tool connect` does (`on`), or take out the MCP server and the permissions it added (`off`), leaving the rest of the connection and every other setting as they are; it prints the files it changed. `off` runs the add-on even when the add-on is turned off, as `pluxy tool disconnect` does. `on` also works for a tool that pluxy did not connect itself but whose settings point at this pluxy, such as one the desktop app's tool page connected: pluxy then keeps a record of the agent tools alone, and `off` takes them out again. A tool that does not point at this pluxy (connect it first) and any other tool exit 6 and change nothing; a word other than `on` or `off` exits 2. Start the tool again so it reads the change.

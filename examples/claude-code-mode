@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+    echo 'Run claude-code-mode as a program so your shell keeps its settings.' >&2
+    return 2
+fi
+set -eu
+
+if [[ $# -gt 1 || ( $# == 1 && $1 != /* ) || ${HOME:-} != /* ]]; then
+    echo 'Usage: claude-code-mode [/absolute/path/to/claude] (requires an absolute HOME)' >&2
+    exit 2
+fi
+
+if [[ -n ${CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR:-} || -n ${CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR:-} ]]; then
+    echo 'Start claude-code-mode in a fresh terminal without a credential file descriptor.' >&2
+    exit 1
+fi
+
+profile=$HOME/.claude-code-mode
+regular=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+if [[ $regular == "$profile" || $regular -ef "$profile" || -L $profile ]]; then
+    echo 'Keep ~/.claude-code-mode separate from your regular Claude configuration.' >&2
+    exit 1
+fi
+
+unset "${!ANTHROPIC_@}" "${!PLUXY_@}" "${!CLAUDE_CODE_OAUTH_@}"
+unset CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
+unset CLAUDE_CODE_USE_ANTHROPIC_AWS CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD
+unset CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY
+unset CLAUDE_CODE_AUTO_MODE_SERVER CLAUDE_CODE_MAX_CONTEXT_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW
+unset CLAUDE_AUTOCOMPACT_PCT_OVERRIDE DISABLE_AUTO_COMPACT
+
+export CLAUDE_CONFIG_DIR=$profile
+export CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1
+exec "${1:-claude}" --setting-sources user

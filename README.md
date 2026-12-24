@@ -73,6 +73,7 @@ on each system.
 ## What else can I do?
 
 - [Connect or disconnect a tool](docs/cli.md#setup-and-coding-tools), [add another account](docs/cli.md#accounts) or [check usage](docs/cli.md#usage).
+- [Use Claude Code Mode with a subscription](docs/cli.md#use-claude-code-mode-with-a-subscription) while ordinary sessions stay on pluxy.
 - [Link several computers](docs/link.md) or connect the [desktop app](desktop/README.md) to a remote core.
 - Use the OpenAI, Anthropic, Gemini and Codex APIs. pluxy translates requests between them.
 - [Build an extension](docs/extensions.md) to add a provider, routing strategy, request hook, command or theme.
