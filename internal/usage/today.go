@@ -1,145 +1,320 @@
 package usage
 
 import (
+	"bufio"
+	"bytes"
+	"errors"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
+	"sort"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
 )
 
-type todaySummary struct {
-	day              string
-	file             os.FileInfo
-	appended         uint64
-	maxSeq           uint64
-	oldest           time.Time
-	closed, combined summaryState
+const (
+	maxTodayBytes = 32 << 20
+	hourRowBytes  = 512
+)
+
+type hourRows struct {
+	rows      []summaryRow
+	lastEvent []uint64
+	index     map[summaryKey]int
+	events    uint64
+	oldest    *time.Time
+	bytes     int
 }
 
-func (f Filter) coversToday(start time.Time) bool {
-	return !f.Since.IsZero() && !f.Since.After(start) && f.Until.IsZero() &&
-		f.Model == "" && f.Provider == "" && f.Account == "" && f.KeyID == "" &&
-		f.Device == "" && !f.ThisPluxy && f.Failed == nil && len(f.ErrorCodes) == 0
-}
-
-func (state summaryState) cacheable() bool {
-	groups, bytes := 0, 0
-	for _, byName := range state.groups {
-		groups += len(byName)
-		if groups > 1024 {
-			return false
+func (h *hourRows) add(e *Event, hour int) {
+	if !e.Timestamp.IsZero() && (h.oldest == nil || e.Timestamp.Before(*h.oldest)) {
+		oldest := e.Timestamp
+		h.oldest = &oldest
+	}
+	k := summaryKey{
+		Hour:       hour,
+		Model:      e.Model,
+		Provider:   e.Provider,
+		Account:    e.Account,
+		KeyID:      e.KeyID,
+		Device:     e.Device,
+		DeviceName: e.DeviceName,
+		Failed:     e.Failed,
+	}
+	i, ok := h.index[k]
+	if !ok {
+		if h.index == nil {
+			h.index = map[summaryKey]int{}
 		}
-		for _, g := range byName {
-			bytes += len(g.Name) + len(g.Label) + len(g.Provider)
-			if bytes > 256<<10 {
-				return false
-			}
+		i = len(h.rows)
+		h.index[k] = i
+		h.rows = append(h.rows, summaryRow{summaryKey: k})
+		h.lastEvent = append(h.lastEvent, 0)
+		h.bytes += hourRowBytes + len(k.Model) + len(k.Provider) + len(k.Account) + len(k.KeyID) + len(k.Device) + len(k.DeviceName)
+	}
+	h.events++
+	h.lastEvent[i] = h.events
+	h.rows[i].add(e)
+}
+
+func (r *summaryRow) add(e *Event) {
+	r.Requests++
+	r.LatencyMS += e.LatencyMS
+	r.Input += deref(e.Tokens.Input)
+	r.Output += deref(e.Tokens.Output)
+	r.Reasoning += deref(e.Tokens.Reasoning)
+	r.Cached += deref(e.Tokens.Cached)
+	r.CacheWrite += deref(e.Tokens.CacheWrite)
+	r.Total += deref(e.Tokens.Total)
+	if e.TTFTMS != nil {
+		r.TTFTMS += *e.TTFTMS
+		r.TTFTCount++
+	}
+	if e.CostUSD != nil {
+		if e.Subscription() {
+			r.SubscriptionCostUSD += *e.CostUSD
+		} else {
+			r.CostUSD += *e.CostUSD
 		}
 	}
-	return true
-}
-
-func (state summaryState) clone() summaryState {
-	state.Series = slices.Clone(state.Series)
-	for i, byName := range state.groups {
-		state.groups[i] = make(map[string]*Group, len(byName))
-		for name, g := range byName {
-			group := *g
-			state.groups[i][name] = &group
+	if e.CostMissing == MissingPrice {
+		r.Unpriced++
+		if e.Subscription() {
+			r.UnpricedSubscription++
 		}
 	}
-	return state
 }
 
-func (state summaryState) equal(other summaryState) bool {
-	if state.Totals != other.Totals || !slices.Equal(state.Series, other.Series) {
+type todayMark struct {
+	day         string
+	fromFile    bool
+	first, last uint64
+}
+
+type todayRows struct {
+	todayMark
+	hourRows
+	info     os.FileInfo
+	offset   int64
+	lastLine []byte
+}
+
+type ringSnapshot struct {
+	day               string
+	start             time.Time
+	incomplete        bool
+	openSeq           uint64
+	floor, first, seq uint64
+	events            []Event
+}
+
+type todayView struct {
+	summary     *daySummaryFile
+	deviceNames map[string]string
+	unread      []Event
+}
+
+func (f Filter) wholeHours(start time.Time, bucket time.Duration) bool {
+	insideHour := func(t time.Time) bool { return t.After(start) && t.Sub(start)%time.Hour != 0 }
+	if len(f.ErrorCodes) != 0 || insideHour(f.Since) || insideHour(f.Until) {
 		return false
 	}
-	for i, byName := range state.groups {
-		if !maps.EqualFunc(byName, other.groups[i], func(a, b *Group) bool { return *a == *b }) {
-			return false
-		}
+	if bucket <= 0 {
+		return !f.Since.IsZero() || !f.Until.IsZero()
 	}
-	return true
+	return bucket%time.Hour == 0
 }
 
-func (c *todaySummary) matches(day string, info os.FileInfo, appended uint64, closed summaryState) bool {
-	if c == nil || c.day != day || !os.SameFile(c.file, info) || !c.closed.equal(closed) {
-		return false
-	}
-	growth := info.Size() - c.file.Size()
-	if growth == 0 {
-		return info.ModTime().Equal(c.file.ModTime())
-	}
-	return growth > 0 && uint64(growth) == appended-c.appended
-}
-
-func (s *Store) summarizeToday(day string, start time.Time, closed summaryState, openSeq uint64, ring []Event, updateOldest func(time.Time)) (summaryState, []Event) {
-	if !closed.cacheable() {
-		return closed, s.collectTodayEvents(day, start, true, openSeq, ring)
-	}
-
+func (s *Store) summarizedToday() todayMark {
 	s.todayMu.Lock()
 	defer s.todayMu.Unlock()
-	c := s.todayCache
-	s.todayCache = nil
-	path := filepath.Join(s.dir, day+daySuffix)
+	if s.today == nil {
+		return todayMark{}
+	}
+	return s.today.todayMark
+}
+
+func (s *Store) snapshotRing(day string, start time.Time, incomplete bool, mark todayMark) ringSnapshot {
+	snap := ringSnapshot{day: day, start: start, incomplete: incomplete, openSeq: s.openSeq, first: s.seq + 1, seq: s.seq}
+	if s.n > 0 {
+		snap.first = s.ring[s.head].Seq
+	}
+	if mark.day == day && mark.fromFile == incomplete && (incomplete || snap.holds(mark)) {
+		snap.floor = mark.last
+	}
+	at := func(i int) *Event { return &s.ring[(s.head+i)%len(s.ring)] }
+	from := sort.Search(s.n, func(i int) bool { return at(i).Seq > snap.floor })
+	count := 0
+	for i := from; i < s.n; i++ {
+		if !at(i).Timestamp.Before(start) {
+			count++
+		}
+	}
+	snap.events = make([]Event, 0, count)
+	for i := from; i < s.n; i++ {
+		if e := at(i); !e.Timestamp.Before(start) {
+			snap.events = append(snap.events, *e)
+		}
+	}
+	return snap
+}
+
+func (snap *ringSnapshot) holds(mark todayMark) bool {
+	return mark.first == 0 || snap.first <= mark.first
+}
+
+func (s *Store) viewTodayLocked(f Filter, snap ringSnapshot) (todayView, bool) {
+	c := s.today
+	if c != nil && (c.day != snap.day || c.fromFile != snap.incomplete) {
+		c = nil
+	}
+	if snap.incomplete {
+		return s.viewTodayFileLocked(f, snap, c)
+	}
+	if c == nil || c.last < snap.floor || !snap.holds(c.todayMark) {
+		if snap.floor != 0 {
+			return todayView{}, false
+		}
+		c = &todayRows{todayMark: todayMark{day: snap.day}}
+	}
+	for i := range snap.events {
+		e := &snap.events[i]
+		if e.Seq <= c.last {
+			continue
+		}
+		if c.first == 0 {
+			c.first = e.Seq
+		}
+		c.addSince(e, snap.start)
+	}
+	c.last = max(c.last, snap.seq)
+	s.keepToday(c)
+	return c.view(f, snap.start), true
+}
+
+func (s *Store) viewTodayFileLocked(f Filter, snap ringSnapshot, c *todayRows) (todayView, bool) {
+	c, unfinished, err := s.readTodayRows(snap, c)
+	if err != nil {
+		s.today = nil
+		return todayView{summary: &daySummaryFile{Day: snap.day}, unread: snap.events}, snap.floor == 0
+	}
+	s.keepToday(c)
+	last := max(c.last, snap.openSeq)
+	view := c.view(f, snap.start)
+	if unfinished != nil {
+		last = max(last, unfinished.Seq)
+		if !unfinished.Timestamp.Before(snap.start) {
+			view.unread = append(view.unread, *unfinished)
+		}
+	}
+	if last < snap.floor {
+		return todayView{}, false
+	}
+	for _, e := range snap.events {
+		if e.Seq > last {
+			view.unread = append(view.unread, e)
+		}
+	}
+	return view, true
+}
+
+func (s *Store) keepToday(c *todayRows) {
+	s.today = nil
+	if c.bytes <= maxTodayBytes {
+		s.today = c
+	}
+}
+
+func (s *Store) readTodayRows(snap ringSnapshot, c *todayRows) (*todayRows, *Event, error) {
+	path := filepath.Join(s.dir, snap.day+daySuffix)
 	at, err := os.Lstat(path)
-	if err != nil || !at.Mode().IsRegular() {
-		return closed, ring
+	if err != nil {
+		return nil, nil, err
+	}
+	if !at.Mode().IsRegular() {
+		return nil, nil, errors.New("usage: " + path + " is not a regular file")
 	}
 	file, err := private.Open(path)
 	if err != nil {
-		return closed, ring
+		return nil, nil, err
 	}
 	defer file.Close()
-	appended := s.appended.Load()
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return closed, ring
+	if err != nil {
+		return nil, nil, err
 	}
+	if c == nil || !c.continuesIn(file, info) {
+		if s.onReadRaw != nil {
+			s.onReadRaw(snap.day)
+		}
+		c = &todayRows{todayMark: todayMark{day: snap.day, fromFile: true}}
+	}
+	unfinished, err := c.readFrom(file, info, snap.start)
+	return c, unfinished, err
+}
 
-	var offset int64
-	if c.matches(day, info, appended, closed) {
-		offset = c.file.Size()
-	} else {
-		c = &todaySummary{day: day, closed: closed, combined: closed.clone()}
+func (c *todayRows) continuesIn(file io.ReaderAt, info os.FileInfo) bool {
+	if !os.SameFile(c.info, info) || info.Size() < c.offset {
+		return false
 	}
-	complete := true
-	if info.Size() > offset {
-		if offset == 0 && s.onReadRaw != nil {
-			s.onReadRaw(day)
-		}
-		if _, err := file.Seek(offset, io.SeekStart); err != nil {
-			return closed, ring
-		}
-		r := &io.LimitedReader{R: file, N: info.Size() - offset}
-		complete, err = readDayRecords(r, func(e Event) {
-			c.maxSeq = max(c.maxSeq, e.Seq)
-			if e.Timestamp.Before(start) {
-				return
+	if info.Size() == c.info.Size() {
+		return info.ModTime().Equal(c.info.ModTime())
+	}
+	line := make([]byte, len(c.lastLine))
+	_, err := file.ReadAt(line, c.offset-int64(len(line)))
+	return (err == nil || errors.Is(err, io.EOF)) && bytes.Equal(line, c.lastLine)
+}
+
+func (c *todayRows) readFrom(file io.ReadSeeker, info os.FileInfo, start time.Time) (*Event, error) {
+	c.info = info
+	size := info.Size() - c.offset
+	if size == 0 {
+		return nil, nil
+	}
+	if _, err := file.Seek(c.offset, io.SeekStart); err != nil {
+		return nil, err
+	}
+	r := bufio.NewReaderSize(io.LimitReader(file, size), int(min(size, 64<<10)))
+	for {
+		line, err := r.ReadBytes('\n')
+		e, ok := decodeRecord(line)
+		if errors.Is(err, io.EOF) {
+			if ok {
+				return &e, nil
 			}
-			if c.oldest.IsZero() || e.Timestamp.Before(c.oldest) {
-				c.oldest = e.Timestamp
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		c.offset += int64(len(line))
+		c.lastLine = line
+		if ok {
+			c.last = max(c.last, e.Seq)
+			if !e.Timestamp.Before(start) {
+				c.addSince(&e, start)
 			}
-			c.combined.addEvent(&e, closed.Series[0].Start, time.Hour)
-		})
-		if err != nil || r.N != 0 {
-			return closed, ring
 		}
 	}
-	updateOldest(c.oldest)
-	for len(ring) != 0 && ring[0].Seq <= max(openSeq, c.maxSeq) {
-		ring = ring[1:]
+}
+
+func (c *todayRows) addSince(e *Event, start time.Time) {
+	c.add(e, int(e.Timestamp.Sub(start)/time.Hour))
+}
+
+func (c *todayRows) view(f Filter, start time.Time) todayView {
+	view := todayView{summary: &daySummaryFile{Day: c.day, Oldest: c.oldest, Rows: c.rows}, deviceNames: map[string]string{}}
+	named := map[string]uint64{}
+	for i := range c.rows {
+		r := &c.rows[i]
+		if r.Device == "" || r.DeviceName == "" || c.lastEvent[i] < named[r.Device] {
+			continue
+		}
+		hourStart := start.Add(time.Duration(r.Hour) * time.Hour)
+		if f.matchSummaryRow(r, hourStart, hourStart.Add(time.Hour)) {
+			named[r.Device], view.deviceNames[r.Device] = c.lastEvent[i], r.DeviceName
+		}
 	}
-	if !c.combined.cacheable() || info.Size() == 0 || !complete {
-		return c.combined, ring
-	}
-	c.file, c.appended = info, appended
-	s.todayCache = c
-	return c.combined.clone(), ring
+	return view
 }
