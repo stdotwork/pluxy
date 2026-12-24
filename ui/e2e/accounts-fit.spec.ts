@@ -79,6 +79,45 @@ for (const list of ["table", "cards"] as const)
     }
   });
 
+for (const plan of ["", LONG_PLAN])
+  test(`an account from your home keeps its name readable${plan ? " beside a long plan" : ""}`, async ({
+    page,
+  }) => {
+    await page.route("**/v0/management/accounts", async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as {
+        accounts: { source?: string; quota?: { quota?: { plan?: string } } }[];
+      };
+      for (const a of body.accounts) {
+        a.source = "home";
+        if (plan && a.quota?.quota?.plan) a.quota.quota.plan = plan;
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Accounts");
+    const rows = page.locator('[data-part="account-row"]');
+    await expect(rows).toHaveCount(14);
+    const row = rows.filter({ has: page.getByText("Work", { exact: true }) });
+    const name = row.getByText("Work", { exact: true });
+    const heights = () =>
+      rows.evaluateAll((all) => all.map((r) => Math.round(r.getBoundingClientRect().height)));
+    for (const width of [1440, 1100, 768, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const idle = await heights();
+      for (const picking of [false, true]) {
+        if (picking) await page.getByRole("button", { name: "Select", exact: true }).click();
+        expect(await isCut(name)).toBe(false);
+        const chip = await box(row.getByText("From your home", { exact: true }));
+        const state = await box(row.locator('[data-part="account-status"]'));
+        expect(chip.x + chip.width <= state.x || chip.y >= state.y + state.height).toBe(true);
+      }
+      expect(await heights()).toEqual(idle);
+      await page.getByRole("button", { name: "Done", exact: true }).click();
+    }
+  });
+
 test("a long name in Home's needs list ends in dots on a phone", async ({ page }) => {
   await page.route("**/v0/management/accounts", async (route) => {
     const response = await route.fetch();
