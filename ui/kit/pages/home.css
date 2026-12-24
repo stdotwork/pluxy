@@ -222,7 +222,7 @@
     line-height: 16px;
   }
 
-  .hq-seat[data-group="waiting"] .hq-word::before {
+  .hq-seat[data-condition="exhausted"] .hq-word::before {
     content: "";
     flex: 0 0 100%;
     height: 6px;

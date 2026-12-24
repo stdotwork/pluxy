@@ -3,16 +3,15 @@
     --b-meter-fill: color-mix(in srgb, var(--px-color-text) 78%, transparent);
     --b-meter-track: color-mix(in srgb, var(--px-color-text) 10%, transparent);
     display: grid;
-    grid-template-columns: auto minmax(2.5rem, 1fr) var(--b-meter-value, 3.25ch) minmax(
-        var(--b-meter-reset, 8.5ch),
-        auto
-      );
-    grid-template-areas: "label bar value reset";
+    grid-template-columns: auto minmax(0, auto) minmax(2.5rem, 1fr);
+    grid-template-areas:
+      "label bar bar"
+      "label value reset";
     align-items: center;
-    column-gap: calc(var(--b-s) * 2);
+    gap: calc(var(--b-s) * 1.5) calc(var(--b-s) * 2);
     min-width: 0;
-    font-size: 13px;
-    line-height: 18px;
+    font-size: 12px;
+    line-height: 16px;
   }
 
   .b-meter[data-tone="warn"] {
@@ -25,10 +24,10 @@
 
   .b-meter-label {
     grid-area: label;
-    min-width: 3.25rem;
     overflow: hidden;
-    color: var(--px-color-text-muted);
-    font-size: 12px;
+    color: var(--px-color-text);
+    font-size: 13px;
+    line-height: 18px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -52,17 +51,20 @@
 
   .b-meter-value {
     grid-area: value;
-    color: var(--px-color-text);
-    font-weight: 600;
-    text-align: right;
+    color: var(--px-color-text-muted);
     white-space: nowrap;
   }
 
-  .b-meter[data-tone="warn"] .b-meter-value {
+  .b-meter-value > strong {
+    color: var(--px-color-text);
+    font-weight: 600;
+  }
+
+  .b-meter[data-tone="warn"] .b-meter-value > strong {
     color: var(--px-color-warn);
   }
 
-  .b-meter[data-tone="danger"] .b-meter-value {
+  .b-meter[data-tone="danger"] .b-meter-value > strong {
     color: var(--px-color-danger);
   }
 
@@ -70,13 +72,8 @@
     background: repeating-linear-gradient(135deg, var(--px-color-meter-unknown) 0 1px, transparent 1px 4px);
   }
 
-  .b-meter[data-tone="unread"] .b-meter-value {
-    color: var(--px-color-text-muted);
-    font-weight: 400;
-  }
-
   .b-meter-note {
-    grid-area: bar / bar / value / value;
+    grid-area: value;
     min-width: 0;
     overflow: hidden;
     color: var(--px-color-danger);
@@ -87,22 +84,24 @@
 
   .b-meter-reset {
     grid-area: reset;
+    justify-self: end;
+    max-width: 100%;
+    overflow: hidden;
     color: var(--px-color-text-muted);
-    font-size: 12px;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .b-meter-reset > .b-meter-label {
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
+  }
+
   .b-meter[data-stacked] {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr);
     grid-template-areas:
       "bar bar"
       "value reset";
-    row-gap: calc(var(--b-s) * 1.5);
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  .b-meter[data-stacked] .b-meter-value {
-    text-align: start;
   }
 }

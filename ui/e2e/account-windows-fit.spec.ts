@@ -70,7 +70,9 @@ function measure(page: Page): Promise<Fit[]> {
       .map((el) => {
         const box = el.getBoundingClientRect();
         const shown = [...el.childNodes].filter((n) =>
-          n instanceof Element ? !n.classList.contains("sr-only") : (n.textContent ?? "").trim() !== "",
+          n instanceof Element
+            ? !n.classList.contains("sr-only") && n.getClientRects().length > 0
+            : (n.textContent ?? "").trim() !== "",
         );
         const rects = shown.map((n) => {
           const range = document.createRange();

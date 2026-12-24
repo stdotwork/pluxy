@@ -691,8 +691,8 @@ test("the page renders the header mark, plan pill, full-width limits with resets
     expect.arrayContaining(["How pluxy uses it", "Quota", "This week"]),
   );
   expect(meters(page.root)).toEqual([
-    ["5-hour limit: 18% left", "18%", formatTime(now + 2 * 3600_000, "clock")],
-    ["Weekly limit: 80% left", "80%", formatTime(now + 3 * 86_400_000, "weekday")],
+    ["5-hour limit: 18% left", "18% left", `resets ${formatTime(now + 2 * 3600_000, "clock")}`],
+    ["Weekly limit: 80% left", "80% left", `resets ${formatTime(now + 3 * 86_400_000, "weekday")}`],
   ]);
   expect(page.text()).not.toMatch(/at this pace|runs out (at|in|within) /i);
   expect(page.text()).toContain("$42.10 left");
@@ -718,10 +718,32 @@ test("an exhausted account keeps both limits", async () => {
   );
   expect(page.text()).toContain("Limit used up");
   expect(meters(page.root)).toEqual([
-    ["5-hour limit: 0% left", "0%", formatTime(now + hour, "clock")],
-    ["Weekly limit: 10% left", "10%", formatTime(now + 72 * hour, "weekday")],
+    ["5-hour limit: 0% left", "0% left", `resets ${formatTime(now + hour, "clock")}`],
+    ["Weekly limit: 10% left", "10% left", `resets ${formatTime(now + 72 * hour, "weekday")}`],
   ]);
   expect(page.text()).not.toContain("Running out fast");
+});
+
+test("a window the provider names without a figure says Not read, and one without a limit says No limit", async () => {
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  const page = await open(
+    account({
+      quota: {
+        fetched_at: new Date().toISOString(),
+        quota: {
+          limits: [
+            { id: "5h", window_seconds: 5 * 3600, resets_at: reset },
+            { id: "wk", window_seconds: 7 * 86400, unlimited: true },
+            { id: "mo", window_seconds: 30 * 86400, used: 12, unit: "requests" },
+          ],
+        },
+      },
+    }),
+  );
+  expect(meters(page.root)).toEqual([
+    ["5-hour limit: Not read", "Not read", `resets ${formatTime(reset * 1000, "clock")}`],
+  ]);
+  expect(page.text()).toContain("Weekly limitNo limit");
 });
 
 test("the week card shows one-decimal success rate matching Home and Usage", async () => {

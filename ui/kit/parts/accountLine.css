@@ -74,11 +74,6 @@
     color: var(--px-color-text);
   }
 
-  .al-windows {
-    --b-meter-value: 4.75ch;
-    --b-meter-reset: 8.5ch;
-  }
-
   .al-head,
   .al-windows {
     display: grid;
@@ -92,11 +87,6 @@
     color: var(--px-color-text-muted);
     font-size: 12px;
     line-height: 16px;
-  }
-
-  .al-rows[data-headed] .b-meter {
-    grid-template-areas: "bar value reset";
-    grid-template-columns: minmax(2.5rem, 1fr) var(--b-meter-value) minmax(var(--b-meter-reset), auto);
   }
 
   .al-rows[data-headed] .b-meter-label {
@@ -305,13 +295,8 @@
       display: none;
     }
 
-    .al-rows[data-headed] .b-meter {
-      grid-template-areas: "label bar value reset";
-      grid-template-columns: 7ch minmax(2.5rem, 1fr) var(--b-meter-value) minmax(var(--b-meter-reset), auto);
-    }
-
     .al-rows[data-headed] .b-meter-label {
-      display: block;
+      display: inline;
     }
 
     .al-body,
@@ -335,7 +320,7 @@
 
     .al-windows {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: calc(var(--b-s) * 1.5);
+      row-gap: calc(var(--b-s) * 3);
     }
 
     .al-fix {
