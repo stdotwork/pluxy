@@ -2202,9 +2202,11 @@ On a device:
 
 While `state` is `none`, `GET /link` also has `attempt`, the last `POST /link` that has not linked or got a
 `match`: `started_at`, `join_code` (true when a join code was given, which is never shown), `address` (the
-address given, only when its host is an IP address) and, once it failed, `ended_at` and `error`. With neither
-`join_code` nor `address`, a host name was given: neither `attempt` nor an error of `POST /link` repeats it, as
-[a part of a join code can look like one](link.md#a-part-of-a-join-code). Without `ended_at` it is under way: this pluxy is asking the home now, and another
+address given, only when its host is an IP address) and, once it failed, `ended_at`, `error` and `code`: the
+code that `POST /link` answered with, or `asker_left` when its caller closed the connection before the home
+answered. With neither `join_code` nor `address`, a host name was given: neither `attempt` nor an error of
+`POST /link` repeats it, as [a part of a join code can look like one](link.md#a-part-of-a-join-code). Without
+`ended_at` it is under way: this pluxy is asking the home now, and another
 `POST /link`, taking link requests and making a join code are 409 `conflict`. It is gone after a restart. A
 core older than this field leaves it out and says only `none`.
 

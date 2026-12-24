@@ -257,9 +257,19 @@ function DevicesBody(props: {
   notTold: (home: string) => void;
   add: ComponentChildren;
 }) {
+  const wasDevice = useRef(false);
+  if (props.mode.kind === "device") wasDevice.current = true;
   switch (props.mode.kind) {
     case "standalone":
-      return <Standalone link={props.link} reload={props.reload} notTold={props.notTold} add={props.add} />;
+      return (
+        <Standalone
+          link={props.link}
+          reload={props.reload}
+          notTold={props.notTold}
+          add={props.add}
+          takeLostFocus={wasDevice.current}
+        />
+      );
     case "home":
       return (
         <HomeView
@@ -316,6 +326,7 @@ function Standalone(props: {
   reload: () => void;
   notTold: (home: string) => void;
   add: ComponentChildren;
+  takeLostFocus: boolean;
 }) {
   const { host } = useKit();
   const [formAsked] = useState(() => linkFormAsked(location.hash));
@@ -353,6 +364,7 @@ function Standalone(props: {
         </div>
         <LinkToHome
           startOpen={formAsked}
+          takeLostFocus={props.takeLostFocus}
           name={t("becomeDevice")}
           about={t("becomeDeviceAbout")}
           link={props.link}

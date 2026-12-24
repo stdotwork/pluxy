@@ -156,6 +156,7 @@ export interface LinkAttempt {
   ended_at?: string;
   join_code?: boolean;
   address?: string;
+  code?: string;
   error?: string;
 }
 

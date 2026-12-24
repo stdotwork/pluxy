@@ -484,9 +484,26 @@ func (n *Node) failAttempt(ctx context.Context, a *attempt, err error) {
 		err = errAskerLeft
 	}
 	failed, at := a.asked, second(n.now())
-	failed.EndedAt, failed.Error = &at, cleanTo(err.Error(), maxReason)
+	failed.EndedAt, failed.Code, failed.Error = &at, attemptCode(err), cleanTo(err.Error(), maxReason)
 	n.attempt, n.failed = nil, &failed
 	n.changed()
+}
+
+func attemptCode(err error) string {
+	var he *HomeError
+	switch {
+	case errors.Is(err, errAskerLeft):
+		return management.LinkAskerLeft
+	case errors.As(err, &he):
+		switch he.Code {
+		case "invalid_request", "link_closed", "code_ended", "not_reachable", "conflict":
+			return he.Code
+		}
+		return "home_refused"
+	case errors.Is(err, ErrUnreachable):
+		return "home_unreachable"
+	}
+	return "internal"
 }
 
 func (n *Node) await(ctx context.Context, a *attempt) {

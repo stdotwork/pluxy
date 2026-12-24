@@ -1,6 +1,17 @@
+import { chmod, stat } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
+import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { type Core, closeSettings, goTo, openPanel, settingsModal, signIn, useCore } from "./support";
+import {
+  type Core,
+  closeSettings,
+  freePort,
+  goTo,
+  openPanel,
+  settingsModal,
+  signIn,
+  useCore,
+} from "./support";
 
 const home = useCore();
 const other = useCore();
@@ -48,7 +59,7 @@ test("a join code made in one panel links another pluxy from its own panel, once
   const second = await context.newPage();
   const atOther = await openDevices(second, other);
   await atOther.getByRole("button", { name: "Link to a home" }).click();
-  await atOther.getByLabel("Your home's address or a join code").fill(command);
+  await atOther.getByLabel("Join code or address").fill(command);
   await atOther.getByLabel("Name for this computer").fill("second");
   await atOther.getByRole("button", { name: "Link", exact: true }).click();
   await expect(atOther.getByRole("region", { name: "Your home" }).getByText("Online").first()).toBeVisible();
@@ -65,7 +76,7 @@ test("a join code made in one panel links another pluxy from its own panel, once
   await atOther.getByRole("button", { name: "Unlink" }).click();
   await atOther.getByRole("button", { name: "Yes, unlink" }).click();
   await atOther.getByRole("button", { name: "Link to a home" }).click();
-  await atOther.getByLabel("Your home's address or a join code").fill(code);
+  await atOther.getByLabel("Join code or address").fill(code);
   await atOther.getByRole("button", { name: "Link", exact: true }).click();
   await expect(atOther.getByText("This join code is used up.", { exact: false })).toBeVisible();
 
@@ -78,7 +89,7 @@ test("a join code made in one panel links another pluxy from its own panel, once
   await atHome.getByRole("button", { name: "Revoke" }).click();
   await atHome.getByRole("button", { name: "Yes, revoke" }).click();
   await expect(atHome.getByText("Join code for one computer")).toHaveCount(0);
-  await atOther.getByLabel("Your home's address or a join code").fill(revoked);
+  await atOther.getByLabel("Join code or address").fill(revoked);
   await atOther.getByRole("button", { name: "Link", exact: true }).click();
   await expect(atOther.getByText("This join code was revoked.", { exact: false })).toBeVisible();
 });
@@ -249,7 +260,7 @@ for (const size of SIZES) {
         const code = await joinCode(1, way.address);
         await tabTo(page, modal.getByRole("button", { name: "Link to a home" }));
         await page.keyboard.press("Enter");
-        await tabTo(page, modal.getByLabel("Your home's address or a join code"));
+        await tabTo(page, modal.getByLabel("Join code or address"));
         await page.keyboard.type(code);
         await page.keyboard.press("Enter");
         await expect.poll(way.asked).toBeGreaterThan(0);
@@ -274,6 +285,106 @@ for (const size of SIZES) {
       } finally {
         way.close();
       }
+    });
+
+    test("opening the form has the field focused before the next key arrives", async ({ page }) => {
+      const modal = await openDevices(page, other);
+      const opener = modal.getByRole("button", { name: "Link to a home" });
+      await expect(opener).toBeVisible();
+      const focusedBeforePaint = await opener.evaluate(async (el: HTMLElement) => {
+        el.click();
+        await new Promise((painted) => requestAnimationFrame(painted));
+        return document.activeElement?.closest("label")?.textContent ?? "";
+      });
+      expect(focusedBeforePaint).toContain("Join code or address");
+    });
+
+    test("with no way to look for homes, the code comes first and the reason waits in Details", async ({
+      page,
+    }) => {
+      const modal = await openDevices(page, other);
+      await tabTo(page, modal.getByRole("button", { name: "Link to a home" }));
+      await page.keyboard.press("Enter");
+      const field = modal.getByLabel("Join code or address");
+      await expect(field).toBeFocused();
+      await expect(modal.getByText(/^pluxy cannot look for homes from this computer/)).toBeVisible();
+      await expect(field).toBeInViewport({ ratio: 1 });
+      await expect(modal.getByRole("button", { name: "Ask to link" })).toBeInViewport({ ratio: 1 });
+      const reason = modal.locator("details", { hasText: "PLUXY_TAILSCALE" });
+      await expect(reason).toHaveJSProperty("open", false);
+
+      const again = modal.getByRole("button", { name: "Look again" });
+      await tabTo(page, again);
+      await page.keyboard.press("Enter");
+      await expect(modal.getByText(/^pluxy cannot look for homes from this computer/)).toBeVisible();
+      await expect(again).toBeFocused();
+      await tabTo(page, modal.getByText("Details", { exact: true }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(reason).toHaveJSProperty("open", true);
+
+      await tabTo(page, modal.getByRole("button", { name: "Ask to link" }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(modal.getByRole("alert")).toHaveText("Paste a join code or address.");
+      await expect(field).toBeFocused();
+      await page.keyboard.type("http://203.0.113.5:7589");
+      await page.keyboard.press("Enter");
+      await expect(modal.getByText(/^That address is not on your home network/)).toBeVisible();
+      await field.press("ControlOrMeta+a");
+      await page.keyboard.type(`pluxy link ${await joinCode(1)}`);
+      await page.keyboard.press("Enter");
+      await expect(modal.locator(".devices-pair")).toBeFocused();
+      expect(await linkState()).toBe("linked");
+    });
+
+    test("by keyboard, a nearby home is picked, asked, declined, asked again and approved", async ({
+      page,
+    }) => {
+      await page.route("**/v0/management/link/homes", (route) =>
+        route.fulfill({
+          json: {
+            homes: [
+              {
+                core_id: "a1".repeat(16),
+                name: "attic",
+                machine: "attic",
+                address: home.base,
+                link: "open",
+                method: "tailscale",
+                method_label: "Tailscale",
+                duplicate_id: false,
+              },
+            ],
+            online: 1,
+            checked: 1,
+            unanswered: 0,
+            complete: true,
+          },
+        }),
+      );
+      await home.mgmt("POST", "/devices/linking", {});
+      const modal = await openDevices(page, other);
+      const opener = modal.getByRole("button", { name: "Link to a home" });
+      const waiting = modal.getByText(/^Waiting for .* to approve$/);
+      const ask = async () => {
+        await page.keyboard.press("Enter");
+        await tabTo(page, modal.getByRole("button", { name: /^attic/ }));
+        await page.keyboard.press("Enter");
+        await expect(modal.getByLabel("Join code or address")).toHaveValue(home.base);
+        await expect(modal.getByRole("button", { name: "Ask to link" })).toBeFocused();
+        await expect(modal.getByRole("button", { name: "Ask to link" })).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press("Enter");
+        await expect(waiting).toBeFocused();
+        const { body } = await home.mgmt<{ requests: { id: string }[] }>("GET", "/devices");
+        return body.requests[0]?.id;
+      };
+      await tabTo(page, opener);
+      await home.mgmt("POST", `/devices/requests/${await ask()}/decline`);
+      await expect(modal.getByText(/declined the link request/)).toBeVisible();
+      await expect(opener).toBeFocused();
+
+      await home.mgmt("POST", `/devices/requests/${await ask()}/approve`);
+      await expect(modal.locator(".devices-pair")).toBeFocused();
+      expect(await linkState()).toBe("linked");
     });
 
     test("a computer that joins with another code leaves the command on screen, and it still links", async ({
@@ -335,7 +446,7 @@ for (const size of SIZES) {
       try {
         const modal = await openDevices(page, other);
         await modal.getByRole("button", { name: "Link to a home" }).click();
-        const field = modal.getByLabel("Your home's address or a join code");
+        const field = modal.getByLabel("Join code or address");
         await field.fill(await joinCode(1, way.address));
         await modal.getByRole("button", { name: "Link", exact: true }).click();
         await expect.poll(way.asked).toBeGreaterThan(0);
@@ -377,7 +488,7 @@ for (const size of SIZES) {
       try {
         const modal = await openDevices(page, other);
         await modal.getByRole("button", { name: "Link to a home" }).click();
-        const field = modal.getByLabel("Your home's address or a join code");
+        const field = modal.getByLabel("Join code or address");
         await field.fill(way.address);
         await field.press("Enter");
         await expect.poll(way.asked).toBeGreaterThan(0);
@@ -413,7 +524,7 @@ for (const size of SIZES) {
         const modal = await openDevices(page, other);
         const code = await joinCode(1, way.address);
         await modal.getByRole("button", { name: "Link to a home" }).click();
-        await modal.getByLabel("Your home's address or a join code").fill(code);
+        await modal.getByLabel("Join code or address").fill(code);
         await modal.getByRole("button", { name: "Link", exact: true }).click();
         await expect.poll(way.asked).toBeGreaterThan(0);
         await closeSettings(page);
@@ -435,6 +546,82 @@ for (const size of SIZES) {
       } finally {
         way.close();
       }
+    });
+
+    test("by keyboard, a try that failed says so plainly later, with core's own words in Details, and a retry links", async ({
+      page,
+    }) => {
+      const nobody = `http://127.0.0.1:${freePort()}`;
+      expect((await other.mgmt("POST", "/link", { address: nobody })).status).toBe(502);
+      const modal = await openDevices(page, other);
+      const notice = modal.getByText(/^Linking to .* failed .*Nothing answered at that address\./);
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      const details = notice.locator("details");
+      await expect(details).toHaveJSProperty("open", false);
+      await expect(details).toContainText("the home cannot be reached");
+      await tabTo(page, notice.getByText("Details", { exact: true }));
+      await page.keyboard.press("Enter");
+      await expect(details).toHaveJSProperty("open", true);
+      const wide = await notice.evaluate((el) => el.scrollWidth > el.clientWidth);
+      expect(wide).toBe(false);
+
+      await tabTo(page, modal.getByRole("button", { name: "Link to a home" }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(modal.getByLabel("Join code or address")).toBeFocused();
+      await expect(notice).toHaveCount(0);
+      await page.keyboard.type(await joinCode(1));
+      await page.keyboard.press("Enter");
+      await expect(modal.locator(".devices-pair")).toBeFocused();
+      expect(await linkState()).toBe("linked");
+    });
+
+    test("by keyboard, a link that fails once the home approved it says so plainly, and asking again links", async ({
+      page,
+    }) => {
+      const modal = await openDevices(page, other);
+      const opener = modal.getByRole("button", { name: "Link to a home" });
+      const waiting = modal.getByText(/^Waiting for .* to approve$/);
+      const approve = async () => {
+        await expect(waiting).toBeFocused();
+        const { body } = await home.mgmt<{ requests: { id: string }[] }>("GET", "/devices");
+        const id = body.requests[0]?.id;
+        expect((await home.mgmt("POST", `/devices/requests/${id}/approve`)).status).toBe(200);
+      };
+      const ask = async () => {
+        await page.keyboard.press("Enter");
+        await page.keyboard.type(home.base);
+        await page.keyboard.press("Enter");
+      };
+      await home.mgmt("POST", "/devices/linking", {});
+      await tabTo(page, opener);
+      const state = join(dirname(other.config), "state");
+      const { mode } = await stat(state);
+      const notice = modal.getByText(
+        /^Linking to .* failed .*Your home approved it, but this pluxy could not save the link\./,
+      );
+      try {
+        await ask();
+        await expect(waiting).toBeFocused();
+        await chmod(state, 0o500);
+        await approve();
+        await expect(notice).toBeInViewport({ ratio: 1 });
+      } finally {
+        await chmod(state, mode);
+      }
+      await expect(opener).toBeFocused();
+      const details = notice.locator("details");
+      await expect(details).toHaveJSProperty("open", false);
+      await expect(details).toContainText("permission denied");
+      await tabTo(page, notice.getByText("Details", { exact: true }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(details).toHaveJSProperty("open", true);
+      expect(await notice.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
+
+      await tabTo(page, opener);
+      await ask();
+      await approve();
+      await expect(modal.locator(".devices-pair")).toBeFocused();
+      expect(await linkState()).toBe("linked");
     });
 
     test("Add a computer opened before this pluxy began to link says why it makes no code", async ({
@@ -462,7 +649,7 @@ for (const size of SIZES) {
       const bare = (await joinCode(1)).replace("pxj_", "");
       const middle = bare.slice(24, 40);
       const modal = await openDevices(page, other);
-      const field = modal.getByLabel("Your home's address or a join code");
+      const field = modal.getByLabel("Join code or address");
       const showsPiece = async () => {
         const status = JSON.stringify((await other.mgmt("GET", "/link")).body);
         const seen = (await page.locator("body").textContent()) + status + (await kept(page));
@@ -491,9 +678,7 @@ for (const size of SIZES) {
       try {
         const modal = await openDevices(page, other);
         await modal.getByRole("button", { name: "Link to a home" }).click();
-        await modal
-          .getByLabel("Your home's address or a join code")
-          .fill(way.address.replace("127.0.0.1", "localhost"));
+        await modal.getByLabel("Join code or address").fill(way.address.replace("127.0.0.1", "localhost"));
         await modal.getByRole("button", { name: "Ask to link" }).click();
         await expect.poll(way.asked).toBeGreaterThan(0);
         await closeSettings(page);
@@ -517,13 +702,15 @@ for (const size of SIZES) {
       try {
         const modal = await openDevices(page, other);
         const code = await joinCode(1, way.address);
-        const field = modal.getByLabel("Your home's address or a join code");
+        const field = modal.getByLabel("Join code or address");
         await modal.getByRole("button", { name: "Link to a home" }).click();
         await field.fill(code);
         await modal.getByRole("button", { name: "Link", exact: true }).click();
         await expect.poll(way.asked).toBeGreaterThan(0);
         await page.reload();
-        await expect(modal.getByText(/^Linking failed .* closed before the home answered/)).toBeVisible();
+        const stopped = modal.getByText(/^Linking failed .* closed before your home answered\. Link again/);
+        await expect(stopped).toBeInViewport({ ratio: 1 });
+        await expect(stopped.getByText("Details")).toHaveCount(0);
         await expect(modal.getByText("Not linked")).toBeVisible();
 
         way.answer();

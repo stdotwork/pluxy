@@ -278,6 +278,12 @@
     margin-bottom: calc(var(--s) * 1.5);
   }
 
+  .devices-nearby > .devices-report {
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
   .devices-nearby-list,
   .devices-nearby-status {
     display: grid;
