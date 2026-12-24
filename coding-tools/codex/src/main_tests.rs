@@ -1048,3 +1048,125 @@ fn another_sign_in_while_connecting_again_leaves_the_connection_there_was() {
     );
     std::fs::remove_dir_all(home).unwrap();
 }
+
+const MY_EDIT: &str = "\n[tui]\nnotifications = true\n";
+
+fn failed_connect_with_an_edit(
+    vault: &Mem,
+    data: &Path,
+    h: &dyn Fn() -> Option<std::ffi::OsString>,
+    folder: &Path,
+    base_url: &str,
+) -> String {
+    let v = preview(vault, data.into(), &json!({}), h()).unwrap();
+    let (mut input, _) = connect(&v);
+    input["base_url"] = json!(base_url);
+    let pins = pins_of(&v);
+    let sels = pins.clone().map(|p| p.selection);
+    let c = crate::settings(&input, "k-test", &sels).unwrap();
+    let e = crate::write(vault, data.into(), &pins, &c, &mut |i| {
+        if i == 0 {
+            let config = folder.join("config.toml");
+            let now = std::fs::read_to_string(&config).unwrap();
+            assert!(now.contains(base_url), "{now}");
+            std::fs::write(&config, now + MY_EDIT).unwrap();
+            std::fs::write(folder.join(auth::FILE), other_account()).unwrap();
+        }
+    })
+    .unwrap_err();
+    e.message
+}
+
+#[test]
+fn an_edit_kept_by_a_rolled_back_connect_is_all_that_is_left_after_the_next_disconnect() {
+    for connected_before in [false, true] {
+        for restores in [false, true] {
+            let (home, data) = (tmp(), tmp_named("-data"));
+            let folder = codex_folder(&home);
+            let vault = Mem::default();
+            let h = || Some(home.clone().into());
+            let at = json!({"base_url": "http://127.0.0.1:41999"});
+            let again = || {
+                let v = preview(&vault, data.clone(), &at, h()).unwrap();
+                let (input, secrets) = connect(&v);
+                apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+            };
+            if connected_before {
+                again();
+            }
+            let e =
+                failed_connect_with_an_edit(&vault, &data, &h, &folder, "http://127.0.0.1:42000");
+            assert!(
+                e.contains("except") && e.contains("connect again and then disconnect"),
+                "{e}"
+            );
+            assert_eq!(files_in(&folder)[2], Some(other_account()));
+
+            let tx = Transactions::new(&vault, data.clone());
+            if restores {
+                let v = preview(&vault, data.clone(), &at, h()).unwrap();
+                restore(&tx, &pins_of(&v)).unwrap();
+                assert_eq!(files_in(&folder)[..2], [Some(MY_CONFIG.into()), None]);
+            }
+            again();
+            let v = preview(&vault, data.clone(), &at, h()).unwrap();
+            assert_eq!(v["settings"]["state"], "configured", "{v}");
+            clear(&tx, &pins_of(&v)).unwrap();
+            let edit = if restores { "" } else { MY_EDIT };
+            let auth = files_in(&folder)[2].clone();
+            assert_eq!(
+                files_in(&folder)[..2],
+                [Some(format!("{MY_CONFIG}{edit}")), None],
+                "connected before: {connected_before}"
+            );
+            if !(connected_before && restores) {
+                assert_eq!(auth, Some(other_account()));
+            }
+            assert_eq!(tx.status().unwrap()["sets"], json!({}));
+            std::fs::remove_dir_all(home).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_sign_in_that_replaced_the_one_pluxy_wrote_stays_byte_for_byte() {
+    let own_key = "{\"auth_mode\": \"apikey\",\n \"OPENAI_API_KEY\": \"k-mine\"}\n";
+    for (sign_in, connects_again) in [
+        (own_key.to_string(), false),
+        (own_key.to_string(), true),
+        (other_account(), true),
+    ] {
+        let (home, data) = (tmp(), tmp_named("-data"));
+        let folder = codex_folder(&home);
+        let vault = Mem::default();
+        let h = || Some(home.clone().into());
+        let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+        let (mut input, secrets) = connect(&v);
+        let replace = || std::fs::write(folder.join(auth::FILE), &sign_in).unwrap();
+        if connects_again {
+            let pins = pins_of(&v);
+            let sels = pins.clone().map(|p| p.selection);
+            let c = crate::settings(&input, "k-test", &sels).unwrap();
+            crate::write(&vault, data.clone(), &pins, &c, &mut |i| {
+                if i == 2 {
+                    replace()
+                }
+            })
+            .unwrap_err();
+            let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+            input["targets"] = v["targets"].clone();
+        }
+        apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+        if !connects_again {
+            replace();
+        }
+        let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+        clear(&Transactions::new(&vault, data), &pins_of(&v)).unwrap();
+        assert_eq!(
+            files_in(&folder),
+            [Some(MY_CONFIG.into()), None, Some(sign_in)],
+            "connects again: {connects_again}"
+        );
+        std::fs::remove_dir_all(home).unwrap();
+    }
+}

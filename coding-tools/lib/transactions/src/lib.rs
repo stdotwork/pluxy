@@ -89,7 +89,9 @@ pub struct Part<'a> {
     pub merge: &'a dyn Merge,
 }
 
-type Imaged = (Option<Vec<u8>>, Option<Mode>, Change);
+type Bytes = Option<Vec<u8>>;
+
+type Imaged = (Bytes, Option<Mode>, Change);
 
 struct Change {
     set: String,
@@ -162,6 +164,20 @@ fn stale(rec: &Value) -> bool {
         };
         Target::resolve(&selection).map_or(true, |now| json!(now.pin.target) != t["target"])
     })
+}
+
+fn kept_at<'s>(
+    state: &'s Value,
+    set: &'s str,
+    pin: &Pin,
+) -> impl DoubleEndedIterator<Item = &'s Value> {
+    let target = json!(pin.target);
+    state["kept"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter(move |k| k["set"] == set && k["target"] == target)
 }
 
 fn kept(
@@ -376,20 +392,20 @@ impl<'a> Transactions<'a> {
             .iter()
             .map(|p| self.open(p.set, p.pins))
             .collect::<Result<Vec<_>, _>>()?;
-        let (mut out, mut settled) = (Vec::new(), Vec::new());
+        let mut images = Vec::new();
         for (part, changes) in parts.iter().zip(opened) {
-            let images = self.images(&mut state, part, changes)?;
-            if images.iter().any(|(_, _, c)| c.after != c.before) {
-                out.push((part.set, images));
-            } else {
+            images.push((part.set, self.images(&mut state, part, changes)?));
+        }
+        let (mut records, mut changes, mut settled) = (Vec::new(), Vec::new(), Vec::new());
+        for (set, images) in images {
+            let changed = images.iter().any(|(_, _, c)| c.after != c.before);
+            let owed = images
+                .iter()
+                .any(|(_, _, c)| kept_at(&state, set, &c.target.pin).next().is_some());
+            if !changed && !owed {
                 settled.extend(images.into_iter().map(|(_, _, c)| c));
+                continue;
             }
-        }
-        if out.is_empty() {
-            return Ok(json!({"outcome": "unchanged", "changed": []}));
-        }
-        let (mut records, mut changes) = (Vec::new(), Vec::new());
-        for (set, images) in out {
             let mut targets = Vec::new();
             for (original, mode, c) in images {
                 let put = self
@@ -409,12 +425,47 @@ impl<'a> Transactions<'a> {
                     a,
                     sha256_of(c.after.as_deref()),
                 ));
-                changes.push(c);
+                if changed {
+                    changes.push(c);
+                } else {
+                    settled.push(c);
+                }
             }
             records.push((set, Some(json!({"targets": targets}))));
         }
-        self.run("apply", records[0].0, changes, &settled, &records, written)
-            .map(|changed| json!({"outcome": "applied", "changed": changed}))
+        let changed = match records.first() {
+            Some((set, _)) => self.run("apply", set, changes, &settled, &records, written)?,
+            None => Vec::new(),
+        };
+        let outcome = if changed.is_empty() {
+            "unchanged"
+        } else {
+            "applied"
+        };
+        Ok(json!({"outcome": outcome, "changed": changed}))
+    }
+
+    fn without_kept_writes(
+        &self,
+        state: &Value,
+        merge: &dyn Merge,
+        i: usize,
+        c: &Change,
+    ) -> Result<(Bytes, Option<Mode>), Error> {
+        let (mut image, mut mode) = (c.before.clone(), c.mode.clone());
+        for k in kept_at(state, &c.set, &c.target.pin).rev() {
+            let backups = self
+                .get(&k["original"])
+                .and_then(|o| Ok((o, self.get(&k["written"])?)));
+            let (original, written) = match backups {
+                Ok(b) => b,
+                Err(e) if e.code == "not_found" => continue,
+                Err(e) => return Err(e),
+            };
+            image = merge.merge(i, original.as_deref(), written.as_deref(), image.as_deref())?;
+            mode = Mode::from_json(&k["original_mode"]);
+        }
+        Ok((image, mode))
     }
 
     fn images(
@@ -454,15 +505,16 @@ impl<'a> Transactions<'a> {
         let mut out = Vec::new();
         for (i, c) in changes.into_iter().enumerate() {
             let after = image(i, &c.target.pin, c.before.as_deref())?;
+            let (now, mode) = self.without_kept_writes(state, merge, i, &c)?;
             let (original, original_mode) = if rec.is_null() {
-                (c.before.clone(), c.mode.clone())
+                (now, mode)
             } else {
                 let t = &rec["targets"][i];
                 let o = merge.merge(
                     i,
                     self.get(&t["original"])?.as_deref(),
                     self.get(&t["applied"])?.as_deref(),
-                    c.before.as_deref(),
+                    now.as_deref(),
                 )?;
                 (o, Mode::from_json(&t["original_mode"]))
             };
@@ -563,6 +615,10 @@ impl<'a> Transactions<'a> {
             .map(|changed| json!({"outcome": "restored", "changed": changed}))
     }
 
+    pub fn can_undo(&self, set: &str, pins: &[Pin]) -> Result<bool, Error> {
+        Ok(leaves_writes(&self.load()?, set, pins))
+    }
+
     fn undo(
         &self,
         op: &str,
@@ -584,32 +640,29 @@ impl<'a> Transactions<'a> {
                         i,
                         original.as_deref(),
                         self.get(&t["applied"])?.as_deref(),
-                        c.before.as_deref(),
+                        self.without_kept_writes(&state, m, i, c)?.0.as_deref(),
                     )?,
                     None => original,
                 };
             }
             return self.run(op, set, changes, &[], &[(set, None)], written);
         }
-        let all = state["kept"].as_array().cloned().unwrap_or_default();
-        let found: Option<Vec<&Value>> = (merge.is_none())
-            .then(|| {
-                pins.iter()
-                    .map(|p| {
-                        all.iter()
-                            .find(|k| k["set"] == set && k["target"] == json!(p.target))
-                    })
-                    .collect()
-            })
-            .flatten();
-        let Some(found) = found else {
+        if !leaves_writes(&state, set, pins) {
             return Err(Error::invalid_request(format!(
                 "{set} is not applied to these targets"
             )));
-        };
-        for (c, k) in changes.iter_mut().zip(found) {
-            c.after = self.get(&k["original"])?;
-            c.after_mode = Mode::from_json(&k["original_mode"]);
+        }
+        for (i, c) in changes.iter_mut().enumerate() {
+            let Some(k) = kept_at(&state, set, &c.target.pin).next() else {
+                continue;
+            };
+            (c.after, c.after_mode) = match merge {
+                Some(m) => self.without_kept_writes(&state, m, i, c)?,
+                None => (
+                    self.get(&k["original"])?,
+                    Mode::from_json(&k["original_mode"]),
+                ),
+            };
         }
         self.run(op, set, changes, &[], &[], written)
     }
@@ -652,16 +705,16 @@ impl<'a> Transactions<'a> {
         let mut state = self.load()?;
         if changes.is_empty() {
             for (set, rec) in records {
-                set_record(&mut state, set, rec.clone());
+                record_set(&mut state, set, rec.clone());
             }
-            if op == "restore" {
+            if op == "clear" || op == "restore" {
                 drop_kept(&mut state, set, &covered);
             }
             self.save(&state)?;
             self.sweep(&state);
             return Ok(changed);
         }
-        let begun = self.begin(op, set, &changes, records);
+        let begun = self.begin(op, set, &changes, settled, records);
         let (intent, journal) = match begun {
             Ok(b) => b,
             Err(e) => {
@@ -718,7 +771,7 @@ impl<'a> Transactions<'a> {
         }
         if failure.is_none() {
             finish(&mut state, &intent, &journal);
-            if op == "restore" {
+            if op == "clear" || op == "restore" {
                 drop_kept(&mut state, set, &covered);
             }
             if let Err(e) = self.save(&state) {
@@ -740,6 +793,7 @@ impl<'a> Transactions<'a> {
         op: &str,
         set: &str,
         changes: &[Change],
+        settled: &[Change],
         records: &[(&str, Option<Value>)],
     ) -> Result<(Value, Value), Error> {
         let mut files = Vec::new();
@@ -758,6 +812,9 @@ impl<'a> Transactions<'a> {
             files.push(file);
         }
         let mut intent = json!({"kind": KIND, "op": op, "set": set, "files": files});
+        if !settled.is_empty() {
+            intent["settled"] = settled.iter().map(|c| c.target.pin.to_json()).collect();
+        }
         for (of, rec) in records {
             if *of == set {
                 intent["record"] = json!(rec);
@@ -850,8 +907,13 @@ impl<'a> Transactions<'a> {
             msg.push_str("this change was rolled back");
             if !kept_at.is_empty() {
                 msg.push_str(&format!(
-                    ", except {}, which another program changed meanwhile and is left as it is (restore still has its original)",
-                    kept_at.join(", ")
+                    ", except {}, which another program changed meanwhile and is left as it is; to keep that change and take out what pluxy wrote, {}",
+                    kept_at.join(", "),
+                    if intent["op"] == "apply" {
+                        "connect again and then disconnect"
+                    } else {
+                        "try again"
+                    }
                 ));
             }
         } else {
@@ -906,11 +968,17 @@ impl<'a> Transactions<'a> {
                 };
                 now.push((pin, t));
             }
+            let as_read = |p: &Value| {
+                Pin::from_json(p)
+                    .and_then(|pin| Ok(Target::pinned(&pin)?.pin.sha256 == pin.sha256))
+                    .unwrap_or(false)
+            };
+            let settled = intent["settled"].as_array();
             let finished = committed
                 || now.iter().zip(files).all(|((_, t), f)| {
                     t.as_ref()
                         .is_some_and(|t| json!(t.pin.sha256) == f["after"])
-                });
+                }) && settled.into_iter().flatten().all(as_read);
             let outcome = if finished {
                 if !committed {
                     finish(&mut state, intent, &id);
@@ -1058,7 +1126,7 @@ fn finish(state: &mut Value, intent: &Value, journal: &Value) {
     for of in std::iter::once(intent).chain(also) {
         if let Some(rec) = of.get("record") {
             let set = of["set"].as_str().unwrap_or_default();
-            set_record(state, set, (!rec.is_null()).then(|| rec.clone()));
+            record_set(state, set, (!rec.is_null()).then(|| rec.clone()));
         }
     }
     if intent["op"] != RESTORE_BACKUP {
@@ -1068,6 +1136,20 @@ fn finish(state: &mut Value, intent: &Value, journal: &Value) {
         }
     }
     remember(state, "committed", journal.clone());
+}
+
+fn leaves_writes(state: &Value, set: &str, pins: &[Pin]) -> bool {
+    let rec = &state["sets"][set];
+    !rec.is_null() && matches(rec, pins)
+        || pins.iter().any(|p| kept_at(state, set, p).next().is_some())
+}
+
+fn record_set(state: &mut Value, set: &str, rec: Option<Value>) {
+    if let Some(targets) = rec.as_ref().and_then(|r| r["targets"].as_array()) {
+        let targets: Vec<Value> = targets.iter().map(|t| t["target"].clone()).collect();
+        drop_kept(state, set, &targets);
+    }
+    set_record(state, set, rec);
 }
 
 fn drop_kept(state: &mut Value, set: &str, targets: &[Value]) {

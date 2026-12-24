@@ -280,11 +280,6 @@ fn settings(input: &Value, key: &str, sels: &[Selection; 3]) -> Result<Connectio
     })
 }
 
-fn applied_in(tx: &Transactions, set: &str, pins: &[Pin]) -> Result<bool, Error> {
-    let sels: Vec<Selection> = pins.iter().map(|p| p.selection.clone()).collect();
-    Ok(tx.preview(set, &sels)?["applied"].as_bool() == Some(true))
-}
-
 fn joined(first: Value, second: Value, field: &str) -> Value {
     let mut all = first[field].as_array().cloned().unwrap_or_default();
     all.extend(second[field].as_array().cloned().unwrap_or_default());
@@ -357,7 +352,7 @@ fn apply(
             pins[2].selection.clone(),
         ];
         let c = settings(input, key, &sels)?;
-        return write(vault, data, &pins, &c);
+        return write(vault, data, &pins, &c, &mut |_| {});
     };
     let (folder, files) = default_files(&base.into())?;
     let sels = files.clone().map(Selection::File);
@@ -382,7 +377,7 @@ fn apply(
             pins.push(p);
         }
         let pins: [Pin; 3] = pins.try_into().expect("three files");
-        write(vault, data, &pins, &c)
+        write(vault, data, &pins, &c, &mut |_| {})
     })();
     if r.is_err() && made {
         let _ = std::fs::remove_dir(&folder);
@@ -395,6 +390,7 @@ fn write(
     data: PathBuf,
     pins: &[Pin; 3],
     c: &Connection,
+    written: &mut dyn FnMut(usize),
 ) -> Result<Value, Error> {
     let files = Part {
         set: SET,
@@ -412,7 +408,7 @@ fn write(
         image: &|_, _, before| auth::apply(before, &c.key).map(Some),
         merge: &auth::Checked,
     };
-    Transactions::new(vault, data).apply_all(&[files, sign], &mut |_| {})
+    Transactions::new(vault, data).apply_all(&[files, sign], written)
 }
 
 fn undo(
@@ -421,8 +417,8 @@ fn undo(
     check_sign: impl Fn(&Pin) -> Result<(), Error>,
     run: impl Fn(&str, &[Pin], &dyn Merge) -> Result<Value, Error>,
 ) -> Result<Value, Error> {
-    let sign = applied_in(tx, AUTH_SET, &pins[AUTH..])?;
-    let files = applied_in(tx, SET, &pins[..AUTH])?;
+    let sign = tx.can_undo(AUTH_SET, &pins[AUTH..])?;
+    let files = tx.can_undo(SET, &pins[..AUTH])?;
     if sign {
         check_sign(&pins[AUTH])?;
     }

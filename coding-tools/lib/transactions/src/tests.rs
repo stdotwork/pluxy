@@ -836,7 +836,10 @@ fn a_conflicts_original_survives_and_restore_returns_it() {
         })
         .unwrap_err();
     chmod(&t.at("two"), 0o755);
-    assert!(e.message.contains("restore still has its original"), "{e}");
+    assert!(
+        e.message.contains("connect again and then disconnect"),
+        "{e}"
+    );
     let j = crash(
         &tx,
         &mem,
@@ -3196,6 +3199,221 @@ fn a_stop_while_sets_are_applied_together_is_reconciled_for_all_of_them() {
         tx.clear(set, &p, &Json, &mut none).unwrap();
         assert_eq!(read(at).unwrap(), "{}\n");
     }
+}
+
+#[test]
+fn a_stop_is_not_committed_when_a_file_that_needed_no_change_was_changed_since() {
+    for changed_since in [true, false] {
+        let t = Tmp::new();
+        let (a, b, mem, data) = two(&t);
+        let tx = Transactions::new(&mem, &data);
+        let (x, same) = (values(json!({"x": 1})), values(json!({})));
+        std::fs::write(&b, Json::render(&json!({"y": 1})).unwrap()).unwrap();
+        let p = pins_of_both(&tx, &a, &b);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            apply_both(&tx, &p, [&x, &same], &mut |_| panic!("crash"))
+        }));
+        assert!(r.is_err());
+        if changed_since {
+            std::fs::write(&b, THEIRS).unwrap();
+        }
+        let r = tx.reconcile(&mem.open()).unwrap();
+        let applied = tx.status().unwrap()["sets"]["s"].is_object();
+        if changed_since {
+            assert_eq!(r[0]["outcome"], "rolled_back");
+            assert_eq!((read(&a).unwrap(), applied), ("{}\n".into(), false));
+            assert_eq!(read(&b).unwrap(), THEIRS);
+        } else {
+            assert_eq!((&r[0]["outcome"], applied), (&json!("committed"), true));
+        }
+    }
+}
+
+fn edit(at: &Path, key: &str) {
+    let mut now = Json::parse(read(at).unwrap().as_bytes()).unwrap();
+    now[key] = json!(true);
+    std::fs::write(at, Json::render(&now).unwrap()).unwrap();
+}
+
+fn settings_at(at: &Path) -> Value {
+    Json::parse(read(at).unwrap().as_bytes()).unwrap()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Then {
+    ApplyOther,
+    ApplySame,
+    ApplyAfterAnotherConflict,
+    Nothing,
+}
+
+#[test]
+fn what_a_rolled_back_apply_leaves_in_an_edited_file_never_becomes_its_original() {
+    use Then::*;
+    for (files, applied_before, then) in [1, 2].into_iter().flat_map(|files| {
+        [false, true].into_iter().flat_map(move |before| {
+            [ApplyOther, ApplySame, ApplyAfterAnotherConflict, Nothing]
+                .map(|then| (files, before, then))
+        })
+    }) {
+        let case = format!("{files} files, applied before: {applied_before}, then {then:?}");
+        let t = Tmp::new();
+        let a = t.put("one/a.json", "{\"theme\": \"light\", \"mine\": 1}\n");
+        let b = t.put("two/b.json", "{}\n");
+        chmod(&a, 0o640);
+        let (mem, data) = (Mem::default(), t.at("data"));
+        let tx = Transactions::new(&mem, &data);
+        let all = [Selection::File(a.clone()), Selection::File(b.clone())];
+        let sel = &all[..files];
+        let ours = |n: u64| values(json!({"theme": "ours", "n": n}));
+        let conflict = |n: u64, key: &str| {
+            let p = pins(&tx, "s", sel);
+            let e = tx
+                .apply("s", &p, &ours(n), &Json, &mut |i| {
+                    if i == 0 {
+                        edit(&a, key);
+                        if files == 2 {
+                            edit(&b, "theirs");
+                        }
+                    }
+                })
+                .unwrap_err();
+            assert!(e.message.contains("except") && e.message.contains("a.json"));
+        };
+        if applied_before {
+            let p = pins(&tx, "s", sel);
+            tx.apply("s", &p, &ours(1), &Json, &mut none).unwrap();
+        }
+        conflict(2, "edit");
+        assert_eq!(
+            settings_at(&a),
+            json!({"theme": "ours", "mine": 1, "n": 2, "edit": true}),
+            "{case}"
+        );
+        if then == ApplyAfterAnotherConflict {
+            conflict(3, "edit2");
+        }
+        if then != Nothing {
+            let p = pins(&tx, "s", sel);
+            let n = if then == ApplySame { 2 } else { 4 };
+            tx.apply("s", &p, &ours(n), &Json, &mut none).unwrap();
+            let status = tx.status().unwrap();
+            assert_eq!(status["kept"], json!([]), "{case}");
+            assert!(status["sets"]["s"].is_object(), "{case}");
+        }
+        let p = pins(&tx, "s", sel);
+        assert!(tx.can_undo("s", &p).unwrap(), "{case}");
+        tx.clear("s", &p, &Json, &mut none).unwrap();
+        let mut want = json!({"theme": "light", "mine": 1, "edit": true});
+        if then == ApplyAfterAnotherConflict {
+            want["edit2"] = json!(true);
+        }
+        assert_eq!(settings_at(&a), want, "{case}");
+        if then != Nothing {
+            assert_eq!(mode_of(&a), 0o640, "{case}");
+        }
+        if files == 2 {
+            assert_eq!(settings_at(&b), json!({"theirs": true}), "{case}");
+        }
+        let status = tx.status().unwrap();
+        assert_eq!(
+            (&status["kept"], &status["sets"]),
+            (&json!([]), &json!({})),
+            "{case}"
+        );
+        let p = pins(&tx, "s", sel);
+        assert!(!tx.can_undo("s", &p).unwrap(), "{case}");
+    }
+}
+
+#[test]
+fn a_file_replaced_during_a_rolled_back_apply_keeps_its_exact_bytes() {
+    let t = Tmp::new();
+    let (a, _, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone())];
+    let compact = "{\"theirs\":[1,2]}";
+    let p = pins(&tx, "s", &sel);
+    tx.apply("s", &p, &values(json!({"x": 1})), &Json, &mut |_| {
+        std::fs::write(&a, compact).unwrap()
+    })
+    .unwrap_err();
+    let p = pins(&tx, "s", &sel);
+    tx.apply("s", &p, &values(json!({"x": 1})), &Json, &mut none)
+        .unwrap();
+    let p = pins(&tx, "s", &sel);
+    tx.clear("s", &p, &Json, &mut none).unwrap();
+    assert_eq!(read(&a).unwrap(), compact);
+}
+
+#[test]
+fn restore_puts_back_the_one_file_a_rolled_back_apply_left() {
+    let t = Tmp::new();
+    let (a, b, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone()), Selection::File(b.clone())];
+    let p = pins(&tx, "s", &sel);
+    tx.apply("s", &p, &values(json!({"x": 1})), &Json, &mut |_| {
+        edit(&a, "edit");
+        std::fs::write(&b, THEIRS).unwrap();
+    })
+    .unwrap_err();
+    let p = pins(&tx, "s", &sel);
+    let r = tx.restore("s", &p, &mut none).unwrap();
+    assert_eq!(r["changed"], json!([a]));
+    assert_eq!(
+        (read(&a).unwrap(), read(&b).unwrap()),
+        ("{}\n".into(), THEIRS.into())
+    );
+    let p = pins(&tx, "s", &sel);
+    let e = tx.restore("s", &p, &mut none).unwrap_err();
+    assert!(e.message.contains("is not applied"), "{e}");
+}
+
+#[test]
+fn a_file_left_by_a_stopped_apply_or_a_rolled_back_clear_is_undone_too() {
+    let t = Tmp::new();
+    let (a, b, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone()), Selection::File(b.clone())];
+    let j = crash(&tx, &mem, "s", &sel, 0, json!({"x": 1}));
+    edit(&a, "edit");
+    assert_eq!(tx.reconcile(&[j]).unwrap()[0]["conflicts"], json!([a]));
+    let p = pins(&tx, "s", &sel);
+    tx.apply("s", &p, &values(json!({"x": 2})), &Json, &mut none)
+        .unwrap();
+
+    let p = pins(&tx, "s", &sel);
+    let e = tx
+        .clear("s", &p, &Json, &mut |i| {
+            if i == 0 {
+                edit(&a, "edit2");
+                edit(&b, "theirs");
+            }
+        })
+        .unwrap_err();
+    assert!(e.message.ends_with("try again"), "{e}");
+    let p = pins(&tx, "s", &sel);
+    tx.clear("s", &p, &Json, &mut none).unwrap();
+    assert_eq!(settings_at(&a), json!({"edit": true, "edit2": true}));
+    assert_eq!(settings_at(&b), json!({"theirs": true}));
+}
+
+#[test]
+fn a_kept_original_the_vault_lost_does_not_stop_the_next_apply() {
+    let t = Tmp::new();
+    let (a, _, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone())];
+    let p = pins(&tx, "s", &sel);
+    tx.apply("s", &p, &values(json!({"x": 1})), &Json, &mut |_| {
+        edit(&a, "edit")
+    })
+    .unwrap_err();
+    mem.backups.borrow_mut().clear();
+    let p = pins(&tx, "s", &sel);
+    tx.apply("s", &p, &values(json!({"x": 2})), &Json, &mut none)
+        .unwrap();
 }
 
 #[test]
