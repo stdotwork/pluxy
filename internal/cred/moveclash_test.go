@@ -286,22 +286,28 @@ func TestAMoveIntoAnAccountLentHereKeepsItOnWhenEitherWasOn(t *testing.T) {
 	}
 }
 
-func TestAMoveFinishedLateDoesNotUndoAChoiceMadeSince(t *testing.T) {
+func deleteFailingRig(t *testing.T) (c *clashRig, failNext func()) {
+	t.Helper()
 	failed := true
 	store, err := Open(deleteFailsOnce{FileBackend: FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}, failed: &failed})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &clashRig{m: NewManager(store, single{&fakeProvider{}}, Options{}), now: time.Now()}
+	c = &clashRig{m: NewManager(store, single{&fakeProvider{}}, Options{}), now: time.Now()}
 	t.Cleanup(c.m.Close)
 	if err := c.m.SetLeaseHome("home-1"); err != nil {
 		t.Fatal(err)
 	}
+	return c, func() { failed = false }
+}
+
+func TestAMoveFinishedLateDoesNotUndoAChoiceMadeSince(t *testing.T) {
+	c, failNext := deleteFailingRig(t)
 	c.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane))
 	c.turn(t, "work", true)
 	c.pauses(t, signInOf("mine", "refresh-mine", c.now), "move-a")
 	lease := lent("mine").Credential
-	failed = false
+	failNext()
 	if _, err := c.m.HandOver("mine", "move-a", "work", &lease); err == nil {
 		t.Fatal("HandOver hid that the device's copy could not be deleted")
 	}
@@ -309,6 +315,26 @@ func TestAMoveFinishedLateDoesNotUndoAChoiceMadeSince(t *testing.T) {
 	c.turn(t, "work", true)
 	c.homeLends(t, 0, nil, leaseOf("work", "home-2nd", jane))
 	c.handOver(t, "mine", "move-a", "work", &lease)
+	c.has(t, "after the second try", map[string]string{"work": "home-2nd"})
+	c.isOff(t, "after the second try", "work", true)
+}
+
+func TestAMoveFinishedAfterTheLentAccountGotTheHomesIDDoesNotUndoAChoiceMadeSince(t *testing.T) {
+	c, failNext := deleteFailingRig(t)
+	c.keepOwnWork(t)
+	lease := lent("mine").Credential
+	c.moveMineAsWork(t, &lease)
+	c.pauses(t, signInOf("other", "refresh-other", c.now), "move-b")
+	failNext()
+	if _, err := c.m.HandOver("other", "move-b", "work", &lease); err == nil {
+		t.Fatal("HandOver hid that the device's copy could not be deleted")
+	}
+	if err := c.m.Remove("work"); err != nil {
+		t.Fatal(err)
+	}
+	c.turn(t, "mine", true)
+	c.homeLends(t, 0, nil, leaseOf("work", "home-2nd", jane))
+	c.handOver(t, "other", "move-b", "work", &lease)
 	c.has(t, "after the second try", map[string]string{"work": "home-2nd"})
 	c.isOff(t, "after the second try", "work", true)
 }
