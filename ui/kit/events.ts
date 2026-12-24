@@ -24,6 +24,20 @@ export const FIRST_RETRY_MS = 1_000;
 export const LAST_RETRY_MS = 30_000;
 export const STABLE_MS = 10_000;
 export const MAX_STREAM_TYPES = 16;
+export const PAGE_EVENTS = [
+  "account.changed",
+  "client.changed",
+  "config.changed",
+  "core.started",
+  "devices.changed",
+  "link.changed",
+  "notification",
+  "package.changed",
+  "pieces.changed",
+  "quota.updated",
+  "request.finished",
+  "request.started",
+] as const;
 
 interface Listener {
   types: ReadonlySet<string> | undefined;
@@ -42,7 +56,7 @@ export function isCoreEvent(value: unknown): value is CoreEvent {
   );
 }
 
-export function createEventHub(host: Host): EventHub {
+export function createEventHub(host: Host, always: readonly string[] = []): EventHub {
   const listeners = new Set<Listener>();
   let stop: (() => void) | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -54,7 +68,7 @@ export function createEventHub(host: Host): EventHub {
   let widen = false;
 
   const wanted = (): string[] => {
-    const all = new Set<string>();
+    const all = new Set<string>(always);
     for (const l of listeners) {
       if (!l.types) return [];
       for (const t of l.types) all.add(t);

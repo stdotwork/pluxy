@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { createEventHub, PAGE_EVENTS } from "../../ui/kit/events";
+import { withSharedReads } from "../../ui/kit/sharedReads";
 import {
   appHost,
   type Connection,
@@ -149,6 +151,40 @@ test("the app host streams core's events through a channel, and says why it ende
   w.send({ kind: "event", event: wire("package.changed", 8) });
   expect(got).toEqual(["ready", "package.changed"]);
   expect(ends).toEqual(["unauthorized"]);
+  Reflect.deleteProperty(globalThis, "window");
+});
+
+test("the app follows every page's events over one native stream", async () => {
+  const w = streamWorld();
+  const hub = createEventHub(
+    appHost(connection({ mode: "managed" }), () => {}),
+    PAGE_EVENTS,
+  );
+  const heard: string[] = [];
+  hub.subscribe(["link.changed"], () => heard.push("shell"));
+  await w.settle();
+  w.send({ kind: "event", event: wire("ready", 0) });
+  hub.subscribe(["request.started", "request.finished"], () => heard.push("page"));
+  await w.settle();
+  w.send({ kind: "event", event: wire("request.finished", 1) });
+  expect(w.calls.map((c) => c.cmd)).toEqual(["core_events_open"]);
+  expect(w.calls[0]?.args?.types).toEqual([...PAGE_EVENTS]);
+  expect(heard).toEqual(["shell", "page"]);
+  Reflect.deleteProperty(globalThis, "window");
+});
+
+test("the same read asked at once is one native call, and another core's host makes its own", async () => {
+  const w = streamWorld();
+  const hostOf = (target: string) =>
+    withSharedReads(appHost(connection({ mode: "local", target }), () => {}));
+  const here = hostOf("http://127.0.0.1:8400");
+  const there = hostOf("http://127.0.0.1:8500");
+  await Promise.all([
+    here.call("GET", "/accounts"),
+    here.call("GET", "/accounts"),
+    there.call("GET", "/accounts"),
+  ]);
+  expect(w.calls.map((c) => c.args?.core)).toEqual(["http://127.0.0.1:8400", "http://127.0.0.1:8500"]);
   Reflect.deleteProperty(globalThis, "window");
 });
 
