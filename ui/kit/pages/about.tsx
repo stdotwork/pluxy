@@ -79,9 +79,9 @@ export function AboutPage(props: { options?: AboutOptions }) {
   usePageRefresh();
   const { api, host } = useKit();
   const privacy = usePrivacy();
-  const status = useLoad(api.status);
+  const status = useLoad("status", api.status);
   const s = status.data;
-  const app = useLoad(appVersionLoad(props.options?.appVersion)).data?.version;
+  const app = useLoad("version", appVersionLoad(props.options?.appVersion)).data?.version;
   const startRow = props.options?.startWithComputer ?? "command";
   return (
     <>

@@ -1,6 +1,7 @@
 package link
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,7 +80,7 @@ func linkedAt(t *testing.T, host string, f *fakeNetwork, encrypts bool) (*Node, 
 	}
 	n.mu.Lock()
 	moved := *n.link
-	moved.Address = "http://" + net.JoinHostPort(host, port)
+	moved.Address, moved.Addresses = "http://"+net.JoinHostPort(host, port), nil
 	n.link = &moved
 	n.mu.Unlock()
 	return n, &moves
@@ -231,9 +232,21 @@ func TestOnlyTheHomesOwnRefusalEndsAMoveSentAgain(t *testing.T) {
 	}
 }
 
-func closedConnection(context.Context, string, string) (net.Conn, error) {
-	client, server := net.Pipe()
-	server.Close()
+func answersOnlyWhoItIs(ctx context.Context, network, _ string) (net.Conn, error) {
+	client, home := net.Pipe()
+	go func() {
+		defer home.Close()
+		from := bufio.NewReader(home)
+		if r, err := http.ReadRequest(from); err != nil || r.URL.Path != WellKnown {
+			return
+		}
+		w := httptest.NewRecorder()
+		describeHome(w, nil)
+		reply := w.Result()
+		reply.ContentLength = int64(w.Body.Len())
+		_ = reply.Write(home)
+		_, _ = http.ReadRequest(from)
+	}()
 	return client, nil
 }
 
@@ -249,7 +262,7 @@ func TestAMoveThatSentNothingIsRefusedAndOneThatReachedTheHomeIsNot(t *testing.T
 		"a name that does not resolve":                {host: "nowhere.test", notSent: true},
 		"a name that stops resolving after the check": {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, resolve: stopsResolving(), notSent: true},
 		"a dial that never connects":                  {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dial: func(context.Context, string, string) (net.Conn, error) { return nil, refused }, notSent: true},
-		"a connection that is lost before the reply":  {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dial: closedConnection},
+		"a connection that is lost before the reply":  {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dial: answersOnlyWhoItIs},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeNetwork{answers: map[string][][]string{"home.tail.test": c.answers}}
@@ -300,7 +313,7 @@ func TestAMoveToAnHTTPSHomeThatNeverConnectsSentNothing(t *testing.T) {
 	n := p.node
 	n.mu.Lock()
 	moved := *n.link
-	moved.Address = "https://" + address
+	moved.Address, moved.Addresses = "https://"+address, nil
 	n.link = &moved
 	n.mu.Unlock()
 	_, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))

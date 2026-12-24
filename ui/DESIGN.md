@@ -33,7 +33,9 @@ controlling as much of the look as possible.
 8. **One Refresh, always in the same place.** Every page that shows what core holds has it at the right
    end of the header (left of Close in Settings), and `R` and the command palette do the same thing. It
    reads everything on the page again where it stands: scroll, search, filters and open details stay,
-   and a read that fails keeps the last data. A page never draws its own Refresh button. Pages still
+   and a read that fails keeps the last data. What could not be read is named under the header, in
+   view however far the page is scrolled, with Try again, until it is read or the page is left. An
+   account whose quota could not be read says so in its row, with the time of the numbers shown. A page never draws its own Refresh button. Pages still
    poll and follow core's events, so the age of the data shows only once its oldest part is over two
    minutes old. Pages that only change settings have no Refresh.
 9. **Colour is for information.** The page is neutral; the one accent marks the main action; green,
@@ -70,8 +72,11 @@ pages use the names.
   width. Coming back from another page or from Settings finds it still open.
 - **Account in use:** “In use” and “Next” come only from requests core reports and its own route answer. When
   core's answer leaves it open, or a service has one account, say neither.
-- **Meter:** label, a 6 px bar, the percentage left, the reset time. Fill is neutral; amber under 20 %, red
-  under 5 % (theme tokens `meter.mid-below`, `meter.low-below`), a dash when unread. No pace ticks, segments, hatching or legends.
+- **Meter:** a 6 px bar filled with what is left, and under it “19% left” and “resets Mon”. The number never
+  stands without “left”, nor the time without “resets”. The limit's name is beside the bar on an account's page,
+  in the column heading in a table, and otherwise before “resets”: “Weekly resets Mon”. Fill is neutral; amber
+  under 20 %, red under 5 % (theme tokens `meter.mid-below`, `meter.low-below`); “Not read” over a hatched bar
+  when unread. An empty bar only means none left. No pace ticks, segments or legends.
   Quota shows what the provider reports: never an estimate of when it will run out.
 - **Settings:** grouped rows; the label on the left, the control on the right, no description unless
   the label cannot say what the control does.

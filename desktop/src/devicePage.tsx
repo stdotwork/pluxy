@@ -183,7 +183,7 @@ function technicalFacts(r: DeviceRelease, p: DevicePackage): [string, ComponentC
 
 function Files(props: { p: DevicePackage }) {
   const { p } = props;
-  const grants = useLoad(access.list);
+  const grants = useLoad("appAccess", access.list);
   const act = useAction(grants.reload);
   const signer = p.active.signer?.access ? p.active.signer : null;
   if (p.active.declared.length === 0) return null;
@@ -439,8 +439,8 @@ function Available(props: {
 
 export function DevicePage(props: { onChanged: () => void }) {
   usePageRefresh();
-  const catalog = useLoad(device.list);
-  const registries = useLoad(device.registries);
+  const catalog = useLoad("appExtensions", device.list);
+  const registries = useLoad("registries", device.registries);
   const [selected, setSelected] = useState<string>();
   const changed = () => {
     catalog.reload();

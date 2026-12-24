@@ -6,7 +6,8 @@ import type { Mismatch } from "./compat";
 import type { EventHub, EventSignal } from "./events";
 import type { Host, Reply } from "./host";
 import type { PrivacyState } from "./privacy";
-import { useRefreshSource, useTurned } from "./refresh";
+import type { ReadName } from "./reads";
+import { useTurnedSource } from "./refresh";
 import { strings } from "./strings";
 import type { Layout } from "./theme/contract";
 import type { ThemeState } from "./theme/state";
@@ -57,16 +58,16 @@ export function useLayout(): Layout {
 
 export type Loaded<T> = LoadState<T> & { reload(): void };
 
-type LoadState<T> = { loading: boolean; at?: number } & (
+type LoadState<T> = { loading: boolean; at?: number; what?: ReadName } & (
   | { phase: "loading"; data?: undefined; error?: undefined }
   | { phase: "ready"; data?: T; error?: undefined }
   | { phase: "failed"; data?: T; error: string }
 );
 
-export function useLoad<T>(load: () => Promise<Reply<T>>): Loaded<T> {
+export function useLoad<T>(what: ReadName, load: () => Promise<Reply<T>>): Loaded<T> {
   const { unauthorized } = useKit();
   const [state, setState] = useState<LoadState<T>>({ phase: "loading", loading: true });
-  const { turn, next, again, settle } = useTurned();
+  const { turn, next, settle } = useTurnedSource(what);
   const loadRef = useRef(load);
   loadRef.current = load;
   useEffect(() => {
@@ -88,8 +89,7 @@ export function useLoad<T>(load: () => Promise<Reply<T>>): Loaded<T> {
     };
   }, [turn, unauthorized, settle]);
   const reload = useCallback(() => void next(), [next]);
-  useRefreshSource(again);
-  return { ...state, reload };
+  return { ...state, what, reload };
 }
 
 export function useCoreEvents(types: readonly string[], handler: (signal: EventSignal) => void): boolean {

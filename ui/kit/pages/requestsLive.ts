@@ -105,12 +105,17 @@ export function useRunning(active: boolean): ActiveRequest[] {
     }
   }, [api, unauthorized]);
   const load = useCallback((): Promise<boolean> => {
-    reading.current ??= readRunning().finally(() => {
-      reading.current = undefined;
-    });
+    reading.current ??= readRunning()
+      .then((ok) => {
+        answered(ok);
+        return ok;
+      })
+      .finally(() => {
+        reading.current = undefined;
+      });
     return reading.current;
   }, [readRunning]);
-  useRefreshSource(async () => {
+  const answered = useRefreshSource("running", async () => {
     if (!active) return true;
     await reading.current;
     return load();

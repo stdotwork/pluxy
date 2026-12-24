@@ -75,9 +75,14 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const read = (append: boolean): Promise<boolean> => {
     if (inFlight.current) return inFlight.current;
     if (!mounted.current) return Promise.resolve(true);
-    const asked = readLines(append).finally(() => {
-      inFlight.current = undefined;
-    });
+    const asked = readLines(append)
+      .then((ok) => {
+        answered(ok);
+        return ok;
+      })
+      .finally(() => {
+        inFlight.current = undefined;
+      });
     inFlight.current = asked;
     return asked;
   };
@@ -114,7 +119,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
     });
     return true;
   };
-  useRefreshSource(async () => {
+  const answered = useRefreshSource("log", async () => {
     await inFlight.current;
     return read(latest.current !== undefined);
   });

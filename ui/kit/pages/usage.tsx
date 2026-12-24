@@ -6,7 +6,7 @@ import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { keyName, Phases, ProviderMark, providerColour, providerName, timeTaken, useNaming } from "../parts";
 import { exactMoney, money } from "../parts/cost";
-import { usePageRefresh, useRefreshSource } from "../refresh";
+import { useNewestRead, usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { type Loaded, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -147,16 +147,14 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
     error?: string;
   }>();
   const [loading, setLoading] = useState(true);
-  const run = useRef(0);
   const queryRef = useRef(query);
   queryRef.current = query;
-  const newest = useRef<Promise<boolean>>(undefined);
-  const read = useCallback(async (): Promise<boolean> => {
-    const mine = ++run.current;
+  const newest = useNewestRead();
+  const read = async (isNewest: () => boolean): Promise<boolean> => {
     const asked = queryRef.current;
     setLoading(true);
     const r = await api.usage(asked);
-    if (mine !== run.current) return newest.current ?? false;
+    if (!isNewest()) return false;
     setLoading(false);
     if (r.status === 401) {
       unauthorized();
@@ -169,17 +167,16 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
         : { query: asked, phase: "failed", data: s?.query === asked ? s.data : undefined, error },
     );
     return error === undefined;
-  }, [api, unauthorized]);
-  const load = useCallback(() => {
-    newest.current = read();
-    return newest.current;
-  }, [read]);
-  useRefreshSource(load);
+  };
+  const load = useCallback(async (): Promise<boolean> => {
+    const ok = await newest.start(read);
+    answered(ok);
+    return ok;
+  }, [api, unauthorized, newest]);
+  const answered = useRefreshSource("usage", load);
   useEffect(() => {
     void load();
-    return () => {
-      run.current++;
-    };
+    return newest.drop;
   }, [query]);
   usePoll(load, 60_000);
   const due = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -194,10 +191,11 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
   });
   const mine = state && state.query === query ? state : undefined;
   const reload = useCallback(() => void load(), [load]);
-  if (!mine) return { phase: "loading", loading: true, reload };
+  const what = "usage";
+  if (!mine) return { phase: "loading", what, loading: true, reload };
   if (mine.phase === "failed")
-    return { phase: "failed", data: mine.data, error: mine.error ?? "", loading, reload };
-  return { phase: "ready", data: mine.data, updated: mine.updated, loading, reload };
+    return { phase: "failed", what, data: mine.data, error: mine.error ?? "", loading, reload };
+  return { phase: "ready", what, data: mine.data, updated: mine.updated, loading, reload };
 }
 
 function UsageTiles(props: {
@@ -359,7 +357,7 @@ export const usageKeyName = (id: string, keys?: ClientKey[], label?: string): st
 
 function EmptyDeviceFilter(props: { id: string; onRemove: () => void }) {
   const { api } = useKit();
-  const linked = useLoad(api.devices);
+  const linked = useLoad("devices", api.devices);
   const device = linked.data?.devices.find((d) => d.id === props.id);
   return (
     <FilterChip
@@ -524,8 +522,8 @@ export function UsagePage() {
   const [chosenBy, setBy] = useState<By>("keys");
   const [all, setAll] = useState(false);
   const [metric, setMetric] = useState<Metric>("requests");
-  const accounts = useLoad(api.accounts);
-  const keys = useLoad(api.clientKeys);
+  const accounts = useLoad("accounts", api.accounts);
+  const keys = useLoad("keys", api.clientKeys);
   const naming = useNaming(accounts.data?.accounts);
   const picked = PICKED.find((k) => address.get(k));
   const value = picked ? (address.get(picked) ?? "") : "";

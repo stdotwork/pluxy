@@ -3,7 +3,7 @@ import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
-test("Devices lets a device link and stops, and a core on loopback says no other computer can reach it", async ({
+test("Add a computer on a core that listens only on loopback says no other computer can reach it, and makes no code", async ({
   page,
 }) => {
   await openPanel(page, core);
@@ -16,16 +16,22 @@ test("Devices lets a device link and stops, and a core on loopback says no other
   const recovery = modal.getByRole("region", { name: "Replace a lost home" });
   await expect(recovery.getByRole("button", { name: "Make this pluxy the home" })).toBeVisible();
   await expect(linking.getByRole("button", { name: "Link to a home" })).toBeVisible();
-  await linking.getByRole("button", { name: "Let a device link" }).click();
+  await linking.getByRole("button", { name: "Add a computer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a computer" });
+  await expect(dialog.getByText(/only listens on this computer/)).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Open to other computers" })).toBeVisible();
+  await expect(dialog.getByText(/pluxy link/)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  const asked = await core.mgmt("GET", "/devices");
+  expect(asked.body).toMatchObject({ linking: { open: false }, codes: [] });
+
+  await core.mgmt("POST", "/devices/linking", {});
   await expect(modal.getByText("Taking link requests")).toBeVisible();
   await expect(modal.getByText(/only listens on this computer/)).toBeVisible();
-  await expect(modal.getByRole("link", { name: "Open to other computers" })).toBeVisible();
   await expect(modal.getByText(/pluxy link http/)).toHaveCount(0);
-  const open = await core.mgmt("GET", "/devices");
-  expect((open.body as { linking: { open: boolean } }).linking.open).toBe(true);
-
   await modal.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(modal.getByRole("button", { name: "Let a device link" })).toBeVisible();
+  await expect(modal.getByText("Let your other computers link to this pluxy")).toBeVisible();
   const closed = await core.mgmt("GET", "/devices");
   expect((closed.body as { linking: { open: boolean } }).linking.open).toBe(false);
 });
@@ -36,7 +42,7 @@ test("Link to a home says in plain words when nothing answers at the address", a
   await goTo(page, "Devices");
   const modal = settingsModal(page);
   await modal.getByRole("button", { name: "Link to a home" }).click();
-  await modal.getByLabel("Your home's address").fill("http://127.0.0.1:1");
+  await modal.getByLabel("Your home's address or a join code").fill("http://127.0.0.1:1");
   await modal.getByRole("button", { name: "Ask to link" }).click();
   await expect(modal.getByText("Nothing answered at that address.", { exact: false })).toBeVisible();
   const link = await core.mgmt("GET", "/link");
@@ -223,6 +229,47 @@ test("idle request counts expire while Devices is open without a new device even
   await page.clock.runFor(61_000);
   await expect(modal.getByText("0 requests today")).toBeVisible();
   await expect(chart).toHaveCount(0);
+});
+
+test("on a home with many devices, choosing one brings its details into view, and Escape goes back to it", async ({
+  page,
+}) => {
+  const devices = Array.from({ length: 20 }, (_, i) => ({
+    id: `${i}`.padStart(32, "0"),
+    name: `machine-${`${i}`.padStart(2, "0")}`,
+    linked_at: new Date().toISOString(),
+    online: true,
+    since: new Date().toISOString(),
+    match: "one-two-three",
+    missing_providers: i === 1 ? ["pluxy/codex"] : undefined,
+    requests: { last_hour: 0, today: 0 },
+  }));
+  await page.route("**/v0/management/devices", async (route) => {
+    const reply = await route.fetch();
+    await route.fulfill({ response: reply, json: { ...(await reply.json()), devices } });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Devices");
+  const map = settingsModal(page).getByRole("group", { name: "Your home and its devices" });
+  await expect(map.getByRole("button", { name: /Home · This computer/ })).toBeVisible();
+  const node = map.getByRole("button", { name: /^machine-01/ });
+  await expect(node).toContainText("Cannot use ChatGPT (Codex)");
+  await node.click();
+  const details = map.getByRole("region", { name: "Details: machine-01" });
+  await expect(details.getByText("pluxy ext install pluxy/codex")).toBeInViewport();
+  await expect(node).not.toBeInViewport();
+
+  await details.getByRole("button", { name: "How requests are counted" }).click();
+  const note = page.getByText("Today starts at midnight on your home computer.", { exact: false });
+  await expect(note).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(note).toHaveCount(0);
+  await expect(details).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect(node).toBeFocused();
+  await expect(node).toBeInViewport();
 });
 
 test("View usage keeps the device name when it has no requests", async ({ page }) => {

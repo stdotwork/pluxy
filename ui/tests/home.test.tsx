@@ -1373,7 +1373,7 @@ describe("an account that is out", () => {
     const accounts = list(account("work-1", { extension: claude, kind: "oauth" }));
     const page = await mount([{ ...good, accounts }], { quota });
     const seat = parts(page.root, "home-account")[0]?.textContent;
-    expect(seat).toBe(`work-120% leftresets ${formatTime(Date.now() + 2.5 * HOUR, "clock")}`);
+    expect(seat).toBe(`work-120% left5-hour resets ${formatTime(Date.now() + 2.5 * HOUR, "clock")}`);
   });
 
   test("a provider's row opens that provider's accounts", async () => {

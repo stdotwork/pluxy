@@ -74,11 +74,6 @@
     color: var(--px-color-text);
   }
 
-  .al-windows {
-    --b-meter-value: 4.75ch;
-    --b-meter-reset: 8.5ch;
-  }
-
   .al-head,
   .al-windows {
     display: grid;
@@ -92,11 +87,6 @@
     color: var(--px-color-text-muted);
     font-size: 12px;
     line-height: 16px;
-  }
-
-  .al-rows[data-headed] .b-meter {
-    grid-template-areas: "bar value reset";
-    grid-template-columns: minmax(2.5rem, 1fr) var(--b-meter-value) minmax(var(--b-meter-reset), auto);
   }
 
   .al-rows[data-headed] .b-meter-label {
@@ -219,6 +209,25 @@
     white-space: nowrap;
   }
 
+  .al-missed {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--b-s);
+    color: var(--px-color-text-muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .al-missed .icon {
+    flex: none;
+    color: var(--px-color-warning);
+  }
+
+  .al-list:not([data-stale]) :is(.al-row, .ac-card)[data-stale] .b-meter-bar,
+  .home:not([data-stale]) .hq-seat[data-stale] .b-meter-bar {
+    opacity: 0.6;
+  }
+
   .al-act {
     display: flex;
     grid-column: act;
@@ -285,6 +294,43 @@
     }
   }
 
+  @container (min-width: 621px) and (max-width: 768px) {
+    .al-head,
+    .al-body:not(:has(*)) {
+      display: none;
+    }
+
+    .al-rows[data-headed] .b-meter-label {
+      display: inline;
+    }
+
+    .al-row {
+      --al-act: auto;
+
+      row-gap: calc(var(--b-s) * 2);
+    }
+
+    .al-row > :is(.al-pick, .al-who, .al-state, .al-act),
+    .al-row[data-body="windows"] .al-act {
+      grid-row: 1;
+    }
+
+    .al-row[data-body="windows"] .al-act {
+      grid-column: act;
+      justify-content: flex-end;
+    }
+
+    .al-row > .al-body,
+    .al-row[data-body="windows"] .al-body {
+      grid-row: 2;
+      grid-column: who / -1;
+    }
+
+    .al-sentence {
+      white-space: normal;
+    }
+  }
+
   @container (max-width: 620px) {
     .al-section-head {
       grid-template-columns: [pick] 20px [who] minmax(0, 1fr) [state body] 0 [act] auto;
@@ -305,13 +351,8 @@
       display: none;
     }
 
-    .al-rows[data-headed] .b-meter {
-      grid-template-areas: "label bar value reset";
-      grid-template-columns: 7ch minmax(2.5rem, 1fr) var(--b-meter-value) minmax(var(--b-meter-reset), auto);
-    }
-
     .al-rows[data-headed] .b-meter-label {
-      display: block;
+      display: inline;
     }
 
     .al-body,
@@ -335,7 +376,7 @@
 
     .al-windows {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: calc(var(--b-s) * 1.5);
+      row-gap: calc(var(--b-s) * 3);
     }
 
     .al-fix {

@@ -7,11 +7,22 @@ import { ConfigPage } from "../kit/pages/config";
 import { LogsPage } from "../kit/pages/logs";
 import { useToolsState } from "../kit/pages/tools";
 import { useTurns } from "../kit/pages/turns";
-import { forgetWindows, useWindows, WINDOWS_PER_VIEW, type Windows } from "../kit/parts/hooks";
+import { UsagePage } from "../kit/pages/usage";
 import {
+  forgetWindows,
+  quotaMiss,
+  useWindows,
+  WINDOWS_AT_ONCE,
+  WINDOWS_PER_VIEW,
+  WINDOWS_WAIT_MS,
+  type Windows,
+} from "../kit/parts/hooks";
+import {
+  createNewestRead,
   createRefreshHub,
   REFRESH_WAIT_MS,
   RefreshContext,
+  type RefreshHub,
   usePageRefresh,
   useRefreshSource,
 } from "../kit/refresh";
@@ -65,7 +76,7 @@ async function mountPage(answer: Answer, page: ComponentChildren) {
     await act(async () => void hub.refresh());
     await settle();
   };
-  return { ...m, calls, phase, refresh };
+  return { ...m, hub, calls, phase, refresh };
 }
 
 const accounts = (count: number): Account[] =>
@@ -89,7 +100,11 @@ function windowsPage(list: Account[]) {
     seen = useWindows(list);
     return <p>{seen.size}</p>;
   };
-  return { page: <Probe />, used: (id: string) => seen.get(id)?.limits[0]?.used_percent };
+  return {
+    page: <Probe />,
+    window: (id: string) => seen.get(id),
+    used: (id: string) => seen.get(id)?.limits[0]?.used_percent,
+  };
 }
 
 test("Refresh reads the quota of every account, past the ones a page reads by itself", async () => {
@@ -144,12 +159,93 @@ test("Refresh waits for a quota read that was already on its way, and fails when
   expect(page.phase()).toBe("failed");
 });
 
+const unreadOf = (hub: RefreshHub) => {
+  const state = hub.state();
+  return state.offered ? state.unread.map((u) => [u.what, u.account?.id].filter(Boolean).join(" ")) : [];
+};
+
+test("a quota read that fails keeps its numbers, says when they are from, and names its account", async () => {
+  const list = accounts(3);
+  const probe = windowsPage(list);
+  let broken = false;
+  const page = await mountPage((path) => (broken && path.includes("/a1/") ? down : quota(10)), probe.page);
+  await settle();
+  const before = probe.window("a1")?.at;
+  broken = true;
+  await page.refresh();
+  expect(unreadOf(page.hub)).toEqual(["quota a1"]);
+  expect(quotaMiss(probe.window("a1"))).toEqual({ readAt: before, error: "down" });
+  expect(probe.used("a1")).toBe(10);
+  expect(list.map((a) => quotaMiss(probe.window(a.id)) !== undefined)).toEqual([false, true, false]);
+  broken = false;
+  await page.refresh();
+  expect(unreadOf(page.hub)).toEqual([]);
+  expect(quotaMiss(probe.window("a1"))).toBeUndefined();
+});
+
+test("when no quota read answers, Refresh stops, and every account not read is named and marked", async () => {
+  jest.useFakeTimers();
+  const list = accounts(8);
+  const probe = windowsPage(list);
+  let silent = false;
+  const page = await mountPage(() => (silent ? new Promise(() => {}) : quota(10)), probe.page);
+  await settle();
+  page.calls.length = 0;
+  silent = true;
+  await page.refresh();
+  await act(async () => void jest.advanceTimersByTime(WINDOWS_WAIT_MS));
+  await settle();
+  expect(page.calls).toHaveLength(WINDOWS_AT_ONCE);
+  expect(unreadOf(page.hub).sort()).toEqual(list.map((a) => `quota ${a.id}`));
+  expect(list.every((a) => quotaMiss(probe.window(a.id)) && probe.used(a.id) === 10)).toBe(true);
+  silent = false;
+  await page.refresh();
+  await settle();
+  expect(page.phase()).toBe("done");
+});
+
+test("when pluxy is gone, Refresh does not ask for the quota of every account", async () => {
+  const list = accounts(20);
+  const probe = windowsPage(list);
+  let gone = false;
+  const page = await mountPage(() => (gone ? { status: 0 } : quota(10)), probe.page);
+  await settle();
+  page.calls.length = 0;
+  gone = true;
+  await page.refresh();
+  expect(page.calls.length).toBeLessThan(2 * WINDOWS_AT_ONCE);
+  expect(unreadOf(page.hub)).toHaveLength(list.length);
+});
+
+test("what Refresh could not read is no longer named once the page reads it by itself", async () => {
+  let reply = down;
+  let reload = () => {};
+  const Probe = () => {
+    usePageRefresh();
+    const status = useLoad("status", async () => reply);
+    useLoad("keys", async () => down);
+    reload = status.reload;
+    return null;
+  };
+  const page = await mountPage(() => down, <Probe />);
+  await page.refresh();
+  expect(unreadOf(page.hub)).toEqual(["status", "keys"]);
+  reply = { status: 200, body: {} };
+  await act(async () => reload());
+  await settle();
+  expect(unreadOf(page.hub)).toEqual(["keys"]);
+  expect(page.phase()).toBe("failed");
+});
+
 test("an answer to an earlier read does not count as the Refresh asked for after it", async () => {
   const first = Promise.withResolvers<Reply<unknown>>();
   let asked = 0;
   const Probe = () => {
     usePageRefresh();
-    const load = useLoad(async (): Promise<Reply<unknown>> => (asked++ === 0 ? first.promise : down));
+    const load = useLoad(
+      "status",
+      async (): Promise<Reply<unknown>> => (asked++ === 0 ? first.promise : down),
+    );
     return <p>{load.phase}</p>;
   };
   const page = await mountPage(() => down, <Probe />);
@@ -228,6 +324,58 @@ test("a model no account serves any more leaves the turn order without failing t
   expect(turns).toBe(0);
 });
 
+const leaving: [string, () => ComponentChildren][] = [
+  [
+    "the turn order",
+    () => {
+      const models = usedModels("sonnet");
+      const list = accounts(1);
+      const Probe = () => {
+        useTurns(models, list);
+        return null;
+      };
+      return <Probe />;
+    },
+  ],
+  ["the usage", () => <UsagePage />],
+];
+for (const [what, probe] of leaving)
+  test(`leaving a page while it reads ${what} throws nothing`, async () => {
+    const thrown: unknown[] = [];
+    const note = (reason: unknown) => thrown.push(reason);
+    process.on("unhandledRejection", note);
+    const slow = Promise.withResolvers<Reply<unknown>>();
+    const page = await mountPage(() => slow.promise, probe());
+    expect(page.calls.length).toBeGreaterThan(0);
+    await page.unmount();
+    unmounts.pop();
+    slow.resolve(down);
+    await new Promise((done) => setTimeout(done));
+    process.off("unhandledRejection", note);
+    expect(thrown).toEqual([]);
+  });
+
+test("a read that a newer one replaced ends as the newer one does", async () => {
+  const newest = createNewestRead();
+  const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const read = (done: Promise<void>, ok: boolean) => async (isNewest: () => boolean) => {
+    await done;
+    return isNewest() && ok;
+  };
+  const old = newest.start(read(first.promise, true));
+  const next = newest.start(read(second.promise, false));
+  first.resolve();
+  second.resolve();
+  expect(await Promise.all([old, next])).toEqual([false, false]);
+  const left = newest.start(read(Promise.resolve(), true));
+  newest.drop();
+  expect(await left).toBe(true);
+  const dropped = newest.start(read(Promise.resolve(), true));
+  newest.drop();
+  const after = newest.start(read(Promise.resolve(), false));
+  expect(await Promise.all([dropped, after])).toEqual([false, false]);
+});
+
 const file = (content: string): Reply<unknown> => ({
   status: 200,
   body: { path: "/home/me/config.json", format: "json", content, hash: content },
@@ -289,7 +437,7 @@ test("a look for coding tools that just started is the one Refresh waits for", a
   const Probe = () => {
     usePageRefresh();
     const tools = useToolsState();
-    useRefreshSource(async () => (await tools.rescan()) !== undefined);
+    useRefreshSource("setup", async () => (await tools.rescan()) !== undefined);
     return null;
   };
   const page = await mountPage(

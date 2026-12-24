@@ -13,7 +13,14 @@ import {
   useNaming,
 } from "../parts";
 import { usePrivacy } from "../privacy";
-import { isUnanswered, usePageRefresh, useRefreshSource, useSettling, useTurned } from "../refresh";
+import {
+  isUnanswered,
+  unreadParts,
+  usePageRefresh,
+  useRefreshSource,
+  useSettling,
+  useTurned,
+} from "../refresh";
 import { useSave } from "../save";
 import { isInView } from "../scroll";
 import type { PageDef } from "../shell";
@@ -186,11 +193,11 @@ export function RequestsPage() {
   const want = wanted ? `${wanted.seq ?? ""}/${wanted.trace}` : "";
   const search = searchOf(query);
   const key = queryOf(filters);
-  const accounts = useLoad(api.accounts);
-  const keys = useLoad(api.clientKeys);
-  const packages = useLoad(api.packages);
-  const settings = useLoad(api.coreSettings);
-  const summary = useLoad(() => api.usage("since=30d&bucket=24h"));
+  const accounts = useLoad("accounts", api.accounts);
+  const keys = useLoad("keys", api.clientKeys);
+  const packages = useLoad("packages", api.packages);
+  const settings = useLoad("settings", api.coreSettings);
+  const summary = useLoad("usage", () => api.usage("since=30d&bucket=24h"));
   const naming = useNaming(accounts.data?.accounts);
   const requestLog = settings.data?.logs.request_log;
   const [list, setList] = useState(() => restoredList(memory, 0));
@@ -532,11 +539,18 @@ export function RequestsPage() {
   };
 
   usePageRefresh();
-  useRefreshSource(async () => {
-    const mine = next();
-    const read = await Promise.all([wait(mine), reasonsRead.wait(mine)]);
-    return read.every(Boolean);
-  }, shown?.at);
+  const answered = useRefreshSource(
+    "requests",
+    async () => {
+      const mine = next();
+      const [requests, failed] = await Promise.all([wait(mine), reasonsRead.wait(mine)]);
+      return unreadParts({ requests, failed });
+    },
+    shown?.at,
+  );
+  useEffect(() => {
+    if (!reading) answered(failure === undefined, ["requests"]);
+  }, [reading, failure, answered]);
 
   const showOlder = async () => {
     if (!shown) return;
@@ -761,6 +775,7 @@ export function RequestsPage() {
     }
     const stale = failure !== undefined && (
       <StaleNotice
+        of={[{ what: "requests" }]}
         at={shown.at}
         error={failure}
         onRetry={seek || older || shown.rows.length === 0 ? refresh : showOlder}

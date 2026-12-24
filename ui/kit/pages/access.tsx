@@ -40,7 +40,7 @@ const managementKeyFile: Record<ConfigDocument["format"], string> = {
 export function AccessPage() {
   const { api, host } = useKit();
   const core = useCoreSettings();
-  const clientKeys = useLoad(api.clientKeys);
+  const clientKeys = useLoad("keys", api.clientKeys);
   useCoreEvents(["link.changed"], clientKeys.reload);
   const { ask, dialog } = useWarningDialog();
   const keys = useReplaceKey({ replaced: core.refreshFile, refused: core.refused });

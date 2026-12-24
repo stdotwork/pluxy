@@ -13,7 +13,8 @@ import {
   useWindows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
-import { usePageRefresh, useRefreshSource, useTurned } from "../refresh";
+import type { ReadName } from "../reads";
+import { usePageRefresh, useTurnedSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice, PageHead, useKit } from "../ui";
@@ -60,10 +61,10 @@ type TimedState<T> = { loading: boolean; at?: number; reads: number } & (
 
 type TimedLoad<T> = Loaded<T> & { at?: number; reads: number };
 
-function useTimedLoad<T>(load: () => Promise<Reply<T>>): TimedLoad<T> {
+function useTimedLoad<T>(what: ReadName, load: () => Promise<Reply<T>>): TimedLoad<T> {
   const { unauthorized } = useKit();
   const [state, setState] = useState<TimedState<T>>({ phase: "loading", loading: true, reads: 0 });
-  const { turn, next, again, settle } = useTurned();
+  const { turn, next, settle } = useTurnedSource(what, state.at);
   const loadRef = useRef(load);
   loadRef.current = load;
   useEffect(() => {
@@ -93,22 +94,21 @@ function useTimedLoad<T>(load: () => Promise<Reply<T>>): TimedLoad<T> {
     };
   }, [turn, unauthorized, settle]);
   const reload = useCallback(() => void next(), [next]);
-  useRefreshSource(again, state.at);
-  return { ...state, reload };
+  return { ...state, what, reload };
 }
 
 export function RoutingPage() {
   usePageRefresh();
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
-  const accounts = useTimedLoad(api.accounts);
-  const settings = useTimedLoad(api.coreSettings);
-  const chains = useTimedLoad(api.chains);
-  const models = useTimedLoad(api.servedModels);
-  const config = useTimedLoad(api.config);
-  const status = useTimedLoad(api.status);
-  const packages = useTimedLoad(api.packages);
-  const week = useTimedLoad(() => api.usage("since=7d"));
+  const accounts = useTimedLoad("accounts", api.accounts);
+  const settings = useTimedLoad("settings", api.coreSettings);
+  const chains = useTimedLoad("chains", api.chains);
+  const models = useTimedLoad("models", api.servedModels);
+  const config = useTimedLoad("settingsFile", api.config);
+  const status = useTimedLoad("status", api.status);
+  const packages = useTimedLoad("packages", api.packages);
+  const week = useTimedLoad("week", () => api.usage("since=7d"));
   const [error, setError] = useState<string>();
   const [yaml, setYaml] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -217,8 +217,8 @@ export function RoutingPage() {
         />
       ) : (
         <SettingsColumn width="full" class="routing-page">
-          {stale && <StaleNotice at={stale.at} error={stale.error} onRetry={reloadAll} />}
-          <div class="routing-main">
+          {stale && <StaleNotice of={staleReads} at={stale.at} error={stale.error} onRetry={reloadAll} />}
+          <div class="routing-main" data-stale={stale ? "" : undefined}>
             <section class="routing-order" aria-labelledby="routing-order-h">
               <header class="routing-section-head">
                 <h2 id="routing-order-h">{t("orderHeading")}</h2>

@@ -355,12 +355,12 @@ export function OutsideTools() {
   const { api } = useKit();
   const p = usePrivacy();
   const status = useRef(0);
-  const source = useLoad(async () => {
+  const source = useLoad("quotaSource", async () => {
     const reply = await api.quotaSource();
     status.current = reply.status;
     return reply;
   });
-  const keys = useLoad(api.quotaKeys);
+  const keys = useLoad("quotaKeys", api.quotaKeys);
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<MadeKey[]>([]);
   const changed = () => {

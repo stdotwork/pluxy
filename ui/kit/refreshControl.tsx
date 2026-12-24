@@ -1,6 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "./base";
-import type { RefreshHub } from "./refresh";
+import { usePrivacy } from "./privacy";
+import { type RefreshHub, useHubState } from "./refresh";
+import { failedWords } from "./refreshNotice";
 import { strings } from "./strings";
 import { fullTime, relativeTime } from "./time";
 
@@ -10,7 +12,6 @@ const t = strings("refresh", {
   tipAt: "Refresh (R), last updated {time}",
   updated: "Updated {when}",
   done: "Page refreshed",
-  failed: "Could not refresh everything",
 });
 
 export const STAMP_AFTER_MS = 2 * 60_000;
@@ -35,12 +36,8 @@ function Stamp(props: { at: number; short: boolean }) {
 
 export function RefreshControl(props: { hub: RefreshHub; short: boolean }) {
   const { hub } = props;
-  const [state, setState] = useState(hub.state);
-  useEffect(() => {
-    const read = () => setState(hub.state());
-    read();
-    return hub.subscribe(read);
-  }, [hub]);
+  const p = usePrivacy();
+  const state = useHubState(hub);
   if (!state.offered) return null;
   const { at, phase } = state;
   return (
@@ -61,7 +58,7 @@ export function RefreshControl(props: { hub: RefreshHub; short: boolean }) {
         </Button>
       </span>
       <span class="sr-only" role="status">
-        {phase === "done" ? t("done") : phase === "failed" ? t("failed") : ""}
+        {phase === "done" ? t("done") : phase === "failed" ? failedWords(state.unread, p) : ""}
       </span>
     </span>
   );

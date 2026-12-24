@@ -133,7 +133,7 @@ func cleanPackage(p management.DevicePackage) (management.DevicePackage, bool) {
 	return p, protocol.ValidPackageID(p.ID) && p.State != ""
 }
 
-func (h *Home) takeStatus(device string, m statusMessage) {
+func (h *Home) takeStatus(c *homeConn, device string, m statusMessage) {
 	accounts, packages := m.Accounts, m.Packages
 	more := max(m.MoreAccounts, 0)
 	morePackages := max(m.MorePackages, 0)
@@ -148,7 +148,7 @@ func (h *Home) takeStatus(device string, m statusMessage) {
 		Packages: got.Packages, MorePackages: min(morePackages+got.MorePackages, 1<<20)}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.devices.index(device) < 0 {
+	if h.devices.index(device) < 0 || h.replacedLocked(device, c) {
 		return
 	}
 	h.statuses[device] = s

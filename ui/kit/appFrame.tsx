@@ -6,6 +6,7 @@ import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
 import { RefreshContext, type RefreshHub } from "./refresh";
 import { RefreshControl } from "./refreshControl";
+import { RefreshNotice } from "./refreshNotice";
 import { type CoreStatus, type NavLink, type SearchButton, Sidebar, TabBar } from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
@@ -497,6 +498,7 @@ export function AppFrame(props: {
               </>
             }
           />
+          {props.refresh && <RefreshNotice hub={props.refresh} />}
           {props.notice}
           <main class="main" data-part="main" data-pane tabIndex={-1} ref={pane}>
             <HeadContext.Provider value={slot.head}>

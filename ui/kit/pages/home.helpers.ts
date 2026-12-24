@@ -21,6 +21,7 @@ import {
 import type { Windows } from "../parts/hooks";
 import { isQuotaOnly } from "../parts/quotaOnly";
 import { keptAside, statusWord } from "../parts/status";
+import { isReadName, type ReadName } from "../reads";
 import { failureGroupOf, failureWord } from "../states";
 import { strings } from "../strings";
 import { servingKind } from "./routing.helpers";
@@ -499,6 +500,12 @@ export interface Read<T> {
   status?: number;
   at?: number;
 }
+
+export const failedReads = (reads: Partial<Record<ReadName, Read<unknown>>>): { what: ReadName }[] =>
+  Object.keys(reads)
+    .filter(isReadName)
+    .filter((what) => reads[what]?.phase === "failed")
+    .map((what) => ({ what }));
 
 export function staleOf(reads: Read<unknown>[]): { at?: number; error?: string } | undefined {
   const stale = reads.filter((r) => r.phase === "failed" && r.data !== undefined);

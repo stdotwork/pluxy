@@ -754,6 +754,8 @@ export const PARTS = [
   "page-title",
   "header-actions",
   "page-refresh",
+  "refresh-notice",
+  "quota-missed",
   "refreshed-at",
   "privacy-toggle",
   "nav-group",
