@@ -9,8 +9,8 @@ const t = strings("refresh", {
   tip: "Refresh (R)",
   tipAt: "Refresh (R), last updated {time}",
   updated: "Updated {when}",
-  done: "Up to date",
-  failed: "Refresh failed",
+  done: "Page refreshed",
+  failed: "Could not refresh everything",
 });
 
 export const STAMP_AFTER_MS = 2 * 60_000;

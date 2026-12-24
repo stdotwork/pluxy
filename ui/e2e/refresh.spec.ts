@@ -71,7 +71,7 @@ test("Refresh on Requests shows the new request and keeps the open one open", as
   }).toPass();
   await expect(page.locator('[data-part="detail"]')).toBeVisible();
   await expect(refresh(page)).toBeFocused();
-  await expect(said(page)).toHaveText("Up to date");
+  await expect(said(page)).toHaveText("Page refreshed");
 });
 
 test("R refreshes the page shown, not while typing, and not as part of G then R", async ({ page }) => {
@@ -91,7 +91,7 @@ test("R refreshes the page shown, not while typing, and not as part of G then R"
   expect(reads).toBe(0);
   await find.blur();
   await page.keyboard.press("r");
-  await expect(said(page)).toHaveText("Up to date");
+  await expect(said(page)).toHaveText("Page refreshed");
   expect(reads).toBe(1);
   await expect(find).toHaveValue("r");
   await goTo(page, "Home");
@@ -116,12 +116,12 @@ test("a Refresh that fails says so in the header and leaves the page as it was",
     route.fulfill({ status: 500, json: { error: { code: "internal", message: "down" } } }),
   );
   await refresh(page).click();
-  await expect(said(page)).toHaveText("Refresh failed");
+  await expect(said(page)).toHaveText("Could not refresh everything");
   await expect(rows).toHaveCount(shown);
   await page.unroute(refuse);
   await expect(refresh(page)).toBeEnabled();
   await refresh(page).click();
-  await expect(said(page)).toHaveText("Up to date");
+  await expect(said(page)).toHaveText("Page refreshed");
   await expect(page.getByText("Could not refresh.")).toHaveCount(0);
 });
 
@@ -179,7 +179,7 @@ test("Refresh reads every account, also those the search hides, in a list longer
   asked.clear();
   used = 60;
   await refresh(page).click();
-  await expect(said(page)).toHaveText("Up to date");
+  await expect(said(page)).toHaveText("Page refreshed");
   expect(asked.size).toBe(count);
   await expect(search).toHaveValue("Many 39");
   await expect(rows).toHaveCount(1);
@@ -188,7 +188,7 @@ test("Refresh reads every account, also those the search hides, in a list longer
   broken = "many-30";
   used = 70;
   await refresh(page).click();
-  await expect(said(page)).toHaveText("Refresh failed");
+  await expect(said(page)).toHaveText("Could not refresh everything");
   await search.fill("");
   await expect(rows).toHaveCount(count);
   await expect(left(0).first()).toHaveAttribute("aria-label", /30% left/);
@@ -197,7 +197,7 @@ test("Refresh reads every account, also those the search hides, in a list longer
   broken = undefined;
   await search.blur();
   await page.keyboard.press("r");
-  await expect(said(page)).toHaveText("Up to date");
+  await expect(said(page)).toHaveText("Page refreshed");
   await expect(left(30).first()).toHaveAttribute("aria-label", /30% left/);
 });
 
@@ -251,7 +251,7 @@ test("Cancel keeps the edits in the config file, however Refresh was asked for",
   await refresh(page).click();
   await question.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(editor).toHaveValue(original);
-  await expect(said(page)).toHaveText("Up to date");
+  await expect(said(page)).toHaveText("Page refreshed");
   expect(reads).toBe(1);
 });
 
@@ -271,13 +271,13 @@ test("the open request and the list survive a Refresh that fails, and the next o
     route.fulfill({ status: 500, json: { error: { code: "internal", message: "down" } } }),
   );
   await refresh(page).click();
-  await expect(said(page)).toHaveText("Refresh failed");
+  await expect(said(page)).toHaveText("Could not refresh everything");
   await expect(detail).toBeVisible();
   expect(await detail.textContent()).toBe(words);
   await expect(page.getByText("Could not refresh.")).toBeVisible();
   await page.unroute(events);
   await refresh(page).click();
-  await expect(said(page)).toHaveText("Up to date");
+  await expect(said(page)).toHaveText("Page refreshed");
   await expect(page.getByText("Could not refresh.")).toHaveCount(0);
   await expect(detail).toBeVisible();
 });
