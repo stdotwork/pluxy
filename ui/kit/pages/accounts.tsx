@@ -1,6 +1,6 @@
 import type { Ref, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { problem, runningExtensions } from "../api";
+import { type Account, problem, runningExtensions } from "../api";
 import { Button, Empty, LinkButton, PlanPill, Search, Select, StateChip } from "../base";
 import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
@@ -59,6 +59,7 @@ import {
   sectionsOf,
 } from "./accounts.helpers";
 import { headsOf, SectionHead } from "./accountsSection";
+import { offerUndo, readNow, turnedBy, UNDO_ABOUT } from "./accountsUndo";
 import { ConfigDialog } from "./configDialog";
 import { failedReads, READ_MS, type Read, staleOf, usageQuery } from "./home.helpers";
 import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
@@ -536,7 +537,7 @@ interface Landing {
 const isFocusLost = () => document.activeElement === null || document.activeElement === document.body;
 
 export function AccountsPage() {
-  const { api, unauthorized } = useKit();
+  const { api, toasts, unauthorized } = useKit();
   const themes = useThemeState();
   const p = usePrivacy();
   const [selecting, setSelecting] = useState(false);
@@ -611,13 +612,24 @@ export function AccountsPage() {
   const hidden = selected.filter((a) => !shownIds.has(a.id)).length;
   const allVisibleSelected = ordered.length > 0 && ordered.every((a) => checked.has(a.id));
 
+  const undoing = useRef<Promise<void>>(undefined);
+  const refocus = () => void again().then(() => setLanding({ on: doneButton, ifLost: true }));
+  const failure = (why: string, a?: Account) =>
+    a ? p.text(t("failure", { name: naming.of(a), error: why }), accountIdentities(a)) : why;
+
   const runBatch = async (action: BatchAction) => {
+    toasts?.withdraw(UNDO_ABOUT);
     setAsking(false);
     setActing(action);
     setReport(undefined);
+    await undoing.current;
+    const turns = action === "turnOff" || action === "turnOn";
+    const before = turns ? await readNow(api) : undefined;
+    if (before?.kind === "unauthorized") return unauthorized();
     const targets = batchTargets(selected, action);
     const errors: string[] = [];
     const removed = new Set<string>();
+    const turned: Account[] = [];
     for (const a of targets) {
       let why: string | undefined;
       try {
@@ -635,14 +647,28 @@ export function AccountsPage() {
       } catch (error) {
         why = String(error);
       }
-      if (why !== undefined)
-        errors.push(p.text(t("failure", { name: naming.of(a), error: why }), accountIdentities(a)));
+      if (why !== undefined) errors.push(failure(why, a));
       else if (action === "remove") removed.add(a.id);
+      else if (turns) turned.push(a);
     }
     setChecked((old) => new Set([...old].filter((id) => !removed.has(id))));
     setReport({ skipped: selected.length - targets.length, errors });
     setActing(undefined);
-    void again().then(() => setLanding({ on: doneButton, ifLost: true }));
+    refocus();
+    if (!toasts || !before) return;
+    offerUndo(turnedBy(before, { off: action === "turnOff", accounts: turned }), {
+      api,
+      toasts,
+      unauthorized,
+      failure,
+      running: (undone) => {
+        undoing.current = undone;
+      },
+      onDone: () => {
+        setReport(undefined);
+        refocus();
+      },
+    });
   };
 
   const stopSelecting = () => {

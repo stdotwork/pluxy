@@ -52,6 +52,26 @@ describe("toasts", () => {
     expect(s.toasts.list).toEqual([]);
   });
 
+  test("undo can stay longer, or until dismissed", () => {
+    const s = store();
+    s.toasts.show({ kind: "undo", title: "Longer", stays: 20_000, undo: () => {} });
+    s.toasts.show({ kind: "undo", title: "Kept", stays: "until dismissed", undo: () => {} });
+    s.timers.advance(19_999);
+    expect(s.toasts.list.map((t) => t.title)).toEqual(["Longer", "Kept"]);
+    s.timers.advance(60_000);
+    expect(s.toasts.list.map((t) => t.title)).toEqual(["Kept"]);
+  });
+
+  test("a newer undo replaces the older one about the same thing, and it can be withdrawn", () => {
+    const s = store();
+    s.toasts.show({ kind: "undo", title: "Key removed", undo: () => {} });
+    s.toasts.show({ kind: "undo", title: "First", about: "accounts", undo: () => {} });
+    s.toasts.show({ kind: "undo", title: "Second", about: "accounts", undo: () => {} });
+    expect(s.toasts.list.map((t) => t.title)).toEqual(["Key removed", "Second"]);
+    s.toasts.withdraw("accounts");
+    expect(s.toasts.list.map((t) => t.title)).toEqual(["Key removed"]);
+  });
+
   test("undo runs the undo once and closes; left alone it leaves after its time", () => {
     const s = store();
     let undone = 0;
