@@ -361,6 +361,10 @@ export function LinkToHome(props: {
   const [accepted, setAccepted] = useState(false);
   useEffect(() => setAccepted(false), [props.link]);
   const busy = act.busy || accepted;
+  const progress = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (busy) progress.current?.scrollIntoView?.({ block: "nearest" });
+  }, [busy]);
   const head = (
     <div class="devices-choice-head">
       <span class="devices-icon">
@@ -381,6 +385,7 @@ export function LinkToHome(props: {
   const picked = found.find((h) => h.address === input.address);
   const submit = async (e: Event) => {
     e.preventDefault();
+    if (busy) return;
     if (!input.address) return setMissing(true);
     setMissing(false);
     const r = await act.run(() => api.linkToHome(input.address, name.trim() || undefined));
@@ -446,7 +451,7 @@ export function LinkToHome(props: {
           >
             {t("cancel")}
           </Button>
-          <p class="devices-muted devices-link-state" role="status">
+          <p ref={progress} class="devices-muted devices-link-state" role="status">
             {busy && t(input.joins ? "joining" : "asking")}
           </p>
         </div>
