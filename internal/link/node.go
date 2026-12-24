@@ -995,10 +995,10 @@ func NormalizeAddress(s string) (string, error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return "", &HomeError{Code: "invalid_request", Message: fmt.Sprintf("%q is not a home's address: give it as http://host:port or https://host", s)}
+		return "", &HomeError{Code: "invalid_request", Message: "enter the home address as http://host:port or https://host"}
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
-		return "", &HomeError{Code: "invalid_request", Message: fmt.Sprintf("%q is not a home's address: give only the scheme, host and port", s)}
+		return "", &HomeError{Code: "invalid_request", Message: "enter only the scheme, host and port of the home address"}
 	}
 	if slices.ContainsFunc(strings.Split(u.Hostname(), "."), func(label string) bool { return len(label) > longestLabel }) {
 		return "", errNoSuchName

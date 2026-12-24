@@ -191,3 +191,11 @@ func TestAJoinCodeTakenForAnAddressIsNeverShown(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidHomeAddressDoesNotEchoPastedText(t *testing.T) {
+	for _, address := range []string{"https://home.invalid/pasted-value", "https://pasted-value:badport", "https://home.invalid?code=pasted-value"} {
+		if _, err := NormalizeAddress(address); err == nil || strings.Contains(err.Error(), "pasted-value") {
+			t.Error("expected an address error without the pasted value")
+		}
+	}
+}
