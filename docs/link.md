@@ -506,7 +506,8 @@ While a move is pending, the account's API key cannot be replaced (`pluxy accoun
 the new key or send it. The call answers 409 `conflict` and changes nothing, not even the other members
 sent with the key. Wait until the home confirms the move, then replace the key on the home. A new sign-in
 to the account cancels the move, but is no way to keep a new key off the home: it does not take back
-a key the home already has, and any later move of the account sends the new key there too.
+a key the home already has, and any later move of the account sends the new key there too; an account
+that goes to the home by itself is sent again at once.
 After `pluxy unlink` that home cannot confirm the move: sign in to the account again here to use the new
 key, or link to another home, which ends the move so the key can be replaced here.
 
