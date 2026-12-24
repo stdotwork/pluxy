@@ -355,6 +355,11 @@ test("the command takes the best address core lists, and the browser's address o
     address: "https://pluxy.example.com",
   });
   expect(linkAddress("http://127.0.0.1:7589", none)).toEqual({ kind: "closed", why: "loopback" });
+  for (const everywhere of ["http://0.0.0.0:7589", "http://[::]:7589"])
+    expect(linkAddress(everywhere, closedHome("needs_https"))).toEqual({
+      kind: "closed",
+      why: "needs_https",
+    });
   expect(linkAddress("http://localhost:7589", closedHome("needs_https"))).toEqual({
     kind: "closed",
     why: "needs_https",

@@ -77,6 +77,7 @@ async function mount(
     status?: Reply<unknown>[];
     usage?: Reply<unknown>[];
     packages?: unknown[];
+    get?: Record<string, unknown>;
     listLayout?: "table" | "cards";
     onSetLayout?: (option: string, value: string | undefined) => void;
   } = {},
@@ -106,6 +107,7 @@ async function mount(
       if (method === "GET" && path === "/packages")
         return { status: 200, body: { packages: more.packages ?? [] } };
       if (method === "DELETE") return { status: 204 };
+      if (more.get?.[path]) return { status: 200, body: more.get[path] };
       return { status: 200, body: {} };
     },
     signedIn: () => true,
@@ -186,9 +188,10 @@ const rowNames = (root: FakeNode) =>
     .filter((n) => n.attributes.some((a) => a.name === "class" && a.value === "al-name"))
     .map((n) => n.textContent);
 const headings = (root: FakeNode) => all(root, "h2").map((n) => n.textContent);
-const groupTitles = (root: FakeNode) => all(root, "h3").map((n) => n.textContent);
 const attr = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
 const rows = (root: FakeNode) => all(root, "li").filter((n) => attr(n, "data-part") === "account-row");
+const state = (row: FakeNode) => all(row, "span").find((n) => attr(n, "data-part") === "account-status");
+const rowStates = (root: FakeNode) => rows(root).map((r) => [rowNames(r)[0], state(r)?.textContent]);
 const shown = (node: FakeNode): string =>
   attr(node, "class") === "sr-only"
     ? ""
@@ -258,7 +261,7 @@ test("when core has no accounts, the page says what an account is and offers to 
   ).toBe(true);
 });
 
-test("an installed AI service with no account is listed under Not signed in yet, with a Sign in button", async () => {
+test("installed AI services with no account are links to sign in, and buttons while there is no account at all", async () => {
   const pkg = (id: string, more: Record<string, unknown> = {}) => ({
     id,
     enabled: true,
@@ -272,10 +275,9 @@ test("an installed AI service with no account is listed under Not signed in yet,
     pkg("pluxy/gemini", { enabled: false }),
   ];
   const page = await mount([reply(account("work"))], { packages });
-  const box = all(page.root, "section").find((n) => attr(n, "data-part") === "not-signed-in");
-  expect(box).toBeDefined();
-  if (!box) return;
-  expect(box.textContent).toContain("Not signed in yet");
+  const box = all(page.root, "div").find((n) => attr(n, "data-part") === "not-signed-in");
+  if (!box) throw new Error("no sign-in links");
+  expect(box.textContent).toBe("Not signed inChatGPT (Codex)Antigravity");
   expect(all(box, "a").map((a) => [attr(a, "aria-label"), attr(a, "href")])).toEqual([
     ["Sign in to ChatGPT (Codex)", "#/add-account?provider=pluxy%2Fcodex"],
     ["Sign in to Antigravity", "#/add-account?provider=pluxy%2Fantigravity"],
@@ -290,7 +292,7 @@ test("an installed AI service with no account is listed under Not signed in yet,
   ]);
 });
 
-test("one section per AI service, rows by name, and the facts line leaves out zeros", async () => {
+test("one section per AI service, the serving rows first, and the facts line leaves out zeros", async () => {
   const soon = new Date(Date.now() + 5 * 60_000).toISOString();
   const page = await mount([
     reply(
@@ -301,7 +303,7 @@ test("one section per AI service, rows by name, and the facts line leaves out ze
     ),
   ]);
   expect(headings(page.root)).toEqual(["Claude"]);
-  expect(rowNames(page.root)).toEqual(["alpha", "cooling", "signed-out", "zeta"]);
+  expect(rowNames(page.root)).toEqual(["zeta", "alpha", "cooling", "signed-out"]);
   expect(factsText(page.root)).toBe("All 4 · Needs you 1 · Serving 2 · Waiting 1");
   expect(page.text()).not.toContain("turned off");
   expect(button(page.root, "Select")).toBeDefined();
@@ -321,7 +323,7 @@ test("each AI service gets its own section, with its own way to add an account, 
   const f = facts(page.root);
   expect(f && all(f, "button").map(heard)).toEqual(["All3", "Needs you1", "Serving2"]);
   const sections = all(page.root, "section").filter((n) => attr(n, "data-part") === "account-provider");
-  expect(sections.map((n) => rowNames(n))).toEqual([["claude-bad", "claude-ok"], ["gemini-ok"]]);
+  expect(sections.map((n) => rowNames(n))).toEqual([["claude-ok", "claude-bad"], ["gemini-ok"]]);
   const adds = all(page.root, "a")
     .filter((n) => attr(n, "aria-label")?.startsWith("Add an account for"))
     .map((n) => [attr(n, "aria-label"), attr(n, "href")]);
@@ -331,23 +333,82 @@ test("each AI service gets its own section, with its own way to add an account, 
   ]);
 });
 
-test("accounts of one AI service sit in a group per way they are paid: pooled, kept aside, quota only", async () => {
+test("the accounts that share the work come first, then the ones kept aside, then those that only show quota, each saying so", async () => {
   const page = await mount([
     reply(
+      account("watch", { kind: "oauth", quota_only: true }),
+      account("key-1", { kind: "api_key" }),
       account("sub-1", { kind: "oauth" }),
       account("sub-2", { kind: "oauth" }),
-      account("key-1", { kind: "api_key" }),
-      account("watch", { kind: "oauth", quota_only: true }),
     ),
   ]);
-  expect(groupTitles(page.root)).toEqual(["Subscriptions", "API key, kept aside", "Quota only"]);
-  expect(all(page.root, "h3").map((n) => attr(n, "title"))).toEqual([
-    "pluxy shares Claude requests between them and moves on when one runs out.",
-    "Claude requests use your subscriptions. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
-    "pluxy shows its quota and sends it no requests.",
+  expect(rowStates(page.root)).toEqual([
+    ["sub-1", "Serving"],
+    ["sub-2", "Serving"],
+    ["key-1", "Kept aside"],
+    ["watch", "Quota only"],
   ]);
-  expect(page.text()).not.toContain("pluxy shares Claude requests");
+  const aside = rows(page.root).find((r) => attr(r, "data-status") === "kept_aside");
+  expect(aside && attr(state(aside) as FakeNode, "title")).toBe(
+    "Claude requests use your subscriptions. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
+  );
+  expect(page.text()).not.toContain("Claude requests use your subscriptions");
   expect(factsText(page.root)).toBe("All 4 · Serving 2 · Kept aside 1 · Quota only 1");
+});
+
+test("the row of the account that just answered says In use, the one core would pick after it Next, in core's order", async () => {
+  const step = (id: string, reset: string) => ({
+    id,
+    account: id,
+    provider: "pluxy/claude",
+    model: "opus",
+    priority: 0,
+    pick: "soonest-reset",
+    rank: { reset },
+  });
+  const page = await mount([reply(account("a"), account("b"), account("c"))], {
+    usage: [
+      {
+        status: 200,
+        body: {
+          total_requests: 1,
+          accounts: [],
+          models: [{ name: "opus", total_requests: 1, success_count: 1, failure_count: 0, success_rate: 1 }],
+        },
+      },
+    ],
+    get: {
+      "/route?model=opus": {
+        model: "opus",
+        strategy: "soonest-reset",
+        affinity: false,
+        order: [step("c", "10:00"), step("b", "11:00"), step("a", "12:00")],
+        left_out: [],
+      },
+      "/usage/events?before=0&limit=50&since=60s": {
+        events: [
+          {
+            seq: 1,
+            timestamp: new Date().toISOString(),
+            account: "c",
+            failed: false,
+            latency_ms: 1,
+            tokens: {},
+          },
+        ],
+        next: 0,
+        more: false,
+        lost: false,
+      },
+    },
+  });
+  expect(rowStates(page.root)).toEqual([
+    ["c", "In use"],
+    ["b", "Next"],
+    ["a", "Serving"],
+  ]);
+  const next = rows(page.root)[1];
+  expect(next && attr(state(next) as FakeNode, "title")).toBe("Next for opus");
 });
 
 test("Find an account matches a public ID and a provider's name, and says when nothing matches", async () => {
@@ -446,6 +507,7 @@ async function followingAccounts(first?: Promise<Reply<unknown>>) {
     page.calls
       .splice(0)
       .map((c) => c.path)
+      .filter((path) => path !== "/requests")
       .sort();
   paths();
   return { ...page, emit, paths, disconnect: () => disconnect?.() };
@@ -646,6 +708,42 @@ test("the view keeps at most one filled primary button: the first repair when on
   expect(primaries(healthy.root).map((el) => el.textContent.trim())).toEqual(["Add an account"]);
 });
 
+for (const [listLayout, part] of [
+  ["table", "account-row"],
+  ["cards", "account-card"],
+] as const)
+  test(`${listLayout}: a serving account says which model is paused, and one with nothing paused says nothing`, async () => {
+    const page = await mount(
+      [
+        reply(
+          account("half", {
+            cooldowns: [
+              {
+                scope: "model",
+                model: "acme-large",
+                kind: "quota",
+                until: new Date(Date.now() + 3_600_000).toISOString(),
+              },
+            ],
+          }),
+          account("whole"),
+        ),
+      ],
+      { listLayout },
+    );
+    const entries = all(page.root, "li").filter((n) => attr(n, "data-part") === part);
+    const said = entries.map((entry) =>
+      all(entry, "span")
+        .filter((n) => attr(n, "class") === "al-sentence")
+        .map(shown),
+    );
+    expect(entries.map((entry) => attr(entry, "data-status"))).toEqual(["serving", "serving"]);
+    expect(said).toEqual([
+      [expect.stringMatching(/^acme-large is paused until .+\. Its other models still work\.$/)],
+      [],
+    ]);
+  });
+
 test("a failed reload marks the page stale while keeping the rows", async () => {
   jest.useFakeTimers();
   const page = await mount([reply(account("work-01")), hiccup]);
@@ -811,14 +909,14 @@ test("Sort orders each group by name or puts what needs you first, and the addre
     expect(sort.textContent).toContain(label);
   };
   expect(sort.textContent).toContain("Order pluxy uses");
-  expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
+  expect(rowNames(page.root)).toEqual(["b-first", "c-out", "a-off"]);
   await pick("Name");
   expect(rowNames(page.root)).toEqual(["a-off", "b-first", "c-out"]);
   expect(place.replaced.at(-1)).toBe("#/accounts?sort=name");
   await pick("Needs you first");
   expect(rowNames(page.root)).toEqual(["c-out", "b-first", "a-off"]);
   await pick("Order pluxy uses");
-  expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
+  expect(rowNames(page.root)).toEqual(["b-first", "c-out", "a-off"]);
   expect(place.replaced.at(-1)).toBe("#/accounts");
 });
 

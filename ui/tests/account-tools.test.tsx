@@ -1,9 +1,10 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type QuotaLimit } from "../kit/api";
+import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
 import { AccountPage, accountAddress } from "../kit/pages/account";
-import { balanceLabel, isBalanceLimit, limitTitle, paceOf, resetLabel } from "../kit/pages/account.helpers";
+import { balanceLabel, isBalanceLimit, limitTitle, resetLabel } from "../kit/pages/account.helpers";
 import { forgetWindows } from "../kit/parts";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { clockText, formatTime } from "../kit/time";
@@ -52,6 +53,7 @@ async function open(
     events?: Reply<unknown>[];
     models?: string[];
     privacy?: boolean;
+    stream?: Host["events"];
     reply?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
   } = {},
 ) {
@@ -59,12 +61,15 @@ async function open(
   const calls: Call[] = [];
   const models = more.models ?? ["m1", "m2"];
   const host = {
+    events: more.stream,
     call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
       calls.push({ method, path, body });
       const given = more.reply?.({ method, path, body });
       if (given) return await given;
       if (method === "GET" && path === "/status")
         return turn(more.status) ?? { status: 200, body: { extensions: [{ id: "pluxy/claude" }] } };
+      if (method === "GET" && path === "/usage?since=7d")
+        return { status: 200, body: { total_requests: 0, success_count: 0, models: [] } };
       if (method === "GET" && path.startsWith("/usage?"))
         return turn(more.usage) ?? { status: 200, body: { total_requests: 0, success_count: 0, models: [] } };
       if (method === "GET" && path.startsWith("/usage/events?"))
@@ -101,6 +106,7 @@ async function open(
   } as unknown as Host;
   const kit = {
     host,
+    events: createEventHub(host),
     api: api(host),
     themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
     unauthorized: () => {},
@@ -416,6 +422,79 @@ test("when the status cannot be read, the hero does not say Serving: it says Not
   expect(controls(page.root, "Try again")).toHaveLength(1);
 });
 
+test("an account's page says In use while its requests run, like Accounts, and folds repeated requests into one line", async () => {
+  const mine = account({ id: "acc-1", label: "Main" });
+  const other = account({ id: "acc-2", label: "Spare" });
+  const event = (seq: number, at: number) => ({
+    seq,
+    id: `t${seq}`,
+    timestamp: new Date(at).toISOString(),
+    model: "m1",
+    provider: "pluxy/claude",
+    account: "acc-1",
+    latency_ms: 300,
+    failed: false,
+  });
+  const opened = (at: number) =>
+    open(mine, undefined, {
+      reply: ({ method, path }) =>
+        method === "GET" && path === "/accounts"
+          ? { status: 200, body: { accounts: [mine, other] } }
+          : undefined,
+      events: [{ status: 200, body: { events: [event(3, at), event(2, at), event(1, at)], more: false } }],
+    });
+  const heroOf = (page: { root: FakeNode }) => {
+    const hero = parts(page.root, "account-opening")[0];
+    return hero && parts(hero, "state-chip")[0]?.textContent;
+  };
+  const busy = await opened(Date.now());
+  expect(heroOf(busy)).toBe("In use");
+  expect(parts(busy.root, "request-row").map((n) => n.textContent)).toEqual([
+    expect.stringContaining("m1 ×3"),
+  ]);
+  await busy.unmount();
+  const idle = await opened(Date.now() - 3_600_000);
+  expect(heroOf(idle)).toBe("Serving");
+});
+
+test("an account's page says Next by every account's requests, like Accounts, not by its own", async () => {
+  const mine = account({ id: "acc-1", label: "Main" });
+  const other = account({ id: "acc-2", label: "Spare" });
+  const week = (name: string) => ({
+    total_requests: 9,
+    success_count: 9,
+    models: [{ name, total_requests: 9, success_count: 9, failure_count: 0, success_rate: 1 }],
+  });
+  const plan = (model: string, ids: string[]) => ({
+    model,
+    strategy: "fill-first",
+    affinity: false,
+    order: ids.map((id, i) => ({
+      id,
+      account: id,
+      provider: "pluxy/claude",
+      model,
+      priority: -i,
+      pick: "fill-first",
+    })),
+    left_out: [],
+  });
+  const replies: Record<string, unknown> = {
+    "/accounts": { accounts: [mine, other] },
+    "/usage?since=7d": week("shared"),
+    "/usage?since=7d&account=acc-1": week("own"),
+    "/route?model=shared": plan("shared", ["acc-1", "acc-2"]),
+    "/route?model=own": plan("own", ["acc-2", "acc-1"]),
+  };
+  const page = await open(mine, undefined, {
+    reply: ({ path }) => (path in replies ? { status: 200, body: replies[path] } : undefined),
+  });
+  await act(painted);
+  const status = parts(page.root, "account-status")[0];
+  expect(status?.textContent).toBe("Next");
+  expect(status?.attributes.find((x) => x.name === "title")?.value).toBe("Next for shared");
+});
+
 test("a week and latest requests never read each say so, with Try again; core's error is not the text", async () => {
   const page = await open(account(), undefined, { usage: [hiccup], events: [hiccup] });
   expect(page.text()).toContain("Could not read this week's requests.");
@@ -531,95 +610,6 @@ test("resetLabel formats weekday and clock with relative countdown, date beyond 
   expect(resetLabel({ id: "5h" }, now)).toBeUndefined();
 });
 
-test("paceOf places the even-burn tick and shows a sentence only when pace runs out before reset", () => {
-  const now = new Date(2026, 10, 27, 15, 0, 0).getTime();
-  const fiveH = 5 * 3600;
-  const fast = paceOf(
-    { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 85 },
-    now,
-  );
-  expect(fast?.kind).toBe("fast");
-  expect(fast?.showTick).toBe(true);
-  expect(fast?.evenLeft).toBeCloseTo(40, 1);
-  const runsOut = now + 31 * 60_000;
-  expect(fast?.text).toBe(
-    `At this pace it runs out at ${formatTime(runsOut, "clock")}, 1h 29m before it resets.`,
-  );
-
-  const ok = paceOf(
-    { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 25 },
-    now,
-  );
-  expect(ok?.kind).toBe("ok");
-  expect(ok?.showTick).toBe(true);
-  expect(ok?.text).toBeUndefined();
-
-  const unused = paceOf(
-    { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 0 },
-    now,
-  );
-  expect(unused?.kind).toBe("even");
-  expect(unused?.text).toBeUndefined();
-
-  const justStarted = paceOf(
-    {
-      id: "5h",
-      window_seconds: fiveH,
-      resets_at: Math.floor((now + fiveH * 1000 - 60_000) / 1000),
-      used_percent: 10,
-    },
-    now,
-  );
-  expect(justStarted?.kind).toBe("even");
-  expect(justStarted?.text).toBeUndefined();
-
-  const underMinute = paceOf(
-    { id: "1h", window_seconds: 3600, resets_at: Math.floor((now + 15 * 60_000) / 1000), used_percent: 76 },
-    now,
-  );
-  expect(underMinute?.kind).toBe("fast");
-  expect(underMinute?.text).toBe("At this pace it runs out within a minute of the reset.");
-
-  const shortWindow = paceOf(
-    { id: "5m", window_seconds: 300, resets_at: Math.floor((now + 2 * 60_000) / 1000), used_percent: 80 },
-    now,
-  );
-  expect(shortWindow?.kind).toBe("fast");
-  expect(shortWindow?.text).toBe(
-    `At this pace it runs out at ${formatTime(now, "clock")}, 2m before it resets.`,
-  );
-
-  const shortWindowJustStarted = paceOf(
-    { id: "5m", window_seconds: 300, resets_at: Math.floor((now + 285_000) / 1000), used_percent: 40 },
-    now,
-  );
-  expect(shortWindowJustStarted?.kind).toBe("even");
-  expect(shortWindowJustStarted?.text).toBeUndefined();
-
-  expect(
-    paceOf(
-      {
-        id: "5h",
-        window_seconds: fiveH,
-        resets_at: Math.floor((now + 2 * 3600_000) / 1000),
-        used_percent: 100,
-      },
-      now,
-    ),
-  ).toBeUndefined();
-  expect(
-    paceOf(
-      {
-        id: "5h",
-        window_seconds: fiveH,
-        resets_at: Math.floor((now + 2 * 3600_000) / 1000),
-        unlimited: true,
-      },
-      now,
-    ),
-  ).toBeUndefined();
-});
-
 test("limitTitle keeps scoped labels and isBalanceLimit formats USD credits without a bar", () => {
   expect(limitTitle({ id: "5h", window_seconds: 5 * 3600 })).toBe("5-hour limit");
   expect(
@@ -650,7 +640,7 @@ test("a balance in another unit, such as Codex credits, shows its amount and uni
   expect(isBalanceLimit({ id: "c", remaining: 3, limit: 10, unit: "credits" })).toBe(false);
 });
 
-test("the page renders the header mark, plan pill, full-width limits with pace and resets, and balance", async () => {
+test("the page renders the header mark, plan pill, full-width limits with resets, and balance", async () => {
   const now = Date.now();
   const fiveH = 5 * 3600;
   const quota = {
@@ -701,19 +691,14 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
     expect.arrayContaining(["How pluxy uses it", "Quota", "This week"]),
   );
   expect(meters(page.root)).toEqual([
-    ["5-hour limit: 18% left", "18%", "2h"],
-    ["Weekly limit: 80% left", "80%", "3d"],
+    ["5-hour limit: 18% left", "18%", formatTime(now + 2 * 3600_000, "clock")],
+    ["Weekly limit: 80% left", "80%", formatTime(now + 3 * 86_400_000, "weekday")],
   ]);
-  expect(page.text()).toContain("At this pace it runs out");
-  expect(page.text()).not.toContain("At this pace it lasts until reset.");
+  expect(page.text()).not.toMatch(/at this pace|runs out (at|in|within) /i);
   expect(page.text()).toContain("$42.10 left");
-  const paceLines = all(page.root, "p").filter((n) =>
-    n.attributes.some((a) => a.name === "class" && a.value === "account-limit-pace"),
-  );
-  expect(paceLines).toHaveLength(1);
 });
 
-test("an exhausted account keeps both limits and makes no pace predictions", async () => {
+test("an exhausted account keeps both limits", async () => {
   const now = Date.now();
   const hour = 3600_000;
   const reset = (hours: number) => Math.floor((now + hours * hour) / 1000);
@@ -733,10 +718,9 @@ test("an exhausted account keeps both limits and makes no pace predictions", asy
   );
   expect(page.text()).toContain("Limit used up");
   expect(meters(page.root)).toEqual([
-    ["5-hour limit: 0% left", "0%", "1h"],
-    ["Weekly limit: 10% left", "10%", "3d"],
+    ["5-hour limit: 0% left", "0%", formatTime(now + hour, "clock")],
+    ["Weekly limit: 10% left", "10%", formatTime(now + 72 * hour, "weekday")],
   ]);
-  expect(page.text()).not.toContain("At this pace it runs out");
   expect(page.text()).not.toContain("Running out fast");
 });
 
@@ -1327,4 +1311,90 @@ test("a Claude subscription without readable quota windows shows why no percenta
   expect(page.text()).toContain("No readable usage limits");
   expect(page.text()).not.toContain("Quota checked");
   expect(page.changes()).toEqual([]);
+});
+
+const usageReads = [
+  "/accounts",
+  "/usage/events?before=0&limit=30&since=7d&account=acc-1",
+  "/usage?since=7d&account=acc-1",
+];
+const wholePage = [...usageReads, "/chains", "/packages", "/status"].sort();
+
+async function followed(reply?: (call: Call) => Reply<unknown> | undefined) {
+  jest.useFakeTimers();
+  let send: ((event: CoreEvent) => void) | undefined;
+  let disconnect: (() => void) | undefined;
+  const page = await open(account(), undefined, {
+    reply,
+    stream(_types, on, ended) {
+      send = on;
+      disconnect = ended;
+      return () => {
+        send = undefined;
+      };
+    },
+  });
+  const emit = async (type: string) => {
+    await act(async () => send?.({ type, id: 1, at: new Date().toISOString() }));
+    await settle();
+  };
+  const tick = async () => {
+    page.calls.length = 0;
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+    });
+    await settle();
+    return page.calls
+      .map((c) => c.path)
+      .filter((path) => wholePage.includes(path))
+      .sort();
+  };
+  return { ...page, emit, tick, disconnect: () => act(async () => disconnect?.()) };
+}
+
+test("while core's events arrive, the page reads its setup again only after one says it changed", async () => {
+  const page = await followed();
+  await page.emit("ready");
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual(usageReads);
+  for (const type of ["package.changed", "config.changed", "link.changed", "core.started"]) {
+    await page.emit(type);
+    expect(await page.tick()).toEqual(wholePage);
+    expect(await page.tick()).toEqual(usageReads);
+  }
+});
+
+test("a change that no event reports still shows within a minute of the setup's last read", async () => {
+  const page = await followed();
+  await page.emit("ready");
+  const rounds = [];
+  for (let i = 0; i < 8; i++) rounds.push((await page.tick()).length);
+  expect(rounds).toEqual([6, 3, 3, 3, 3, 3, 6, 3]);
+});
+
+test("without core's events every round reads the whole page, and so does the first one after they return", async () => {
+  const page = await followed();
+  await page.emit("ready");
+  await page.tick();
+  expect(await page.tick()).toEqual(usageReads);
+  await page.disconnect();
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual(wholePage);
+  await page.emit("ready");
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual(usageReads);
+});
+
+test("a setup read that failed is tried again on the next round", async () => {
+  let broken = false;
+  const page = await followed(({ path }) => (broken && path === "/packages" ? hiccup : undefined));
+  await page.emit("ready");
+  await page.tick();
+  broken = true;
+  await page.emit("package.changed");
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual([...usageReads, "/packages"].sort());
+  broken = false;
+  await page.tick();
+  expect(await page.tick()).toEqual(usageReads);
 });

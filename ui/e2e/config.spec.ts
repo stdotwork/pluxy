@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
 import type { ConfigHistoryEntry } from "../kit/api/config";
+import type { LocalDetail, NetworkStatus } from "../kit/api/network";
 import type { CoreSettings } from "../kit/api/settings";
 import { measureContrast } from "./contrast";
 import {
@@ -918,6 +919,45 @@ test("a new port applies at once: the page says where pluxy answers now, and con
   });
   expect(back.status).toBe(200);
   expect((await settings()).listen).toBe(active);
+});
+
+test("opened to other computers, pluxy offers them the address core reports, never 0.0.0.0", async ({
+  page,
+}) => {
+  const active = (await settings()).listen;
+  const everywhere = active.replace(/^127\.0\.0\.1:/, "0.0.0.0:");
+  const home = active.replace(/^127\.0\.0\.1:/, "http://192.168.1.20:");
+  await page.route("**/v0/management/network", async (route) => {
+    const response = await route.fetch().catch(() => undefined);
+    if (!response) return route.abort();
+    const json = (await response.json()) as NetworkStatus;
+    for (const m of json.methods)
+      if (m.id === "local" && (m.detail as LocalDetail).listen === everywhere)
+        m.addresses = [{ url: home, kind: "home" }];
+    await route.fulfill({ response, json });
+  });
+  await openPanel(page, core, "/panel/#/settings/network");
+  await signIn(page, core);
+  await page.getByRole("switch", { name: "Open to other computers", exact: true }).check();
+  await expect.poll(async () => (await settings()).listen_after_restart).toBe(everywhere);
+  await expect(page.getByText(/need the new address\.$/)).toBeVisible();
+  await expect(page.getByRole("button", { name: `Copy ${everywhere}`, exact: true })).toHaveCount(0);
+
+  await row(page, "Address and port").getByRole("button", { name: "Restart pluxy now", exact: true }).click();
+  const listening = () =>
+    settings().then(
+      (s) => s.listen,
+      () => "restarting",
+    );
+  await expect.poll(listening).toBe(everywhere);
+  await expect(page.locator(".network-listen-main strong")).toHaveText(everywhere);
+  await expect(page.getByRole("button", { name: `Copy ${everywhere}`, exact: true })).toHaveCount(0);
+  await expect(page.getByText(`need the new address: ${home}`)).toBeVisible();
+  await expect(page.getByRole("button", { name: `Copy ${home}`, exact: true })).toBeVisible();
+
+  await core.mgmt("PATCH", "/settings", { listen: active });
+  await core.mgmt("POST", "/restart");
+  await expect.poll(listening).toBe(active);
 });
 
 test("turning remote management off while using pluxy from another computer says it would lock the person out, before saving", async ({
