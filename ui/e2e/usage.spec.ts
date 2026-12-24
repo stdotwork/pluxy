@@ -325,7 +325,7 @@ test("Usage keeps price fields together on desktop and chart dates apart on a ph
   await expect(prices.getByRole("button", { name: "Save price" })).toBeVisible();
   expect(await prices.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   const chart = page.locator('[data-part="usage-chart"]');
-  const bars = chart.getByRole("img");
+  const bars = chart.locator(".chart-bar");
   await expect(bars).toHaveCount(8);
   await expect(bars.last()).toContainText("Today");
   await expect
