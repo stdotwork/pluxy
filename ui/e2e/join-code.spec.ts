@@ -199,6 +199,47 @@ for (const size of SIZES) {
       await expect(modal.getByRole("button", { name: "Add a computer" })).toBeFocused();
     });
 
+    test("by keyboard, a control on the page that goes away with its row hands the focus to Add a computer", async ({
+      page,
+    }) => {
+      const modal = await openDevices(page, home);
+      const add = modal.getByRole("button", { name: "Add a computer" });
+      const answer = async (name: string, press: "Approve" | "Decline") => {
+        await home.mgmt("POST", "/devices/linking", {});
+        expect((await other.mgmt("POST", "/link", { address: home.base, name })).status).toBe(202);
+        const row = modal.getByRole("article", { name: `Link request from ${name}` });
+        await expect(row).toBeVisible();
+        await tabTo(page, row.getByRole("button", { name: press }), "Shift+Tab");
+        await page.keyboard.press("Enter");
+        await expect(row).toHaveCount(0);
+        await expect(add).toBeFocused();
+      };
+      await tabTo(page, add);
+      await answer("desk", "Decline");
+      expect(await linkState()).toBe("none");
+      const stop = async () => {
+        await tabTo(page, modal.getByRole("button", { name: "Stop", exact: true }), "Shift+Tab");
+        await page.keyboard.press("Enter");
+        await expect(modal.getByText("Taking link requests")).toHaveCount(0);
+        await expect(add).toBeFocused();
+      };
+      await stop();
+      await expect(modal.getByText("Not linked")).toBeVisible();
+      await answer("laptop", "Approve");
+      await expect(modal.getByRole("button", { name: /^laptop/ })).toBeVisible();
+      expect(await linkState()).toBe("linked");
+
+      await joinCode(2);
+      await tabTo(page, modal.getByRole("button", { name: "Revoke" }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await tabTo(page, modal.getByRole("button", { name: "Yes, revoke" }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(modal.getByText("Join code for 2 computers")).toHaveCount(0);
+      await expect(add).toBeFocused();
+
+      await stop();
+    });
+
     test("by keyboard, linking shows its whole progress message and then a whole focus ring", async ({
       page,
     }) => {
