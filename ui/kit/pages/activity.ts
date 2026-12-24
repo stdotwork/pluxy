@@ -242,7 +242,7 @@ export interface Story {
   reason?: { text: string; order: boolean };
   noServe?: boolean;
   given?: string;
-  next?: { kind: "account" | "signIn"; account: string } | { kind: "log" };
+  next?: { kind: "account"; account: string } | { kind: "signIn"; accounts: string[] } | { kind: "log" };
 }
 
 const backAt = (l: UsageLeftOut, now: number) => {
@@ -373,8 +373,9 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   } else if (leftOut.length > 0) {
     const timed = leftOut.filter((l) => backAt(l, now) !== undefined);
     const until = timed[0] && backAt(timed[0], now);
+    const someBack = leftOut.some((l) => l.until && backAt(l, now) === undefined);
     say(
-      timed[0] && until !== undefined && timed.length > 1
+      timed[0] && until !== undefined && timed.length > 1 && !someBack
         ? t("noAccountBack", { account: name(timed[0].account), when: backWhen(until, now) })
         : t("noAccount"),
     );
@@ -390,9 +391,9 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   if (paused && tried.length > 0) say(t("paused"));
   story.leftOut = leftOut.map((l) => ({ account: name(l.account), text: leftOutText(l, now) }));
   const last = tried[tried.length - 1];
-  const signedOut = leftOut.find((l) => l.state === "needs_login");
+  const signedOut = leftOut.filter((l) => l.state === "needs_login").map((l) => l.account);
   if (last) story.next = { kind: "account", account: last.account };
-  else if (signedOut) story.next = { kind: "signIn", account: signedOut.account };
+  else if (signedOut.length > 0) story.next = { kind: "signIn", accounts: signedOut };
   else story.next = { kind: "log" };
   return story;
 }

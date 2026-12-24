@@ -313,7 +313,7 @@ test("a request no account could take lists each account left out, and why", () 
     "x: turned off",
     "o: not used, because pluxy moves between a subscription and an API key only in a fallback",
   ]);
-  expect(s.next).toEqual({ kind: "signIn", account: "b" });
+  expect(s.next).toEqual({ kind: "signIn", accounts: ["b"] });
 });
 
 test("a request with no attempt and nothing left out says what went wrong, by its code", () => {

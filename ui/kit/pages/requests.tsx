@@ -13,7 +13,7 @@ import {
   tryAgainWord,
   useNaming,
 } from "../parts";
-import { usePrivacy } from "../privacy";
+import { accountIdentities, usePrivacy } from "../privacy";
 import { isUnanswered, usePageRefresh, useRefreshSource, useSettling, useTurned } from "../refresh";
 import { useSave } from "../save";
 import { isInView } from "../scroll";
@@ -886,6 +886,7 @@ export function RequestsPage() {
                 idOf={idOf}
                 editable={editable}
                 signIn={signIn}
+                identities={accounts.data?.accounts.flatMap(accountIdentities)}
                 keys={keys.data?.keys}
                 packages={packages.data?.packages}
                 trace={traceMode(opened, requestLog)}

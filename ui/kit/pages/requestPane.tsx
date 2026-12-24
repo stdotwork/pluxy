@@ -123,6 +123,7 @@ export function RequestPane(props: {
   idOf: (account: string) => string;
   editable: (account: string) => boolean;
   signIn: (account: string) => SignIn | undefined;
+  identities?: string[];
   keys?: ClientKey[];
   packages?: Package[];
   trace: "link" | "text";
@@ -132,6 +133,7 @@ export function RequestPane(props: {
   onStep?: (by: -1 | 1) => void;
 }) {
   const p = usePrivacy();
+  const reasonGiven = p.masker(props.identities);
   const ref = useRef<HTMLElement>(null);
   const e = props.event;
   const name = props.name;
@@ -149,7 +151,10 @@ export function RequestPane(props: {
   const lines = decision ? story.rest : story.lines;
   const cost = costTile(e);
   const path = shownPath(e);
-  const signedOut = story.next?.kind === "signIn" ? story.next.account : undefined;
+  const signedOut =
+    story.next?.kind === "signIn"
+      ? story.next.accounts.find((a) => props.signIn(a) !== undefined)
+      : undefined;
   const signIn = signedOut === undefined ? undefined : props.signIn(signedOut);
   useLayoutEffect(() => {
     const pane = ref.current;
@@ -214,7 +219,7 @@ export function RequestPane(props: {
         {lines.map((line) => (
           <p key={line}>{line}</p>
         ))}
-        {story.given && <p class="request-reason">{t("given", { reason: p.text(story.given) })}</p>}
+        {story.given && <p class="request-reason">{t("given", { reason: reasonGiven(story.given) })}</p>}
         {story.noServe && (
           <NoServeHelp model={e.model} name={props.choiceName} idOf={props.idOf} editable={props.editable} />
         )}
@@ -259,7 +264,7 @@ export function RequestPane(props: {
           </LinkButton>
         </p>
       )}
-      {story.next?.kind === "log" && e.id && (
+      {(story.next?.kind === "log" || (story.next?.kind === "signIn" && !signIn)) && e.id && (
         <p class="request-next">
           <LinkButton size="small" href={traceLogAddress(e.id)}>
             {t("openLog")}
