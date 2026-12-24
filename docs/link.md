@@ -451,7 +451,8 @@ account is this pluxy's own again, refreshed here:
   cancelled;
 - a new sign-in to the account (`pluxy account login`, or putting a sign-in on it when a new one turns
   out to be for it): the move is cancelled, and the sign-in's reply says so (`move_cancelled`). An
-  account that goes to the home by itself then goes again, with the new sign-in.
+  account that goes to the home by itself then goes again, with the new sign-in. `pluxy setup use-sign-in`
+  never cancels a move someone asked for: it refuses and says how to finish or cancel it.
 
 The device sends a move only while the account is still in it, so a move cancelled before it is
 sent sends nothing. One cancelled while it is on its way does not count as done: when the home took

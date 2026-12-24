@@ -142,3 +142,53 @@ func TestASignInAgainKeptHereNoLongerGoesHome(t *testing.T) {
 		})
 	}
 }
+
+func TestASignInHeldHereGoesHomeOnlyWhenLetGoAndNobodyKeptIt(t *testing.T) {
+	keep := func(m *Manager) error { return second(m.SetOnlyHere("mine", true)) }
+	for name, c := range map[string]struct {
+		meanwhile func(*testing.T, *Manager) error
+		home      string
+	}{
+		"nothing happened":        {func(*testing.T, *Manager) error { return nil }, "home-1"},
+		"signed in again":         {func(t *testing.T, m *Manager) error { return signInHeld(t, m, LoginRequest{Reauth: true}) }, "home-1"},
+		"sent home by the person": {func(_ *testing.T, m *Manager) error { return second(m.SetOnlyHere("mine", false)) }, "home-1"},
+		"kept by the person":      {func(_ *testing.T, m *Manager) error { return keep(m) }, ""},
+		"signed in again to keep": {func(t *testing.T, m *Manager) error {
+			return signInHeld(t, m, LoginRequest{Reauth: true, OnlyHere: true})
+		}, ""},
+		"the setup failed":       {func(_ *testing.T, m *Manager) error { m.DropHolds(); return nil }, ""},
+		"linked to another home": {func(_ *testing.T, m *Manager) error { return m.SetLeaseHome("home-2") }, ""},
+		"unlinked":               {func(_ *testing.T, m *Manager) error { return m.SetLeaseHome("") }, ""},
+		"removed and added to keep": {func(t *testing.T, m *Manager) error {
+			return errors.Join(m.Remove("mine"), signInHeld(t, m, LoginRequest{OnlyHere: true}))
+		}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := deviceManager(t)
+			if err := signInHeld(t, m, LoginRequest{HoldHere: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := m.ToHome(); len(got) != 0 {
+				t.Fatalf("a held sign-in goes to the home already: %+v", got)
+			}
+			if err := c.meanwhile(t, m); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.LetGo("mine"); err != nil {
+				t.Fatal(err)
+			}
+			if r, ok := m.Record("mine"); !ok || r.ToHome != c.home {
+				t.Fatalf("let go, the account goes to home %q, want %q", r.ToHome, c.home)
+			}
+		})
+	}
+}
+
+func signInHeld(t *testing.T, m *Manager, req LoginRequest) error {
+	t.Helper()
+	req.Account.ID = "mine"
+	if v := runLoginTo(t, m, req); v.State != LoginDone {
+		return v.Error
+	}
+	return nil
+}

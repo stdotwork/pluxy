@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -64,7 +65,7 @@ func (c *Core) moveAccountToHome(ctx context.Context, id string, start func(id, 
 		return management.MoveToHomeReply{}, link.ErrNotLinked
 	}
 	if rec, ok := c.creds.Record(id); ok && rec.Home == s.Home.CoreID {
-		return management.MoveToHomeReply{Account: id, Home: *s.Home}, nil
+		return management.MoveToHomeReply{Account: cmp.Or(rec.HomeID, id), Home: *s.Home}, nil
 	}
 	if s.Connection != management.ConnectionOnline {
 		return management.MoveToHomeReply{}, fmt.Errorf("%w: the home is not online, so nothing was moved", link.ErrUnreachable)

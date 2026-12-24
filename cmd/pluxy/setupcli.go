@@ -171,6 +171,9 @@ func setupCommands() []command {
 					if r.Problem != "" {
 						x.printf("problem: %s\n", x.cell(r.Problem))
 					}
+					if r.Note != "" {
+						x.printf("%s\n", x.cell(r.Note))
+					}
 				})
 			},
 		},

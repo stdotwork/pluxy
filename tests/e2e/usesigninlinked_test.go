@@ -65,12 +65,13 @@ func (c *linkedSignInCore) useSignIn(t *testing.T, onlyHere bool) (int, mgmt.Sig
 	return code, out.SignInMoved, out.Error.Message
 }
 
-func (c *linkedSignInCore) takes(t *testing.T, onlyHere bool) {
+func (c *linkedSignInCore) takes(t *testing.T, onlyHere bool) mgmt.SignInMoved {
 	t.Helper()
 	code, out, refused := c.useSignIn(t, onlyHere)
 	if code != http.StatusOK || out.Account == "" || out.Connected == nil || out.Problem != "" {
 		t.Fatalf("use-sign-in with only_here %v = %d %+v %s, want it taken and Codex connected", onlyHere, code, out, refused)
 	}
+	return out
 }
 
 func (c *linkedSignInCore) writeOlderAuth(t *testing.T, b []byte) {
@@ -102,7 +103,7 @@ func (c *linkedSignInCore) codexAddOn(t *testing.T, verb string) {
 	}
 }
 
-func (c *linkedSignInCore) failsToConnect(t *testing.T, onlyHere bool) {
+func (c *linkedSignInCore) failsToConnect(t *testing.T, onlyHere bool) mgmt.SignInMoved {
 	t.Helper()
 	c.codexAddOn(t, "disable")
 	defer c.codexAddOn(t, "enable")
@@ -110,6 +111,7 @@ func (c *linkedSignInCore) failsToConnect(t *testing.T, onlyHere bool) {
 	if code != http.StatusOK || out.Account != usedSignInAccount || out.Connected != nil || !strings.Contains(out.Problem, "could not point codex at pluxy") {
 		t.Fatalf("use-sign-in with the Codex add-on off = %d %+v %s, want the sign-in taken and a problem", code, out, refused)
 	}
+	return out
 }
 
 func linkedSignInCores(t *testing.T) (home, dev *linkedSignInCore) {
@@ -208,18 +210,86 @@ func TestUsingASignInOnlyHereKeepsItsAccountOnThisComputer(t *testing.T) {
 	}
 }
 
-func TestANewSignInWhoseToolCouldNotBeConnectedStaysOnTheDevice(t *testing.T) {
+func TestANewSignInWhoseToolCouldNotBeConnectedStaysUntilThePersonSendsIt(t *testing.T) {
 	t.Parallel()
 	home, dev := linkedSignInCores(t)
+	send := "pluxy account set " + usedSignInAccount + " only_here=false"
 
 	dev.writeAuth(t, codexAuthJSON("first"))
-	dev.failsToConnect(t, false)
+	if out := dev.failsToConnect(t, false); !strings.Contains(out.Note, send) {
+		t.Fatalf("the reply's note is %q, want it to say how to send the account home", out.Note)
+	}
 	dev.wantOnlyHere(t, true, "a new sign-in, with Codex not connected")
 
+	r := dev.cli(t, "setup", "use-sign-in", "codex")
+	if r.code != 0 || !strings.Contains(r.stdout, "now goes through pluxy") || !strings.Contains(r.stdout, send) {
+		t.Fatalf("pluxy setup use-sign-in codex after a failed one: %+v, want Codex connected and how to send the account home", r)
+	}
 	dev.writeAuth(t, codexAuthJSONOf(otherSignInEmail, "other"))
-	dev.takes(t, false)
+	if out := dev.takes(t, false); out.Note != "" {
+		t.Errorf("a new sign-in that goes to the home has the note %q, want none", out.Note)
+	}
 	lendsBack(t, home.linkCore, dev.linkCore, otherSignInAccount)
+	dev.wantOnlyHere(t, true, "a sign-in used again after its setup failed")
 	if got := home.sources(t)[usedSignInAccount]; got != "" {
 		t.Fatalf("the home has the account whose setup failed, as %q", got)
 	}
+
+	if r := dev.cli(t, strings.Fields(send)[1:]...); r.code != 0 {
+		t.Fatalf("%s: %+v", send, r)
+	}
+	lendsBack(t, home.linkCore, dev.linkCore, usedSignInAccount)
+}
+
+func TestUsingANewerSignInDoesNotCancelAPendingMove(t *testing.T) {
+	t.Parallel()
+	home, dev := startLinkedSignInCore(t), startLinkedSignInCore(t)
+	installClientAddOns(t, dev.linkCore.base, "codex")
+	front := frontHome(t, home.linkCore.base)
+	linkDevice(t, linkCore{base: front.URL, state: home.state, env: home.env}, dev.linkCore)
+	online(t, dev.linkCore)
+
+	first := codexAuthJSON("first")
+	dev.writeAuth(t, first)
+	dev.takes(t, true)
+	front.fail.Store("502")
+	if code, _, errCode := moveToHome(t, dev.linkCore, usedSignInAccount); code != http.StatusBadGateway || errCode != "move_pending" {
+		t.Fatalf("a move whose reply was lost: %d %s, want 502 move_pending", code, errCode)
+	}
+
+	newer := codexAuthJSON("newer")
+	time.Sleep(20 * time.Millisecond)
+	dev.writeAuth(t, newer)
+	for _, onlyHere := range []bool{false, true} {
+		code, out, refused := dev.useSignIn(t, onlyHere)
+		if code != http.StatusConflict || !strings.Contains(refused, "then try again") || !strings.Contains(refused, "pluxy account login "+usedSignInAccount) {
+			t.Fatalf("use-sign-in with only_here %v during a pending move = %d %+v %q, want 409 saying what to do", onlyHere, code, out, refused)
+		}
+	}
+	if m, _ := dev.moving(t, usedSignInAccount); m == nil || dev.storedAccess(t, usedSignInAccount) != accessOf(t, first) {
+		t.Fatalf("after the refusals the account is moving %+v; want its move and its sign-in as they were", m)
+	}
+	if b, err := os.ReadFile(dev.authPath()); err != nil || string(b) != string(newer) {
+		t.Fatalf("auth.json after the refusals = %q, %v; want it untouched", b, err)
+	}
+
+	dev.writeAuth(t, codexAuthJSONOf(otherSignInEmail, "other"))
+	dev.takes(t, true)
+	if code, _, errCode := moveToHome(t, dev.linkCore, otherSignInAccount); errCode != "move_pending" {
+		t.Fatalf("a move whose reply was lost: %d %s, want move_pending", code, errCode)
+	}
+	file := filepath.Join(t.TempDir(), "auth.json")
+	if err := os.WriteFile(file, codexAuthJSONOf(otherSignInEmail, "imported"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := dev.cli(t, "account", "import", file); r.code != 0 || !strings.Contains(r.stdout, "its pending move to your home was cancelled") {
+		t.Fatalf("pluxy account import during a pending move: %+v, want it to say that the move was cancelled", r)
+	}
+	dev.writeAuth(t, newer)
+
+	front.fail.Store("")
+	home.stop()
+	home.start(t)
+	lendsBack(t, home.linkCore, dev.linkCore, usedSignInAccount)
+	dev.takes(t, false)
 }

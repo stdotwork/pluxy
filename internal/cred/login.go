@@ -70,6 +70,7 @@ type LoginRequest struct {
 	Reauth        bool
 	LoginProxyURL string
 	OnlyHere      bool
+	HoldHere      bool
 }
 
 type LoginView struct {
@@ -95,6 +96,7 @@ type login struct {
 	name, extension     string
 	reauth              bool
 	onlyHere, toHome    bool
+	holdHere            bool
 	fromFile            bool
 	registration        string
 	label               string
@@ -176,7 +178,7 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	if err := checkLoginInputs(info.ID, info.LoginMethods[mi], req.Input); err != nil {
 		return LoginView{}, err
 	}
-	l := &login{account: id, extension: ext, method: req.Method, reauth: req.Reauth, onlyHere: req.OnlyHere, fromFile: takesFile(info.LoginMethods[mi], req.Input),
+	l := &login{account: id, extension: ext, method: req.Method, reauth: req.Reauth, onlyHere: req.OnlyHere, holdHere: req.HoldHere, fromFile: takesFile(info.LoginMethods[mi], req.Input),
 		fields: req.Account, label: req.Label, first: make(chan struct{}), state: LoginPending}
 	m.mu.Lock()
 	m.dropOldLogins()
@@ -364,7 +366,7 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 		label = g.Label
 	}
 	rec, err := m.createLogin(Record{ID: l.account, Extension: l.extension, State: StateActive, Label: label, Named: l.label != "", ProviderLabel: g.Label,
-		Identity: g.Identity, Account: fields, Credential: *g.Credential, FromFile: l.fromFile}, l.onlyHere)
+		Identity: g.Identity, Account: fields, Credential: *g.Credential, FromFile: l.fromFile}, l)
 	if err != nil {
 		return err
 	}
@@ -376,13 +378,17 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	return nil
 }
 
-func (m *Manager) createLogin(r Record, onlyHere bool) (Record, error) {
+func (m *Manager) createLogin(r Record, l *login) (Record, error) {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
-	if !onlyHere {
+	if !l.onlyHere && !l.holdHere {
 		r.ToHome = m.leaseHome
 	}
-	return m.store.Create(r)
+	next, err := m.store.Create(r)
+	if err == nil && l.holdHere && !l.onlyHere {
+		m.hold(next)
+	}
+	return next, err
 }
 
 func (r *Record) take(g *protocol.Grant) {
@@ -408,6 +414,9 @@ func (m *Manager) signInAgain(l *login, id, registration string, g *protocol.Gra
 		if err := sameIdentity(cur, g); err != nil {
 			log.Printf("credentials: new login to account %s refused: %v", route.LogName(cur.ID, cur.Name()), err)
 			return false, err
+		}
+		if l.onlyHere {
+			m.dropHold(id)
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.take(g)

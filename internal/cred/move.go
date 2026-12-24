@@ -91,9 +91,55 @@ func (m *Manager) which(match func(Record) bool) []Record {
 
 var ErrNoHome = errors.New("this pluxy is linked to no home")
 
+type heldSignIn struct {
+	registration, home string
+}
+
+func (m *Manager) hold(r Record) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.held[r.ID] = heldSignIn{registration: r.Registration, home: m.leaseHome}
+}
+
+func (m *Manager) dropHold(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.held, id)
+}
+
+func (m *Manager) DropHolds() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	clear(m.held)
+}
+
+func (m *Manager) LetGo(id string) error {
+	m.leaseMu.Lock()
+	defer m.leaseMu.Unlock()
+	for {
+		cur, ok := m.store.Get(id)
+		m.mu.Lock()
+		held := m.held[id]
+		m.mu.Unlock()
+		if !ok || cur.Home != "" || cur.Moving != nil || m.leaseHome == "" || held != (heldSignIn{registration: cur.Registration, home: m.leaseHome}) {
+			return nil
+		}
+		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) { r.ToHome = m.leaseHome })
+		if errors.Is(err, ErrStale) {
+			continue
+		}
+		if err == nil {
+			m.dropHold(id)
+			m.changed()
+		}
+		return err
+	}
+}
+
 func (m *Manager) SetOnlyHere(id string, only bool) (Record, error) {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
+	m.dropHold(id)
 	if only {
 		return m.setToHome(id, "")
 	}

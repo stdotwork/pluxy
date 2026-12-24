@@ -26,7 +26,7 @@ var (
 type homeBound struct {
 	c      *Core
 	wake   chan struct{}
-	moving sync.Mutex
+	moving chan struct{}
 
 	mu     sync.Mutex
 	stays  map[string]stay
@@ -40,8 +40,22 @@ type stay struct {
 }
 
 func newHomeBound(c *Core) *homeBound {
-	return &homeBound{c: c, wake: make(chan struct{}, 1), stays: map[string]stay{}}
+	return &homeBound{c: c, wake: make(chan struct{}, 1), moving: make(chan struct{}, 1), stays: map[string]stay{}}
 }
+
+func (h *homeBound) claim(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case h.moving <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (h *homeBound) release() { <-h.moving }
 
 func (h *homeBound) poke() {
 	if h == nil {
@@ -122,8 +136,10 @@ func (h *homeBound) resendPending(ctx context.Context, home management.LinkHome)
 }
 
 func (h *homeBound) sendAgain(ctx context.Context, r cred.Record, home management.LinkHome) {
-	h.moving.Lock()
-	defer h.moving.Unlock()
+	if h.claim(ctx) != nil {
+		return
+	}
+	defer h.release()
 	if _, err := h.c.creds.InMove(r.ID, home.CoreID, r.Moving.Move); err != nil {
 		return
 	}
@@ -133,8 +149,10 @@ func (h *homeBound) sendAgain(ctx context.Context, r cred.Record, home managemen
 }
 
 func (h *homeBound) moveNow(ctx context.Context, id string) (management.MoveToHomeReply, error) {
-	h.moving.Lock()
-	defer h.moving.Unlock()
+	if err := h.claim(ctx); err != nil {
+		return management.MoveToHomeReply{}, err
+	}
+	defer h.release()
 	h.sending()
 	reply, err := h.c.moveAccountToHome(ctx, id, h.c.creds.StartMove)
 	if errors.As(err, new(*moveRefusedError)) || errors.As(err, new(*movePendingError)) {
@@ -150,8 +168,10 @@ func (h *homeBound) sending() {
 }
 
 func (h *homeBound) send(ctx context.Context, id string) time.Duration {
-	h.moving.Lock()
-	defer h.moving.Unlock()
+	if h.claim(ctx) != nil {
+		return time.Hour
+	}
+	defer h.release()
 	r, ok := h.c.creds.Record(id)
 	if !ok || r.ToHome == "" || r.Home != "" || r.Moving != nil {
 		return time.Hour

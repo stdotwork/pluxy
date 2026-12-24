@@ -771,7 +771,9 @@ prints the account that now holds the sign-in, the tool it connected, and any st
 [`POST /setup/sign-ins/{from}/use`](management-api.md#use-a-sign-in-found-on-this-computer).
 On a computer linked to a home a new account then goes to the home; `--only-here` keeps it here. An account
 pluxy already had goes to the home only if it was going there before, and `--only-here` keeps it here too,
-unless the home already has it (exit 6).
+unless the home already has it (exit 6). A new account whose tool could not be connected stays here, also when
+the command is run again; the command then says how to send it. While a move of the account to the home is
+pending, a newer sign-in is refused (exit 6), and the message says how to finish or cancel the move.
 
 ### `pluxy setup scan`
 

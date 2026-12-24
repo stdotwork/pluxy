@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -157,6 +158,14 @@ func TestKeepingAnAccountHereWhileItsSignInIsBeingTakenWins(t *testing.T) {
 	used := make(chan *httptest.ResponseRecorder, 1)
 	go func() { used <- manageCall(t, h, http.MethodPost, "/setup/sign-ins/codex/use", "") }()
 	waitUntil(t, "the sign-in's account to be added", func() bool { _, ok := c.creds.Record(codexSignInAccount); return ok })
+	if r, _ := c.creds.Record(codexSignInAccount); r.ToHome != "" {
+		t.Errorf("before Codex is connected the stored account goes to home %q, so it would go there after a crash now", r.ToHome)
+	}
+	left, leave := context.WithCancel(context.Background())
+	leave()
+	if _, err := c.homeBound.moveNow(left, codexSignInAccount); !errors.Is(err, context.Canceled) {
+		t.Errorf("a move whose caller has left = %v, want it to stop waiting for the setup", err)
+	}
 	moved := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		moved <- manageCall(t, h, http.MethodPost, "/accounts/"+codexSignInAccount+"/move-to-home", "")
