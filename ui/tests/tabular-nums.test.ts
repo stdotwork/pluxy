@@ -35,9 +35,7 @@ const NUMBER_ELEMENTS = new Set(["time"]);
 const NUMBER_ALLOWLIST: string[] = [
   ".b-meter-reset :: time until a quota limit resets",
   ".accounts-fact-n :: count beside an Accounts filter",
-  ".accounts-section-meta :: account count of a provider section",
-  ".hq-meta :: account count of a Home provider row",
-  ".ha-row-failed :: failed-request count in Home's week",
+  ".serving-words :: account count of a provider",
   "dd :: definition value cell holding a count, an address or a version, not a label",
   "input :: price input, a typed number",
   "li::before :: numeral of a login step counter",

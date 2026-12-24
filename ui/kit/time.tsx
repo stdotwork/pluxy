@@ -52,6 +52,9 @@ export function formatTime(at: Date | number, style: TimeStyle, locale?: string)
   return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat(locale, STYLES[style]).format(d);
 }
 
+export const formatRange = (from: Date | number, to: Date | number, locale?: string): string =>
+  new Intl.DateTimeFormat(locale, STYLES.clock).formatRange(new Date(from), new Date(to));
+
 export function fullTime(d: Date, locale?: string): string {
   return formatTime(d, "full", locale);
 }

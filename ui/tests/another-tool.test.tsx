@@ -262,6 +262,17 @@ test("shows address per API, local vs network reach line, and link to Settings â
   expect(remote.root.textContent).not.toContain("firewall");
 });
 
+test("opened at every address, it gives this computer's own in the base URL and the examples", async () => {
+  for (const [address, own] of [
+    ["http://0.0.0.0:7589", "http://127.0.0.1:7589"],
+    ["http://[::]:7589", "http://[::1]:7589"],
+  ]) {
+    const m = await open(world({ listen: "0.0.0.0:7589", address }));
+    expect(all(m.root, "code")[0]?.textContent).toBe(`${own}/v1`);
+    expect(snippet(m.root)).toContain(`export OPENAI_BASE_URL=${own}/v1`);
+  }
+});
+
 test("shows placeholder before a key is chosen, and Make a key fills every example", async () => {
   const w = world({
     address: "http://127.0.0.1:8317/",

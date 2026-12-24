@@ -227,7 +227,7 @@ export function useFrameSlot(): { slot: FrameSlot; frame: PageFrame | undefined 
 function HeaderMenu(props: { id: string; phone: boolean; open: boolean; onOpen: (open: boolean) => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const { open, onOpen } = props;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const panel = document.getElementById(props.id);
     tabbables(panel ?? document.body)[0]?.focus();

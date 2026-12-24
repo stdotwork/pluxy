@@ -59,6 +59,7 @@ const locales = [
   {
     locale: "en-US",
     request: "2:05:09 PM",
+    line: "2:05 PM",
     end: "back to 2:05 PM today.",
     settings: "The settings from 2:05 PM still serve.",
     hourBar: /^\w{3}, \w{3} \d{1,2}, \d{1,2}:00 [AP]M: /,
@@ -66,6 +67,7 @@ const locales = [
   {
     locale: "en-GB",
     request: "14:05:09",
+    line: "14:05",
     end: "back to 14:05 today.",
     settings: "The settings from 14:05 still serve.",
     hourBar: /^\w{3} \d{1,2} \w{3}, \d\d:00: /,
@@ -100,8 +102,8 @@ for (const l of locales) {
       await openPanel(page, core);
       await signIn(page, core);
       await page.goto(`${core.base}/panel/#/accounts/clock-account`);
-      const time = page.locator('.account-requests [data-part="request-row"] time');
-      await expect(time).toHaveText(l.request);
+      const time = page.locator('.account-page [data-part="request-row"] .hr-time');
+      await expect(time).toHaveText(l.line);
       const lines = await time.evaluate((el) => {
         const range = document.createRange();
         range.selectNodeContents(el);

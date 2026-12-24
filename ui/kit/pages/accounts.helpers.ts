@@ -1,13 +1,13 @@
 import type { Account, Chain, Package } from "../api";
 import type { PlanLook } from "../base/tiers";
-import { accountName, providerName } from "../parts/account";
-import type { LineWindow, WindowsState } from "../parts/accountLine";
+import { providerName } from "../parts/account";
+import type { LineWindow, Turn, WindowsState } from "../parts/accountLine";
 import type { Windows } from "../parts/hooks";
-import { isQuotaOnly } from "../parts/quotaOnly";
 import { type AccountStatus, accountStatus } from "../parts/status";
 import { strings } from "../strings";
-import { type Access, providersOf } from "./home.helpers";
+import { type Access, glanceOf, type ProviderGlance, providersOf } from "./home.helpers";
 import { groupTiers, servingKind } from "./routing.helpers";
+import { nextOf, placesOf, type Turns } from "./turns";
 
 const t = strings("accounts.words", {
   signInWith: "a sign-in with {provider}",
@@ -24,21 +24,6 @@ const t = strings("accounts.words", {
   aside: "Kept aside",
   quotaOnly: "Quota only",
   turnedOff: "Turned off",
-  subscriptions: { one: "Subscription", other: "Subscriptions" },
-  keys: { one: "API key", other: "API keys" },
-  others: { one: "Account", other: "Accounts" },
-  keptAside: "{kind}, kept aside",
-  quotaGroup: "Quota only",
-  sharesWork: "pluxy shares {provider} requests between them and moves on when one runs out.",
-  asideHint:
-    "{provider} requests use your {serving}. These are used only if you add them to a fallback in Routing: a list of what to try once your {serving} are out.",
-  asideHintOne:
-    "{provider} requests use your {serving}. It is used only if you add it to a fallback in Routing: a list of what to try once your {serving} are out.",
-  subscriptionsWord: "subscriptions",
-  keysWord: "API keys",
-  othersWord: "other accounts",
-  quotaHint: "pluxy shows their quota and sends them no requests.",
-  quotaHintOne: "pluxy shows its quota and sends it no requests.",
 });
 
 export const NAME_MAX = 64;
@@ -80,6 +65,7 @@ export interface Line {
   plan?: PlanLook;
   windows: LineWindow[];
   windowsState: WindowsState;
+  turn?: Turn;
 }
 
 export type PoolKey = "main" | "aside" | "quota";
@@ -87,8 +73,6 @@ export type PoolKey = "main" | "aside" | "quota";
 export interface PoolGroup {
   key: PoolKey;
   access: Access;
-  title: string;
-  hint?: string;
   lines: Line[];
 }
 
@@ -96,8 +80,8 @@ export interface Section {
   extension: string;
   name: string;
   servingKind?: string | null;
-  serving: number;
-  total: number;
+  glance: ProviderGlance;
+  model?: string;
   groups: PoolGroup[];
 }
 
@@ -110,22 +94,29 @@ export interface SectionInput {
   packages?: readonly Pick<Package, "id" | "enabled" | "kinds">[];
   now: number;
   mask: (name: string, a: Account) => string;
+  turns?: ReadonlyMap<string, Turns>;
+  inUse?: (a: Account) => boolean;
 }
 
-const kindWord = (access: Access, count: number) =>
-  access === "subscription"
-    ? t("subscriptions", { count })
-    : access === "key"
-      ? t("keys", { count })
-      : t("others", { count });
+const STANDING: Record<AccountStatus["group"], number> = {
+  serving: 0,
+  aside: 0,
+  unchecked: 0,
+  waiting: 1,
+  needs: 2,
+  off: 3,
+};
 
-const servingWord = (kind: string | null | undefined) =>
-  kind === "oauth" ? t("subscriptionsWord") : kind === "api_key" ? t("keysWord") : t("othersWord");
-
-const byOrder = (x: Line, y: Line) =>
-  (y.account.priority ?? 0) - (x.account.priority ?? 0) ||
-  accountName(x.account).localeCompare(accountName(y.account)) ||
-  x.account.id.localeCompare(y.account.id);
+const byTurn = (places: ReadonlyMap<string, number>) => {
+  const last = Number.MAX_SAFE_INTEGER;
+  const place = (l: Line) => (l.status.group === "serving" ? (places.get(l.account.id) ?? last) : last);
+  const until = (l: Line) => (l.status.group === "waiting" ? (l.status.until ?? last) : last);
+  return (x: Line, y: Line) =>
+    STANDING[x.status.group] - STANDING[y.status.group] ||
+    place(x) - place(y) ||
+    until(x) - until(y) ||
+    (y.account.priority ?? 0) - (x.account.priority ?? 0);
+};
 
 function windowsState(w: Windows | undefined): WindowsState {
   if (!w || w.state === "reading") return "reading";
@@ -147,79 +138,61 @@ export function sectionsOf(input: SectionInput): Section[] {
   return providers.map((p) => {
     const list = input.accounts.filter((a) => (a.extension ?? "") === p.extension);
     const kind = servingKind(list);
-    const groups: PoolGroup[] = [];
-    for (const pool of p.pools) {
-      const lines = pool.members.map((m): Line => {
-        const limits = m.windows?.state === "read" ? m.windows.limits : undefined;
-        const status = accountStatus(
-          m.account,
-          {
-            now,
-            running: input.running,
-            unchecked: input.statusFailed,
-            servingKind: kind,
-            chains: input.chains,
-            packages: input.packages,
-          },
-          limits,
-        );
-        return {
-          account: m.account,
-          name: m.name,
-          status,
-          plan: m.plan,
-          windows: pool.windows.map((w) => ({
-            seconds: w.seconds,
-            label: w.label,
-            member: w.members.find((x) => x.id === m.account.id),
-          })),
-          windowsState: windowsState(m.windows),
-        };
-      });
-      const quota = lines.filter((l) => isQuotaOnly(l.account)).sort(byOrder);
-      const rest = lines.filter((l) => !isQuotaOnly(l.account)).sort(byOrder);
-      if (rest.length > 0) {
-        const count = rest.length;
-        const live = rest.filter((l) => l.status.group !== "off").length;
-        const word = kindWord(pool.access, count);
-        groups.push(
-          pool.serves
-            ? {
-                key: "main",
-                access: pool.access,
-                title: word,
-                hint: live > 1 ? t("sharesWork", { provider: p.name }) : undefined,
-                lines: rest,
-              }
-            : {
-                key: "aside",
-                access: pool.access,
-                title: t("keptAside", { kind: word }),
-                hint: t(count > 1 ? "asideHint" : "asideHintOne", {
-                  provider: p.name,
-                  serving: servingWord(kind),
-                }),
-                lines: rest,
-              },
-        );
-      }
-      if (quota.length > 0)
-        groups.push({
-          key: "quota",
-          access: pool.access,
-          title: t("quotaGroup"),
-          hint: t(quota.length > 1 ? "quotaHint" : "quotaHintOne"),
-          lines: quota,
+    const glance = glanceOf(p);
+    const turns = input.turns?.get(p.extension);
+    const using = new Set(list.filter((a) => input.inUse?.(a)).map((a) => a.id));
+    const next = nextOf(turns, (id) => using.has(id));
+    const turnOf = (a: Account, status: AccountStatus): Turn | undefined => {
+      if (glance.counted <= 1 || (status.kind !== "serving" && status.kind !== "kept_aside"))
+        return undefined;
+      if (using.has(a.id)) return "now";
+      return next === a.id && status.kind === "serving" ? "next" : undefined;
+    };
+    const order = byTurn(placesOf(turns));
+    const groups = p.pools
+      .map((pool): PoolGroup => {
+        const lines = pool.members.map((m): Line => {
+          const limits = m.windows?.state === "read" ? m.windows.limits : undefined;
+          const status = accountStatus(
+            m.account,
+            {
+              now,
+              running: input.running,
+              unchecked: input.statusFailed,
+              servingKind: kind,
+              chains: input.chains,
+              packages: input.packages,
+            },
+            limits,
+          );
+          const turn = turnOf(m.account, status);
+          return {
+            account: m.account,
+            name: m.name,
+            status,
+            plan: m.plan,
+            windows: pool.windows.map((w) => ({
+              seconds: w.seconds,
+              label: w.label,
+              member: w.members.find((x) => x.id === m.account.id),
+            })),
+            windowsState: windowsState(m.windows),
+            ...(turn && { turn }),
+          };
         });
-    }
-    groups.sort((x, y) => RANK[x.key] - RANK[y.key]);
-    const lines = groups.flatMap((g) => g.lines);
+        return {
+          key: pool.quotaOnly ? "quota" : pool.serves ? "main" : "aside",
+          access: pool.access,
+          lines: lines.sort(order),
+        };
+      })
+      .sort((x, y) => RANK[x.key] - RANK[y.key]);
     return {
       extension: p.extension,
       name: p.name,
       servingKind: kind,
-      serving: lines.filter((l) => l.status.group === "serving").length,
-      total: lines.length,
+      glance,
+      model: turns?.model,
       groups,
     };
   });
@@ -317,6 +290,7 @@ export function arrange(
 export interface Address {
   show?: Show;
   sort: Sort;
+  provider?: string;
 }
 
 export function accountsAddress(hash: string): Address {
@@ -324,8 +298,15 @@ export function accountsAddress(hash: string): Address {
   const q = new URLSearchParams(at < 0 ? "" : hash.slice(at + 1));
   const show = q.get("show");
   const sort = q.get("sort");
-  return { show: isShow(show) ? show : undefined, sort: isSort(sort) ? sort : "order" };
+  return {
+    show: isShow(show) ? show : undefined,
+    sort: isSort(sort) ? sort : "order",
+    provider: q.get("provider") || undefined,
+  };
 }
+
+export const providerAccountsHash = (extension: string) =>
+  `#/accounts?provider=${encodeURIComponent(extension)}`;
 
 export function accountsHash(a: Address): string {
   const q = new URLSearchParams();

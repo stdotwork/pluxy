@@ -7,12 +7,14 @@
 @import "./shortcuts.css";
 @import "./focus.css";
 @import "./parts/parts.css";
+@import "./parts/accountLine.css";
 @import "./pages/settings.css";
 @import "./pages/themes.css";
 @import "./extensions/page.css";
 @import "./extensions/pieces.css";
 @import "./pages/extensions.css";
 @import "./pages/home.css";
+@import "./pages/requestLines.css";
 @import "./pages/activity.css";
 
 @import "./pages/config.css";

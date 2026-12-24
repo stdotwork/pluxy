@@ -543,6 +543,7 @@
   }
 
   .b-select-value {
+    line-height: 1.4;
     flex: 1;
     min-width: 0;
     overflow: hidden;
