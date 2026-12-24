@@ -151,7 +151,11 @@ type TLSFiles struct {
 type ExtensionPagesConfig struct {
 	Listen string `json:"listen,omitempty"`
 	URL    string `json:"url,omitempty"`
+
+	listenOmitted bool
 }
+
+func (p ExtensionPagesConfig) ListenOmitted() bool { return p.listenOmitted }
 
 type UsageConfig struct {
 	Enabled   *bool `json:"enabled,omitempty"`
@@ -356,7 +360,8 @@ func (x ExtensionConfig) validate(name string, seen map[string]bool) error {
 }
 
 func (p *ExtensionPagesConfig) prepare(listen string) error {
-	if p.Listen == "" {
+	p.listenOmitted = p.Listen == ""
+	if p.listenOmitted {
 		host, _, err := net.SplitHostPort(listen)
 		if err != nil {
 			return fmt.Errorf("config: listen %q: %w", listen, err)

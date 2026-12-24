@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/internal/toolenv"
 	"github.com/stdotwork/pluxy/management"
 )
@@ -348,5 +349,56 @@ func TestSetupReportsTheActiveListenerForOtherComputers(t *testing.T) {
 		if core := reply.Found.Core; core.Listen != tc.shown || core.ReachableFromNetwork != tc.network {
 			t.Errorf("bound %s, setup shows %q, network %t, want %q, network %t", tc.bound, core.Listen, core.ReachableFromNetwork, tc.shown, tc.network)
 		}
+	}
+}
+
+func TestPagesAddressAfterAListenMoveFollowsOnlyWhenTheConfigLeavesItOut(t *testing.T) {
+	e := startListenEnv(t, nil)
+	moved := "0.0.0.0:" + strings.TrimPrefix(freeLoopbackAddr(t), "127.0.0.1:")
+	running := e.c.Config().ExtensionPages.Listen
+	if running == "" {
+		t.Fatal("the running config has no extension_pages.listen")
+	}
+	document := func(pages string) string {
+		if pages == "" {
+			return fmt.Sprintf(`{"listen":%q,"client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`, moved)
+		}
+		return fmt.Sprintf(`{"listen":%q,"extension_pages":%s,"client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`, moved, pages)
+	}
+	cases := []struct {
+		name    string
+		pages   string
+		want    string
+		refused bool
+	}{
+		{name: "omitted keeps the running pages address", want: running},
+		{name: "explicit value at the new host needs a restart", pages: `{"listen":"0.0.0.0:0"}`, refused: true},
+		{name: "explicit value at the running address stays valid", pages: fmt.Sprintf(`{"listen":%q}`, running), want: running},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			content, _ := json.Marshal(map[string]string{"content": document(tc.pages)})
+			rec := manageCall(t, e.h, http.MethodPost, "/config/validate", string(content))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("POST /config/validate = %d %s", rec.Code, rec.Body)
+			}
+			if got := strings.Contains(rec.Body.String(), `"valid":false`); got != tc.refused {
+				t.Errorf("validate refused = %v, want %v: %s", got, tc.refused, rec.Body)
+			}
+
+			snap, err := e.c.prepare(e.c.cur.Load().revision+1, "hash", []byte(document(tc.pages)), e.c.cur.Load(), packages.State{}, nil)
+			if tc.refused {
+				if err == nil || !strings.Contains(err.Error(), "extension_pages.listen") {
+					t.Errorf("prepare error = %v, want the extension_pages.listen restart error", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("prepare: %v", err)
+			}
+			if got := snap.Config.ExtensionPages.Listen; got != tc.want {
+				t.Errorf("prepared extension_pages.listen = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
