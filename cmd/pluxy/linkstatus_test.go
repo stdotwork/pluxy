@@ -41,7 +41,8 @@ func TestLinkStatusSaysWhatToDoWhenTheHomeIsAway(t *testing.T) {
 
 func TestLinkStatusSaysALinkIsUnderWayOrWhyItFailed(t *testing.T) {
 	for reply, want := range map[string][]string{
-		`{"started_at":"2026-12-24T14:02:08Z"}`:                                                                                      {"linking with a join code now, since ", "cannot be cancelled until the home answers"},
+		`{"started_at":"2026-12-24T14:02:08Z"}`:                                                                                      {"linking to the address you gave now, since "},
+		`{"started_at":"2026-12-24T14:02:08Z","join_code":true}`:                                                                     {"linking with a join code now, since ", "cannot be cancelled until the home answers"},
 		`{"started_at":"2026-12-24T14:02:08Z","address":"http://192.168.1.20:7589"}`:                                                 {"linking to http://192.168.1.20:7589 now, since "},
 		`{"started_at":"2026-12-24T14:02:08Z","ended_at":"2026-12-24T14:02:23Z","error":"this join code was revoked: make another"}`: {"not linked to a home\n", "the last try to link failed at ", ": this join code was revoked: make another\n"},
 	} {

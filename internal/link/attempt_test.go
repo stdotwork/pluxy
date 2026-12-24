@@ -65,7 +65,7 @@ func TestALinkTheHomeHasNotAnsweredYetIsShownAndNotCancelled(t *testing.T) {
 			done := h.start(t.Context(), address)
 
 			s := h.node.Status()
-			if s.State != management.LinkNone || s.Attempt == nil || s.Attempt.StartedAt.IsZero() || s.Attempt.EndedAt != nil || s.Attempt.Address != shown {
+			if s.State != management.LinkNone || s.Attempt == nil || s.Attempt.StartedAt.IsZero() || s.Attempt.EndedAt != nil || s.Attempt.Address != shown || s.Attempt.JoinCode != (way == "a join code") {
 				t.Fatalf("while the home is asked the status is %+v with attempt %+v; want none, for an older panel, and an attempt under way", s, s.Attempt)
 			}
 			if b, err := json.Marshal(s); err != nil || strings.Contains(string(b), management.JoinCodePrefix) {

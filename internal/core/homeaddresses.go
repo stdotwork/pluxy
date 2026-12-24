@@ -66,7 +66,7 @@ func (c *Core) addressesForDevices(ctx context.Context) []management.HomeAddress
 func (c *Core) codeAddresses(ctx context.Context, given string) ([]string, error) {
 	var out []string
 	if given != "" {
-		address, err := link.NormalizeAddress(given)
+		address, err := link.GivenAddress(given)
 		if err != nil {
 			return nil, err
 		}

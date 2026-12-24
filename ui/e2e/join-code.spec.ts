@@ -604,6 +604,56 @@ for (const size of SIZES) {
       }
     });
 
+    test("a part of a join code is nowhere after a try and a reload", async ({ page }) => {
+      const bare = (await joinCode(1)).replace("pxj_", "");
+      const middle = bare.slice(24, 40);
+      const modal = await openDevices(page, other);
+      const field = modal.getByLabel("Join code or address");
+      const showsPiece = async () => {
+        const status = JSON.stringify((await other.mgmt("GET", "/link")).body);
+        const seen = (await page.locator("body").textContent()) + status + (await kept(page));
+        return seen.toLowerCase().includes(middle.toLowerCase());
+      };
+      for (const [typed, says] of [
+        [bare.slice(0, 60), /part of a join code/],
+        [bare.slice(20), /part of a join code/],
+        [`xj_${bare.slice(0, 44)}`, /part of a join code/],
+        [bare.slice(0, 44), /write http:\/\/ before it/],
+        [`${middle}.invalid`, /Nothing answered at that address/],
+      ] as const) {
+        await modal.getByRole("button", { name: "Link to a home" }).click();
+        await field.fill(typed);
+        await field.press("Enter");
+        await expect(modal.getByRole("alert")).toContainText(says);
+        expect(await showsPiece()).toBe(false);
+        await page.reload();
+        await expect(modal.getByRole("button", { name: "Link to a home" })).toBeVisible();
+        expect(await showsPiece()).toBe(false);
+      }
+    });
+
+    test("a slow home given by name is not said to be a join code or an address", async ({ page }) => {
+      const way = await slowWay(home.base);
+      try {
+        const modal = await openDevices(page, other);
+        await modal.getByRole("button", { name: "Link to a home" }).click();
+        await modal.getByLabel("Join code or address").fill(way.address.replace("127.0.0.1", "localhost"));
+        await modal.getByRole("button", { name: "Ask to link" }).click();
+        await expect.poll(way.asked).toBeGreaterThan(0);
+        await closeSettings(page);
+        await goTo(page, "Devices");
+        await expect(
+          modal.getByText(/^Linking to the address you gave, started .* has not answered yet/),
+        ).toBeVisible();
+        await expect(modal.getByText("localhost")).toHaveCount(0);
+        way.answer();
+        await expect(modal.getByText(/is not taking link requests/)).toBeVisible();
+        await expect(modal.getByText("localhost")).toHaveCount(0);
+      } finally {
+        way.close();
+      }
+    });
+
     test("a page reloaded while a slow home is asked says why linking stopped, and the same code links", async ({
       page,
     }) => {
