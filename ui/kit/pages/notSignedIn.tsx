@@ -6,6 +6,7 @@ import { MAIN_KINDS } from "./setup.helpers";
 
 const t = strings("notSignedIn", {
   title: "Not signed in yet",
+  short: "Not signed in",
   none: "No account yet.",
   signIn: "Sign in",
   signInTo: "Sign in to {provider}",
@@ -26,6 +27,31 @@ export function notSignedIn(
     .sort((a, b) => rank(a) - rank(b) || providerName(a).localeCompare(providerName(b)));
 }
 
+const signInHref = (id: string) => `#/add-account?provider=${encodeURIComponent(id)}`;
+
+export function SignInLinks(props: { services: readonly string[] }) {
+  return (
+    <div class="sign-in-links" data-part="not-signed-in">
+      <span class="sign-in-links-title">{t("short")}</span>
+      {props.services.map((id) => {
+        const name = providerName(id);
+        return (
+          <a
+            key={id}
+            class="sign-in-link"
+            href={signInHref(id)}
+            aria-label={t("signInTo", { provider: name })}
+            data-extension={id}
+          >
+            <ProviderMark extension={id} size="small" />
+            {name}
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
 export function NotSignedIn(props: { services: readonly string[] }) {
   if (props.services.length === 0) return null;
   return (
@@ -43,10 +69,7 @@ export function NotSignedIn(props: { services: readonly string[] }) {
                 <strong>{name}</strong>
                 <span>{t("none")}</span>
               </span>
-              <LinkButton
-                href={`#/add-account?provider=${encodeURIComponent(id)}`}
-                label={t("signInTo", { provider: name })}
-              >
+              <LinkButton href={signInHref(id)} label={t("signInTo", { provider: name })}>
                 {t("signIn")}
               </LinkButton>
             </li>

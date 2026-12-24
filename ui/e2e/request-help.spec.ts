@@ -35,7 +35,7 @@ test("a successful request states the provider once and keeps the model readable
   await page.setViewportSize({ width: 1280, height: 800 });
   await openPanel(page, core, "/panel/#/requests");
   await signIn(page, core);
-  const requests = page.locator(".activity-request");
+  const requests = page.locator('[data-part="request-row"]');
   const spare = requests.filter({ hasText: "gpt-demo-large" }).filter({ hasText: "Spare" }).first();
   await spare.getByRole("button", { expanded: false }).click();
   const detail = page.locator('[data-part="detail"]');
@@ -44,24 +44,20 @@ test("a successful request states the provider once and keeps the model readable
   await expect.soft(detail.locator(".request-story")).not.toContainText("Spare · ChatGPT (Codex)");
   const claude = requests.filter({ hasText: "claude-demo-sonnet" }).first();
   await expect(claude).toBeVisible();
+  await expect(claude.locator(".req-tool")).toHaveAttribute("title", "Claude Code");
   await expect
-    .poll(() =>
-      claude
-        .locator(".req-source, .req-model")
-        .evaluateAll((cells) => cells.map((cell) => cell.scrollWidth <= cell.clientWidth + 1)),
-    )
-    .toEqual([true, true]);
+    .poll(() => claude.locator(".req-model-name").evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    .toBe(true);
 });
 
-test("a request opened from its address on a phone takes focus in the pane and hands it back to its row", async ({
+test("a repeated request opened from its address on a phone takes focus in the pane and hands it back to its row", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPanel(page, core, "/panel/#/requests");
   await signIn(page, core);
-  const first = page.locator(".activity-request").first();
-  await expect(first).toBeVisible();
-  const trace = await first.getAttribute("data-trace");
+  await page.locator('[data-part="request-run"] .req-open').first().click();
+  const trace = await page.locator("[data-in-run]").nth(1).getAttribute("data-trace");
   if (!trace) throw new Error("the pool has no traced request");
   await page.goto(`${core.base}/panel/#/requests?trace=${trace}`);
   await page.reload();
@@ -71,6 +67,37 @@ test("a request opened from its address on a phone takes focus in the pane and h
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
   await expect(page.locator(`[data-trace="${trace}"] .req-open`)).toBeFocused();
+});
+
+test("the details step through the requests in the order they are listed, opening the rows they reach", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openPanel(page, core, "/panel/#/requests");
+  await signIn(page, core);
+  const runs = page.locator('[data-part="request-run"]');
+  const inRun = page.locator("[data-in-run]");
+  const detail = page.locator('[data-part="detail"]');
+  const run = runs.first().getByRole("button");
+  await run.click();
+  await expect(run).toHaveAttribute("aria-expanded", "true");
+  await expect(detail).toHaveCount(0);
+  const count = await inRun.count();
+  expect(count).toBeGreaterThan(1);
+  const last = inRun.nth(count - 1).getByRole("button");
+  await last.click();
+  await expect(detail).toBeVisible();
+  await expect(last).toHaveAttribute("aria-expanded", "true");
+  await run.click();
+  await expect(run).toHaveAttribute("aria-expanded", "false");
+  await expect(inRun).toHaveCount(0);
+  await expect(detail).toHaveCount(0);
+
+  await run.click();
+  await inRun.first().getByRole("button").click();
+  await detail.focus();
+  await page.keyboard.press("j");
+  await expect(inRun.nth(1).getByRole("button")).toHaveAttribute("aria-expanded", "true");
 });
 
 const failedRequest = {
@@ -139,16 +166,14 @@ for (const width of [320, 390, 560]) {
           return { left, right, top, bottom, width: right - left, whole: el.scrollWidth <= el.clientWidth };
         };
         const row = part(".req-row");
-        const account = part(".req-account-name, .req-account-none");
+        const account = part(".req-account-name, .req-none");
         const reason = part(".req-reason");
         const time = part(".req-time");
         const model = part(".req-model");
-        const dot = item.querySelector(".req-reason");
         return {
           accountReadable: account.whole || account.width >= 100,
           reasonWhole: reason.whole,
           reasonOnItsOwnLine: reason.top >= account.bottom,
-          separator: dot ? getComputedStyle(dot, "::before").content : undefined,
           timeInside: time.right <= row.right && time.left >= row.left,
           timeClear: time.left >= model.right || model.left >= time.right,
           rowInside: row.right <= innerWidth,
@@ -160,7 +185,6 @@ for (const width of [320, 390, 560]) {
         accountReadable: true,
         reasonWhole: true,
         reasonOnItsOwnLine: true,
-        separator: "none",
         timeInside: true,
         timeClear: true,
         rowInside: true,
@@ -182,8 +206,7 @@ for (const width of [390, 1280]) {
     await openPanel(page, core, "/panel/#/requests");
     await signIn(page, core);
     await page
-      .locator(".activity-request")
-      .filter({ hasText: "gpt-demo-large" })
+      .locator('.req-row[data-part="request-row"]:not([data-failed])')
       .first()
       .getByRole("button", { expanded: false })
       .click();

@@ -312,6 +312,16 @@ test("Copy address for tools puts pluxy's address on the clipboard and says Copi
   await expect(menu(page)).toHaveCount(0);
 });
 
+test("Copy address for tools gives this computer's own address when the panel was opened at 0.0.0.0", async ({
+  page,
+}) => {
+  await page.goto(`${core.base.replace("127.0.0.1", "0.0.0.0")}/panel/`);
+  await signIn(page, core);
+  await open(page);
+  await page.keyboard.type("copy addr");
+  await expect(active(page)).toContainText(core.base);
+});
+
 test("Refresh this page shows the page again, and is offered only on a page that shows what core holds", async ({
   page,
 }) => {

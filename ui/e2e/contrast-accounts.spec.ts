@@ -122,9 +122,8 @@ for (const theme of THEMES) {
       const textParts = page.locator(
         [
           '[data-part="account-facts"]',
-          ".accounts-section-name",
-          ".accounts-section-meta",
-          ".accounts-pool-title",
+          ".al-section-name",
+          ".serving-words",
           ".al-name",
           ".al-sentence",
           ".al-plain",
@@ -146,7 +145,7 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
 
       const faded = await page
-        .locator(".al-mark, .al-window, .accounts-section-head .provider-mark")
+        .locator(".al-state .b-chip-dot, .al-window, .al-section-head .provider-mark")
         .evaluateAll((els) => els.map((el) => Number.parseFloat(getComputedStyle(el).opacity)));
       expect(faded.length).toBeGreaterThanOrEqual(6);
       for (const opacity of faded) expect(opacity).toBeCloseTo(0.6, 2);
@@ -214,7 +213,7 @@ for (const theme of THEMES) {
         ["needs", "waiting"]
           .map(
             (group) =>
-              `li[data-part="account-card"][data-group="${group}"] :is(.ac-card-name, [data-part="state-chip"], .ac-card-note, .ac-card-quiet, .ac-card-fix .b-button-text)`,
+              `li[data-part="account-card"][data-group="${group}"] :is(.ac-card-name, [data-part="state-chip"], .al-sentence, .al-plain, .ac-card-fix .b-button-text)`,
           )
           .join(", "),
       );

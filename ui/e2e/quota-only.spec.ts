@@ -56,7 +56,7 @@ test("a quota-only account shows its quota with a chip, stays out of the pool, a
   await expect(accountRow(alphaPool(page, "main"), "watch-1")).toHaveCount(0);
   await expect(row.locator('[data-part="account-window"]')).toHaveCount(2);
   await expect(chip(accountRow(page, "alpha-1"))).toHaveCount(0);
-  await expect(alphaPool(page, "quota").locator(".accounts-pool-title")).toHaveAttribute(
+  await expect(row.locator('[data-part="account-status"]')).toHaveAttribute(
     "title",
     "pluxy shows its quota and sends it no requests.",
   );

@@ -12,7 +12,7 @@ import type {
   NetworkNote,
   NoAddressWhy,
 } from "../api/devices";
-import { isLoopbackHost } from "../loopback";
+import { isEveryHost, isLoopbackHost } from "../loopback";
 import { accountName } from "../parts/account";
 
 export type DevicesMode = { kind: "standalone" } | { kind: "home" } | { kind: "device"; link: LinkStatus };
@@ -50,7 +50,8 @@ export function linkAddress(
   if (reachedAt) {
     try {
       const u = new URL(reachedAt);
-      if (!isLoopbackHost(u.hostname)) return { kind: "reached", address: u.origin };
+      if (!isLoopbackHost(u.hostname) && !isEveryHost(u.hostname))
+        return { kind: "reached", address: u.origin };
     } catch {}
   }
   return { kind: "closed", why: devices.why ?? "no_address", note: devices.note };
