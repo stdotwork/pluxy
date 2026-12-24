@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/internal/cred"
-	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/route"
@@ -162,8 +161,7 @@ func (c *Core) explainProviders(s *snapshot, p *route.Plan) {
 		if g == nil {
 			continue
 		}
-		switch st := g.Status(); st.State {
-		case host.StateCrashed, host.StateQuarantined, host.StateStopped:
+		if st := g.Status(); st.Failing() {
 			p.Order[i].Extension = &route.PlanExtension{State: st.State, Until: st.RetryAt, Why: st.LastError}
 		}
 	}

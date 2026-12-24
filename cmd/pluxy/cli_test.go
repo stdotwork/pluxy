@@ -778,6 +778,10 @@ func TestStatusShowsEachExtensionsPIDAndRestarts(t *testing.T) {
 		{Status: host.Status{ID: "pluxy/claude", Version: "0.1.0", Generation: 2, State: "active", PID: 4242, Restarts: 3, ActiveRequests: 1}, Current: true},
 		{Status: host.Status{ID: "pluxy/codex", Version: "0.2.0", Generation: 1, State: "idle", Restarts: 5}, Current: true},
 		{Status: host.Status{ID: "pluxy/gemini", Version: "0.3.0", Generation: 1, State: "crashed", Restarts: 2, LastError: "exit 1"}, Current: true},
+		{Status: host.Status{ID: "pluxy/xai", Version: "0.4.0", Generation: 3, State: "active", PID: 77, Restarts: 1, LastError: "exited: exit status 1"}, Current: true},
+		{Status: host.Status{ID: "pluxy/kimi", Version: "0.5.0", Generation: 2, State: "idle", Restarts: 1, LastError: "exited: exit status 1"}, Current: true},
+		{Status: host.Status{ID: "pluxy/qwen", Version: "0.6.0", Generation: 1, State: "quarantined", Restarts: 4, LastError: "exit 2"}, Current: true},
+		{Status: host.Status{ID: "pluxy/glm", Version: "0.7.0", Generation: 1, State: "stopped", Restarts: 0, LastError: "exit 3"}, Current: true},
 	}})
 	var rows [][]string
 	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n")[2:] {
@@ -788,6 +792,10 @@ func TestStatusShowsEachExtensionsPIDAndRestarts(t *testing.T) {
 		{"pluxy/claude", "0.1.0", "active", "2", "yes", "1", "4242", "3"},
 		{"pluxy/codex", "0.2.0", "idle", "1", "yes", "0", "-", "5"},
 		{"pluxy/gemini", "0.3.0", "crashed:", "exit", "1", "1", "yes", "0", "-", "2"},
+		{"pluxy/xai", "0.4.0", "active", "3", "yes", "0", "77", "1"},
+		{"pluxy/kimi", "0.5.0", "idle", "2", "yes", "0", "-", "1"},
+		{"pluxy/qwen", "0.6.0", "quarantined:", "exit", "2", "1", "yes", "0", "-", "4"},
+		{"pluxy/glm", "0.7.0", "stopped:", "exit", "3", "1", "yes", "0", "-", "0"},
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("status extension rows %q, want %q", rows, want)

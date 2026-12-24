@@ -948,6 +948,10 @@ type Status struct {
 	ActiveRequests int        `json:"active_requests"`
 }
 
+func (s Status) Failing() bool {
+	return s.State == StateCrashed || s.State == StateQuarantined || s.State == StateStopped
+}
+
 func (g *Managed) Status() Status {
 	g.mu.Lock()
 	defer g.mu.Unlock()
