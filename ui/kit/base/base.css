@@ -35,7 +35,7 @@
     outline-offset: 1px;
   }
 
-  :is(.b-meter-value, .b-meter-reset, .b-tab-count, .b-num) {
+  :is(.b-meter-value, .b-meter-time, .b-tab-count, .b-num) {
     font-variant-numeric: tabular-nums;
   }
 }

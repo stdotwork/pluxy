@@ -48,6 +48,14 @@ export function isBalanceLimit(l: QuotaLimit): boolean {
   );
 }
 
+export const isUnreadWindow = (l: QuotaLimit, now = Date.now()): boolean =>
+  !l.unlimited &&
+  (l.window_seconds ?? 0) > 0 &&
+  l.used === undefined &&
+  l.remaining === undefined &&
+  leftPercent(l) === undefined &&
+  !resetPassed(l, now);
+
 const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const AMOUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
