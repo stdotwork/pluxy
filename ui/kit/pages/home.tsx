@@ -4,21 +4,22 @@ import type { CoreSettings } from "../api/settings";
 import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
-import { Button, Empty, LinkButton } from "../base";
+import { Empty, LinkButton } from "../base";
 import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
-  accountCondition,
-  accountFix,
-  accountReason,
-  type Outcome,
+  accountStatus,
+  FixButton,
   ProviderMark,
+  type RunFix,
   StaleNotice,
   StatePane,
+  type StatusContext,
   tryAgainWord,
+  useFix,
   useNaming,
-  useOutcome,
+  useNow,
   useShownAfter,
   useWindows,
 } from "../parts";
@@ -39,12 +40,14 @@ import {
   verdictOf,
   weekStart,
 } from "./home.helpers";
-import { Activity } from "./homeActivity";
 import { QuotaList } from "./homeQuota";
+import { HomeRequests } from "./homeRequests";
 import { StaleToolsNotice } from "./network";
 import { notSignedIn } from "./notSignedIn";
+import { finishedEvent, withNewer } from "./requestsLive";
 import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
+import { useInUse, useTurns } from "./turns";
 
 const HOME_KINDS = 4;
 
@@ -75,9 +78,12 @@ const t = strings("home", {
 });
 
 export const HOME_POLL_MS = 60_000;
-export const HOME_EVENTS = ["account.changed", "core.started"] as const;
+export const HOME_EVENTS = ["account.changed", "core.started", "quota.updated", "request.finished"] as const;
 export const EVENT_SETTLE_MS = 250;
+export const QUOTA_AFTER_MS = 1_000;
+export const COUNTS_AFTER_MS = 10_000;
 export const FAILED_READ = 200;
+export const LATEST_READ = 40;
 const NEEDS_SHOWN = 3;
 
 interface Round {
@@ -85,6 +91,7 @@ interface Round {
   status: Read<Status>;
   week: Read<UsageSummary>;
   failed: Read<UsageEvent[]>;
+  latest: Read<UsageEvent[]>;
 }
 
 const LOADING: Round = {
@@ -92,6 +99,7 @@ const LOADING: Round = {
   status: { phase: "loading" },
   week: { phase: "loading" },
   failed: { phase: "loading" },
+  latest: { phase: "loading" },
 };
 
 function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T> {
@@ -101,6 +109,9 @@ function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T>
 }
 
 const unreachable = (): Reply<never> => ({ status: 0, error: { code: "unreachable", message: "" } });
+
+type Part = keyof Round;
+const PARTS: readonly Part[] = ["accounts", "status", "week", "failed", "latest"];
 
 function useRound() {
   const { api, unauthorized } = useKit();
@@ -113,6 +124,51 @@ function useRound() {
       live.current = false;
     };
   }, []);
+  const asked = useRef<Record<Part, number>>({ accounts: 0, status: 0, week: 0, failed: 0, latest: 0 });
+  const readParts = useCallback(
+    async (parts: readonly Part[]): Promise<void> => {
+      let refused = false;
+      const read = async <T,>(
+        part: Part,
+        ask: () => Promise<Reply<T>>,
+        update: (prev: Round, r: Reply<T>) => Partial<Round>,
+      ) => {
+        if (!parts.includes(part)) return;
+        const mine = ++asked.current[part];
+        const reply = await answerWithin(ask(), READ_MS, t("readLate")).catch(unreachable);
+        if (!live.current || refused || mine !== asked.current[part]) return;
+        if (reply.status === 401) {
+          refused = true;
+          return unauthorized();
+        }
+        setRound((prev) => ({ ...prev, ...update(prev, reply) }));
+      };
+      await Promise.all([
+        read("accounts", api.accounts, (prev, r) => ({
+          accounts: settle(prev.accounts, r, (b) => b.accounts ?? []),
+        })),
+        read("status", api.status, (prev, r) => ({ status: settle(prev.status, r, (b) => b) })),
+        read(
+          "week",
+          () => api.usage(usageQuery()),
+          (prev, r) => ({ week: settle(prev.week, r, (b) => b) }),
+        ),
+        read(
+          "failed",
+          () => api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ),
+          (prev, r) => ({ failed: settle(prev.failed, r, (b) => b.events ?? []) }),
+        ),
+        read(
+          "latest",
+          () => api.usageEventsBefore({ since: weekStart() }, 0, LATEST_READ),
+          (prev, r) => ({
+            latest: settle(prev.latest, r, (b) => withNewer(b.events ?? [], prev.latest.data ?? [])),
+          }),
+        ),
+      ]);
+    },
+    [api, unauthorized],
+  );
   const run = useCallback((): Promise<void> => {
     if (inflight.current) return inflight.current;
     setRound((prev) => ({
@@ -120,34 +176,12 @@ function useRound() {
       week: { ...prev.week, phase: "loading" },
       failed: { ...prev.failed, phase: "loading" },
     }));
-    let refused = false;
-    const read = async <T,>(
-      request: Promise<Reply<T>>,
-      update: (prev: Round, r: Reply<T>) => Partial<Round>,
-    ) => {
-      const reply = await answerWithin(request, READ_MS, t("readLate")).catch(unreachable);
-      if (!live.current || refused) return;
-      if (reply.status === 401) {
-        refused = true;
-        return unauthorized();
-      }
-      setRound((prev) => ({ ...prev, ...update(prev, reply) }));
-    };
-    const p = (async () => {
-      await Promise.all([
-        read(api.accounts(), (prev, r) => ({ accounts: settle(prev.accounts, r, (b) => b.accounts ?? []) })),
-        read(api.status(), (prev, r) => ({ status: settle(prev.status, r, (b) => b) })),
-        read(api.usage(usageQuery()), (prev, r) => ({ week: settle(prev.week, r, (b) => b) })),
-        read(api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ), (prev, r) => ({
-          failed: settle(prev.failed, r, (b) => b.events ?? []),
-        })),
-      ]);
-    })().finally(() => {
+    const p = readParts(PARTS).finally(() => {
       inflight.current = undefined;
     });
     inflight.current = p;
     return p;
-  }, [api, unauthorized]);
+  }, [readParts]);
   const again = useCallback(async () => {
     await inflight.current;
     if (live.current) await run();
@@ -157,9 +191,38 @@ function useRound() {
   }, [run]);
   usePoll(run, HOME_POLL_MS);
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(settling.current), []);
+  const due = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(
+    () => () => {
+      clearTimeout(settling.current);
+      for (const timer of due.current.values()) clearTimeout(timer);
+    },
+    [],
+  );
+  const readAfter = (type: string, ms: number, parts: readonly Part[]) => {
+    if (due.current.has(type)) return;
+    const read = () => {
+      due.current.delete(type);
+      void readParts(parts);
+    };
+    due.current.set(type, setTimeout(read, ms));
+  };
   useCoreEvents(HOME_EVENTS, (signal) => {
     if (signal.kind !== "event" || document.visibilityState !== "visible") return;
+    const { type } = signal.event;
+    if (type === "quota.updated") return readAfter(type, QUOTA_AFTER_MS, ["accounts"]);
+    if (type === "request.finished") {
+      const finished = finishedEvent(signal.event);
+      if (finished)
+        setRound((prev) => ({
+          ...prev,
+          latest: {
+            ...prev.latest,
+            data: withNewer(prev.latest.data ?? [], [finished]).slice(0, LATEST_READ),
+          },
+        }));
+      return readAfter(type, COUNTS_AFTER_MS, ["week", "failed"]);
+    }
     clearTimeout(settling.current);
     settling.current = setTimeout(() => void again(), EVENT_SETTLE_MS);
   });
@@ -173,6 +236,7 @@ function useOnce() {
   const [packages, setPackages] = useState<Package[]>();
   const [settings, setSettings] = useState<CoreSettings>();
   const [settingsRead, setSettingsRead] = useState(0);
+  const [packagesRead, setPackagesRead] = useState(0);
   useEffect(() => {
     let live = true;
     api.coreSettings().then((r) => {
@@ -184,29 +248,33 @@ function useOnce() {
   }, [api, settingsRead]);
   useEffect(() => {
     let live = true;
-    api.setup().then((r) => {
-      if (live && problem(r) === undefined) setSetup(r.body);
-    });
-    api.clientKeys().then((r) => {
-      if (live && problem(r) === undefined) setKeys(r.body?.keys);
-    });
     api.packages().then((r) => {
       if (live && problem(r) === undefined) setPackages(r.body?.packages);
     });
     return () => {
       live = false;
     };
-  }, [api]);
-  return { setup, keys, packages, settings, readSettings: () => setSettingsRead((n) => n + 1) };
-}
-
-function useNow(every = 15_000) {
-  const [now, setNow] = useState(() => Date.now());
+  }, [api, packagesRead]);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
+    let live = true;
+    api.setup().then((r) => {
+      if (live && problem(r) === undefined) setSetup(r.body);
+    });
+    api.clientKeys().then((r) => {
+      if (live && problem(r) === undefined) setKeys(r.body?.keys);
+    });
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  return {
+    setup,
+    keys,
+    packages,
+    settings,
+    readSettings: () => setSettingsRead((n) => n + 1),
+    readPackages: () => setPackagesRead((n) => n + 1),
+  };
 }
 
 function Skeleton() {
@@ -234,63 +302,7 @@ function Alert(props: { verdict: Verdict }) {
   );
 }
 
-function NeedFix(props: {
-  account: Account;
-  fix: NonNullable<ReturnType<typeof accountFix>>;
-  name: string;
-  onTurnOn: (id: string) => Promise<Outcome>;
-}) {
-  const { fix } = props;
-  const p = usePrivacy();
-  const outcome = useOutcome();
-  const [error, setError] = useState<string>();
-  const label = `${fix.label}: ${props.name}`;
-  if (fix.href)
-    return (
-      <span class="home-need-fix">
-        <LinkButton
-          href={fix.href}
-          variant={fix.variant === "primary" ? "primary" : "secondary"}
-          size="small"
-          label={label}
-        >
-          {fix.label}
-        </LinkButton>
-      </span>
-    );
-  if (fix.run !== "turnOn") return null;
-  const ids = [...accountIdentities(props.account), props.account.id];
-  return (
-    <span class="home-need-fix">
-      <Button
-        size="small"
-        label={label}
-        onClick={async () => {
-          setError(undefined);
-          try {
-            setError(outcome(await props.onTurnOn(props.account.id)));
-          } catch (err) {
-            setError(err instanceof Error ? err.message : String(err));
-          }
-        }}
-      >
-        {fix.label}
-      </Button>
-      {error && (
-        <span class="home-need-error" role="alert">
-          {p.text(error, ids)}
-        </span>
-      )}
-    </span>
-  );
-}
-
-function NeedsYou(props: {
-  accounts: Account[];
-  running?: ReadonlySet<string>;
-  now: number;
-  onTurnOn: (id: string) => Promise<Outcome>;
-}) {
+function NeedsYou(props: { accounts: Account[]; context: StatusContext; run: RunFix }) {
   const p = usePrivacy();
   const naming = useNaming();
   if (props.accounts.length === 0) return null;
@@ -301,8 +313,7 @@ function NeedsYou(props: {
       <h2 class="sr-only">{t("needsTitle")}</h2>
       <ul class="home-needs-list">
         {shown.map((a) => {
-          const c = accountCondition(a, props.running, props.now);
-          const fix = accountFix(a, c);
+          const { sentence, fix } = accountStatus(a, props.context);
           return (
             <li key={a.id} class="home-need">
               <Icon name="needsYou" size={14} />
@@ -311,9 +322,13 @@ function NeedsYou(props: {
                 <a class="home-need-name" href={`#/accounts/${encodeURIComponent(a.id)}`}>
                   {naming.of(a)}
                 </a>
-                <span class="home-need-why">{p.text(accountReason(a, c, props.now))}</span>
+                <span class="home-need-why">{p.text(sentence)}</span>
               </span>
-              {fix && <NeedFix account={a} fix={fix} name={naming.of(a)} onTurnOn={props.onTurnOn} />}
+              {fix && (
+                <span class="home-need-fix">
+                  <FixButton account={a} fix={fix} name={naming.of(a)} run={props.run} />
+                </span>
+              )}
             </li>
           );
         })}
@@ -369,14 +384,15 @@ function NoAccounts(props: { setup?: Setup }) {
 }
 
 export function HomePage() {
-  const { api } = useKit();
   const p = usePrivacy();
-  const naming = useNaming();
   const { round, again } = useRound();
-  const { setup, keys, packages, settings, readSettings } = useOnce();
+  const naming = useNaming(round.accounts.data);
+  const { setup, keys, packages, settings, readSettings, readPackages } = useOnce();
   const now = useNow(30_000);
-  const { accounts, status, week, failed } = round;
+  const { accounts, status, week, failed, latest } = round;
   const list = accounts.data;
+  const using = useInUse(!!list?.length, latest.data);
+  const turns = useTurns(week.data?.models, list);
   const running = runningExtensions(status.data);
   const statusFailed = status.phase === "failed" && status.data === undefined;
   const grouped =
@@ -393,11 +409,10 @@ export function HomePage() {
     0,
   );
 
-  const turnOn = async (id: string): Promise<Outcome> => {
-    const r = await api.setDisabled(id, false);
-    if (problem(r) === undefined) await again();
-    return r;
-  };
+  const fix = useFix(() => {
+    readPackages();
+    return again();
+  });
 
   const hasAccounts = !!list && list.length > 0;
   const head = <PageHead title={t("title")} />;
@@ -463,7 +478,7 @@ export function HomePage() {
     week: record?.enabled ? { total: record.total_requests, failed: record.failure_count } : undefined,
     now,
   });
-  const stale = staleOf([accounts, status, week, failed]);
+  const stale = staleOf([accounts, status, week, failed, latest]);
   const config = status.data;
   const refusedConfig =
     config && config.desired.revision !== config.active.revision ? config.desired : undefined;
@@ -494,13 +509,21 @@ export function HomePage() {
           onUpdated={readSettings}
         />
         <Alert verdict={verdict} />
-        <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
-        <QuotaList providers={providers} unsigned={notSignedIn(packages, list)} now={now} />
+        <NeedsYou accounts={grouped.groups.needs} context={{ now, running, packages }} run={fix} />
+        <QuotaList
+          providers={providers}
+          unsigned={notSignedIn(packages, list)}
+          turns={turns}
+          inUse={using.has}
+          now={now}
+        />
         <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
-        <Activity
+        <HomeRequests
           week={week}
+          latest={latest}
           failed={failed}
-          keys={keys}
+          running={using.running}
+          names={{ account: naming.byId, keys, packages }}
           clients={setup?.found.clients}
           onRetry={again}
           now={now}

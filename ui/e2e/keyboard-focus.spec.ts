@@ -249,7 +249,7 @@ test("opening the panel is not a page change, so it moves no focus", async ({ pa
   await expect(page.getByRole("link", { name: "Skip to main content", exact: true })).toBeFocused();
 });
 
-test("Home's provider rows and activity rows take focus, and the log text scrolls from the keyboard", async ({
+test("Home's provider rows and request rows take focus, and the log text scrolls from the keyboard", async ({
   page,
 }) => {
   await openPanel(page, core);
@@ -258,9 +258,9 @@ test("Home's provider rows and activity rows take focus, and the log text scroll
   const provider = page.locator('[data-part="home-quota"] [data-part="home-provider"]').first();
   await provider.focus();
   await expect(provider).toBeFocused();
-  const activity = page.locator('[data-part="home-activity"] a.ha-row').first();
-  await activity.focus();
-  await expect(activity).toBeFocused();
+  const request = page.locator('[data-part="home-requests"] [data-part="home-request"]').first();
+  await request.focus();
+  await expect(request).toBeFocused();
 
   await goTo(page, "Logs");
   const coreLog = page.getByRole("region", { name: "pluxy's log", exact: true });
