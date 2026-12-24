@@ -517,7 +517,7 @@ function Breakdown(props: {
 export function UsagePage() {
   const { api } = useKit();
   usePageRefresh();
-  const [address, setAddress] = useAddressQuery();
+  const [address, setAddress] = useAddressQuery("usage");
   const [range, setRange] = useState<Range>("7d");
   const [chosenBy, setBy] = useState<By>("keys");
   const [all, setAll] = useState(false);
