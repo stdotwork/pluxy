@@ -647,8 +647,8 @@ export function Shell(props: {
 
   const route = useMemo(() => routeOf(nav, hash), [nav, hash]);
   if (route && route.kind !== "settings" && route.kind !== "flow") outside.current = hash || "#/home";
-  const beforeSettings = useRef<string>("#/home");
-  if (route && route.kind !== "settings") beforeSettings.current = hash || "#/home";
+  const fromSetup = useRef(false);
+  if (route && route.kind !== "settings") fromSetup.current = route.kind === "flow";
   const behind = useMemo(
     () => (route?.kind === "settings" ? routeOf(nav, outside.current) : route),
     [route, nav],
@@ -871,7 +871,7 @@ export function Shell(props: {
               route={settingsOpen}
               commands={settingsCommands}
               onClose={() => {
-                location.hash = beforeSettings.current;
+                location.hash = fromSetup.current ? `#/${SETUP_PAGE}` : outside.current;
               }}
               extra={
                 settingsOpen.section.id === "general" ? (
