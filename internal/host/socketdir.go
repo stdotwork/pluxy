@@ -19,7 +19,7 @@ func socketFits(dir string) bool {
 	return len(dir)+1+len(extSocket) <= maxSocketPath()
 }
 
-func socketBases() []string {
+func SocketBases() []string {
 	bases := []string{os.TempDir()}
 	if b := fallbackBase(); b != "" && b != bases[0] {
 		bases = append(bases, b)
@@ -29,7 +29,7 @@ func socketBases() []string {
 
 func makeSocketDir() (string, error) {
 	var tooLong string
-	for i, base := range socketBases() {
+	for i, base := range SocketBases() {
 		var dir string
 		var err error
 		if i == 0 {
