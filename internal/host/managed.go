@@ -736,6 +736,11 @@ func (g *Managed) replace(ext *Extension) {
 		return
 	}
 	ext.detach()
+	if ran := g.now().Sub(g.startedAt); ran < g.policy.StableAfter && !g.draining && !g.retired {
+		g.crashed(fmt.Sprintf("lost its socket %s, so no new request reaches process %d", ext.socket, ext.PID()), ran)
+		g.stopRunning(g.state, "")
+		return
+	}
 	state := StateIdle
 	if g.draining {
 		state = StateDraining

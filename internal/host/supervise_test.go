@@ -300,10 +300,11 @@ func waitGone(t *testing.T, pid int) {
 	}
 }
 
-func removeSocketFolder(t *testing.T, g *Managed) (pid int) {
+func removeSocketFolder(t *testing.T, g *Managed, ran time.Duration) (pid int) {
 	t.Helper()
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.startedAt = g.now().Add(-ran)
 	if err := os.RemoveAll(g.ext.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +318,7 @@ func TestAnExtensionWhoseSocketIsRemovedIsReplacedOnceItsRequestsEnd(t *testing.
 	if ev := running.Next(); ev.Type != llm.EventResponseStart {
 		t.Fatalf("the running request began with %+v", ev)
 	}
-	old := removeSocketFolder(t, g)
+	old := removeSocketFolder(t, g, DefaultPolicy().StableAfter)
 
 	if ev := ask(g, "m"); ev.Error == nil || ev.Error.Code != llm.CodeExtensionUnavailable {
 		t.Fatalf("a request that finds the socket gone ended with %+v, want %s", ev, llm.CodeExtensionUnavailable)
@@ -348,10 +349,46 @@ func TestAResidentExtensionWhoseSocketIsRemovedStartsAgainWithoutAnotherRequest(
 	g.mu.Lock()
 	g.resident = true
 	g.mu.Unlock()
-	old := removeSocketFolder(t, g)
+	old := removeSocketFolder(t, g, DefaultPolicy().StableAfter)
 	ask(g, "m")
 	poll(t, "a new process", func() bool { s := g.Status(); return s.State == StateActive && s.PID != old })
 	waitGone(t, old)
+}
+
+func TestAnExtensionWhoseSocketIsRemovedSoonAfterEachStartIsHeldBackAsACrash(t *testing.T) {
+	p := DefaultPolicy()
+	p.RestartBackoff, p.RestartBackoffMax, p.QuarantineAfter = 5*time.Millisecond, time.Hour, 2
+	g, dir, _ := prepareCrashy(t, p)
+	g.mu.Lock()
+	g.resident = true
+	g.mu.Unlock()
+	running := g.Generate(context.Background(), protocol.Account{ID: "a"}, llm.Request{Model: "hold"})
+	defer running.Close()
+	if ev := running.Next(); ev.Type != llm.EventResponseStart {
+		t.Fatalf("the running request began with %+v", ev)
+	}
+	first := removeSocketFolder(t, g, 0)
+	ask(g, "m")
+	poll(t, "a new process", func() bool { s := g.Status(); return s.State == StateActive && s.PID != first })
+	if s := g.Status(); s.Crashes != 1 || s.Restarts != 1 {
+		t.Errorf("status after the first removal: %+v, want one crash and one restart", s)
+	}
+	second := removeSocketFolder(t, g, 0)
+	ask(g, "m")
+	waitState(t, g, StateQuarantined)
+	waitGone(t, second)
+	if ev := ask(g, "m"); ev.Error == nil || !strings.Contains(ev.Error.Message, "quarantined") || !strings.Contains(ev.Error.Message, "its socket") {
+		t.Errorf("a request after the second removal ended with %+v, want the quarantine and its cause", ev.Error)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ev := running.Next(); ev.Type != llm.EventFinish {
+		t.Errorf("the request running when the socket was removed ended with %+v, want it to finish", ev.Error)
+	}
+	running.Close()
+	waitGone(t, first)
 }
 
 func TestACrashIsNotTakenForARemovedSocket(t *testing.T) {
