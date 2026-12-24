@@ -298,24 +298,39 @@ export interface Address {
 export function accountsAddress(hash: string): Address {
   const at = hash.indexOf("?");
   const q = new URLSearchParams(at < 0 ? "" : hash.slice(at + 1));
-  const show = q.get("show");
+  const asked = q.get("show");
+  const show = isShow(asked) ? asked : undefined;
   const sort = q.get("sort");
   return {
-    show: isShow(show) ? show : undefined,
+    show,
     sort: isSort(sort) ? sort : "order",
-    provider: q.get("provider") || undefined,
+    provider: show ? undefined : q.get("provider") || undefined,
   };
 }
-
-export const providerAccountsHash = (extension: string) =>
-  `#/accounts?provider=${encodeURIComponent(extension)}`;
 
 export function accountsHash(a: Address): string {
   const q = new URLSearchParams();
   if (a.show) q.set("show", a.show);
+  else if (a.provider) q.set("provider", a.provider);
   if (a.sort !== "order") q.set("sort", a.sort);
   const s = q.toString();
   return s ? `#/accounts?${s}` : "#/accounts";
+}
+
+export const providerAccountsHash = (extension: string) =>
+  accountsHash({ provider: extension, sort: "order" });
+
+export interface ProviderPick {
+  extension: string;
+  name: string;
+  sections: Section[];
+}
+
+export function providerPick(sections: readonly Section[], extension?: string): ProviderPick | undefined {
+  if (!extension) return undefined;
+  const own = sections.filter((s) => s.extension === extension);
+  if (own.length > 0 && own.length === sections.length) return undefined;
+  return { extension, name: own[0]?.name ?? providerName(extension), sections: own };
 }
 
 export function matchesSearch(line: Line, query: string): boolean {
