@@ -1159,7 +1159,7 @@ func (m *Manager) movedCopies(home string) map[string][]Record {
 func (m *Manager) borrow(home string, r Record, copies []Record) (Record, error) {
 	id, keeps := "", len(copies) > 0
 	if keeps {
-		id, r.Disabled = copies[0].ID, copies[0].Disabled
+		id, r.Disabled, r.MovedFrom, r.EarlierMoves = copies[0].ID, copies[0].Disabled, copies[0].MovedFrom, copies[0].EarlierMoves
 	} else {
 		id, keeps = m.store.KeptID(home, r)
 	}

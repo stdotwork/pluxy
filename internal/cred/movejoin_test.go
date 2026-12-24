@@ -173,21 +173,34 @@ func TestATakeOverEndsAPendingMoveOnlyWhenTheBackupShowsItWasTaken(t *testing.T)
 	sameToken := signInOf("work", "refresh-device", time.Now().Add(-240*time.Hour))
 	sameTokenOff := sameToken
 	sameTokenOff.Disabled = true
+	needsLogin := func(r Record) Record { r.State, r.Reason = StateReauth, "invalid_grant"; return r }
+	onHold := func(r Record) Record { r.State, r.Reason = StateHeld, "closed"; return r }
+	as := func(id string, r Record) Record { r.ID = id; return r }
+	onlyMine := map[string]string{"mine": "refresh-device"}
+	onlyWork := map[string]string{"work": "refresh-device"}
 	sameID := signInOf("mine", "refresh-home", time.Now().Add(-240*time.Hour))
 	home := map[string]string{"work": "refresh-home"}
 	both := map[string]string{"work": "refresh-home", "mine": "refresh-device"}
 	for name, c := range map[string]struct {
-		backup Record
-		want   map[string]string
+		backup    Record
+		want      map[string]string
+		noneWorks bool
 	}{
-		"the backup names the move":                                {joined, home},
-		"the backup names the move, and the home's was turned off": {off, home},
-		"other devices' moves joined it since":                     {homesCopyAfter(t, "move-a", "move-b", "move-c"), home},
-		"the backup names only another device's move":              {homesCopyAfter(t, "move-b"), both},
-		"the backup is older than every move":                      {homesCopyAfter(t), both},
-		"the backup holds the very same sign-in":                   {sameToken, map[string]string{"work": "refresh-device"}},
-		"the backup holds the same sign-in, turned off":            {sameTokenOff, map[string]string{"work": "refresh-device", "mine": "refresh-device"}},
-		"an older backup holds the user under the same ID":         {sameID, map[string]string{"mine": "refresh-device"}},
+		"the backup names the move":                                {backup: joined, want: home},
+		"the backup names the move, and the home's was turned off": {backup: off, want: home, noneWorks: true},
+		"other devices' moves joined it since":                     {backup: homesCopyAfter(t, "move-a", "move-b", "move-c"), want: home},
+		"the backup names only another device's move":              {backup: homesCopyAfter(t, "move-b"), want: both},
+		"the backup is older than every move":                      {backup: homesCopyAfter(t), want: both},
+		"the backup holds the very same sign-in":                   {backup: sameToken, want: map[string]string{"work": "refresh-device"}},
+		"the backup holds the same sign-in, turned off":            {backup: sameTokenOff, want: onlyWork},
+		"it took the move, but needs a new sign-in":                {backup: needsLogin(joined), want: both},
+		"it took the move and later ones, but is on hold":          {backup: onHold(homesCopyAfter(t, "move-a", "move-b")), want: both},
+		"same ID: it took the move":                                {backup: as("mine", joined), want: map[string]string{"mine": "refresh-home"}},
+		"same ID: it took the move, but needs a new sign-in":       {backup: as("mine", needsLogin(joined)), want: onlyMine},
+		"same ID: it took the move, but is on hold":                {backup: as("mine", onHold(joined)), want: onlyMine},
+		"the very same sign-in needs a new one":                    {backup: needsLogin(sameToken), want: onlyWork, noneWorks: true},
+		"same ID: the very same sign-in, turned off":               {backup: as("mine", sameTokenOff), want: onlyMine},
+		"an older backup holds the user under the same ID":         {backup: sameID, want: map[string]string{"mine": "refresh-device"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, _ := emptyManager(t, &fakeProvider{}, Options{})
@@ -209,15 +222,23 @@ func TestATakeOverEndsAPendingMoveOnlyWhenTheBackupShowsItWasTaken(t *testing.T)
 					t.Fatal(err)
 				}
 			}
-			got := map[string]string{}
+			got, tokens, usable := map[string]string{}, map[string]bool{}, false
 			for _, r := range m.Records() {
 				got[r.ID] = r.Credential.RefreshToken
+				usable = usable || r.Usable()
+				if tokens[r.Credential.RefreshToken] {
+					t.Errorf("two accounts renew %s", r.Credential.RefreshToken)
+				}
+				tokens[r.Credential.RefreshToken] = true
 				if r.Usable() && !m.Refreshable(r) {
 					t.Errorf("%s is not renewed here after the take-over: %+v", r.ID, r)
 				}
 			}
 			if !maps.Equal(got, c.want) {
 				t.Fatalf("after the take-over this pluxy has %v, want %v", got, c.want)
+			}
+			if usable == c.noneWorks {
+				t.Errorf("an account works here after the take-over: %v, want %v", usable, !c.noneWorks)
 			}
 		})
 	}
@@ -253,6 +274,28 @@ func TestATakeOverFromABackupWithASpentTokenKeepsTheSignInThatWorks(t *testing.T
 				t.Fatalf("the device's working sign-in: %+v, kept %v; want it usable", rec, ok)
 			}
 		})
+	}
+}
+
+func TestATakeOverMatchesAPausedMoveOfAnAccountThatNamesNoUser(t *testing.T) {
+	m, _ := emptyManager(t, &fakeProvider{}, Options{})
+	if _, err := m.Create(ownSignIn("mine", "refresh-device")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.StartMove("mine", "home-1", "move-a"); err != nil {
+		t.Fatal(err)
+	}
+	backup := backupOf(ownSignIn("mine", "refresh-home"), "move-a")
+	backup.State = StateReauth
+	p, err := m.PlanTakeOver([]Record{backup}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.TakeOver(p); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := m.Record("mine"); !rec.Usable() || rec.Credential.RefreshToken != "refresh-device" {
+		t.Fatalf("mine after the take-over: %+v; want the device's sign-in", rec)
 	}
 }
 
@@ -375,7 +418,7 @@ func TestAnAccountHandedOverUnderAnotherIDGoesOnceTheHomesArrives(t *testing.T) 
 		t.Fatal(err)
 	}
 	lease := lent("mine").Credential
-	if err := m.HandOver("mine", "move-a", "work", &lease); err != nil {
+	if _, err := m.HandOver("mine", "move-a", "work", &lease); err != nil {
 		t.Fatal(err)
 	}
 	if errs := m.SetLeased("home-1", nil, nil); len(errs) != 0 {

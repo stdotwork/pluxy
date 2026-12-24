@@ -40,8 +40,39 @@ func (c *clashRig) moveMineAsWork(t *testing.T, lease *protocol.Credential) {
 	if _, err := c.m.StartMove("mine", "home-1", "move-a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.m.HandOver("mine", "move-a", "work", lease); err != nil {
+	c.handOver(t, "mine", "move-a", "work", lease)
+}
+
+func (c *clashRig) handOver(t *testing.T, id, move, as string, lease *protocol.Credential) string {
+	t.Helper()
+	here, err := c.m.HandOver(id, move, as, lease)
+	if err != nil {
 		t.Fatal(err)
+	}
+	return here
+}
+
+func (c *clashRig) pauses(t *testing.T, r Record, move string) {
+	t.Helper()
+	if _, err := c.m.Create(r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.m.StartMove(r.ID, "home-1", move); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (c *clashRig) turn(t *testing.T, id string, off bool) {
+	t.Helper()
+	if _, err := c.m.SetDisabled(id, off); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (c *clashRig) isOff(t *testing.T, when, id string, want bool) {
+	t.Helper()
+	if r, ok := c.m.Record(id); !ok || r.Disabled != want {
+		t.Fatalf("%s %s is off %v (here %v), want %v", when, id, r.Disabled, ok, want)
 	}
 }
 
@@ -210,7 +241,7 @@ func TestTwoAccountsMovedIntoOneOfTheHomesEndAsOne(t *testing.T) {
 	if _, err := c.m.StartMove("second", "home-1", "move-b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.m.HandOver("second", "move-b", "work", &lease); err != nil {
+	if _, err := c.m.HandOver("second", "move-b", "work", &lease); err != nil {
 		t.Fatal(err)
 	}
 	c.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane))
@@ -225,4 +256,88 @@ func TestTheHomesAccountOfTheMovedOnesIDArrivesOnceTheMovedOneEnds(t *testing.T)
 	c.homeLends(t, 0, nil, leaseOf("work", "home-jane", jane))
 	c.homeLends(t, 0, nil, leaseOf("mine", "home-joe", joe))
 	c.has(t, "after the home removed work and lent its own mine", map[string]string{"mine": "home-joe", "work": "access-work"})
+}
+
+func TestAMoveIntoAnAccountLentHereKeepsItOnWhenEitherWasOn(t *testing.T) {
+	for name, c := range map[string]struct{ lentOff, movedOff, want bool }{
+		"the lent one was turned off as the duplicate":  {lentOff: true},
+		"the moved one was turned off as the duplicate": {movedOff: true},
+		"both were on":  {},
+		"both were off": {lentOff: true, movedOff: true, want: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newClashRig(t, Options{})
+			r.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane), leaseOf("other", "home-joe", joe))
+			r.turn(t, "other", true)
+			r.turn(t, "work", c.lentOff)
+			r.pauses(t, signInOf("mine", "refresh-mine", r.now), "move-a")
+			r.turn(t, "mine", c.movedOff)
+			lease := lent("mine").Credential
+			if here := r.handOver(t, "mine", "move-a", "work", &lease); here != "work" {
+				t.Fatalf("the moved account is here as %q, want the lent work", here)
+			}
+			r.has(t, "after the move", map[string]string{"work": "home-1st", "other": "home-joe"})
+			r.isOff(t, "after the move", "work", c.want)
+			r.turn(t, "work", !c.want)
+			r.homeLends(t, 0, nil, leaseOf("work", "home-2nd", jane), leaseOf("other", "home-joe", joe))
+			r.isOff(t, "after a later choice here and the home's next lease", "work", !c.want)
+			r.isOff(t, "after all of it", "other", true)
+		})
+	}
+}
+
+func TestAMoveFinishedLateDoesNotUndoAChoiceMadeSince(t *testing.T) {
+	failed := true
+	store, err := Open(deleteFailsOnce{FileBackend: FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}, failed: &failed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &clashRig{m: NewManager(store, single{&fakeProvider{}}, Options{}), now: time.Now()}
+	t.Cleanup(c.m.Close)
+	if err := c.m.SetLeaseHome("home-1"); err != nil {
+		t.Fatal(err)
+	}
+	c.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane))
+	c.turn(t, "work", true)
+	c.pauses(t, signInOf("mine", "refresh-mine", c.now), "move-a")
+	lease := lent("mine").Credential
+	failed = false
+	if _, err := c.m.HandOver("mine", "move-a", "work", &lease); err == nil {
+		t.Fatal("HandOver hid that the device's copy could not be deleted")
+	}
+	c.isOff(t, "after the first try", "work", false)
+	c.turn(t, "work", true)
+	c.homeLends(t, 0, nil, leaseOf("work", "home-2nd", jane))
+	c.handOver(t, "mine", "move-a", "work", &lease)
+	c.has(t, "after the second try", map[string]string{"work": "home-2nd"})
+	c.isOff(t, "after the second try", "work", true)
+}
+
+func TestAMoveIntoALentAccountWhoseLeaseRanOutBringsItsOwn(t *testing.T) {
+	c := newClashRig(t, Options{})
+	c.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane))
+	c.now = c.now.Add(2 * time.Hour)
+	c.pauses(t, signInOf("mine", "refresh-mine", c.now), "move-a")
+	lease := lent("mine").Credential
+	lease.ExpiresAt = c.now.Add(time.Hour).Unix()
+	c.handOver(t, "mine", "move-a", "work", &lease)
+	c.has(t, "after the move", map[string]string{"work": "lease-mine"})
+}
+
+func TestAMoveSaysWhichIDTheAccountHasHere(t *testing.T) {
+	lease := lent("mine").Credential
+	c := newClashRig(t, Options{Reserved: func(id string) bool { return id == "set" }})
+	c.keepOwnWork(t)
+	for id, ids := range map[string][2]string{"one": {"work", "one"}, "two": {"WORK", "two"}, "three": {"set", "three"}, "four": {"free", "free"}} {
+		c.pauses(t, ownSignIn(id, "refresh-"+id), "move-"+id)
+		if here := c.handOver(t, id, "move-"+id, ids[0], &lease); here != ids[1] {
+			t.Errorf("moved to the home as %s, the account is here as %q, want %q", ids[0], here, ids[1])
+		}
+	}
+	if _, err := c.m.StartMove("work", "home-1", "move-b"); err != nil {
+		t.Fatal(err)
+	}
+	if here := c.handOver(t, "work", "move-b", "one", &lease); here != "work" {
+		t.Errorf("moved to an ID that another moved account keeps here, the account is here as %q, want work", here)
+	}
 }

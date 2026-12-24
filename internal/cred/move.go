@@ -110,24 +110,37 @@ type handover struct {
 	until time.Time
 }
 
-func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) error {
+func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) (string, error) {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
-			return noAccount(id)
+			return "", noAccount(id)
 		}
 		if cur.Home != "" || cur.Moving == nil || cur.Moving.Move != move {
-			return moveEnded(id)
+			return "", moveEnded(id)
 		}
 		if cur.Moving.Home != m.leaseHome {
-			return m.FinishMove(id, move)
+			return "", m.FinishMove(id, move)
 		}
-		if lease == nil || protocol.LeaseProblem(&cur.Credential, lease) != "" {
-			if as == id {
-				return m.FinishMove(id, move)
+		if protocol.LeaseProblem(&cur.Credential, lease) != "" {
+			lease = nil
+		}
+		if held, ok := m.lentAs(as, cur.Extension); ok {
+			err := m.joinLent(held, cur, lease)
+			if errors.Is(err, ErrStale) || errors.Is(err, ErrNotFound) {
+				continue
 			}
+			if err != nil {
+				return "", err
+			}
+			return held.ID, m.FinishMove(id, move)
+		}
+		if lease == nil && as == id {
+			return id, m.FinishMove(id, move)
+		}
+		if lease == nil {
 			lease = ranOutLease(cur.Credential.Kind)
 		}
 		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
@@ -141,18 +154,59 @@ func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) erro
 			continue
 		}
 		if err != nil {
-			return err
+			return "", err
 		}
 		m.mu.Lock()
 		delete(m.renewals, id)
 		delete(m.refused, id)
 		delete(m.spent, id)
 		m.handed[id] = handover{as: as, until: m.now().Add(HandoverWait)}
+		here := m.lentIDHereLocked(as, id)
 		m.mu.Unlock()
 		m.changed()
 		m.credentialChanged(id)
+		return here, nil
+	}
+}
+
+func (m *Manager) lentAs(idAtHome, extension string) (Record, bool) {
+	for _, r := range m.store.List() {
+		if r.Home != "" && r.Home == m.leaseHome && r.idAtHome() == idAtHome && r.Extension == extension {
+			return r, true
+		}
+	}
+	return Record{}, false
+}
+
+func (m *Manager) joinLent(held, moved Record, lease *protocol.Credential) error {
+	if held.tookMove(moved.Moving.Move) {
 		return nil
 	}
+	waiting, _ := m.WaitingForHome(held, m.now())
+	takes := waiting && lease != nil
+	_, err := m.store.Update(held.ID, held.Registration, held.Version, func(r *Record) {
+		r.takeMove(MovedFrom{Move: moved.Moving.Move, At: m.now().UTC()})
+		r.Disabled = r.Disabled && moved.Disabled
+		if takes {
+			r.Credential = *lease
+		}
+	})
+	if err != nil {
+		return err
+	}
+	m.changed()
+	if takes {
+		m.credentialChanged(held.ID)
+	}
+	return nil
+}
+
+func (m *Manager) lentIDHereLocked(idAtHome, moved string) string {
+	givesWay := func(r Record) bool { return r.ID == moved || r.Home != "" && r.HomeID == "" }
+	if m.reserved(idAtHome) || m.idTakenBesides(idAtHome, givesWay) {
+		return moved
+	}
+	return idAtHome
 }
 
 func ranOutLease(kind string) *protocol.Credential {
@@ -400,6 +454,8 @@ func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error
 			switch {
 			case backup.endsMoveOf(s):
 				step.kind, step.id, step.move = takePaused, s.ID, s.Moving.Move
+			case backup.showsMoveOf(s):
+				step.kind, step.id = takeHeld, s.ID
 			case ownSignIn && sameCredential(s.Credential, backup.Credential):
 				step.kind, step.id = takeHeld, s.ID
 			case ownSignIn && sameUser(s, backup) && s.Usable():
@@ -420,8 +476,14 @@ func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error
 			}
 		}
 		for _, s := range own {
-			if !same(s.ID) && m.store.Viewed(r).endsMoveOf(s) {
+			backup := m.store.Viewed(r)
+			switch {
+			case same(s.ID):
+			case backup.endsMoveOf(s):
 				p.ended[s.ID] = s.Moving.Move
+			case backup.showsMoveOf(s) && sameRefreshToken(s.Credential, backup.Credential):
+				p.ended[s.ID] = s.Moving.Move
+				step.rec.Disabled = s.Disabled
 			}
 		}
 		planned = append(planned, r.ID)
@@ -491,10 +553,12 @@ func (m *Manager) AbortMoves(keep, why string) ([]string, error) {
 }
 
 func (r Record) endsMoveOf(s Record) bool {
-	if s.Home != "" || s.Moving == nil || s.Extension != r.Extension {
-		return false
-	}
-	return r.tookMove(s.Moving.Move) || r.Usable() && sameRefreshToken(s.Credential, r.Credential)
+	return r.showsMoveOf(s) && r.State == StateActive && (!r.Disabled || r.tookMove(s.Moving.Move))
+}
+
+func (r Record) showsMoveOf(s Record) bool {
+	return s.Home == "" && s.Moving != nil && s.Extension == r.Extension &&
+		(r.tookMove(s.Moving.Move) || sameRefreshToken(s.Credential, r.Credential))
 }
 
 func sameRefreshToken(a, b protocol.Credential) bool {

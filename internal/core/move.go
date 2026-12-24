@@ -208,7 +208,8 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 		return management.MoveToHomeReply{}, &movePendingError{cause: err}
 	}
 	lease, _ := c.lender.lease(ctx, rec)
-	switch err := c.creds.HandOver(id, move, homeID, lease); {
+	here, err := c.creds.HandOver(id, move, homeID, lease)
+	switch {
 	case errors.Is(err, cred.ErrNotFound):
 		c.node.LeasesAgain()
 		return management.MoveToHomeReply{}, fmt.Errorf("%w: it was removed here while it moved; the home %s has it as %s and lends it back", err, home.Name, homeID)
@@ -223,7 +224,7 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 	c.node.LeasesAgain()
 	time.AfterFunc(cred.HandoverWait, c.node.LeasesAgain)
 	log.Printf("link: account %s moved to home %s as %s", name, home.Name, homeID)
-	return management.MoveToHomeReply{Account: homeID, Home: home}, nil
+	return management.MoveToHomeReply{Account: homeID, AccountHere: here, Home: home}, nil
 }
 
 func (c *Core) abortMove(id, move, name string) {
