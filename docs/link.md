@@ -123,6 +123,10 @@ that answers with the core id in it, over the same transport as a link
 same code, and is counted once. On a device of that home already, the code is not used; it only gives the
 device the home's addresses, as `pluxy link <address>` does.
 
+A code with a malformed address in it, as a damaged paste often has, is refused whole before any of its
+addresses is looked up. When the home answers at none of them, the error says why and what to do, but
+never shows an address from the code.
+
 Joining makes no link request, so the limits on requests below do not hold a rollout back. A wrong code counts
 toward the lockout of [a wrong link token](#link-routes); one that ended (used up, run out, or
 revoked) is refused with the reason and does not count, so machines that come late do not lock out
