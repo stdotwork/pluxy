@@ -1,3 +1,4 @@
+import { connect, createServer, type Socket } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
 import { type Core, goTo, openPanel, settingsModal, signIn, useCore } from "./support";
 
@@ -81,6 +82,208 @@ test("a join code made in one panel links another pluxy from its own panel, once
   await atOther.getByRole("button", { name: "Link", exact: true }).click();
   await expect(atOther.getByText("This join code was revoked.", { exact: false })).toBeVisible();
 });
+
+const joinCode = async (computers: number, address = home.base) => {
+  const made = await home.mgmt<{ join: string }>("POST", "/devices/codes", { computers, address });
+  return made.body.join;
+};
+
+const codesOut = async () => {
+  const { body } = await home.mgmt<{ codes: { computers: number; joined: number }[] }>("GET", "/devices");
+  return body.codes.map((c) => [c.computers, c.joined]);
+};
+
+const linkState = async () => (await other.mgmt<{ state: string }>("GET", "/link")).body.state;
+
+async function makeCommand(page: Page) {
+  const modal = await openDevices(page, home);
+  await modal.getByRole("button", { name: "Add a computer" }).click();
+  const dialog = dialogOf(page);
+  await dialog.getByLabel(/an address that leads to this pluxy/).fill(home.base);
+  await dialog.getByRole("button", { name: "Make the command" }).click();
+  return { modal, dialog, command: await shownCommand(page) };
+}
+
+async function slowWay(target: string) {
+  const { hostname, port } = new URL(target);
+  const held: (() => void)[] = [];
+  const open = new Set<Socket>();
+  let slow = true;
+  const server = createServer((from) => {
+    from.pause();
+    const pass = () => {
+      const to = connect(Number(port), hostname);
+      for (const [a, b] of [
+        [from, to],
+        [to, from],
+      ] as const) {
+        open.add(a);
+        a.on("error", () => b.destroy());
+        a.on("close", () => {
+          open.delete(a);
+          b.destroy();
+        });
+        a.pipe(b);
+      }
+    };
+    if (slow) held.push(pass);
+    else pass();
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  const at = server.address();
+  if (!at || typeof at === "string") throw new Error("the slow way has no port");
+  return {
+    address: `http://127.0.0.1:${at.port}`,
+    asked: () => held.length,
+    answer() {
+      slow = false;
+      for (const pass of held.splice(0)) pass();
+    },
+    close() {
+      server.close();
+      for (const s of open) s.destroy();
+    },
+  };
+}
+
+const SIZES = [
+  { width: 390, height: 844 },
+  { width: 1280, height: 900 },
+];
+
+for (const size of SIZES) {
+  test.describe(`at ${size.width}px wide`, () => {
+    test.use({ viewport: size });
+
+    test("a computer that joins with another code leaves the command on screen, and it still links", async ({
+      page,
+    }) => {
+      const { dialog, command } = await makeCommand(page);
+      const rollout = await joinCode(30);
+      expect((await other.mgmt("POST", "/link", { address: rollout, name: "rollout-7" })).status).toBe(200);
+      await expect(page.locator(".devices")).toContainText("rollout-7");
+      expect(await shownCommand(page)).toBe(command);
+      await expect(dialog.getByText("rollout-7 is linked.")).toHaveCount(0);
+
+      await other.mgmt("DELETE", "/link");
+      const join = command.replace("pluxy link ", "");
+      expect((await other.mgmt("POST", "/link", { address: join, name: "laptop" })).status).toBe(200);
+      await expect(dialog.getByText("laptop is linked.")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Done" })).toBeFocused();
+    });
+
+    test("approving a request keeps the unused command, and Add another shows it again", async ({ page }) => {
+      const { dialog, command } = await makeCommand(page);
+      await other.mgmt("POST", "/link", { address: home.base, name: "desk" });
+      await dialog.getByRole("button", { name: "Approve" }).click();
+      await expect(dialog.getByText("desk is linked.")).toBeVisible();
+      await expect(dialog.getByText(/one computer you made here still works/)).toBeVisible();
+
+      await dialog.getByRole("button", { name: "Add another" }).click();
+      expect(await shownCommand(page)).toBe(command);
+      await expect(dialog.getByRole("button", { name: "Copy the command" }).first()).toBeFocused();
+      expect(await codesOut()).toEqual([[1, 0]]);
+    });
+
+    test("changing to several computers says the first command still works, and revokes it only when asked", async ({
+      page,
+    }) => {
+      const { dialog, command } = await makeCommand(page);
+      await dialog.getByRole("button", { name: "Several computers" }).click();
+      await dialog.getByRole("button", { name: "Make the command" }).click();
+      await expect(dialog.getByText(/links 2 computers/)).toBeVisible();
+      const several = await shownCommand(page);
+      expect(several).not.toBe(command);
+      expect(await codesOut()).toEqual([
+        [1, 0],
+        [2, 0],
+      ]);
+      await expect(dialog.getByText(/one computer you made here still works/)).toBeVisible();
+      await dialog.getByRole("button", { name: "Revoke" }).click();
+      await dialog.getByRole("button", { name: "Yes, revoke" }).click();
+      await expect(dialog.getByText(/one computer you made here still works/)).toHaveCount(0);
+      expect(await codesOut()).toEqual([[2, 0]]);
+      expect(await shownCommand(page)).toBe(several);
+      await expect(dialog.getByRole("button", { name: "Copy the command" }).first()).toBeFocused();
+    });
+
+    test("while a slow home is asked, linking says so and offers no Cancel it cannot keep", async ({
+      page,
+    }) => {
+      const way = await slowWay(home.base);
+      try {
+        const modal = await openDevices(page, other);
+        await modal.getByRole("button", { name: "Link to a home" }).click();
+        const field = modal.getByLabel("Your home's address or a join code");
+        await field.fill(await joinCode(1, way.address));
+        await modal.getByRole("button", { name: "Link", exact: true }).click();
+        await expect.poll(way.asked).toBeGreaterThan(0);
+        const cancel = modal.getByRole("button", { name: "Cancel" });
+        await expect(cancel).toBeDisabled();
+        await expect(modal.getByText(/^Linking…/)).toBeVisible();
+        await expect(field).not.toBeEditable();
+        expect(await linkState()).toBe("none");
+
+        let readAgain = () => {};
+        const held = new Promise<void>((resolve) => {
+          readAgain = resolve;
+        });
+        await page.route("**/v0/management/devices", async (route) => {
+          await held;
+          await route.continue();
+        });
+        const answered = page.waitForResponse(
+          (r) => r.request().method() === "POST" && r.url().endsWith("/v0/management/link"),
+        );
+        way.answer();
+        expect((await answered).status()).toBe(200);
+        await page.evaluate(() => new Promise((painted) => setTimeout(painted, 200)));
+        await expect(cancel).toBeDisabled();
+        readAgain();
+        await expect(modal.getByRole("region", { name: "Your home" })).toBeVisible();
+        await expect(modal.locator(".devices-pair")).toBeFocused();
+        expect(await linkState()).toBe("linked");
+      } finally {
+        way.close();
+      }
+    });
+
+    test("a slow request to link can be cancelled once the home has it, and a failed one tried again", async ({
+      page,
+    }) => {
+      const way = await slowWay(home.base);
+      try {
+        const modal = await openDevices(page, other);
+        await modal.getByRole("button", { name: "Link to a home" }).click();
+        const field = modal.getByLabel("Your home's address or a join code");
+        await field.fill(way.address);
+        await field.press("Enter");
+        await expect.poll(way.asked).toBeGreaterThan(0);
+        const cancel = modal.getByRole("button", { name: "Cancel" });
+        await expect(cancel).toBeDisabled();
+        await expect(modal.getByText(/^Asking your home…/)).toBeVisible();
+        way.answer();
+        await expect(modal.getByRole("alert")).toContainText("not taking link requests now");
+        await expect(field).toBeFocused();
+        await expect(field).toBeEditable();
+        await expect(cancel).toBeEnabled();
+
+        await home.mgmt("POST", "/devices/linking", {});
+        await field.press("Enter");
+        await expect(modal.getByText(/^Waiting for .* to approve$/)).toBeFocused();
+        await modal.getByRole("button", { name: "Cancel request" }).click();
+        await expect(modal.getByRole("button", { name: "Link to a home" })).toBeVisible();
+        expect(await linkState()).toBe("none");
+
+        await modal.getByRole("button", { name: "Link to a home" }).click();
+        await modal.getByRole("button", { name: "Cancel" }).click();
+        await expect(modal.getByRole("button", { name: "Link to a home" })).toBeFocused();
+      } finally {
+        way.close();
+      }
+    });
+  });
+}
 
 for (const scheme of ["light", "dark"] as const) {
   for (const width of [390, 1280]) {

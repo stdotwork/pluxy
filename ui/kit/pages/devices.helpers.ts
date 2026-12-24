@@ -101,8 +101,8 @@ export function codeProgress(
   return {
     live: listed !== undefined || (!wasListed && joined < code.computers),
     joined,
-    arrived: reply.devices.filter(
-      (d) => !before.some((was) => was.id === d.id && was.linked_at === d.linked_at),
+    arrived: reply.devices.filter((d) =>
+      d.code ? d.code === code.id : !before.some((was) => was.id === d.id && was.linked_at === d.linked_at),
     ),
   };
 }

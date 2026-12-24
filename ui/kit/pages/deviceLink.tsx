@@ -89,6 +89,10 @@ const t = strings("deviceLink", {
   codeExpired: "This join code ran out. On your home, choose Add a computer for a new one.",
   codeRevoked: "This join code was revoked. On your home, choose Add a computer for a new one.",
   codeEnded: "This join code no longer works. On your home, choose Add a computer for a new one.",
+  joining:
+    "Linking… This cannot be cancelled until your home answers or pluxy stops waiting for it. Once linked, you can unlink it.",
+  asking:
+    "Asking your home… This cannot be cancelled until your home answers or pluxy stops waiting for it. Once your home has the request, you can cancel it.",
   waitingTitle: "Waiting for your home",
   waitingFor: "Waiting for {home} to approve",
   waitingHow:
@@ -235,6 +239,7 @@ type Look = { phase: "looking" } | { phase: "done"; found: HomesNearby } | { pha
 
 function NearbyHomeList(props: {
   address: string;
+  disabled: boolean;
   pick: (home: HomeNearby) => void;
   found: (homes: HomeNearby[]) => void;
 }) {
@@ -266,7 +271,11 @@ function NearbyHomeList(props: {
   const note = look.phase === "done" ? look.found.note : undefined;
   const nothingLookedAt = note !== undefined && note.code !== "https_only";
   return (
-    <fieldset class="devices-nearby" aria-busy={look.phase === "looking" ? "true" : undefined}>
+    <fieldset
+      class="devices-nearby"
+      disabled={props.disabled}
+      aria-busy={look.phase === "looking" ? "true" : undefined}
+    >
       <legend class="label">{t("nearby")}</legend>
       {homes.length > 0 && (
         <div class="devices-nearby-list">
@@ -342,8 +351,16 @@ export function LinkToHome(props: {
   const [found, setFound] = useState<HomeNearby[]>([]);
   const [name, setName] = useState("");
   const [missing, setMissing] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (!open && cancelled.current) opener.current?.focus();
+  }, [open]);
   const input = readLinkInput(address);
   const act = useLinkRun(props.reload, input.joins ? joinFailure : undefined);
+  const [accepted, setAccepted] = useState(false);
+  useEffect(() => setAccepted(false), [props.link]);
+  const busy = act.busy || accepted;
   const head = (
     <div class="devices-choice-head">
       <span class="devices-icon">
@@ -354,7 +371,7 @@ export function LinkToHome(props: {
         <span class="setting-description">{props.about}</span>
       </div>
       {!open && (
-        <Button icon="link" onClick={() => setOpen(true)}>
+        <Button icon="link" buttonRef={opener} onClick={() => setOpen(true)}>
           {t("linkTo")}
         </Button>
       )}
@@ -366,7 +383,8 @@ export function LinkToHome(props: {
     e.preventDefault();
     if (!input.address) return setMissing(true);
     setMissing(false);
-    await act.run(() => api.linkToHome(input.address, name.trim() || undefined));
+    const r = await act.run(() => api.linkToHome(input.address, name.trim() || undefined));
+    setAccepted(r !== undefined && r.status > 0 && r.status < 300);
   };
   return (
     <div class="setting-piece devices-choice">
@@ -374,6 +392,7 @@ export function LinkToHome(props: {
       <form class="devices-link-form" onSubmit={submit}>
         <NearbyHomeList
           address={address}
+          disabled={busy}
           found={setFound}
           pick={(h) => {
             setAddress(h.address);
@@ -387,6 +406,7 @@ export function LinkToHome(props: {
             spellcheck={false}
             autocomplete="off"
             value={address}
+            readOnly={busy}
             placeholder={t("addressPlaceholder")}
             aria-invalid={missing ? "true" : undefined}
             onInput={(e) => setAddress(e.currentTarget.value)}
@@ -399,6 +419,7 @@ export function LinkToHome(props: {
             type="text"
             maxLength={64}
             value={name}
+            readOnly={busy}
             placeholder={props.link.name}
             onInput={(e) => setName(e.currentTarget.value)}
           />
@@ -410,11 +431,13 @@ export function LinkToHome(props: {
         {missing && <Notice tone="danger">{t("needsAddress")}</Notice>}
         {act.error && <LinkError error={act.error} />}
         <div class="devices-actions">
-          <Button variant="primary" type="submit" busy={act.busy}>
+          <Button variant="primary" type="submit" busy={busy}>
             {t(input.joins ? "join" : "ask")}
           </Button>
           <Button
+            disabled={busy}
             onClick={() => {
+              cancelled.current = true;
               setOpen(false);
               setAddress("");
               act.clear();
@@ -423,6 +446,9 @@ export function LinkToHome(props: {
           >
             {t("cancel")}
           </Button>
+          <p class="devices-muted devices-link-state" role="status">
+            {busy && t(input.joins ? "joining" : "asking")}
+          </p>
         </div>
       </form>
     </div>
@@ -583,16 +609,27 @@ export function DeviceView(props: { link: LinkStatus; reload: () => void; notTol
   );
 }
 
+function useTakeLostFocus<T extends HTMLElement>() {
+  const at = useRef<T>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) at.current?.focus();
+  }, []);
+  return at;
+}
+
 function Waiting(props: { link: LinkStatus; reload: () => void }) {
   const { api } = useKit();
   const act = useLinkRun(props.reload);
+  const title = useTakeLostFocus<HTMLSpanElement>();
   const l = props.link;
   const home = homeName(l.home);
   return (
     <SettingGroup title={t("waitingTitle")}>
       <div class="setting-piece devices-waiting">
         <span class="devices-match">{l.match}</span>
-        <span class="devices-name">{t("waitingFor", { home })}</span>
+        <span class="devices-name" ref={title} tabIndex={-1}>
+          {t("waitingFor", { home })}
+        </span>
         <p class="devices-muted devices-how">
           {rich(t("waitingHow", { home }), {
             command: <code class="mono">{`pluxy device approve ${l.match ?? ""}`}</code>,
@@ -625,10 +662,16 @@ function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: s
     const r = await act.run(() => api.unlink());
     if (r && r.status < 300 && isUnlinkReply(r.body) && !r.body.home_told) props.notTold(home);
   };
+  const pair = useTakeLostFocus<HTMLDivElement>();
   return (
     <>
       <SettingGroup title={t("yourHome")} about={t("usesAccounts")}>
-        <div class="setting-piece devices-pair" data-connected={connection === "online" ? "" : undefined}>
+        <div
+          class="setting-piece devices-pair"
+          ref={pair}
+          tabIndex={-1}
+          data-connected={connection === "online" ? "" : undefined}
+        >
           <div>
             <Icon name="computer" size={20} />
             <span class="devices-muted">{t("thisComputer")}</span>
