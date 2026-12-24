@@ -494,8 +494,10 @@ a person makes one device the new home from a backup, with one explicit action:
    kept the account under another ID, which it then has here too. A record that took the move
    but now needs a new sign-in or is on hold, with another refresh token, does not end it: this
    pluxy's own sign-in may still work, so it stays, beside that record or in its place as below. Two
-   accounts with one refresh token never both stay: an account the home had turned off is then on when
-   the paused one was. Every other pending move is cancelled, as the backup has no working copy from
+   accounts with the same refresh token never both stay. If the backup records the move and the
+   sign-in is active, the home's on or off setting wins. If only the refresh token matches, an
+   account the home had turned off stays on when the paused copy was on.
+   Every other pending move is cancelled, as the backup has no working copy from
    it, and the command lists them. A record that is only the same upstream
    account shows nothing, as a backup older than the move holds a sign-in the home may have used up
    since: this pluxy then keeps its own copy, beside the backup's when that one has another ID, and in
