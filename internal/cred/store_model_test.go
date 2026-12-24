@@ -18,6 +18,7 @@ type memoryBackend struct {
 	locked bool
 	failed bool
 	moves  []TakenMove
+	kept   []KeptID
 }
 
 type unlock func() error
@@ -77,6 +78,19 @@ func (b *memoryBackend) SaveMoves(moves []TakenMove) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.moves = slices.Clone(moves)
+	return nil
+}
+
+func (b *memoryBackend) LoadKeptIDs() ([]KeptID, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.kept), nil
+}
+
+func (b *memoryBackend) SaveKeptIDs(ids []KeptID) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.kept = slices.Clone(ids)
 	return nil
 }
 
