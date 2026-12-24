@@ -16,7 +16,7 @@ module, `github.com/stdotwork/pluxy`. See the [documentation index](README.md).
 | `sdk/llm/`, `sdk/format/` | The shared request and streamed-reply model, and the client and upstream formats built on it. |
 | `sdk/`, `sdk/conformance/` | Go SDK for extensions, and the conformance kit their tests run. |
 | `extensions/` | The extensions that come with pluxy: one folder per provider, each with a `*test` package faking its upstream, and the other packages beside them ([architecture](architecture.md#folders) lists them). |
-| `examples/` | Example extensions. |
+| `examples/` | Example extensions, and a launcher that runs Codex Cloud beside pluxy (`codex-cloud`). |
 | `management/` | Management API types and client ([API](management-api.md)). |
 | `sdk/quotereader/` | What the quota-reader extensions share, and their test kit (`quotereadertest`). |
 | `sdk/wirecase/` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names. |
