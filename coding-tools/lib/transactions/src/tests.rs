@@ -3360,6 +3360,110 @@ fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original(
     }
 }
 
+struct StopsAfterTakingOut<'a> {
+    mem: &'a Mem,
+    state: PathBuf,
+    before: RefCell<Option<Vec<u8>>>,
+}
+
+impl Vault for StopsAfterTakingOut<'_> {
+    fn vault(&self, op: &str, f: Map<String, Value>) -> Result<Value, Error> {
+        if op == "journal.begin" && f["intent"]["op"] == TAKE_OUT {
+            *self.before.borrow_mut() = Some(std::fs::read(&self.state).unwrap());
+        }
+        if op == "journal.commit" {
+            std::fs::write(&self.state, self.before.take().unwrap()).unwrap();
+            panic!("stopped before the state was saved");
+        }
+        self.mem.vault(op, f)
+    }
+}
+
+#[test]
+fn a_value_chosen_after_a_failed_apply_was_taken_out_is_the_persons_own() {
+    let mine = "{\"model\": \"mine\"}\n";
+    for (edited, stops) in [(true, false), (true, true), (false, false)] {
+        for disconnects_first in [false, true] {
+            let case =
+                format!("edited: {edited}, stops: {stops}, disconnects first: {disconnects_first}");
+            let t = Tmp::new();
+            let a = t.put("one/a.json", mine);
+            let (mem, data) = (Mem::default(), t.at("data"));
+            let tx = Transactions::new(&mem, &data);
+            let sel = [Selection::File(a.clone())];
+            let ours = || values(json!({"model": "ours", "url": "pluxy"}));
+            let mut meanwhile = |_| {
+                if edited {
+                    edit(&a, "edit")
+                } else {
+                    std::fs::write(&a, "{\"model\": \"mine\", \"edit\": true}\n").unwrap()
+                }
+            };
+            let p = pins(&tx, "s", &sel);
+            if stops {
+                let stopping = StopsAfterTakingOut {
+                    mem: &mem,
+                    state: data.join(STATE),
+                    before: RefCell::default(),
+                };
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    Transactions::new(&stopping, &data).apply(
+                        "s",
+                        &p,
+                        &ours(),
+                        &Json,
+                        &mut meanwhile,
+                    )
+                }))
+                .unwrap_err();
+                let r = tx.reconcile(&mem.open()).unwrap();
+                assert_eq!(r[0]["outcome"], "committed", "{case}");
+            } else {
+                let e = tx
+                    .apply("s", &p, &ours(), &Json, &mut meanwhile)
+                    .unwrap_err();
+                assert!(e.message.ends_with("was taken out"), "{case}: {e}");
+            }
+            let left = json!({"model": "mine", "edit": true});
+            assert_eq!(settings_at(&a), left, "{case}");
+
+            let chosen = json!({"model": "ours", "edit": true});
+            std::fs::write(&a, Json::render(&chosen).unwrap()).unwrap();
+            if disconnects_first {
+                tx.clear("s", &pins(&tx, "s", &sel), &Json, &mut none)
+                    .unwrap();
+                assert_eq!(settings_at(&a), chosen, "{case}");
+            }
+            tx.apply("s", &pins(&tx, "s", &sel), &ours(), &Json, &mut none)
+                .unwrap();
+            assert_eq!(settings_at(&a)["url"], "pluxy", "{case}");
+            tx.clear("s", &pins(&tx, "s", &sel), &Json, &mut none)
+                .unwrap();
+            assert_eq!(settings_at(&a), chosen, "{case}");
+        }
+    }
+}
+
+#[test]
+fn restore_after_a_failed_apply_was_taken_out_gives_the_file_from_before_it() {
+    let t = Tmp::new();
+    let a = t.put("one/a.json", "{\"model\": \"mine\"}\n");
+    let (mem, data) = (Mem::default(), t.at("data"));
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone())];
+    tx.apply(
+        "s",
+        &pins(&tx, "s", &sel),
+        &values(json!({"model": "ours"})),
+        &Json,
+        &mut |_| edit(&a, "edit"),
+    )
+    .unwrap_err();
+    tx.restore("s", &pins(&tx, "s", &sel), &mut none).unwrap();
+    assert_eq!(read(&a).unwrap(), "{\"model\": \"mine\"}\n");
+    assert_eq!(tx.status().unwrap()["kept"], json!([]));
+}
+
 #[test]
 fn a_mode_given_while_an_apply_fails_is_kept_when_its_write_is_taken_out() {
     for (original, given) in [(0o640, 0o644), (0o644, 0o640)] {

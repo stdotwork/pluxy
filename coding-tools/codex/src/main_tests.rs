@@ -1138,6 +1138,34 @@ fn an_edit_kept_by_a_rolled_back_connect_is_all_that_is_left_after_the_next_disc
 }
 
 #[test]
+fn a_model_chosen_after_a_refused_connect_survives_connecting_and_disconnecting() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = codex_folder(&home);
+    let config = folder.join("config.toml");
+    std::fs::write(&config, "model = \"o3\"\n").unwrap();
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    failed_connect_with_an_edit(&vault, &data, &h, &folder, "http://127.0.0.1:42000");
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        format!("model = \"o3\"\n{MY_EDIT}")
+    );
+    let chosen = format!("model = \"gpt-6.1-sol\"\n{MY_EDIT}");
+    std::fs::write(&config, &chosen).unwrap();
+
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let (input, secrets) = connect(&v);
+    apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+    assert!(std::fs::read_to_string(&config)
+        .unwrap()
+        .contains("127.0.0.1:41999"));
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    clear(&Transactions::new(&vault, data), &pins_of(&v)).unwrap();
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), chosen);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn a_sign_in_that_replaced_the_one_pluxy_wrote_stays_byte_for_byte() {
     let own_key = "{\"auth_mode\": \"apikey\",\n \"OPENAI_API_KEY\": \"k-mine\"}\n";
     for (sign_in, connects_again) in [

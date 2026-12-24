@@ -216,6 +216,14 @@ fn kept_at<'s>(
         .filter(move |k| k["set"] == set && k["target"] == target)
 }
 
+fn writes_left_at<'s>(
+    state: &'s Value,
+    set: &'s str,
+    pin: &Pin,
+) -> impl DoubleEndedIterator<Item = &'s Value> {
+    kept_at(state, set, pin).filter(|k| k["taken_out"] != true)
+}
+
 fn kept(
     set: &str,
     at: &Value,
@@ -491,7 +499,7 @@ impl<'a> Transactions<'a> {
         for part in parts {
             let mut changes = Vec::new();
             for (i, pin) in part.pins.iter().enumerate() {
-                if !kept_at(&state, part.set, pin).any(|k| k["why"] == CONFLICT) {
+                if !writes_left_at(&state, part.set, pin).any(|k| k["why"] == CONFLICT) {
                     continue;
                 }
                 let now = Target::place(pin)?.pin;
@@ -515,7 +523,7 @@ impl<'a> Transactions<'a> {
         c: &Change,
     ) -> Result<(Bytes, Option<Mode>), Error> {
         let (mut image, mut mode) = (c.before.clone(), c.mode.clone());
-        for k in kept_at(state, &c.set, &c.target.pin).rev() {
+        for k in writes_left_at(state, &c.set, &c.target.pin).rev() {
             let backups = self
                 .get(&k["original"])
                 .and_then(|o| Ok((o, self.get(&k["written"])?)));
@@ -772,9 +780,7 @@ impl<'a> Transactions<'a> {
             for (set, rec) in records {
                 record_set(&mut state, set, rec.clone());
             }
-            if op == "clear" || op == "restore" {
-                drop_kept(&mut state, set, &covered);
-            }
+            settle_kept(&mut state, op, set, &covered);
             self.save(&state)?;
             self.sweep(&state);
             return Ok(changed);
@@ -837,9 +843,7 @@ impl<'a> Transactions<'a> {
         }
         if failure.is_none() {
             finish(&mut state, &intent, &journal);
-            if op == "clear" || op == "restore" {
-                drop_kept(&mut state, set, &covered);
-            }
+            settle_kept(&mut state, op, set, &covered);
             if let Err(e) = self.save(&state) {
                 failure = Some((self.data.join(STATE), e));
             }
@@ -1188,11 +1192,10 @@ fn finish(state: &mut Value, intent: &Value, journal: &Value) {
             record_set(state, set, (!rec.is_null()).then(|| rec.clone()));
         }
     }
-    if intent["op"] != RESTORE_BACKUP && intent["op"] != TAKE_OUT {
-        for f in intent["files"].as_array().into_iter().flatten() {
-            let target = f["pin"]["target"].clone();
-            drop_kept(state, set_of(f, intent), &[target]);
-        }
+    let op = intent["op"].as_str().unwrap_or_default();
+    for f in intent["files"].as_array().into_iter().flatten() {
+        let target = f["pin"]["target"].clone();
+        settle_kept(state, op, set_of(f, intent), &[target]);
     }
     remember(state, "committed", journal.clone());
 }
@@ -1209,6 +1212,22 @@ fn record_set(state: &mut Value, set: &str, rec: Option<Value>) {
         drop_kept(state, set, &targets);
     }
     set_record(state, set, rec);
+}
+
+fn settle_kept(state: &mut Value, op: &str, set: &str, targets: &[Value]) {
+    match op {
+        RESTORE_BACKUP => {}
+        TAKE_OUT => mark_taken_out(state, set, targets),
+        _ => drop_kept(state, set, targets),
+    }
+}
+
+fn mark_taken_out(state: &mut Value, set: &str, targets: &[Value]) {
+    for k in state["kept"].as_array_mut().into_iter().flatten() {
+        if k["set"] == set && targets.contains(&k["target"]) {
+            k["taken_out"] = json!(true);
+        }
+    }
 }
 
 fn drop_kept(state: &mut Value, set: &str, targets: &[Value]) {
