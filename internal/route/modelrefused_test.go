@@ -70,6 +70,7 @@ func TestAModelRefusedOnEveryAccountAnswersWithTheRefusal(t *testing.T) {
 	const words = "The 'm' model is not supported when using Codex with a ChatGPT account."
 	refused := fail(llm.Error{Code: llm.CodePermission, Status: 400, Retryable: true, Scope: llm.ScopeModel, Message: words})
 	limited := fail(llm.Error{Code: llm.CodeRateLimit, Status: 429, Retryable: true, Scope: llm.ScopeModel, RetryAfterMS: time.Hour.Milliseconds()})
+	missing := modelMissing("m")
 	for _, c := range []struct {
 		name    string
 		b       script
@@ -77,6 +78,7 @@ func TestAModelRefusedOnEveryAccountAnswersWithTheRefusal(t *testing.T) {
 		message string
 	}{
 		{"every account", refused, 400, words + " (pluxy asks the provider again in 29m0s)"},
+		{"one refused, one without it", missing, 400, words + " (pluxy asks the provider again in 29m0s)"},
 		{"one refused, one resting", limited, 429, `every account for model "m" is cooling down; try again in 29m0s`},
 	} {
 		h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
@@ -107,4 +109,15 @@ func TestAModelRefusedOnAnAccountLeavesItServingItsOtherModels(t *testing.T) {
 	if got.State != HealthOK || got.Model != "m" || got.Why != "model m: "+words || got.Until == nil || got.Until.Sub(h.now) != 30*time.Minute {
 		t.Errorf("health = %+v, want ok, naming model m and when pluxy asks again", got)
 	}
+}
+
+func TestAModelNoAccountHasAnswersWithTheProvidersWords(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a")...)
+	h.on("a", modelMissing("m"))
+	h.run(h.req("m"))
+	h.now = h.now.Add(time.Hour)
+	if e := lastError(t, h.run(h.req("m"))); e.Code != llm.CodeNotFound || e.Status != 404 || e.Message != "no such model: m (pluxy asks the provider again in 11h0m0s)" {
+		t.Errorf("reply %d %s %q, want the provider's 404 and when pluxy asks again", e.Status, e.Code, e.Message)
+	}
+	h.wantAttempts("a")
 }

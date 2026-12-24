@@ -1701,7 +1701,7 @@ func (c *call) modelRefused(next, now time.Time) *llm.Error {
 		if c.r.state.IsBanned(t.a.ID) {
 			continue
 		}
-		if until.IsZero() || reason == nil || reason.Code != llm.CodePermission {
+		if until.IsZero() || !lacksModel(reason) {
 			return nil
 		}
 		refusal = cmp.Or(refusal, reason)
