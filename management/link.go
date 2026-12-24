@@ -262,9 +262,16 @@ type LinkStatus struct {
 
 	Addresses    []LinkAddress `json:"addresses,omitempty"`
 	AccountsHere []AccountHere `json:"accounts_here,omitempty"`
-	// AccountsMoved are the IDs, on this core, of the accounts the home confirmed it took from it
-	// since this core started.
-	AccountsMoved []string `json:"accounts_moved,omitempty"`
+	// AccountsMoved are the accounts the home confirmed it took from this core since this core
+	// started.
+	AccountsMoved []MovedAccount `json:"accounts_moved,omitempty"`
+}
+
+// MovedAccount is an account this core gave to its home. ID and CreatedAt are those it had here; an
+// account of the same ID with another CreatedAt is another account.
+type MovedAccount struct {
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // AccountHere is an account this core holds itself while it is linked. Going is true while a move to

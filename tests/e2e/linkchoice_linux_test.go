@@ -198,7 +198,7 @@ func TestLinkOverPlainHTTPSaysWhyAChosenAccountStaysAndTakesItOnARetry(t *testin
 		return dev.cli(t, "link", home.base, "--move-accounts", "mine").code == 0
 	})
 	lendsBack(t, home, dev, "mine")
-	if done := dev.cli(t, "link", home.base, "--move-accounts", "mine"); done.code != 0 || !strings.Contains(done.stdout, "your home has this account now") {
+	if done := dev.cli(t, "link", home.base, "--move-accounts", "mine"); done.code != 0 || !strings.Contains(done.stdout, "your home already lends this computer") {
 		t.Fatalf("a retry after the account went: %+v, want exit 0 saying the home has it", done)
 	}
 }
@@ -237,7 +237,7 @@ func TestLinkSaysTheHomeHasAnAccountOnlyOnceTheHomeSaidSo(t *testing.T) {
 			got := dev.sources(t)
 			return len(got) == 1 && got["work"] == "home"
 		})
-		if s := dev.linkStatus(t); !slices.Equal(s.AccountsMoved, []string{"mine"}) || len(s.AccountsHere) != 0 {
+		if s := dev.linkStatus(t); len(s.AccountsMoved) != 1 || s.AccountsMoved[0].ID != "mine" || len(s.AccountsHere) != 0 {
 			t.Errorf("the link says %+v, want mine moved and no account held here", s)
 		}
 	})
@@ -255,6 +255,32 @@ func TestLinkSaysTheHomeHasAnAccountOnlyOnceTheHomeSaidSo(t *testing.T) {
 			t.Errorf("pluxy link claims a deleted account went to the home:\n%s", r.text())
 		}
 	})
+}
+
+func TestLinkTellsAnAccountOfTheHomesFromTheChosenOneOfTheSameIDAndName(t *testing.T) {
+	t.Parallel()
+	home, dev := homeAndDeviceWithAccounts(t, "mine")
+	deviceLogin(t, home.base, user(t, 2), "mine")
+	if c := home.cli(t, "account", "set", "mine", "label="+dev.account(t, "mine").Name); c.code != 0 {
+		t.Fatalf("pluxy account set label: %+v", c)
+	}
+	r := onTerminal(t, append(os.Environ(), dev.env...), "link", home.base)
+	approveShown(t, home, r)
+	r.expect(whichOnes)
+	if c := dev.cli(t, "account", "remove", "mine"); c.code != 0 {
+		t.Fatalf("pluxy account remove: %+v", c)
+	}
+	deviceLogin(t, home.base, user(t, 3), "other")
+	within(t, 30*time.Second, "the home lends its own mine", func() bool { return dev.sources(t)["mine"] == "home" })
+	r.send("all\n")
+	r.exitsWith(7)
+	if strings.Contains(r.text(), "your home has this") || !strings.Contains(r.text(), "nothing shows that it is the account chosen here") {
+		t.Errorf("pluxy link takes the home's account for the one chosen:\n%s", r.text())
+	}
+	again := dev.cli(t, "link", home.base, "--move-accounts", "mine")
+	if again.code != 0 || !strings.Contains(again.stdout, "your home already lends this computer "+dev.account(t, "mine").Name+" (mine)") || strings.Contains(again.stdout, "your home has this") {
+		t.Errorf("naming the home's own account: %+v, want it named as the home's and nothing given", again)
+	}
 }
 
 func TestLinkingAgainConfirmsAMoveWhoseReplyWasLost(t *testing.T) {

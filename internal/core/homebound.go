@@ -34,7 +34,10 @@ type homeBound struct {
 	resend time.Time
 }
 
-type takenAccount struct{ home, registration string }
+type takenAccount struct {
+	home    string
+	created time.Time
+}
 
 type stay struct {
 	why     string
@@ -244,7 +247,7 @@ func (h *homeBound) holds(r cred.Record) time.Duration {
 func (h *homeBound) tookIt(r cred.Record, home string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.taken[r.ID] = takenAccount{home: home, registration: r.Registration}
+	h.taken[r.ID] = takenAccount{home: home, created: r.CreatedAt}
 }
 
 func (h *homeBound) addAccounts(s *management.LinkStatus) {
@@ -265,11 +268,11 @@ func (h *homeBound) addAccounts(s *management.LinkStatus) {
 	defer h.mu.Unlock()
 	maps.DeleteFunc(h.taken, func(id string, m takenAccount) bool {
 		again, ok := held[id]
-		return m.home != s.Home.CoreID || ok && (again.Moving == nil || again.Registration != m.registration)
+		return m.home != s.Home.CoreID || ok && (again.Moving == nil || !again.CreatedAt.Equal(m.created))
 	})
 	for _, id := range slices.Sorted(maps.Keys(h.taken)) {
 		if _, still := held[id]; !still {
-			s.AccountsMoved = append(s.AccountsMoved, id)
+			s.AccountsMoved = append(s.AccountsMoved, management.MovedAccount{ID: id, CreatedAt: h.taken[id].created})
 		}
 	}
 }

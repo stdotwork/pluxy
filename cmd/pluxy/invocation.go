@@ -36,6 +36,8 @@ type invocation struct {
 	ownVersion  string
 	ask         func(string) (string, error)
 	typed       *lineReader
+
+	namedAccounts []management.Account
 }
 
 func (x *invocation) call(method, path string, q url.Values, in, out any, show func()) error {

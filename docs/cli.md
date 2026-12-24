@@ -1230,8 +1230,9 @@ The command waits, at most 30 seconds, to see what becomes of the accounts it gi
 the home has now. It exits 6 when one stays on this computer, with why and what would fix it: over
 plain `http` on a home network, for example, the link works but no account goes, as a move sends the
 account's secret. It exits 7 when the home has not confirmed one in that time. An account that is gone
-from this computer is not taken for one the home has: unless the home confirmed it or lends it, the
-command says that it is not known and exits 7. The link stays either
+from this computer is not taken for one the home has, also when the home lends another under the same
+ID or name: unless the home confirmed that very account, the command says that it is not known and
+exits 7. The link stays either
 way, and `pluxy link status` shows the accounts still here (`pluxy account list` on a core whose link
 status does not list them). A core older than this choice does not send an account to the home by
 itself: the command then moves each as
@@ -1253,7 +1254,7 @@ and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `GE
 
 | Flag | What it does |
 | --- | --- |
-| `--move-accounts <all, none or id,id>` | what happens to the accounts already on this computer once it is linked: `all` gives them to the home, `none` keeps them here, and account IDs give those (one the home has already counts as given). An ID that is not an account here exits 2 before anything is asked of the home, and so do `--no-wait` with it and, without a terminal, no home's address or join code |
+| `--move-accounts <all, none or id,id>` | what happens to the accounts already on this computer once it is linked: `all` gives them to the home, `none` keeps them here, and account IDs give those (one the home lends this computer already is not given again: the command names it and says so). An ID that is not an account here exits 2 before anything is asked of the home, and so do `--no-wait` with it and, without a terminal, no home's address or join code |
 | `--name <name>` | the name the home shows for this computer (default: its host name) |
 | `--no-wait` | print the match phrase and stop (exit 7), leaving the request to be answered on the home; `pluxy link status` shows the result |
 
