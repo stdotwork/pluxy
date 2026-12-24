@@ -895,8 +895,16 @@ Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI also gives i
 Anthropic [excludes gateways from Code Mode](https://code.claude.com/docs/en/code-mode#requirements).
 Leave your usual `claude` connected to pluxy. For Code Mode, start a separate terminal session
 that signs in directly to Claude. Its requests use your subscription outside pluxy's account
-pool, logs and usage totals. If your organization requires a gateway, keep using it and leave
-Code Mode off.
+pool, logs and usage totals.
+
+**Do not use this launcher if your organization requires a gateway or your project relies on
+permission rules or hooks in project or local settings.** The launcher uses
+`--setting-sources user` to keep those settings from restoring the gateway. That also leaves
+their safeguards out of the session. Managed settings still apply.
+
+Code Mode is experimental. Check [Anthropic's full requirements](https://code.claude.com/docs/en/code-mode#requirements)
+for your organization and model. You need Opus, Sonnet or Haiku 5.5 or later, or Fable 5.2 or
+later. The Windows build also requires Git for Windows.
 
 On Linux, macOS or WSL, use the native Claude Code CLI (v2.1.323 or later) and Bash.
 Save [the launcher](../examples/claude-code-mode) as `~/claude-code-mode`. Run these commands
@@ -913,15 +921,16 @@ for example `~/claude-code-mode /usr/bin/claude`.
 1. On first launch, choose the Claude subscription sign-in. Keep the new
    [configuration directory](https://code.claude.com/docs/en/env-vars)
    `~/.claude-code-mode` for direct use only. Leave your usual settings and credentials in place.
-2. Before sending a prompt, check `/status` for your subscription and Code Mode. If you see a
-   gateway, API key or a startup warning, exit and check
+2. Confirm that you want Code Mode when Claude asks. If it says the change takes effect on
+   restart, quit and run the same launcher command again.
+3. Before sending a prompt, check that the startup banner says `Code Mode (experimental) is on`
+   and `/status` shows your subscription. If the banner is missing or you see a gateway or
+   API key, exit and check
    [Anthropic's troubleshooting steps](https://code.claude.com/docs/en/code-mode#troubleshooting).
-3. Run `~/claude-code-mode` again for that profile, or `claude` for pluxy. You can run both at once.
+4. Run `~/claude-code-mode` again for that profile, or `claude` for pluxy. You can run both at once.
 
 The launcher clears inherited gateway, model and sign-in overrides for this process and sets
-`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`. It uses `--setting-sources user` so project and local
-settings cannot put the gateway back. **Their permission rules and hooks also stay out of this
-session.** Managed settings still apply. Check any safeguards you rely on before you work.
+`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`.
 The separate profile has its own user settings, plugins and history.
 
 ### `pluxy tool agent-tools <tool> on|off`
