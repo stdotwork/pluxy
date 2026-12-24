@@ -375,7 +375,6 @@ test("filters go into the address and come back out of it", () => {
   expect(q).toBe("failed=1&provider=pluxy%2Fclaude&account=acc_0123abcd&model=opus&key=k1&device=laptop");
   expect(filtersOf(new URLSearchParams(q))).toEqual(f);
   expect(queryOf(NO_FILTERS)).toBe("");
-  expect(queryOf(NO_FILTERS, "trace-1")).toBe("trace=trace-1");
   expect(filtersOf(new URLSearchParams("failed=true")).failed).toBe(true);
   expect(filtersOf(new URLSearchParams("failed=0")).failed).toBe(false);
 });
@@ -464,7 +463,7 @@ function record(n: number, calls: { before: number; limit: number }[] = []) {
 
 test("opening a request reads down to it and shows the list as far as it", async () => {
   const calls: { before: number; limit: number }[] = [];
-  const found = await readDownTo("t1500", 50, record(3000, calls));
+  const found = await readDownTo({ trace: "t1500" }, 50, record(3000, calls));
   if (!("rows" in found)) throw new Error("not read");
   expect(found.found).toBe(true);
   expect(found.rows).toHaveLength(1501);
@@ -479,16 +478,25 @@ test("opening a request reads down to it and shows the list as far as it", async
 
 test("a request that is not kept is not found, and the list shows its first 50", async () => {
   const calls: { before: number; limit: number }[] = [];
-  const missing = await readDownTo("nope", 50, record(25_000, calls));
+  const missing = await readDownTo({ trace: "nope" }, 50, record(25_000, calls));
   if (!("rows" in missing)) throw new Error("not read");
   expect(missing.found).toBe(false);
   expect(missing.rows).toHaveLength(50);
   expect(missing.more).toBe(true);
   expect(calls).toHaveLength(FIND_PAGES);
-  const small = await readDownTo("nope", 50, record(20));
+  const small = await readDownTo({ trace: "nope" }, 50, record(20));
   if (!("rows" in small)) throw new Error("not read");
   expect(small).toMatchObject({ found: false, more: false });
   expect(small.rows).toHaveLength(20);
+});
+
+test("a request named by its number is read down to, and its trace finds it when the number names another", async () => {
+  const numbered = await readDownTo({ trace: "", seq: 12 }, 50, record(20));
+  expect(numbered).toMatchObject({ found: true, more: true });
+  expect("rows" in numbered && numbered.rows.at(-1)?.seq).toBe(12);
+  const renumbered = await readDownTo({ trace: "t7", seq: 900 }, 50, record(20));
+  expect(renumbered).toMatchObject({ found: true });
+  expect("rows" in renumbered && renumbered.rows.at(-1)?.id).toBe("t7");
 });
 
 test("a save reads the newest requests first and stops at 10,000", async () => {
