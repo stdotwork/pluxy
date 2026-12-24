@@ -1,0 +1,134 @@
+import { expect, type Page, test } from "@playwright/test";
+import { goTo, openPanel, signIn, useCore } from "./support";
+
+const core = useCore({ pool: true });
+
+const homeRow = (page: Page, provider: string) =>
+  page.locator(`[data-part="home-provider"][data-provider="demo/${provider}"]`);
+const sections = (page: Page) => page.locator('[data-part="account-provider"] h2');
+const pick = (page: Page) => page.locator('[data-part="account-provider-pick"]');
+const all = (page: Page) => page.getByRole("button", { name: "All 14", exact: true });
+const find = (page: Page) => page.getByRole("searchbox", { name: "Find an account", exact: true });
+const EVERY = ["Antigravity", "ChatGPT (Codex)", "Claude", "Gemini", "Grok (xAI)"];
+
+async function openHome(page: Page) {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Home");
+  await expect(homeRow(page, "xai")).toBeVisible();
+}
+
+for (const [size, viewport] of [
+  ["desktop", { width: 1440, height: 900 }],
+  ["phone", { width: 390, height: 844 }],
+] as const)
+  test(`a provider on Home opens its own accounts, and Back returns to it, on a ${size}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openHome(page);
+    for (const [provider, name] of [
+      ["claude", "Claude"],
+      ["gemini", "Gemini"],
+      ["xai", "Grok (xAI)"],
+    ] as const) {
+      const row = homeRow(page, provider);
+      await row.scrollIntoViewIfNeeded();
+      const top = (await row.boundingBox())?.y ?? Number.NaN;
+      await row.click();
+      await expect(page).toHaveURL(new RegExp(`#/accounts\\?provider=demo%2F${provider}$`));
+      await expect(sections(page)).toHaveText([name]);
+      await expect(sections(page)).toBeInViewport();
+      await expect(pick(page)).toBeInViewport();
+      await expect(pick(page)).toHaveAttribute("aria-pressed", "true");
+      await expect(pick(page)).toContainText(name);
+      await expect(all(page)).toHaveAttribute("aria-pressed", "false");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
+      await page.goBack();
+      await expect(row).toBeFocused();
+      await expect(row).toBeInViewport();
+      expect(Math.abs(((await row.boundingBox())?.y ?? Number.NaN) - top)).toBeLessThan(24);
+    }
+  });
+
+test("the picked provider goes with one press, and the keyboard keeps its place", async ({ page }) => {
+  await openHome(page);
+  await homeRow(page, "gemini").focus();
+  await page.keyboard.press("Enter");
+  await expect(sections(page)).toHaveText(["Gemini"]);
+
+  await pick(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(sections(page)).toHaveText(EVERY);
+  await expect(page).toHaveURL(/#\/accounts$/);
+  await expect(pick(page)).toHaveCount(0);
+  await expect(all(page)).toBeFocused();
+
+  await page.goBack();
+  await expect(homeRow(page, "gemini")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(sections(page)).toHaveText(["Gemini"]);
+  await page.locator('[data-part="account-fact"][data-show="needs"]').click();
+  await expect(page).toHaveURL(/#\/accounts\?show=needs$/);
+  await expect(sections(page)).toHaveText(["ChatGPT (Codex)"]);
+});
+
+test("Sort, an account and a reload keep the provider, and Search reaches past it", async ({ page }) => {
+  await openHome(page);
+  await homeRow(page, "claude").click();
+  await expect(sections(page)).toHaveText(["Claude"]);
+  await page.getByRole("combobox", { name: "Sort", exact: true }).click();
+  await page.getByRole("option", { name: "Name" }).click();
+  await expect(page).toHaveURL(/#\/accounts\?provider=demo%2Fclaude&sort=name$/);
+  await page.reload();
+  await expect(sections(page)).toHaveText(["Claude"]);
+
+  await page.locator('[data-part="account-row"]').getByRole("link", { name: "Work", exact: true }).click();
+  await expect(page).toHaveURL(/#\/accounts\/work-max$/);
+  await page.goBack();
+  await expect(sections(page)).toHaveText(["Claude"]);
+
+  await find(page).fill("grok");
+  await expect(page.getByText('No account matches "grok".')).toBeVisible();
+  await page.getByRole("button", { name: "Search all accounts", exact: true }).click();
+  await expect(sections(page)).toHaveText(["Grok (xAI)"]);
+  await expect(find(page)).toHaveValue("grok");
+  await expect(find(page)).toBeFocused();
+});
+
+test("Accounts opened from the menu or All accounts shows every provider", async ({ page }) => {
+  await openHome(page);
+  await homeRow(page, "claude").click();
+  await expect(sections(page)).toHaveText(["Claude"]);
+  await goTo(page, "Accounts");
+  await expect(sections(page)).toHaveText(EVERY);
+  await goTo(page, "Home");
+  await expect(page.locator("h1")).toBeFocused();
+  await page.getByRole("link", { name: "All accounts", exact: true }).click();
+  await expect(sections(page)).toHaveText(EVERY);
+});
+
+test("a provider picked among accounts that all serve goes too, and one with none left says so", async ({
+  page,
+}) => {
+  await openHome(page);
+  await page.route("**/v0/management/accounts", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { accounts: { id: string }[] };
+    const accounts = body.accounts.filter((a) => ["work-max", "gemini-free"].includes(a.id));
+    await route.fulfill({ response, json: { ...body, accounts } });
+  });
+  await page.reload();
+  await homeRow(page, "gemini").click();
+  await expect(sections(page)).toHaveText(["Gemini"]);
+  await pick(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(sections(page)).toHaveText(["Claude", "Gemini"]);
+  await expect(page.locator("h1")).toBeFocused();
+
+  await page.goto(`${core.base}/panel/#/accounts?provider=demo%2Fxai`);
+  await expect(pick(page)).toContainText("Grok (xAI)0");
+  await page.getByRole("button", { name: "Show all accounts", exact: true }).click();
+  await expect(sections(page)).toHaveText(["Claude", "Gemini"]);
+});

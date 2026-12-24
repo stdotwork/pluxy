@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Account } from "../api";
 import { clockText, Meter } from "../base";
 import { Icon } from "../icons";
@@ -5,6 +6,7 @@ import { billingWord, ProviderMark, QuotaMissed, quotaMiss } from "../parts";
 import { strings } from "../strings";
 import { providerAccountsHash } from "./accounts.helpers";
 import { glanceOf, type Provider, type ProviderGlance, type Seat, type Seats, seatsOf } from "./home.helpers";
+import { leaveHomeAt, returnHomeTo } from "./homeVisit";
 import { SignInLinks } from "./notSignedIn";
 import { ServingWords } from "./servingWords";
 import { nextOf, placesOf, type Turns } from "./turns";
@@ -96,6 +98,7 @@ function ProviderRow(props: {
         data-part="home-provider"
         data-provider={g.provider.extension}
         data-state={g.state}
+        onClick={(e) => leaveHomeAt(e.currentTarget, g.provider.extension)}
       >
         <ProviderMark extension={g.provider.extension} />
         <span class="hq-id">
@@ -120,6 +123,10 @@ export function QuotaList(props: {
   inUse: (a: Account) => boolean;
   now: number;
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    if (list.current) returnHomeTo(list.current);
+  }, []);
   return (
     <section class="home-quota" data-part="home-quota" aria-label={t("title")}>
       <header class="home-section-head">
@@ -129,7 +136,7 @@ export function QuotaList(props: {
           <Icon name="chevron" size={12} />
         </a>
       </header>
-      <ul class="hq-list">
+      <ul class="hq-list" ref={list}>
         {props.providers.map((provider) => (
           <ProviderRow
             key={provider.extension}

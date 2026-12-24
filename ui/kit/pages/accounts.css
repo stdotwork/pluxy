@@ -55,6 +55,21 @@
     outline-offset: 1px;
   }
 
+  .accounts-fact[data-part="account-provider-pick"] {
+    max-width: 100%;
+  }
+
+  .accounts-fact-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .accounts-fact > .icon {
+    flex: none;
+    color: var(--px-color-text-muted);
+  }
+
   .accounts-fact-n {
     color: var(--px-color-text-muted);
     font-weight: 400;

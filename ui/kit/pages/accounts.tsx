@@ -1,3 +1,4 @@
+import type { Ref } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions } from "../api";
 import { Button, Empty, LinkButton, PlanPill, Search, Select, StateChip } from "../base";
@@ -13,6 +14,7 @@ import {
   type LineSelect,
   lineBody,
   lineFix,
+  ProviderMark,
   providerColour,
   type RunFix,
   StatePane,
@@ -50,6 +52,8 @@ import {
   firstNeeding,
   type Line,
   linesOf,
+  type ProviderPick,
+  providerPick,
   type Section,
   type Show,
   sectionsOf,
@@ -75,6 +79,7 @@ const t = strings("accounts", {
   all: "All",
   noMatch: 'No account matches "{search}".',
   clearSearch: "Clear search",
+  searchAll: "Search all accounts",
   noneShown: "No account is in this list now.",
   showAll: "Show all accounts",
   sortBy: "Sort",
@@ -395,21 +400,46 @@ const SHOW_GROUP: Record<Show, AccountStatus["group"]> = {
   off: "off",
 };
 
-function Facts(props: { facts: Fact[]; total: number; showing?: Show; onShow: (show?: Show) => void }) {
+function Facts(props: {
+  facts: Fact[];
+  total: number;
+  showing?: Show;
+  provider?: ProviderPick;
+  allButton: Ref<HTMLButtonElement>;
+  onShow: (show?: Show) => void;
+  onShowAll: () => void;
+}) {
+  const { provider } = props;
   const kinds = props.facts.filter((f) => f.show !== undefined);
-  if (kinds.length < 2 && props.showing === undefined) return null;
+  if (kinds.length < 2 && props.showing === undefined && !provider) return null;
   return (
     <fieldset class="accounts-filter" data-part="account-facts">
       <legend class="sr-only">{t("show")}</legend>
       <button
+        ref={props.allButton}
         type="button"
         class="accounts-fact"
-        aria-pressed={props.showing === undefined ? "true" : "false"}
-        onClick={() => props.onShow(undefined)}
+        aria-pressed={props.showing === undefined && !provider ? "true" : "false"}
+        onClick={props.onShowAll}
       >
         {t("all")}
         <span class="accounts-fact-n">{props.total}</span>
       </button>
+      {provider && (
+        <button
+          type="button"
+          class="accounts-fact"
+          data-part="account-provider-pick"
+          aria-pressed="true"
+          title={t("showAll")}
+          onClick={props.onShowAll}
+        >
+          <ProviderMark extension={provider.extension} size="small" />
+          <span class="accounts-fact-name">{provider.name}</span>
+          <span class="accounts-fact-n">{linesOf(provider.sections).length}</span>
+          <Icon name="close" size={12} />
+        </button>
+      )}
       {kinds.map((fact) => {
         const show = fact.show as Show;
         const on = show === props.showing;
@@ -523,16 +553,17 @@ export function AccountsPage() {
     if (list) setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
   }, [list]);
 
-  const wentTo = useRef<string>(undefined);
-  const drawn = !!list && status.phase !== "loading";
+  const allButton = useRef<HTMLButtonElement>(null);
+  const find = useRef<HTMLSpanElement>(null);
+  const [allShown, setAllShown] = useState(0);
   useEffect(() => {
-    if (!drawn || !address.provider || wentTo.current === address.provider) return;
-    wentTo.current = address.provider;
-    document
-      .getElementById(sectionId({ extension: address.provider }))
-      ?.closest(".al-section")
-      ?.scrollIntoView({ block: "start" });
-  }, [drawn, address.provider]);
+    if (allShown > 0) (allButton.current ?? document.querySelector<HTMLElement>("h1"))?.focus();
+  }, [allShown]);
+  const showAll = () => {
+    setAddress({ sort: address.sort });
+    setAllShown((n) => n + 1);
+  };
+  const focusSearch = () => find.current?.querySelector("input")?.focus();
 
   const windows = useWindows(list, running);
   const turns = useTurns(week.data?.models, list);
@@ -552,9 +583,12 @@ export function AccountsPage() {
     inUse: inUse.has,
   });
   const all = linesOf(sections);
-  const shown = arrange(sections, { query, show: address.show, sort: address.sort });
+  const provider = providerPick(sections, address.provider);
+  const picked = provider?.sections ?? sections;
+  const shown = arrange(picked, { query, show: address.show, sort: address.sort });
   const ordered = linesOf(shown).map((l) => l.account);
-  const firstRepairId = firstNeeding(sections)?.account.id;
+  const firstRepairId = firstNeeding(picked)?.account.id;
+  const repairs = firstNeeding(sections) !== undefined;
 
   const requests = new Map<string, number>();
   for (const g of week.data?.accounts ?? []) requests.set(g.name, g.total_requests);
@@ -628,7 +662,7 @@ export function AccountsPage() {
         <LinkButton
           href="#/add-account"
           icon="plus"
-          variant={hasAccounts && firstRepairId === undefined ? "primary" : "secondary"}
+          variant={hasAccounts && !repairs ? "primary" : "secondary"}
         >
           {t("add")}
         </LinkButton>
@@ -708,11 +742,14 @@ export function AccountsPage() {
             facts={facts}
             total={all.length}
             showing={address.show}
-            onShow={(show) => setAddress({ ...address, show })}
+            provider={provider}
+            allButton={allButton}
+            onShow={(show) => setAddress({ show, sort: address.sort })}
+            onShowAll={showAll}
           />
           <div class="accounts-tools">
             {(list.length > SEARCH_ABOVE || query !== "") && (
-              <span class="accounts-find">
+              <span class="accounts-find" ref={find}>
                 <Search label={t("find")} value={query} onInput={setQuery} />
               </span>
             )}
@@ -754,15 +791,34 @@ export function AccountsPage() {
             <Empty
               question={t("noMatch", { search: query })}
               sentence=""
-              actions={<Button onClick={() => setQuery("")}>{t("clearSearch")}</Button>}
+              actions={
+                <>
+                  <Button
+                    onClick={() => {
+                      setQuery("");
+                      focusSearch();
+                    }}
+                  >
+                    {t("clearSearch")}
+                  </Button>
+                  {(address.show !== undefined || provider) && (
+                    <Button
+                      onClick={() => {
+                        setAddress({ sort: address.sort });
+                        focusSearch();
+                      }}
+                    >
+                      {t("searchAll")}
+                    </Button>
+                  )}
+                </>
+              }
             />
           ) : (
             <Empty
               question={t("noneShown")}
               sentence=""
-              actions={
-                <Button onClick={() => setAddress({ ...address, show: undefined })}>{t("showAll")}</Button>
-              }
+              actions={<Button onClick={showAll}>{t("showAll")}</Button>}
             />
           )
         ) : (
@@ -782,7 +838,7 @@ export function AccountsPage() {
           </div>
         )}
 
-        {query.trim() === "" && address.show === undefined && unsigned.length > 0 && (
+        {query.trim() === "" && address.show === undefined && !provider && unsigned.length > 0 && (
           <div class="al-section">
             <SignInLinks services={unsigned} />
           </div>
