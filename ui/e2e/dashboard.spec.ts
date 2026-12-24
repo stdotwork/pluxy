@@ -226,7 +226,7 @@ test.describe("a core with accounts and requests", () => {
     await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     const band = page.getByRole("region", { name: "Needs you", exact: true });
-    await expect(band.getByRole("listitem")).toHaveCount(2);
+    await expect(band.locator('[data-part="account-fix"]')).toHaveCount(2);
     const entry = (id: string) =>
       band.getByRole("listitem").filter({ has: page.getByRole("link", { name: id, exact: true }) });
     await expect(

@@ -5,15 +5,11 @@ export type Tone = "good" | "warn" | "bad" | "info" | "muted";
 export function PlanPill(props: { name: string; step?: TierStep; about?: string }) {
   const { about } = props;
   return (
-    <span class="b-pill b-plan" data-part="plan-pill" data-tier={props.step} title={about}>
-      {about ? (
-        <>
-          <span aria-hidden="true">{props.name}</span>
-          <span class="sr-only">{about}</span>
-        </>
-      ) : (
-        props.name
-      )}
+    <span class="b-pill b-plan" data-part="plan-pill" data-tier={props.step} title={about ?? props.name}>
+      <span class="b-plan-name" aria-hidden={about ? "true" : undefined}>
+        {props.name}
+      </span>
+      {about && <span class="sr-only">{about}</span>}
     </span>
   );
 }

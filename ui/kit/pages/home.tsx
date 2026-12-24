@@ -13,6 +13,8 @@ import {
   FixButton,
   ProviderMark,
   type RunFix,
+  requestHref,
+  requestSource,
   StaleNotice,
   StatePane,
   type StatusContext,
@@ -26,11 +28,15 @@ import {
 import { accountIdentities, usePrivacy } from "../privacy";
 import { type RefreshOutcome, unreadParts, usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
+import { failureWord } from "../states";
 import { strings } from "../strings";
-import { formatTime } from "../time";
+import { clockText, formatTime, parseTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll } from "../ui";
+import { lower } from "./activity";
 import {
+  type FailingTool,
   failedReads,
+  failingTools,
   groupAccounts,
   noAccountsTitle,
   providersOf,
@@ -46,7 +52,9 @@ import { QuotaList } from "./homeQuota";
 import { HomeRequests } from "./homeRequests";
 import { StaleToolsNotice } from "./network";
 import { notSignedIn } from "./notSignedIn";
+import type { RequestNames } from "./requestLines";
 import { finishedEvent, withNewer } from "./requestsLive";
+import { SourceMark } from "./requestsRunning";
 import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
 import { useInUse, useTurns } from "./turns";
@@ -71,8 +79,12 @@ const t = strings("home", {
   },
   moreKinds: "More",
   needsTitle: "Needs you",
+  failing: "Its last {count} requests for {model} failed: {reason}",
+  seeWhy: "See why",
+  seeWhyOf: "See why {tool} fails",
   needsMore: { one: "1 more on Accounts", other: "{count} more on Accounts" },
   refused: "pluxy refused the last change to its settings: {error}. The settings from {time} still serve.",
+  aTool: "A coding tool",
   noReason: "no reason given",
   openConfig: "Open the settings file",
   addTitle: "Add to Home",
@@ -294,10 +306,10 @@ function Skeleton() {
 
 function Alert(props: { verdict: Verdict }) {
   const { verdict } = props;
-  if (verdict.tone !== "bad" && verdict.kind !== "most-failed") return null;
+  if (verdict.tone !== "bad") return null;
   return (
     <div data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
-      <Notice tone={verdict.tone === "bad" ? "danger" : "warn"}>
+      <Notice tone="danger">
         <strong>{verdict.headline}</strong>
         {verdict.note && ` ${verdict.note}`}
       </Notice>
@@ -305,16 +317,57 @@ function Alert(props: { verdict: Verdict }) {
   );
 }
 
-function NeedsYou(props: { accounts: Account[]; context: StatusContext; run: RunFix }) {
+function FailingLine(props: {
+  tool: FailingTool;
+  names: Pick<RequestNames, "keys" | "packages">;
+  now: number;
+}) {
+  const p = usePrivacy();
+  const { newest, cause, count } = props.tool;
+  const { keys, packages } = props.names;
+  const source = requestSource({ event: newest, keys, packages, mask: p.id });
+  const name = source?.name ?? t("aTool");
+  const at = parseTime(newest.timestamp);
+  return (
+    <li class="home-need" data-part="home-failing">
+      <Icon name="needsYou" size={14} />
+      <SourceMark event={newest} keys={keys} name={name} kind="key" />
+      <span class="home-need-text">
+        <span class="home-need-name">{name}</span>
+        <span class="home-need-why">
+          {t("failing", { count, model: p.text(newest.model), reason: lower(failureWord(cause)) })}
+          {at && ` · ${clockText(at, props.now)}`}
+        </span>
+      </span>
+      <span class="home-need-fix">
+        <LinkButton size="small" href={requestHref(cause.id)} label={t("seeWhyOf", { tool: name })}>
+          {t("seeWhy")}
+        </LinkButton>
+      </span>
+    </li>
+  );
+}
+
+function NeedsYou(props: {
+  accounts: Account[];
+  failing: FailingTool[];
+  names: Pick<RequestNames, "keys" | "packages">;
+  now: number;
+  context: StatusContext;
+  run: RunFix;
+}) {
   const p = usePrivacy();
   const naming = useNaming();
-  if (props.accounts.length === 0) return null;
+  if (props.accounts.length === 0 && props.failing.length === 0) return null;
   const shown = props.accounts.slice(0, NEEDS_SHOWN);
   const more = props.accounts.length - shown.length;
   return (
     <section class="home-needs" data-part="needs-band" aria-label={t("needsTitle")}>
       <h2 class="sr-only">{t("needsTitle")}</h2>
       <ul class="home-needs-list">
+        {props.failing.slice(0, NEEDS_SHOWN).map((tool) => (
+          <FailingLine key={tool.newest.seq} tool={tool} names={props.names} now={props.now} />
+        ))}
         {shown.map((a) => {
           const { sentence, fix } = accountStatus(a, props.context);
           return (
@@ -464,7 +517,6 @@ export function HomePage() {
     );
   }
 
-  const record = week.data;
   const providers = providersOf({
     accounts: list,
     windows,
@@ -478,7 +530,6 @@ export function HomePage() {
     counts: grouped.counts,
     firstBack: grouped.firstBack,
     providers,
-    week: record?.enabled ? { total: record.total_requests, failed: record.failure_count } : undefined,
     now,
   });
   const reads = { accounts, status, week, failed, latest };
@@ -513,7 +564,14 @@ export function HomePage() {
           onUpdated={readSettings}
         />
         <Alert verdict={verdict} />
-        <NeedsYou accounts={grouped.groups.needs} context={{ now, running, packages }} run={fix} />
+        <NeedsYou
+          accounts={grouped.groups.needs}
+          failing={verdict.tone === "bad" ? [] : failingTools(latest.data ?? [], now)}
+          names={{ keys, packages }}
+          now={now}
+          context={{ now, running, packages }}
+          run={fix}
+        />
         <QuotaList
           providers={providers}
           unsigned={notSignedIn(packages, list)}

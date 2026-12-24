@@ -30,6 +30,13 @@
     --b-tier-weight: var(--px-font-weight-medium);
     --b-tier-ornament: none;
     --b-tier-sheen: transparent;
+    max-width: 100%;
+  }
+
+  .b-plan-name {
+    overflow: hidden;
+    line-height: 1.5;
+    text-overflow: ellipsis;
   }
 
   .b-plan,

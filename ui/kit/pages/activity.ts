@@ -22,6 +22,7 @@ const t = strings("activity", {
   failedOne: "{account} failed: {word}.",
   failedEvery: "Every account pluxy tried failed.",
   noAccount: "No account could take it.",
+  noAccountBack: "No account could take it. {account} is back first, {when}.",
   paused:
     "pluxy paused this AI service after it kept failing, so it sent the request to none of its accounts.",
   noServe: "No account serves {model}.",
@@ -40,7 +41,7 @@ const t = strings("activity", {
   off: "turned off",
   busy: "busy with other requests",
   skipped: "not reached before the request gave up",
-  otherPool: "other kind of access, not used unless a fallback names it",
+  otherPool: "not used, because pluxy moves between a subscription and an API key only in a fallback",
   notTried: "not tried",
   backupNote: "backup",
   whyPinned: "The request asked for {account} by name.",
@@ -240,12 +241,24 @@ export interface Story {
   leftOut: { account: string; text: string }[];
   reason?: { text: string; order: boolean };
   noServe?: boolean;
-  next?: { kind: "account"; account: string } | { kind: "log" };
+  given?: string;
+  next?: { kind: "account"; account: string } | { kind: "signIn"; accounts: string[] } | { kind: "log" };
 }
 
-export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
+const backAt = (l: UsageLeftOut, now: number) => {
   const until = l.until ? Date.parse(l.until) : Number.NaN;
-  const back = !Number.isNaN(until) && until > now ? backWhen(until, now) : undefined;
+  return until > now ? until : undefined;
+};
+
+const LAST_IN_LINE: readonly string[] = ["disabled", "other_pool"];
+
+const leftOutOrder = (now: number) => (a: UsageLeftOut, b: UsageLeftOut) =>
+  LAST_IN_LINE.indexOf(a.state) - LAST_IN_LINE.indexOf(b.state) ||
+  (backAt(a, now) ?? Number.MAX_VALUE) - (backAt(b, now) ?? Number.MAX_VALUE);
+
+export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
+  const until = backAt(l, now);
+  const back = until === undefined ? undefined : backWhen(until, now);
   switch (l.state) {
     case "cooling":
       return back ? t("coolingBack", { when: back }) : t("coolingNoTime");
@@ -346,6 +359,8 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   }
   story.note = notes.join(", ") || undefined;
   const paused = e.error_code === "provider_paused";
+  const leftOut = [...(e.left_out ?? [])].sort(leftOutOrder(now));
+  if (tried.length > 0 && e.error_code !== "cancelled") story.given = e.error;
   if (tried.length === 1) {
     const only = tried[0];
     if (only) {
@@ -355,8 +370,15 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     lines.push(t("failedEvery"));
   } else if (paused) {
     say(t("paused"));
-  } else if (e.left_out && e.left_out.length > 0) {
-    say(t("noAccount"));
+  } else if (leftOut.length > 0) {
+    const timed = leftOut.filter((l) => backAt(l, now) !== undefined);
+    const until = timed[0] && backAt(timed[0], now);
+    const someBack = leftOut.some((l) => l.until && backAt(l, now) === undefined);
+    say(
+      timed[0] && until !== undefined && timed.length > 1 && !someBack
+        ? t("noAccountBack", { account: name(timed[0].account), when: backWhen(until, now) })
+        : t("noAccount"),
+    );
   } else if (e.error_code === "not_found") {
     say(t("noServe", { model: e.model }));
     story.noServe = true;
@@ -364,15 +386,19 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     say(t("keyRefused"));
   } else {
     say(t("couldNotSend", { word: failureWord(e) }));
+    story.given = e.error;
   }
   if (paused && tried.length > 0) say(t("paused"));
-  story.leftOut = (e.left_out ?? []).map((l) => ({ account: name(l.account), text: leftOutText(l, now) }));
+  story.leftOut = leftOut.map((l) => ({ account: name(l.account), text: leftOutText(l, now) }));
   const last = tried[tried.length - 1];
-  story.next = last ? { kind: "account", account: last.account } : { kind: "log" };
+  const signedOut = leftOut.filter((l) => l.state === "needs_login").map((l) => l.account);
+  if (last) story.next = { kind: "account", account: last.account };
+  else if (signedOut.length > 0) story.next = { kind: "signIn", accounts: signedOut };
+  else story.next = { kind: "log" };
   return story;
 }
 
-const lower = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
+export const lower = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
 
 export function decisionOf(
   e: Pick<UsageEvent, "failed" | "account" | "tried" | "status">,
@@ -504,6 +530,26 @@ export function rangeStart(range: Range, now = new Date()): Date {
   const hours = range === "24h" ? 24 : rangeDays(range) * 24;
   return new Date(now.getTime() - hours * 3_600_000);
 }
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+export const dayValue = (day: Date): string =>
+  `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+
+export function dayFrom(value: string | null, now = new Date()): Date | undefined {
+  const [year, month, date] = (value ?? "").split("-").map(Number);
+  if (!year || !month || !date) return undefined;
+  const day = new Date(year, month - 1, date);
+  return dayValue(day) === value && day <= now ? day : undefined;
+}
+
+const HOUR_MS = 3_600_000;
+const wholeHour = (at: Date) => new Date(Math.ceil(at.getTime() / HOUR_MS) * HOUR_MS).toISOString();
+
+export const daySpan = (day: Date): { since: string; until: string } => ({
+  since: wholeHour(day),
+  until: wholeHour(new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)),
+});
 
 export interface Bar {
   start: Date;

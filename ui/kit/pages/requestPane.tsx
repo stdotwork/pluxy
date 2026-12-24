@@ -64,6 +64,8 @@ const t = strings("requests.pane", {
   openAccount: "Open account",
   openAccountTitle: "Open {account}",
   openLog: "Open its log",
+  given: "Reason given: {reason}",
+  signIn: "{fix}: {account}",
 });
 
 const n = (v: number | undefined) => (v ?? 0).toLocaleString();
@@ -109,12 +111,19 @@ function tokenDetail(tokens: UsageEvent["tokens"]): string {
 
 const shownPath = (e: UsageEvent) => (e.endpoint && !e.package ? e.endpoint : undefined);
 
+export interface SignIn {
+  label: string;
+  href: string;
+}
+
 export function RequestPane(props: {
   event: UsageEvent;
   name: (account: string, stored?: string) => string;
   choiceName: (account: string) => string;
   idOf: (account: string) => string;
   editable: (account: string) => boolean;
+  signIn: (account: string) => SignIn | undefined;
+  identities?: string[];
   keys?: ClientKey[];
   packages?: Package[];
   trace: "link" | "text";
@@ -124,6 +133,7 @@ export function RequestPane(props: {
   onStep?: (by: -1 | 1) => void;
 }) {
   const p = usePrivacy();
+  const reasonGiven = p.masker(props.identities);
   const ref = useRef<HTMLElement>(null);
   const e = props.event;
   const name = props.name;
@@ -141,6 +151,11 @@ export function RequestPane(props: {
   const lines = decision ? story.rest : story.lines;
   const cost = costTile(e);
   const path = shownPath(e);
+  const signedOut =
+    story.next?.kind === "signIn"
+      ? story.next.accounts.find((a) => props.signIn(a) !== undefined)
+      : undefined;
+  const signIn = signedOut === undefined ? undefined : props.signIn(signedOut);
   useLayoutEffect(() => {
     const pane = ref.current;
     if (!pane) return;
@@ -204,6 +219,7 @@ export function RequestPane(props: {
         {lines.map((line) => (
           <p key={line}>{line}</p>
         ))}
+        {story.given && <p class="request-reason">{t("given", { reason: reasonGiven(story.given) })}</p>}
         {story.noServe && (
           <NoServeHelp model={e.model} name={props.choiceName} idOf={props.idOf} editable={props.editable} />
         )}
@@ -241,9 +257,16 @@ export function RequestPane(props: {
           </LinkButton>
         </p>
       )}
-      {story.next?.kind === "log" && e.id && (
+      {signIn && signedOut && (
         <p class="request-next">
-          <LinkButton size="small" variant="primary" href={traceLogAddress(e.id)}>
+          <LinkButton size="small" variant="primary" href={signIn.href}>
+            {t("signIn", { fix: signIn.label, account: name(signedOut) })}
+          </LinkButton>
+        </p>
+      )}
+      {(story.next?.kind === "log" || (story.next?.kind === "signIn" && !signIn)) && e.id && (
+        <p class="request-next">
+          <LinkButton size="small" href={traceLogAddress(e.id)}>
             {t("openLog")}
           </LinkButton>
         </p>

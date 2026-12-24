@@ -13,7 +13,7 @@ test("API charges and subscription equivalents start at zero side by side", asyn
   await page.getByRole("radio", { name: /^Paid/ }).check();
   const chart = page.locator('[data-part="usage-chart"]');
   const bar = chart
-    .locator('[role="img"]:has([data-outcome="charged"]):has([data-outcome="subscription"])')
+    .locator('.chart-bar:has([data-outcome="charged"]):has([data-outcome="subscription"])')
     .first();
   await expect(bar).toBeVisible();
   const paid = await bar.locator('[data-outcome="charged"]').boundingBox();
@@ -32,7 +32,7 @@ test("keyboard and hover share an exact readout and restore the focused day on p
   page,
 }) => {
   const chart = page.locator('[data-part="usage-chart"]');
-  const bars = chart.getByRole("img");
+  const bars = chart.locator(".chart-bar");
   const tip = chart.getByRole("tooltip");
   const readout = chart.locator(".usage-readout");
   await bars.last().focus();
@@ -68,7 +68,9 @@ test("a model used without a price is one press from its price form, and Cancel 
 
 test.describe("touch", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 844 }, locale: "de-DE" });
-  test("a tap leaves the date and count above the plot without a floating tooltip", async ({ page }) => {
+  test("a tap on an hour leaves its time and count above the plot without a floating tooltip", async ({
+    page,
+  }) => {
     const chart = page.locator('[data-part="usage-chart"]');
     await expect(chart).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
@@ -94,9 +96,12 @@ test.describe("touch", () => {
         ),
       )
       .toEqual([]);
-    const day = chart.getByRole("img").nth(3);
-    await day.tap();
-    await expect(chart.locator(".usage-readout")).toHaveText((await day.getAttribute("aria-label")) ?? "");
+    const hours = await inHeader(page, page.getByRole("radio", { name: "24 hours" }));
+    await hours.check();
+    await expect.poll(() => chart.locator(".chart-bar").count()).toBeGreaterThanOrEqual(24);
+    const hour = chart.getByRole("img").nth(3);
+    await hour.tap();
+    await expect(chart.locator(".usage-readout")).toHaveText((await hour.getAttribute("aria-label")) ?? "");
     await expect(chart.getByRole("tooltip")).toHaveCount(0);
     await expect(await inHeader(page, page.getByRole("radio", { name: "30 days" }))).toBeInViewport({
       ratio: 1,
