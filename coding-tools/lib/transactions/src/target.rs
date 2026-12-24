@@ -37,6 +37,7 @@ pub enum WriteMode {
     OwnerOnly,
     Exact,
     Restore,
+    TakeOut,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -890,7 +891,6 @@ impl Target {
             ))));
         }
         let now = self.mode_now().map_err(before)?;
-        let give = protection(rule, mode, now);
         let tmp = PathBuf::from(format!(
             ".{}.pluxy-{}.tmp",
             self.name.to_string_lossy(),
@@ -902,6 +902,10 @@ impl Target {
             if !self.is(from_id, from)? {
                 return Err(modified());
             }
+            #[cfg(unix)]
+            let give = protection(rule, mode, now);
+            #[cfg(windows)]
+            let give = protection(rule, mode, now, &private_mode(&f).map_err(beside)?);
             protect(&f, &give).map_err(beside)?;
             Ok((id, f))
         });
@@ -958,7 +962,11 @@ type Give = Option<String>;
 fn protection(rule: WriteMode, given: Option<&Mode>, now: Option<Mode>) -> Give {
     let bits = match (rule, given, now) {
         (WriteMode::Exact, Some(m), _) => m.0 & 0o777,
-        (WriteMode::Restore, Some(m), Some(now)) if now.0 == m.0 & 0o777 & !0o077 => m.0 & 0o777,
+        (WriteMode::Restore | WriteMode::TakeOut, Some(m), Some(now))
+            if now.0 == m.0 & 0o777 & !0o077 =>
+        {
+            m.0 & 0o777
+        }
         (_, _, Some(m)) => m.0,
         (_, given, None) => given.map_or(NEW_FILE_MODE, |m| m.0) & 0o777,
     };
@@ -970,10 +978,16 @@ fn protection(rule: WriteMode, given: Option<&Mode>, now: Option<Mode>) -> Give 
 }
 
 #[cfg(windows)]
-fn protection(rule: WriteMode, given: Option<&Mode>, now: Option<Mode>) -> Give {
+fn private_mode(new: &std::fs::File) -> std::io::Result<Mode> {
+    pluxy_files::access_list(new).map(Mode)
+}
+
+#[cfg(windows)]
+fn protection(rule: WriteMode, given: Option<&Mode>, now: Option<Mode>, private: &Mode) -> Give {
     match (rule, given, now) {
         (WriteMode::OwnerOnly, _, _) => None,
         (WriteMode::Exact, Some(m), _) => Some(m.0.clone()),
+        (WriteMode::TakeOut, Some(m), Some(now)) if now == *private => Some(m.0.clone()),
         (_, _, Some(m)) => Some(m.0),
         (_, given, None) => given.map(|m| m.0.clone()),
     }

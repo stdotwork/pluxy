@@ -798,7 +798,8 @@ impl<'a> Transactions<'a> {
                 c.after_mode.as_ref(),
                 match op {
                     "apply" => WriteMode::OwnerOnly,
-                    "clear" | "restore" | TAKE_OUT => WriteMode::Restore,
+                    "clear" | "restore" => WriteMode::Restore,
+                    TAKE_OUT => WriteMode::TakeOut,
                     _ => WriteMode::Keep,
                 },
             ) {

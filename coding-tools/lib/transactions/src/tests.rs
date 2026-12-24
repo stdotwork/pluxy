@@ -1119,6 +1119,14 @@ fn modes_are_masked_and_kept_through_removal() {
     assert_eq!(mode_of(&a), 0o640);
 }
 
+fn after_clear(original: u32) -> u32 {
+    if cfg!(unix) {
+        original
+    } else {
+        0o600
+    }
+}
+
 #[test]
 fn apply_makes_the_file_owner_only_and_clear_puts_the_mode_back() {
     let t = Tmp::new();
@@ -1139,7 +1147,7 @@ fn apply_makes_the_file_owner_only_and_clear_puts_the_mode_back() {
     let o = tx.clear("s", &p, &Json, &mut none).unwrap();
     assert_eq!(o["outcome"], "cleared");
     assert!(!read(&a).unwrap().contains("\"key\""));
-    let put_back = if cfg!(unix) { 0o644 } else { 0o600 };
+    let put_back = after_clear(0o644);
     assert_eq!(mode_of(&a), put_back);
     let p = pins(&tx, "s", &[Selection::File(a.clone())]);
     tx.apply("s", &p, &values(json!({"key": "k"})), &Json, &mut none)
@@ -3311,9 +3319,8 @@ fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original(
             (false, false) => json!({"theme": "light", "mine": 1, "edit": true}),
         };
         assert_eq!(settings_at(&a), left, "{case}");
-        if !stops && !applied_before {
-            assert_eq!(mode_of(&a), 0o640, "{case}");
-        }
+        let taken_out = !stops && !applied_before;
+        assert_eq!(mode_of(&a), if taken_out { 0o640 } else { 0o600 }, "{case}");
         if then == ApplyAfterAnotherConflict {
             conflict(3, "edit2");
         }
@@ -3333,7 +3340,12 @@ fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original(
             want["edit2"] = json!(true);
         }
         assert_eq!(settings_at(&a), want, "{case}");
-        assert_eq!(mode_of(&a), 0o640, "{case}");
+        let mode = if taken_out && then == Nothing {
+            0o640
+        } else {
+            after_clear(0o640)
+        };
+        assert_eq!(mode_of(&a), mode, "{case}");
         if files == 2 {
             assert_eq!(settings_at(&b), json!({"theirs": true}), "{case}");
         }
@@ -3346,6 +3358,49 @@ fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original(
         let p = pins(&tx, "s", sel);
         assert!(!tx.can_undo("s", &p).unwrap(), "{case}");
     }
+}
+
+#[test]
+fn a_mode_given_while_an_apply_fails_is_kept_when_its_write_is_taken_out() {
+    for (original, given) in [(0o640, 0o644), (0o644, 0o640)] {
+        let t = Tmp::new();
+        let (a, _, mem, data) = two(&t);
+        chmod(&a, original);
+        let tx = Transactions::new(&mem, &data);
+        let p = pins(&tx, "s", &[Selection::File(a.clone())]);
+        let e = tx
+            .apply("s", &p, &values(json!({"x": 1})), &Json, &mut |_| {
+                edit(&a, "edit");
+                chmod(&a, given);
+            })
+            .unwrap_err();
+        assert!(e.message.ends_with("was taken out"), "{e}");
+        assert_eq!(settings_at(&a), json!({"edit": true}));
+        assert_eq!(mode_of(&a), given);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn an_inherited_access_list_comes_back_when_a_failed_apply_is_taken_out() {
+    let t = Tmp::new();
+    let (a, _, mem, data) = two(&t);
+    let inherited = acl(&a);
+    assert!(
+        !inherited.starts_with("D:P") && inherited.contains(";ID;"),
+        "{inherited}"
+    );
+    let tx = Transactions::new(&mem, &data);
+    let p = pins(&tx, "s", &[Selection::File(a.clone())]);
+    let e = tx
+        .apply("s", &p, &values(json!({"x": 1})), &Json, &mut |_| {
+            assert_eq!(mode_of(&a), 0o600);
+            edit(&a, "edit");
+        })
+        .unwrap_err();
+    assert!(e.message.ends_with("was taken out"), "{e}");
+    assert_eq!(settings_at(&a), json!({"edit": true}));
+    assert_eq!(acl(&a), inherited);
 }
 
 #[test]
