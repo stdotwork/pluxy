@@ -10,6 +10,7 @@ const t = strings("commands", {
   goTo: "Go to {place}",
   openMenu: "Search pluxy and run actions",
   showShortcuts: "Show keyboard shortcuts",
+  refreshPage: "Refresh this page",
 });
 
 export type CommandKind = "page" | "account" | "action" | "setting" | "extension";
@@ -293,6 +294,18 @@ export function opensMenu(
   return apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
 }
 
+export const REFRESH_KEY = "R";
+
+export const refreshesPage = (e: {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}) => e.key.toUpperCase() === REFRESH_KEY && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+
+export const refreshLabel = (): string => t("refreshPage");
+
 export const SHORTCUTS_KEY = "?";
 
 export const opensShortcuts = (e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }) =>
@@ -310,6 +323,7 @@ export interface ShortcutRow {
 export function shortcutRows(commands: Command[], apple = isApple()): ShortcutRow[] {
   return [
     { id: "menu", label: t("openMenu"), keys: openKeys(apple), sequence: false },
+    { id: "refresh", label: refreshLabel(), keys: [REFRESH_KEY], sequence: false },
     { id: "shortcuts", label: t("showShortcuts"), keys: [SHORTCUTS_KEY], sequence: false },
     ...commands.flatMap((c) =>
       c.shortcut

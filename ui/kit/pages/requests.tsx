@@ -13,6 +13,7 @@ import {
   useNaming,
 } from "../parts";
 import { usePrivacy } from "../privacy";
+import { isUnanswered, usePageRefresh, useRefreshSource, useSettling, useTurned } from "../refresh";
 import { useSave } from "../save";
 import { isInView } from "../scroll";
 import type { PageDef } from "../shell";
@@ -152,6 +153,18 @@ function focusFirst(targets: readonly (HTMLElement | null | undefined)[], block:
   }
 }
 
+interface Rows {
+  rows: UsageEvent[];
+  more: boolean;
+}
+
+export function withOlder(newest: Rows, shown: Rows): Rows {
+  const last = newest.rows[newest.rows.length - 1];
+  if (!last || !shown.rows.some((e) => e.seq === last.seq)) return newest;
+  const older = shown.rows.filter((e) => e.seq < last.seq);
+  return older.length === 0 ? newest : { rows: [...newest.rows, ...older], more: shown.more };
+}
+
 export function RequestsPage() {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -160,11 +173,11 @@ export function RequestsPage() {
   const trace = query.get("trace") ?? "";
   const search = searchOf(query);
   const key = queryOf(filters, trace);
-  const accounts = useLoad(api.accounts);
-  const keys = useLoad(api.clientKeys);
-  const packages = useLoad(api.packages);
-  const settings = useLoad(api.coreSettings);
-  const summary = useLoad(() => api.usage("since=30d&bucket=24h"));
+  const accounts = useLoad("accounts", api.accounts);
+  const keys = useLoad("keys", api.clientKeys);
+  const packages = useLoad("packages", api.packages);
+  const settings = useLoad("settings", api.coreSettings);
+  const summary = useLoad("usage", () => api.usage("since=30d&bucket=24h"));
   const naming = useNaming(accounts.data?.accounts);
   const requestLog = settings.data?.logs.request_log;
   const [list, setList] = useState<List>();
@@ -174,8 +187,10 @@ export function RequestsPage() {
   const [off, setOff] = useState(false);
   const [open, setOpen] = useState<number>();
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
-  const [revision, setRevision] = useState(0);
+  const { turn, next, wait, settle } = useTurned();
   const [stamp, setStamp] = useState(0);
+  const latest = useRef(list);
+  latest.current = list;
   const run = useRef(0);
   const arrived = useRef<UsageEvent[] | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
@@ -183,6 +198,7 @@ export function RequestsPage() {
   const grab = useRef(false);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [leaving, setLeaving] = useState(false);
+  const reasonsRead = useSettling();
   const returnTo = useRef<number | undefined>(undefined);
   const saved = useSave();
   const [saving, setSaving] = useState(false);
@@ -195,16 +211,19 @@ export function RequestsPage() {
   const [failedSeen, setFailedSeen] = useState<{ key: string; events: UsageEvent[] }>();
 
   useEffect(() => {
-    if (!everyFailed || accounts.phase === "loading") return;
+    if (accounts.phase === "loading") return;
+    if (!everyFailed) return reasonsRead.settle(turn, true);
     let live = true;
     const all = coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts);
     void api.usageEventsBefore(all, 0, FIND_PAGE).then((r) => {
-      if (live && r.body) setFailedSeen({ key: everyFailed, events: r.body.events });
+      if (!live) return;
+      if (r.body) setFailedSeen({ key: everyFailed, events: r.body.events });
+      reasonsRead.settle(turn, !isUnanswered(r));
     });
     return () => {
       live = false;
     };
-  }, [everyFailed, revision, accounts.phase]);
+  }, [everyFailed, turn, accounts.phase, reasonsRead]);
 
   useEffect(() => {
     if (accounts.phase === "loading") return;
@@ -227,8 +246,10 @@ export function RequestsPage() {
         if (mine !== run.current) return;
         if ("unauthorized" in r) return unauthorized();
         if ("error" in r) {
+          arrived.current = undefined;
           setFailure(r.error);
           setReading(false);
+          settle(turn, false);
           return;
         }
         ({ rows, more, found } = r);
@@ -238,29 +259,42 @@ export function RequestsPage() {
         if (r.status === 401) return unauthorized();
         const why = problem(r);
         if (why !== undefined || !r.body) {
+          arrived.current = undefined;
           setFailure(why ?? "");
           setReading(false);
+          settle(turn, false);
           return;
         }
         enabled = r.body.enabled;
         rows = r.body.events;
         more = r.body.more;
       }
+      const before = latest.current;
+      const again = before?.key === key ? before : undefined;
       setOff(enabled === false);
-      rows = withNewer(rows, arrived.current ?? []);
+      const newest = { rows: withNewer(rows, arrived.current ?? []), more };
       arrived.current = undefined;
-      setList({ key, rows, more, at: Date.now(), found });
-      grab.current = !!found;
-      const traced = found ? rows[rows.length - 1]?.seq : undefined;
-      setExpanded(new Set(traced === undefined ? [] : [traced]));
-      setOpen(traced);
-      setStamp((n) => n + 1);
+      setList({
+        key,
+        ...(again ? withOlder(newest, again) : newest),
+        at: Date.now(),
+        found,
+        older: again?.older,
+      });
+      if (!again) {
+        grab.current = !!found;
+        const traced = found ? rows[rows.length - 1]?.seq : undefined;
+        setExpanded(new Set(traced === undefined ? [] : [traced]));
+        setOpen(traced);
+        setStamp((n) => n + 1);
+      }
       setReading(false);
+      settle(turn, true);
     })();
     return () => {
       run.current++;
     };
-  }, [key, revision, accounts.phase]);
+  }, [key, turn, accounts.phase, settle]);
 
   useEffect(() => () => clearTimeout(leave.current), []);
 
@@ -361,12 +395,19 @@ export function RequestsPage() {
   const setFilters = (next: Filters) => setQuery(withSearch(queryOf(next), search));
   const setSearch = (next: string) => setQuery(withSearch(queryOf(filters), next));
   const refresh = () => {
-    setRevision((n) => n + 1);
+    next();
     accounts.reload();
     keys.reload();
     settings.reload();
     summary.reload();
   };
+
+  usePageRefresh();
+  const answered = useRefreshSource("requests", () => wait(next()), shown?.at);
+  useRefreshSource("failed", () => reasonsRead.wait(turn + 1));
+  useEffect(() => {
+    if (!reading) answered(failure === undefined);
+  }, [reading, failure, answered]);
 
   const showOlder = async () => {
     if (!shown) return;
@@ -484,6 +525,7 @@ export function RequestsPage() {
   const oldest = summary.data?.oldest ? Date.parse(summary.data.oldest) : Number.NaN;
   const usageOlder = !!last && !Number.isNaN(oldest) && oldest < Date.parse(last.timestamp);
   const opened = shown?.rows.find((e) => e.seq === open);
+  usePageFrame({ width: opened ? "full" : undefined });
   const seen = failedSeen && failedSeen.key === everyFailed ? failedSeen.events : undefined;
   const reasons = seen ? reasonCounts(seen) : [];
   if (filters.reason && !reasons.some((r) => r.group === filters.reason))
@@ -596,6 +638,7 @@ export function RequestsPage() {
     }
     const stale = failure !== undefined && (
       <StaleNotice
+        of={[{ what: "requests" }]}
         at={shown.at}
         error={failure}
         onRetry={older || shown.rows.length === 0 ? refresh : showOlder}
@@ -746,7 +789,6 @@ export function RequestsPage() {
           </span>
         }
       />
-      <PageFreshness at={shown?.at} wide={opened !== undefined} />
       {!recordOff && lost > 0 && (
         <Notice tone="warn">
           {t("lost", { count: lost })} <a href="#/settings/logging/log">{t("logs")}</a>
@@ -830,11 +872,6 @@ export function RequestsPage() {
       {body()}
     </div>
   );
-}
-
-function PageFreshness(props: { at?: number; wide: boolean }) {
-  usePageFrame({ width: props.wide ? "full" : undefined });
-  return null;
 }
 
 export const requestsPage = (): PageDef => ({

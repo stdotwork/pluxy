@@ -30,8 +30,19 @@ controlling as much of the look as possible.
    them instead.
 7. **No alternative layouts or view switches** unless people really use both. A switch moves a
    decision we should make onto every person.
-8. **No freshness stamps or Refresh buttons on pages that refresh themselves.** Pages poll and follow
-   core's events; the command palette and `R` still refresh on demand.
+8. **One Refresh, always in the same place.** Every page that shows what core holds has it at the right
+   end of the header (left of Close in Settings), and `R` and the command palette do the same thing. It
+   reads everything on the page again where it stands: scroll, search, filters and open details stay,
+   and a read that fails keeps the last data. What could not be read is named under the header, in
+   view however far the page is scrolled, with Try again, until it is read or the page is left. An
+   account whose quota could not be read says so in its row, with the time of the numbers shown.
+   The notice names three of each kind and opens to the rest, the first line and Try again always in
+   reach; it closes again when a new Refresh starts, and keyboard focus stays in it, or goes to
+   Refresh when it goes. It is the only warning about what it names. Accounts that never answer do not
+   keep the others from being read: a provider with several in a row that never answer is left for
+   that Refresh, and all reading stops once pluxy itself does not answer. A page never draws its own
+   Refresh button. Pages still poll and follow core's events, so the age of the data shows only once
+   its oldest part is over two minutes old. Pages that only change settings have no Refresh.
 9. **Colour is for information.** The page is neutral; the one accent marks the main action; green,
    amber and red appear only on something that needs the person. Provider colour lives in the
    provider mark only.
@@ -55,7 +66,7 @@ pages use the names.
 
 ## Components
 
-- **Page:** a header (icon, title, actions on the right) and sections. A section is a 15 px title and
+- **Page:** a header (icon, title, actions on the right, Refresh last) and sections. A section is a 15 px title and
   its content; a trailing link if the full view lives elsewhere.
 - **List:** one card, rows split by hairlines, 44–52 px rows, hover tint, the whole row is the link.
   Identity first (mark, name, plan), facts in fixed columns, actions last. A list that grows by itself

@@ -477,11 +477,9 @@ for (const appearance of ["light", "dark"] as const) {
       ],
     };
     await page.route("**/v0/management/accounts/stale-warn/quota*", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ quota }),
-      }),
+      failAccounts
+        ? route.fulfill({ status: 502, json: { error: { code: "unavailable", message: "refresh failed" } } })
+        : route.fulfill({ json: { quota } }),
     );
     await page.route("**/v0/management/accounts", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
@@ -526,7 +524,9 @@ for (const appearance of ["light", "dark"] as const) {
     await expect(settingsModal(page).getByRole("meter", { name: /: 10% left$/ })).toBeVisible();
     failAccounts = true;
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect(page.getByText(/Could not refresh\./)).toBeVisible();
+    await expect(page.locator('[data-part="refresh-notice"]')).toContainText(
+      /^Could not refresh accounts.*quota for stale-warn/,
+    );
     await expect(settingsModal(page).getByRole("meter", { name: /: 50% left$/ })).toBeVisible();
     await expect(settingsModal(page).getByRole("meter", { name: /: 10% left$/ })).toBeVisible();
 
@@ -538,6 +538,9 @@ for (const appearance of ["light", "dark"] as const) {
         '.order-row [data-part="state-chip"]',
         ".order-row .b-meter-value",
         ".order-row .b-meter-reset",
+        '.order-row [data-part="quota-missed"]',
+        ".refresh-notice-text",
+        ".refresh-notice-kept",
       ].join(", "),
     );
     const measured = await measureContrast(textParts);

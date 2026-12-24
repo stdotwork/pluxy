@@ -32,7 +32,7 @@ for (const theme of THEMES) {
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
       const stale = page.locator(".tools-fade[data-stale]");
       await expect(stale).toBeVisible();
-      await expect(page.locator(".tools-stale-wrap")).toBeVisible();
+      await expect(page.locator('[data-part="refresh-notice"]')).toContainText("coding tools");
 
       expect(await stale.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
       expect(
@@ -43,7 +43,7 @@ for (const theme of THEMES) {
       ).toBe("0.6");
 
       const parts = page.locator(
-        ".tools-fade[data-stale] .tool-name, .tools-fade[data-stale] .tool-version, .tools-fade[data-stale] .tools-row-status",
+        ".tools-fade[data-stale] .tool-name, .tools-fade[data-stale] .tool-version, .tools-fade[data-stale] .tools-row-status, .refresh-notice-text, .refresh-notice-kept",
       );
       await expect(parts.first()).toBeVisible();
       const measured = await measureContrast(parts);
