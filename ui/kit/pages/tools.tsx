@@ -275,14 +275,17 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
   const accounts = useLoad(api.accounts);
   const [scanError, setScanError] = useState<string>();
   const [scanBusy, setScanBusy] = useState(false);
-  const scanning = useRef(false);
-  const start = async (): Promise<boolean> => {
-    if (scanning.current) return false;
-    scanning.current = true;
+  const starting = useRef<Promise<boolean>>(undefined);
+  const start = (): Promise<boolean> => {
+    starting.current ??= ask().finally(() => {
+      starting.current = undefined;
+    });
+    return starting.current;
+  };
+  const ask = async (): Promise<boolean> => {
     setScanBusy(true);
     setScanError(undefined);
     const reply = await api.scanSetup();
-    scanning.current = false;
     setScanBusy(false);
     if (reply.status === 401) {
       unauthorized();
@@ -291,16 +294,16 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
     const why = problem(reply);
     setScanError(why);
     setup.reload();
+    scanned.current = found();
     return why === undefined;
   };
   const scan = async () => {
     await start();
   };
   const waiting = useRef<((found: Setup | undefined) => void)[]>([]);
-  const rescan = async (): Promise<Setup | undefined> => {
-    if (!(await start())) return undefined;
-    return new Promise((resolve) => waiting.current.push(resolve));
-  };
+  const scanned = useRef<Promise<Setup | undefined>>(undefined);
+  const found = () => new Promise<Setup | undefined>((resolve) => waiting.current.push(resolve));
+  const rescan = async () => ((await start()) ? scanned.current : undefined);
   const asked = useRef(false);
   const data = setup.data;
   const running = data?.scanning === true;

@@ -5,9 +5,16 @@ import { type Account, api } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
 import { ConfigPage } from "../kit/pages/config";
 import { LogsPage } from "../kit/pages/logs";
+import { useToolsState } from "../kit/pages/tools";
 import { useTurns } from "../kit/pages/turns";
 import { forgetWindows, useWindows, WINDOWS_PER_VIEW, type Windows } from "../kit/parts/hooks";
-import { createRefreshHub, REFRESH_WAIT_MS, RefreshContext, usePageRefresh } from "../kit/refresh";
+import {
+  createRefreshHub,
+  REFRESH_WAIT_MS,
+  RefreshContext,
+  usePageRefresh,
+  useRefreshSource,
+} from "../kit/refresh";
 import { type Kit, KitContext, useLoad } from "../kit/ui";
 import { all, mountIn, restoreDom, settle } from "./fakeDom";
 
@@ -274,4 +281,31 @@ test("Refresh of the config file fails when pluxy does not say whether the file 
   state = down;
   await page.refresh();
   expect(page.phase()).toBe("failed");
+});
+
+test("a look for coding tools that just started is the one Refresh waits for", async () => {
+  const slow = Promise.withResolvers<Reply<unknown>>();
+  let scanned: string | undefined;
+  const Probe = () => {
+    usePageRefresh();
+    const tools = useToolsState();
+    useRefreshSource(async () => (await tools.rescan()) !== undefined);
+    return null;
+  };
+  const page = await mountPage(
+    (path) => {
+      if (path === "/setup/scan") return slow.promise;
+      if (path === "/setup")
+        return { status: 200, body: { scanning: false, scanned_at: scanned, found: { clients: [] } } };
+      return { status: 200, body: { accounts: [] } };
+    },
+    <Probe />,
+  );
+  await page.refresh();
+  expect(page.phase()).toBe("running");
+  scanned = "2026-12-25T00:00:00Z";
+  slow.resolve({ status: 200, body: {} });
+  for (let i = 0; i < 6; i++) await settle();
+  expect(page.calls.filter((path) => path === "/setup/scan")).toHaveLength(1);
+  expect(page.phase()).toBe("done");
 });
