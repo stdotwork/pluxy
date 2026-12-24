@@ -78,6 +78,10 @@
     color: var(--px-color-warn);
   }
 
+  .home-need > .req-mark {
+    width: 22px;
+  }
+
   .home-need-text {
     display: flex;
     flex-wrap: wrap;
