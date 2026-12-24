@@ -47,6 +47,7 @@ import {
   type LentRow,
   lentRows,
   linkAddress,
+  linkingNow,
   type MapPick,
   onThisComputer,
   osName,
@@ -59,6 +60,7 @@ import { SettingGroup, SettingsColumn } from "./settingGroup";
 const t = strings("devices", {
   title: "Devices",
   standalone: "Not linked",
+  linkingNow: "Linking",
   thisComputer: "This computer",
   thisPluxy: "This pluxy",
   intro: "Your home keeps the sign-ins. Each device sends requests directly to providers.",
@@ -68,6 +70,7 @@ const t = strings("devices", {
   choose: "Link computers",
   becomeHome: "Let your other computers link to this pluxy",
   becomeHomeAbout: "Keep the sign-ins here and use them on your other computers.",
+  becomeHomeLater: "Not while this pluxy is linking to a home. If that fails, you can add computers here.",
   becomeDevice: "Link this pluxy to your home",
   becomeDeviceAbout: "Use accounts from another computer and sign in only there.",
   addComputer: "Add a computer",
@@ -322,6 +325,7 @@ function Standalone(props: {
   useEffect(() => {
     if (formAsked) forgetLinkForm();
   }, [formAsked]);
+  const linking = linkingNow(props.link);
   return (
     <>
       {props.link.ended && <EndedNotice ended={props.link.ended} />}
@@ -333,7 +337,11 @@ function Standalone(props: {
           <span class="devices-muted">{t(onThisComputer(host.address) ? "thisComputer" : "thisPluxy")}</span>
           <h2>{props.link.name}</h2>
         </div>
-        <StateChip tone="muted">{t("standalone")}</StateChip>
+        {linking ? (
+          <StateChip tone="warn">{t("linkingNow")}</StateChip>
+        ) : (
+          <StateChip tone="muted">{t("standalone")}</StateChip>
+        )}
       </div>
       <SettingGroup title={t("choose")} about={t("intro")}>
         <div class="setting-piece devices-choice-head">
@@ -342,9 +350,9 @@ function Standalone(props: {
           </span>
           <div class="devices-choice-text">
             <span class="setting-name">{t("becomeHome")}</span>
-            <span class="setting-description">{t("becomeHomeAbout")}</span>
+            <span class="setting-description">{t(linking ? "becomeHomeLater" : "becomeHomeAbout")}</span>
           </div>
-          {props.add}
+          {!linking && props.add}
         </div>
         <LinkToHome
           startOpen={formAsked}

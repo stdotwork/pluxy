@@ -1238,6 +1238,9 @@ Link this pluxy to your home, the pluxy at the address given (`http://host:port`
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
 request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
 
+While the home has not answered at all yet, `pluxy link status` says that this pluxy is linking and
+since when; after a try that failed, it says when and why, until the next one or a restart of core.
+
 With a join code (`pxj_...`, from [`pluxy device add`](#pluxy-device-add) on the home) in place of the
 address, it links at once and exits 0, and nothing is approved. `pluxy link -` reads the code (or the
 address) from one line of standard input, which keeps it out of the shell's history and the process
@@ -1275,7 +1278,8 @@ how to give its new address.
 ### `pluxy unlink`
 
 Unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it
-can be reached.
+can be reached. It exits 6 while the home has not answered the first request yet, as that cannot be
+cancelled ([link.md](link.md#linking-a-device)).
 
 ### `pluxy home take-over <backup>`
 

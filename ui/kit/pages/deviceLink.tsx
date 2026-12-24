@@ -3,6 +3,7 @@ import type {
   HomeNearby,
   HomesNearby,
   KnownAddress,
+  LinkAttempt,
   LinkEnded,
   LinkStatus,
   TakeOverReply,
@@ -93,6 +94,11 @@ const t = strings("deviceLink", {
     "Linking… This cannot be cancelled until your home answers or pluxy stops waiting for it. Once linked, you can unlink it.",
   asking:
     "Asking your home… This cannot be cancelled until your home answers or pluxy stops waiting for it. Once your home has the request, you can cancel it.",
+  underWay: "Linking to {address}, started {time}. Your home has not answered yet.",
+  underWayCode: "Linking with a join code, started {time}. Your home has not answered yet.",
+  underWayResult:
+    "The result shows here. This cannot be cancelled until your home answers or pluxy stops waiting for it.",
+  tryFailed: "Linking failed {time}: {message}",
   waitingTitle: "Waiting for your home",
   waitingFor: "Waiting for {home} to approve",
   waitingHow:
@@ -246,6 +252,25 @@ export function EndedNotice(props: { ended: LinkEnded }) {
   );
 }
 
+function AttemptNotice(props: { attempt: LinkAttempt }) {
+  const p = usePrivacy();
+  const { started_at, ended_at, address, error } = props.attempt;
+  if (ended_at) {
+    return (
+      <Notice tone="warn">
+        {rich(t("tryFailed", { message: p.text(error ?? "") }), { time: <Time value={ended_at} /> })}
+      </Notice>
+    );
+  }
+  const text = address ? t("underWay", { address: p.text(address) }) : t("underWayCode");
+  return (
+    <div role="status" data-part="link-under-way">
+      <p>{rich(text, { time: <Time value={started_at} /> })}</p>
+      <p class="devices-muted">{t("underWayResult")}</p>
+    </div>
+  );
+}
+
 type Look = { phase: "looking" } | { phase: "done"; found: HomesNearby } | { phase: "failed"; error: string };
 
 function lookOutcome(found: HomesNearby): string[] {
@@ -372,7 +397,10 @@ export function LinkToHome(props: {
   takeLostFocus?: boolean;
 }) {
   const { api } = useKit();
-  const [open, setOpen] = useState(props.startOpen === true);
+  const { attempt } = props.link;
+  const underWay = attempt !== undefined && !attempt.ended_at;
+  const [open, setOpen] = useState(props.startOpen === true && !underWay);
+  const [seen, setSeen] = useState<string>();
   const [address, setAddress] = useState("");
   const [found, setFound] = useState<HomeNearby[]>([]);
   const [name, setName] = useState("");
@@ -391,7 +419,9 @@ export function LinkToHome(props: {
   const input = readLinkInput(address);
   const act = useLinkRun(props.reload, linkFailure(input.joins));
   const [accepted, setAccepted] = useState(false);
-  useEffect(() => setAccepted(false), [props.link]);
+  useEffect(() => {
+    if (!underWay) setAccepted(false);
+  }, [props.link]);
   const busy = act.busy || accepted;
   const progress = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -406,14 +436,21 @@ export function LinkToHome(props: {
         <span class="setting-name">{props.name}</span>
         <span class="setting-description">{props.about}</span>
       </div>
-      {!open && (
+      {!open && !underWay && (
         <Button icon="link" buttonRef={opener} onClick={() => setOpen(true)}>
           {t("linkTo")}
         </Button>
       )}
     </div>
   );
-  if (!open) return <div class="setting-piece devices-choice">{head}</div>;
+  if (!open) {
+    return (
+      <div class="setting-piece devices-choice">
+        {head}
+        {attempt && (underWay || attempt.started_at !== seen) && <AttemptNotice attempt={attempt} />}
+      </div>
+    );
+  }
   const picked = found.find((h) => h.address === input.address);
   const submit = async (e: Event) => {
     e.preventDefault();
@@ -472,6 +509,7 @@ export function LinkToHome(props: {
             disabled={busy}
             onClick={() => {
               cancelled.current = true;
+              if (!underWay) setSeen(attempt?.started_at);
               setOpen(false);
               setAddress("");
               act.clear();

@@ -32,7 +32,21 @@ import (
 var (
 	ErrLinked    = errors.New("this pluxy is already linked to a home: pluxy link <address> tells it the home's new address; to link to another home, run pluxy unlink first")
 	ErrWaiting   = errors.New("this pluxy is already waiting for a home to approve it; pluxy unlink cancels that")
+	ErrAsking    = errors.New("this pluxy is asking a home to link right now, and that cannot be cancelled: wait until the home answers or pluxy stops waiting for it; pluxy link status shows the result")
 	ErrNotLinked = errors.New("this pluxy is not linked to a home")
+
+	errAskerLeft = errors.New("the page or command that started it closed before the home answered: link again, with the same join code if you used one")
+)
+
+type busyLinkingError string
+
+func (e busyLinkingError) Error() string { return string(e) }
+
+func (e busyLinkingError) Is(target error) bool { return target == ErrIsNode }
+
+const (
+	errNodeAsking  busyLinkingError = "this pluxy is asking a home to link right now, so devices cannot link to it, and that cannot be cancelled: wait until the home answers or pluxy stops waiting for it; pluxy link status shows the result"
+	errNodeWaiting busyLinkingError = "this pluxy is waiting for a home to approve its link request, so devices cannot link to it; pluxy unlink cancels the request"
 )
 
 type HomeError struct {
@@ -62,6 +76,7 @@ type homeLink struct {
 }
 
 type attempt struct {
+	asked   management.LinkAttempt
 	name    string
 	home    management.LinkHome
 	id      string
@@ -69,6 +84,13 @@ type attempt struct {
 	match   string
 	expires time.Time
 	cancel  context.CancelFunc
+}
+
+func (a *attempt) refusal() error {
+	if a.id == "" {
+		return ErrAsking
+	}
+	return ErrWaiting
 }
 
 type Node struct {
@@ -94,6 +116,7 @@ type Node struct {
 	mu             sync.Mutex
 	link           *homeLink
 	attempt        *attempt
+	failed         *management.LinkAttempt
 	connection     string
 	since          time.Time
 	lastErr        string
@@ -314,6 +337,20 @@ func (n *Node) Busy() bool {
 	return n.link != nil || n.attempt != nil
 }
 
+func (n *Node) HomeBlocker() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch {
+	case n.link != nil:
+		return ErrIsNode
+	case n.attempt == nil:
+		return nil
+	case n.attempt.id == "":
+		return errNodeAsking
+	}
+	return errNodeWaiting
+}
+
 func (n *Node) CanLink() error {
 	if n.isHome != nil {
 		if err := n.isHome(); err != nil {
@@ -326,7 +363,7 @@ func (n *Node) CanLink() error {
 	case n.link != nil:
 		return ErrLinked
 	case n.attempt != nil:
-		return ErrWaiting
+		return n.attempt.refusal()
 	}
 	return nil
 }
@@ -343,7 +380,12 @@ func (n *Node) Status() management.LinkStatus {
 		s.Home = &management.LinkHome{CoreID: n.link.HomeID, Name: n.link.HomeName, Address: n.link.Address, Version: n.homeVer}
 		s.Connection, s.Since, s.LastError = n.connection, &since, n.lastErr
 		s.Addresses = n.addressViews(n.link)
-	case n.attempt != nil && n.attempt.id != "":
+	case n.attempt == nil:
+		s.Attempt = n.failed
+	case n.attempt.id == "":
+		asked := n.attempt.asked
+		s.Attempt = &asked
+	default:
 		home, expires := n.attempt.home, n.attempt.expires
 		s.State, s.Home, s.Match, s.ExpiresAt = management.LinkWaiting, &home, n.attempt.match, &expires
 	}
@@ -374,18 +416,15 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 		n.mu.Unlock()
 		return n.readdress(ctx, l, addr)
 	case n.attempt != nil:
+		err := n.attempt.refusal()
 		n.mu.Unlock()
-		return management.LinkStatus{}, ErrWaiting
+		return management.LinkStatus{}, err
 	}
 	a := &attempt{name: name}
-	n.attempt = a
+	n.startAttempt(a, addr)
 	n.mu.Unlock()
 	fail := func(err error) (management.LinkStatus, error) {
-		n.mu.Lock()
-		if n.attempt == a {
-			n.attempt = nil
-		}
-		n.mu.Unlock()
+		n.failAttempt(ctx, a, err)
 		return management.LinkStatus{}, err
 	}
 	var d management.Descriptor
@@ -426,6 +465,27 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 		n.await(actx, a)
 	}()
 	return n.Status(), nil
+}
+
+func (n *Node) startAttempt(a *attempt, address string) {
+	a.asked = management.LinkAttempt{StartedAt: second(n.now()), Address: address}
+	n.attempt, n.failed = a, nil
+	n.changed()
+}
+
+func (n *Node) failAttempt(ctx context.Context, a *attempt, err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.attempt != a {
+		return
+	}
+	if ctx.Err() != nil {
+		err = errAskerLeft
+	}
+	failed, at := a.asked, second(n.now())
+	failed.EndedAt, failed.Error = &at, cleanTo(err.Error(), maxReason)
+	n.attempt, n.failed = nil, &failed
+	n.changed()
 }
 
 func (n *Node) await(ctx context.Context, a *attempt) {
@@ -522,10 +582,11 @@ func (n *Node) approved(a *attempt, ans answer, others []string) error {
 func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 	n.mu.Lock()
 	a, l := n.attempt, n.link
+	asking := a != nil && a.id == ""
 	n.mu.Unlock()
 	switch {
-	case a != nil && a.cancel == nil:
-		return management.UnlinkReply{}, ErrWaiting
+	case asking:
+		return management.UnlinkReply{}, ErrAsking
 	case a != nil:
 		n.mu.Lock()
 		if n.attempt != a {
@@ -922,6 +983,11 @@ func cmpOr(a, b string) string {
 	return b
 }
 
+// https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4
+const longestLabel = 63
+
+var errNoSuchName = &HomeError{Code: "invalid_request", Message: fmt.Sprintf("that is not a home's address: a part of its name is longer than %d characters, which no name has. If it is a join code, copy all of it, from %s on", longestLabel, management.JoinCodePrefix)}
+
 func NormalizeAddress(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if !strings.Contains(s, "://") {
@@ -929,10 +995,13 @@ func NormalizeAddress(s string) (string, error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return "", &HomeError{Code: "invalid_request", Message: fmt.Sprintf("%q is not a home's address: give it as http://host:port or https://host", s)}
+		return "", &HomeError{Code: "invalid_request", Message: "enter the home address as http://host:port or https://host"}
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
-		return "", &HomeError{Code: "invalid_request", Message: fmt.Sprintf("%q is not a home's address: give only the scheme, host and port", s)}
+		return "", &HomeError{Code: "invalid_request", Message: "enter only the scheme, host and port of the home address"}
+	}
+	if slices.ContainsFunc(strings.Split(u.Hostname(), "."), func(label string) bool { return len(label) > longestLabel }) {
+		return "", errNoSuchName
 	}
 	host := u.Host
 	if u.Port() == "" && u.Scheme == "http" {

@@ -10,6 +10,7 @@ import {
   type HomesNearby,
   type JoinCode,
   type JoinCodeAsk,
+  type LinkAttempt,
   type LinkStatus,
   type NoAddressWhy,
 } from "../kit/api";
@@ -598,6 +599,70 @@ test("while the home is asked, the link form says so and Cancel waits for the an
   expect(m.text()).not.toContain("Linking…");
   expect(m.text()).toContain("Your home did not answer at any address in this join code.");
   expect((all(form, "input")[0] as FakeNode).value).toBe(JOIN);
+});
+
+const underWay = (more: Partial<LinkAttempt> = {}): LinkStatus => ({
+  ...none,
+  attempt: { started_at: EARLIER, ...more },
+});
+
+const refused = "the pluxy at http://192.168.1.20:7589 is not taking link requests";
+
+test("the page opened while core links says so, offers no second try, and then shows the result", async () => {
+  const w = world({ devices: standalone(), link: underWay(), hash: "#/settings/devices?link" });
+  const m = await w.mount();
+  expect(m.text()).toContain("Linking with a join code, started 5m ago. Your home has not answered yet.");
+  expect(m.text()).toContain("This cannot be cancelled until your home answers");
+  expect(m.text()).not.toContain("Not linked");
+  expect(all(m.root, "form")).toHaveLength(0);
+  const offers = () => all(m.root, "button").map((b) => b.textContent);
+  expect(offers()).not.toContain("Link to a home");
+  expect(offers()).not.toContain("Add a computer");
+  expect(m.text()).toContain("Not while this pluxy is linking to a home.");
+  w.state.link = underWay({ address: "http://192.168.1.20:7589" });
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Linking to http://192.168.1.20:7589, started 5m ago.");
+
+  w.state.link = underWay({ ended_at: EARLIER, error: refused });
+  await w.emit("link.changed");
+  expect(m.text()).toContain(`Linking failed 5m ago: ${refused}`);
+  expect(m.text()).toContain("Not linked");
+  expect(offers()).toContain("Add a computer");
+  await w.click(button(m.root, "Link to a home"));
+  expect(all(m.root, "form")).toHaveLength(1);
+
+  w.state.link = linked;
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Online since 5m ago");
+});
+
+test("a form that asked keeps its fields while core says it is linking, and says a failure once", async () => {
+  let answer = () => {};
+  const homeAnswers = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const linkError = { status: 409, code: "link_closed", message: refused };
+  const w = world({ devices: standalone(), homeAnswers, linkError });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  const form = all(m.root, "form")[0] as FakeNode;
+  await w.type(all(form, "input")[0] as FakeNode, "192.168.1.20");
+  await w.submit(form);
+  w.state.link = underWay({ address: "http://192.168.1.20:7589" });
+  await w.emit("link.changed");
+  expect((all(m.root, "input")[0] as FakeNode).value).toBe("192.168.1.20");
+  expect(button(m.root, "Cancel").disabled).toBe(true);
+  expect(m.text()).toContain("Asking your home…");
+  expect(m.text()).not.toContain("has not answered yet");
+
+  w.state.link = underWay({ ended_at: EARLIER, error: refused });
+  await w.settle(async () => answer());
+  await w.emit("link.changed");
+  expect(m.text()).toContain("That pluxy is not taking link requests now.");
+  expect(m.text()).not.toContain("Linking failed");
+  await w.click(button(m.root, "Cancel"));
+  expect(m.text()).not.toContain("Linking failed");
+  expect(button(m.root, "Link to a home")).toBeDefined();
 });
 
 test("a join code that cannot be made says why, and can be tried again", async () => {
@@ -1553,6 +1618,8 @@ test("a standalone pluxy that a home declined shows it", async () => {
 test("the sidebar says this pluxy is a device of its home, with the connection", () => {
   expect(homeLinkStatus(none)).toBeUndefined();
   expect(homeLinkStatus(undefined)).toBeUndefined();
+  expect(homeLinkStatus(underWay())).toMatchObject({ state: "unknown", word: "Linking to a home" });
+  expect(homeLinkStatus(underWay({ ended_at: EARLIER, error: refused }))).toBeUndefined();
   expect(homeLinkStatus(linked)).toEqual({
     state: "running",
     word: "Device of server",

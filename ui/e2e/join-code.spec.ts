@@ -1,6 +1,6 @@
 import { connect, createServer, type Socket } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
-import { type Core, goTo, openPanel, settingsModal, signIn, useCore } from "./support";
+import { type Core, closeSettings, goTo, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const home = useCore();
 const other = useCore();
@@ -447,6 +447,85 @@ for (const size of SIZES) {
         await modal.getByRole("button", { name: "Link to a home" }).click();
         await modal.getByRole("button", { name: "Cancel" }).click();
         await expect(modal.getByRole("button", { name: "Link to a home" })).toBeFocused();
+      } finally {
+        way.close();
+      }
+    });
+
+    test("Settings closed and opened again while a slow home is asked says it is linking, then that it linked", async ({
+      page,
+    }) => {
+      const way = await slowWay(home.base);
+      try {
+        const modal = await openDevices(page, other);
+        const code = await joinCode(1, way.address);
+        await modal.getByRole("button", { name: "Link to a home" }).click();
+        await modal.getByLabel("Your home's address or a join code").fill(code);
+        await modal.getByRole("button", { name: "Link", exact: true }).click();
+        await expect.poll(way.asked).toBeGreaterThan(0);
+        await closeSettings(page);
+        await goTo(page, "Devices");
+
+        const underWay = modal.getByText(/^Linking with a join code, started .* has not answered yet\.$/);
+        await expect(underWay).toBeVisible();
+        await expect(modal.getByText("Not linked")).toHaveCount(0);
+        await expect(modal.getByRole("button", { name: "Link to a home" })).toHaveCount(0);
+        await expect(page.locator("body")).not.toContainText(code);
+        expect((await other.mgmt("DELETE", "/link")).status).toBe(409);
+        await expect(modal.getByText(/^Not while this pluxy is linking to a home/)).toBeVisible();
+        await expect(modal.getByRole("button", { name: "Add a computer" })).toHaveCount(0);
+        await expect(underWay).toBeVisible();
+
+        way.answer();
+        await expect(modal.getByRole("region", { name: "Your home" })).toBeVisible();
+        expect(await linkState()).toBe("linked");
+      } finally {
+        way.close();
+      }
+    });
+
+    test("Add a computer opened before this pluxy began to link says why it makes no code", async ({
+      page,
+    }) => {
+      const way = await slowWay(home.base);
+      try {
+        const modal = await openDevices(page, other);
+        await modal.getByRole("button", { name: "Add a computer" }).click();
+        const dialog = dialogOf(page);
+        await dialog.getByLabel(/an address that leads to this pluxy/).fill(other.base);
+        const linking = other.mgmt("POST", "/link", { address: await joinCode(1, way.address) });
+        await expect.poll(way.asked).toBeGreaterThan(0);
+        await dialog.getByRole("button", { name: "Make the command" }).click();
+        await expect(dialog.getByRole("alert")).toContainText("asking a home to link right now");
+        await expect(dialog.getByRole("alert")).not.toContainText("pluxy unlink");
+        way.answer();
+        expect((await linking).status).toBe(200);
+      } finally {
+        way.close();
+      }
+    });
+
+    test("a page reloaded while a slow home is asked says why linking stopped, and the same code links", async ({
+      page,
+    }) => {
+      const way = await slowWay(home.base);
+      try {
+        const modal = await openDevices(page, other);
+        const code = await joinCode(1, way.address);
+        const field = modal.getByLabel("Your home's address or a join code");
+        await modal.getByRole("button", { name: "Link to a home" }).click();
+        await field.fill(code);
+        await modal.getByRole("button", { name: "Link", exact: true }).click();
+        await expect.poll(way.asked).toBeGreaterThan(0);
+        await page.reload();
+        await expect(modal.getByText(/^Linking failed .* closed before the home answered/)).toBeVisible();
+        await expect(modal.getByText("Not linked")).toBeVisible();
+
+        way.answer();
+        await modal.getByRole("button", { name: "Link to a home" }).click();
+        await field.fill(code);
+        await modal.getByRole("button", { name: "Link", exact: true }).click();
+        await expect(modal.getByRole("region", { name: "Your home" })).toBeVisible();
       } finally {
         way.close();
       }
