@@ -608,7 +608,11 @@ const underWay = (more: Partial<LinkAttempt> = {}): LinkStatus => ({
 const refused = "the pluxy at http://192.168.1.20:7589 is not taking link requests";
 
 test("the page opened while core links says so, offers no second try, and then shows the result", async () => {
-  const w = world({ devices: standalone(), link: underWay(), hash: "#/settings/devices?link" });
+  const w = world({
+    devices: standalone(),
+    link: underWay({ join_code: true }),
+    hash: "#/settings/devices?link",
+  });
   const m = await w.mount();
   expect(m.text()).toContain("Linking with a join code, started 5m ago. Your home has not answered yet.");
   expect(m.text()).toContain("This cannot be cancelled until your home answers");
@@ -621,6 +625,12 @@ test("the page opened while core links says so, offers no second try, and then s
   w.state.link = underWay({ address: "http://192.168.1.20:7589" });
   await w.emit("link.changed");
   expect(m.text()).toContain("Linking to http://192.168.1.20:7589, started 5m ago.");
+  w.state.link = underWay();
+  await w.emit("link.changed");
+  expect(m.text()).toContain(
+    "Linking to the address you gave, started 5m ago. Your home has not answered yet.",
+  );
+  expect(m.text()).not.toContain("join code, started");
 
   w.state.link = underWay({ ended_at: EARLIER, error: refused });
   await w.emit("link.changed");

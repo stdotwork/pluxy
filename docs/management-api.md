@@ -2201,8 +2201,10 @@ On a device:
 | `DELETE /link` | Unlinks: tells the home to forget this device, and deletes `state/home-link.json`; or withdraws a request still waiting. 409 `conflict` while a `POST /link` is under way (`attempt` in `GET /link`), which cannot be cancelled here; the caller of that `POST` closing its connection ends it. Replies the status with `home_told`, false when the home could not be reached (it then lists the device until it is removed there) |
 
 While `state` is `none`, `GET /link` also has `attempt`, the last `POST /link` that has not linked or got a
-`match`: `started_at`, `address` (left out for a join code, which is never shown) and, once it failed,
-`ended_at` and `error`. Without `ended_at` it is under way: this pluxy is asking the home now, and another
+`match`: `started_at`, `join_code` (true when a join code was given, which is never shown), `address` (the
+address given, only when its host is an IP address) and, once it failed, `ended_at` and `error`. With neither
+`join_code` nor `address`, a host name was given: neither `attempt` nor an error of `POST /link` repeats it, as
+[a part of a join code can look like one](link.md#a-part-of-a-join-code). Without `ended_at` it is under way: this pluxy is asking the home now, and another
 `POST /link`, taking link requests and making a join code are 409 `conflict`. It is gone after a restart. A
 core older than this field leaves it out and says only `none`.
 

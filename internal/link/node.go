@@ -394,7 +394,7 @@ func (n *Node) Status() management.LinkStatus {
 
 func (n *Node) Link(ctx context.Context, address, name string) (management.LinkStatus, error) {
 	joining := IsJoinCode(address)
-	addr, err := NormalizeAddress(address)
+	addr, err := GivenAddress(address)
 	if err != nil && !joining {
 		return management.LinkStatus{}, err
 	}
@@ -421,7 +421,7 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 		return management.LinkStatus{}, err
 	}
 	a := &attempt{name: name}
-	n.startAttempt(a, addr)
+	n.startAttempt(a, management.LinkAttempt{Address: shownAddress(addr)})
 	n.mu.Unlock()
 	fail := func(err error) (management.LinkStatus, error) {
 		n.failAttempt(ctx, a, err)
@@ -429,22 +429,22 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	}
 	var d management.Descriptor
 	if err := n.call(ctx, http.MethodGet, addr+WellKnown, "", nil, &d); err != nil {
-		return fail(err)
+		return fail(withoutName(addr, err))
 	}
 	switch {
 	case !ValidCoreID(d.CoreID):
-		return fail(&HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: its core id is malformed", addr)})
+		return fail(&HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: its core id is malformed", placeOf(addr))})
 	case d.CoreID == n.self.CoreID:
 		return fail(&HomeError{Code: "conflict", Message: "that address is this pluxy: link to the pluxy on another computer"})
 	case d.Link != management.LinkOpen:
-		return fail(&HomeError{Code: "link_closed", Message: fmt.Sprintf("the pluxy at %s is not taking link requests: run pluxy device add on it, then try again", addr)})
+		return fail(&HomeError{Code: "link_closed", Message: fmt.Sprintf("the pluxy at %s is not taking link requests: run pluxy device add on it, then try again", placeOf(addr))})
 	}
 	var r askReply
 	if err := n.call(ctx, http.MethodPost, addr+requestsPath, "", askBody{CoreID: n.self.CoreID, Name: name, OS: n.self.OS, Version: n.self.Version}, &r); err != nil {
-		return fail(err)
+		return fail(withoutName(addr, err))
 	}
 	if !wordy(r.ID, 64) || !wordy(r.Secret, 64) || !validMatch(r.Match) {
-		return fail(&HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: its link request reply is malformed", addr)})
+		return fail(&HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: its link request reply is malformed", placeOf(addr))})
 	}
 	d.Name, d.Version = clean(d.Name), clean(d.Version)
 	if latest := n.now().Add(requestFor); r.ExpiresAt.After(latest) || r.ExpiresAt.IsZero() {
@@ -467,8 +467,9 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	return n.Status(), nil
 }
 
-func (n *Node) startAttempt(a *attempt, address string) {
-	a.asked = management.LinkAttempt{StartedAt: second(n.now()), Address: address}
+func (n *Node) startAttempt(a *attempt, asked management.LinkAttempt) {
+	asked.StartedAt = second(n.now())
+	a.asked = asked
 	n.attempt, n.failed = a, nil
 	n.changed()
 }
@@ -1082,7 +1083,7 @@ func callWith(ctx context.Context, client *http.Client, method, u, token string,
 		return &HomeError{Code: "unexpected", Message: fmt.Sprintf("%s answered with more than %d bytes, which no pluxy home sends", u, maxMessage)}
 	}
 	if err != nil {
-		return homeUnreachable(err)
+		return &unreachableError{cause: err}
 	}
 	if resp.StatusCode >= 300 {
 		var e struct {

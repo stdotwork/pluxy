@@ -334,7 +334,7 @@ func (n *Node) join(ctx context.Context, text, name string) (_ management.LinkSt
 		n.mu.Unlock()
 		return management.LinkStatus{}, err
 	case l == nil:
-		n.startAttempt(a, "")
+		n.startAttempt(a, management.LinkAttempt{JoinCode: true})
 	}
 	online := n.connection == management.ConnectionOnline
 	n.mu.Unlock()

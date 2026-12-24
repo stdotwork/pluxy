@@ -141,6 +141,28 @@ and leaves the computers it linked, which `pluxy device remove` takes off one by
 close` ends every code. A code lasts through a restart of the home. A pluxy older than join codes takes the
 code for an address and says it is not one it can reach; link it with the home's address instead.
 
+#### A part of a join code
+
+A join code copied without its start or end can look like a host name. Where an address is typed
+(`pluxy link`, `pluxy device add --address`, and the same fields in Settings, Devices), pluxy refuses
+text built like a join code, before it looks up any name and without repeating it:
+
+- text with `pxj_` in it, in capitals or small letters, wherever it is in a URL;
+- the first 23 characters or more after a damaged `pxj_`, such as `xj_` or `pxj-`;
+- the first 46 characters or more, which have the first of the home's addresses, with or without a
+  scheme, port or domain;
+- the end of a code that has one of the home's IP addresses, an `https` address or the filling of a short code in it;
+- 23 to 45 characters that start as every join code does after `pxj_` (a capital `A`, then a letter from `Q` to
+  `Z` or `a` to `f`), typed with no scheme, port or dot. A long computer name such as
+  `Adams-MacBook-Pro-14-inch` is built the same way: write `http://` before it.
+
+Any other piece, such as one from the middle of a code, cannot be told from a name. pluxy looks it up
+like one, so your name server sees it, and any computer it leads to. Until a home there takes the link request, though, pluxy
+shows no host name it was given in `pluxy link status`, in Settings, Devices or in an error: only that
+linking is under way or why it failed. It shows an IP address as given. Once a home takes the request, its address is
+kept and shown as typed. Revoke a join code that went somewhere it should not have:
+`pluxy device code revoke <id>`.
+
 ### Finding your home
 
 A device can find its home without being given an address. `pluxy link` with no address, `pluxy

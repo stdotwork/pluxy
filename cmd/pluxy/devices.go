@@ -791,8 +791,11 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		}
 	default:
 		if a := s.Attempt; a != nil && a.EndedAt == nil {
-			with := "with a join code"
-			if a.Address != "" {
+			with := "to the address you gave"
+			switch {
+			case a.JoinCode:
+				with = "with a join code"
+			case a.Address != "":
 				with = "to " + x.cell(a.Address)
 			}
 			x.printf("linking %s now, since %s: the home has not answered yet\n", with, a.StartedAt.Local().Format(time.DateTime))

@@ -95,6 +95,7 @@ const t = strings("deviceLink", {
   asking:
     "Asking your home… This cannot be cancelled until your home answers or pluxy stops waiting for it. Once your home has the request, you can cancel it.",
   underWay: "Linking to {address}, started {time}. Your home has not answered yet.",
+  underWayName: "Linking to the address you gave, started {time}. Your home has not answered yet.",
   underWayCode: "Linking with a join code, started {time}. Your home has not answered yet.",
   underWayResult:
     "The result shows here. This cannot be cancelled until your home answers or pluxy stops waiting for it.",
@@ -243,7 +244,7 @@ export function EndedNotice(props: { ended: LinkEnded }) {
 
 function AttemptNotice(props: { attempt: LinkAttempt }) {
   const p = usePrivacy();
-  const { started_at, ended_at, address, error } = props.attempt;
+  const { started_at, ended_at, join_code, address, error } = props.attempt;
   if (ended_at) {
     return (
       <Notice tone="warn">
@@ -251,7 +252,11 @@ function AttemptNotice(props: { attempt: LinkAttempt }) {
       </Notice>
     );
   }
-  const text = address ? t("underWay", { address: p.text(address) }) : t("underWayCode");
+  const text = join_code
+    ? t("underWayCode")
+    : address
+      ? t("underWay", { address: p.text(address) })
+      : t("underWayName");
   return (
     <div role="status" data-part="link-under-way">
       <p>{rich(text, { time: <Time value={started_at} /> })}</p>

@@ -163,6 +163,29 @@ func TestLinkChangedWhenALinkStartsAndFailsBeforeTheHomeHasIt(t *testing.T) {
 	}
 }
 
+func TestAPieceOfAJoinCodeIsNotInWhatManagementShows(t *testing.T) {
+	setTestHome(t)
+	device := startLinkCore(t)
+	const start, middle = "AVqm7xT2vKp9ZrLw4sNcY8bHd3FgJ6", "Qm7xT2vKp9ZrLw4sNcY8bHd3"
+	for _, c := range []struct{ call, address, code string }{
+		{"/link", start, "invalid_request"}, {"/link", "http://pxj-" + start + ":7589", "invalid_request"}, {"/link", "https://home.invalid/pxj_" + start, "invalid_request"},
+		{"/devices/codes", start, "invalid_request"}, {"/link", "http://" + middle + ".invalid", "home_unreachable"},
+	} {
+		rec := manageCall(t, device.Management(), http.MethodPost, c.call, `{"address":"`+c.address+`"}`)
+		if errorCodeOf(t, rec) != c.code || strings.Contains(strings.ToLower(rec.Body.String()), strings.ToLower(middle)) {
+			t.Errorf("POST %s = %d %s, want %s and what was typed not repeated", c.call, rec.Code, rec.Body, c.code)
+		}
+		for _, path := range []string{"/link", "/status", "/glance", "/devices"} {
+			if rec := manageCall(t, device.Management(), http.MethodGet, path, ""); rec.Code != http.StatusOK || strings.Contains(strings.ToLower(rec.Body.String()), strings.ToLower(middle)) {
+				t.Errorf("GET %s = %d %s, want it without what was typed", path, rec.Code, rec.Body)
+			}
+		}
+	}
+	if a := linkOf(t, device).Attempt; a == nil || a.EndedAt == nil || a.Error == "" {
+		t.Errorf("the last try is shown as %+v, want that it failed", a)
+	}
+}
+
 func TestDevicesChangedWhenLinkingClosesByItselfAndWhenADeclineIsSent(t *testing.T) {
 	setTestHome(t)
 	home, device := startLinkCore(t), startLinkCore(t)
