@@ -403,6 +403,7 @@ impl<'a> Transactions<'a> {
             "set": set,
             "targets": pins.iter().map(Pin::to_json).collect::<Vec<_>>(),
             "applied": applied,
+            "can_undo": leaves_writes(&state, set, &pins),
             "edited": edited,
         }))
     }

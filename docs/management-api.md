@@ -1093,6 +1093,8 @@ Opus model core chose in place of Claude Code's own default names, for a file th
 `POST /setup/clients/{tool}/disconnect` runs the add-on to put back what `connect` changed: the file as
 it was before the first connect when nobody changed it since (`restored`), else each setting the
 connect changed, keeping the changes made since (`merged`); a file the connect made goes (`removed`).
+A connect that stopped partway is undone the same way, also when a file was edited before the
+disconnect: that file loses the settings the connect wrote and keeps the edit (`merged`).
 The client key the connect made goes too, unless another connected tool sends it or it is the last
 client key. For a tool core added only its agent tools to, because something else, such as the desktop
 app's tool page, connected it, disconnect takes out those agent tools and leaves the rest as it is:

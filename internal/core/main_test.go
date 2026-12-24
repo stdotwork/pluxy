@@ -25,6 +25,9 @@ func TestMain(m *testing.M) {
 	if _, ok := os.LookupEnv("CORETEST_TOOL_SAYS"); ok {
 		serveToolFake()
 	}
+	if program := os.Getenv(stoppableAddonProgram); program != "" {
+		serveStoppableAddon(program)
+	}
 	switch id := os.Getenv(protocol.EnvExtensionID); {
 	case id == echoFakeID:
 		serveEchoFake()

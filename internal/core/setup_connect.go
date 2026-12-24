@@ -350,6 +350,7 @@ func (c *Core) addonProgram(ctx context.Context, tool, name, home string, instal
 
 type toolPreview struct {
 	Applied      bool            `json:"applied"`
+	CanUndo      bool            `json:"can_undo"`
 	Targets      []toolTarget    `json:"targets"`
 	Edited       []bool          `json:"edited"`
 	Settings     json.RawMessage `json:"settings"`
@@ -781,7 +782,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
-	if !p.Applied {
+	if !p.Applied && !p.CanUndo {
 		err := c.forgetConnect(id, client.Name)
 		c.publishClientChanged(c.clientNow(ctx, id, home, coreAddress(listen, tlsEnable)))
 		return management.ClientConnection{}, err
@@ -798,7 +799,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 			switch {
 			case errors.Is(statErr, fs.ErrNotExist):
 				change = management.ClientFileRemoved
-			case i < len(p.Edited) && p.Edited[i]:
+			case !p.Applied || i < len(p.Edited) && p.Edited[i]:
 				change = management.ClientFileMerged
 			default:
 				change = management.ClientFileRestored

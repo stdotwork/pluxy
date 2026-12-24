@@ -3334,6 +3334,7 @@ fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original(
         }
         let p = pins(&tx, "s", sel);
         assert!(tx.can_undo("s", &p).unwrap(), "{case}");
+        assert_eq!(tx.preview("s", sel).unwrap()["can_undo"], true, "{case}");
         tx.clear("s", &p, &Json, &mut none).unwrap();
         let mut want = json!({"theme": "light", "mine": 1, "edit": true});
         if then == ApplyAfterAnotherConflict {
@@ -3357,6 +3358,7 @@ fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original(
         );
         let p = pins(&tx, "s", sel);
         assert!(!tx.can_undo("s", &p).unwrap(), "{case}");
+        assert_eq!(tx.preview("s", sel).unwrap()["can_undo"], false, "{case}");
     }
 }
 
