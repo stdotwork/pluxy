@@ -39,7 +39,6 @@ test("lists the tools pluxy found, with their state, and warns that there is no 
     "href",
     "#/tools/claude-code",
   );
-  await expect(page.getByText("1 installed · 0 connected", { exact: false })).toBeVisible();
   await expect(
     page.getByText("pluxy has no accounts yet, so a coding tool you set up here will get errors."),
   ).toBeVisible();
@@ -98,7 +97,6 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
     );
     await expect(claude.locator(".tools-row-status")).toHaveText("Connected");
     await expect(claude.locator('[data-part="tool-note"]')).toBeFocused();
-    await expect(page.getByText("1 installed · 1 connected", { exact: false })).toBeVisible();
     await expect(claude.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
     const written = readFileSync(join(dirname(core.config), "home", ".claude", "settings.json"), "utf8");
     expect(written).not.toContain("<model-id>");
@@ -121,7 +119,6 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
     );
     await expect(claude.getByRole("link", { name: "Test it", exact: true })).toHaveCount(0);
     await expect(claude).toContainText("Not connected");
-    await expect(page.getByText("1 installed · 0 connected", { exact: false })).toBeVisible();
     await expect(claude.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
     await expect(keys(page)).toContainText("Keys (1)");
     const after = await core.mgmt<{
@@ -131,6 +128,44 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
     expect(back?.state).toBe("not-configured");
     expect(back?.connected_by_pluxy).toBeUndefined();
   } finally {
+    await removeServingAccount();
+  }
+});
+
+test("a tool whose settings moved since pluxy last looked is never called connected when the page opens", async ({
+  page,
+}) => {
+  await addServingAccount();
+  const settings = join(dirname(core.config), "home", ".claude", "settings.json");
+  try {
+    expect((await core.mgmt("POST", "/setup/clients/claude-code/connect", {})).status).toBe(200);
+    const moved = readFileSync(settings, "utf8").replace(core.base, "http://127.0.0.1:9");
+    writeFileSync(settings, moved);
+    const look = Promise.withResolvers<void>();
+    await page.route("**/setup/scan", async (route) => {
+      await look.promise;
+      await route.continue();
+    });
+    for (const open of ["#/tools", "#/tools/claude-code"]) {
+      await page.goto(`${core.base}/panel/${open}`);
+      await page.reload();
+      const status = page.locator(
+        open === "#/tools"
+          ? '[data-part="tool-row"]:has-text("Claude Code") .tools-row-status'
+          : '[data-part="tool-hero"] [data-part="state-chip"]',
+      );
+      await expect(status).toHaveText("Checking…");
+    }
+    look.resolve();
+    await expect(page.locator('[data-part="tool-hero"]')).toContainText("Points elsewhere");
+    await goTo(page, "Tools");
+    await expect(row(page, "Claude Code").locator(".tools-row-status")).toHaveText(
+      "Points at another address",
+    );
+    expect(readFileSync(settings, "utf8")).toBe(moved);
+  } finally {
+    await core.mgmt("POST", "/setup/clients/claude-code/disconnect");
+    rmSync(settings, { force: true });
     await removeServingAccount();
   }
 });

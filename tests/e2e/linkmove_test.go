@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -14,7 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,6 +41,13 @@ func moveToHome(t *testing.T, c linkCore, id string) (int, mgmt.MoveToHomeReply,
 	var out moveOut
 	code := manage(t, c.base, http.MethodPost, "/accounts/"+id+"/move-to-home", nil, &out)
 	return code, mgmt.MoveToHomeReply{Account: out.Account, Home: out.Home}, out.Error.Code
+}
+
+func lendsBack(t *testing.T, home, dev linkCore, id string) {
+	t.Helper()
+	within(t, 60*time.Second, "the home lends "+id+" back to the device", func() bool {
+		return home.sources(t)[id] == "login" && dev.sources(t)[id] == "home" && dev.publicID(t, id) == home.publicID(t, id)
+	})
 }
 
 func copyCredentials(t *testing.T, from, to string) {
@@ -79,9 +87,7 @@ func TestADeviceMovesItsOwnSignInToTheHomeAndItIsLentBack(t *testing.T) {
 	if code != http.StatusOK || reply.Account != "mine" || reply.Home.CoreID == "" {
 		t.Fatalf("move to home: status %d, %+v", code, reply)
 	}
-	within(t, 10*time.Second, "the device lists the account as lent by its home", func() bool {
-		return dev.sources(t)["mine"] == "home"
-	})
+	lendsBack(t, home.linkCore, dev, "mine")
 	if got := home.sources(t)["mine"]; got != "login" {
 		t.Fatalf("the home holds the account as %q, want its own login", got)
 	}
@@ -101,6 +107,39 @@ func TestADeviceMovesItsOwnSignInToTheHomeAndItIsLentBack(t *testing.T) {
 	if tokens := srv.ChatTokens(); tokens[len(tokens)-1] == lent {
 		t.Errorf("the device kept using the revoked token")
 	}
+}
+
+func TestAMovedAccountStaysUsableOnTheDeviceWhenTheHomeLeavesRightAfterTakingIt(t *testing.T) {
+	t.Parallel()
+	srv := oauthtest.New(t)
+	home, dev, front := behindAFront(t, srv)
+	front.fail.Store("relay")
+	arrived, release := holdFirst(t, &front.afterMove)
+	call := moveInBackground(dev, "mine")
+	waitOn(t, arrived, "the home answers the move")
+	home.stop()
+	release()
+	if c := waitOn(t, call, "the move call"); c.code != http.StatusOK {
+		t.Fatalf("the move the home took: %+v, want 200", c)
+	}
+
+	refreshed := srv.RefreshCalls()
+	if status := plainChat(t, dev); status != http.StatusOK {
+		t.Fatalf("a chat through the device while its home is away: status %d, want the moved account to go on working", status)
+	}
+	if got := dev.sources(t)["mine"]; got != "home" {
+		t.Fatalf("the device holds the moved account as %q, want its home's", got)
+	}
+	srv.RevokeAccess(lastChatToken(t, srv))
+	plainChat(t, dev)
+	if n := srv.RefreshCalls() - refreshed; n != 0 {
+		t.Fatalf("the device refreshed the account it handed over %d times, want none: only the home renews it", n)
+	}
+
+	home.start(t)
+	within(t, 60*time.Second, "the home lends the account back", func() bool {
+		return plainChat(t, dev) == http.StatusOK
+	})
 }
 
 func TestAMoveWhileTheHomeIsAwayChangesNothing(t *testing.T) {
@@ -156,12 +195,12 @@ func TestAMoveTheHomeRefusesKeepsTheDevicesCopyAndItsRefresh(t *testing.T) {
 	srv := oauthtest.New(t)
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, dev.base, srv, "mine")
-	deviceLogin(t, home.base, srv, "mine")
+	deviceLogin(t, home.base, otherUser(t), "mine")
 	linkDevice(t, home.linkCore, dev)
 
 	code, _, errCode := moveToHome(t, dev, "mine")
 	if code != http.StatusConflict || errCode != "conflict" {
-		t.Fatalf("move the home already has: status %d, code %q; want 409 conflict", code, errCode)
+		t.Fatalf("move of an account ID the home gave another account: status %d, code %q; want 409 conflict", code, errCode)
 	}
 	if got := dev.sources(t)["mine"]; got != "login" {
 		t.Fatalf("after the refusal the device's sign-in is %q, want its own login", got)
@@ -177,6 +216,60 @@ func TestAMoveTheHomeRefusesKeepsTheDevicesCopyAndItsRefresh(t *testing.T) {
 	}
 	if n := srv.RefreshCalls() - refreshed; n != 1 {
 		t.Errorf("refresh calls after the revoke = %d, want exactly 1: the device renews its own sign-in again", n)
+	}
+}
+
+func TestAMoveOfAnAccountTheHomeAlreadyHasEndsWithTheHomesOne(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		deviceLast bool
+		renewals   int
+	}{
+		"the home signed in last":   {false, 0},
+		"the device signed in last": {true, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := oauthtest.New(t)
+			home, dev := startStoppableHome(t), oauthLinkCore(t)
+			signIns := []func(){
+				func() { deviceLogin(t, dev.base, srv, "mine") },
+				func() { deviceLogin(t, home.base, srv, "work") },
+			}
+			if c.deviceLast {
+				slices.Reverse(signIns)
+			}
+			signIns[0]()
+			time.Sleep(2 * time.Second)
+			signIns[1]()
+			linkDevice(t, home.linkCore, dev)
+
+			before := srv.RefreshCalls()
+			if code, reply, errCode := moveToHome(t, dev, "mine"); code != http.StatusOK || reply.Account != "work" {
+				t.Fatalf("moving an account the home has as work: status %d, code %q, account %q; want 200 and work", code, errCode, reply.Account)
+			}
+			if n := srv.RefreshCalls() - before; n != c.renewals {
+				t.Errorf("the move renewed a sign-in %d times, want %d: only a newer one from the device is checked", n, c.renewals)
+			}
+			within(t, 60*time.Second, "the device lists the account once, as the home's work", func() bool {
+				got := dev.sources(t)
+				return len(got) == 1 && got["work"] == "home"
+			})
+			if got := home.sources(t); len(got) != 1 || got["work"] != "login" {
+				t.Fatalf("the home has %v, want only its own work", got)
+			}
+			if status := plainChat(t, dev); status != http.StatusOK {
+				t.Fatalf("a chat through the device: status %d", status)
+			}
+			refreshed := srv.RefreshCalls()
+			srv.RevokeAccess(lastChatToken(t, srv))
+			if status := plainChat(t, dev); status != http.StatusOK {
+				t.Fatalf("a chat after the provider revoked the token: status %d", status)
+			}
+			if n := srv.RefreshCalls() - refreshed; n != 1 {
+				t.Errorf("refresh calls after the revoke = %d, want exactly 1, made by the home", n)
+			}
+		})
 	}
 }
 
@@ -562,9 +655,6 @@ func TestATakeOverEndsAPendingMoveWithTheHomesCopy(t *testing.T) {
 
 func TestAMoveTheHomeTookButTheDeviceCouldNotFinishEndsOnTheNextConnect(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs a folder this user cannot write")
-	}
 	srv := oauthtest.New(t)
 	home := startStoppableHome(t)
 	creds := filepath.Join(t.TempDir(), "credentials")
@@ -586,23 +676,23 @@ func TestAMoveTheHomeTookButTheDeviceCouldNotFinishEndsOnTheNextConnect(t *testi
 	within(t, 10*time.Second, "the device is online with its home", func() bool {
 		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
 	})
-	t.Cleanup(func() { _ = os.Chmod(creds, 0o700) })
+	record, aside := filepath.Join(creds, "mine.json"), filepath.Join(t.TempDir(), "mine.json")
 	front.onMove.Store(func(string) {
-		if err := os.Chmod(creds, 0o500); err != nil {
+		if err := errors.Join(os.Rename(record, aside), os.MkdirAll(filepath.Join(record, "in the way"), 0o700)); err != nil {
 			t.Error(err)
 		}
 	})
 
 	r := dev.cli(t, "account", "move-to-home", "mine")
 	if r.code == 0 || !strings.Contains(r.stderr, "has the account") || !strings.Contains(r.stderr, "removed the next time this pluxy connects to the home") {
-		t.Fatalf("a move the home took whose copy the device could not delete: %+v", r)
+		t.Fatalf("a move the home took whose record the device could not save: %+v", r)
 	}
 	if m, refreshable := dev.moving(t, "mine"); m == nil || refreshable {
 		t.Fatalf("the device's copy: moving %+v, refreshable %v; want it paused", m, refreshable)
 	}
 
 	front.onMove.Store(func(string) {})
-	if err := os.Chmod(creds, 0o700); err != nil {
+	if err := errors.Join(os.RemoveAll(record), os.Rename(aside, record)); err != nil {
 		t.Fatal(err)
 	}
 	home.stop()
@@ -682,7 +772,7 @@ func TestATakeOverFromABackupWithoutAPendingMoveGivesTheAccountBack(t *testing.T
 	home.stop()
 
 	r := dev.cli(t, "home", "take-over", backup)
-	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: work") || !strings.Contains(r.stdout, "moves to the old home cancelled, as the backup does not hold them: mine") {
+	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: work") || !strings.Contains(r.stdout, "moves to the old home cancelled, as the backup has no working copy from them: mine") {
 		t.Fatalf("a take-over from a backup that lacks the pending move: %+v", r)
 	}
 	if r := dev.cli(t, "account", "set", "work", "disabled=true"); r.code != 0 {

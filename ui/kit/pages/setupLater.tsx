@@ -1,11 +1,20 @@
 import { useState } from "preact/hooks";
 import { runningExtensions } from "../api";
+import { Button, LinkButton } from "../base";
 import type { Host, Reply } from "../host";
 import { Icon } from "../icons";
 import { tryAgainWord, useShownAfter } from "../parts";
 import { strings } from "../strings";
-import { BUSY_SHOWS_AFTER_MS, Button, useKit, useLoad } from "../ui";
-import { connectedTools, type SetupFacts, type StepId, stepDone, stepsFor } from "./setup.helpers";
+import { BUSY_SHOWS_AFTER_MS, useKit, useLoad } from "../ui";
+import {
+  connectedTools,
+  isSkippable,
+  type SetupFacts,
+  type SkippableStep,
+  stepDone,
+  stepsFor,
+  usedAccounts,
+} from "./setup.helpers";
 
 const t = strings("setupLater", {
   title: "Finish setting up pluxy",
@@ -13,7 +22,6 @@ const t = strings("setupLater", {
   failed: "Could not check setup progress.",
   left: { one: "{count} step left.", other: "{count} steps left." },
   "step.switch": "Switch from CLIProxyAPI",
-  "step.install": "Install",
   "step.accounts": "Accounts",
   "step.tools": "Coding tools",
   done: "done",
@@ -40,11 +48,9 @@ export function laterPending(host: Host): boolean {
   return raw === about(host) || raw === `${about(host)}${OLD_TESTED}`;
 }
 
-type LaterStep = Exclude<StepId, "found" | "done">;
-
-export function stepsLeft(facts: SetupFacts): { step: LaterStep; done: boolean }[] {
+export function stepsLeft(facts: SetupFacts): { step: SkippableStep; done: boolean }[] {
   return stepsFor(facts.setup)
-    .filter((step): step is LaterStep => step !== "found" && step !== "done")
+    .filter(isSkippable)
     .map((step) => ({ step, done: stepDone(step, facts) }));
 }
 
@@ -64,28 +70,26 @@ export function SetupLaterCard() {
 function SetupProgress(props: { onHide: () => void }) {
   const { api } = useKit();
   const showLoading = useShownAfter(BUSY_SHOWS_AFTER_MS);
-  const progress = useLoad(async () => {
-    const [setup, accounts, status, packages] = await Promise.all([
+  const progress = useLoad("setup", async () => {
+    const [setup, accounts, status, models] = await Promise.all([
       api.setup().catch(unreachable),
       api.accounts().catch(unreachable),
       api.status().catch(unreachable),
-      api.packages().catch(unreachable),
+      api.servedModels().catch(unreachable),
     ]);
-    const replies = [setup, accounts, status, packages];
+    const replies = [setup, accounts, status, models];
     if (replies.some((r) => r.status === 401)) return { status: 401 };
     if (setup.status === 404) return { status: 200, body: [] };
     if (!setup.body) return { ...setup, body: undefined };
     if (!accounts.body) return { ...accounts, body: undefined };
     if (!status.body) return { ...status, body: undefined };
-    if (!packages.body) return { ...packages, body: undefined };
     return {
       status: 200,
       body: stepsLeft({
         setup: setup.body,
         accounts: accounts.body.accounts,
         running: runningExtensions(status.body),
-        results: {},
-        packages: packages.body.packages,
+        used: usedAccounts(models.body?.models),
         tools: connectedTools(setup.body),
       }),
     };
@@ -118,14 +122,14 @@ function SetupProgress(props: { onHide: () => void }) {
       )}
       <div class="actions setup-later-actions">
         {!steps && progress.phase !== "loading" && (
-          <Button busy={progress.loading} onClick={progress.reload}>
+          <Button size="small" busy={progress.loading} onClick={progress.reload}>
             {tryAgainWord()}
           </Button>
         )}
-        <a class="btn" data-part="button" data-variant="quiet" href="#/setup">
+        <LinkButton size="small" href="#/setup">
           {t("resume")}
-        </a>
-        <Button variant="ghost" onClick={props.onHide}>
+        </LinkButton>
+        <Button size="small" variant="ghost" onClick={props.onHide}>
           {t("hide")}
         </Button>
       </div>

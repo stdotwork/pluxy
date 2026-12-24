@@ -118,8 +118,16 @@ export class FakeNode {
   showModal() {}
   close() {}
 
+  getBoundingClientRect() {
+    return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
+  }
+
   focus() {
     this.ownerDocument.activeElement = this;
+  }
+
+  select() {
+    this.focus();
   }
 
   dispatchEvent(event: Event) {
@@ -156,7 +164,7 @@ export class FakeDocument {
   documentElement = { dataset: {} as Record<string, string> };
   body = new FakeNode(this, "body");
   activeElement: FakeNode = this.body;
-  private listeners = new Map<string, Set<() => void>>();
+  private listeners = new Map<string, Set<(event: Event) => void>>();
 
   get hidden() {
     return this.visibilityState !== "visible";
@@ -174,13 +182,13 @@ export class FakeDocument {
     return new FakeText(this, data);
   }
 
-  addEventListener(name: string, listener: () => void) {
+  addEventListener(name: string, listener: (event: Event) => void) {
     const set = this.listeners.get(name) ?? new Set();
     set.add(listener);
     this.listeners.set(name, set);
   }
 
-  removeEventListener(name: string, listener: () => void) {
+  removeEventListener(name: string, listener: (event: Event) => void) {
     this.listeners.get(name)?.delete(listener);
   }
 
@@ -188,12 +196,16 @@ export class FakeDocument {
     return this.listeners.get(name)?.size ?? 0;
   }
 
-  dispatch(name: string) {
-    for (const listener of [...(this.listeners.get(name) ?? [])]) listener();
+  dispatch(name: string, event: Event = new Event(name)) {
+    for (const listener of [...(this.listeners.get(name) ?? [])]) listener(event);
   }
 }
 
 export class FakeWindow {
+  innerWidth = 1280;
+  innerHeight = 800;
+  setTimeout = (run: () => void, ms?: number) => globalThis.setTimeout(run, ms);
+  clearTimeout = (id?: ReturnType<typeof globalThis.setTimeout>) => globalThis.clearTimeout(id);
   private listeners = new Map<string, Set<() => void>>();
 
   addEventListener(name: string, listener: () => void) {
@@ -215,11 +227,42 @@ export class FakeWindow {
   }
 }
 
+export class FakeHistory {
+  private entries: unknown[] = [null];
+  private at = 0;
+
+  get state() {
+    return this.entries[this.at];
+  }
+
+  get length() {
+    return this.entries.length;
+  }
+
+  pushState(state: unknown) {
+    this.entries = [...this.entries.slice(0, this.at + 1), state];
+    this.at++;
+  }
+
+  replaceState(state: unknown) {
+    this.entries[this.at] = state;
+  }
+
+  go(by: number) {
+    const next = this.at + by;
+    if (next < 0 || next >= this.entries.length) return;
+    this.at = next;
+    fakeWindow().dispatch("popstate");
+  }
+}
+
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 const originalHTMLElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
 
 const mounted: FakeNode[] = [];
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+const originalHistory = Object.getOwnPropertyDescriptor(globalThis, "history");
+let installedHistory = false;
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 
 export function restoreDom() {
@@ -227,6 +270,8 @@ export function restoreDom() {
     act(() => {
       render(null, root as unknown as Element);
     });
+  if (installedHistory && !originalHistory) Reflect.deleteProperty(globalThis, "history");
+  installedHistory = false;
   if (originalHTMLElement) Object.defineProperty(globalThis, "HTMLElement", originalHTMLElement);
   else Reflect.deleteProperty(globalThis, "HTMLElement");
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
@@ -241,10 +286,16 @@ export function installDocument() {
   const document = new FakeDocument();
   Object.defineProperty(globalThis, "document", { configurable: true, value: document });
   Object.defineProperty(globalThis, "window", { configurable: true, value: new FakeWindow() });
+  if (!Object.getOwnPropertyDescriptor(globalThis, "history")) {
+    installedHistory = true;
+    Object.defineProperty(globalThis, "history", { configurable: true, value: new FakeHistory() });
+  }
   if (!originalHTMLElement)
     Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: FakeNode });
   return document;
 }
+
+export const fakeHistory = () => (globalThis as unknown as { history: FakeHistory }).history;
 
 export const fakeWindow = () => (globalThis as unknown as { window: FakeWindow }).window;
 
@@ -254,6 +305,10 @@ export async function settle() {
   });
 }
 
+export async function untilTheNextAct() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
 export function all(root: FakeNode, tag: string): FakeNode[] {
   return [...(root.localName === tag ? [root] : []), ...root.childNodes.flatMap((child) => all(child, tag))];
 }
@@ -261,6 +316,25 @@ export function all(root: FakeNode, tag: string): FakeNode[] {
 export function button(root: FakeNode, label: string) {
   const found = all(root, "button").find((node) => node.textContent === label);
   if (!found) throw new Error(`no button labelled ${label}`);
+  return found;
+}
+
+export const infoButtons = (root: FakeNode) =>
+  all(root, "button").filter((node) =>
+    node.attributes.some((a) => a.name === "data-part" && a.value === "info"),
+  );
+
+export async function openInfo(root: FakeNode, label?: string) {
+  const found = infoButtons(root).filter(
+    (node) =>
+      label === undefined || node.attributes.some((a) => a.name === "aria-label" && a.value === label),
+  );
+  if (found.length === 0) throw new Error(label ? `no info button labelled ${label}` : "no info button");
+  for (const node of found)
+    await act(async () => {
+      node.dispatchEvent(new Event("click"));
+    });
+  await settle();
   return found;
 }
 

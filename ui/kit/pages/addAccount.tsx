@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   type Account,
   type Gate,
@@ -9,9 +9,10 @@ import {
   quotaReaders,
   type SetupPick,
 } from "../api";
+import { Popover } from "../base";
 import { ProviderPlanPill } from "../base/pill";
 import { useInstaller } from "../extensions/consent";
-import { Icon } from "../icons";
+import { Icon, type IconName } from "../icons";
 import { LoginFlow, needsForm } from "../loginFlow";
 import { LoginProxy, useLoginProxy } from "../loginProxy";
 import {
@@ -21,6 +22,7 @@ import {
   providerName,
   providerPools,
   StatePane,
+  tryAgainWord,
   useNaming,
   useWindows,
 } from "../parts";
@@ -29,7 +31,7 @@ import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Button, Notice, PageHead, useKit, useLoad, usePoll } from "../ui";
 import { nameProblem } from "./accounts.helpers";
-import { recommendedWay, shortId, splitKinds } from "./addAccount.helpers";
+import { recommendedWay, splitKinds } from "./addAccount.helpers";
 import { AuthImport } from "./authImport";
 import { servingKind } from "./routing.helpers";
 import { installAttempt, kindTitle, MAIN_KINDS, providerPicks } from "./setup.helpers";
@@ -43,10 +45,7 @@ const t = strings("addAccount", {
   empty: "There is no AI service to sign in with yet.",
   emptyHelp: "An AI service is what pluxy talks to, such as Claude or ChatGPT. Add one in Extensions.",
   openExtensions: "Open Extensions",
-  chooseProvider: "Which AI service is this account for?",
   providers: "AI services",
-  moreProviders: "More AI services",
-  moreCount: "{count} more",
   back: "All AI services",
   notInstalled: "Not installed yet: pluxy installs it first",
   installTitle: "Install {service}?",
@@ -60,6 +59,7 @@ const t = strings("addAccount", {
   installAnyway: "Install anyway",
   installWaiting: "Installed. Starting {service}…",
   installSlow: "{service} is installed but has not started yet.",
+  preparing: "Getting {service} ready…",
   bySubscription: "With your subscription",
   byKey: "With an API key, paid per use",
   byOther: "Other ways",
@@ -73,12 +73,15 @@ const t = strings("addAccount", {
   },
   keyAside:
     "{provider} requests keep using your subscriptions, so pluxy keeps a key aside. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
+  keyAsideShort: "Kept aside: your subscriptions serve first.",
   subAside:
     "{provider} requests use your API keys first, so pluxy keeps a subscription aside. Change the order in Routing.",
+  subAsideShort: "Kept aside: your API keys serve first.",
+  whyAside: "Why it is kept aside",
+  haveCount: { one: "{count} account", other: "{count} accounts" },
   pooledWith: "pluxy pools it with {names}.",
   keptAsideAdded:
     "pluxy keeps it aside: {provider} requests use your subscriptions. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
-  choose: "Choose how to add it.",
   methods: "Ways to add it",
   recommended: "Recommended",
   otherWays: { one: "{count} other way", other: "{count} other ways" },
@@ -93,9 +96,11 @@ const t = strings("addAccount", {
   startRecommended: "Start: {method} (Recommended)",
   added: "Added {name}.",
   updated: "{name} was already in pluxy, so pluxy updated its sign-in.",
-  addedWithPlan: "Added {name} ({provider}, {plan})",
+  addedWithPlan: "Added {name} {about}",
+  addedPlanAbout: "({provider}, {plan})",
   addedUnnamed: "Added your {account}.",
-  addedUnnamedWithPlan: "Added your {account} ({plan})",
+  addedUnnamedWithPlan: "Added your {account} {about}",
+  addedUnnamedPlanAbout: "({plan})",
   checking: "Checking it with the service…",
   checkOk: "pluxy checked it with the service, and it works.",
   checkFailed: "pluxy could not check it with the service: {error}",
@@ -106,14 +111,6 @@ const t = strings("addAccount", {
   saved: "Saved.",
   openAccount: "Open account",
   another: "Add another",
-  claudeSummary: "Claude Pro or Max, or an Anthropic API key",
-  codexSummary: "ChatGPT Plus or Pro, or an OpenAI API key",
-  geminiSummary: "A Google AI key, or Vertex AI",
-  compatibleSummary: "OpenRouter, DeepSeek or any service with an OpenAI-style key",
-  kindBrowser: "browser sign-in",
-  kindDevice: "device code",
-  kindKey: "API key",
-  kindsOr: "{list} or {last}",
   onlyQuota: "Only show its quota",
   onlyQuotaHelp:
     "pluxy shows the account's quota and sends it no requests. You can change this later on its page.",
@@ -131,6 +128,7 @@ export interface ProviderChoice {
   id: string;
   title?: string;
   account?: string;
+  pick?: SetupPick;
 }
 
 export interface MethodGroup {
@@ -174,18 +172,30 @@ function QuotaOnlyChoice(props: {
   disabled: boolean;
   onChange(on: boolean): void;
 }) {
+  const help = useId();
   const choice = (
     <div class="quota-only-choice" data-part="quota-only-choice">
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={props.checked}
-          disabled={props.disabled}
-          onChange={(e) => props.onChange(e.currentTarget.checked)}
-        />
-        {t("onlyQuota")}
-      </label>
-      <p class="muted">{t("onlyQuotaHelp")}</p>
+      <span class="way-icon" aria-hidden="true">
+        <Icon name="gauge" size={16} />
+      </span>
+      <div class="quota-only-text">
+        <label class="switch quota-only-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            aria-checked={props.checked}
+            aria-describedby={help}
+            checked={props.checked}
+            disabled={props.disabled}
+            onChange={(e) => props.onChange(e.currentTarget.checked)}
+          />
+          <span class="track" data-slot="switch" aria-hidden="true" />
+          <span class="quota-only-label">{t("onlyQuota")}</span>
+        </label>
+        <p class="muted" id={help}>
+          {t("onlyQuotaHelp")}
+        </p>
+      </div>
     </div>
   );
   if (!props.folded) return choice;
@@ -218,36 +228,19 @@ export function methodWords(method: LoginMethod): string {
     : method.kind;
 }
 
+export function wayIcon(method: LoginMethod): IconName {
+  if (method.kind === "browser") return "globe";
+  if (method.kind === "device") return "devices";
+  if (method.kind !== "api_key") return "plug";
+  if (method.method === "api_key") return "key";
+  return (method.inputs ?? []).some((input) => input.secret) ? "lock" : "file";
+}
+
 function displayName(group: Pick<MethodGroup, "extension" | "title" | "titled">): string {
   return (!group.titled && MAIN_KINDS.find((kind) => kind.id === group.extension)?.title) || group.title;
 }
 
-function tileSummary(group: MethodGroup): string {
-  switch (shortId(group.extension)) {
-    case "claude":
-      return t("claudeSummary");
-    case "codex":
-      return t("codexSummary");
-    case "gemini":
-      return t("geminiSummary");
-    case "openai-compatible":
-      return t("compatibleSummary");
-  }
-  const words = [...new Set(group.rows.map((row) => row.method.kind))].map((kind) =>
-    kind === "browser"
-      ? t("kindBrowser")
-      : kind === "device"
-        ? t("kindDevice")
-        : kind === "api_key"
-          ? t("kindKey")
-          : kind,
-  );
-  const last = words.pop();
-  const text = words.length > 0 ? t("kindsOr", { list: words.join(", "), last: last ?? "" }) : (last ?? "");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function ProviderTile(props: { group: MethodGroup; compact?: boolean; onPick: () => void }) {
+function ProviderTile(props: { group: MethodGroup; count: number; onPick: () => void }) {
   const title = displayName(props.group);
   return (
     <li>
@@ -255,13 +248,17 @@ function ProviderTile(props: { group: MethodGroup; compact?: boolean; onPick: ()
         type="button"
         data-part="provider-tile"
         data-extension={props.group.extension}
-        data-compact={props.compact ? "" : undefined}
+        title={props.count > 0 ? t("haveCount", { count: props.count }) : undefined}
         onClick={props.onPick}
       >
         <ProviderMark extension={props.group.extension} />
         <span class="provider-text">
-          <strong>{title}</strong>
-          {!props.compact && <span class="muted">{tileSummary(props.group)}</span>}
+          <span class="provider-name">
+            <strong>{title}</strong>
+          </span>
+        </span>
+        <span class="provider-go" aria-hidden="true">
+          <Icon name="chevron" size={14} />
         </span>
       </button>
     </li>
@@ -283,6 +280,9 @@ function MissingTile(props: { pick: SetupPick; onPick: () => void }) {
         <span class="provider-text">
           <strong>{kindTitle(props.pick)}</strong>
         </span>
+        <span class="provider-go" aria-hidden="true">
+          <Icon name="download" size={14} />
+        </span>
       </button>
     </li>
   );
@@ -297,45 +297,68 @@ type Installing =
 
 const START_TRIES = 15;
 
-function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: () => void }) {
+function useServiceInstall(pick: SetupPick, onWait: () => void) {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<Installing>({ phase: "idle" });
-  const service = kindTitle(props.pick);
   const installer = useInstaller<Package | undefined>(() => {
     setState({ phase: "waiting", tries: 0 });
-    props.onWait();
+    onWait();
   });
   usePoll(
     () => {
       if (state.phase !== "waiting") return;
       setState({ phase: "waiting", tries: state.tries + 1 });
-      props.onWait();
+      onWait();
     },
     1000,
     state.phase === "waiting" && state.tries < START_TRIES,
   );
   const anyway = (gate: Gate) =>
     installer.ask(
-      installAttempt(api, props.pick.id, gate, (reply) => {
-        const result = reply.body?.results.find((x) => x.id === props.pick.id);
+      installAttempt(api, pick.id, gate, (reply) => {
+        const result = reply.body?.results.find((x) => x.id === pick.id);
         if (result?.status === "error") setState({ phase: "failed", error: result.error ?? "" });
       }),
       gate,
     );
   const install = async () => {
     setState({ phase: "busy" });
-    const r = await api.applySetup([props.pick.id]);
+    const r = await api.applySetup([pick.id]);
     if (r.status === 401) return unauthorized();
     const why = problem(r);
     if (why !== undefined) return setState({ phase: "failed", error: why });
-    const result = r.body?.results.find((x) => x.id === props.pick.id);
+    const result = r.body?.results.find((x) => x.id === pick.id);
     if (result?.status === "unverified") return setState({ phase: "unverified", gate: result.gate });
     if (result?.status === "error") return setState({ phase: "failed", error: result.error ?? "" });
     setState({ phase: "waiting", tries: 0 });
-    props.onWait();
+    onWait();
   };
   const busy =
     installer.busy || state.phase === "busy" || (state.phase === "waiting" && state.tries < START_TRIES);
+  return { state, busy, asking: installer.busy, install, anyway, dialog: installer.dialog };
+}
+
+function InstallProblem(props: { service: string; state: Installing }) {
+  const { service, state } = props;
+  if (state.phase === "unverified") return <Notice tone="warn">{t("installUnverified", { service })}</Notice>;
+  if (state.phase === "failed")
+    return <Notice tone="danger">{t("installFailed", { service, error: state.error })}</Notice>;
+  return null;
+}
+
+function InstallAnyway(props: { gate?: Gate; onAsk: (gate: Gate) => void }) {
+  const { gate } = props;
+  if (!gate) return <a href="#/extensions">{t("openExtensions")}</a>;
+  return (
+    <Button variant="danger" onClick={() => props.onAsk(gate)}>
+      {t("installAnyway")}
+    </Button>
+  );
+}
+
+function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: () => void }) {
+  const { state, busy, asking, install, anyway, dialog } = useServiceInstall(props.pick, props.onWait);
+  const service = kindTitle(props.pick);
   return (
     <section
       class="install-service card"
@@ -343,14 +366,13 @@ function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: ()
       aria-label={t("installTitle", { service })}
     >
       <div class="provider-head">
-        <ProviderMark extension={props.pick.id} />
-        <h2>{t("installTitle", { service })}</h2>
+        <ProviderMark extension={props.pick.id} size="large" />
+        <div class="provider-head-text">
+          <h2>{t("installTitle", { service })}</h2>
+          <p class="muted">{t("installLead", { service })}</p>
+        </div>
       </div>
-      <p>{t("installLead", { service })}</p>
-      {state.phase === "unverified" && <Notice tone="warn">{t("installUnverified", { service })}</Notice>}
-      {state.phase === "failed" && (
-        <Notice tone="danger">{t("installFailed", { service, error: state.error })}</Notice>
-      )}
+      <InstallProblem service={service} state={state} />
       {state.phase === "waiting" && (
         <p class="muted" role="status">
           {state.tries < START_TRIES ? t("installWaiting", { service }) : t("installSlow", { service })}
@@ -358,23 +380,47 @@ function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: ()
       )}
       <div class="actions">
         {state.phase === "unverified" ? (
-          state.gate ? (
-            <Button variant="danger" onClick={() => state.gate && anyway(state.gate)}>
-              {t("installAnyway")}
-            </Button>
-          ) : (
-            <a href="#/extensions">{t("openExtensions")}</a>
-          )
+          <InstallAnyway gate={state.gate} onAsk={anyway} />
         ) : (
           <Button variant="primary" disabled={busy} onClick={install}>
+            <Icon name="download" size={14} />
             {state.phase === "busy" ? t("installing") : t("installNow")}
           </Button>
         )}
-        <Button variant="ghost" disabled={state.phase === "busy" || installer.busy} onClick={props.onBack}>
+        <Button variant="ghost" disabled={state.phase === "busy" || asking} onClick={props.onBack}>
           {t("back")}
         </Button>
       </div>
-      {installer.dialog}
+      {dialog}
+    </section>
+  );
+}
+
+function PrepareService(props: { pick: SetupPick; onWait: () => void }) {
+  const { state, busy, install, anyway, dialog } = useServiceInstall(props.pick, props.onWait);
+  const service = kindTitle(props.pick);
+  useEffect(() => {
+    void install();
+  }, []);
+  const slow = state.phase === "waiting" && !busy;
+  return (
+    <section class="install-service" data-part="install-service" aria-label={service}>
+      <p class="muted" role="status">
+        {busy && t("preparing", { service })}
+        {slow && t("installSlow", { service })}
+      </p>
+      <InstallProblem service={service} state={state} />
+      {state.phase === "unverified" && (
+        <div class="actions">
+          <InstallAnyway gate={state.gate} onAsk={anyway} />
+        </div>
+      )}
+      {(slow || state.phase === "failed") && (
+        <div class="actions">
+          <Button onClick={install}>{tryAgainWord()}</Button>
+        </div>
+      )}
+      {dialog}
     </section>
   );
 }
@@ -397,27 +443,73 @@ export const payKind = (method: LoginMethod): PayKind =>
         ? "key"
         : "other";
 
-function poolHint(
+interface Hint {
+  line: string;
+  more?: string;
+}
+
+export function poolHint(
   kind: PayKind,
   extension: string,
   provider: string,
   accounts: Account[],
-): string | undefined {
+): Hint | undefined {
   if (!providerPools(extension)) return undefined;
   const all = accounts.filter((a) => a.extension === extension);
-  const serving = servingKind(all);
+  const joining: Account = {
+    id: "",
+    source: "login",
+    state: "active",
+    refreshable: false,
+    extension,
+    kind: kind === "subscription" ? "oauth" : "api_key",
+  };
+  const serving = servingKind([...all, joining]);
   const mine = all.filter((a) => !a.quota_only && !a.disabled);
   const subs = mine.filter((a) => a.kind === "oauth").length;
   const keys = mine.filter((a) => a.kind === "api_key").length;
   if (kind === "subscription") {
-    if (serving === "api_key") return t("subAside", { provider });
-    return subs > 0 ? t("joinsSubs", { count: subs, provider }) : undefined;
+    if (serving === "api_key") return { line: t("subAsideShort"), more: t("subAside", { provider }) };
+    return subs > 0 ? { line: t("joinsSubs", { count: subs, provider }) } : undefined;
   }
   if (kind === "key") {
-    if (serving === "oauth") return t("keyAside", { provider });
-    return keys > 0 ? t("joinsKeys", { count: keys, provider }) : undefined;
+    if (serving === "oauth") return { line: t("keyAsideShort"), more: t("keyAside", { provider }) };
+    return keys > 0 ? { line: t("joinsKeys", { count: keys, provider }) } : undefined;
   }
   return undefined;
+}
+
+function PoolHint(props: { hint: Hint }) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  return (
+    <div class="method-pay-hint">
+      <Icon name="layers" size={14} />
+      <span>{props.hint.line}</span>
+      {props.hint.more && (
+        <>
+          <button
+            ref={anchor}
+            type="button"
+            class="b-button"
+            data-part="button"
+            data-slot="button"
+            data-variant="ghost"
+            data-size="small"
+            data-icon-only=""
+            aria-label={t("whyAside")}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            <Icon name="info" size={14} />
+          </button>
+          <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} label={t("whyAside")}>
+            <p class="method-pay-more">{props.hint.more}</p>
+          </Popover>
+        </>
+      )}
+    </div>
+  );
 }
 
 function PoolLine(props: { account: Account; accounts: Account[] }) {
@@ -452,7 +544,7 @@ function Added(props: {
 }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
-  const accounts = useLoad(api.accounts);
+  const accounts = useLoad("accounts", api.accounts);
   const account: Account | undefined = accounts.data?.accounts.find((a) => a.id === props.id);
   const one = useMemo(() => (account ? [account] : []), [account]);
   const windows = useWindows(one).get(props.id);
@@ -481,7 +573,7 @@ function Added(props: {
     waiting,
   );
   useLayoutEffect(() => {
-    if (ready) field.current?.focus();
+    if (ready && !props.embedded) field.current?.focus();
   }, [ready]);
   const save = async () => {
     const why = nameProblem(value);
@@ -499,24 +591,31 @@ function Added(props: {
     setSaved(true);
   };
   const provider = displayName(props.group);
+  const planAbout = (text: string) => (
+    <span class="added-about">
+      {rich(text, {
+        plan: <ProviderPlanPill provider={props.group.extension} plan={plan ?? ""} tier={tier} />,
+      })}
+    </span>
+  );
   const heading = props.updated
     ? t("updated", { name: label ? p.id(label) : props.group.account })
     : label
       ? plan
-        ? rich(t("addedWithPlan", { name: p.id(label), provider }), {
-            plan: <ProviderPlanPill provider={props.group.extension} plan={plan} tier={tier} />,
+        ? rich(t("addedWithPlan", { name: p.id(label) }), {
+            about: planAbout(t("addedPlanAbout", { provider })),
           })
         : t("added", { name: p.id(label) })
       : plan
         ? rich(t("addedUnnamedWithPlan", { account: props.group.account }), {
-            plan: <ProviderPlanPill provider={props.group.extension} plan={plan} tier={tier} />,
+            about: planAbout(t("addedUnnamedPlanAbout")),
           })
         : t("addedUnnamed", { account: props.group.account });
   return (
     <section class="added card" data-part="account-added">
       <div class="added-head" role="status">
         <span class="added-check">
-          <Icon name="check" size={16} />
+          <Icon name="check" size={18} />
         </span>
         <div class="added-text">
           <strong>{heading}</strong>
@@ -528,7 +627,12 @@ function Added(props: {
           )}
         </div>
       </div>
-      {check?.state === "ok" && <p data-part="account-check">{t("checkOk")}</p>}
+      {check?.state === "ok" && (
+        <p class="added-line" data-part="account-check" data-tone="ok">
+          <Icon name="serving" size={14} />
+          {t("checkOk")}
+        </p>
+      )}
       {check?.state === "failed" && (
         <Notice tone="warn">
           {t("checkFailed", {
@@ -537,61 +641,67 @@ function Added(props: {
         </Notice>
       )}
       {waiting && (
-        <p class="muted" data-part="account-check">
+        <p class="added-line muted" data-part="account-check" data-tone="busy">
+          <span class="login-spinner" aria-hidden="true" />
           {t("checking")}
         </p>
       )}
-      {account && <PoolLine account={account} accounts={accounts.data?.accounts ?? []} />}
-      <form
-        class="added-name"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <div class="added-name-row">
-          <label class="field" data-part="field">
-            <span class="label">{t("name")}</span>
-            <input
-              data-slot="input"
-              ref={field}
-              type="text"
-              autocomplete="off"
-              aria-describedby="added-name-help"
-              placeholder={p.on && label ? p.id(label) : t("namePlaceholder")}
-              value={value}
-              disabled={!ready}
-              aria-invalid={error ? "true" : undefined}
-              onInput={(e) => {
-                setTyped(e.currentTarget.value);
-                setError(undefined);
-                setSaved(false);
-              }}
-            />
-          </label>
-          <Button type="submit" disabled={busy || !ready || unchanged}>
-            {t("saveName")}
-          </Button>
-        </div>
-        <p class="hint" id="added-name-help">
-          {t("nameHelp")}
-        </p>
-        {error && <Notice tone="danger">{error}</Notice>}
-        {saved && <Notice tone="ok">{t("saved")}</Notice>}
-      </form>
-      <div class="actions">
-        {!props.embedded && (
-          <a
-            class="btn"
-            data-part="button"
-            data-variant="primary"
-            href={`#/accounts/${encodeURIComponent(props.id)}`}
+      {!props.embedded && (
+        <>
+          {account && <PoolLine account={account} accounts={accounts.data?.accounts ?? []} />}
+          <form
+            class="added-name"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
           >
-            {t("openAccount")}
-          </a>
-        )}
-        <Button onClick={props.onAnother}>{t("another")}</Button>
-      </div>
+            <div class="added-name-row">
+              <label class="field" data-part="field">
+                <span class="label">{t("name")}</span>
+                <input
+                  data-slot="input"
+                  ref={field}
+                  type="text"
+                  autocomplete="off"
+                  aria-describedby="added-name-help"
+                  placeholder={p.on && label ? p.id(label) : t("namePlaceholder")}
+                  value={value}
+                  disabled={!ready}
+                  aria-invalid={error ? "true" : undefined}
+                  onInput={(e) => {
+                    setTyped(e.currentTarget.value);
+                    setError(undefined);
+                    setSaved(false);
+                  }}
+                />
+              </label>
+              <Button type="submit" disabled={busy || !ready || unchanged}>
+                {t("saveName")}
+              </Button>
+            </div>
+            <p class="hint" id="added-name-help">
+              {t("nameHelp")}
+            </p>
+            {error && <Notice tone="danger">{error}</Notice>}
+            {saved && <Notice tone="ok">{t("saved")}</Notice>}
+          </form>
+          <div class="actions">
+            <a
+              class="btn"
+              data-part="button"
+              data-variant="primary"
+              href={`#/accounts/${encodeURIComponent(props.id)}`}
+            >
+              {t("openAccount")}
+            </a>
+            <Button onClick={props.onAnother}>
+              <Icon name="plus" size={14} />
+              {t("another")}
+            </Button>
+          </div>
+        </>
+      )}
     </section>
   );
 }
@@ -600,11 +710,11 @@ export function AddAccountPage(
   props: { onSuccess?: (accountId: string) => void; embedded?: boolean; providers?: ProviderChoice[] } = {},
 ) {
   const { api } = useKit();
-  const methods = useLoad(api.loginMethods);
-  const packages = useLoad(api.packages);
+  const methods = useLoad("loginMethods", api.loginMethods);
+  const packages = useLoad("packages", api.packages);
   const readers = quotaReaders(packages.data?.packages ?? []);
-  const setup = useLoad(api.setup);
-  const accounts = useLoad(api.accounts);
+  const setup = useLoad("setup", api.setup);
+  const accounts = useLoad("accounts", api.accounts);
   const [quotaOnly, setQuotaOnly] = useState(false);
   const proxy = useLoginProxy();
   const [installing, setInstalling] = useState<SetupPick>();
@@ -614,7 +724,6 @@ export function AddAccountPage(
   const [selected, setSelected] = useState<string>();
   const [added, setAdded] = useState<{ id: string; group: MethodGroup; updated?: boolean }>();
   const [attempt, setAttempt] = useState(0);
-  const [moreOpen, setMoreOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const last = useRef<string | undefined>(undefined);
   const autoOpen = useRef(false);
@@ -657,8 +766,10 @@ export function AddAccountPage(
   const groups = (data: { extensions: LoginMethodsExtension[] }) =>
     groupMethods(data.extensions ?? [], props.providers);
   const missingOf = (data: { extensions: LoginMethodsExtension[] }): SetupPick[] => {
-    if (props.embedded || !setup.data) return [];
     const have = new Set(groups(data).map((g) => g.extension));
+    if (props.embedded)
+      return (props.providers ?? []).flatMap(({ pick }) => (pick && !have.has(pick.id) ? [pick] : []));
+    if (!setup.data) return [];
     const picks = providerPicks(setup.data).filter((pick) => !pick.installed && !have.has(pick.id));
     const main = MAIN_KINDS.flatMap((kind) => picks.filter((pick) => pick.id === kind.id));
     return [...main, ...picks.filter((pick) => !main.includes(pick))];
@@ -674,6 +785,7 @@ export function AddAccountPage(
   autoOpen.current = lone !== undefined && added === undefined;
   const chosen = selected ?? (added === undefined ? lone?.id : undefined);
   const others = accounts.data?.accounts ?? [];
+  const have = (extension: string) => others.filter((a) => a.extension === extension).length;
   return (
     <>
       {!props.embedded && <PageHead title={t("title")} />}
@@ -704,6 +816,9 @@ export function AddAccountPage(
           >
             {(data) => {
               const { all, missing, alone, open } = scopeOf(data);
+              if (props.embedded && missing[0]) {
+                return <PrepareService pick={missing[0]} onWait={methods.reload} />;
+              }
               const toInstall =
                 missing.find((pick) => pick.id === provider) ??
                 (installing?.id === provider ? installing : undefined);
@@ -733,45 +848,22 @@ export function AddAccountPage(
                 };
                 return (
                   <>
-                    <p>{t("chooseProvider")}</p>
                     <ul class="provider-tiles" data-part="provider-tiles" aria-label={t("providers")}>
-                      {tiles.map((group) => (
-                        <ProviderTile key={group.extension} group={group} onPick={pick(group)} />
+                      {[...tiles, ...more].map((group) => (
+                        <ProviderTile
+                          key={group.extension}
+                          group={group}
+                          count={have(group.extension)}
+                          onPick={pick(group)}
+                        />
                       ))}
-                      {more.length > 0 && (
-                        <li class="provider-more-item">
-                          <button
-                            type="button"
-                            class="provider-more"
-                            aria-expanded={moreOpen}
-                            onClick={() => setMoreOpen(!moreOpen)}
-                          >
-                            <span class="provider-more-mark" aria-hidden="true">
-                              <Icon name="plus" size={14} />
-                            </span>
-                            <span class="provider-text">
-                              <strong>{t("moreProviders")}</strong>
-                              <span class="muted">{t("moreCount", { count: more.length })}</span>
-                            </span>
-                          </button>
-                        </li>
-                      )}
                     </ul>
-                    {moreOpen && more.length > 0 && (
-                      <ul
-                        class="provider-tiles"
-                        data-part="provider-tiles"
-                        data-more=""
-                        aria-label={t("moreProviders")}
-                      >
-                        {more.map((group) => (
-                          <ProviderTile key={group.extension} group={group} compact onPick={pick(group)} />
-                        ))}
-                      </ul>
-                    )}
                     {missing.length > 0 && (
                       <>
-                        <p class="provider-missing-head muted">{t("notInstalled")}</p>
+                        <p class="provider-missing-head">
+                          <Icon name="download" size={14} />
+                          {t("notInstalled")}
+                        </p>
                         <ul
                           class="provider-tiles"
                           data-part="provider-tiles"
@@ -810,7 +902,6 @@ export function AddAccountPage(
                       </Button>
                     </div>
                   )}
-                  {props.embedded && chosen === undefined && <p>{t("choose")}</p>}
                   {open.map((group) => {
                     const shown = chosen ? group.rows.filter((row) => row.id === chosen) : group.rows;
                     if (shown.length === 0) return null;
@@ -828,10 +919,11 @@ export function AddAccountPage(
                         aria-label={title}
                       >
                         <div class="provider-head">
-                          <ProviderMark extension={group.extension} />
-                          <h2>{title}</h2>
+                          <ProviderMark extension={group.extension} size="large" />
+                          <div class="provider-head-text">
+                            <h2>{title}</h2>
+                          </div>
                         </div>
-                        {!props.embedded && chosen === undefined && <p>{t("choose")}</p>}
                         {(["subscription", "key", "other"] as const).map((pay) => {
                           const rows = shown.filter((row) => payKind(row.method) === pay);
                           if (rows.length === 0) return null;
@@ -846,9 +938,13 @@ export function AddAccountPage(
                                 data-part="method"
                                 data-method={row.id}
                                 data-open={chosen === row.id ? "" : undefined}
+                                data-primary={filled === row.method.method ? "" : undefined}
                               >
                                 {lone?.id !== row.id && (
                                   <div class="method-row">
+                                    <span class="way-icon" aria-hidden="true">
+                                      <Icon name={wayIcon(row.method)} size={16} />
+                                    </span>
                                     <span class="method-text">
                                       <strong>
                                         {label}
@@ -925,7 +1021,7 @@ export function AddAccountPage(
                                   )}
                                 </h3>
                               )}
-                              {hint && <p class="method-pay-hint muted">{hint}</p>}
+                              {hint && <PoolHint hint={hint} />}
                               <ul class="method-list" aria-label={t("methods")}>
                                 {main.map(renderRow)}
                               </ul>

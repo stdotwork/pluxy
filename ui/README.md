@@ -6,7 +6,7 @@ with Bun's bundler. It has two builds: the panel (`panel/`, embedded in core and
 
 | Folder | What it holds |
 | --- | --- |
-| `kit/` | What both builds share: `host.ts` (the `Host` interface a build implements), `api/` (management API calls by area), `strings.ts`, `privacy.ts`, `ui.tsx`, `parts/`, `shell.tsx`, `compat.ts` and `versionNotice.tsx` (what the kit compares with core's `management_api`, and the notice when they differ), `nav.ts` (places, settings sections and old addresses), `appFrame.tsx`, `sidebar.tsx`, `settingsModal.tsx`, `command.tsx` (the Ctrl K palette), `shortcuts.tsx` (the list `?` opens), `destinations.ts` (`PageDef`), `kit.css`, `theme/`, `extensions/`, `pages/` (core's pages, listed in `pages/core.ts`) |
+| `kit/` | What both builds share: `host.ts` (the `Host` interface a build implements), `api/` (management API calls by area), `strings.ts`, `privacy.ts`, `ui.tsx`, `parts/`, `shell.tsx`, `compat.ts` and `versionNotice.tsx` (what the kit compares with core's `management_api`, and the notice when they differ), `nav.ts` (places, settings sections and old addresses), `appFrame.tsx`, `sidebar.tsx`, `settingsModal.tsx`, `command.tsx` (the Ctrl K palette), `shortcuts.tsx` (the list `?` opens), `refresh.ts`, `reads.ts`, `refreshControl.tsx` and `refreshNotice.tsx` (the header's Refresh and what it could not read), `destinations.ts` (`PageDef`), `kit.css`, `theme/`, `extensions/`, `pages/` (core's pages, listed in `pages/core.ts`) |
 | `kit/base/` | The base components new pages are built from (buttons, pills and plan pills, rows, settings groups, meters and pooled bars, popover, dialog, toasts, tabs, switches, empty and loading states, raw panes), their styles in `@layer kit`, and the maths behind them (`tiers.ts`, `pool.ts`, `when.ts`, `loading.ts`, `toasts.ts`). `e2e/specimen/base.tsx` shows each one in every state |
 | `panel/` | The browser build: `main.tsx`, `browserHost.ts` (the kit's host in a browser), `status.ts` |
 | `themes/` | The built-in theme files ([README](themes/README.md)) |
@@ -23,6 +23,12 @@ with Bun's bundler. It has two builds: the panel (`panel/`, embedded in core and
   of `kit/kit.css`.
 - Every text goes through `strings(namespace, {...})` (`kit/strings.ts`); only English ships.
 - Use `useLoad` to read and `usePoll` to refresh; do not write a timer in a page.
+- A page that shows what core holds calls `usePageRefresh()` (`kit/refresh.ts`), which puts Refresh in the
+  header. It reads every `useLoad` on the page again; a read made another way joins in with
+  `useRefreshSource`. Both take the name of what they read from `kit/reads.ts`, which the notice under the
+  header shows when the read fails. A read that also runs by itself passes its outcome to the function
+  `useRefreshSource` returns, so the notice goes once the data is read again. Give each thing read
+  its own source, and bound a read with `answerWithin`, so one that hangs is named and Try again can read it.
 - A new `data-part` hook, token or layout value goes into `kit/theme/contract.ts` in the same change.
 - The kit imports nothing from `panel/`, `e2e/`, `tests/` or `../desktop`, and the app imports only `kit`
   and `themes` from `ui` (Biome `noRestrictedImports`, in `biome.json` here and in `../desktop/biome.json`).

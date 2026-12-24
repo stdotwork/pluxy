@@ -2,6 +2,7 @@ import type { TargetedInputEvent } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Login, type LoginError, type LoginInput, type LoginMethod, problem } from "./api";
 import type { Reply } from "./host";
+import { Icon } from "./icons";
 import { providerName } from "./parts";
 import { usePrivacy } from "./privacy";
 import { strings } from "./strings";
@@ -178,7 +179,10 @@ function CopyButton(props: { value: string; children: string }) {
   const { state, copy } = useCopy(props.value);
   return (
     <>
-      <Button onClick={copy}>{state === "copied" ? t("copied") : props.children}</Button>
+      <Button onClick={copy}>
+        <Icon name={state === "copied" ? "check" : "copy"} size={14} />
+        {state === "copied" ? t("copied") : props.children}
+      </Button>
       {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
     </>
   );
@@ -540,6 +544,7 @@ export function LoginFlow(props: LoginFlowProps) {
       ? browserView({ fromThisComputer: login?.from_this_computer, inputs: promptInputs })
       : undefined;
   const pasting = view === "remote" || view === "finishes-itself";
+  const answering = promptInputs.length > 0 && view !== "finishes-itself";
   const remaining = Math.max(0, Math.ceil(((deadline ?? now) - now) / 1000));
   const ended = isEnded(login);
   const terminalFailure = ended || startError || pollStopped;
@@ -593,7 +598,8 @@ export function LoginFlow(props: LoginFlowProps) {
     }
   }, [focusState]);
   const timeLeft = deadline !== undefined && (
-    <p class="muted">
+    <p class="login-time muted">
+      <Icon name="clock" size={14} />
       {t("remaining", {
         time: `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`,
       })}
@@ -651,7 +657,7 @@ export function LoginFlow(props: LoginFlowProps) {
         </form>
       )}
       {starting && (
-        <>
+        <div class="login-wait">
           <Notice tone="muted">
             {t(
               props.method.kind === "browser"
@@ -664,7 +670,7 @@ export function LoginFlow(props: LoginFlowProps) {
           <div data-login-cancel="">
             <Button onClick={props.onReset}>{t("cancel")}</Button>
           </div>
-        </>
+        </div>
       )}
       {prompt && (
         <>
@@ -684,21 +690,23 @@ export function LoginFlow(props: LoginFlowProps) {
             )
           )}
           {prompt.kind === "device" && prompt.user_code && (
-            <strong class="mono" data-part="device-code" aria-live="polite" aria-atomic="true">
-              {prompt.user_code}
-            </strong>
+            <div class="login-code">
+              <strong class="mono" data-part="device-code" aria-live="polite" aria-atomic="true">
+                {prompt.user_code}
+              </strong>
+              <CopyButton value={prompt.user_code}>{t("copyCode")}</CopyButton>
+            </div>
           )}
           <div class="actions">
-            {prompt.kind === "device" && prompt.user_code && (
-              <CopyButton value={prompt.user_code}>{t("copyCode")}</CopyButton>
-            )}
             {url && (
               <>
                 <Button
+                  variant={answering ? undefined : "primary"}
                   onClick={() => {
                     window.open(url, "_blank", "noopener,noreferrer");
                   }}
                 >
+                  <Icon name="external" size={14} />
                   {t("open")}
                 </Button>
                 {prompt.kind === "browser" && <CopyButton value={url}>{t("copy")}</CopyButton>}
@@ -718,14 +726,14 @@ export function LoginFlow(props: LoginFlowProps) {
         </>
       )}
       {login?.state === "pending" && !pollStopped && (
-        <>
+        <div class="login-wait">
           {view !== "remote" && <Notice tone="muted">{t("waiting")}</Notice>}
           <div data-login-cancel="">
             <Button onClick={() => void cancel()} disabled={busy}>
               {cancelling ? t("cancelling") : t("cancel")}
             </Button>
           </div>
-        </>
+        </div>
       )}
       {error && <Notice tone="danger">{mask(error)}</Notice>}
       {pollError && <Notice tone="danger">{mask(pollError)}</Notice>}

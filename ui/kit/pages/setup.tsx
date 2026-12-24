@@ -6,24 +6,22 @@ import { Icon } from "../icons";
 import { StatePane, tryAgainWord } from "../parts";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { Button, Notice, useKit, useLoad } from "../ui";
+import { Notice, useCoreEvents, useKit, useLoad } from "../ui";
 import {
-  type Choices,
   connectedTools,
   isSkippable,
+  isStep,
   onThisMachine,
-  type Results,
   resumeStep,
   type SetupFacts,
   type StepId,
   stepDone,
   stepSkipped,
   stepsFor,
+  usedAccounts,
 } from "./setup.helpers";
 import { AccountsStep } from "./setupAccounts";
 import { DoneStep } from "./setupDone";
-import { FoundStep } from "./setupFound";
-import { InstallStep } from "./setupInstall";
 import { forgetLater, rememberLater } from "./setupLater";
 import { type SetupNav, type SetupState, SetupStateContext } from "./setupStep";
 import { SwitchStep } from "./setupSwitch";
@@ -36,16 +34,13 @@ const t = strings("setup", {
   loading: "Checking what pluxy already has…",
   failed: "Could not read setup.",
   steps: "Setup steps",
-  "rail.found": "Found",
   "rail.switch": "CLIProxyAPI",
-  "rail.install": "Install",
   "rail.accounts": "Accounts",
   "rail.tools": "Tools",
   "rail.done": "Done",
   stepOf: "Step {n} of {count}",
   done: "done",
   skipped: "skipped",
-  finishLater: "Finish later",
   finishFailed: "Could not finish setup: {error}.",
   skipFailed: "Could not skip this step: {error}.",
 });
@@ -63,13 +58,20 @@ export interface SetupOptions {
 }
 
 const STEP_VIEWS: Record<StepId, (props: { nav: SetupNav; options?: SetupOptions }) => ComponentChildren> = {
-  found: FoundStep,
   switch: SwitchStep,
-  install: InstallStep,
   accounts: AccountsStep,
   tools: ToolsStep,
   done: DoneStep,
 };
+
+const STEP_IN_HISTORY = "setupStep";
+
+const ACCOUNT_EVENTS = ["account.changed", "package.changed", "config.changed", "core.started"];
+
+function stepInHistory(): StepId | undefined {
+  const step: unknown = history.state?.[STEP_IN_HISTORY];
+  return isStep(step) ? step : undefined;
+}
 
 function Rail(props: {
   steps: StepId[];
@@ -82,8 +84,18 @@ function Rail(props: {
   const n = props.before.length + props.steps.indexOf(props.at) + 1;
   const count = props.before.length + props.steps.length;
   return (
-    <nav class="setup-rail" data-part="setup-rail" aria-label={t("steps")}>
-      <p class="setup-rail-count">{t("stepOf", { n, count })}</p>
+    <nav
+      class="setup-rail"
+      data-part="setup-rail"
+      aria-label={t("steps")}
+      style={{ "--setup-progress": String((n - 1) / Math.max(1, count - 1)) }}
+    >
+      <p class="setup-rail-count">
+        {t("stepOf", { n, count })}
+        <span class="setup-rail-now" aria-hidden="true">
+          {t(`rail.${props.at}`)}
+        </span>
+      </p>
       <ol>
         {props.before.map((label) => (
           <li key={label} data-state="done">
@@ -128,15 +140,10 @@ function Rail(props: {
   );
 }
 
-function Frame(props: {
-  focused: boolean;
-  bar?: ComponentChildren;
-  rail: ComponentChildren;
-  children: ComponentChildren;
-}) {
+function Frame(props: { focused: boolean; rail: ComponentChildren; children: ComponentChildren }) {
   if (props.focused) {
     return (
-      <Focus part="setup-focus" width="wide" bar={props.bar} above={props.rail}>
+      <Focus part="setup-focus" width="wide" above={props.rail}>
         {props.children}
       </Focus>
     );
@@ -158,15 +165,15 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const { api, host, unauthorized, extensionsChanged } = kit;
   const focused = useContext(FocusedContext);
   const options = props.options;
-  const tools = useToolsState({ lookAgain: true });
+  const tools = useToolsState();
   const { setup: loaded, accounts } = tools;
-  const packages = useLoad(api.packages);
-  const status = useLoad(api.status);
+  const packages = useLoad("packages", api.packages);
+  const status = useLoad("status", api.status);
+  const models = useLoad("models", api.servedModels);
   const setup = loaded.data;
   const accountList = accounts.data?.accounts;
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
-  const [choices, setChoices] = useState<Choices>({});
-  const [results, setResults] = useState<Results>({});
+  const used = useMemo(() => usedAccounts(models.data?.models), [models.data]);
   const [added, setAdded] = useState<string>();
   const [at, setAt] = useState<StepId>();
   const [moved, setMoved] = useState(false);
@@ -175,13 +182,16 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const [problemText, setProblemText] = useState<string>();
   const remote = options?.isRemote ?? !onThisMachine(host.address);
 
+  const readAccounts = () => {
+    accounts.reload();
+    status.reload();
+    packages.reload();
+    models.reload();
+  };
+  useCoreEvents(ACCOUNT_EVENTS, readAccounts);
   useEffect(() => {
     const again = () => {
-      if (document.visibilityState !== "visible") return;
-      accounts.reload();
-      status.reload();
-      packages.reload();
-      void tools.scan();
+      if (document.visibilityState === "visible") readAccounts();
     };
     window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);
@@ -189,7 +199,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
       window.removeEventListener("focus", again);
       document.removeEventListener("visibilitychange", again);
     };
-  }, [accounts.reload, status.reload, packages.reload, tools.scan]);
+  }, [accounts.reload, status.reload, packages.reload, models.reload]);
 
   const firstRun = setup?.first_run;
   useEffect(() => {
@@ -198,30 +208,35 @@ export function SetupPage(props: { options?: SetupOptions }) {
 
   const connected = connectedTools(setup, options?.extraTools);
   const facts: SetupFacts | undefined =
-    setup && accountList
-      ? {
-          setup,
-          accounts: accountList,
-          running,
-          results,
-          packages: packages.data?.packages,
-          tools: connected,
-        }
-      : undefined;
-  const ready =
-    facts && (status.data || status.phase === "failed") && (packages.data || packages.phase === "failed");
+    setup && accountList ? { setup, accounts: accountList, running, used, tools: connected } : undefined;
+  const ready = facts && [status, packages, models].every((load) => load.data || load.phase === "failed");
   const started = useRef(false);
   useEffect(() => {
     if (started.current || !ready || !facts) return;
     started.current = true;
-    setAt(resumeStep(facts));
+    const step = stepInHistory() ?? resumeStep(facts);
+    history.replaceState({ [STEP_IN_HISTORY]: step }, "");
+    setAt(step);
   }, [ready]);
+  useEffect(() => {
+    const travelled = () => {
+      const step = stepInHistory();
+      if (!step) return;
+      if (switchBusy) {
+        history.pushState({ [STEP_IN_HISTORY]: at }, "");
+        return;
+      }
+      setProblemText(undefined);
+      setMoved(true);
+      setAt(step);
+    };
+    window.addEventListener("popstate", travelled);
+    return () => window.removeEventListener("popstate", travelled);
+  }, [switchBusy, at]);
 
   const reload = () => {
     loaded.reload();
-    accounts.reload();
-    packages.reload();
-    status.reload();
+    readAccounts();
   };
 
   const finish = async () => {
@@ -233,8 +248,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
     if (r.status === 401) return unauthorized();
     const why = problem(r);
     if (why !== undefined) return setProblemText(t("finishFailed", { error: why.replace(/\.$/, "") }));
-    const open =
-      facts && stepsFor(facts.setup).some((s) => s !== "found" && s !== "done" && !stepDone(s, facts));
+    const open = facts && stepsFor(facts.setup).some((s) => isSkippable(s) && !stepDone(s, facts));
     if (open) rememberLater(host);
     else forgetLater(host);
     options?.onFinish?.();
@@ -270,11 +284,12 @@ export function SetupPage(props: { options?: SetupOptions }) {
   }
 
   const steps = stepsFor(setup);
-  const current: StepId = steps.includes(at) ? at : "found";
+  const current: StepId = steps.includes(at) ? at : resumeStep(facts);
   const index = steps.indexOf(current);
   const go = (step: StepId) => {
     setProblemText(undefined);
     setMoved(true);
+    if (step !== current) history.pushState({ [STEP_IN_HISTORY]: step }, "");
     setAt(step);
   };
   const nav: SetupNav = {
@@ -303,22 +318,15 @@ export function SetupPage(props: { options?: SetupOptions }) {
     accounts: accountList,
     packages: packages.data?.packages,
     running,
+    used,
     remote,
     tools,
     connected,
-    choices,
-    setChoices: (update) => setChoices(update),
-    results,
-    setResults: (r) => {
-      setResults(r);
-      reload();
-      extensionsChanged();
-    },
     added,
     setAdded: (id) => {
       setAdded(id);
-      accounts.reload();
-      loaded.reload();
+      reload();
+      extensionsChanged();
     },
     reload,
     finishing,
@@ -344,17 +352,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   );
   return (
     <SetupStateContext.Provider value={state}>
-      <Frame
-        focused={focused}
-        rail={rail}
-        bar={
-          setup.first_run && current !== "done" ? (
-            <Button variant="ghost" disabled={finishing || switchBusy} onClick={() => finish()}>
-              {t("finishLater")}
-            </Button>
-          ) : undefined
-        }
-      >
+      <Frame focused={focused} rail={rail}>
         <div class="setup-turn" key={current}>
           {problemText && <Notice tone="danger">{problemText}</Notice>}
           <View nav={nav} options={options} />

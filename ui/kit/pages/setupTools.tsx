@@ -1,26 +1,30 @@
 import type { ComponentChildren } from "preact";
 import type { SetupClient } from "../api";
+import { Button, LinkButton } from "../base";
+import { Icon } from "../icons";
 import { strings } from "../strings";
 import { Notice } from "../ui";
 import { AgentToolsLine, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
 import type { SetupOptions } from "./setup";
-import { canServe } from "./setup.helpers";
+import { workingAccounts } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { ConnectButtons, NoteLine, ToolRowItem, toolHref, useRowNote } from "./tools";
 import { isUnchecked } from "./tools.helpers";
 
 const t = strings("setupTools", {
   title: "Connect your coding tools",
-  lead: "A connected tool sends its requests through pluxy, so it uses your accounts. pluxy keeps a copy of every file it changes, so you can undo it.",
-  leadThere:
-    "These tools are on the computer pluxy runs on. A connected tool sends its requests through pluxy, so it uses your accounts.",
-  none: "No coding tools found on this computer.",
-  noneThere: "No coding tools found on the computer pluxy runs on.",
+  none: "No coding tools found on this computer. Install one, such as Claude Code or Codex, then look again.",
+  noneThere:
+    "No coding tools found on the computer pluxy runs on. Install one there, such as Claude Code or Codex, then look again.",
+  looking: "Looking for coding tools on this computer…",
+  lookingThere: "Looking for coding tools on the computer pluxy runs on…",
+  lookFailed: "Could not look: {error}.",
+  lookAgain: "Look again",
   other: "Using a tool not listed here?",
   openTools: "Point any tool at pluxy",
   byHand: "Set up on Tools",
-  noAccount: "pluxy has no working account yet, so a tool you connect gets errors until you add one.",
-  toAccounts: "Go to Accounts",
+  noAccount: "Coding tools need an AI account first.",
+  toAccounts: "Add an account",
   localPages: "Set up a tool on this computer:",
 });
 
@@ -31,13 +35,18 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const clients = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
     (c, i, all) => c.installed && all.findIndex((x) => x.id === c.id) === i,
   );
-  const working = s.accounts.some((a) => canServe(a, s.running));
+  const working = workingAccounts(s.accounts, s.running, s.used).length > 0;
   const everyTool = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
     (c, i, all) => all.findIndex((x) => x.id === c.id) === i,
   );
   const hostNotes = props.options?.notes?.(everyTool);
   const localPages = props.options?.localPages ?? [];
   const done = s.connected.length > 0;
+  const looking = s.tools.checking;
+  const lookAgain = async () => {
+    await s.tools.rescan();
+    props.options?.onRefresh?.();
+  };
   const firstConnectId = clients.find((c) =>
     props.options?.toolConnectable
       ? props.options.toolConnectable(c)
@@ -48,14 +57,14 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     void s.tools.scan();
   };
   const action = (client: SetupClient): { node: ComponentChildren; connects: boolean } => {
-    const custom = props.options?.toolAction?.(client, client.id === firstConnectId);
+    const custom = props.options?.toolAction?.(client, working && client.id === firstConnectId);
     if (custom !== undefined && custom !== null && custom !== false && custom !== "")
       return { node: custom, connects: false };
     if (client.can_connect && client.installed) {
       const node = (
         <ConnectButtons
           client={client}
-          primary={client.state !== "configured"}
+          primary={working && client.state !== "configured"}
           agentTools={choiceFor(client, choice)}
           onDone={(note) => setRowNote(client.id, note)}
           onChanged={changed}
@@ -66,9 +75,9 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     if (client.state === "configured") return { node: null, connects: false };
     return {
       node: (
-        <a class="btn" data-part="button" data-variant="quiet" href={toolHref(client.id)}>
+        <LinkButton size="small" href={toolHref(client.id)}>
           {t("byHand")}
-        </a>
+        </LinkButton>
       ),
       connects: false,
     };
@@ -77,7 +86,6 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     <StepScreen
       step="tools"
       title={t("title")}
-      lead={s.remote ? t("leadThere") : t("lead")}
       nav={props.nav}
       skip={!done}
       primary={done ? undefined : null}
@@ -91,9 +99,29 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </Notice>
       )}
       {hostNotes?.above && <div class="tools-card-note">{hostNotes.above}</div>}
-      {clients.length === 0 ? (
-        <p class="setup-empty">{s.remote ? t("noneThere") : t("none")}</p>
-      ) : (
+      {!s.tools.scanBusy && s.tools.scanError && (
+        <Notice tone="danger">{t("lookFailed", { error: s.tools.scanError.replace(/\.$/, "") })}</Notice>
+      )}
+      {clients.length === 0 && looking && (
+        <div class="setup-looking" role="status">
+          <span class="setup-looking-text">{s.remote ? t("lookingThere") : t("looking")}</span>
+          <span class="setup-looking-bar" aria-hidden="true">
+            <span />
+          </span>
+        </div>
+      )}
+      {clients.length === 0 && !looking && (
+        <div class="setup-empty">
+          <span class="setup-empty-icon" aria-hidden="true">
+            <Icon name="terminal" size={20} />
+          </span>
+          <p>{s.remote ? t("noneThere") : t("none")}</p>
+          <Button size="small" icon="refresh" onClick={lookAgain}>
+            {t("lookAgain")}
+          </Button>
+        </div>
+      )}
+      {clients.length > 0 && (
         <div class="tool-rows setup-tools">
           {clients.map((client) => {
             const note = noteOf(client.id);
@@ -134,8 +162,11 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </p>
       )}
       {hostNotes?.below}
-      <p class="setup-quiet">
-        {t("other")} <a href="#/tools/other">{t("openTools")}</a>
+      <p class="setup-quiet setup-promise">
+        <Icon name="info" size={14} />
+        <span>
+          {t("other")} <a href="#/tools/other">{t("openTools")}</a>
+        </span>
       </p>
     </StepScreen>
   );

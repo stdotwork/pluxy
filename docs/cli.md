@@ -514,8 +514,9 @@ A `pluxy` program that `install.sh` did not place is not removed: uninstall name
 ### `pluxy glance`
 
 What needs you and the quota left, from `GET /glance`: how many accounts need attention, then for each
-provider that has quota readings its pooled limits (the share left and when it resets). With `--json`
-it prints core's reply.
+provider that has quota readings its pooled limits (the share left and when it resets). A device
+that asks to link to this pluxy is named with its match phrase and the command that approves it.
+With `--json` it prints core's reply.
 
 ### `pluxy pieces <slot>`
 
@@ -543,6 +544,8 @@ time and failed, how often core did not ask it while its breaker was open (those
 too), its p50 and p99 time, whether its breaker is open, and its last failure. When
 `routing.strategy` names a package's strategy that no package that is turned on offers, it says so
 and which built-in strategy routes meanwhile. The line `answers at <address>` says where core answers now; when the config holds another address that waits for a restart, it adds `<address> is saved for the next restart` (and, when core can restart itself, that running `pluxy restart` applies it).
+The devices asking to link to this pluxy are listed too, each with its match phrase and the command
+that approves it.
 
 ### `pluxy reload`
 
@@ -550,7 +553,7 @@ Reload the config file now.
 
 ### `pluxy restart`
 
-Restart core in place, in the same process, to apply an address or TLS change that waits for a restart ([`POST /restart`](management-api.md#core)). Core finishes the requests it is serving, stops, reads its config file again and answers at the address that file holds; a `-port` or `-listen` given to `pluxy serve` does not carry over. It prints the address core will answer at, and when that address is a change, that `pluxy tool connect --all` points the tools connected with it at the new address. The restart runs the program that runs now: when `pluxy update` has installed another version that core does not run yet (on Windows without the background service), it says so and how to run that version. Core refuses with 409 when another program owns its listening socket (`-listen-fd`, as the desktop app does: restart it there), and with 422 when the config file or its TLS does not load or the saved address cannot be opened; core then keeps running as it is.
+Restart core in place, in the same process, to apply an address or TLS change that waits for a restart ([`POST /restart`](management-api.md#core)). Core reads its config file again and answers at the address that file holds; a `-port` or `-listen` given to `pluxy serve` does not carry over. When the address and TLS stay the same, core waits as [`pluxy update`](#pluxy-update) does: until no client request runs, for up to 2 minutes, then it stops taking new connections (they wait, they are not refused) and gives the requests that still run up to 30 seconds. `pluxy stop` during that wait stops core. When the address or TLS changes, core restarts at once and gives the requests that run 10 seconds. The command prints the address core will answer at, and when that address is a change, that `pluxy tool connect --all` points the tools connected with it at the new address; it returns once core answers again, and exits 7 when core does not. With `--url` it does not wait for a core that leaves that URL. The restart runs the program that runs now: when `pluxy update` has installed another version that core does not run yet (on Windows without the background service), it says so and how to run that version. Core refuses with 409 when another program owns its listening socket (`-listen-fd`, as the desktop app does: restart it there), and with 422 when the config file or its TLS does not load or the saved address cannot be opened; core then keeps running as it is.
 
 ### `pluxy stop`
 
@@ -918,6 +921,42 @@ the saved address. A failed request exits 1.
 | `--key-id <value>` | Use a client key from `pluxy key list` even without a saved connection. Without `--model`, ask the tool's saved model or, if none is available, the best match. |
 | `--model <value>` | Ask this model, even if pluxy does not list it. Without `--key-id`, the tool's saved client key must still match a key pluxy holds. |
 
+### Use Codex Cloud beside pluxy
+
+Codex Cloud runs on OpenAI's servers and takes only a ChatGPT sign-in. A Codex that pluxy
+connected uses a pluxy key instead, so `codex --cloud` stops with `This account is not supported by
+the cloud conversation preview`. Keep that Codex as it is, and give Cloud a second Codex folder,
+`~/.codex-cloud`, with its own sign-in. Cloud tasks then use your ChatGPT plan directly, outside
+pluxy's accounts, logs and usage totals.
+
+You need Bash on Linux, macOS or WSL, and a Codex CLI that has `--cloud` (checked with 0.179.0).
+Save [the launcher](../examples/codex-cloud) as `~/codex-cloud`, then sign in once:
+
+```bash
+chmod +x ~/codex-cloud
+~/codex-cloud login
+```
+
+On a computer without a browser, use `~/codex-cloud login --device-auth`. Then, from a checkout of
+your project:
+
+```bash
+~/codex-cloud
+~/codex-cloud exec "<task>"
+~/codex-cloud exec resume <thread-id> "<message>"
+```
+
+The first opens a Cloud session in the terminal, the second runs one task, and the third sends a
+follow-up to it (`exec --json` prints the thread ID). `codex` still goes through pluxy, and you can
+run both at once.
+
+- **Do not run plain `codex login` on a Codex that pluxy connected.** It replaces pluxy's key, and
+  Codex then sends your ChatGPT token to pluxy's address, which refuses it. `pluxy tool connect codex`
+  puts the key back.
+- `--cloud cannot enforce the local config override` means the `codex` that ran is a wrapper that adds
+  its own `-c` setting. The launcher already goes around the one in the Arch and Omarchy package. For
+  another, set `CODEX_CLOUD_CLI` to the path of the real program.
+
 ## Accounts
 
 ### `pluxy account methods`
@@ -954,7 +993,8 @@ account: without `--update-existing` the command exits 6 with the error code `sa
 that account, and prints the `pluxy account finish <sign-in> --update-existing` command that puts the
 new sign-in on it, which works while core keeps the sign-in (10 minutes after it ended). With
 `--update-existing` it puts the sign-in on that account at once and reports it as signed in again; the
-account's name and settings stay.
+account's name and settings stay. On a device, a sign-in for an account the home already lends it, and
+that works there, exits 6 with `same_account` too, and there is nothing to update.
 
 `--login-proxy socks5://127.0.0.1:1080` sends this sign-in through that proxy instead of core's global
 `proxy_url`; `--login-proxy direct` sends it through none. The proxy is not saved unless you add
@@ -1009,7 +1049,7 @@ Renew an account's credential now.
 
 ### `pluxy account move-to-home <id>`
 
-Move a sign-in or an API key this pluxy holds itself to its home: the home keeps it (a sign-in with its refresh token) and lends it back to this pluxy, which then deletes its own copy and never refreshes a sign-in again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused (exit 2) over plain `http` unless the address is this computer or one a network method encrypts (with Tailscale running here with its own network interface, not userspace networking, a machine on the tailnet, by its address or its MagicDNS name, so the home's Tailscale share works), and for an account whose `proxy_url` or a setting names this computer while the home is on another one. Prints the home's name and the ID it keeps the account under. When the home's pluxy answers without taking it (it has that account already, does not run its extension, no longer knows this device, or is too old to take moves), the command fails, says why, and the account stays here, refreshing again. When the move was sent but the home did not confirm it, the command fails and says the move is pending: the account stays moving (a sign-in is not refreshed) until the home confirms it on the next connect, and `pluxy account list` and `pluxy account show` mark it as moving. When a new sign-in cancels the move while it is on its way, the command fails and says the home took a copy, which it keeps beside this pluxy's.
+Move a sign-in or an API key this pluxy holds itself to its home: the home keeps it (a sign-in with its refresh token) and lends it back to this pluxy, where it goes on working and is never refreshed again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused (exit 2) over plain `http` unless the address is this computer or one a network method encrypts (with Tailscale running here with its own network interface, not userspace networking, a machine on the tailnet, by its address or its MagicDNS name, so the home's Tailscale share works), and for an account whose `proxy_url` or a setting names this computer while the home is on another one. Prints the home's name and the ID it keeps the account under, and, when that ID is another account's on this pluxy, the ID the account keeps here. When the home already lent this account here, that one stays, turned on if either was on. When the home's pluxy answers without taking it (it has that account turned off or gave its ID to another one, does not run its extension, no longer knows this device, or is too old to take moves), the command fails, says why, and the account stays here, refreshing again. When the move was sent but the home did not confirm it, the command fails and says the move is pending: the account stays moving (a sign-in is not refreshed) until the home confirms it on the next connect, and `pluxy account list` and `pluxy account show` mark it as moving. When a new sign-in cancels the move while it is on its way, the command fails and says the home took a copy, which it keeps beside this pluxy's.
 
 ### `pluxy account set <id> <name=value>...`
 
@@ -1116,7 +1156,9 @@ How a home and its devices link is in [link.md](link.md).
 
 ### `pluxy device list`
 
-The devices linked to this pluxy, its home, and the link requests waiting for an answer. For a
+The devices linked to this pluxy, its home, the link requests waiting for an answer, and the join
+codes that still link computers, with how many joined. `JOIN CODE` names the code a device joined
+with, by its ID, once some device joined with one. For a
 device online, `MISSING PROVIDERS` names the extensions of the accounts this pluxy lends it that it
 does not run, such as a provider it has not installed ([link.md](link.md#accounts-a-home-lends)).
 `LAST HOUR` and `TODAY` count the requests the device served in the last hour and since midnight, from the
@@ -1127,22 +1169,38 @@ device sent (`darwin`, `linux`, `windows`).
 
 ### `pluxy device add`
 
-Let devices ask to link to this pluxy for a while (10 minutes unless `--for` says otherwise); on the
-device, run `pluxy link` with this pluxy's address, then approve its match phrase here. It prints
+Link other computers to this pluxy. It prints `pluxy link pxj_...`, to run on the device: the **join
+code** in it links one computer in the next 10 minutes, with nothing to approve
+([link.md](link.md#join-codes)). `--computers 30` makes one code for 30 computers, good for an hour
+unless `--for` says otherwise. Treat a code like a password. The code is printed once, and
+[`pluxy device code revoke`](#pluxy-device-code-revoke-code) ends it early.
+
+For one computer and at most an hour, devices may also ask to link without the code in that time: on the
+device, run `pluxy link` with this pluxy's address, then approve its match phrase here. For that it prints
 `pluxy link <address>` for the best address of this computer (a share through a network method,
 then a tailnet's, then a home network's) and the others after it, each marked with its kind. When
 no other computer can reach this pluxy (it listens only on this computer and is not shared), it
 prints a warning and the fixes on standard error, `pluxy settings set listen=0.0.0.0:7589` or
-[`pluxy network share tailscale`](#pluxy-network-share-method), and still exits 0. `--json` prints the reply of [`POST
-/devices/linking`](management-api.md#devices-and-home-link), with `addresses`, `reachable` and `why`.
+[`pluxy network share tailscale`](#pluxy-network-share-method), makes no join code, and still exits 0; with
+`--computers` it exits 6. `--json` prints the replies of [`POST /devices/linking` and `POST
+/devices/codes`](management-api.md#devices-and-home-link) as one object: `open`, `until`, `addresses`,
+`reachable` and `why`, and `code` and `join` (the join code) when one was made.
 
 | Flag | What it does |
 | --- | --- |
-| `--for <duration>` | how long link requests are taken, such as 30m (default 10m, at most 1h) |
+| `--for <duration>` | how long, such as 30m (default 10m, or 1h for several computers; at most 720h, and past 1h only the code links) |
+| `--computers <n>` | how many computers the join code links, at most 1000 (default 1); with several, only the code links |
+| `--address <address>` | one more address of this pluxy for the join code, tried first, such as `https://pluxy.example.com` behind a reverse proxy |
+
+### `pluxy device code revoke <code>`
+
+End a join code, named by the ID `pluxy device add` and `pluxy device list` show: it links no more
+computers. The computers it linked stay linked; `pluxy device list` shows which they are, and `pluxy
+device remove` takes one off.
 
 ### `pluxy device close`
 
-Stop taking link requests now, and decline those still waiting.
+Stop taking link requests now, decline those still waiting, and end every join code.
 
 ### `pluxy device approve <match>`
 
@@ -1181,6 +1239,19 @@ Link this pluxy to your home, the pluxy at the address given (`http://host:port`
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
 request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
 
+While the home has not answered at all yet, `pluxy link status` says that this pluxy is linking and
+since when; after a try that failed, it says when and why, until the next one or a restart of core.
+
+With a join code (`pxj_...`, from [`pluxy device add`](#pluxy-device-add) on the home) in place of the
+address, it links at once and exits 0, and nothing is approved. `pluxy link -` reads the code (or the
+address) from one line of standard input, which keeps it out of the shell's history and the process
+list. It exits 6 when the code ended (used up, run out or revoked), and 2 when it is not whole or
+the home does not know it. On a pluxy linked to that home already, the code is not used.
+
+On a pluxy linked already, the address is its home's new one: when the pluxy there is that home, the
+link stays and nothing is approved again, and the command exits 0. Another pluxy's address changes
+nothing and exits 6; `pluxy unlink` comes first to link to another home. `--name` does nothing then.
+
 Without an address it looks for homes on the other machines the [network methods](#pluxy-network)
 see, such as your tailnet ([`GET /link/homes`](management-api.md#devices-and-home-link); it can
 take up to about 25 seconds), and lists each with its name, the machine it runs on, its address,
@@ -1191,7 +1262,7 @@ taking link requests it asks `Link to <name>? [Y/n]`; with several it numbers th
 there was nothing to look at, such as Tailscale not running here, with the fix), and 6 when no home
 found takes link requests (run `pluxy device add` on the home first). Without a terminal, or with
 `--json`, it only lists the homes (with `--json`, the reply of `GET /link/homes`), links nothing,
-and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `POST /link` would.
+and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `GET /link/homes` would.
 
 | Flag | What it does |
 | --- | --- |
@@ -1200,16 +1271,20 @@ and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `PO
 
 ### `pluxy link status`
 
-Whether this pluxy is linked to a home, and its connection to it.
+Whether this pluxy is linked to a home, and its connection to it. When it knows several addresses
+of its home, it lists them, with the one in use and why the others did not work the last time it
+looked ([link.md](link.md#the-addresses-a-device-knows)). While the home cannot be reached, it says
+how to give its new address.
 
 ### `pluxy unlink`
 
 Unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it
-can be reached.
+can be reached. It exits 6 while the home has not answered the first request yet, as that cannot be
+cancelled ([link.md](link.md#linking-a-device)).
 
 ### `pluxy home take-over <backup>`
 
-Make this pluxy the home after its old home is gone for good. `<backup>` is a folder holding copies of the old home's credential files (its `credentials` folder, one `.json` file per account): it reads only the folder's regular `.json` files (not symlinks or subfolders), opens each once, and refuses before sending when the request they make would be larger than 1 MiB, the most a management request carries. Core checks every record first, and a refused take-over changes nothing, the link included: it refuses when this pluxy is a home already, a record is not a valid sign-in, an ID appears twice, an account ID is used here, or this pluxy's own copy of a record's upstream account is turned off, waiting for a new sign-in or on hold. Once all pass, it unlinks from the old home if it is linked, then takes each account in the folder as this pluxy's own, under the same ID. An account this pluxy is still moving to its old home that the backup does not hold gets its move cancelled and stays this pluxy's own; the command lists them. Run again after it stopped partway, it skips the accounts it already took, even when they were refreshed since. Other devices run `pluxy unlink`, then `pluxy link <address>` of this pluxy ([link.md](link.md#when-the-home-is-gone-for-good)).
+Make this pluxy the home after its old home is gone for good. `<backup>` is a folder holding copies of the old home's credential files (its `credentials` folder, one `.json` file per account): it reads only the folder's regular `.json` files (not symlinks or subfolders), opens each once, and refuses before sending when the request they make would be larger than 1 MiB, the most a management request carries. Core checks every record first, and a refused take-over changes nothing, the link included: it refuses when this pluxy is a home already, a record is not a valid sign-in, an ID appears twice, an account ID is used here, or this pluxy's own copy of a record's upstream account is turned off, waiting for a new sign-in or on hold. Once all pass, it unlinks from the old home if it is linked, then takes each account in the folder as this pluxy's own, under the same ID. An account this pluxy is still moving to its old home gets its move cancelled and stays this pluxy's own, unless the backup shows that the home took it and has a sign-in from it that does not need a new login; the command lists them. Run again after it stopped partway, it skips the accounts it already took, even when they were refreshed since. Other devices run `pluxy unlink`, then `pluxy link <address>` of this pluxy ([link.md](link.md#when-the-home-is-gone-for-good)).
 
 ## Network
 
@@ -1938,7 +2013,7 @@ Replace the management key with a new one, of which pluxy keeps only a hash; --s
 ### `pluxy theme list`
 
 The selected theme, the built-in themes, stored themes and the themes of enabled packages. `SOURCE` is
-`built-in` for `pluxy/default`, `pluxy/paper` and `pluxy/terminal`, `stored` for a theme added with
+`built-in` for `pluxy/default`, `pluxy/atelier`, `pluxy/midnight`, `pluxy/paper` and `pluxy/terminal`, `stored` for a theme added with
 `pluxy theme add` and `package` for a package's theme, whose ID is `<publisher>/<name>/<theme>`.
 
 ### `pluxy theme show <id>`

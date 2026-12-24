@@ -16,8 +16,12 @@ import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
+const hadLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+
 afterEach(async () => {
   for (const unmount of unmounts.splice(0)) await unmount();
+  if (hadLocation) Object.defineProperty(globalThis, "location", hadLocation);
+  else Reflect.deleteProperty(globalThis, "location");
   restoreDom();
 });
 
@@ -129,7 +133,14 @@ function world(
   return {
     calls,
     patches: () => calls.filter((c) => c.method === "PATCH" && c.path === "/settings").map((c) => c.body),
-    logging: () => mount(<LoggingPage />),
+    logging: () => {
+      Object.defineProperty(globalThis, "location", {
+        configurable: true,
+        writable: true,
+        value: { hash: "#/settings/logging" },
+      });
+      return mount(<LoggingPage />);
+    },
     updates: () => mount(<UpdatesPage />),
     network: () => mount(<NetworkPage />),
     models: () => mount(<ModelsPage />),

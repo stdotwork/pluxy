@@ -3,28 +3,16 @@ import type { Connection, Mode } from "./host";
 
 export const FIRST = {
   heading: "Where should pluxy run?",
-  lead: "pluxy is a small program that connects your coding tools to your AI accounts. Pick where it runs.",
   recommended: "Most people pick this",
-  here: {
-    title: "On this computer",
-    about:
-      "The app can run its own copy of pluxy. If it has none, install pluxy separately and connect to it.",
-  },
-  there: {
-    title: "On another computer",
-    about: "pluxy already runs on a server or another computer, and this app connects to it.",
-  },
+  here: { title: "On this computer" },
+  there: { title: "On another computer" },
   device: {
     title: "On this computer, as a device of my home",
-    about:
-      "Another computer of yours runs pluxy as your home and keeps the sign-ins. pluxy runs here too and uses them.",
+    about: "Another computer of yours is your home and keeps the sign-ins.",
   },
   steps: "Setup steps",
-  rail: ["Where it runs", "Found", "Install", "Accounts", "Tools", "Done"],
-  later: "You can change this later in Settings, under Where pluxy runs.",
+  rail: ["Where it runs", "Accounts", "Tools", "Done"],
   startingHeading: "Setting up pluxy on this computer…",
-  startingAbout: "Once pluxy starts, it looks for your coding tools.",
-  startingAboutDevice: "This takes a few seconds the first time. Next, pluxy looks for your home.",
   damaged: "The app could not read its saved settings, so it is starting fresh.",
 };
 
@@ -32,7 +20,6 @@ export const FORM = {
   address: "Address",
   lookTailscale: "Look on my Tailscale network",
   lookingTailscale: "Looking…",
-  foundTailscale: "Found on your Tailscale network. Choose one to fill in its address:",
   foundNone: "No pluxy you can manage was found on your Tailscale network.",
   lookFailed: "Could not look on the Tailscale network.",
   useWay: "{name}, {url}",
@@ -44,14 +31,14 @@ export const FORM = {
   connect: "Connect",
   connected: "Connected",
   waiting: "Waiting for the key…",
-  note: "Next, a small window asks for its management key. pluxy shows it once, in the terminal where it first starts. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
+  note: "Next, a window asks for its management key.",
+  keyAbout: "Where to find the key",
+  keyWhere:
+    "pluxy shows it once, in the terminal where it first starts. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
 };
 
 export const HINT = {
-  empty: "Such as https://pluxy.example, a Tailscale address, or http://127.0.0.1:7589 on this computer.",
-  local: "On this computer. It runs on its own; the app only connects to it.",
-  remote: "On another computer, over https.",
-  remoteWithCertificate: "Over https, trusting that certificate authority file.",
+  example: "https://pluxy.example",
   plainHttp:
     "On another computer, over plain http. Unless Tailscale carries it, the key window warns that others on the network could read what is sent, and asks whether you trust this network.",
   notAnAddress: "Start with https:// or http://, then the computer's name or number.",
@@ -60,12 +47,12 @@ export const HINT = {
 export interface AddressKind {
   ok: boolean;
   mode?: Extract<Mode, "local" | "remote">;
-  hint: string;
+  hint?: string;
 }
 
 export function addressKind(text: string, certificateFile?: string): AddressKind {
   const value = text.trim();
-  if (!value) return { ok: false, hint: HINT.empty };
+  if (!value) return { ok: false };
   let url: URL;
   try {
     url = new URL(value);
@@ -74,10 +61,9 @@ export function addressKind(text: string, certificateFile?: string): AddressKind
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return { ok: false, hint: HINT.notAnAddress };
   const onThisComputer = isLoopbackHost(url.hostname);
-  if (url.protocol === "https:" && certificateFile?.trim())
-    return { ok: true, mode: "remote", hint: HINT.remoteWithCertificate };
-  if (onThisComputer) return { ok: true, mode: "local", hint: HINT.local };
-  if (url.protocol === "https:") return { ok: true, mode: "remote", hint: HINT.remote };
+  if (url.protocol === "https:" && certificateFile?.trim()) return { ok: true, mode: "remote" };
+  if (onThisComputer) return { ok: true, mode: "local" };
+  if (url.protocol === "https:") return { ok: true, mode: "remote" };
   return { ok: true, mode: "remote", hint: HINT.plainHttp };
 }
 
@@ -379,7 +365,6 @@ export const WHERE = {
   now: "Now",
   where: "Where",
   thereTitle: "Connect to a pluxy that is already running",
-  thereAbout: "Enter the address of pluxy on this computer or another.",
   thisApp: "Starting pluxy",
   app: "This app",
   advanced: "Versions and advanced",

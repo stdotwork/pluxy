@@ -8,9 +8,10 @@ import type {
   Registry,
   RoutingStrategies,
   Status,
+  UI,
 } from "../api";
 import { problem } from "../api";
-import { Button, LinkButton, StateChip } from "../base";
+import { Button, Group, GroupRow, LinkButton, StateChip } from "../base";
 import {
   catalog,
   type Entry,
@@ -26,8 +27,9 @@ import { ExtMark, notInstalledWord, stateOf, TrustBadge, troubled } from "../ext
 import { SettingsForm } from "../extensions/settings";
 import { Slot } from "../extensions/slot";
 import { Icon, type IconName } from "../icons";
-import { StatePane } from "../parts";
+import { StatePane, seriesOf } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll, when } from "../ui";
@@ -44,6 +46,10 @@ const t = strings("extension", {
   back: "Back to Extensions",
   by: "by {publisher}",
   version: "version {version}",
+  source: "Source",
+  installsOn: "Installs on",
+  installedOn: "Installed on",
+  coreComputer: "The computer running pluxy",
   tryIt: "Try it",
   install: "Install",
   keep: "Keep it",
@@ -63,6 +69,10 @@ const t = strings("extension", {
   troubleFix: "Turn it off and on again to try once more, or remove it.",
   noRelease: "There is no version of it for this computer: {why}",
   noReleaseUnknown: "There is no version of it for this computer.",
+  safeMode: "Safe mode",
+  safeModeLine: "Start pluxy again normally to run extensions.",
+  listFailed: "Could not read extension lists",
+  listError: "{name}: {error}",
   adds: "What it adds",
   can: "What it can see and do",
   settings: "Settings",
@@ -114,6 +124,9 @@ const t = strings("extension", {
   addCommand: "A command: {name}",
   runIt: "Run it from the command palette (Ctrl K)",
   addCommands: "Commands you can run from the command palette",
+  addPage: "Extension page",
+  openPage: "Open page",
+  openNamedPage: "Open {title}",
   addPieces: { one: "1 card", other: "{count} cards" },
   addPiecesOn: "{cards}, shown on {where}",
   addThemes: { one: "1 theme", other: "{count} themes" },
@@ -178,15 +191,20 @@ type Round = {
 const POLL_MS = 5_000;
 
 function ExtensionView(props: { id: string }) {
+  usePageRefresh();
   const { api } = useKit();
   const { reads, run, again } = useRound<Round>(
     { packages: api.packages, status: api.status },
     POLL_MS,
     false,
   );
-  const registries = useLoad(api.registries);
+  const registries = useLoad("registries", api.registries);
   const installed = reads.packages.data?.packages;
   const lists: Registry[] = registries.data?.registries ?? [];
+  const listErrors = lists.flatMap((r) =>
+    r.error ? [t("listError", { name: r.name, error: r.error })] : [],
+  );
+  const listError = registries.error || listErrors.join(" ");
   const entry = useMemo(
     () => catalog(lists, installed ?? []).find((e) => e.id === props.id),
     [lists, installed, props.id],
@@ -200,14 +218,14 @@ function ExtensionView(props: { id: string }) {
   };
 
   if (!entry) {
-    const waiting = reads.packages.phase === "loading" || registries.phase === "loading";
+    const waiting = reads.packages.phase === "loading" || registries.loading;
     if (waiting) return <StatePane kind="loading" title={t("loading")} rows={4} />;
-    if (!installed || registries.phase === "failed")
+    if (!installed || registries.phase === "failed" || listError)
       return (
         <StatePane
           kind="failed"
           title={t("failed")}
-          details={installed ? registries.error : reads.packages.error}
+          details={installed ? listError : reads.packages.error}
           primary={{ label: t("tryAgain"), onClick: reload }}
         />
       );
@@ -228,8 +246,15 @@ function ExtensionView(props: { id: string }) {
     reads.status.phase === "ready" && reads.packages.phase === "ready" ? reads.status.data : undefined;
   return (
     <>
-      <RoundNotice reads={[reads.packages, reads.status]} unread={[]} ids={[]} onRetry={run} />
-      <Loaded entry={entry} status={status} reload={reload} />
+      <RoundNotice reads={reads} unread={[]} ids={[]} onRetry={run} />
+      <Loaded
+        entry={entry}
+        status={status}
+        reload={reload}
+        listError={listError}
+        retryLists={registries.reload}
+        readingLists={registries.loading}
+      />
     </>
   );
 }
@@ -272,6 +297,10 @@ function Callout(props: {
 }) {
   return (
     <section class="ext-callout" data-part="ext-callout" data-tone={props.tone}>
+      <Icon
+        name={props.tone === "bad" ? "alertCircle" : props.tone === "warn" ? "alert" : "info"}
+        size={18}
+      />
       <div class="ext-callout-text">
         <p class="ext-callout-title">{props.title}</p>
         {props.line && <p class="ext-callout-line">{props.line}</p>}
@@ -285,7 +314,7 @@ interface Added {
   icon: IconName;
   line: string;
   detail?: string;
-  link?: { label: string; href: string };
+  link?: { label: string; href: string; name?: string };
   tag?: string;
 }
 
@@ -302,18 +331,25 @@ function useAdded(e: Entry): Added[] {
   const p = e.installed;
   const live = p?.enabled === true;
   const has = (k: string) => e.kinds.includes(k);
-  const accounts = useLoad<{ accounts: Account[] }>(() =>
+  const accounts = useLoad<{ accounts: Account[] }>("accounts", () =>
     has("provider") || has("quota_reader") ? api.accounts() : Promise.resolve({ status: 204 }),
   );
-  const strategies = useLoad<RoutingStrategies>(() =>
+  const strategies = useLoad<RoutingStrategies>("strategies", () =>
     has("strategy") && live ? api.routingStrategies() : Promise.resolve({ status: 204 }),
   );
-  const commands = useLoad<CommandsReply>(() =>
+  const commands = useLoad<CommandsReply>("commands", () =>
     has("command") && live ? api.commands() : Promise.resolve({ status: 204 }),
   );
+  const ui = useLoad<UI>("extensionViews", () => (live ? api.ui() : Promise.resolve({ status: 204 })));
   useReloadWhen(has("provider") || has("quota_reader"), accounts.reload);
   useReloadWhen(has("strategy") && live, strategies.reload);
   useReloadWhen(has("command") && live, commands.reload);
+  const version = live ? p?.version : undefined;
+  const knownVersion = useRef(version);
+  useEffect(() => {
+    if (version && knownVersion.current !== version) ui.reload();
+    knownVersion.current = version;
+  }, [version, ui.reload]);
   const count = (k: string) => p?.contributions?.[k] ?? 0;
   const mine = accounts.data?.accounts.filter((a) => a.extension === e.id) ?? [];
   const out: Added[] = [];
@@ -338,6 +374,20 @@ function useAdded(e: Entry): Added[] {
   }
   if (has("quota_reader"))
     out.push({ icon: "usage", line: t("addQuota"), link: { label: t("openAccounts"), href: "#/accounts" } });
+  if (version) {
+    const pages = ui.data?.extensions.find((ext) => ext.id === e.id && ext.version === version)?.pages;
+    for (const page of pages ?? [])
+      out.push({
+        icon: "file",
+        line: page.title,
+        detail: t("addPage"),
+        link: {
+          label: t("openPage"),
+          name: t("openNamedPage", { title: page.title }),
+          href: `#/ext/${e.id}/${page.id}`,
+        },
+      });
+  }
   if (has("strategy")) {
     const reply = strategies.data;
     const own = reply?.strategies.filter((s) => s.package === e.id) ?? [];
@@ -379,18 +429,18 @@ function useAdded(e: Entry): Added[] {
     if (own.length > 0)
       for (const c of own)
         out.push({
-          icon: "log",
+          icon: "command",
           line: t("addCommand", { name: c.name }),
           detail: c.summary,
           tag: t("runIt"),
         });
-    else out.push({ icon: "log", line: t("addCommands") });
+    else out.push({ icon: "command", line: t("addCommands") });
   }
   if (has("piece")) {
     const cards = count("piece") > 0 ? t("addPieces", { count: count("piece") }) : t("kindCards");
     const where = e.slots.map(slotLabel);
     out.push({
-      icon: "usage",
+      icon: e.slots.includes("home.card") ? "home" : "layers",
       line: where.length > 0 ? t("addPiecesOn", { cards, where: listWords(where) }) : cards,
     });
   }
@@ -425,30 +475,40 @@ function Adds(props: { entry: Entry }) {
   const added = useAdded(props.entry);
   if (added.length === 0) return null;
   return (
-    <section class="ext-section card" aria-labelledby="ext-adds" data-part="ext-adds">
+    <section class="ext-section ext-inventory" aria-labelledby="ext-adds" data-part="ext-adds">
       <h2 id="ext-adds">{t("adds")}</h2>
-      <ul class="ext-added">
+      <Group>
         {added.map((a) => (
-          <li key={a.line} class="ext-added-row">
-            <span class="ext-added-icon" aria-hidden="true">
-              <Icon name={a.icon} size={14} />
-            </span>
-            <span class="ext-added-text">
-              <span class="ext-added-line">
-                {a.line}
-                {a.tag && <span class="ext-added-tag">{a.tag}</span>}
+          <GroupRow
+            key={a.link ? `${a.line}:${a.link.href}` : a.line}
+            lead={
+              <span class="ext-added-icon" aria-hidden="true">
+                <Icon name={a.icon} size={16} />
               </span>
-              {a.detail && <span class="ext-added-detail muted">{a.detail}</span>}
-            </span>
-            {a.link && (
-              <a class="ext-onward" href={a.link.href}>
-                {a.link.label}
-                <Icon name="chevron" size={12} />
-              </a>
-            )}
-          </li>
+            }
+            title={a.line}
+            sub={
+              a.tag ? (
+                <>
+                  {a.detail}
+                  {a.detail && " · "}
+                  {a.tag}
+                </>
+              ) : (
+                a.detail
+              )
+            }
+            end={
+              a.link && (
+                <a class="ext-onward" href={a.link.href} aria-label={a.link.name}>
+                  {a.link.label}
+                  <Icon name="chevron" size={12} />
+                </a>
+              )
+            }
+          />
         ))}
-      </ul>
+      </Group>
     </section>
   );
 }
@@ -456,16 +516,19 @@ function Adds(props: { entry: Entry }) {
 function Can(props: { entry: Entry }) {
   const e = props.entry;
   return (
-    <section class="ext-section card" aria-labelledby="ext-can" data-part="ext-can">
+    <section class="ext-section" aria-labelledby="ext-can" data-part="ext-can">
       <h2 id="ext-can">{t("can")}</h2>
-      <p class="ext-tier-line" data-tier={e.trust.tier}>
-        {trustAbout(e.trust)}
-      </p>
-      <ul class="ext-can">
-        {entryCan(e).map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
+      <div class="ext-access">
+        <p class="ext-tier-line" data-tier={e.trust.tier}>
+          <Icon name="shield" size={16} />
+          {trustAbout(e.trust)}
+        </p>
+        <ul class="ext-can">
+          {entryCan(e).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
@@ -492,11 +555,11 @@ function More(props: { pkg: Package; copy?: ExtensionStatus; call: ReturnType<ty
   const priv = usePrivacy();
   const copy = props.copy;
   const rows: [string, ComponentChildren][] = [
-    [t("versionRow"), <span class="mono">{p.version}</span>],
-    [t("sourceRow"), sourceText(p.source) || p.registry],
+    [t("versionRow"), p.version],
+    [t("sourceRow"), priv.text(sourceText(p.source) || p.registry)],
     [t("installedRow"), when(p.installed_at)],
   ];
-  if (p.previous) rows.push([t("previousRow"), <span class="mono">{p.previous.version}</span>]);
+  if (p.previous) rows.push([t("previousRow"), p.previous.version]);
   if (p.rolled_back)
     rows.push([
       t("previousRow"),
@@ -506,7 +569,7 @@ function More(props: { pkg: Package; copy?: ExtensionStatus; call: ReturnType<ty
     [t("checksumRow"), <span class="mono">{p.sha256.slice(0, 16)}</span>],
     [t("idRow"), <span class="mono">{p.id}</span>],
   );
-  if (copy?.pid) rows.push([t("processRow"), <span class="mono">{copy.pid}</span>]);
+  if (copy?.pid) rows.push([t("processRow"), copy.pid]);
   if (copy && copy.restarts > 0) rows.push([t("restartsRow"), copy.restarts]);
   if (copy?.last_error) rows.push([t("lastErrorRow"), priv.text(copy.last_error)]);
   const c = props.call;
@@ -570,7 +633,14 @@ function More(props: { pkg: Package; copy?: ExtensionStatus; call: ReturnType<ty
   );
 }
 
-function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
+function Loaded(props: {
+  entry: Entry;
+  status?: Status;
+  reload: () => void;
+  listError?: string;
+  retryLists: () => void;
+  readingLists: boolean;
+}) {
   const { api, toasts } = useKit();
   const priv = usePrivacy();
   const e = props.entry;
@@ -593,6 +663,11 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
   const installer = useInstaller(done);
   const newest = e.offer?.newest;
   const registry = e.offer?.registry;
+  const source = p
+    ? sourceText(p.source) || (p.registry ? sourceText({ kind: "registry", registry: p.registry }) : "")
+    : registry
+      ? sourceText({ kind: "registry", registry })
+      : "";
   const isProvider = e.kinds.includes("provider");
   const install = (mode: Mode) => {
     if (mode === "update")
@@ -656,6 +731,7 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
           <Button
             size="small"
             variant="primary"
+            icon="refresh"
             disabled={busy}
             busy={installer.busyMode === "update"}
             onClick={() => install("update")}
@@ -720,6 +796,7 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
       <Button
         size="small"
         variant="primary"
+        icon="download"
         disabled={busy}
         busy={installer.busyMode === "install"}
         onClick={() => install("install")}
@@ -750,25 +827,57 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
       data-package={e.id}
       data-state={p ? p.state : "available"}
     >
-      <PageHead title={e.title} actions={actions} />
-      <header class="ext-hero" data-part="ext-hero">
-        <ExtMark entry={e} size="large" />
-        <div class="ext-hero-text">
-          <div class="ext-hero-top">
+      <PageHead title={e.title} />
+      <header class="ext-hero" data-part="ext-hero" data-series={seriesOf(e.id)}>
+        <div class="ext-hero-main">
+          <ExtMark entry={e} size="large" />
+          <div class="ext-hero-text">
             <h2 class="ext-hero-name">{e.title}</h2>
-            <TrustBadge trust={e.trust} />
+            <p class="ext-hero-line">{line.join(" · ")}</p>
+          </div>
+        </div>
+        {e.summary && <p class="ext-hero-summary">{e.summary}</p>}
+        <div class="ext-hero-meta">
+          <dl class="ext-hero-facts">
+            {source && (
+              <div>
+                <dt>{t("source")}</dt>
+                <dd>{priv.text(source)}</dd>
+              </div>
+            )}
+            <div>
+              <dt>{p ? t("installedOn") : t("installsOn")}</dt>
+              <dd>{t("coreComputer")}</dd>
+            </div>
+          </dl>
+          <div class="ext-hero-badges">
+            {e.trust.tier !== "bundled" && <TrustBadge trust={e.trust} />}
             {state ? (
-              <StateChip tone={state.tone}>{state.word}</StateChip>
+              state.tone !== "good" && <StateChip tone={state.tone}>{state.word}</StateChip>
             ) : (
               <StateChip tone="muted">{notInstalledWord()}</StateChip>
             )}
           </div>
-          <p class="ext-hero-line">{line.join(" · ")}</p>
-          {e.summary && <p class="ext-hero-summary">{e.summary}</p>}
         </div>
+        {actions && <div class="ext-hero-actions">{actions}</div>}
       </header>
       {call.error && <Notice tone="danger">{call.error}</Notice>}
       {installer.error && <Notice tone="danger">{installer.error}</Notice>}
+      {props.listError && (
+        <Callout
+          tone="warn"
+          title={t("listFailed")}
+          line={props.listError}
+          actions={
+            <Button size="small" icon="refresh" disabled={props.readingLists} onClick={props.retryLists}>
+              {t("tryAgain")}
+            </Button>
+          }
+        />
+      )}
+      {(props.status?.safe_mode || p?.state === "stopped") && (
+        <Callout tone="warn" title={t("safeMode")} line={t("safeModeLine")} />
+      )}
       {p?.home && <Callout tone="info" title={t("fromHome")} line={t("managedOnHome", { home: p.home })} />}
       {p?.revoked ? (
         <Callout tone="bad" title={t("revokedTitle")} line={p.revoked} />
@@ -804,13 +913,14 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
       </div>
       {p?.enabled && <Cards id={e.id} />}
       {p?.enabled && p.settings && (
-        <section class="ext-section card" aria-label={t("settings")}>
-          <SettingsForm id={e.id} />
+        <section class="ext-section" aria-labelledby="ext-settings-heading">
+          <h2 id="ext-settings-heading">{t("settings")}</h2>
+          <SettingsForm key={p.version} id={e.id} />
         </section>
       )}
       {p && <More pkg={p} copy={copy} call={call} />}
       {!p && (
-        <LinkButton href="#/extensions" variant="ghost">
+        <LinkButton href="#/extensions" variant="ghost" icon="arrowLeft">
           {t("back")}
         </LinkButton>
       )}

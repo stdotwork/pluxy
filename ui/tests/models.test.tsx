@@ -22,6 +22,7 @@ import {
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -162,7 +163,9 @@ function world(
     const m = await mountIn(
       <KitContext.Provider value={kit}>
         <PrivacyContext.Provider value={privacyMasks(opts.privacy ?? false)}>
-          <ModelsPage />
+          <RefreshFrame>
+            <ModelsPage />
+          </RefreshFrame>
         </PrivacyContext.Provider>
       </KitContext.Provider>,
     );
@@ -215,11 +218,22 @@ const inputByLabel = (root: FakeNode, label: string) => {
   if (!found) throw new Error(`no input ${label}`);
   return found;
 };
-const selectByLabel = (root: FakeNode, label: string) => {
-  const found = all(root, "select").find((s) => attr(s, "aria-label") === label);
-  if (!found) throw new Error(`no select ${label}`);
+const comboByLabel = (root: FakeNode, label: string) => {
+  const found = all(root, "button").find(
+    (b) => attr(b, "role") === "combobox" && attr(b, "aria-label") === label,
+  );
+  if (!found) throw new Error(`no combobox ${label}`);
   return found;
 };
+const badgeTexts = (row: FakeNode) =>
+  descend(row)
+    .filter((n) => attr(n, "class") === "models-badge")
+    .map((n) => n.textContent);
+const accountChips = (group: FakeNode) =>
+  descend(group)
+    .filter((n) => attr(n, "data-part") === "model-accounts")
+    .flatMap((list) => all(list, "li"))
+    .map((li) => ({ text: li.textContent, title: attr(li, "title") }));
 const checkboxesLabelled = (root: FakeNode, text: string) =>
   all(root, "label")
     .filter((l) => l.textContent === text)
@@ -236,12 +250,6 @@ const typeIn = async (input: FakeNode, value: string) => {
   await act(async () => {
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-};
-const choose = async (el: FakeNode, value: string) => {
-  await act(async () => {
-    el.value = value;
-    el.dispatchEvent(new Event("change", { bubbles: true }));
   });
 };
 const flip = async (input: FakeNode, checked: boolean) => {
@@ -370,7 +378,7 @@ test("Model names: open editor, add rename keeping display_name, save PATCH body
   });
   const { root } = await w.mount();
   const claudeRow = rowByName(root, "Claude");
-  expect(claudeRow.textContent).toContain("1 renamed");
+  expect(badgeTexts(claudeRow)).toEqual(["1 renamed"]);
 
   await press(buttonByText(claudeRow, "Edit"));
   const dialog = must(all(root, "dialog")[0], "dialog");
@@ -416,7 +424,7 @@ test("Model names: hidden patterns add and save", async () => {
   });
   const { root } = await w.mount();
   const geminiRow = rowByName(root, "Gemini");
-  expect(geminiRow.textContent).toContain("Nothing changed");
+  expect(geminiRow.textContent).toBe("GeminiEdit");
 
   await press(buttonByText(geminiRow, "Edit"));
   const dialog = must(all(root, "dialog")[0], "dialog");
@@ -457,7 +465,11 @@ test("Changes to requests: add a new payload rule with service channel and JSON-
   expect(isDisabled(buttonByText(dialog, "Save"))).toBe(true);
 
   await typeIn(inputByLabel(dialog, "Model pattern"), "claude-*");
-  await choose(selectByLabel(dialog, "AI service"), "claude");
+  await press(comboByLabel(dialog, "AI service"));
+  await press(
+    must(all(dialog, "div").find((d) => attr(d, "role") === "option" && d.textContent === "Claude")),
+  );
+  expect(comboByLabel(dialog, "AI service").textContent).toBe("Claude");
   await typeIn(inputByLabel(dialog, "Field path"), "thinking.budget_tokens");
   await typeIn(inputByLabel(dialog, "Value"), "8192");
   await press(buttonByText(dialog, "Add a field"));
@@ -698,7 +710,10 @@ test("the models your tools can ask for name each account by its name, not its I
   });
   const { root } = await w.mount();
   const group = descend(root).find((n) => attr(n, "data-part") === "model-group");
-  expect(group?.textContent).toContain("Work OpenRouter, acc_unnamed");
+  expect(accountChips(must(group, "group"))).toEqual([
+    { text: "Work OpenRouter", title: "Work OpenRouter" },
+    { text: "acc_unnamed", title: "acc_unnamed" },
+  ]);
   expect(group?.textContent).not.toContain("acc_fa49bf33");
 });
 
@@ -728,9 +743,120 @@ test("in privacy mode the models your tools can ask for mask each account's name
   });
   const { root } = await w.mount();
   const group = descend(root).find((n) => attr(n, "data-part") === "model-group");
-  expect(group?.textContent).toContain("***, bo***@e***.com");
+  expect(accountChips(must(group, "group"))).toEqual([
+    { text: "***", title: "***" },
+    { text: "bo***@e***.com", title: "bo***@e***.com" },
+  ]);
   expect(group?.textContent).not.toContain("@x");
   expect(group?.textContent).not.toContain("bob.jones");
+});
+
+test("a model served by more than two accounts shows two and lists every one, masked, behind a more button", async () => {
+  const w = world({
+    privacy: true,
+    models: [
+      {
+        id: "fake-model",
+        upstream: "fake-model",
+        extension: "pluxy/openai-compatible",
+        accounts: ["acc_a", "acc_b", "acc_c", "acc_d"],
+      },
+    ],
+    answer: (c) =>
+      c.method === "GET" && c.path === "/accounts"
+        ? {
+            status: 200,
+            body: {
+              accounts: [
+                { id: "acc_a", label: "alice@example.com", extension: "pluxy/openai-compatible" },
+                { id: "acc_b", label: "bobby@example.com", extension: "pluxy/openai-compatible" },
+                { id: "acc_c", label: "carol@example.com", extension: "pluxy/openai-compatible" },
+                { id: "acc_d", label: "david@example.com", extension: "pluxy/openai-compatible" },
+              ],
+            },
+          }
+        : undefined,
+  });
+  const { root } = await w.mount();
+  const group = must(
+    descend(root).find((n) => attr(n, "data-part") === "model-group"),
+    "group",
+  );
+  expect(accountChips(group).map((c) => c.text)).toEqual(["al***@e***.com", "bo***@e***.com"]);
+  const more = buttonByLabel(group, "Show 2 more accounts");
+  expect(more.textContent).toBe("+2");
+  expect(attr(more, "aria-expanded")).toBe("false");
+
+  await press(more);
+  expect(attr(more, "aria-expanded")).toBe("true");
+  const pop = must(
+    descend(root).find((n) => attr(n, "aria-label") === "Accounts that serve fake-model"),
+    "accounts popover",
+  );
+  expect(pop.textContent).toContain("4 accounts");
+  expect(accountChips(pop).map((c) => c.text)).toEqual([
+    "al***@e***.com",
+    "bo***@e***.com",
+    "ca***@e***.com",
+    "da***@e***.com",
+  ]);
+  for (const raw of ["alice", "bobby", "carol", "david", "acc_"]) expect(root.textContent).not.toContain(raw);
+});
+
+test("the filter narrows the models by name, alias target, AI service or account, and says when none match", async () => {
+  const w = world({
+    models: [
+      { id: "claude-opus-4", upstream: "claude-opus-4", extension: "pluxy/claude", accounts: ["a1"] },
+      { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
+      { id: "fast", upstream: "gpt-4o-mini", extension: "pluxy/openai-compatible", accounts: ["a2"] },
+      { id: "gpt-4o", upstream: "gpt-4o", extension: "pluxy/openai-compatible", accounts: ["a2"] },
+      { id: "gemini-2.5-pro", upstream: "gemini-2.5-pro", extension: "pluxy/gemini", accounts: ["a3"] },
+      { id: "gemini-2.5-flash", upstream: "gemini-2.5-flash", extension: "pluxy/gemini", accounts: ["a3"] },
+    ],
+    answer: (c) =>
+      c.method === "GET" && c.path === "/accounts"
+        ? {
+            status: 200,
+            body: {
+              accounts: [
+                { id: "a1", label: "Team Claude", extension: "pluxy/claude" },
+                { id: "a2", label: "Work OpenRouter", extension: "pluxy/openai-compatible" },
+                { id: "a3", label: "Home Gemini", extension: "pluxy/gemini" },
+              ],
+            },
+          }
+        : undefined,
+  });
+  const { root } = await w.mount();
+  const shownIds = () =>
+    descend(root)
+      .filter((n) => attr(n, "data-part") === "model-row")
+      .map((row) => must(descend(row).find((n) => attr(n, "class") === "models-id mono")).textContent);
+  const status = () => must(all(root, "p").find((p) => attr(p, "class") === "models-no-match")).textContent;
+  const filter = inputByLabel(root, "Filter models");
+  expect(shownIds()).toHaveLength(6);
+
+  await typeIn(filter, "SONNET");
+  await settle();
+  expect(shownIds()).toEqual(["claude-sonnet-4-5"]);
+
+  await typeIn(filter, "gpt-4o-mini");
+  await settle();
+  expect(shownIds()).toEqual(["fast"]);
+
+  await typeIn(filter, "Gemini");
+  await settle();
+  expect(shownIds()).toEqual(["gemini-2.5-pro", "gemini-2.5-flash"]);
+
+  await typeIn(filter, "team claude");
+  await settle();
+  expect(shownIds()).toEqual(["claude-opus-4", "claude-sonnet-4-5"]);
+  expect(status()).toBe("");
+
+  await typeIn(filter, "llama");
+  await settle();
+  expect(shownIds()).toEqual([]);
+  expect(status()).toBe("No model matches llama.");
 });
 
 test("Model names lists every installed AI service, also one that serves no model yet", async () => {
@@ -742,7 +868,7 @@ test("Model names lists every installed AI service, also one that serves no mode
   });
   const { root } = await w.mount();
   const claudeRow = rowByName(root, "Claude");
-  expect(claudeRow.textContent).toContain("Nothing changed");
+  expect(claudeRow.textContent).toBe("ClaudeEdit");
   expect(root.textContent).not.toContain("No AI services installed yet.");
   expect(root.textContent).not.toContain("acme/theme");
 });
@@ -895,7 +1021,7 @@ test("Model names: save refuses without PATCH when the service changed elsewhere
 
   expect(w.patches()).toHaveLength(1);
   expect(settingsGets).toBe(getsBeforeSave + 1);
-  expect(rowByName(root, "Claude").textContent).toContain("1 renamed · 1 hidden");
+  expect(badgeTexts(rowByName(root, "Claude"))).toEqual(["1 renamed", "1 hidden"]);
 });
 
 test("Changes to requests: empty-name model entries with other conditions are kept, while completely empty entries are dropped", async () => {
@@ -1390,7 +1516,7 @@ test("CAS: another client changes the same service's model names between read an
   );
   expect(isDisabled(buttonByText(dialog, "Save"))).toBe(true);
   await press(buttonByText(dialog, "Cancel"));
-  expect(rowByName(root, "Claude").textContent).toContain("2 renamed");
+  expect(badgeTexts(rowByName(root, "Claude"))).toEqual(["2 renamed"]);
 });
 
 test("CAS: another client changes the same rule between removal read and PATCH, so nothing is overwritten and the list shows the newer value", async () => {
@@ -1705,7 +1831,7 @@ test("Model names: a rename's display name and Show the new name in replies are 
       base_hash: "sha256:1",
     },
   ]);
-  expect(rowByName(root, "Claude").textContent).toContain("1 renamed · 1 renamed in replies");
+  expect(badgeTexts(rowByName(root, "Claude"))).toEqual(["1 renamed", "1 renamed in replies"]);
 });
 
 test("Model names: hidden patterns say what they match among every model the service's accounts know", async () => {
@@ -1779,7 +1905,7 @@ test("Model names: hidden patterns say what they match among every model the ser
   expect(w.patches()).toEqual([
     { extensions: { "pluxy/gemini": { model_alias: [], excluded_models: ["*"] } }, base_hash: "sha256:1" },
   ]);
-  expect(rowByName(root, "Gemini").textContent).toContain("Every model hidden");
+  expect(badgeTexts(rowByName(root, "Gemini"))).toEqual(["Every model hidden"]);
 });
 
 test("a settings write pluxy never answers gives up after 30 seconds, says so, and lets the next save through", async () => {

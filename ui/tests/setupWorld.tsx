@@ -10,6 +10,7 @@ import {
   type SetupPool,
   type SetupSignIn,
 } from "../kit/api";
+import type { EventSignal } from "../kit/events";
 import type { Feature, Host, Method, Reply } from "../kit/host";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, settle } from "./fakeDom";
@@ -164,7 +165,7 @@ export function world(init: WorldInit = {}) {
     if (method === "GET" && path === "/login-methods") {
       return ok({
         extensions: state.setup.picks
-          .filter((p) => p.kind === "provider")
+          .filter((p) => p.kind === "provider" && p.installed)
           .map((p) => ({
             extension: p.id,
             methods: [{ method: "browser", kind: "browser", label: `${p.title} sign-in` }],
@@ -208,7 +209,24 @@ export function world(init: WorldInit = {}) {
   const signedOut = { times: 0 };
   const changed = { times: 0 };
   const firstRun: boolean[] = [];
+  const followers = new Set<{ types: readonly string[]; tell: (signal: EventSignal) => void }>();
+  const emit = async (type: string) => {
+    await act(async () => {
+      for (const { types, tell } of [...followers])
+        if (types.includes(type)) tell({ kind: "event", event: { id: 1, type, at: SCANNED } });
+    });
+    await flush();
+  };
   const kit = {
+    events: {
+      subscribe: (types: readonly string[], tell: (signal: EventSignal) => void) => {
+        const follower = { types, tell };
+        followers.add(follower);
+        return () => {
+          followers.delete(follower);
+        };
+      },
+    },
     host,
     api: api(host),
     unauthorized: () => {
@@ -227,7 +245,7 @@ export function world(init: WorldInit = {}) {
     return m;
   };
   const sent = (method: Method, path: string) => calls.filter((c) => c.method === method && c.path === path);
-  return { calls, state, signedOut, changed, firstRun, prefs, host, mount, sent };
+  return { calls, state, signedOut, changed, firstRun, prefs, host, emit, mount, sent };
 }
 
 export const attribute = (node: FakeNode, name: string) =>
@@ -313,11 +331,10 @@ export async function tick(input: FakeNode, checked: boolean) {
   await flush();
 }
 
-export const pickRows = (root: FakeNode) => withPart(root, "setup-pick");
-export const pickIds = (root: FakeNode) => pickRows(root).map((row) => attribute(row, "data-pick"));
-export function pickRow(root: FakeNode, id: string): FakeNode {
-  const row = pickRows(root).find((r) => attribute(r, "data-pick") === id);
-  if (!row) throw new Error(`no pick ${id}`);
-  return row;
-}
-export const box = (row: FakeNode) => must(all(row, "input")[0], "checkbox");
+export const kindRows = (root: FakeNode) => withPart(root, "setup-provider");
+export const kindIds = (root: FakeNode) => kindRows(root).map((row) => attribute(row, "data-provider"));
+export const kindRow = (root: FakeNode, id: string) =>
+  must(
+    kindRows(root).find((row) => attribute(row, "data-provider") === id),
+    `account kind ${id}`,
+  );

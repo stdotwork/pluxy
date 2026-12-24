@@ -23,7 +23,7 @@ async function open(page: Page, theme: string, appearance: string, size: { width
 }
 
 const scrollToHeading = (page: Page, heading: string) =>
-  page.getByRole("heading", { level: 2, name: heading, exact: true }).evaluate((e) => {
+  page.getByRole("region", { name: heading, exact: true }).evaluate((e) => {
     let pane = e.parentElement;
     while (pane && !/(auto|scroll)/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
     if (pane) pane.scrollTop += e.getBoundingClientRect().top - pane.getBoundingClientRect().top;
@@ -49,11 +49,13 @@ test("Settings opens as a modal on General, with its sections in four groups, an
     })),
   );
   expect(groups).toEqual([
-    { label: "", links: ["General", "Appearance"] },
-    { label: "pluxy", links: ["Routing", "Models", "Logs & history", "Updates"] },
+    { label: "General", links: ["General", "Appearance"] },
+    { label: "Proxy", links: ["Routing", "Models", "Logs & history", "Updates"] },
     { label: "Connections", links: ["Network", "Remote access", "Keys & access", "Devices"] },
-    { label: "", links: ["Config file", "About"] },
+    { label: "Advanced", links: ["Config file", "About"] },
   ]);
+  for (const group of ["General", "Proxy", "Connections", "Advanced"])
+    await expect(modal.getByRole("list", { name: group, exact: true })).toBeVisible();
   await expect(modal.getByRole("link", { name: "General", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
@@ -68,6 +70,28 @@ test("Settings opens as a modal on General, with its sections in four groups, an
   await expect(modal).toHaveCount(0);
   await expect(page).toHaveURL(/#\/usage$/);
   await expect(page.getByRole("heading", { level: 1, name: "Usage" })).toBeVisible();
+});
+
+test("Tab and Shift+Tab go round inside Settings and never reach the page behind it", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "About");
+  const modal = settingsModal(page);
+  const stops = await modal.evaluate((box) => box.querySelectorAll("a[href], button:not(:disabled)").length);
+  for (const key of ["Tab", "Shift+Tab"]) {
+    const seen: string[] = [];
+    for (let i = 0; i < stops + 4; i++) {
+      await page.keyboard.press(key);
+      seen.push(
+        await page.evaluate(() => {
+          const el = document.activeElement;
+          const box = document.querySelector('[data-part="settings"]');
+          return el && box?.contains(el) ? "inside" : (el?.tagName ?? "none");
+        }),
+      );
+    }
+    expect(seen.filter((where) => where !== "inside")).toEqual([]);
+  }
 });
 
 test("Settings search finds a row by a word a CLIProxyAPI user knows, opens its section and points at it", async ({
@@ -137,7 +161,7 @@ for (const theme of THEMES) {
       test(`Appearance fits, and its cards are one size with one gap: ${where}`, async ({ page }) => {
         await open(page, theme, appearance, size);
         await goTo(page, "Appearance");
-        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(3);
+        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(5);
         await fits(page);
         const boxes = await page.locator(".theme-grid .theme-card").evaluateAll((cards) =>
           cards.map((c) => {
@@ -145,7 +169,7 @@ for (const theme of THEMES) {
             return { x: r.x, y: r.y, w: r.width, h: r.height };
           }),
         );
-        expect(boxes).toHaveLength(3);
+        expect(boxes).toHaveLength(5);
         for (const b of boxes) {
           expect(Math.abs(b.w - (boxes[0]?.w ?? 0))).toBeLessThan(1);
           expect(Math.abs(b.h - (boxes[0]?.h ?? 0))).toBeLessThan(1);
@@ -169,7 +193,7 @@ for (const theme of THEMES) {
         }
 
         await page
-          .getByLabel("Theme files", { exact: true })
+          .getByLabel("Choose files", { exact: true })
           .setInputFiles(join(fixtures, "t3-docs-nightfall.json"));
         await expect(page.getByText("Added and turned on Nightfall.")).toBeVisible();
         await expect(page.getByRole("button", { name: "Save theme file", exact: true })).toBeVisible();
@@ -181,7 +205,7 @@ for (const theme of THEMES) {
         await fits(page);
         await shot(page, "themes-removing");
         await page.getByRole("button", { name: "Yes, remove Nightfall", exact: true }).click();
-        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(3);
+        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(5);
       });
     }
   }
@@ -333,10 +357,14 @@ test("Settings search jumps to an Appearance row and the page keeps the gallery,
   await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Appearance");
   await expect(page.getByRole("region", { name: "Layout", exact: true })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Appearance" }).getByRole("radio")).toHaveCount(3);
-  await expect(page.getByText("Light, dark, or whatever your system uses.")).toBeVisible();
+  await page.getByRole("button", { name: "About Appearance", exact: true }).click();
+  await expect(page.locator('[data-part="popover"][role="dialog"]')).toContainText(
+    "Light, dark, or whatever your system uses.",
+  );
+  await page.keyboard.press("Escape");
   await expect(page.locator(".setting-name", { hasText: /^Width$/ })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
-  await expect(page.getByLabel("Theme files", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Choose files", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Or paste a theme file")).toBeVisible();
   await expect(page.getByLabel("Your CSS")).toBeVisible();
   await expect(page.getByRole("searchbox", { name: "Search settings", exact: true })).toBeHidden();

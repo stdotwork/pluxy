@@ -1,5 +1,6 @@
 import { type CoreEvent, isCoreEvent } from "../kit/events";
 import type { CallOptions, Feature, Host, Method, Reply, ReplyError, StreamEnd } from "../kit/host";
+import { isLoopbackHost } from "../kit/loopback";
 import { ndjsonParser } from "./ndjson";
 import { sseParser } from "./sse";
 
@@ -441,6 +442,7 @@ export function browserHost(options?: {
     stream,
     signedIn: () => key !== null,
     async managementRefusal() {
+      if (servedFromLoopback()) return undefined;
       const r = await send("GET", "/status", undefined, undefined);
       return r.status === 403 && r.error?.code === "remote_disabled" ? refusal(r.status, r.error) : undefined;
     },
@@ -492,4 +494,12 @@ export function browserHost(options?: {
     address: window.location.origin,
   };
   return host;
+}
+
+function servedFromLoopback(): boolean {
+  try {
+    return isLoopbackHost(new URL(window.location.origin).hostname);
+  } catch {
+    return false;
+  }
 }
