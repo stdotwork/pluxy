@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type ActiveRequest, problem, type UsageEvent } from "../api";
+import { problem, type UsageEvent } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import {
@@ -30,6 +30,7 @@ import {
   type Filters,
   filtersOf,
   hasFilters,
+  isWanted,
   matchesSearch,
   type Picked,
   queryOf,
@@ -38,7 +39,8 @@ import {
   SAVE_LIMIT,
   searchOf,
   traceMode,
-  useAddressQuery,
+  wantedOf,
+  withRequest,
   withSearch,
 } from "./activity";
 import { FilterChip, type FilterChoice, FilterMenu } from "./activityChips";
@@ -57,6 +59,15 @@ import {
 } from "./requestsLive";
 import { slug } from "./requestsRunning";
 import { dayRuns, isPriced, RequestHeads, RequestsTable } from "./requestsTable";
+import {
+  type KeptView,
+  keptView,
+  type List,
+  newView,
+  recordVisit,
+  type Visit,
+  visitHere,
+} from "./requestsVisit";
 import { ToolMark } from "./tools";
 
 const t = strings("requests", {
@@ -134,14 +145,11 @@ export function endWhen(time: string, now: number = Date.now(), locale?: string)
     : clockText(at, now, locale);
 }
 
-interface List {
-  key: string;
-  rows: UsageEvent[];
-  more: boolean;
-  at: number;
-  found?: boolean;
-  older?: boolean;
-}
+const restoredList = (view: KeptView, revision: number): List | undefined =>
+  view.list && { ...view.list, revision, stale: true };
+
+const topIn = (scroller: HTMLElement, el: HTMLElement) =>
+  el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 
 function focusFirst(targets: readonly (HTMLElement | null | undefined)[], block: ScrollLogicalPosition) {
   for (const target of targets) {
@@ -166,13 +174,18 @@ export function withOlder(newest: Rows, shown: Rows): Rows {
 }
 
 export function RequestsPage() {
-  const { api, unauthorized } = useKit();
+  const { api, host, unauthorized } = useKit();
   const p = usePrivacy();
-  const [query, setQuery] = useAddressQuery();
+  const [visit, setVisit] = useState<Visit>(
+    () => visitHere() ?? { query: new URLSearchParams(), view: newView(), pushed: false },
+  );
+  const memory = keptView(host, visit.view);
+  const { query } = visit;
   const filters = filtersOf(query);
-  const trace = query.get("trace") ?? "";
+  const wanted = wantedOf(query);
+  const want = wanted ? `${wanted.seq ?? ""}/${wanted.trace}` : "";
   const search = searchOf(query);
-  const key = queryOf(filters, trace);
+  const key = queryOf(filters);
   const accounts = useLoad(api.accounts);
   const keys = useLoad(api.clientKeys);
   const packages = useLoad(api.packages);
@@ -180,14 +193,13 @@ export function RequestsPage() {
   const summary = useLoad(() => api.usage("since=30d&bucket=24h"));
   const naming = useNaming(accounts.data?.accounts);
   const requestLog = settings.data?.logs.request_log;
-  const [list, setList] = useState<List>();
+  const [list, setList] = useState(() => restoredList(memory, 0));
   const [failure, setFailure] = useState<string>();
   const [reading, setReading] = useState(true);
   const [older, setOlder] = useState(false);
   const [off, setOff] = useState(false);
-  const [open, setOpen] = useState<number>();
-  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
   const { turn, next, wait, settle } = useTurned();
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(memory.expanded ?? new Set());
   const [stamp, setStamp] = useState(0);
   const latest = useRef(list);
   latest.current = list;
@@ -198,8 +210,12 @@ export function RequestsPage() {
   const grab = useRef(false);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [leaving, setLeaving] = useState(false);
+  const closing = useRef(false);
+  const lastOpen = useRef<number | undefined>(undefined);
+  const listHidden = useRef(false);
+  const newest = useRef(memory.held);
+  const restoring = useRef(memory.list?.key === key);
   const reasonsRead = useSettling();
-  const returnTo = useRef<number | undefined>(undefined);
   const saved = useSave();
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -208,7 +224,50 @@ export function RequestsPage() {
 
   const coreFilter = () => coreFilters(filters, accounts.data?.accounts);
   const everyFailed = filters.failed ? queryOf({ ...filters, reason: undefined }) : "";
-  const [failedSeen, setFailedSeen] = useState<{ key: string; events: UsageEvent[] }>();
+  const [failedSeen, setFailedSeen] = useState(memory.failed);
+  const shown = list?.key === key ? list : undefined;
+  const answer = shown?.answer?.want === want ? shown.answer : undefined;
+  const opened =
+    wanted && shown?.rows.find((e) => (answer?.seq ? e.seq === answer.seq : isWanted(e, wanted)));
+  const open = opened?.seq;
+  const gone = answer !== undefined && answer.seq === undefined;
+  const seek = opened || gone ? "" : want;
+
+  const visitRef = useRef(visit);
+  const leftForSettings = useRef<HTMLElement | undefined>(undefined);
+  const show = (next: Visit) => {
+    visitRef.current = next;
+    setVisit(next);
+  };
+  const arrive = () => {
+    const last = visitRef.current;
+    clearTimeout(leave.current);
+    setLeaving(false);
+    closing.current = false;
+    const next = visitHere(last);
+    if (!next) return;
+    grab.current = false;
+    if (next.view !== last.view) {
+      const back = keptView(host, next.view);
+      setList(restoredList(back, turn));
+      setExpanded(back.expanded ?? new Set());
+      setFailedSeen(back.failed);
+      newest.current = back.held;
+      restoring.current = back.list !== undefined && back.list.key === queryOf(filtersOf(next.query));
+    }
+    show(next);
+  };
+  const arriveRef = useRef(arrive);
+  arriveRef.current = arrive;
+  useEffect(() => {
+    const onHash = () => arriveRef.current();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const go = (next: Visit, how: "push" | "replace") => {
+    recordVisit(next, how);
+    show(next);
+  };
 
   useEffect(() => {
     if (accounts.phase === "loading") return;
@@ -227,7 +286,16 @@ export function RequestsPage() {
 
   useEffect(() => {
     if (accounts.phase === "loading") return;
+    setOlder(false);
+    if (shown?.revision === turn && !seek) {
+      setReading(false);
+      setFailure(undefined);
+      if (shown.stale) void catchUp();
+      settle(turn, true);
+      return;
+    }
     const mine = ++run.current;
+    const landing = !shown || seek !== "";
     arrived.current = [];
     setReading(true);
     setFailure(undefined);
@@ -235,10 +303,10 @@ export function RequestsPage() {
     void (async () => {
       let rows: UsageEvent[];
       let more: boolean;
-      let found: boolean | undefined;
+      let answered: List["answer"];
       let enabled: boolean | undefined;
-      if (trace) {
-        const r = await readDownTo(trace, SHOW, async (before, limit) => {
+      if (wanted) {
+        const r = await readDownTo(wanted, SHOW, async (before, limit) => {
           const reply = await read(before, limit);
           if (reply.body?.enabled === false) enabled = false;
           return reply;
@@ -252,7 +320,8 @@ export function RequestsPage() {
           settle(turn, false);
           return;
         }
-        ({ rows, more, found } = r);
+        ({ rows, more } = r);
+        answered = { want, seq: r.found ? rows[rows.length - 1]?.seq : undefined };
       } else {
         const r = await read(0, SHOW);
         if (mine !== run.current) return;
@@ -278,14 +347,14 @@ export function RequestsPage() {
         key,
         ...(again ? withOlder(newest, again) : newest),
         at: Date.now(),
-        found,
+        revision: turn,
+        answer: answered,
         older: again?.older,
       });
-      if (!again) {
-        grab.current = !!found;
-        const traced = found ? rows[rows.length - 1]?.seq : undefined;
+      if (landing) {
+        const traced = answered?.seq;
+        grab.current = traced !== undefined;
         setExpanded(new Set(traced === undefined ? [] : [traced]));
-        setOpen(traced);
         setStamp((n) => n + 1);
       }
       setReading(false);
@@ -293,8 +362,9 @@ export function RequestsPage() {
     })();
     return () => {
       run.current++;
+      arrived.current = undefined;
     };
-  }, [key, turn, accounts.phase, settle]);
+  }, [key, seek, turn, visit.view, accounts.phase, settle]);
 
   useEffect(() => () => clearTimeout(leave.current), []);
 
@@ -310,7 +380,7 @@ export function RequestsPage() {
     if (why !== undefined || !body) return setFailure(why ?? "");
     setFailure(undefined);
     setOff(body.enabled === false);
-    setList((l) => (l?.key === key ? { ...l, ...caughtUp(l, body), at: Date.now() } : l));
+    setList((l) => (l?.key === key ? { ...l, ...caughtUp(l, body), stale: false, at: Date.now() } : l));
   };
   const following = useCoreEvents(["request.finished"], (signal) => {
     if (signal.kind === "resync") return void catchUp();
@@ -327,7 +397,7 @@ export function RequestsPage() {
     setList((l) => {
       if (l?.key !== key) return l;
       const next = { ...l, rows: withNewer(l.rows, [event]), at: Date.now() };
-      return free && !l.older && !l.found ? trimmed(next) : next;
+      return free && !l.older && !l.answer?.seq ? trimmed(next) : next;
     });
   });
   usePoll(catchUp, FOLLOW_POLL_MS, !following);
@@ -337,54 +407,110 @@ export function RequestsPage() {
     keys.reload();
   });
 
-  useLayoutEffect(() => {
-    if (open === undefined) return;
-    root.current
-      ?.querySelector<HTMLElement>(`[data-seq="${open}"] .req-open`)
-      ?.scrollIntoView?.({ block: "nearest" });
-  }, [open]);
+  const listHides = () =>
+    (root.current?.querySelector<HTMLElement>(".req-split")?.clientWidth ?? Number.POSITIVE_INFINITY) <=
+    PANE_ALONE;
+  const focusPane = () => root.current?.querySelector<HTMLElement>('[data-part="detail"]')?.focus();
+  const rowOf = (seq: number) =>
+    root.current?.querySelector<HTMLElement>(`[data-seq="${seq}"] .req-open`) ?? undefined;
+  const frame = () => root.current?.closest<HTMLElement>("[data-pane]") ?? undefined;
+  const scrollToListTop = (at: number | undefined) => {
+    const scroller = frame();
+    if (!scroller || !listTop) return;
+    scroller.scrollTop = at === undefined ? 0 : scroller.scrollTop + topIn(scroller, listTop) - at;
+  };
 
   useLayoutEffect(() => {
-    const seq = returnTo.current;
-    if (seq === undefined || open !== undefined) return;
-    returnTo.current = undefined;
-    const here = root.current;
+    const before = lastOpen.current;
+    lastOpen.current = open;
+    if (open !== undefined) {
+      listHidden.current = listHides();
+      setExpanded((all) => (all.has(open) ? all : new Set(all).add(open)));
+      if (listHidden.current) focusPane();
+      else if (!restoring.current) rowOf(open)?.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    if (before === undefined || !shown) return;
+    if (listHidden.current) scrollToListTop(memory.listTop);
+    listHidden.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
     focusFirst(
       [
-        here?.querySelector<HTMLElement>(`[data-seq="${seq}"] .req-open`),
-        here?.querySelector<HTMLElement>(".req-open"),
+        rowOf(before),
+        root.current?.querySelector<HTMLElement>(".req-open"),
         document.querySelector<HTMLElement>('[data-part="page-title"]'),
       ],
       "nearest",
     );
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!restoring.current || !listTop) return;
+    const scroller = frame();
+    if (open === undefined || !listHides()) scrollToListTop(memory.listTop);
+    else if (scroller && memory.pane?.seq === open) scroller.scrollTop = memory.pane.scroll;
+    if (open !== undefined && !listHides()) rowOf(open)?.focus({ preventScroll: true });
+    restoring.current = false;
+  }, [visit.view, listTop]);
+
   useEffect(() => {
-    if (!list?.found || !trace) return;
-    const here = root.current;
-    focusFirst(
-      [
-        here?.querySelector<HTMLElement>(`[data-trace="${CSS.escape(trace)}"] .req-open`),
-        here?.querySelector<HTMLElement>('[data-part="detail"]'),
-      ],
-      "center",
-    );
+    const at = leftForSettings.current;
+    if (!at || at.closest("[inert]")) return;
+    leftForSettings.current = undefined;
+    if (at.isConnected) at.focus({ preventScroll: true });
+  });
+
+  const noteSettingsOpened = (e: FocusEvent) => {
+    const { target, relatedTarget: to } = e;
+    if (target instanceof HTMLElement && to instanceof Element && to.closest('[data-part="settings"]'))
+      leftForSettings.current = target;
+  };
+
+  const readScroll = () => {
+    const scroller = frame();
+    if (!scroller || restoring.current) return;
+    if (listTop && listTop.getClientRects().length > 0)
+      memory.listTop = scroller.scrollTop > 0 ? topIn(scroller, listTop) : undefined;
+    else if (open !== undefined) memory.pane = { seq: open, scroll: scroller.scrollTop };
+  };
+  useLayoutEffect(() => {
+    const scroller = frame();
+    readScroll();
+    scroller?.addEventListener("scroll", readScroll, { passive: true });
+    return () => scroller?.removeEventListener("scroll", readScroll);
+  }, [memory, listTop, open]);
+
+  useLayoutEffect(() => {
+    Object.assign(memory, { list, expanded, held: newest.current, failed: failedSeen });
+  });
+
+  useEffect(() => {
+    const seq = list?.answer?.seq;
+    if (seq === undefined || stamp === 0) return;
+    focusFirst([rowOf(seq), root.current?.querySelector<HTMLElement>('[data-part="detail"]')], "center");
   }, [stamp]);
 
-  const shown = list && list.key === key ? list : undefined;
-  const pick = (seq: number | undefined, take: boolean) => {
+  const pick = (seq: number, take: boolean) => {
+    const event = shown?.rows.find((e) => e.seq === seq);
+    if (!event || closing.current) return;
     clearTimeout(leave.current);
     setLeaving(false);
+    readScroll();
     grab.current = take;
-    if (seq !== undefined) setExpanded((all) => new Set(all).add(seq));
-    setOpen(seq);
+    const next = new URLSearchParams(withRequest(query.toString(), event));
+    if (opened) return go({ ...visit, query: next }, "replace");
+    go({ query: next, view: visit.view, pushed: true }, "push");
   };
   const closePane = () => {
-    const seq = open;
+    if (closing.current) return;
     const done = () => {
+      if (visit.pushed) {
+        closing.current = true;
+        history.back();
+        return;
+      }
       setLeaving(false);
-      returnTo.current = seq;
-      setOpen(undefined);
+      go({ ...visit, query: new URLSearchParams(withRequest(query.toString())) }, "replace");
     };
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
     if (still || listHides()) return done();
@@ -392,8 +518,11 @@ export function RequestsPage() {
     setLeaving(true);
     leave.current = setTimeout(done, PANE_MOTION_MS);
   };
+  const setQuery = (next: string) =>
+    go({ query: new URLSearchParams(next), view: newView(), pushed: false }, "replace");
   const setFilters = (next: Filters) => setQuery(withSearch(queryOf(next), search));
-  const setSearch = (next: string) => setQuery(withSearch(queryOf(filters), next));
+  const setSearch = (next: string) =>
+    go({ ...visit, query: new URLSearchParams(withSearch(query.toString(), next)) }, "replace");
   const refresh = () => {
     next();
     accounts.reload();
@@ -524,7 +653,6 @@ export function RequestsPage() {
   const last = shown?.rows[shown.rows.length - 1];
   const oldest = summary.data?.oldest ? Date.parse(summary.data.oldest) : Number.NaN;
   const usageOlder = !!last && !Number.isNaN(oldest) && oldest < Date.parse(last.timestamp);
-  const opened = shown?.rows.find((e) => e.seq === open);
   usePageFrame({ width: opened ? "full" : undefined });
   const seen = failedSeen && failedSeen.key === everyFailed ? failedSeen.events : undefined;
   const reasons = seen ? reasonCounts(seen) : [];
@@ -547,9 +675,8 @@ export function RequestsPage() {
       providerName,
     );
   const searching = search.trim() !== "";
-  const runningNow = useRunning(!recordOff && !trace && !searching && !hasFilters(filters));
-  const newest = useRef<{ key: string; top: number; running: ActiveRequest[] } | undefined>(undefined);
-  if (atTop || newest.current?.key !== key)
+  const runningNow = useRunning(!recordOff && !searching && !hasFilters(filters));
+  if ((atTop && !restoring.current) || newest.current?.key !== key)
     newest.current = shown && { key, top: shown.rows[0]?.seq ?? 0, running: runningNow };
   const held = atTop ? undefined : newest.current;
   const running = held?.running ?? runningNow;
@@ -561,10 +688,10 @@ export function RequestsPage() {
 
   const days = dayRuns(matching);
   const listed = days.flatMap((d) => d.runs.flatMap((r) => r.events));
-  const isExpanded = (run: Run) => run.events.some((e) => expanded.has(e.seq));
+  const isExpanded = (run: Run) => run.events.some((e) => e.seq === open || expanded.has(e.seq));
   const expand = (run: Run, now: boolean) => {
     const seqs = new Set(run.events.map((e) => e.seq));
-    if (!now && open !== undefined && seqs.has(open)) pick(undefined, false);
+    if (!now && open !== undefined && seqs.has(open)) closePane();
     setExpanded((all) => new Set([...all].filter((seq) => !seqs.has(seq)).concat(now ? run.key : [])));
   };
 
@@ -583,10 +710,6 @@ export function RequestsPage() {
     const next = listed[listed.findIndex((e) => e.seq === open) + by];
     if (next) pick(next.seq, true);
   };
-  const focusPane = () => root.current?.querySelector<HTMLElement>('[data-part="detail"]')?.focus();
-  const listHides = () =>
-    (root.current?.querySelector<HTMLElement>(".req-split")?.clientWidth ?? Number.POSITIVE_INFINITY) <=
-    PANE_ALONE;
 
   const table = (
     <TableFrame>
@@ -640,7 +763,7 @@ export function RequestsPage() {
       <StaleNotice
         at={shown.at}
         error={failure}
-        onRetry={older || shown.rows.length === 0 ? refresh : showOlder}
+        onRetry={seek || older || shown.rows.length === 0 ? refresh : showOlder}
       />
     );
     if (shown.rows.length === 0 && running.length === 0) {
@@ -709,7 +832,7 @@ export function RequestsPage() {
     return (
       <>
         {stale}
-        {!shown.found && trace && <Notice tone="muted">{t("gone")}</Notice>}
+        {gone && <Notice tone="muted">{t("gone")}</Notice>}
         <div class="req-split" data-part="requests-split">
           <div ref={setListTop} class="req-top" />
           {newer > 0 && (
@@ -771,7 +894,7 @@ export function RequestsPage() {
   };
 
   return (
-    <div ref={root} class="activity" data-part="activity">
+    <div ref={root} class="activity" data-part="activity" onFocusOut={noteSettingsOpened}>
       <PageHead
         title={t("title")}
         actions={

@@ -65,6 +65,9 @@ pages use the names.
   Identity first (mark, name, plan), facts in fixed columns, actions last. A list that grows by itself
   holds still while it is scrolled: new rows wait behind one “3 new” button. The same thing repeated
   is one row with “×3”, which opens into the single ones.
+- **Details of a row:** the address names the row that is open. Opening it adds one step back, moving
+  between rows adds none, and Back closes it onto the same filters, rows, scroll and focus at any
+  width. Coming back from another page or from Settings finds it still open.
 - **Account in use:** “In use” and “Next” come only from requests core reports and its own route answer. When
   core's answer leaves it open, or a service has one account, say neither.
 - **Meter:** label, a 6 px bar, the percentage left, the reset time. Fill is neutral; amber under 20 %, red
