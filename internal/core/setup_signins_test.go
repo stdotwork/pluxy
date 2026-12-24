@@ -1,12 +1,21 @@
 package core
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/management"
 )
@@ -91,5 +100,96 @@ func TestClaudeCodeSignInNotMovableSaysWhatToDo(t *testing.T) {
 		if tc.goos != "darwin" && strings.Contains(ee.msg, "Keychain") {
 			t.Errorf("signInNotMovable(%s, %s) = %q names the Keychain off macOS", tc.goos, tc.from, ee.msg)
 		}
+	}
+}
+
+const codexSignInAccount = "codex-person_example.invalid-acct-123"
+
+func codexSignIn() string {
+	part := base64.RawURLEncoding.EncodeToString
+	expires := time.Now().Add(10 * 24 * time.Hour).Unix()
+	id := part([]byte(`{"email":"person@example.invalid","https://api.openai.com/auth":{"chatgpt_account_id":"acct-1234567890"}}`))
+	access := part(fmt.Appendf(nil, `{"exp":%d}`, expires))
+	return fmt.Sprintf(`{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{"id_token":"e30.%s.sig","access_token":"e30.%s.sig","refresh_token":"rt-made-up","account_id":"acct-1234567890"}}`, id, access)
+}
+
+func startCodexSignInCore(t *testing.T) (*Core, http.Handler) {
+	t.Helper()
+	extension := t.TempDir()
+	build := exec.Command("go", "build", "-o", filepath.Join(extension, testenv.Exe("pluxy-codex")), "../../extensions/codex")
+	build.Env = clientToolsEnv
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building the Codex extension: %v\n%s", err, out)
+	}
+	manifest, err := os.ReadFile(filepath.Join("..", "..", "extensions", "codex", host.ManifestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(extension, host.ManifestFile), string(manifest))
+	home := connectHome(t)
+	dir := t.TempDir()
+	config, _ := json.Marshal(map[string]any{
+		"listen": "127.0.0.1:0", "client_keys": []string{connectKey}, "management_key": "mgmt-key", "credentials_dir": filepath.Join(dir, "credentials"),
+		"proxy_url": "http://127.0.0.1:9", "models": map[string]any{"catalogue_refresh": false},
+		"extension": map[string]any{"manifest": filepath.Join(extension, host.ManifestFile), "accounts": []any{}},
+	})
+	writeTestFile(t, filepath.Join(dir, "config.json"), string(config))
+	c, err := Start(Options{ConfigPath: filepath.Join(dir, "config.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	h := c.Management()
+	body, _ := json.Marshal(map[string]any{"source": map[string]string{"kind": "folder", "path": clientToolPackage(t, "codex")}, "allow_unverified": true, "enable": true})
+	if rec := manageCall(t, h, http.MethodPost, "/packages", string(body)); rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
+		t.Fatalf("installing the Codex add-on = %d %s", rec.Code, rec.Body)
+	}
+	if err := c.creds.SetLeaseHome(lentHome); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(home, ".codex", "auth.json"), codexSignIn())
+	return c, h
+}
+
+func TestKeepingAnAccountHereWhileItsSignInIsBeingTakenWins(t *testing.T) {
+	c, h := startCodexSignInCore(t)
+
+	c.setup.toolsMu.Lock()
+	used := make(chan *httptest.ResponseRecorder, 1)
+	go func() { used <- manageCall(t, h, http.MethodPost, "/setup/sign-ins/codex/use", "") }()
+	waitUntil(t, "the sign-in's account to be added", func() bool { _, ok := c.creds.Record(codexSignInAccount); return ok })
+	if r, _ := c.creds.Record(codexSignInAccount); r.ToHome != "" {
+		t.Errorf("before Codex is connected the stored account goes to home %q, so it would go there after a crash now", r.ToHome)
+	}
+	left, leave := context.WithCancel(context.Background())
+	leave()
+	if _, err := c.homeBound.moveNow(left, codexSignInAccount); !errors.Is(err, context.Canceled) {
+		t.Errorf("a move whose caller has left = %v, want it to stop waiting for the setup", err)
+	}
+	moved := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		moved <- manageCall(t, h, http.MethodPost, "/accounts/"+codexSignInAccount+"/move-to-home", "")
+	}()
+	again := make(chan *httptest.ResponseRecorder, 1)
+	go func() { again <- manageCall(t, h, http.MethodPost, "/setup/sign-ins/codex/use", "") }()
+	select {
+	case rec := <-moved:
+		t.Errorf("a move was tried before Codex was connected: %d %s", rec.Code, rec.Body)
+	case <-time.After(200 * time.Millisecond):
+	}
+	kept := manageCall(t, h, http.MethodPatch, "/accounts/"+codexSignInAccount, `{"only_here": true}`)
+	c.setup.toolsMu.Unlock()
+
+	if kept.Code != http.StatusOK {
+		t.Fatalf("only_here=true = %d %s", kept.Code, kept.Body)
+	}
+	if rec := <-used; rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"problem"`) {
+		t.Fatalf("use-sign-in = %d %s, want the sign-in taken and Codex connected", rec.Code, rec.Body)
+	}
+	if rec := <-again; rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "already goes through pluxy") {
+		t.Errorf("a second use-sign-in made meanwhile = %d %s, want 404 as Codex goes through pluxy by then", rec.Code, rec.Body)
+	}
+	if r, ok := c.creds.Record(codexSignInAccount); !ok || r.ToHome != "" {
+		t.Fatalf("the account goes to home %q, want it kept here as the person asked meanwhile", r.ToHome)
 	}
 }

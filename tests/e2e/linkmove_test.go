@@ -29,9 +29,8 @@ import (
 )
 
 type moveOut struct {
-	Account string        `json:"account"`
-	Home    mgmt.LinkHome `json:"home"`
-	Error   struct {
+	mgmt.MoveToHomeReply
+	Error struct {
 		Code string `json:"code"`
 	} `json:"error"`
 }
@@ -40,7 +39,7 @@ func moveToHome(t *testing.T, c linkCore, id string) (int, mgmt.MoveToHomeReply,
 	t.Helper()
 	var out moveOut
 	code := manage(t, c.base, http.MethodPost, "/accounts/"+id+"/move-to-home", nil, &out)
-	return code, mgmt.MoveToHomeReply{Account: out.Account, Home: out.Home}, out.Error.Code
+	return code, out.MoveToHomeReply, out.Error.Code
 }
 
 func lendsBack(t *testing.T, home, dev linkCore, id string) {
@@ -772,7 +771,7 @@ func TestATakeOverFromABackupWithoutAPendingMoveGivesTheAccountBack(t *testing.T
 	home.stop()
 
 	r := dev.cli(t, "home", "take-over", backup)
-	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: work") || !strings.Contains(r.stdout, "moves to the old home cancelled, as the backup does not hold them: mine") {
+	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: work") || !strings.Contains(r.stdout, "moves to the old home cancelled, as the backup has no working copy from them: mine") {
 		t.Fatalf("a take-over from a backup that lacks the pending move: %+v", r)
 	}
 	if r := dev.cli(t, "account", "set", "work", "disabled=true"); r.code != 0 {

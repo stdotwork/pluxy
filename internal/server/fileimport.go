@@ -60,7 +60,7 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 				options[k] = t
 			}
 		}
-		reply, ierr := m.ImportFile(r.Context(), name, data, options, time.Time{})
+		reply, ierr := m.ImportFile(r.Context(), name, data, options, nil)
 		if ierr != nil {
 			respond.JSON(w, ierr.Status, ierr.Body)
 			return
@@ -80,7 +80,11 @@ func importError(status int, code, msg string) *ImportError {
 	return &ImportError{Status: status, Body: management.ErrorBody{Error: management.ErrorDetail{Code: code, Message: msg}}}
 }
 
-func (m *Management) ImportFile(ctx context.Context, name string, data []byte, given map[string]string, keepIssuedAfter time.Time) (map[string]any, *ImportError) {
+type SetupImport struct {
+	KeepIssuedAfter time.Time
+}
+
+func (m *Management) ImportFile(ctx context.Context, name string, data []byte, given map[string]string, setup *SetupImport) (map[string]any, *ImportError) {
 	methods := m.creds.FileMethods(name)
 	switch {
 	case len(methods) == 0:
@@ -109,7 +113,7 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 	if le != nil {
 		return nil, fileRefusal(le)
 	}
-	id := fa.ID
+	id, onlyHere := fa.ID, given["only_here"] == "true"
 	if _, ok := m.configured(id); ok {
 		return nil, importError(http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config", id))
 	}
@@ -132,8 +136,19 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 			return nil, importError(http.StatusBadGateway, llm.CodeExtensionProtocol, fmt.Sprintf(
 				"extension %s read the file into account %q, then into %q", method.Extension, id, fa.ID))
 		}
-		if !keepIssuedAfter.IsZero() && existing.Usable() && existing.IssuedAt.After(keepIssuedAfter) {
+		if setup != nil && !setup.KeepIssuedAfter.IsZero() && existing.Usable() && existing.IssuedAt.After(setup.KeepIssuedAfter) {
+			if onlyHere {
+				if _, err := m.creds.SetOnlyHere(id, true); err != nil {
+					return nil, credImportError(err)
+				}
+			}
 			return map[string]any{"status": "ok", "account": id, "kept": true}, nil
+		}
+		if setup != nil && existing.Moving != nil && (onlyHere || existing.ToHome == "") {
+			return nil, importError(http.StatusConflict, "conflict", fmt.Sprintf(
+				"account %q is on its way to your home, which may have it already, so pluxy did not take this newer sign-in: that would cancel the move. "+
+					"The move finishes once this pluxy reaches that home and the home confirms it; then try again. "+
+					"To keep the account on this computer instead, cancel the move by signing in with pluxy account login %s, and remove the account on the home if it is there", id, id))
 		}
 	}
 	req := cred.LoginRequest{
@@ -143,7 +158,8 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 		Input:     input,
 		Label:     fa.Label,
 		Reauth:    existing != nil,
-		OnlyHere:  given["only_here"] == "true",
+		OnlyHere:  onlyHere,
+		HoldHere:  setup != nil,
 	}
 	if existing != nil {
 		req.Registration = existing.Registration
@@ -169,6 +185,9 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 		reply[k] = v
 	}
 	reply["status"], reply["account"] = "ok", id
+	if l.MoveCancelled {
+		reply["move_cancelled"] = true
+	}
 	return reply, nil
 }
 

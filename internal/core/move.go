@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -64,7 +65,7 @@ func (c *Core) moveAccountToHome(ctx context.Context, id string, start func(id, 
 		return management.MoveToHomeReply{}, link.ErrNotLinked
 	}
 	if rec, ok := c.creds.Record(id); ok && rec.Home == s.Home.CoreID {
-		return management.MoveToHomeReply{Account: id, Home: *s.Home}, nil
+		return management.MoveToHomeReply{Account: cmp.Or(rec.HomeID, id), AccountHere: rec.ID, Home: *s.Home}, nil
 	}
 	if s.Connection != management.ConnectionOnline {
 		return management.MoveToHomeReply{}, fmt.Errorf("%w: the home is not online, so nothing was moved", link.ErrUnreachable)
@@ -210,7 +211,8 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 	}
 	c.homeBound.tookIt(rec, home.CoreID)
 	lease, _ := c.lender.lease(ctx, rec)
-	switch err := c.creds.HandOver(id, move, homeID, lease); {
+	here, err := c.creds.HandOver(id, move, homeID, lease)
+	switch {
 	case errors.Is(err, cred.ErrNotFound):
 		c.node.LeasesAgain()
 		return management.MoveToHomeReply{}, fmt.Errorf("%w: it was removed here while it moved; the home %s has it as %s and lends it back", err, home.Name, homeID)
@@ -225,7 +227,7 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 	c.node.LeasesAgain()
 	time.AfterFunc(cred.HandoverWait, c.node.LeasesAgain)
 	log.Printf("link: account %s moved to home %s as %s", name, home.Name, homeID)
-	return management.MoveToHomeReply{Account: homeID, Home: home}, nil
+	return management.MoveToHomeReply{Account: homeID, AccountHere: here, Home: home}, nil
 }
 
 func (c *Core) abortMove(id, move, name string) {

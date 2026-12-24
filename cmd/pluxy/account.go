@@ -1082,7 +1082,7 @@ func (x *invocation) loginEnded(l management.Login, body []byte, done string) er
 		if !x.json {
 			x.printf("account %s %s\n", x.cell(accountShown(l.Account, l.Name)), done)
 			if l.MoveCancelled {
-				x.printf("its pending move to your home was cancelled: this pluxy keeps the new sign-in and refreshes it\n")
+				x.printf("%s\n", moveCancelled)
 			}
 			if l.ToHome {
 				x.printf("it goes to your home by itself, which lends it to this computer and your others (--only-here keeps an account on this computer)\n")
@@ -1438,6 +1438,10 @@ func runAccountRefresh(x *invocation) error {
 func runAccountMoveToHome(x *invocation) error {
 	var r management.MoveToHomeReply
 	return x.call(http.MethodPost, accountPath(x.args[0])+"/move-to-home", nil, nil, &r, func() {
+		if r.AccountHere != "" && r.AccountHere != r.Account {
+			x.printf("account %s moved to your home %s, which has it as %s; it is lent back to this pluxy as %s, since %s is another account here\n", x.args[0], r.Home.Name, r.Account, r.AccountHere, r.Account)
+			return
+		}
 		x.printf("account %s moved to your home %s as %s; it is lent back to this pluxy\n", x.args[0], r.Home.Name, r.Account)
 	})
 }
@@ -1646,8 +1650,9 @@ func runAccountImport(x *invocation) error {
 			return err
 		}
 		var r struct {
-			Account string `json:"account"`
-			Email   string `json:"email"`
+			Account       string `json:"account"`
+			Email         string `json:"email"`
+			MoveCancelled bool   `json:"move_cancelled"`
 		}
 		body, err := x.client.CallForm(x.ctx, http.MethodPost, "/codex/import", nil, form, &r)
 		if err != nil {
@@ -1657,6 +1662,9 @@ func runAccountImport(x *invocation) error {
 			return x.writeBody(body)
 		}
 		x.printf("account %s imported: %s; Codex keeps its own copy, so sign out of Codex or point it at pluxy\n", x.cell(r.Account), x.cell(dash(r.Email)))
+		if r.MoveCancelled {
+			x.printf("%s\n", moveCancelled)
+		}
 		return nil
 	}
 	if path == "-" {
@@ -1686,6 +1694,8 @@ func runAccountImport(x *invocation) error {
 		}
 	})
 }
+
+const moveCancelled = "its pending move to your home was cancelled: this pluxy keeps the new sign-in and refreshes it"
 
 func codexSignIn(raw []byte) bool {
 	var f struct {

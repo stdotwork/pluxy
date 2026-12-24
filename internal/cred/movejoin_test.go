@@ -3,6 +3,7 @@ package cred
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"testing"
@@ -150,17 +151,56 @@ func TestAMoveOfAnotherAccountWithTheSameEmailAddsIt(t *testing.T) {
 	}
 }
 
-func TestATakeOverEndsAPendingMoveWhoseAccountTheHomeKeptUnderAnotherID(t *testing.T) {
-	renewed := signInOf("work", "refresh-renewed", time.Now())
-	off := renewed
+func homesCopyAfter(t *testing.T, moves ...string) Record {
+	t.Helper()
+	home, _ := emptyManager(t, &fakeProvider{}, Options{})
+	if _, err := home.Create(signInOf("work", "refresh-home", time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	for _, move := range moves {
+		if id, err := home.AcceptMove("device-of-"+move, move, signInOf("mine", "refresh-"+move, time.Now().Add(-time.Hour))); err != nil || id != "work" {
+			t.Fatalf("the home took %s as %q, %v; want work", move, id, err)
+		}
+	}
+	rec, _ := home.Record("work")
+	return rec
+}
+
+func TestATakeOverEndsAPendingMoveOnlyWhenTheBackupShowsItWasTaken(t *testing.T) {
+	joined := homesCopyAfter(t, "move-a")
+	off := joined
 	off.Disabled = true
+	sameToken := signInOf("work", "refresh-device", time.Now().Add(-240*time.Hour))
+	sameTokenOff := sameToken
+	sameTokenOff.Disabled = true
+	needsLogin := func(r Record) Record { r.State, r.Reason = StateReauth, "invalid_grant"; return r }
+	onHold := func(r Record) Record { r.State, r.Reason = StateHeld, "closed"; return r }
+	as := func(id string, r Record) Record { r.ID = id; return r }
+	onlyMine := map[string]string{"mine": "refresh-device"}
+	onlyWork := map[string]string{"work": "refresh-device"}
+	sameID := signInOf("mine", "refresh-home", time.Now().Add(-240*time.Hour))
+	home := map[string]string{"work": "refresh-home"}
+	both := map[string]string{"work": "refresh-home", "mine": "refresh-device"}
 	for name, c := range map[string]struct {
-		backup Record
-		want   map[string]string
+		backup    Record
+		want      map[string]string
+		noneWorks bool
 	}{
-		"the backup names the move":                      {backupOf(renewed, "move-a"), map[string]string{"work": "refresh-renewed"}},
-		"another device's move joined it since":          {backupOf(renewed, "move-b"), map[string]string{"work": "refresh-renewed"}},
-		"the home's is turned off and took no such move": {off, map[string]string{"work": "refresh-renewed", "mine": "refresh-device"}},
+		"the backup names the move":                                {backup: joined, want: home},
+		"the backup names the move, and the home's was turned off": {backup: off, want: home, noneWorks: true},
+		"other devices' moves joined it since":                     {backup: homesCopyAfter(t, "move-a", "move-b", "move-c"), want: home},
+		"the backup names only another device's move":              {backup: homesCopyAfter(t, "move-b"), want: both},
+		"the backup is older than every move":                      {backup: homesCopyAfter(t), want: both},
+		"the backup holds the very same sign-in":                   {backup: sameToken, want: map[string]string{"work": "refresh-device"}},
+		"the backup holds the same sign-in, turned off":            {backup: sameTokenOff, want: onlyWork},
+		"it took the move, but needs a new sign-in":                {backup: needsLogin(joined), want: both},
+		"it took the move and later ones, but is on hold":          {backup: onHold(homesCopyAfter(t, "move-a", "move-b")), want: both},
+		"same ID: it took the move":                                {backup: as("mine", joined), want: map[string]string{"mine": "refresh-home"}},
+		"same ID: it took the move, but needs a new sign-in":       {backup: as("mine", needsLogin(joined)), want: onlyMine},
+		"same ID: it took the move, but is on hold":                {backup: as("mine", onHold(joined)), want: onlyMine},
+		"the very same sign-in needs a new one":                    {backup: needsLogin(sameToken), want: onlyWork, noneWorks: true},
+		"same ID: the very same sign-in, turned off":               {backup: as("mine", sameTokenOff), want: onlyMine},
+		"an older backup holds the user under the same ID":         {backup: sameID, want: map[string]string{"mine": "refresh-device"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, _ := emptyManager(t, &fakeProvider{}, Options{})
@@ -175,21 +215,106 @@ func TestATakeOverEndsAPendingMoveWhoseAccountTheHomeKeptUnderAnotherID(t *testi
 				if err != nil {
 					t.Fatal(err)
 				}
-				if ids, err := m.TakeOver(p); err != nil || len(ids) != 1 || ids[0] != "work" {
-					t.Fatalf("TakeOver = %v, %v; want work", ids, err)
+				if ids, err := m.TakeOver(p); err != nil || len(ids) != 1 || ids[0] != c.backup.ID {
+					t.Fatalf("TakeOver = %v, %v; want %s", ids, err, c.backup.ID)
 				}
+				if _, err := m.AbortMoves("", "this pluxy is a home now"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, tokens, usable := map[string]string{}, map[string]bool{}, false
+			for _, r := range m.Records() {
+				got[r.ID] = r.Credential.RefreshToken
+				usable = usable || r.Usable()
+				if tokens[r.Credential.RefreshToken] {
+					t.Errorf("two accounts renew %s", r.Credential.RefreshToken)
+				}
+				tokens[r.Credential.RefreshToken] = true
+				if r.Usable() && !m.Refreshable(r) {
+					t.Errorf("%s is not renewed here after the take-over: %+v", r.ID, r)
+				}
+			}
+			if !maps.Equal(got, c.want) {
+				t.Fatalf("after the take-over this pluxy has %v, want %v", got, c.want)
+			}
+			if usable == c.noneWorks {
+				t.Errorf("an account works here after the take-over: %v, want %v", usable, !c.noneWorks)
+			}
+		})
+	}
+}
+
+func TestATakeOverFromABackupWithASpentTokenKeepsTheSignInThatWorks(t *testing.T) {
+	for _, id := range []string{"work", "mine"} {
+		t.Run("the backup has it as "+id, func(t *testing.T) {
+			m, _ := emptyManager(t, &fakeProvider{used: map[string]bool{"refresh-spent": true}}, Options{})
+			if _, err := m.Create(signInOf("mine", "refresh-device", time.Now().Add(-time.Hour))); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.StartMove("mine", "home-1", "move-a"); err != nil {
+				t.Fatal(err)
+			}
+			p, err := m.PlanTakeOver([]Record{signInOf(id, "refresh-spent", time.Now().Add(-240*time.Hour))}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.TakeOver(p); err != nil {
+				t.Fatal(err)
 			}
 			if _, err := m.AbortMoves("", "this pluxy is a home now"); err != nil {
 				t.Fatal(err)
 			}
-			got := map[string]string{}
 			for _, r := range m.Records() {
-				got[r.ID] = r.Credential.RefreshToken
+				_, err := m.Refresh(context.Background(), r.ID)
+				if r.ID == "mine" && err != nil {
+					t.Errorf("renewing the device's own sign-in: %v", err)
+				}
 			}
-			if !maps.Equal(got, c.want) {
-				t.Fatalf("after the take-over this pluxy renews %v, want %v", got, c.want)
+			if rec, ok := m.Record("mine"); !ok || !rec.Usable() {
+				t.Fatalf("the device's working sign-in: %+v, kept %v; want it usable", rec, ok)
 			}
 		})
+	}
+}
+
+func TestATakeOverMatchesAPausedMoveOfAnAccountThatNamesNoUser(t *testing.T) {
+	m, _ := emptyManager(t, &fakeProvider{}, Options{})
+	if _, err := m.Create(ownSignIn("mine", "refresh-device")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.StartMove("mine", "home-1", "move-a"); err != nil {
+		t.Fatal(err)
+	}
+	backup := backupOf(ownSignIn("mine", "refresh-home"), "move-a")
+	backup.State = StateReauth
+	p, err := m.PlanTakeOver([]Record{backup}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.TakeOver(p); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := m.Record("mine"); !rec.Usable() || rec.Credential.RefreshToken != "refresh-device" {
+		t.Fatalf("mine after the take-over: %+v; want the device's sign-in", rec)
+	}
+}
+
+func TestTheMovesAnAccountTookOutliveARestart(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "credentials")
+	m := managerIn(t, FileBackend{Dir: dir})
+	if _, err := m.Create(signInOf("work", "refresh-home", time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	const more = 3
+	for i := range maxEarlierMoves + 1 + more {
+		if _, err := m.AcceptMove("device-1", fmt.Sprint("move-", i), signInOf("mine", "refresh-device", time.Now().Add(-time.Hour))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.Close()
+	rec, _ := managerIn(t, FileBackend{Dir: dir}).Record("work")
+	if len(rec.EarlierMoves) != maxEarlierMoves || rec.tookMove(fmt.Sprint("move-", more-1)) || !rec.tookMove(fmt.Sprint("move-", more)) || !rec.tookMove(fmt.Sprint("move-", maxEarlierMoves+more)) {
+		t.Fatalf("the account names %d earlier moves, from %v; want the newest %d and its last", len(rec.EarlierMoves), rec.EarlierMoves[:1], maxEarlierMoves)
 	}
 }
 
@@ -293,7 +418,7 @@ func TestAnAccountHandedOverUnderAnotherIDGoesOnceTheHomesArrives(t *testing.T) 
 		t.Fatal(err)
 	}
 	lease := lent("mine").Credential
-	if err := m.HandOver("mine", "move-a", "work", &lease); err != nil {
+	if _, err := m.HandOver("mine", "move-a", "work", &lease); err != nil {
 		t.Fatal(err)
 	}
 	if errs := m.SetLeased("home-1", nil, nil); len(errs) != 0 {

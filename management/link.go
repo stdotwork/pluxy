@@ -307,8 +307,9 @@ func LinkRequestPath(id, verb string) string {
 }
 
 type MoveToHomeReply struct {
-	Account string   `json:"account"`
-	Home    LinkHome `json:"home"`
+	Account     string   `json:"account"`
+	AccountHere string   `json:"account_here,omitempty"`
+	Home        LinkHome `json:"home"`
 }
 
 type TakeOverRequest struct {

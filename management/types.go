@@ -896,6 +896,7 @@ type SignInMoved struct {
 	Account   string            `json:"account"`
 	Connected *ClientConnection `json:"connected,omitempty"`
 	Problem   string            `json:"problem,omitempty"`
+	Note      string            `json:"note,omitempty"`
 }
 
 type SetupImport struct {

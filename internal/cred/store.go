@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ type Record struct {
 	ID            string              `json:"id"`
 	Extension     string              `json:"extension"`
 	Home          string              `json:"home,omitempty"`
+	HomeID        string              `json:"home_id,omitempty"`
 	ToHome        string              `json:"to_home,omitempty"`
 	PublicID      string              `json:"public_id,omitempty"`
 	Registration  string              `json:"registration"`
@@ -47,6 +49,7 @@ type Record struct {
 	Renewing      *Renewing           `json:"renewing,omitempty"`
 	Moving        *Moving             `json:"moving,omitempty"`
 	MovedFrom     *MovedFrom          `json:"moved_from,omitempty"`
+	EarlierMoves  []string            `json:"earlier_moves,omitempty"`
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
 	IssuedAt      time.Time           `json:"issued_at,omitzero"`
@@ -76,7 +79,37 @@ type TakenMove struct {
 	At      time.Time `json:"at"`
 }
 
-const maxTakenMoves = 1024
+type KeptID struct {
+	Home      string            `json:"home"`
+	HomeID    string            `json:"home_id"`
+	ID        string            `json:"id"`
+	Extension string            `json:"extension"`
+	Identity  map[string]string `json:"identity,omitempty"`
+}
+
+const (
+	maxTakenMoves   = 1024
+	maxEarlierMoves = 256
+)
+
+func (r Record) idAtHome() string {
+	if r.HomeID != "" {
+		return r.HomeID
+	}
+	return r.ID
+}
+
+func (r Record) tookMove(move string) bool {
+	return r.MovedFrom != nil && r.MovedFrom.Move == move || slices.Contains(r.EarlierMoves, move)
+}
+
+func (r *Record) takeMove(from MovedFrom) {
+	if r.MovedFrom != nil {
+		moves := append(slices.Clone(r.EarlierMoves), r.MovedFrom.Move)
+		r.EarlierMoves = moves[max(0, len(moves)-maxEarlierMoves):]
+	}
+	r.MovedFrom = &from
+}
 
 func (r Record) cleanReason() string {
 	if r.Reason == "" {
@@ -141,6 +174,8 @@ type Backend interface {
 	Delete(id string) error
 	LoadMoves() ([]TakenMove, error)
 	SaveMoves([]TakenMove) error
+	LoadKeptIDs() ([]KeptID, error)
+	SaveKeptIDs([]KeptID) error
 }
 
 var (
@@ -174,6 +209,7 @@ type Store struct {
 	unsaved map[string]bool
 	broken  []Broken
 	moves   []TakenMove
+	keptIDs []KeptID
 	lost    error
 	now     func() time.Time
 	shape   func(extension string) *protocol.CredentialShape
@@ -235,6 +271,9 @@ func load(b Backend) (*Store, error) {
 	if s.moves, err = b.LoadMoves(); err != nil {
 		s.lost = err
 		log.Printf("error: %v; until it is fixed or removed, this pluxy takes no account its devices move to it and removes none they moved here", err)
+	}
+	if s.keptIDs, err = b.LoadKeptIDs(); err != nil {
+		log.Printf("error: %v; a moved account whose ID on the home is another account's here may not come back once the home stops lending it", err)
 	}
 	return s, nil
 }
@@ -514,6 +553,43 @@ func (s *Store) keepMoveLocked(r Record) error {
 		return err
 	}
 	s.moves = next
+	return nil
+}
+
+func (s *Store) KeepID(r Record) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := KeptID{Home: r.Home, HomeID: r.HomeID, ID: r.ID, Extension: r.Extension, Identity: r.Identity}
+	next := slices.DeleteFunc(slices.Clone(s.keptIDs), func(k KeptID) bool { return k.Home == r.Home && k.HomeID == r.HomeID })
+	return s.saveKeptIDsLocked(append(next, kept))
+}
+
+func (s *Store) KeptID(home string, lent Record) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range s.keptIDs {
+		if k.Home == home && k.HomeID == lent.ID && k.Extension == lent.Extension && maps.EqualFunc(k.Identity, lent.Identity, strings.EqualFold) {
+			return k.ID, true
+		}
+	}
+	return "", false
+}
+
+func (s *Store) KeepIDsOnlyOf(home string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := slices.DeleteFunc(slices.Clone(s.keptIDs), func(k KeptID) bool { return k.Home != home })
+	if len(next) == len(s.keptIDs) {
+		return nil
+	}
+	return s.saveKeptIDsLocked(next)
+}
+
+func (s *Store) saveKeptIDsLocked(next []KeptID) error {
+	if err := s.b.SaveKeptIDs(next); err != nil {
+		return err
+	}
+	s.keptIDs = next
 	return nil
 }
 
