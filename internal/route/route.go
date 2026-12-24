@@ -1672,8 +1672,8 @@ func refusedError(model, pin string, reason *llm.Error, check, now time.Time) *l
 		msg = noAccountServes(model, pin) + ": pluxy took it out, because its provider kept refusing it"
 	}
 	msg += "; fix it with the provider, then run pluxy account enable"
-	if check.After(now) {
-		msg += fmt.Sprintf(" (pluxy checks again in %s)", llm.WholeSeconds(check.Sub(now)))
+	if left := TimeLeft(check, now); left > 0 {
+		msg += fmt.Sprintf(" (pluxy checks again in %s)", llm.WholeSeconds(left))
 	}
 	if reason.Message != "" {
 		msg += ". The provider said: " + reason.Message
