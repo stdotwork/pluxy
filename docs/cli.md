@@ -772,8 +772,14 @@ prints the account that now holds the sign-in, the tool it connected, and any st
 On a computer linked to a home a new account then goes to the home; `--only-here` keeps it here. An account
 pluxy already had goes to the home only if it was going there before, and `--only-here` keeps it here too,
 unless the home already has it (exit 6). A new account whose tool could not be connected stays here, also when
-the command is run again; the command then says how to send it. While a move of the account to the home is
-pending, a newer sign-in is refused (exit 6), and the message says how to finish or cancel the move.
+the command is run again; the command then says how to send it. One that was going to the home before still
+goes when its tool could not be connected; the command says so, how to keep it here, and how to connect the tool
+once the home has it. While a move of the account to the home is
+pending, a newer sign-in is refused (exit 6), and the message says how to finish or cancel the move. When the tool
+is signed in to another account while the command runs, pluxy keeps the first account, does not take the other or
+change its sign-in file, and says to run the command again for the other one. When the tool is signed out or given an
+API key while the command runs, or its sign-in file cannot be used any more, pluxy keeps the account and says to
+connect the tool with `pluxy tool connect`.
 
 ### `pluxy setup scan`
 

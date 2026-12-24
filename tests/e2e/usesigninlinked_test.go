@@ -74,6 +74,13 @@ func (c *linkedSignInCore) takes(t *testing.T, onlyHere bool) mgmt.SignInMoved {
 	return out
 }
 
+func (c *linkedSignInCore) takesWithNote(t *testing.T, want string) {
+	t.Helper()
+	if out := c.takes(t, false); (out.Note == "") != (want == "") || !strings.Contains(out.Note, want) {
+		t.Errorf("the note after Codex was connected is %q, want %q", out.Note, want)
+	}
+}
+
 func (c *linkedSignInCore) writeOlderAuth(t *testing.T, b []byte) {
 	t.Helper()
 	c.writeAuth(t, b)
@@ -142,7 +149,7 @@ func TestUsingANewerSignInKeepsWhereItsAccountWasGoing(t *testing.T) {
 	dev.wantOnlyHere(t, false, "a new sign-in")
 
 	dev.writeNewerAuth(t, "second")
-	dev.takes(t, false)
+	dev.takesWithNote(t, "")
 	dev.wantOnlyHere(t, false, "a newer sign-in to an account waiting for the home")
 
 	dev.writeNewerAuth(t, "third")
@@ -153,7 +160,7 @@ func TestUsingANewerSignInKeepsWhereItsAccountWasGoing(t *testing.T) {
 		t.Fatalf("pluxy account set only_here=true: %+v", r)
 	}
 	dev.writeNewerAuth(t, "fourth")
-	dev.takes(t, false)
+	dev.takesWithNote(t, "stays on this computer")
 	dev.wantOnlyHere(t, true, "a newer sign-in to an account the person kept here")
 
 	if r := dev.cli(t, "account", "set", usedSignInAccount, "only_here=false"); r.code != 0 {
@@ -180,7 +187,9 @@ func TestUsingASignInOnlyHereKeepsItsAccountOnThisComputer(t *testing.T) {
 	dev.wantOnlyHere(t, false, "before the person keeps it here")
 
 	dev.writeOlderAuth(t, codexAuthJSON("older"))
-	dev.failsToConnect(t, true)
+	if out := dev.failsToConnect(t, true); out.Note != "" {
+		t.Errorf("the note for an account kept here as asked is %q, want none", out.Note)
+	}
 	dev.wantOnlyHere(t, true, "an older sign-in used with only_here, with Codex not connected")
 	if r := dev.cli(t, "account", "set", usedSignInAccount, "only_here=false"); r.code != 0 {
 		t.Fatalf("pluxy account set only_here=false: %+v", r)
@@ -287,9 +296,52 @@ func TestUsingANewerSignInDoesNotCancelAPendingMove(t *testing.T) {
 	}
 	dev.writeAuth(t, newer)
 
+	dev.writeOlderAuth(t, codexAuthJSON("older"))
+	if out := dev.failsToConnect(t, false); !strings.Contains(out.Note, "was sent to your home, which has not confirmed it yet") || strings.Contains(out.Note, "only_here") {
+		t.Errorf("the note for an account whose move is pending is %q, want that it was sent, and no way to keep it here", out.Note)
+	}
+	dev.writeAuth(t, newer)
+
 	front.fail.Store("")
 	home.stop()
 	home.start(t)
 	lendsBack(t, home.linkCore, dev.linkCore, usedSignInAccount)
 	dev.takes(t, false)
+}
+
+func TestAFailedSetupSaysThatTheAccountStillGoesHomeAndHowToGoOn(t *testing.T) {
+	t.Parallel()
+	home, dev := linkedSignInCoresWithTheHomeAway(t)
+	dev.writeAuth(t, codexAuthJSON("first"))
+	dev.takes(t, false)
+
+	dev.writeNewerAuth(t, "second")
+	dev.codexAddOn(t, "disable")
+	r := dev.cli(t, "setup", "use-sign-in", "codex")
+	dev.codexAddOn(t, "enable")
+	if r.code != 0 || strings.Contains(r.stdout, "stays on this computer;") {
+		t.Fatalf("pluxy setup use-sign-in codex with the Codex add-on off: %+v", r)
+	}
+	for _, want := range []string{
+		"could not point codex at pluxy", "run pluxy setup use-sign-in codex again",
+		"account " + usedSignInAccount + " is still set to go to your home, though codex is not connected: your home ", "cannot be reached now",
+		"pluxy tool connect codex", "pluxy account set " + usedSignInAccount + " only_here=true",
+	} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("the command does not say %q:\n%s", want, r.stdout)
+		}
+	}
+
+	home.start(t)
+	lendsBack(t, home.linkCore, dev.linkCore, usedSignInAccount)
+	dev.writeNewerAuth(t, "renewed by codex")
+	if r := dev.cli(t, "tool", "connect", "codex"); r.code != 0 {
+		t.Fatalf("pluxy tool connect codex once the home has the account: %+v", r)
+	}
+	if b, err := os.ReadFile(dev.authPath()); err != nil || !strings.Contains(string(b), `"apikey"`) {
+		t.Fatalf("auth.json after pluxy tool connect codex = %q, %v; want Codex sending pluxy's key", b, err)
+	}
+	if got := dev.sources(t)[usedSignInAccount]; got != "home" {
+		t.Fatalf("the account is %q after Codex was connected, want home", got)
+	}
 }
