@@ -68,7 +68,7 @@ func handOver(t *testing.T, m *Manager, id string) {
 		t.Fatal(err)
 	}
 	lease := lent(id).Credential
-	if err := m.HandOver(id, "move-a", &lease); err != nil {
+	if _, err := m.HandOver(id, "move-a", id, &lease); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -125,7 +125,7 @@ func TestHandingOverAnAccountOfAHomeNoLongerLinkedRemovesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	lease := lent("mine").Credential
-	if err := m.HandOver("mine", "move-a", &lease); err != nil {
+	if _, err := m.HandOver("mine", "move-a", "mine", &lease); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := m.Record("mine"); ok {

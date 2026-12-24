@@ -85,6 +85,7 @@ type Manager struct {
 	onReauth           func(id string)
 	onRemove           func(id string)
 	sharing            bool
+	accepting          sync.Mutex
 	leaseMu            sync.Mutex
 	leaseHome          string
 	shareWake          chan struct{}
@@ -968,7 +969,7 @@ func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
 			return cur, fmt.Errorf("%w: account %q's credential is being renewed", ErrConflict, id)
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
-			r.Credential, r.Moving = c, nil
+			r.Credential, r.Moving, r.FromFile = c, nil, true
 			r.State, r.Reason = StateActive, ""
 		})
 		if errors.Is(err, ErrStale) {
@@ -1091,29 +1092,53 @@ func (m *Manager) Create(r Record) (Record, error) {
 func (m *Manager) PutLeased(home string, r Record) (Record, error) {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
-	return m.putLeased(home, r)
+	return m.borrow(home, r, m.movedCopies(home)[r.ID])
 }
 
 func (m *Manager) SetLeased(home string, leases []Record, keep []string) []error {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
 	var errs []error
-	kept := map[string]bool{}
+	offered, kept, lent := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, id := range keep {
-		kept[id] = true
+		offered[id], kept[id] = true, true
 	}
 	for _, r := range leases {
-		next, err := m.putLeased(home, r)
+		offered[r.ID] = true
+	}
+	errs = append(errs, m.dropLeased(home, offered)...)
+	copies := m.movedCopies(home)
+	var moved, others []Record
+	for _, r := range leases {
+		if len(copies[r.ID]) > 0 {
+			moved = append(moved, r)
+		} else {
+			others = append(others, r)
+		}
+	}
+	for _, r := range append(moved, others...) {
+		next, err := m.borrow(home, r, copies[r.ID])
 		if err != nil {
 			errs = append(errs, fmt.Errorf("account %s: %w", route.LogName(r.ID, r.Name()), err))
 			continue
 		}
-		kept[next.ID] = true
-		m.homeLent(next.ID)
+		kept[next.idAtHome()], lent[next.idAtHome()] = true, true
 	}
+	m.homeLent(lent)
+	return append(errs, m.dropLeased(home, kept)...)
+}
+
+func (m *Manager) dropLeased(home string, kept map[string]bool) []error {
+	var errs []error
 	for _, r := range m.store.List() {
-		if r.Home == "" || r.Home != home || kept[r.ID] || m.AwaitsLease(r.ID) {
+		if r.Home == "" || r.Home != home || kept[r.idAtHome()] || m.AwaitsLease(r.ID) {
 			continue
+		}
+		if r.HomeID != "" {
+			if err := m.store.KeepID(r); err != nil {
+				errs = append(errs, fmt.Errorf("account %s: its home no longer lends it, but the ID it keeps here could not be saved: %w", route.LogName(r.ID, r.Name()), err))
+				continue
+			}
 		}
 		if err := m.remove(r.ID); err != nil && !errors.Is(err, ErrNotFound) {
 			errs = append(errs, err)
@@ -1124,6 +1149,42 @@ func (m *Manager) SetLeased(home string, leases []Record, keep []string) []error
 	return errs
 }
 
+func (m *Manager) movedCopies(home string) map[string][]Record {
+	copies := map[string][]Record{}
+	for _, r := range m.store.List() {
+		if r.Home == home && r.HomeID != "" {
+			copies[r.HomeID] = append(copies[r.HomeID], r)
+		}
+	}
+	return copies
+}
+
+func (m *Manager) borrow(home string, r Record, copies []Record) (Record, error) {
+	id, keeps := "", len(copies) > 0
+	if keeps {
+		id, r.Disabled, r.MovedFrom, r.EarlierMoves = copies[0].ID, copies[0].Disabled, copies[0].MovedFrom, copies[0].EarlierMoves
+	} else {
+		id, keeps = m.store.KeptID(home, r)
+	}
+	next, err := m.putLeased(home, r)
+	if keeps && errors.Is(err, ErrConflict) {
+		r.HomeID, r.ID = r.ID, id
+		next, err = m.putLeased(home, r)
+	}
+	if err != nil {
+		return next, err
+	}
+	for _, c := range copies {
+		if c.ID == next.ID {
+			continue
+		}
+		if err := m.remove(c.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			log.Printf("error: credentials: account %s: its home %s lends it as %s now, but the copy the move left could not be removed: %v", route.LogName(c.ID, c.Name()), home, next.ID, err)
+		}
+	}
+	return next, nil
+}
+
 func sameLease(cur, r Record, a route.Account) bool {
 	cc, rc := cur.Credential, r.Credential
 	cc.Data, rc.Data = compactJSON(cc.Data), compactJSON(rc.Data)
@@ -1131,7 +1192,7 @@ func sameLease(cur, r Record, a route.Account) bool {
 	ca.Settings, a.Settings = compactJSON(ca.Settings), compactJSON(a.Settings)
 	return cur.State == StateActive && cur.Renewing == nil && sameCredential(cc, rc) &&
 		reflect.DeepEqual(ca, a) && maps.Equal(cur.Identity, r.Identity) &&
-		cur.Label == r.Label && cur.Named == r.Named && cur.ProviderLabel == r.ProviderLabel && cur.PublicID == r.PublicID
+		cur.Label == r.Label && cur.Named == r.Named && cur.ProviderLabel == r.ProviderLabel && cur.PublicID == r.PublicID && cur.HomeID == r.HomeID
 }
 
 func compactJSON(raw json.RawMessage) json.RawMessage {
@@ -1168,6 +1229,8 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 		switch {
 		case found && cur.Home == "":
 			return Record{}, fmt.Errorf("%w: account %q is this pluxy's own, so its home's account of that ID is not used here", ErrConflict, cur.ID)
+		case found && (cur.HomeID != "" || r.HomeID != "") && cur.idAtHome() != r.idAtHome():
+			return Record{}, fmt.Errorf("%w: account %q here is the one its home has as %q, so its home's account %q is not used here", ErrConflict, cur.ID, cur.idAtHome(), r.idAtHome())
 		case found && (cur.ID != r.ID || cur.Extension != r.Extension):
 			if err := m.remove(cur.ID); err != nil && !errors.Is(err, ErrNotFound) {
 				return Record{}, err
@@ -1177,7 +1240,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 			return cur, nil
 		case found:
 			next, err := m.store.Update(cur.ID, cur.Registration, cur.Version, func(u *Record) {
-				u.Home, u.Credential, u.Account, u.Identity = home, r.Credential, a, maps.Clone(r.Identity)
+				u.Home, u.HomeID, u.Credential, u.Account, u.Identity = home, r.HomeID, r.Credential, a, maps.Clone(r.Identity)
 				u.Label, u.Named, u.ProviderLabel, u.PublicID = r.Label, r.Named, r.ProviderLabel, r.PublicID
 				u.State, u.Reason, u.Renewing = StateActive, "", nil
 			})
@@ -1205,7 +1268,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 		}
 		rec := r
 		rec.Home, rec.Account, rec.Identity = home, a, maps.Clone(r.Identity)
-		rec.State, rec.Reason, rec.Disabled, rec.Renewing = StateActive, "", false, nil
+		rec.State, rec.Reason, rec.Renewing = StateActive, "", nil
 		next, err := m.store.Create(rec)
 		if err == nil {
 			delete(m.renewals, next.ID)
@@ -1252,6 +1315,9 @@ func (m *Manager) SetLeaseHome(home string) error {
 	defer m.leaseMu.Unlock()
 	m.leaseHome = home
 	var errs []error
+	if err := m.store.KeepIDsOnlyOf(home); err != nil {
+		errs = append(errs, err)
+	}
 	if home != "" {
 		if _, err := m.AbortMoves(home, "this pluxy is linked to another home now"); err != nil {
 			errs = append(errs, err)

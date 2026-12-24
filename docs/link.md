@@ -17,7 +17,7 @@ keeps the rest of its own settings, such as its address, logs and updates.
 | | Standalone | Home | Device |
 | --- | --- | --- | --- |
 | Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it makes a join code and takes link requests for a while), once a device joins or a request is approved | `pluxy link <join code>`; or `pluxy link <home>` (or `pluxy link` to pick a home it finds), once the home approves it |
-| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json`, and `.moves-taken` in its credentials folder once it has removed an account a device moved to it ([below](#moving-a-sign-in-to-the-home)) | `state/home-link.json`, `state/home-usage.json`, and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings, and `state/home-usage.jsonl` while usage records wait for the home |
+| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json`, and `.moves-taken` in its credentials folder once it has removed an account a device moved to it ([below](#moving-a-sign-in-to-the-home)) | `state/home-link.json`, `state/home-usage.json`, `.kept-ids` in its credentials folder when a moved account kept another ID than the home's ([below](#moving-a-sign-in-to-the-home)), and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings, and `state/home-usage.jsonl` while usage records wait for the home |
 | Runs | nothing for linking | one WebSocket per device online | one WebSocket to its home |
 
 A standalone pluxy runs no link code, writes no link file (beyond `state/link-ended.json`, which says why its last link or link request ended) and answers 404 to everything under
@@ -265,7 +265,7 @@ never gives that computer its token; `last_error` says what answered. Each side 
 | `{"type": "addresses", "addresses"}` | home | the home's addresses, whole, each `{"url", "kind"}`: sent once the home knows them after the device connects, and again each time one changes ([below](#the-addresses-a-device-knows)). An older device ignores the message |
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "status", "accounts", "more_accounts", "packages", "more_packages"}` | device | the device's accounts and packages and their state, whole: sent when the device connects and again when one changes, at most every 5 seconds. Each account is `{"id", "name", "label", "extension", "source", "state", "reason", "disabled"}`, as `GET /accounts` on the device gives them (`source` is `home` for an account the home lends, `login` or `config` for its own; `state` is its health), each package `{"id", "version", "state", "error"}`. The device sends at most 200 accounts and 100 packages, in ID order, fewer when the message would pass 60 KiB, and counts the rest in `more_accounts` and `more_packages`; it cuts each text to 128 characters (300 for `reason` and `error`). The home checks the same limits, keeps the last report in memory until it stops or the device is removed, and shows it read-only ([`GET /devices`](management-api.md#devices-and-home-link) `status`, `pluxy device show`). An older home ignores the message |
-| `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
+| `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`, its ID on the home: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 | `{"type": "usage", "seq", "records"}` | device | usage records the home has not acknowledged, oldest first: at most 200, in at most 48 KiB. They are numbered `seq`, `seq`+1, and so on, in the order the device made them ([below](#usage-a-device-sends-its-home)) |
 | `{"type": "leases.again"}` | device | the device has handed an account over to the home: the home sends its accounts again, whole, as it does when the device connects |
 | `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and always right after `hello`: the device sends no `usage` until that first one comes ([below](#usage-a-device-sends-its-home)) |
@@ -340,7 +340,9 @@ one account has one public ID on the home and every device, in `pluxy account li
 replies and usage records; an account the device signed in to itself keeps its own. An account
 the home stops sending is removed. The device never renews one, never sends its token in the last 2
 minutes before it expires, and refuses to sign in to, edit or remove it (409 `conflict`); it may turn
-one off and on. A lent account whose ID is already one of the device's own is not used. It serves a
+one off and on. A new sign-in on the device for an account the home lends it, and that works there, adds
+nothing and says so (`same_account`). A lent account whose ID is already one of the device's own is not used, unless the device moved that
+account to the home itself, which then keeps its ID here ([below](#moving-a-sign-in-to-the-home)). It serves a
 lent account only with the same extension installed. A device gets the providers it is lent: when a
 lent account's extension is not installed, the device installs that package, as `pluxy ext install`
 would, at the version its home runs when the home has it ([Settings a home manages](#settings-a-home-manages)). The home's lease decides which provider IDs a device installs: the extension named by each
@@ -395,10 +397,24 @@ A sign-in or an API key a device made itself stays its own. To give it to the ho
    refresh token is ever used;
 2. sends the account to the home, a sign-in with its refresh token and an API key with its key: `POST /v0/link/moves` with the device's
    link token and `{"move", "account"}`, where `move` is a random ID made for this move and `account`
-   is the account as the home lends one, plus its credential with the refresh token;
+   is the account as the home lends one, plus its credential with the refresh token, `issued_ago`,
+   the seconds since the provider issued that credential, and `from_file: true` when the sign-in was
+   copied from another program's file and not renewed since, so nobody knows when it was issued;
 3. the home keeps it as its own account, with the same ID, and answers `{"account"}`, the ID it
-   has there. The account's record on the home says which device moved it under which `move` ID,
-   written with the account itself, and when the account is removed there the home first adds that
+   has there. When it already has that account (the same upstream account, or the same key for the
+   same `base_url` and `proxy_url`), it adds none: it answers the ID it has it under and keeps one
+   sign-in of the two. It keeps its own while that one works, unless the device's is newer: issued
+   later, or known to come from the provider while the home's was copied from a file (of two copies,
+   the one that lasts longer), or able to renew when the home's is not. A newer one takes the place
+   of the home's only after the home renewed it once with the provider, so a device cannot replace a
+   sign-in that works with one that does not. When the provider refuses it, the home keeps its own;
+   when the provider gives no clear answer, the home answers 503 `unavailable` and the move stays
+   pending. When the home's own needs a new sign-in or is on hold, it takes the device's. The other
+   sign-in is thrown away, so still only one is renewed. Two accounts count as the same one only when
+   the provider named the same details for both: with a personal and a team account of one email
+   address, the home keeps both. The account's record on the home says which device moved it under which `move` ID,
+   written with the account itself, which also names the earlier moves it took (`earlier_moves`, the
+   newest 256), and when the account is removed there the home first adds that
    to `.moves-taken` in its credentials folder (readable by its owner only, mode 0600, the newest
    1024 kept). A move the home already took from this device under the same `move` ID gets the same
    answer and no second account, also after the home restarts and also when the account has been
@@ -411,15 +427,26 @@ A sign-in or an API key a device made itself stays its own. To give it to the ho
 4. the device then turns its own copy into a lent one: it asks its own copy of the extension for a
    lease of the sign-in and keeps that in place of the refresh token, so the account goes on working
    here, also when the home goes away at once. It tells the home (`leases.again`) to send its
-   accounts again, and the home's lease replaces that first one. From then on only the home
-   refreshes it. When the extension cannot make a lease, the device deletes its copy instead and the
-   account comes back with the home's. A copy the home has not lent 30 seconds after the move is
-   dropped the next time the home sends its accounts.
+   accounts again, and the home's lease, under the ID the home answered, replaces that first one. From then on only the home
+   refreshes it. When the home already lent the account here under that ID, that lent account stays and
+   the device's copy ends; it is on when either of the two was, so turning one off as the duplicate
+   before the move does not turn off both. The move does this once, so a choice made here later holds.
+   When the home answered an ID that is another account's on this device (its own, or one
+   in its config), neither account is touched: the moved one keeps the ID it had here and gets the
+   home's leases under it (`home_id` in its record), also after a restart, and it takes the home's ID
+   once that is free here and the home sends its accounts again. While the home does not lend it, as
+   when it needs a new sign-in there, the device remembers that ID in `.kept-ids` in its credentials
+   folder (mode 0600) until the link ends, so it comes back under the same one. When the extension cannot make a lease,
+   the device deletes its copy instead and the account comes back with the home's; under another ID on
+   the home, the account waits for the home's lease here (`waiting_for_home`), without its sign-in. A
+   copy the home has not lent 30 seconds after the move is dropped the next time the home sends its accounts.
 
 A move the home's pluxy answers without keeping the account leaves the device's copy as it was,
 refreshing again, and `move-to-home` says the home did not take it: 409 `conflict` when the home
-already has that account ID, or that refresh token under another ID, or does not run the account's
-extension (install or turn it on there, then move again); 400 `invalid_request` for a record it
+has another account under that ID, has the account itself turned off, or does not run the account's
+extension (install or turn it on there, then move again), or when it already has the account and the
+device's pluxy is too old to use it under another ID (it sends no `issued_ago`: update pluxy on the
+device); 400 `invalid_request` for a record it
 cannot read; 502 `home_refused` for any other refusal: the home no longer knows this device (401),
 refuses the call (403), has no such route, as a home whose pluxy is older than moving sign-ins
 answers (404: update pluxy on the home), finds the request too large (413), or answers another 4xx
@@ -429,7 +456,7 @@ changes. The same holds when the home goes out of reach after the move started b
 was sent: the home's name stops resolving, or no connection to it can be made. The move ends, the
 account is this pluxy's own again and refreshes, and `move-to-home` fails with 502
 `home_unreachable`, saying nothing was sent. Any other failure after the move was sent (no answer, the connection drops, a 5xx, an answer
-that cannot be read, or a reply that names no account or another one) means the home may have taken
+that cannot be read, or a reply that names no account) means the home may have taken
 the account, a sign-in's refresh token included, so the move is pending: `move-to-home` fails with 502
 `move_pending`, the account stays moving (a sign-in is not refreshed, as two holders refreshing one single-use token
 would break it) and the device finishes the move the next time it connects to that home, with the
@@ -447,9 +474,9 @@ account is this pluxy's own again, refreshed here:
 
 - linking to another home: a move pending to the old one is cancelled when the new home approves the
   link;
-- making this pluxy the home from a backup ([below](#when-the-home-is-gone-for-good)): a move whose
-  account the backup holds under that move ends with the backup's copy, and every other pending move
-  is cancelled;
+- making this pluxy the home from a backup ([below](#when-the-home-is-gone-for-good)): a move that
+  the backup shows the home took ends with the backup's copy, and every other pending move is
+  cancelled;
 - a new sign-in to the account (`pluxy account login`, or putting a sign-in on it when a new one turns
   out to be for it): the move is cancelled, and the sign-in's reply says so (`move_cancelled`).
 
@@ -511,10 +538,21 @@ a person makes one device the new home from a backup, with one explicit action:
    another account (its own, or one set in its config; the accounts the old home lends it do not
    count, since they go with the link). A refused take-over changes nothing, the link included. Once
    every record passes, it unlinks from the old home if linked (the old home cannot be told; the
-   command says so), then takes each record as its own sign-in, under the same ID. A record whose ID
-   is an account this pluxy is still moving to that home, under the same move, takes that paused
-   account's place, since the home may have refreshed it since; every other pending move is cancelled,
-   as the backup does not hold it, and the command lists them. A record this pluxy already holds as
+   command says so), then takes each record as its own sign-in, under the same ID. A record of an
+   account this pluxy is still moving to that home takes that paused account's place, since the home
+   may have refreshed it since, when the backup shows the home took it: the record names that move
+   as its last or an earlier one, or it holds the same refresh token. This holds also when the home
+   kept the account under another ID, which it then has here too. A record that took the move
+   but now needs a new sign-in or is on hold, with another refresh token, does not end it: this
+   pluxy's own sign-in may still work, so it stays, beside that record or in its place as below. Two
+   accounts with the same refresh token never both stay. If the backup records the move and the
+   sign-in is active, the home's on or off setting wins. If only the refresh token matches, an
+   account the home had turned off stays on when the paused copy was on.
+   Every other pending move is cancelled, as the backup has no working copy from
+   it, and the command lists them. A record that is only the same upstream
+   account shows nothing, as a backup older than the move holds a sign-in the home may have used up
+   since: this pluxy then keeps its own copy, beside the backup's when that one has another ID, and in
+   its place when it has the same one. A record this pluxy already holds as
    its own, with the same extension and the same credential, or the same upstream account (the
    identity the provider gave) while this pluxy's copy is usable, counts as taken, so running the
    same take-over again after it stopped partway goes on where it stopped, even when it refreshed
@@ -870,7 +908,7 @@ under `/v0/link/` that is no call (404 `not_found`) and for a call made with ano
 | `POST /v0/link/join` | a device, with `Authorization: Bearer <the join code's secret>` | The body of `POST /v0/link/requests`: links the device at once ([Join codes](#join-codes)). 200 `{"state": "approved", "token", "core_id", "name"}`. 403 `code_ended` for a code used up, run out or revoked, 409 `conflict` when the core id is the home's own or that of a device online now |
 | `GET /v0/link/connect` | a device, with `Authorization: Bearer <link token>` | The WebSocket above |
 | `DELETE /v0/link/device` | a device, with its link token | The home forgets the device. 204 |
-| `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in or an API key the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home already has the account ID or refresh token or does not run the account's extension, 400 `invalid_request` for a record it cannot read |
+| `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in or an API key the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home has another account under that ID, has the account turned off or does not run the account's extension, 400 `invalid_request` for a record it cannot read |
 
 A wrong secret, join code or link token is 401 `unauthorized` and counts toward the same per-address lockout
 as a wrong management key from another machine ([management-api.md](management-api.md#where-a-call-comes-from)):

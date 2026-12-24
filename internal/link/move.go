@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
@@ -241,7 +242,7 @@ func (n *Node) CanMove(ctx context.Context) error {
 	return err
 }
 
-func (n *Node) MoveAccount(ctx context.Context, id, move string, account json.RawMessage) (string, error) {
+func (n *Node) MoveAccount(ctx context.Context, move string, account json.RawMessage) (string, error) {
 	n.mu.Lock()
 	l := n.link
 	n.mu.Unlock()
@@ -269,9 +270,9 @@ func (n *Node) MoveAccount(ctx context.Context, id, move string, account json.Ra
 	if err := callWith(ctx, r.client, http.MethodPost, r.address+movesPath, l.Token, moveMessage{Move: move, Account: account}, &reply); err != nil {
 		return "", err
 	}
-	if reply.Account != id {
+	if !wordy(strings.ReplaceAll(reply.Account, ".", "_"), 128) {
 		return "", &HomeError{Code: "unexpected", Status: http.StatusOK,
-			Message: fmt.Sprintf("%s did not answer as a pluxy home: its reply names account %q, not %q", r.address, cleanTo(reply.Account, maxName), id)}
+			Message: fmt.Sprintf("%s did not answer as a pluxy home: its reply names account %q", r.address, cleanTo(reply.Account, maxName))}
 	}
 	return reply.Account, nil
 }

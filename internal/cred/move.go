@@ -109,42 +109,112 @@ func (m *Manager) FinishMove(id, move string) error {
 
 var HandoverWait = 30 * time.Second
 
-type handover struct{ until time.Time }
+type handover struct {
+	as    string
+	until time.Time
+}
 
-func (m *Manager) HandOver(id, move string, lease *protocol.Credential) error {
+func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) (string, error) {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
-			return noAccount(id)
+			return "", noAccount(id)
 		}
 		if cur.Home != "" || cur.Moving == nil || cur.Moving.Move != move {
-			return moveEnded(id)
+			return "", moveEnded(id)
 		}
-		if lease == nil || cur.Moving.Home != m.leaseHome || protocol.LeaseProblem(&cur.Credential, lease) != "" {
-			return m.FinishMove(id, move)
+		if cur.Moving.Home != m.leaseHome {
+			return "", m.FinishMove(id, move)
+		}
+		if protocol.LeaseProblem(&cur.Credential, lease) != "" {
+			lease = nil
+		}
+		if held, ok := m.lentAs(as, cur.Extension); ok {
+			err := m.joinLent(held, cur, lease)
+			if errors.Is(err, ErrStale) || errors.Is(err, ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			return held.ID, m.FinishMove(id, move)
+		}
+		if lease == nil && as == id {
+			return id, m.FinishMove(id, move)
+		}
+		if lease == nil {
+			lease = ranOutLease(cur.Credential.Kind)
 		}
 		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.Home, r.Credential = cur.Moving.Home, *lease
-			r.Moving, r.Renewing, r.MovedFrom = nil, nil, nil
+			r.Moving, r.Renewing, r.MovedFrom, r.EarlierMoves = nil, nil, nil, nil
+			if as != id {
+				r.HomeID = as
+			}
 		})
 		if errors.Is(err, ErrStale) {
 			continue
 		}
 		if err != nil {
-			return err
+			return "", err
 		}
 		m.mu.Lock()
 		delete(m.renewals, id)
 		delete(m.refused, id)
 		delete(m.spent, id)
-		m.handed[id] = handover{until: m.now().Add(HandoverWait)}
+		m.handed[id] = handover{as: as, until: m.now().Add(HandoverWait)}
+		here := m.lentIDHereLocked(as, id)
 		m.mu.Unlock()
 		m.changed()
 		m.credentialChanged(id)
+		return here, nil
+	}
+}
+
+func (m *Manager) lentAs(idAtHome, extension string) (Record, bool) {
+	for _, r := range m.store.List() {
+		if r.Home != "" && r.Home == m.leaseHome && r.idAtHome() == idAtHome && r.Extension == extension {
+			return r, true
+		}
+	}
+	return Record{}, false
+}
+
+func (m *Manager) joinLent(held, moved Record, lease *protocol.Credential) error {
+	if held.tookMove(moved.Moving.Move) {
 		return nil
 	}
+	waiting, _ := m.WaitingForHome(held, m.now())
+	takes := waiting && lease != nil
+	_, err := m.store.Update(held.ID, held.Registration, held.Version, func(r *Record) {
+		r.takeMove(MovedFrom{Move: moved.Moving.Move, At: m.now().UTC()})
+		r.Disabled = r.Disabled && moved.Disabled
+		if takes {
+			r.Credential = *lease
+		}
+	})
+	if err != nil {
+		return err
+	}
+	m.changed()
+	if takes {
+		m.credentialChanged(held.ID)
+	}
+	return nil
+}
+
+func (m *Manager) lentIDHereLocked(idAtHome, moved string) string {
+	givesWay := func(r Record) bool { return r.ID == moved || r.Home != "" && r.HomeID == "" }
+	if m.reserved(idAtHome) || m.idTakenBesides(idAtHome, givesWay) {
+		return moved
+	}
+	return idAtHome
+}
+
+func ranOutLease(kind string) *protocol.Credential {
+	return &protocol.Credential{Kind: kind, ExpiresAt: 1}
 }
 
 func (m *Manager) AwaitsLease(id string) bool {
@@ -154,10 +224,10 @@ func (m *Manager) AwaitsLease(id string) bool {
 	return ok && m.now().Before(h.until)
 }
 
-func (m *Manager) homeLent(id string) {
+func (m *Manager) homeLent(ids map[string]bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.handed, id)
+	maps.DeleteFunc(m.handed, func(id string, h handover) bool { return ids[id] || ids[h.as] })
 }
 
 func (m *Manager) AbortMove(id, move string) error {
@@ -179,58 +249,167 @@ func (m *Manager) AbortMove(id, move string) error {
 }
 
 func (m *Manager) AcceptMove(device, move string, r Record) (string, error) {
-	m.leaseMu.Lock()
-	id, err := m.acceptMove(device, move, r)
-	m.leaseMu.Unlock()
-	if err != nil {
-		return "", err
+	m.accepting.Lock()
+	defer m.accepting.Unlock()
+	state := movedUnchecked
+	for {
+		m.leaseMu.Lock()
+		id, renewed, err := m.acceptMove(device, move, r, state)
+		m.leaseMu.Unlock()
+		if errors.Is(err, errUnchecked) {
+			if state, err = m.renewMoved(id, &r); err != nil {
+				return "", err
+			}
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if renewed && m.onReauth != nil {
+			m.onReauth(id)
+		}
+		m.changed()
+		if renewed {
+			m.credentialChanged(id)
+		}
+		return id, nil
 	}
-	m.changed()
-	return id, nil
+}
+
+type movedSignIn int
+
+const (
+	movedUnchecked movedSignIn = iota
+	movedRenews
+	movedRefused
+)
+
+var (
+	ErrMoveLater = errors.New("the move cannot end yet")
+	errUnchecked = errors.New("the moved sign-in was not checked with its provider")
+)
+
+func (m *Manager) renewMoved(id string, r *Record) (movedSignIn, error) {
+	held, ok := m.store.Get(id)
+	p := m.provs.Provider(r.Extension)
+	if !ok || p == nil {
+		return movedUnchecked, fmt.Errorf("%w: account %q or its extension went away meanwhile", ErrMoveLater, id)
+	}
+	if !slices.Contains(p.Info().Operations, protocol.OpRefresh) {
+		return movedRefused, nil
+	}
+	c, perr := m.refresh(p, protocol.Account{ID: held.ID, Settings: held.Account.Settings, Credential: &r.Credential,
+		ProxyURL: held.Account.ProxyURL, Headers: held.Account.Headers}, &flight{reason: protocol.RefreshManual})
+	switch {
+	case perr == nil && !keyless(*c):
+		r.Credential, r.IssuedAt, r.FromFile = *c, m.now().UTC(), false
+		return movedRenews, nil
+	case perr == nil, rejectedGrant(perr), heldGrant(perr):
+		return movedRefused, nil
+	}
+	return movedUnchecked, fmt.Errorf("%w: this home already has that account as %q, and checking the device's newer sign-in with the provider got no clear answer: %s", ErrMoveLater, id, perr.Message)
 }
 
 func (m *Manager) MovedHere(device, move string) (string, bool, error) {
 	return m.store.MovedHere(device, move)
 }
 
-func (m *Manager) acceptMove(device, move string, r Record) (string, error) {
+func (m *Manager) acceptMove(device, move string, r Record, state movedSignIn) (string, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if id, ok, err := m.store.MovedHere(device, move); err != nil || ok {
-		return id, err
-	}
-	if m.reserved(r.ID) {
-		return "", fmt.Errorf("%w: account %q is set in core's config", ErrConflict, r.ID)
+		return id, false, err
 	}
 	if !ValidID(r.ID) {
-		return "", fmt.Errorf("%w: account ID %q is not valid", ErrInvalid, r.ID)
+		return "", false, fmt.Errorf("%w: account ID %q is not valid", ErrInvalid, r.ID)
 	}
 	if m.provs.Provider(r.Extension) == nil {
-		return "", fmt.Errorf("%w: this home does not run extension %s, so it could neither lend nor refresh account %q: install it on the home or turn it on there, then move the account again", ErrConflict, r.Extension, r.ID)
+		return "", false, fmt.Errorf("%w: this home does not run extension %s, so it could neither lend nor refresh account %q: install it on the home or turn it on there, then move the account again", ErrConflict, r.Extension, r.ID)
 	}
 	a := r.Account
 	a.ID, a.Credential = r.ID, nil
 	if err := a.Check(); err != nil {
-		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
+		return "", false, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if held, ok := m.sameAccount(r.Extension, &protocol.Grant{Credential: &r.Credential, Identity: r.Identity}, r.Account, r.sameHere); ok {
+		return m.joinMove(device, move, held.ID, r, state)
+	}
+	if m.reserved(r.ID) {
+		return "", false, fmt.Errorf("%w: account %q is set in core's config", ErrConflict, r.ID)
 	}
 	if err := m.clashLocked(r.ID, nil); err != nil {
-		return "", fmt.Errorf("%w: this pluxy already has an account %q: %v", ErrConflict, r.ID, err)
+		return "", false, fmt.Errorf("%w: this pluxy already has an account %q: %v", ErrConflict, r.ID, err)
 	}
 	for _, s := range m.store.List() {
 		if s.Credential.RefreshToken != "" && s.Credential.RefreshToken == r.Credential.RefreshToken {
-			return "", fmt.Errorf("%w: this pluxy already holds that sign-in as account %q", ErrConflict, s.ID)
+			return "", false, fmt.Errorf("%w: this pluxy already holds that sign-in as account %q", ErrConflict, s.ID)
 		}
 	}
 	rec := r
 	rec.Home, rec.Account, rec.Moving, rec.Renewing = "", a, nil, nil
 	rec.State, rec.Reason, rec.Disabled = StateActive, "", false
-	rec.MovedFrom = &MovedFrom{Device: device, Move: move, At: m.now().UTC()}
+	rec.MovedFrom, rec.EarlierMoves = &MovedFrom{Device: device, Move: move, At: m.now().UTC()}, nil
 	next, err := m.store.Create(rec)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	log.Printf("credentials: account %s moved here by its device %s", route.LogName(next.ID, next.Name()), device)
-	return next.ID, nil
+	return next.ID, false, nil
+}
+
+func (r Record) sameHere(held Record) bool {
+	return held.Home == "" && (len(held.Identity) == 0 || len(r.Identity) == 0 || sameUser(held, r))
+}
+
+func (r Record) mayReplace(held Record) bool {
+	switch {
+	case r.Credential.RefreshToken == "", r.Credential.RefreshToken == held.Credential.RefreshToken:
+		return false
+	case held.Credential.RefreshToken == "":
+		return true
+	case r.FromFile != held.FromFile:
+		return held.FromFile
+	case r.FromFile:
+		return r.Credential.ExpiresAt > held.Credential.ExpiresAt
+	}
+	return r.IssuedAt.After(held.Issued())
+}
+
+func (m *Manager) joinMove(device, move, id string, r Record, state movedSignIn) (string, bool, error) {
+	for {
+		cur, ok := m.store.Get(id)
+		if !ok {
+			return "", false, noAccount(id)
+		}
+		switch {
+		case r.IssuedAt.IsZero():
+			return "", false, fmt.Errorf("%w: this home already has that account as %q, and the device's pluxy is too old to use it as that one: update pluxy on the device, or remove its own copy there", ErrConflict, cur.ID)
+		case cur.Disabled && state != movedRenews:
+			return "", false, fmt.Errorf("%w: this home already has that account as %q, which is turned off here: turn it on here, then move the account again", ErrConflict, cur.ID)
+		}
+		if cur.Usable() && state == movedUnchecked && r.mayReplace(cur) {
+			return id, false, errUnchecked
+		}
+		take := !cur.Usable() || state == movedRenews
+		next, err := m.store.Update(id, cur.Registration, cur.Version, func(x *Record) {
+			x.takeMove(MovedFrom{Device: device, Move: move, At: m.now().UTC()})
+			if take {
+				x.take(&protocol.Grant{Credential: &r.Credential, Identity: r.Identity, Label: r.ProviderLabel})
+				x.IssuedAt, x.FromFile = r.IssuedAt, r.FromFile
+			}
+		})
+		if errors.Is(err, ErrStale) {
+			continue
+		}
+		if err != nil {
+			return "", false, err
+		}
+		if take {
+			delete(m.renewals, id)
+		}
+		log.Printf("credentials: device %s moved an account here that is already here as %s; one sign-in of the two stays (the device's: %v)", device, route.LogName(id, next.Name()), take)
+		return id, take, nil
+	}
 }
 
 type takeKind int
@@ -248,7 +427,10 @@ type takeStep struct {
 	rec  Record
 }
 
-type TakeOverPlan struct{ steps []takeStep }
+type TakeOverPlan struct {
+	steps []takeStep
+	ended map[string]string
+}
 
 func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error) {
 	m.mu.Lock()
@@ -256,7 +438,7 @@ func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error
 	own := m.store.List()
 	gone := func(r Record) bool { return lentGo && r.Home != "" }
 	var planned []string
-	p := &TakeOverPlan{}
+	p := &TakeOverPlan{ended: map[string]string{}}
 	for _, r := range recs {
 		if err := m.admit(r); err != nil {
 			return nil, fmt.Errorf("backup account %s: %w", r.ID, err)
@@ -271,11 +453,13 @@ func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error
 		step := takeStep{kind: takeNew, id: r.ID, rec: r}
 		if i := slices.IndexFunc(own, func(s Record) bool { return same(s.ID) && !gone(s) }); i >= 0 {
 			s := own[i]
-			ownSignIn := s.Home == "" && s.Moving == nil && s.Extension == r.Extension
+			ownSignIn := s.Home == "" && s.Extension == r.Extension
 			backup := m.store.Viewed(r)
 			switch {
-			case s.Home == "" && s.Moving != nil && r.MovedFrom != nil && r.MovedFrom.Move == s.Moving.Move && s.Extension == r.Extension:
+			case backup.endsMoveOf(s):
 				step.kind, step.id, step.move = takePaused, s.ID, s.Moving.Move
+			case backup.showsMoveOf(s):
+				step.kind, step.id = takeHeld, s.ID
 			case ownSignIn && sameCredential(s.Credential, backup.Credential):
 				step.kind, step.id = takeHeld, s.ID
 			case ownSignIn && sameUser(s, backup) && s.Usable():
@@ -293,6 +477,17 @@ func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error
 			}
 			if m.idTakenBesides(r.ID, gone, planned...) {
 				return nil, idTakenError(r.ID)
+			}
+		}
+		for _, s := range own {
+			backup := m.store.Viewed(r)
+			switch {
+			case same(s.ID):
+			case backup.endsMoveOf(s):
+				p.ended[s.ID] = s.Moving.Move
+			case backup.showsMoveOf(s) && sameRefreshToken(s.Credential, backup.Credential):
+				p.ended[s.ID] = s.Moving.Move
+				step.rec.Disabled = s.Disabled
 			}
 		}
 		planned = append(planned, r.ID)
@@ -330,6 +525,13 @@ func (m *Manager) TakeOver(p *TakeOverPlan) ([]string, error) {
 			return nil, fmt.Errorf("account %s: %w", s.id, err)
 		}
 	}
+	for id, move := range p.ended {
+		if err := m.FinishMove(id, move); err != nil {
+			undo()
+			return nil, fmt.Errorf("account %s: %w", id, err)
+		}
+		log.Printf("credentials: account %s: its paused move ended with the backup's copy of that account, which has another ID", id)
+	}
 	ids := make([]string, 0, len(p.steps))
 	for _, s := range p.steps {
 		ids = append(ids, s.id)
@@ -352,6 +554,19 @@ func (m *Manager) AbortMoves(keep, why string) ([]string, error) {
 		log.Printf("credentials: account %s: its move to home %s was cancelled, as %s; this pluxy keeps it and refreshes it again", route.LogName(r.ID, r.Name()), r.Moving.Home, why)
 	}
 	return ids, errors.Join(errs...)
+}
+
+func (r Record) endsMoveOf(s Record) bool {
+	return r.showsMoveOf(s) && r.State == StateActive && (!r.Disabled || r.tookMove(s.Moving.Move))
+}
+
+func (r Record) showsMoveOf(s Record) bool {
+	return s.Home == "" && s.Moving != nil && s.Extension == r.Extension &&
+		(r.tookMove(s.Moving.Move) || sameRefreshToken(s.Credential, r.Credential))
+}
+
+func sameRefreshToken(a, b protocol.Credential) bool {
+	return a.RefreshToken != "" && a.RefreshToken == b.RefreshToken
 }
 
 func sameUser(own, backup Record) bool {
