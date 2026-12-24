@@ -529,8 +529,14 @@ fn clear_of_a_catalog_that_was_empty_keeps_the_persons_keys() {
     let out = cleared(1, Some(b""), APPLIED_CATALOG, current).unwrap();
     assert_eq!(
         serde_json::from_slice::<Value>(&out).unwrap(),
-        json!({"mine": 1})
+        json!({"models": [], "mine": 1})
     );
+    assert!(catalog::parse(Some(&out)).is_ok());
+    let reformatted =
+        serde_json::to_vec_pretty(&serde_json::from_slice::<Value>(APPLIED_CATALOG).unwrap())
+            .unwrap();
+    assert_ne!(reformatted, APPLIED_CATALOG);
+    assert_eq!(cleared(1, None, APPLIED_CATALOG, &reformatted), None);
 }
 
 #[test]
@@ -1134,6 +1140,55 @@ fn an_edit_kept_by_a_rolled_back_connect_is_all_that_is_left_after_the_next_disc
             assert_eq!(tx.status().unwrap()["sets"], json!({}));
             std::fs::remove_dir_all(home).unwrap();
         }
+    }
+}
+
+#[test]
+fn a_catalog_edited_while_pluxy_wrote_it_keeps_the_edit_and_codex_connects_again() {
+    for connected in [false, true] {
+        let (home, data) = (tmp(), tmp_named("-data"));
+        let folder = codex_folder(&home);
+        let file = folder.join(catalog::FILE);
+        let vault = Mem::default();
+        let h = || Some(home.clone().into());
+        let read = || preview(&vault, data.clone(), &json!({}), h()).unwrap();
+        let edit = || {
+            let mut now: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            now["mine"] = json!(1);
+            std::fs::write(&file, now.to_string()).unwrap();
+        };
+        let connect_again = || {
+            let v = read();
+            let (input, secrets) = connect(&v);
+            apply(&vault, data.clone(), &input, &secrets, h())
+        };
+        let disconnect = || clear(&Transactions::new(&vault, data.clone()), &pins_of(&read()));
+        if connected {
+            connect_again().unwrap();
+            edit();
+            disconnect().unwrap();
+        } else {
+            let v = read();
+            let (input, _) = connect(&v);
+            let pins = pins_of(&v);
+            let sels = pins.clone().map(|p| p.selection);
+            let c = crate::settings(&input, "k-test", &sels).unwrap();
+            crate::write(&vault, data.clone(), &pins, &c, &mut |i| {
+                if i == 1 {
+                    edit()
+                }
+            })
+            .unwrap_err();
+        }
+        let left = || -> Value { serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap() };
+        assert_eq!(left(), json!({"models": [], "mine": 1}));
+        assert_eq!(read()["settings"]["state"], "not-configured");
+        connect_again().unwrap();
+        assert_eq!(left()["models"][0]["slug"], "gpt-6.1-sol");
+        assert_eq!(read()["settings"]["state"], "configured");
+        disconnect().unwrap();
+        assert_eq!(left(), json!({"models": [], "mine": 1}));
+        std::fs::remove_dir_all(home).unwrap();
     }
 }
 

@@ -150,7 +150,12 @@ impl Merge for Checked {
         };
         if catalog {
             catalog::parse(current)?;
-            Json.merge(target, original, applied, current)
+            match Json.merge(target, original, applied, current)? {
+                Some(_) if original.is_none() => {
+                    Json.merge(target, Some(catalog::NO_MODELS), applied, current)
+                }
+                left => Ok(left),
+            }
         } else {
             config::merge(original, applied, cur)
         }
