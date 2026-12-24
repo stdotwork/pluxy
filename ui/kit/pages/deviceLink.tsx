@@ -34,7 +34,7 @@ const t = strings("deviceLink", {
   makeHomeNow: "Take these sign-ins",
   madeHome: "This pluxy is the home now, with {count} sign-ins.",
   madeHomeMovesCancelled:
-    "Moves to the old home cancelled, as the backup does not hold them: {accounts}. This pluxy keeps and refreshes them.",
+    "Moves to the old home cancelled, as the backup has no working copy from them: {accounts}. This pluxy keeps and refreshes them.",
   address: "Your home's address",
   addressAbout:
     "As pluxy link takes it: http://host:port, https://host, or host:port, where http and port 7589 are the default.",

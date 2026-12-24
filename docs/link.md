@@ -403,7 +403,10 @@ on the account's page in the panel), which moves it now and says how that went. 
    lease of the sign-in and keeps that in place of the refresh token, so the account goes on working
    here, also when the home goes away at once. It tells the home (`leases.again`) to send its
    accounts again, and the home's lease, under the ID the home answered, replaces that first one. From then on only the home
-   refreshes it. When the home answered an ID that is another account's on this device (its own, or one
+   refreshes it. When the home already lent the account here under that ID, that lent account stays and
+   the device's copy ends; it is on when either of the two was, so turning one off as the duplicate
+   before the move does not turn off both. The move does this once, so a choice made here later holds.
+   When the home answered an ID that is another account's on this device (its own, or one
    in its config), neither account is touched: the moved one keeps the ID it had here and gets the
    home's leases under it (`home_id` in its record), also after a restart, and it takes the home's ID
    once that is free here and the home sends its accounts again. While the home does not lend it, as
@@ -508,9 +511,15 @@ a person makes one device the new home from a backup, with one explicit action:
    command says so), then takes each record as its own sign-in, under the same ID. A record of an
    account this pluxy is still moving to that home takes that paused account's place, since the home
    may have refreshed it since, when the backup shows the home took it: the record names that move
-   as its last or an earlier one, or it is usable and holds the same refresh token. This holds also when the home
-   kept the account under another ID, which it then has here too. Every other pending move is cancelled,
-   as the backup does not hold it, and the command lists them. A record that is only the same upstream
+   as its last or an earlier one, or it holds the same refresh token. This holds also when the home
+   kept the account under another ID, which it then has here too. A record that took the move
+   but now needs a new sign-in or is on hold, with another refresh token, does not end it: this
+   pluxy's own sign-in may still work, so it stays, beside that record or in its place as below. Two
+   accounts with the same refresh token never both stay. If the backup records the move and the
+   sign-in is active, the home's on or off setting wins. If only the refresh token matches, an
+   account the home had turned off stays on when the paused copy was on.
+   Every other pending move is cancelled, as the backup has no working copy from
+   it, and the command lists them. A record that is only the same upstream
    account shows nothing, as a backup older than the move holds a sign-in the home may have used up
    since: this pluxy then keeps its own copy, beside the backup's when that one has another ID, and in
    its place when it has the same one. A record this pluxy already holds as

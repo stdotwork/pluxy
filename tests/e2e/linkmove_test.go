@@ -772,7 +772,7 @@ func TestATakeOverFromABackupWithoutAPendingMoveGivesTheAccountBack(t *testing.T
 	home.stop()
 
 	r := dev.cli(t, "home", "take-over", backup)
-	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: work") || !strings.Contains(r.stdout, "moves to the old home cancelled, as the backup does not hold them: mine") {
+	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: work") || !strings.Contains(r.stdout, "moves to the old home cancelled, as the backup has no working copy from them: mine") {
 		t.Fatalf("a take-over from a backup that lacks the pending move: %+v", r)
 	}
 	if r := dev.cli(t, "account", "set", "work", "disabled=true"); r.code != 0 {
