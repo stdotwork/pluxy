@@ -1,4 +1,6 @@
+import { chmod, stat } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
+import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
   type Core,
@@ -528,6 +530,55 @@ for (const size of SIZES) {
       await expect(notice).toHaveCount(0);
       await page.keyboard.type(await joinCode(1));
       await page.keyboard.press("Enter");
+      await expect(modal.locator(".devices-pair")).toBeFocused();
+      expect(await linkState()).toBe("linked");
+    });
+
+    test("by keyboard, a link that fails once the home approved it says so plainly, and asking again links", async ({
+      page,
+    }) => {
+      const modal = await openDevices(page, other);
+      const opener = modal.getByRole("button", { name: "Link to a home" });
+      const waiting = modal.getByText(/^Waiting for .* to approve$/);
+      const approve = async () => {
+        await expect(waiting).toBeFocused();
+        const { body } = await home.mgmt<{ requests: { id: string }[] }>("GET", "/devices");
+        const id = body.requests[0]?.id;
+        expect((await home.mgmt("POST", `/devices/requests/${id}/approve`)).status).toBe(200);
+      };
+      const ask = async () => {
+        await page.keyboard.press("Enter");
+        await page.keyboard.type(home.base);
+        await page.keyboard.press("Enter");
+      };
+      await home.mgmt("POST", "/devices/linking", {});
+      await tabTo(page, opener);
+      const state = join(dirname(other.config), "state");
+      const { mode } = await stat(state);
+      const notice = modal.getByText(
+        /^Linking to .* failed .*Your home approved it, but this pluxy could not save the link\./,
+      );
+      try {
+        await ask();
+        await expect(waiting).toBeFocused();
+        await chmod(state, 0o500);
+        await approve();
+        await expect(notice).toBeInViewport({ ratio: 1 });
+      } finally {
+        await chmod(state, mode);
+      }
+      await expect(opener).toBeFocused();
+      const details = notice.locator("details");
+      await expect(details).toHaveJSProperty("open", false);
+      await expect(details).toContainText("permission denied");
+      await tabTo(page, notice.getByText("Details", { exact: true }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(details).toHaveJSProperty("open", true);
+      expect(await notice.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
+
+      await tabTo(page, opener);
+      await ask();
+      await approve();
       await expect(modal.locator(".devices-pair")).toBeFocused();
       expect(await linkState()).toBe("linked");
     });

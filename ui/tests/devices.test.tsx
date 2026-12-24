@@ -11,6 +11,7 @@ import {
   type JoinCode,
   type JoinCodeAsk,
   type LinkAttempt,
+  type LinkEnded,
   type LinkStatus,
   type NoAddressWhy,
 } from "../kit/api";
@@ -1668,8 +1669,55 @@ test("why the last link ended is said on a standalone pluxy", () => {
   expect(endedText({ why: "failed", at, message: "disk full" })).toEqual({
     home: "",
     key: "endedFailed",
-    message: "disk full",
+    failure: { text: "This pluxy could not finish the link.", details: "disk full" },
   });
+});
+
+test("a request that failed after the home had it is explained plainly, its technical reason folded and masked", async () => {
+  const cases: [string | undefined, string, string?][] = [
+    [
+      "link: saving /srv/sam@example.com/state/home-link.json: permission denied",
+      "Your home approved it, but this pluxy could not save the link. Check that its disk has space and that pluxy may write to its folder, then ask again.",
+      "permission denied",
+    ],
+    [
+      "the home's approval names another pluxy than the one asked",
+      "This pluxy could not finish the link.",
+      "names another pluxy",
+    ],
+    [
+      "http://sam:pw@192.168.1.20:7589/v0/link/requests/1?wait=1 did not answer as a pluxy home: HTTP 502",
+      "Its address no longer answers as a pluxy home. Check that pluxy runs there, then ask again.",
+      "HTTP 502",
+    ],
+    [
+      "http://192.168.1.20:7589/v0/link answered with more than 1048576 bytes, which no pluxy home sends",
+      "Its address no longer answers as a pluxy home.",
+      "1048576 bytes",
+    ],
+    [
+      "the home says: this home cannot read its devices file; its owner has to fix it",
+      "the home says: this home cannot read its devices file; its owner has to fix it",
+    ],
+    [undefined, "This pluxy could not finish the link."],
+  ];
+  for (const [message, says, reason] of cases) {
+    const ended: LinkEnded = { why: "failed", at: EARLIER, home: server, message };
+    const w = world({ devices: standalone(), link: { ...none, ended } });
+    const m = await w.mountTree(
+      <PrivacyContext.Provider value={privacyMasks(true)}>
+        <DevicesPage />
+      </PrivacyContext.Provider>,
+    );
+    expect(m.text()).toContain(`Linking to server failed 5m ago: ${says}`);
+    if (reason) {
+      expect(lookDetails(m.root)).toContain(reason);
+      expect(m.text().replace(lookDetails(m.root), "")).not.toContain(reason);
+    } else expect(all(m.root, "details")).toHaveLength(0);
+    expect(m.text()).not.toContain("sam@example.com");
+    expect(m.text()).not.toContain("sam:pw");
+    await m.unmount();
+  }
 });
 
 test("a standalone pluxy that a home declined shows it", async () => {

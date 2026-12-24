@@ -139,6 +139,11 @@ const t = strings("deviceLink", {
   endedDeclined: "{home} declined the link request {time}.",
   endedExpired: "The link request to {home} expired {time}, before anyone approved it.",
   endedFailed: "Linking to {home} failed {time}: {message}",
+  stoppedAnswering:
+    "Its address no longer answers as a pluxy home. Check that pluxy runs there, then ask again.",
+  notSaved:
+    "Your home approved it, but this pluxy could not save the link. Check that its disk has space and that pluxy may write to its folder, then ask again.",
+  notFinished: "This pluxy could not finish the link.",
 });
 
 type Run = (call: () => Promise<Reply<unknown>>) => Promise<Reply<unknown> | undefined>;
@@ -235,7 +240,20 @@ function LinkError(props: { error: LinkFailure }) {
   );
 }
 
-export function endedText(e: LinkEnded): { home: string; message?: string; key: Parameters<typeof t>[0] } {
+function explainedEnd(message = ""): LinkFailure {
+  if (message.startsWith(HOME_SAYS)) return { text: message };
+  const details = message || undefined;
+  if (message.startsWith("link: saving ")) return { text: t("notSaved"), details };
+  if (/ did not answer as a pluxy home: | answered with more than \d+ bytes/.test(message))
+    return { text: t("stoppedAnswering"), details };
+  return { text: t("notFinished"), details };
+}
+
+export function endedText(e: LinkEnded): {
+  home: string;
+  key: Parameters<typeof t>[0];
+  failure?: LinkFailure;
+} {
   const home = homeName(e.home);
   switch (e.why) {
     case "unlinked_by_home":
@@ -247,7 +265,7 @@ export function endedText(e: LinkEnded): { home: string; message?: string; key: 
     case "expired":
       return { home, key: "endedExpired" };
     case "failed":
-      return { home, key: "endedFailed", message: e.message };
+      return { home, key: "endedFailed", failure: explainedEnd(e.message) };
     default: {
       const _exhaustive: never = e.why;
       return _exhaustive;
@@ -257,13 +275,14 @@ export function endedText(e: LinkEnded): { home: string; message?: string; key: 
 
 export function EndedNotice(props: { ended: LinkEnded }) {
   const p = usePrivacy();
-  const e = endedText(props.ended);
+  const { home, key, failure } = endedText(props.ended);
   const tone = props.ended.why === "failed" || props.ended.why === "declined" ? "warn" : "muted";
   return (
     <Notice tone={tone}>
-      {rich(t(e.key, { home: e.home, message: p.text(e.message ?? "") }), {
+      {rich(t(key, { home, message: p.text(failure?.text ?? "") }), {
         time: <Time value={props.ended.at} />,
       })}
+      {failure?.details && <FailureDetails>{failure.details}</FailureDetails>}
     </Notice>
   );
 }
