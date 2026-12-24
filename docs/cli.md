@@ -775,7 +775,9 @@ unless the home already has it (exit 6). A new account whose tool could not be c
 the command is run again; the command then says how to send it. One that was going to the home before still
 goes when its tool could not be connected; the command says so, how to keep it here, and how to connect the tool
 once the home has it. While a move of the account to the home is
-pending, a newer sign-in is refused (exit 6), and the message says how to finish or cancel the move.
+pending, a newer sign-in is refused (exit 6), and the message says how to finish or cancel the move. When the tool
+is signed in to another account while the command runs, pluxy keeps the first account, does not take the other or
+change its sign-in file, and says to run the command again for the other one.
 
 ### `pluxy setup scan`
 

@@ -82,6 +82,7 @@ func importError(status int, code, msg string) *ImportError {
 
 type SetupImport struct {
 	KeepIssuedAfter time.Time
+	Account         string
 }
 
 func (m *Management) ImportFile(ctx context.Context, name string, data []byte, given map[string]string, setup *SetupImport) (map[string]any, *ImportError) {
@@ -114,6 +115,9 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 		return nil, fileRefusal(le)
 	}
 	id, onlyHere := fa.ID, given["only_here"] == "true"
+	if setup != nil && setup.Account != "" && id != setup.Account {
+		return nil, importError(http.StatusConflict, cred.CodeDifferentAccount, fmt.Sprintf("the file is signed in to account %q, not %q", id, setup.Account))
+	}
 	if _, ok := m.configured(id); ok {
 		return nil, importError(http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config", id))
 	}
@@ -178,6 +182,9 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 		return nil, importError(http.StatusGatewayTimeout, llm.CodeUnavailable, "the login did not finish in time")
 	}
 	if l.State != cred.LoginDone {
+		if setup != nil && setup.Account != "" && l.Error != nil && l.Error.Code == cred.CodeDifferentAccount {
+			return nil, importError(http.StatusConflict, cred.CodeDifferentAccount, fmt.Sprintf("the file is signed in to a different account that pluxy would also call %q", id))
+		}
 		return nil, fileLoginFailure(l, fa)
 	}
 	reply := map[string]any{}

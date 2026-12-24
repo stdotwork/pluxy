@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/server"
@@ -111,11 +112,19 @@ func signInNotMovable(goos, from string) error {
 
 func signInParked(data []byte) bool {
 	var f struct {
-		AuthMode string          `json:"auth_mode"`
-		Tokens   json.RawMessage `json:"tokens"`
+		Tokens json.RawMessage `json:"tokens"`
 	}
-	return json.Unmarshal(data, &f) == nil && f.AuthMode == "apikey" && len(f.Tokens) > 0 && string(f.Tokens) != "null"
+	return usesAPIKey(data) && json.Unmarshal(data, &f) == nil && len(f.Tokens) > 0 && string(f.Tokens) != "null"
 }
+
+func usesAPIKey(data []byte) bool {
+	var f struct {
+		AuthMode string `json:"auth_mode"`
+	}
+	return json.Unmarshal(data, &f) == nil && f.AuthMode == "apikey"
+}
+
+const signInTries = 3
 
 type signInFile struct {
 	data    []byte
@@ -187,52 +196,71 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 		return management.SignInMoved{}, ierr
 	}
 	moved := management.SignInMoved{Account: fmt.Sprint(reply["account"])}
+	again := "pluxy setup use-sign-in " + found.from
+	if onlyHere {
+		again += " --only-here"
+	}
 	left := func(why string) (management.SignInMoved, error) {
 		moved.Note = c.signInNote(moved.Account, found.client, onlyHere, false)
-		moved.Problem = why + "; " + path + " stays, so " + found.client + " and pluxy both renew the sign-in and will sign each other out: run pluxy setup use-sign-in " + found.from + " again, or sign out of " + found.client
+		moved.Problem = why + "; " + path + " stays, so " + found.client + " and pluxy both renew the sign-in and will sign each other out: run " + again + " again, or sign out of " + found.client
 		return moved, nil
 	}
-	unchanged := func() (bool, error) {
-		now, err := readSignInFile(path)
-		if err != nil {
-			return false, err
+	pointed := false
+	switched := func(why string) (management.SignInMoved, error) {
+		moved.Note = c.signInNote(moved.Account, found.client, onlyHere, false)
+		if moved.Note == "" && onlyHere {
+			moved.Note = "account " + moved.Account + " stays on this computer, as you asked"
 		}
-		if !bytes.Equal(now.data, file.data) {
-			file = now
-			return false, nil
+		moved.Problem = found.client + " was signed in to another account while pluxy took account " + moved.Account + ": " + why +
+			". pluxy keeps account " + moved.Account + ", did not take the other sign-in and left " + path + " as it is. To take the other one and connect " + found.client + ", run " + again + " again"
+		if pointed {
+			moved.Problem += "; until then " + found.client + "'s settings point at pluxy and may not work with that sign-in, and pluxy tool disconnect " + found.client + " puts them back"
 		}
-		return true, nil
+		return moved, nil
 	}
-	for renewed := false; ; renewed = true {
-		same, err := unchanged()
+	now := func() (signInFile, error) {
+		f, err := readSignInFile(path)
 		if isNotFound(err) {
-			break
+			return signInFile{}, nil
 		}
+		return f, err
+	}
+	for range signInTries {
+		seen, err := now()
 		if err != nil {
 			return left("pluxy took the sign-in but could not read " + path + " again: " + c.scrub(err.Error()))
 		}
-		if same {
-			break
+		if seen.data != nil && !bytes.Equal(seen.data, file.data) {
+			_, ierr := m.ImportFile(ctx, found.importer, seen.data, options, &server.SetupImport{Account: moved.Account})
+			switch {
+			case ierr != nil && ierr.Body.Error.Code == cred.CodeDifferentAccount:
+				return switched(c.scrub(ierr.Error()))
+			case ierr != nil:
+				return left(found.client + " renewed the sign-in while pluxy took it, and taking the renewed one failed: " + c.scrub(ierr.Error()))
+			}
+			file = seen
 		}
-		if renewed {
-			return left(found.client + " keeps changing " + path)
+		conn, err := c.connectClientIf(ctx, found.client, "", "", nil, func() error {
+			if f, err := now(); err != nil || !bytes.Equal(f.data, seen.data) {
+				return &editError{http.StatusConflict, "conflict", path + " changed while pluxy connected " + found.client}
+			}
+			return nil
+		})
+		if after, unread := now(); unread == nil && after.data != nil && !usesAPIKey(after.data) && !bytes.Equal(after.data, seen.data) {
+			pointed = pointed || err == nil
+			continue
 		}
-		reply, ierr := m.ImportFile(ctx, found.importer, file.data, options, &server.SetupImport{})
-		if ierr != nil {
-			return left(found.client + " renewed the sign-in while pluxy took it, and taking the renewed one failed: " + c.scrub(ierr.Error()))
+		if err != nil {
+			return left("pluxy took the sign-in but could not point " + found.client + " at pluxy: " + c.scrub(err.Error()))
 		}
-		moved.Account = fmt.Sprint(reply["account"])
+		moved.Connected = &conn
+		if err := c.creds.LetGo(moved.Account); err != nil {
+			log.Printf("link: account %s stays on this pluxy: %v", moved.Account, err)
+		}
+		moved.Note = c.signInNote(moved.Account, found.client, onlyHere, true)
+		return moved, nil
 	}
-	conn, err := c.ConnectClient(ctx, found.client, "", "", nil)
-	if err != nil {
-		return left("pluxy took the sign-in but could not point " + found.client + " at pluxy: " + c.scrub(err.Error()))
-	}
-	moved.Connected = &conn
-	if err := c.creds.LetGo(moved.Account); err != nil {
-		log.Printf("link: account %s stays on this pluxy: %v", moved.Account, err)
-	}
-	moved.Note = c.signInNote(moved.Account, found.client, onlyHere, true)
-	return moved, nil
+	return left(found.client + " keeps changing " + path)
 }
 
 func (c *Core) signInNote(id, client string, onlyHere, connected bool) string {

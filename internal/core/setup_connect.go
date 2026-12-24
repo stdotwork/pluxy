@@ -548,6 +548,10 @@ func (c *Core) ClaudeCodeModels(ctx context.Context, settings json.RawMessage) (
 }
 
 func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, agentTools *bool) (management.ClientConnection, error) {
+	return c.connectClientIf(ctx, tool, label, model, agentTools, func() error { return nil })
+}
+
+func (c *Core) connectClientIf(ctx context.Context, tool, label, model string, agentTools *bool, mayWrite func() error) (management.ClientConnection, error) {
 	id, client, err := canonicalTool(tool)
 	if err != nil {
 		return management.ClientConnection{}, err
@@ -657,6 +661,10 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 	}
 	input["targets"] = p.Targets
 	input["base_url"] = baseURL
+	if err := mayWrite(); err != nil {
+		undo()
+		return management.ClientConnection{}, err
+	}
 	out, err := callTool(ctx, prog, "apply", input, map[string]string{"key": key})
 	keep = err == nil || !knownRefusal(err)
 	if err != nil {
