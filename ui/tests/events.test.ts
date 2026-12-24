@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED } from "../kit/api/devices";
 import {
   type CoreEvent,
   createEventHub,
@@ -297,6 +298,15 @@ test("a hub given the types every page follows opens one stream, whatever listen
   expect(opens).toHaveLength(1);
   expect(opens[0]?.types).toEqual([...PAGE_EVENTS]);
   expect(links.got).toEqual([{ kind: "resync" }]);
+});
+
+test("the Devices page follows its events on the stream every page shares", async () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host, PAGE_EVENTS);
+  listen(hub, ["link.changed"]);
+  listen(hub, [DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED]);
+  await Promise.resolve();
+  expect(opens).toHaveLength(1);
 });
 
 test("a listener that joins before ready reads again when core has set the stream up", () => {

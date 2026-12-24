@@ -29,6 +29,7 @@ export const PAGE_EVENTS = [
   "client.changed",
   "config.changed",
   "core.started",
+  "device.asked",
   "devices.changed",
   "link.changed",
   "notification",

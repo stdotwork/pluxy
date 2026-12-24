@@ -17,7 +17,16 @@ test("the panel opens one event stream, and going from page to page opens no oth
   const opened = streamsOf(page);
   await openPanel(page, core);
   await signIn(page, core);
-  for (const name of ["Accounts", "Requests", "Usage", "Tools", "Extensions", "Settings", "Home"]) {
+  for (const name of [
+    "Accounts",
+    "Requests",
+    "Usage",
+    "Tools",
+    "Extensions",
+    "Devices",
+    "Settings",
+    "Home",
+  ]) {
     await goTo(page, name);
     await page.waitForTimeout(500);
   }
