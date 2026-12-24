@@ -2203,8 +2203,8 @@ On a device:
 While `state` is `none`, `GET /link` also has `attempt`, the last `POST /link` that has not linked or got a
 `match`: `started_at`, `address` (left out for a join code, which is never shown) and, once it failed,
 `ended_at` and `error`. Without `ended_at` it is under way: this pluxy is asking the home now, and another
-`POST /link` is 409 `conflict`. It is gone after a restart. A core older than this field leaves it out and
-says only `none`.
+`POST /link`, taking link requests and making a join code are 409 `conflict`. It is gone after a restart. A
+core older than this field leaves it out and says only `none`.
 
 ## Network
 

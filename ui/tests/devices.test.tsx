@@ -614,7 +614,10 @@ test("the page opened while core links says so, offers no second try, and then s
   expect(m.text()).toContain("This cannot be cancelled until your home answers");
   expect(m.text()).not.toContain("Not linked");
   expect(all(m.root, "form")).toHaveLength(0);
-  expect(all(m.root, "button").map((b) => b.textContent)).not.toContain("Link to a home");
+  const offers = () => all(m.root, "button").map((b) => b.textContent);
+  expect(offers()).not.toContain("Link to a home");
+  expect(offers()).not.toContain("Add a computer");
+  expect(m.text()).toContain("Not while this pluxy is linking to a home.");
   w.state.link = underWay({ address: "http://192.168.1.20:7589" });
   await w.emit("link.changed");
   expect(m.text()).toContain("Linking to http://192.168.1.20:7589, started 5m ago.");
@@ -623,6 +626,7 @@ test("the page opened while core links says so, offers no second try, and then s
   await w.emit("link.changed");
   expect(m.text()).toContain(`Linking failed 5m ago: ${refused}`);
   expect(m.text()).toContain("Not linked");
+  expect(offers()).toContain("Add a computer");
   await w.click(button(m.root, "Link to a home"));
   expect(all(m.root, "form")).toHaveLength(1);
 

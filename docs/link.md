@@ -70,7 +70,7 @@ request not answered in 10 minutes, or before the home restarts, ends. `pluxy de
 Before that, and for all of a join with a code, this pluxy looks for the home and waits for its first
 answer, which can take a minute or more when the home is slow. The home may have taken the request or used the code
 already, so nothing here can take it back: `pluxy unlink` and a second `pluxy link` are refused (exit 6) and
-say so. `pluxy link status`, and Settings, Devices opened again, show that it is linking and since when, never
+say so, and so is `pluxy device add`. `pluxy link status`, and Settings, Devices opened again, show that it is linking and since when, never
 the join code, and then the result: linked, waiting for approval, or why it failed. When the command or the page
 that started it closes first (Ctrl-C, a reload), core stops and they say that; link again, with the same join
 code if you used one. Closing only Settings stops nothing.

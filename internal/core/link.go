@@ -54,7 +54,7 @@ func (c *Core) openLink() {
 }
 
 func (c *Core) startLink() {
-	c.home.SetIsNode(c.node.Busy)
+	c.home.SetIsNode(c.node.HomeBlocker)
 	c.node.SetIsHome(c.home.LinkBlocker)
 	c.node.SetEncrypts(c.network.Encrypts)
 	c.home.OnLinkedChange(func(linked bool) {
@@ -164,6 +164,9 @@ func (c *Core) handleLink(m *server.Management) {
 	m.Handle("POST /devices/codes", func(w http.ResponseWriter, r *http.Request) {
 		var req management.MakeJoinCodeRequest
 		if r.ContentLength != 0 && !respond.ReadJSON(w, r, &req) {
+			return
+		}
+		if writeLinkError(w, c.home.NodeBlocker(), "") {
 			return
 		}
 		addresses, err := c.codeAddresses(r.Context(), req.Address)

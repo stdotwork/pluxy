@@ -179,8 +179,8 @@ func (h *Home) NewCode(computers int, lasts time.Duration, addresses []string) (
 	if h.devices.broken != nil {
 		return management.JoinCodeReply{}, h.devices.broken
 	}
-	if h.isNode != nil && h.isNode() {
-		return management.JoinCodeReply{}, ErrIsNode
+	if err := h.NodeBlocker(); err != nil {
+		return management.JoinCodeReply{}, err
 	}
 	secret := randomText(codeHalf)
 	code := joinCode{home: h.self.CoreID, secret: secret, addresses: addresses[:min(len(addresses), codeAddresses)]}
@@ -245,8 +245,8 @@ func (h *Home) codeFor(secret string) (storedCode, bool) {
 }
 
 func (h *Home) join(secret string, b askBody, address string) (answer, error) {
-	if h.isNode != nil && h.isNode() {
-		return answer{}, ErrIsNode
+	if err := h.NodeBlocker(); err != nil {
+		return answer{}, err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()

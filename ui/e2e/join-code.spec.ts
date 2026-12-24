@@ -304,11 +304,34 @@ for (const size of SIZES) {
         await expect(modal.getByRole("button", { name: "Link to a home" })).toHaveCount(0);
         await expect(page.locator("body")).not.toContainText(code);
         expect((await other.mgmt("DELETE", "/link")).status).toBe(409);
+        await expect(modal.getByText(/^Not while this pluxy is linking to a home/)).toBeVisible();
+        await expect(modal.getByRole("button", { name: "Add a computer" })).toHaveCount(0);
         await expect(underWay).toBeVisible();
 
         way.answer();
         await expect(modal.getByRole("region", { name: "Your home" })).toBeVisible();
         expect(await linkState()).toBe("linked");
+      } finally {
+        way.close();
+      }
+    });
+
+    test("Add a computer opened before this pluxy began to link says why it makes no code", async ({
+      page,
+    }) => {
+      const way = await slowWay(home.base);
+      try {
+        const modal = await openDevices(page, other);
+        await modal.getByRole("button", { name: "Add a computer" }).click();
+        const dialog = dialogOf(page);
+        await dialog.getByLabel(/an address that leads to this pluxy/).fill(other.base);
+        const linking = other.mgmt("POST", "/link", { address: await joinCode(1, way.address) });
+        await expect.poll(way.asked).toBeGreaterThan(0);
+        await dialog.getByRole("button", { name: "Make the command" }).click();
+        await expect(dialog.getByRole("alert")).toContainText("asking a home to link right now");
+        await expect(dialog.getByRole("alert")).not.toContainText("pluxy unlink");
+        way.answer();
+        expect((await linking).status).toBe(200);
       } finally {
         way.close();
       }

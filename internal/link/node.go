@@ -38,6 +38,17 @@ var (
 	errAskerLeft = errors.New("the page or command that started it closed before the home answered: link again, with the same join code if you used one")
 )
 
+type busyLinkingError string
+
+func (e busyLinkingError) Error() string { return string(e) }
+
+func (e busyLinkingError) Is(target error) bool { return target == ErrIsNode }
+
+const (
+	errNodeAsking  busyLinkingError = "this pluxy is asking a home to link right now, so devices cannot link to it, and that cannot be cancelled: wait until the home answers or pluxy stops waiting for it; pluxy link status shows the result"
+	errNodeWaiting busyLinkingError = "this pluxy is waiting for a home to approve its link request, so devices cannot link to it; pluxy unlink cancels the request"
+)
+
 type HomeError struct {
 	Code    string
 	Message string
@@ -324,6 +335,20 @@ func (n *Node) Busy() bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.link != nil || n.attempt != nil
+}
+
+func (n *Node) HomeBlocker() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch {
+	case n.link != nil:
+		return ErrIsNode
+	case n.attempt == nil:
+		return nil
+	case n.attempt.id == "":
+		return errNodeAsking
+	}
+	return errNodeWaiting
 }
 
 func (n *Node) CanLink() error {
@@ -958,6 +983,11 @@ func cmpOr(a, b string) string {
 	return b
 }
 
+// https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4
+const longestLabel = 63
+
+var errNoSuchName = &HomeError{Code: "invalid_request", Message: fmt.Sprintf("that is not a home's address: a part of its name is longer than %d characters, which no name has. If it is a join code, copy all of it, from %s on", longestLabel, management.JoinCodePrefix)}
+
 func NormalizeAddress(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if !strings.Contains(s, "://") {
@@ -969,6 +999,9 @@ func NormalizeAddress(s string) (string, error) {
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
 		return "", &HomeError{Code: "invalid_request", Message: fmt.Sprintf("%q is not a home's address: give only the scheme, host and port", s)}
+	}
+	if slices.ContainsFunc(strings.Split(u.Hostname(), "."), func(label string) bool { return len(label) > longestLabel }) {
+		return "", errNoSuchName
 	}
 	host := u.Host
 	if u.Port() == "" && u.Scheme == "http" {

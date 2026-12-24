@@ -140,3 +140,54 @@ func TestAFailedLinkSaysWhyAndLeavesHowTheLastLinkEnded(t *testing.T) {
 		t.Errorf("a failed try is in the way of the next: %v", err)
 	}
 }
+
+func TestAPluxyThatIsLinkingSaysWhyDevicesCannotLinkToIt(t *testing.T) {
+	h := newSlowHome(t)
+	if _, err := h.home.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	here := NewHome(filepath.Join(t.TempDir(), "devices.json"), h.node.self)
+	here.SetIsNode(h.node.HomeBlocker)
+	t.Cleanup(here.Stop)
+	refused := func(when, want, not string) {
+		t.Helper()
+		_, open := here.Open(0)
+		_, code := here.NewCode(1, 0, []string{h.srv.URL})
+		_, approve := here.Approve("a request")
+		for what, err := range map[string]error{"taking requests": open, "making a join code": code, "approving": approve} {
+			if !errors.Is(err, ErrIsNode) || !strings.Contains(err.Error(), want) || not != "" && strings.Contains(err.Error(), not) {
+				t.Errorf("%s, %s: %v; want it to say %q", when, what, err, want)
+			}
+		}
+	}
+	done := h.start(t.Context(), h.srv.URL)
+	refused("while the home is asked", "cannot be cancelled", "pluxy unlink")
+	h.answer()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	refused("while the home decides", "pluxy unlink cancels the request", "is linked to a home")
+	h.approve(t, h.node.Status().Match)
+	refused("once linked", "is linked to a home", "")
+	if _, err := h.node.Unlink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := here.NewCode(1, 0, []string{h.srv.URL}); err != nil {
+		t.Errorf("after an unlink: %v", err)
+	}
+}
+
+func TestAJoinCodeTakenForAnAddressIsNeverShown(t *testing.T) {
+	p := newPair(t)
+	join := madeCode(t, p, 1).Join
+	bare := strings.TrimPrefix(join, management.JoinCodePrefix)
+	for _, typed := range []string{bare, "http://" + join, strings.ToUpper(management.JoinCodePrefix) + bare, "https://" + bare + ":7589"} {
+		_, err := p.node.Link(t.Context(), typed, "")
+		if err == nil || !strings.Contains(err.Error(), "copy all of it") || strings.Contains(err.Error(), bare) {
+			t.Errorf("Link = %v, want it refused without the code in the reply", err)
+		}
+		if a := p.node.Status().Attempt; a != nil {
+			t.Errorf("the status shows an attempt %+v", a)
+		}
+	}
+}

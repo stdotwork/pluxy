@@ -374,7 +374,7 @@ func TestNormalizeAddress(t *testing.T) {
 			t.Errorf("NormalizeAddress(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"ftp://x", "http://u:p@x", "http://x/v0", "http://x?a=1", ""} {
+	for _, bad := range []string{"ftp://x", "http://u:p@x", "http://x/v0", "http://x?a=1", "", strings.Repeat("a", 64), "https://x." + strings.Repeat("b", 64) + ".net"} {
 		if got, err := NormalizeAddress(bad); err == nil {
 			t.Errorf("NormalizeAddress(%q) = %q, want an error", bad, got)
 		}
@@ -510,7 +510,7 @@ func TestAnUnreadableDevicesFileKeepsDevicesLinked(t *testing.T) {
 func TestADeviceCannotApproveRequests(t *testing.T) {
 	p := newPair(t)
 	s := p.link(t)
-	p.home.SetIsNode(func() bool { return true })
+	p.home.SetIsNode(func() error { return ErrIsNode })
 	q, _ := p.home.Find(s.Match)
 	if _, err := p.home.Approve(q.ID); !errors.Is(err, ErrIsNode) {
 		t.Fatalf("approving on a core linked to a home: %v, want ErrIsNode", err)

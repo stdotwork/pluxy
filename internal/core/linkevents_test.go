@@ -148,6 +148,11 @@ func TestLinkChangedWhenALinkStartsAndFailsBeforeTheHomeHasIt(t *testing.T) {
 	if rec := manageCall(t, device.Management(), http.MethodDelete, "/link", ""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "cannot be cancelled") {
 		t.Errorf("DELETE /link while the home is asked = %d %s, want 409 that says it cannot be cancelled", rec.Code, rec.Body)
 	}
+	for path, body := range map[string]string{"/devices/linking": "", "/devices/codes": `{"computers":5}`} {
+		if rec := manageCall(t, device.Management(), http.MethodPost, path, body); rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" || !strings.Contains(rec.Body.String(), "asking a home to link") {
+			t.Errorf("POST %s while the home is asked = %d %s, want 409 that says why", path, rec.Code, rec.Body)
+		}
+	}
 	stopWaiting()
 	awaitChange(t, sub, management.EventLinkChanged, "the attempt failed", func() bool {
 		a := linkOf(t, device).Attempt

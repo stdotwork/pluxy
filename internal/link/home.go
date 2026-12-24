@@ -57,7 +57,7 @@ type request struct {
 type Home struct {
 	self     Self
 	now      func() time.Time
-	isNode   func() bool
+	isNode   func() error
 	onLinked func(bool)
 	onAsk    func(device, account string)
 	onChange func()
@@ -127,7 +127,14 @@ func (h *Home) LinkBlocker() error {
 	return nil
 }
 
-func (h *Home) SetIsNode(f func() bool) { h.isNode = f }
+func (h *Home) SetIsNode(f func() error) { h.isNode = f }
+
+func (h *Home) NodeBlocker() error {
+	if h.isNode == nil {
+		return nil
+	}
+	return h.isNode()
+}
 
 func (h *Home) OnLinkedChange(f func(linked bool)) {
 	h.mu.Lock()
@@ -327,8 +334,8 @@ func (h *Home) Open(d time.Duration) (management.Linking, error) {
 	if h.devices.broken != nil {
 		return management.Linking{}, h.devices.broken
 	}
-	if h.isNode != nil && h.isNode() {
-		return management.Linking{}, ErrIsNode
+	if err := h.NodeBlocker(); err != nil {
+		return management.Linking{}, err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -529,8 +536,8 @@ func (h *Home) Approve(id string) (management.Device, error) {
 	if h.devices.broken != nil {
 		return management.Device{}, h.devices.broken
 	}
-	if h.isNode != nil && h.isNode() {
-		return management.Device{}, ErrIsNode
+	if err := h.NodeBlocker(); err != nil {
+		return management.Device{}, err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()

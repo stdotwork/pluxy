@@ -65,6 +65,7 @@ const t = strings("devices", {
   choose: "Link computers",
   becomeHome: "Let your other computers link to this pluxy",
   becomeHomeAbout: "Keep the sign-ins here and use them on your other computers.",
+  becomeHomeLater: "Not while this pluxy is linking to a home. If that fails, you can add computers here.",
   becomeDevice: "Link this pluxy to your home",
   becomeDeviceAbout: "Use accounts from another computer and sign in only there.",
   addComputer: "Add a computer",
@@ -309,6 +310,7 @@ function Standalone(props: {
   useEffect(() => {
     if (formAsked) forgetLinkForm();
   }, [formAsked]);
+  const linking = linkingNow(props.link);
   return (
     <>
       {props.link.ended && <EndedNotice ended={props.link.ended} />}
@@ -320,7 +322,7 @@ function Standalone(props: {
           <span class="devices-muted">{t("thisComputer")}</span>
           <h2>{props.link.name}</h2>
         </div>
-        {linkingNow(props.link) ? (
+        {linking ? (
           <StateChip tone="warn">{t("linkingNow")}</StateChip>
         ) : (
           <StateChip tone="muted">{t("standalone")}</StateChip>
@@ -333,9 +335,9 @@ function Standalone(props: {
           </span>
           <div class="devices-choice-text">
             <span class="setting-name">{t("becomeHome")}</span>
-            <span class="setting-description">{t("becomeHomeAbout")}</span>
+            <span class="setting-description">{t(linking ? "becomeHomeLater" : "becomeHomeAbout")}</span>
           </div>
-          {props.add}
+          {!linking && props.add}
         </div>
         <LinkToHome
           startOpen={formAsked}
