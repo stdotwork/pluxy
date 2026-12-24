@@ -3030,3 +3030,182 @@ fn a_state_kept_with_verbatim_targets_still_matches_its_files() {
     assert_eq!(o["outcome"], "cleared");
     assert_eq!(read(&file).unwrap(), "{}\n");
 }
+
+fn apply_both(
+    tx: &Transactions,
+    p: &[Pin],
+    [x, y]: [&Image<'_>; 2],
+    written: &mut dyn FnMut(usize),
+) -> Result<Value, Error> {
+    let part = |set, pins, image| Part {
+        set,
+        pins,
+        image,
+        merge: &Json,
+    };
+    tx.apply_all(&[part("s", &p[..1], x), part("r", &p[1..], y)], written)
+}
+
+fn pins_of_both(tx: &Transactions, a: &Path, b: &Path) -> Vec<Pin> {
+    let mut p = pins(tx, "s", &[Selection::File(a.into())]);
+    p.extend(pins(tx, "r", &[Selection::File(b.into())]));
+    p
+}
+
+const THEIRS: &str = "{\"theirs\": 1}\n";
+
+#[test]
+fn sets_applied_together_go_back_together_but_never_over_a_competing_edit() {
+    let t = Tmp::new();
+    let (a, b, mem, data) = two(&t);
+    chmod(&a, 0o640);
+    let tx = Transactions::new(&mem, &data);
+    let x = values(json!({"x": 1}));
+    let both: [&Image<'_>; 2] = [&x, &x];
+    let theirs = |at: &Path| std::fs::write(at, THEIRS).unwrap();
+
+    let p = pins_of_both(&tx, &a, &b);
+    let e = apply_both(&tx, &p, both, &mut |i| {
+        if i == 0 {
+            theirs(&b)
+        }
+    })
+    .unwrap_err();
+    assert!(
+        e.message.contains("b.json") && e.message.ends_with("rolled back"),
+        "{e}"
+    );
+    assert_eq!(
+        (read(&a), mode_of(&a), read(&b)),
+        (Some("{}\n".into()), 0o640, Some(THEIRS.into()))
+    );
+    assert_eq!(tx.status().unwrap()["sets"], json!({}));
+    assert!(mem.open().is_empty() && mem.backups.borrow().is_empty());
+
+    let p = pins_of_both(&tx, &a, &b);
+    let e = apply_both(&tx, &p, both, &mut |i| {
+        if i == 0 {
+            theirs(&a);
+            std::fs::write(&b, "{\"theirs\": 2}\n").unwrap();
+        }
+    })
+    .unwrap_err();
+    assert!(e.message.contains("except") && e.message.contains("a.json"));
+    assert_eq!(
+        (read(&a), read(&b)),
+        (Some(THEIRS.into()), Some("{\"theirs\": 2}\n".into()))
+    );
+    let kept = &tx.status().unwrap()["kept"];
+    assert_eq!(kept, &json!([{"set": "s", "target": a, "why": "conflict"}]));
+
+    let p = pins_of_both(&tx, &a, &b);
+    let e = apply_both(&tx, &p, both, &mut |i| {
+        if i == 1 {
+            theirs(&b)
+        }
+    })
+    .unwrap_err();
+    assert!(e.message.contains("except") && e.message.contains("b.json"));
+    assert_eq!(
+        (read(&a), read(&b)),
+        (Some(THEIRS.into()), Some(THEIRS.into()))
+    );
+    let p = pins(&tx, "r", &[Selection::File(b.clone())]);
+    tx.restore("r", &p, &mut none).unwrap();
+    assert_eq!(read(&b).unwrap(), "{\"theirs\": 2}\n");
+}
+
+#[test]
+fn a_set_that_needs_no_change_must_stay_as_read_while_the_other_is_applied() {
+    let t = Tmp::new();
+    let (a, b, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let (x, same) = (values(json!({"x": 1})), values(json!({})));
+    std::fs::write(&b, Json::render(&json!({"y": 1})).unwrap()).unwrap();
+    let p = pins_of_both(&tx, &a, &b);
+    let e = apply_both(&tx, &p, [&x, &same], &mut |_| {
+        std::fs::write(&b, THEIRS).unwrap()
+    })
+    .unwrap_err();
+    assert!(e.message.contains("b.json"), "{e}");
+    assert_eq!(
+        (read(&a), read(&b)),
+        (Some("{}\n".into()), Some(THEIRS.into()))
+    );
+    assert!(mem.open().is_empty() && mem.backups.borrow().is_empty());
+
+    std::fs::write(&b, Json::render(&json!({"y": 1})).unwrap()).unwrap();
+    let p = pins_of_both(&tx, &a, &b);
+    let r = apply_both(&tx, &p, [&x, &same], &mut none).unwrap();
+    assert_eq!(r["changed"], json!([a]));
+    let sets = tx.status().unwrap()["sets"].clone();
+    assert!(sets["s"].is_object() && sets["r"].is_null(), "{sets}");
+}
+
+#[test]
+fn a_stop_while_sets_are_applied_together_is_reconciled_for_all_of_them() {
+    let t = Tmp::new();
+    let (a, b, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let x = values(json!({"x": 1}));
+    let stop = |at: usize| {
+        let p = pins_of_both(&tx, &a, &b);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            apply_both(&tx, &p, [&x, &x], &mut |i| assert_ne!(i, at, "crash"))
+        }));
+        assert!(r.is_err());
+        let open = mem.open();
+        assert_eq!(open.len(), 1);
+        open
+    };
+
+    let r = tx.reconcile(&stop(0)).unwrap();
+    assert_eq!(
+        (&r[0]["outcome"], &r[0]["restored"]),
+        (&json!("rolled_back"), &json!([a]))
+    );
+    assert_eq!(
+        (read(&a), read(&b)),
+        (Some("{}\n".into()), Some("{}\n".into()))
+    );
+
+    let open = stop(0);
+    std::fs::write(&b, THEIRS).unwrap();
+    let r = tx.reconcile(&open).unwrap();
+    assert_eq!(
+        (&r[0]["restored"], &r[0]["conflicts"]),
+        (&json!([a]), &json!([b]))
+    );
+    assert_eq!(
+        (read(&a), read(&b)),
+        (Some("{}\n".into()), Some(THEIRS.into()))
+    );
+    assert_eq!(tx.status().unwrap()["kept"][0]["set"], "r");
+    std::fs::write(&b, "{}\n").unwrap();
+
+    let r = tx.reconcile(&stop(1)).unwrap();
+    assert_eq!(r[0]["outcome"], "committed");
+    let status = tx.status().unwrap();
+    assert!(
+        status["sets"]["s"].is_object() && status["sets"]["r"].is_object(),
+        "{status}"
+    );
+    assert_eq!(status["kept"], json!([]));
+    for (set, at) in [("s", &a), ("r", &b)] {
+        let p = pins(&tx, set, &[Selection::File(at.clone())]);
+        tx.clear(set, &p, &Json, &mut none).unwrap();
+        assert_eq!(read(at).unwrap(), "{}\n");
+    }
+}
+
+#[test]
+fn one_file_in_two_sets_applied_together_is_refused() {
+    let t = Tmp::new();
+    let (a, _, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let x = values(json!({"x": 1}));
+    let p = pins_of_both(&tx, &a, &a);
+    let e = apply_both(&tx, &p, [&x, &x], &mut none).unwrap_err();
+    assert!(e.message.contains("named twice"), "{e}");
+    assert_eq!(read(&a).unwrap(), "{}\n");
+}

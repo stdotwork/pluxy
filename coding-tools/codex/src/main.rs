@@ -7,7 +7,8 @@ use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::{check_base_url, check_key, pinned_read, targets, Base};
 use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, Json, Merge, Pin, Selection, Target, Transactions, Vault,
+    backup_call, data_dir, json_leaves, Json, Merge, Part, Pin, Selection, Target, Transactions,
+    Vault,
 };
 use serde_json::{json, Map, Value};
 use std::io::ErrorKind;
@@ -395,33 +396,23 @@ fn write(
     pins: &[Pin; 3],
     c: &Connection,
 ) -> Result<Value, Error> {
-    let tx = Transactions::new(vault, data);
-    let files = tx.apply(
-        SET,
-        &pins[..AUTH],
-        &|i, _, before| match i {
+    let files = Part {
+        set: SET,
+        pins: &pins[..AUTH],
+        image: &|i, _, before| match i {
             0 => config::apply(before, &c.settings).map(Some),
             _ if c.models.is_empty() => Ok(before.map(<[u8]>::to_vec)),
             _ => catalog::apply(before, &c.models, &c.approval).map(Some),
         },
-        &Checked,
-        &mut |_| {},
-    )?;
-    let sign = tx.apply(
-        AUTH_SET,
-        &pins[AUTH..],
-        &|_, _, before| auth::apply(before, &c.key).map(Some),
-        &auth::Checked,
-        &mut |_| {},
-    )?;
-    Ok(json!({
-        "outcome": if files["outcome"] == "applied" || sign["outcome"] == "applied" {
-            "applied"
-        } else {
-            "unchanged"
-        },
-        "changed": joined(files, sign, "changed"),
-    }))
+        merge: &Checked,
+    };
+    let sign = Part {
+        set: AUTH_SET,
+        pins: &pins[AUTH..],
+        image: &|_, _, before| auth::apply(before, &c.key).map(Some),
+        merge: &auth::Checked,
+    };
+    Transactions::new(vault, data).apply_all(&[files, sign], &mut |_| {})
 }
 
 fn undo(

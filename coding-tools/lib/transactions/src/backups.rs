@@ -293,7 +293,7 @@ impl Transactions<'_> {
             };
             c.after_mode = Mode::from_json(&f["mode"]);
         }
-        self.run(crate::RESTORE_BACKUP, set, changes, None, written)
+        self.run(crate::RESTORE_BACKUP, set, changes, &[], &[], written)
             .map(|changed| json!({"outcome": "restored", "changed": changed}))
     }
 

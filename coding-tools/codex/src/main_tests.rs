@@ -932,3 +932,119 @@ fn a_model_pluxy_has_no_catalog_entry_for_is_chosen_without_a_catalog() {
     );
     std::fs::remove_dir_all(home).unwrap();
 }
+
+struct Meanwhile<'a> {
+    vault: &'a Mem,
+    op: &'static str,
+    change: RefCell<Option<Box<dyn FnOnce() + 'a>>>,
+}
+
+impl Vault for Meanwhile<'_> {
+    fn vault(&self, op: &str, f: Map<String, Value>) -> Result<Value, Error> {
+        if op == self.op {
+            if let Some(change) = self.change.take() {
+                change();
+            }
+        }
+        self.vault.vault(op, f)
+    }
+}
+
+fn other_account() -> String {
+    CHATGPT_AUTH
+        .replace("\"acct-1\"", "\"acct-2\"")
+        .replace("\"r\"", "\"other\"")
+}
+
+fn files_in(folder: &Path) -> [Option<String>; 3] {
+    crate::FILES.map(|name| std::fs::read_to_string(folder.join(name)).ok())
+}
+
+const BEFORE_ANY_WRITE: &str = "before any write";
+const FILES_READ: &str = "backup.put";
+const ABOUT_TO_WRITE: &str = "journal.begin";
+
+#[test]
+fn another_sign_in_during_a_connect_stays_and_no_file_points_at_pluxy() {
+    for when in [BEFORE_ANY_WRITE, FILES_READ, ABOUT_TO_WRITE] {
+        let (home, data) = (tmp(), tmp_named("-data"));
+        let folder = codex_folder(&home);
+        let vault = Mem::default();
+        let h = || Some(home.clone().into());
+        let at = json!({"base_url": "http://127.0.0.1:41999"});
+        let v = preview(&vault, data.clone(), &at, h()).unwrap();
+        let (mut input, secrets) = connect(&v);
+        let sign_in = || std::fs::write(folder.join(auth::FILE), other_account()).unwrap();
+        if when == BEFORE_ANY_WRITE {
+            sign_in();
+        }
+        let during = Meanwhile {
+            vault: &vault,
+            op: when,
+            change: RefCell::new(Some(Box::new(sign_in))),
+        };
+        let e = apply(&during, data.clone(), &input, &secrets, h()).unwrap_err();
+        assert!(e.message.contains(auth::FILE), "{when}: {e}");
+        assert_eq!(
+            files_in(&folder),
+            [Some(MY_CONFIG.into()), None, Some(other_account())],
+            "{when}: {e}"
+        );
+        let v = preview(&vault, data.clone(), &at, h()).unwrap();
+        assert_eq!(
+            (&v["applied"], &v["settings"]["state"]),
+            (&json!(false), &json!("not-configured")),
+            "{when}: {v}"
+        );
+
+        input["targets"] = v["targets"].clone();
+        apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+        let v = preview(&vault, data.clone(), &at, h()).unwrap();
+        assert_eq!(v["settings"]["state"], "configured", "{when}: {v}");
+        clear(&Transactions::new(&vault, data), &pins_of(&v)).unwrap();
+        assert_eq!(
+            files_in(&folder),
+            [Some(MY_CONFIG.into()), None, Some(other_account())],
+            "{when}: disconnecting after the second try"
+        );
+        std::fs::remove_dir_all(home).unwrap();
+    }
+}
+
+#[test]
+fn another_sign_in_while_connecting_again_leaves_the_connection_there_was() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = codex_folder(&home);
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let (mut input, secrets) = connect(&v);
+    apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+    let [config, catalog, _] = files_in(&folder);
+
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    input["targets"] = v["targets"].clone();
+    input["base_url"] = json!("http://127.0.0.1:42000");
+    let during = Meanwhile {
+        vault: &vault,
+        op: ABOUT_TO_WRITE,
+        change: RefCell::new(Some(Box::new(|| {
+            std::fs::write(folder.join(auth::FILE), other_account()).unwrap();
+        }))),
+    };
+    let e = apply(&during, data.clone(), &input, &secrets, h()).unwrap_err();
+    assert_eq!(
+        files_in(&folder),
+        [config, catalog, Some(other_account())],
+        "{e}"
+    );
+
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    assert_eq!(v["edited"], json!([false, false, true]), "{v}");
+    clear(&Transactions::new(&vault, data), &pins_of(&v)).unwrap();
+    assert_eq!(
+        files_in(&folder),
+        [Some(MY_CONFIG.into()), None, Some(other_account())]
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}
