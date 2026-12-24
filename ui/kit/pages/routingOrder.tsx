@@ -1,21 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Account } from "../api";
 import { Icon } from "../icons";
-import {
-  AccountRow,
-  accountCondition,
-  accountFix,
-  type Condition,
-  conditionUnchecked,
-  type Outcome,
-  ProviderMark,
-  StatePane,
-  useNaming,
-  type Windows,
-} from "../parts";
-import { isQuotaOnly } from "../parts/quotaOnly";
+import { LineCells, lineLook, type RunFix, StatePane } from "../parts";
+import { scrollParent } from "../scroll";
 import { strings } from "../strings";
 import { Button, Empty } from "../ui";
+import { type Line, linesOf, type Section } from "./accounts.helpers";
+import { headsOf, SectionHead } from "./accountsSection";
 import {
   type DropTarget,
   dropOf,
@@ -28,7 +19,6 @@ import {
 
 const t = strings("routing.order", {
   heading: "Account order",
-  providerCount: { one: "1 account · {serving} serving", other: "{count} accounts · {serving} serving" },
   single: "One account each, so nothing to order: {providers}.",
   nothing:
     "Every provider has one account, so there is nothing to order yet. With a second account at a provider, you choose here which goes first.",
@@ -61,14 +51,6 @@ interface Grip {
   row: HTMLElement;
   moved: boolean;
   stop: () => void;
-}
-
-function scrollParent(from: HTMLElement): HTMLElement | undefined {
-  for (let at = from.parentElement; at; at = at.parentElement) {
-    const overflow = getComputedStyle(at).overflowY;
-    if ((overflow === "auto" || overflow === "scroll") && at.scrollHeight > at.clientHeight) return at;
-  }
-  return undefined;
 }
 
 function dropAt(g: Grip, x: number, y: number): { key: string; target: DropTarget } | undefined {
@@ -104,27 +86,23 @@ function useRestoreFocus(root: { current: HTMLElement | null }, busy: boolean) {
 
 export interface OrderProps {
   accounts: Account[];
-  windows: Map<string, Windows>;
-  running?: ReadonlySet<string>;
+  sections: readonly Section[];
+  now: number;
   weighted: boolean;
   busy: boolean;
   quietAllFixes?: boolean;
   change: (id: string, change: { priority?: number; weight?: number | null }) => Promise<unknown>;
-  onTurnOn: (id: string) => Promise<Outcome> | Outcome;
-  onClearCooldown: (id: string) => Promise<Outcome> | Outcome;
+  run: RunFix;
 }
 
 function Row(props: {
-  a: Account;
-  c: Condition;
-  windows?: Windows;
-  running?: ReadonlySet<string>;
-  unchecked: boolean;
+  line: Line;
+  model?: string;
+  standsIn: string;
+  now: number;
   allConfig: boolean;
   quietFix: boolean;
   moved: boolean;
-  standsIn?: string;
-  name: string;
   accounts: Account[];
   weighted: boolean;
   editing?: string;
@@ -134,10 +112,10 @@ function Row(props: {
   setFocus: (key: string) => void;
   dragging: boolean;
   onGrip: (e: PointerEvent) => void;
-  onTurnOn: (id: string) => Promise<Outcome> | Outcome;
-  onClearCooldown: (id: string) => Promise<Outcome> | Outcome;
+  run: RunFix;
 }) {
-  const { a, c, name } = props;
+  const { line } = props;
+  const { account: a, name, status } = line;
   const config = a.source === "config";
   const input = useRef<HTMLInputElement>(null);
   const editing = props.editing !== undefined;
@@ -147,88 +125,78 @@ function Row(props: {
   const shares = props.editing?.trim() === "" ? 1 : Number(props.editing);
   return (
     <li
-      class="order-row"
+      class="al-row order-row"
       data-part="order-row"
       data-account={a.id}
-      data-condition={c.kind}
       data-moved={props.moved ? "" : undefined}
       data-dragging={props.dragging ? "" : undefined}
+      {...lineLook(line)}
     >
-      <div class="order-line">
-        {!props.allConfig &&
-          (config ? (
-            <span class="order-handle" data-locked="" aria-hidden="true" />
+      {!config && (
+        <span class="order-handle" title={t("drag")} aria-hidden="true" onPointerDown={props.onGrip}>
+          <Icon name="grip" size={14} />
+        </span>
+      )}
+      <LineCells
+        {...line}
+        model={props.model}
+        now={props.now}
+        quietFix={props.quietFix}
+        run={props.run}
+        note={status.kind !== "kept_aside" ? undefined : status.chain ? status.sentence : props.standsIn}
+      />
+      {!props.allConfig && (
+        <div class="order-controls">
+          {config ? (
+            <a class="order-file" href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
+              {t("inFile")}
+            </a>
           ) : (
-            <span class="order-handle" title={t("drag")} aria-hidden="true" onPointerDown={props.onGrip}>
-              <Icon name="grip" size={14} />
-            </span>
-          ))}
-        <div class="order-account">
-          <AccountRow
-            account={a}
-            windows={props.windows}
-            running={props.running}
-            unchecked={props.unchecked}
-            grouped
-            quietFix={props.quietFix}
-            onTurnOn={props.onTurnOn}
-            onClearCooldown={props.onClearCooldown}
-          />
-          {props.standsIn && <p class="order-stands-in">{props.standsIn}</p>}
+            <>
+              {props.weighted && (
+                <Button
+                  label={t("changeWeight", { name })}
+                  focusKey={`weight ${a.id}`}
+                  onClick={() => props.onEdit(a.weight === undefined ? "" : String(a.weight))}
+                >
+                  <span class="num">{t("weight", { n: a.weight ?? 1 })}</span>
+                </Button>
+              )}
+              <span class="order-arrows">
+                {(["up", "down"] as const).map((direction) => {
+                  const why =
+                    moveOf(props.accounts, a.id, direction) === undefined
+                      ? t(direction === "up" ? "alreadyFirst" : "alreadyLast")
+                      : undefined;
+                  const whyId = `order-${direction}-${a.id}-why`;
+                  return (
+                    <span key={direction} class="order-arrow" data-direction={direction} title={why}>
+                      <Button
+                        variant="ghost"
+                        disabled={!!why}
+                        focusKey={`${direction} ${a.id}`}
+                        describedBy={why ? whyId : undefined}
+                        label={t(direction === "up" ? "upFor" : "downFor", { name })}
+                        onClick={() => {
+                          props.setFocus(`${direction} ${a.id}`);
+                          props.move(direction);
+                        }}
+                      >
+                        <Icon name="chevron" size={14} />
+                      </Button>
+                      {why && (
+                        <span id={whyId} hidden>
+                          {why}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })}
+              </span>
+            </>
+          )}
         </div>
-        {!props.allConfig && (
-          <div class="order-controls">
-            {config ? (
-              <a class="order-file" href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
-                {t("inFile")}
-              </a>
-            ) : (
-              <>
-                {props.weighted && (
-                  <Button
-                    label={t("changeWeight", { name })}
-                    focusKey={`weight ${a.id}`}
-                    onClick={() => props.onEdit(a.weight === undefined ? "" : String(a.weight))}
-                  >
-                    <span class="num">{t("weight", { n: a.weight ?? 1 })}</span>
-                  </Button>
-                )}
-                <span class="order-arrows">
-                  {(["up", "down"] as const).map((direction) => {
-                    const why =
-                      moveOf(props.accounts, a.id, direction) === undefined
-                        ? t(direction === "up" ? "alreadyFirst" : "alreadyLast")
-                        : undefined;
-                    const whyId = `order-${direction}-${a.id}-why`;
-                    return (
-                      <span key={direction} class="order-arrow" data-direction={direction} title={why}>
-                        <Button
-                          variant="ghost"
-                          disabled={!!why}
-                          focusKey={`${direction} ${a.id}`}
-                          describedBy={why ? whyId : undefined}
-                          label={t(direction === "up" ? "upFor" : "downFor", { name })}
-                          onClick={() => {
-                            props.setFocus(`${direction} ${a.id}`);
-                            props.move(direction);
-                          }}
-                        >
-                          <Icon name="chevron" size={14} />
-                        </Button>
-                        {why && (
-                          <span id={whyId} hidden>
-                            {why}
-                          </span>
-                        )}
-                      </span>
-                    );
-                  })}
-                </span>
-              </>
-            )}
-          </div>
-        )}
-      </div>
+      )}
       {editing && (
         <label class="order-weight field" data-part="field">
           <span class="label">{t("weightLabel")}</span>
@@ -265,7 +233,6 @@ function Row(props: {
 
 export function AccountOrder(props: OrderProps) {
   const root = useRef<HTMLElement>(null);
-  const naming = useNaming(props.accounts);
   const setFocus = useRestoreFocus(root, props.busy);
   const [weight, setWeightState] = useState<{ id: string; text: string }>();
   const typing = useRef<{ id: string; text: string } | undefined>(undefined);
@@ -292,13 +259,13 @@ export function AccountOrder(props: OrderProps) {
   };
 
   const { sections, single } = orderOf(props.accounts, props.weighted);
-  const running = props.running;
+  const lines = new Map(linesOf(props.sections).map((l) => [l.account.id, l]));
 
   const firstRepairId = props.quietAllFixes
     ? undefined
     : sections
         .flatMap((s) => s.tiers.flatMap((tier) => tier.accounts))
-        .find((a) => accountFix(a, accountCondition(a, running))?.variant === "primary")?.id;
+        .find((a) => lines.get(a.id)?.status.fix?.primary)?.id;
 
   const edit = (a: Account, text: string | undefined, save?: boolean) => {
     if (text !== undefined) return setWeight({ id: a.id, text });
@@ -404,6 +371,7 @@ export function AccountOrder(props: OrderProps) {
     <div
       ref={root as { current: HTMLDivElement | null }}
       class="order"
+      data-weighted={props.weighted ? "" : undefined}
       aria-busy={props.busy ? "true" : undefined}
     >
       {sections.length === 0 ? (
@@ -419,18 +387,11 @@ export function AccountOrder(props: OrderProps) {
           </Empty>
         </div>
       ) : (
-        <div class="order-providers">
+        <div class="order-providers al-list">
           {sections.map((section) => {
-            const total = section.tiers.reduce((n, tier) => n + tier.accounts.length, 0);
-            const serving = section.tiers.reduce(
-              (n, tier) =>
-                n +
-                tier.accounts.filter((a) => {
-                  const c = accountCondition(a, running);
-                  return c.group === "serving" && !conditionUnchecked(a, c, running);
-                }).length,
-              0,
-            );
+            const shown = props.sections.find((s) => s.extension === section.extension);
+            if (!shown) return null;
+            const heads = headsOf(linesOf([shown]));
             const allConfig = section.tiers.every((tier) =>
               tier.accounts.every((a) => a.source === "config"),
             );
@@ -439,25 +400,18 @@ export function AccountOrder(props: OrderProps) {
             return (
               <section
                 key={section.extension}
-                class="order-provider card"
+                class="al-section order-provider"
                 data-extension={section.extension}
                 data-all-config={allConfig ? "" : undefined}
                 data-dragging={dragging?.extension === section.extension ? "" : undefined}
                 aria-label={section.name}
               >
-                <header class="order-provider-head">
-                  <ProviderMark extension={section.extension} size="small" />
-                  <h3 class="order-provider-name">{section.name}</h3>
-                  <span class="order-provider-meta">
-                    {allConfig && (
-                      <a class="order-file" href="#/settings/config-file">
-                        {t("inFile")}
-                      </a>
-                    )}
-                    <span class="order-provider-count num">
-                      {t("providerCount", { count: total, serving })}
-                    </span>
-                  </span>
+                <SectionHead section={shown} heads={heads} now={props.now} level={3}>
+                  {allConfig && (
+                    <a class="order-file" href="#/settings/config-file">
+                      {t("inFile")}
+                    </a>
+                  )}
                   <div
                     class="order-edge"
                     aria-hidden="true"
@@ -467,7 +421,7 @@ export function AccountOrder(props: OrderProps) {
                   >
                     {t("newFirst")}
                   </div>
-                </header>
+                </SectionHead>
                 {section.tiers.map((tier, index, tiers) => {
                   const tierKey = `${section.extension}:${tier.priority}`;
                   const tierName = tierNames(tiers, section.kind, props.weighted)[index];
@@ -481,31 +435,30 @@ export function AccountOrder(props: OrderProps) {
                       data-first={index === 0 ? "" : undefined}
                       data-over={dragOver === tierKey ? "" : undefined}
                     >
-                      <div class="order-tier-head">
-                        <h4>{tierName}</h4>
-                        <span class="order-tier-priority num">{priorityWord(tier.priority)}</span>
-                      </div>
-                      <ul class="order-rows" aria-label={tierName}>
+                      {tiers.length > 1 && (
+                        <div class="order-tier-head">
+                          <h4>{tierName}</h4>
+                          <span class="order-tier-priority num">{priorityWord(tier.priority)}</span>
+                        </div>
+                      )}
+                      <ul
+                        class="al-rows"
+                        aria-label={tierName}
+                        data-headed={heads.length > 0 ? "" : undefined}
+                      >
                         {tier.accounts.map((a) => {
-                          const c = accountCondition(a, running);
-                          const name = naming.of(a);
+                          const line = lines.get(a.id);
+                          if (!line) return null;
                           return (
                             <Row
                               key={a.id}
-                              a={a}
-                              c={c}
-                              windows={props.windows.get(a.id)}
-                              running={running}
-                              unchecked={conditionUnchecked(a, c, running)}
+                              line={line}
+                              model={shown.model}
+                              standsIn={standsInWord(section.kind ?? undefined)}
+                              now={props.now}
                               allConfig={allConfig}
                               quietFix={a.id !== firstRepairId}
                               moved={movedId === a.id}
-                              standsIn={
-                                section.kind !== null && a.kind !== section.kind && !isQuotaOnly(a)
-                                  ? standsInWord(section.kind)
-                                  : undefined
-                              }
-                              name={name}
                               accounts={props.accounts}
                               weighted={props.weighted}
                               editing={weight?.id === a.id ? weight.text : undefined}
@@ -521,8 +474,7 @@ export function AccountOrder(props: OrderProps) {
                               setFocus={setFocus}
                               dragging={dragging?.id === a.id}
                               onGrip={startGrip(a)}
-                              onTurnOn={props.onTurnOn}
-                              onClearCooldown={props.onClearCooldown}
+                              run={props.run}
                             />
                           );
                         })}

@@ -4,8 +4,9 @@ import { BrandLockup } from "../brand";
 import { MANAGEMENT_API, mismatchOf } from "../compat";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
-import { Phases, RefreshButton, SettingRow } from "../parts";
+import { Phases, SettingRow } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
@@ -75,18 +76,16 @@ const appVersionLoad =
   });
 
 export function AboutPage(props: { options?: AboutOptions }) {
+  usePageRefresh();
   const { api, host } = useKit();
   const privacy = usePrivacy();
-  const status = useLoad(api.status);
+  const status = useLoad("status", api.status);
   const s = status.data;
-  const app = useLoad(appVersionLoad(props.options?.appVersion)).data?.version;
+  const app = useLoad("version", appVersionLoad(props.options?.appVersion)).data?.version;
   const startRow = props.options?.startWithComputer ?? "command";
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={<RefreshButton disabled={status.loading} onClick={status.reload} />}
-      />
+      <PageHead title={t("title")} />
       <SettingsColumn search>
         <div class="about-brand">
           <BrandLockup label="pluxy" />

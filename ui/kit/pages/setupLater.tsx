@@ -69,7 +69,7 @@ export function SetupLaterCard() {
 function SetupProgress(props: { onHide: () => void }) {
   const { api } = useKit();
   const showLoading = useShownAfter(BUSY_SHOWS_AFTER_MS);
-  const progress = useLoad(async () => {
+  const progress = useLoad("setup", async () => {
     const [setup, accounts, status] = await Promise.all([
       api.setup().catch(unreachable),
       api.accounts().catch(unreachable),

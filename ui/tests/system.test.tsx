@@ -10,6 +10,7 @@ import { NetworkPage, programAddresses } from "../kit/pages/network";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -137,8 +138,18 @@ function world(init: Init = {}) {
   return {
     calls,
     copied,
-    about: (options?: AboutOptions) => mount(<AboutPage options={options} />),
-    models: () => mount(<ModelsPage />),
+    about: (options?: AboutOptions) =>
+      mount(
+        <RefreshFrame>
+          <AboutPage options={options} />
+        </RefreshFrame>,
+      ),
+    models: () =>
+      mount(
+        <RefreshFrame>
+          <ModelsPage />
+        </RefreshFrame>,
+      ),
     network: () => mount(<NetworkPage />),
   };
 }

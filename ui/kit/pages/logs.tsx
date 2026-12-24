@@ -1,13 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
+import { answerWithin } from "../host";
 import { traceLogAddress } from "../nav";
 import { StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { dateText } from "../time";
 import { ConfirmButton, Notice, PageHead, Switch, useKit, usePoll } from "../ui";
+import { READ_MS } from "./home.helpers";
 import { LOG_CAP, type LogLevel, logDay, logLevel, logParts } from "./logs.helpers";
 import { t } from "./logsStrings";
 
@@ -65,30 +68,46 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const [clearError, setClearError] = useState<string>();
   const [turnOnError, setTurnOnError] = useState<string>();
   const mounted = useRef(true);
-  const inFlight = useRef(false);
+  const inFlight = useRef<Promise<boolean>>(undefined);
   const latest = useRef<number | undefined>(undefined);
   const epoch = useRef(0);
   const box = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
 
-  const read = async (append: boolean) => {
-    if (inFlight.current || !mounted.current) return;
-    inFlight.current = true;
+  const read = (append: boolean): Promise<boolean> => {
+    if (inFlight.current) return inFlight.current;
+    if (!mounted.current) return Promise.resolve(true);
+    const asked = readLines(append)
+      .then((ok) => {
+        answered(ok);
+        return ok;
+      })
+      .finally(() => {
+        inFlight.current = undefined;
+      });
+    inFlight.current = asked;
+    return asked;
+  };
+  const readLines = async (append: boolean) => {
     const before = epoch.current;
-    const r = await api.logs(append ? latest.current : undefined);
-    inFlight.current = false;
-    if (!mounted.current || before !== epoch.current) return;
-    if (r.status === 401) return unauthorized();
+    const r = await answerWithin(api.logs(append ? latest.current : undefined), READ_MS, t("readLate"));
+    if (!mounted.current || before !== epoch.current) return true;
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
     if (isOff(r)) {
       setPhase("off");
       setReadError(undefined);
       setLines([]);
       latest.current = undefined;
-      return;
+      return true;
     }
     const failure = problem(r);
-    if (failure !== undefined) return setReadError(failure);
-    if (!r.body) return;
+    if (failure !== undefined || !r.body) {
+      setReadError(failure);
+      return failure === undefined;
+    }
     setReadError(undefined);
     setPhase("ready");
     latest.current = r.body["latest-timestamp"];
@@ -100,7 +119,13 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
       else if (!append) setCapped(false);
       return next.slice(-LOG_CAP);
     });
+    return true;
   };
+  const answered = useRefreshSource("log", async (progress) => {
+    await inFlight.current;
+    progress();
+    return read(latest.current !== undefined);
+  });
   useEffect(() => {
     mounted.current = true;
     void read(false);
@@ -309,6 +334,7 @@ function movedTrace(): string | undefined {
 }
 
 export function LogsPage() {
+  usePageRefresh();
   const privacy = usePrivacy();
   const saved = useSave();
   const save = (name: string, content: string) => saved.save(name, content, "text/plain;charset=utf-8");
