@@ -3,7 +3,10 @@
     --b-meter-fill: color-mix(in srgb, var(--px-color-text) 78%, transparent);
     --b-meter-track: color-mix(in srgb, var(--px-color-text) 10%, transparent);
     display: grid;
-    grid-template-columns: auto minmax(2.5rem, 1fr) 3.25ch auto;
+    grid-template-columns: auto minmax(2.5rem, 1fr) var(--b-meter-value, 3.25ch) minmax(
+        var(--b-meter-reset, 8.5ch),
+        auto
+      );
     grid-template-areas: "label bar value reset";
     align-items: center;
     column-gap: calc(var(--b-s) * 2);
@@ -13,11 +16,11 @@
   }
 
   .b-meter[data-tone="warn"] {
-    --b-meter-fill: var(--px-color-warning);
+    --b-meter-fill: var(--px-color-meter-mid);
   }
 
   .b-meter[data-tone="danger"] {
-    --b-meter-fill: var(--px-color-error);
+    --b-meter-fill: var(--px-color-meter-low);
   }
 
   .b-meter-label {
@@ -63,6 +66,10 @@
     color: var(--px-color-danger);
   }
 
+  .b-meter[data-tone="unread"] .b-meter-bar {
+    background: repeating-linear-gradient(135deg, var(--px-color-meter-unknown) 0 1px, transparent 1px 4px);
+  }
+
   .b-meter[data-tone="unread"] .b-meter-value {
     color: var(--px-color-text-muted);
     font-weight: 400;
@@ -80,9 +87,22 @@
 
   .b-meter-reset {
     grid-area: reset;
-    min-width: 5.5ch;
     color: var(--px-color-text-muted);
     font-size: 12px;
     white-space: nowrap;
+  }
+
+  .b-meter[data-stacked] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "bar bar"
+      "value reset";
+    row-gap: calc(var(--b-s) * 1.5);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .b-meter[data-stacked] .b-meter-value {
+    text-align: start;
   }
 }

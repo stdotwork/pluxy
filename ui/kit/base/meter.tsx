@@ -1,6 +1,6 @@
 import { meterTone, useThresholds } from "../meter";
 import { strings } from "../strings";
-import { clockText, shortDuration } from "../time";
+import { clockText, dateText, daysFrom, formatTime, shortDuration } from "../time";
 
 const t = strings("base.meter", {
   percent: "{n}%",
@@ -8,6 +8,7 @@ const t = strings("base.meter", {
   value: "{n}% left",
   resets: "Resets in {duration}, {clock}",
   resetNow: "Resets now",
+  resetsAt: "resets {when}",
   named: "{label}: {value}",
 });
 
@@ -15,11 +16,9 @@ export type MeterTone = "ok" | "warn" | "danger" | "unread" | "off";
 
 const HOUR_MS = 3_600_000;
 
-export function resetShort(at: number, now: number): string {
-  const ms = Math.max(0, at - now);
-  return ms < 24 * HOUR_MS
-    ? shortDuration(ms / 1000)
-    : shortDuration(Math.round(ms / (24 * HOUR_MS)) * 86_400);
+export function resetWhen(at: number, now: number, locale?: string): string {
+  if (at - now < 24 * HOUR_MS) return formatTime(at, "clock", locale);
+  return daysFrom(at, now) < 7 ? formatTime(at, "weekday", locale) : dateText(at, now, locale);
 }
 
 export function Meter(props: {
@@ -29,6 +28,8 @@ export function Meter(props: {
   now: number;
   note?: string;
   tone?: MeterTone;
+  stacked?: boolean;
+  name?: string;
 }) {
   const thresholds = useThresholds();
   const left = props.left === undefined ? undefined : Math.max(0, Math.min(100, Math.round(props.left)));
@@ -52,9 +53,10 @@ export function Meter(props: {
             duration: shortDuration((props.resetsAt - props.now) / 1000),
             clock: clockText(props.resetsAt, props.now),
           });
-  const label = props.label ? t("named", { label: props.label, value: props.note ?? value }) : value;
+  const named = props.label ?? props.name;
+  const label = named ? t("named", { label: named, value: props.note ?? value }) : value;
   return (
-    <div class="b-meter" data-part="meter" data-tone={tone}>
+    <div class="b-meter" data-part="meter" data-tone={tone} data-stacked={props.stacked ? "" : undefined}>
       {props.label && <span class="b-meter-label">{props.label}</span>}
       {props.note ? (
         <span class="b-meter-note" title={resets}>
@@ -75,13 +77,15 @@ export function Meter(props: {
             {left !== undefined && left > 0 && <i style={{ width: `${left}%` }} />}
           </span>
           <span class="b-meter-value" aria-hidden="true">
-            {left === undefined ? "—" : t("percent", { n: left })}
+            {left === undefined ? "—" : t(props.stacked ? "value" : "percent", { n: left })}
           </span>
         </>
       )}
       {props.resetsAt !== undefined && props.resetsAt > props.now && (
         <span class="b-meter-reset" title={resets} aria-hidden="true">
-          {resetShort(props.resetsAt, props.now)}
+          {props.stacked
+            ? t("resetsAt", { when: resetWhen(props.resetsAt, props.now) })
+            : resetWhen(props.resetsAt, props.now)}
         </span>
       )}
     </div>

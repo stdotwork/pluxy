@@ -8,7 +8,7 @@ import { keyName, Phases, ProviderMark, providerColour, providerName, timeTaken,
 import { exactMoney, money } from "../parts/cost";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { type Loaded, PageHead, TableFrame, useKit, useLoad, usePoll } from "../ui";
+import { type Loaded, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import {
   type Bar,
   figuresOf,
@@ -134,6 +134,8 @@ const kindWord = (filter: Picked) =>
           ? t("device")
           : t("key");
 
+export const USAGE_AFTER_MS = 10_000;
+
 function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<{
@@ -169,6 +171,16 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
     };
   }, [query]);
   usePoll(load, 60_000);
+  const due = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(due.current), []);
+  useCoreEvents(["request.finished"], (signal) => {
+    if (signal.kind !== "event" || due.current !== undefined || document.visibilityState !== "visible")
+      return;
+    due.current = setTimeout(() => {
+      due.current = undefined;
+      void load();
+    }, USAGE_AFTER_MS);
+  });
   const mine = state && state.query === query ? state : undefined;
   const reload = useCallback(() => void load(), [load]);
   if (!mine) return { phase: "loading", loading: true, reload };
