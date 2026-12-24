@@ -48,12 +48,14 @@ test("Control K in Setup's focused window opens no menu, there or once the perso
 });
 
 test("retrying a failed first run puts keyboard focus on the recovered step", async ({ page }) => {
-  await page.route("**/v0/management/accounts", (route) => route.abort(), { times: 1 });
+  const accountsRead = "**/v0/management/accounts";
+  await page.route(accountsRead, (route) => route.abort());
   await openPanel(page, core);
   await signIn(page, core);
 
   const alert = setupFocus(page).getByRole("alert");
   await expect(alert).toContainText("Could not read setup.");
+  await page.unroute(accountsRead);
   await alert.getByRole("button", { name: "Try again" }).press("Enter");
 
   await expect(page.getByRole("heading", { level: 2, name: "Which AI accounts do you have?" })).toBeFocused();
