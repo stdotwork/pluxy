@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Account, type ActiveRequest, isRoutePlan, type RoutePlan, type RouteStep } from "../api";
 import type { UsageGroup } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
+import { isUnanswered, useNewestRead, useRefreshSource, useTurnedSource } from "../refresh";
 import { useCoreEvents, useKit, usePoll } from "../ui";
 import { finishedEvent, useRunning } from "./requestsLive";
 
@@ -70,20 +71,29 @@ export function useTurns(
   const [plans, setPlans] = useState<RoutePlan[]>([]);
   const names = modelsAsked(models).join("\n");
   const state = standing(accounts);
-  const latest = useRef(0);
-  const read = async () => {
-    const mine = ++latest.current;
+  const newest = useNewestRead();
+  const readPlans = async (isNewest: () => boolean): Promise<boolean> => {
     const asked = names ? names.split("\n") : [];
     const replies = await Promise.all(asked.map((name) => api.route(name).catch(() => undefined)));
-    if (mine !== latest.current) return;
-    const bodies: unknown[] = replies.map((r) => r?.body);
-    setPlans(bodies.filter(isRoutePlan));
+    if (!isNewest()) return false;
+    setPlans((had) =>
+      replies.flatMap((r, i) => {
+        const body: unknown = r?.body;
+        if (isRoutePlan(body)) return [body];
+        return isUnanswered(r) ? had.filter((plan) => plan.model === asked[i]) : [];
+      }),
+    );
+    return !replies.some(isUnanswered);
   };
+  const read = async () => {
+    const ok = await newest.start(readPlans);
+    answered(ok);
+    return ok;
+  };
+  const answered = useRefreshSource("turns", read);
   useEffect(() => {
     void read();
-    return () => {
-      latest.current++;
-    };
+    return newest.drop;
   }, [names, state]);
   usePoll(read, TURNS_POLL_MS, names !== "");
   return useMemo(() => turnsOf(plans), [plans]);
@@ -127,6 +137,7 @@ const LATELY_READ = 50;
 export function useLately(): UsageEvent[] {
   const { api } = useKit();
   const [events, setEvents] = useState<UsageEvent[]>([]);
+  const { turn, settle } = useTurnedSource("latest");
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -134,16 +145,18 @@ export function useLately(): UsageEvent[] {
     api.usageEventsBefore({ since }, 0, LATELY_READ).then(
       (r) => {
         const read = r.body?.events;
-        if (!live || !read?.length) return;
+        if (!live) return;
+        settle(turn, !isUnanswered(r));
+        if (!read) return;
         setEvents(read);
         timer = setTimeout(() => setEvents([]), IN_USE_MS);
       },
-      () => undefined,
+      () => settle(turn, false),
     );
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [api]);
+  }, [api, turn, settle]);
   return events;
 }

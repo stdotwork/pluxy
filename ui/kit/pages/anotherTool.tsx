@@ -251,9 +251,9 @@ export function AnotherToolPage() {
   const { api, host, unauthorized } = useKit();
   const p = usePrivacy();
   const id = useId();
-  const setup = useLoad(api.setup);
-  const keys = useLoad(api.clientKeys);
-  const models = useLoad(api.servedModels);
+  const setup = useLoad("setup", api.setup);
+  const keys = useLoad("keys", api.clientKeys);
+  const models = useLoad("models", api.servedModels);
 
   const [label, setLabel] = useState("");
   const [making, setMaking] = useState(false);

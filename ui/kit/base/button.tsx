@@ -21,6 +21,8 @@ export type ButtonProps = ButtonContent & {
   pressed?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
   describedBy?: string;
+  title?: string;
+  keys?: string;
 };
 
 export function Button(props: ButtonProps) {
@@ -59,6 +61,8 @@ export function Button(props: ButtonProps) {
       aria-pressed={props.pressed}
       aria-label={props.label}
       aria-describedby={props.describedBy}
+      aria-keyshortcuts={props.keys}
+      title={props.title}
       onClick={press}
     >
       {props.icon && <Icon name={props.icon} size={ICON_SIZE[size]} />}

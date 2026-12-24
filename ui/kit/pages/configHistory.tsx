@@ -160,7 +160,7 @@ export function ConfigHistory(props: {
   restored: () => void;
 }) {
   const { api, unauthorized, themes } = useKit();
-  const history = useLoad(() => api.configHistory());
+  const history = useLoad("configHistory", () => api.configHistory());
   const [open, setOpen] = useState<ConfigHistoryVersion>();
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();

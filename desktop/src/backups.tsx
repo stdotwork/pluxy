@@ -89,7 +89,7 @@ export function Backups(props: {
       if (ticket) tickets.current.delete(ticket);
     }
   };
-  const list = useLoad(() => tool<{ backups: Version[]; keep: number }>("backup-list", {}));
+  const list = useLoad("backups", () => tool<{ backups: Version[]; keep: number }>("backup-list", {}));
   const [selected, setSelected] = useState<string>();
   const [diff, setDiff] = useState<Diff>();
   const inspect = useAction(() => {});
