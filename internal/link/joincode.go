@@ -102,7 +102,30 @@ func packCode(home, secret []byte, short []string) []byte {
 }
 
 func parseJoinCode(s string) (joinCode, error) {
-	b, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimPrefix(strings.Join(strings.Fields(s), ""), management.JoinCodePrefix))
+	payload := strings.TrimPrefix(strings.Join(strings.Fields(s), ""), management.JoinCodePrefix)
+	c, err := readPayload(payload)
+	if err == nil && startsAgain(payload) {
+		return joinCode{}, errBadCode
+	}
+	return c, err
+}
+
+func startsAgain(payload string) bool {
+	for i := range min(base64.RawURLEncoding.EncodedLen(codeHead), len(payload)) {
+		part, rest := payload[:i], payload[i:]
+		again, prefixed := strings.CutPrefix(rest, management.JoinCodePrefix)
+		if !prefixed && (part == "" || !strings.HasPrefix(rest, part)) {
+			continue
+		}
+		if _, err := readPayload(again); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func readPayload(payload string) (joinCode, error) {
+	b, err := base64.RawURLEncoding.Strict().DecodeString(payload)
 	switch {
 	case err != nil || len(b) < codeShortest:
 		return joinCode{}, errBadCode
