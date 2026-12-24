@@ -3,6 +3,8 @@
 package service
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -66,19 +68,64 @@ func TestUnitPathKeepsToolFoldersOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "Environment=PATH=/home/a/.local/bin:/usr/bin:/tmp.d/bin:/usr/local/bin\n"
+	const want = "Environment=PATH=/home/a/.local/bin:/usr/bin:/tmp.d/bin:/home/a/scratch/run7/bin:/usr/local/bin\n"
 	if !strings.Contains(string(data), want) {
 		t.Errorf("unit lacks %q:\n%s", want, data)
 	}
 }
 
 func TestUnitOmitsPathWhenOnlyTransientFoldersRemain(t *testing.T) {
-	u := Unit{Program: "/usr/bin/pluxy", Config: "/home/a/config.json", Path: []string{"/tmp/a", "/var/tmp/b"}}
+	u := Unit{Program: "/usr/bin/pluxy", Config: "/home/a/config.json", Path: []string{"/tmp/a", "/var/tmp/b", "/tmp/", "/run/user/1000/bin/"}}
 	data, err := u.Render()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(data), "Environment=") {
 		t.Errorf("unit sets an environment from temporary folders only:\n%s", data)
+	}
+}
+
+func TestUnitPathKeepsEntriesAsWritten(t *testing.T) {
+	dirs := []string{"/opt//tool/./bin/", "/usr//bin", "/usr/bin/", "/opt/not-installed-yet/bin", "/usr/bin"}
+	const want = "/opt//tool/./bin:/usr//bin:/usr/bin:/opt/not-installed-yet/bin"
+	if got := cleanPath(dirs); got != want {
+		t.Errorf("cleanPath(%q) = %q, want %q", dirs, got, want)
+	}
+}
+
+func TestUnitPathKeepsNeighboursOfTempRoots(t *testing.T) {
+	dirs := []string{"/tmpfoo/bin", "/tmp.d/bin", "/var/tmpx/bin", "/dev/shmx/bin", "/run/user2/bin", "/var/foldersx/bin", "/private/tmpx/bin"}
+	if got, want := cleanPath(dirs), strings.Join(dirs, ":"); got != want {
+		t.Errorf("cleanPath(%q) = %q, want %q", dirs, got, want)
+	}
+}
+
+func TestUnitPathKeepsSymlinkDotDotEntry(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{"other/nested/bin", "other/bin"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(root, "other", "nested"), filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	entry := root + "/alias/../bin"
+	if filepath.Clean(entry) == entry {
+		t.Fatalf("%q needs no cleaning, so the test would not show the change", entry)
+	}
+	if got := keepEntries([]string{entry}, nil); got != entry {
+		t.Fatalf("keepEntries kept %q, want %q", got, entry)
+	}
+	intended, err := os.Stat(filepath.Join(root, "other", "bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := os.Stat(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(intended, resolved) {
+		t.Errorf("%q does not resolve to %q", entry, filepath.Join(root, "other", "bin"))
 	}
 }
