@@ -297,25 +297,23 @@ test("a request no account could take lists each account left out, and why", () 
       ],
     }),
   );
-  expect(s.lines).toEqual(["No account could take it."]);
-  const text = s.leftOut.map((l) => `${l.account}: ${l.text}`);
-  expect(text[0]).toBe(
-    `aurora: cooling down, back ${backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"))}`,
-  );
-  expect(text.slice(1)).toEqual([
+  const back = backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"));
+  expect(s.lines).toEqual([`No account could take it. aurora is back first, ${back}.`]);
+  expect(s.leftOut.map((l) => `${l.account}: ${l.text}`)).toEqual([
+    `aurora: cooling down, back ${back}`,
+    `u: its AI service is paused, back ${back}`,
     "borealis: needs sign-in",
     "cirrus: limit used up",
     "u: waiting for home",
-    "x: turned off",
     "y: closed by provider",
     "z: busy with other requests",
     "w: not reached before the request gave up",
     "v: not tried",
-    `u: its AI service is paused, back ${backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"))}`,
     "s: its AI service is paused",
-    "o: other kind of access, not used unless a fallback names it",
+    "x: turned off",
+    "o: not used, because pluxy moves between a subscription and an API key only in a fallback",
   ]);
-  expect(s.next).toEqual({ kind: "log" });
+  expect(s.next).toEqual({ kind: "signIn", account: "b" });
 });
 
 test("a request with no attempt and nothing left out says what went wrong, by its code", () => {

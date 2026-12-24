@@ -29,6 +29,7 @@ export interface UsageEvent {
   failed: boolean;
   status?: number;
   error_code?: string;
+  error?: string;
   chain_step?: number;
   why?: string;
   attempts?: number;
