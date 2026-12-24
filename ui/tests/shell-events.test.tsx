@@ -254,8 +254,8 @@ test("the shell and its page open one stream, and what several parts ask for at 
   const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
   function Body() {
     const { api } = useKit();
-    const accounts = useLoad(api.accounts);
-    const status = useLoad(api.status);
+    const accounts = useLoad("accounts", api.accounts);
+    const status = useLoad("status", api.status);
     useCoreEvents(["request.finished"], accounts.reload);
     return <p>{status.phase}</p>;
   }
