@@ -51,11 +51,9 @@
     flex: none;
     align-items: center;
     gap: calc(var(--b-s) * 2) calc(var(--b-s) * 3);
-    max-height: 40vh;
     margin-inline: var(--gutter, calc(var(--b-s) * 5));
     margin-block-end: calc(var(--b-s) * 2);
     padding: calc(var(--b-s) * 2) calc(var(--b-s) * 3);
-    overflow-y: auto;
     border: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-warning) 22%, transparent);
     border-radius: var(--px-shape-radius-card);
     background: var(--px-color-warn-surface);
@@ -72,7 +70,10 @@
   .refresh-notice-text {
     flex: 1 1 0;
     min-width: 0;
-    margin: 0;
+    max-height: 40vh;
+    margin: calc(var(--b-s) * -1);
+    padding: var(--b-s);
+    overflow-y: auto;
     overflow-wrap: anywhere;
   }
 
