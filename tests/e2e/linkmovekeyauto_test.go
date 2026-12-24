@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,10 @@ func TestAKeyOfAnAccountGoingHomeByItselfIsReplacedOnTheHomeOnceItHasIt(t *testi
 	for name, c := range unconfirmedMoves {
 		t.Run(name, func(t *testing.T) {
 			k := pendingKeyMoveByItself(t, c.mode)
+			var account mgmt.AccountReply
+			if code := manage(t, k.dev.base, http.MethodGet, "/accounts/mine", nil, &account); code != http.StatusOK {
+				t.Fatalf("GET /accounts/mine: %d", code)
+			}
 			r := runCLIStdin(t, k.dev.env, k.new+"\n", "account", "set", "mine", "api_key=-")
 			if r.code == 0 || !strings.Contains(r.stderr, "replace the key on the home") || strings.Contains(r.stderr, "pluxy account login") {
 				t.Errorf("replacing the key during the move: %+v; want it refused, saying to replace it on the home once the move is done", r)
@@ -42,6 +47,10 @@ func TestAKeyOfAnAccountGoingHomeByItselfIsReplacedOnTheHomeOnceItHasIt(t *testi
 			lendsBack(t, k.home.linkCore, k.dev.linkCore, "mine")
 			if k.home.holds(t, k.new) {
 				t.Error("the home got the key that was refused")
+			}
+			s := k.dev.linkStatus(t)
+			if len(s.MoveReceipts) != 1 || s.MoveReceipts[0].SignIn != account.Account.SignIn {
+				t.Errorf("receipts %+v, want one, for the sign-in that was sent", s.MoveReceipts)
 			}
 			if r := runCLIStdin(t, k.home.env, k.new+"\n", "account", "set", "mine", "api_key=-"); r.code != 0 {
 				t.Fatalf("replacing the key on the home: %+v", r)
