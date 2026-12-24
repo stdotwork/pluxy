@@ -27,8 +27,8 @@ func TestAMovedAccountGoesOnWhereTheHomesIDIsAnotherAccountOfTheDevice(t *testin
 	if r := dev.cli(t, "account", "move-to-home", "mine"); r.code != 0 || !strings.Contains(r.stdout, "which has it as work; it is lent back to this pluxy as mine, since work is another account here") {
 		t.Fatalf("moving mine, which the home has as work: %+v; want both IDs told apart", r)
 	}
-	if code, reply, _ := moveToHome(t, dev.linkCore, "mine"); code != http.StatusOK || reply.Account != "work" {
-		t.Fatalf("asking to move it again: status %d, account %q; want 200 and work, its ID on the home", code, reply.Account)
+	if code, reply, _ := moveToHome(t, dev.linkCore, "mine"); code != http.StatusOK || reply.Account != "work" || reply.AccountHere != "mine" {
+		t.Fatalf("asking to move it again: status %d, home ID %q, local ID %q; want 200, work and mine", code, reply.Account, reply.AccountHere)
 	}
 	both := map[string]string{"mine": "home", "work": "login"}
 	keepsBoth := func(when string) {
