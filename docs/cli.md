@@ -1204,7 +1204,9 @@ device keeps the keys on its disk until it connects.
 Link this pluxy to your home, the pluxy at the address given (`http://host:port`, `https://host`, or
 `host[:port]` for http on port 7589): prints a match phrase to approve on the home on standard error,
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
-request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
+request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request. At one of the questions below
+they stop the command at once: before the link, nothing is linked; at the question about accounts,
+the link stays and so do the accounts.
 
 With a join code (`pxj_...`, from [`pluxy device add`](#pluxy-device-add) on the home) in place of the
 address, it links at once and exits 0, and nothing is approved. `pluxy link -` reads the code (or the

@@ -35,6 +35,7 @@ type invocation struct {
 	settingUp   bool
 	ownVersion  string
 	ask         func(string) (string, error)
+	typed       *lineReader
 }
 
 func (x *invocation) call(method, path string, q url.Values, in, out any, show func()) error {
@@ -120,6 +121,13 @@ func (x *invocation) asker() func(string) (string, error) {
 		x.ask = lineAsker(x)
 	}
 	return x.ask
+}
+
+func (x *invocation) lines() *lineReader {
+	if x.typed == nil {
+		x.typed = newLineReader(x.stdin, x.terminal(), x.stderr)
+	}
+	return x.typed
 }
 
 func (x *invocation) prompts() bool { return x.tty && !x.json }

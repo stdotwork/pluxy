@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -487,15 +486,20 @@ func runLink(x *invocation) error {
 }
 
 func lineAsker(x *invocation) func(string) (string, error) {
-	r := bufio.NewReader(x.stdin)
 	return func(prompt string) (string, error) {
 		x.eprintf("%s", prompt)
-		line, err := r.ReadString('\n')
-		if err != nil && line == "" {
+		r, err := x.lines().next(x.ctx)
+		switch {
+		case err != nil:
+			x.eprintf("\n")
+			return "", errors.New("stopped, so nothing was linked")
+		case r.tooLong:
+			return "", errors.New("the answer is too long, so nothing was linked")
+		case !r.ok:
 			x.eprintf("\n")
 			return "", errors.New("standard input ended, so nothing was linked")
 		}
-		return strings.TrimSpace(line), nil
+		return strings.TrimSpace(r.text), nil
 	}
 }
 
@@ -672,12 +676,10 @@ func chooseHome(x *invocation, ask func(string) (string, error)) (string, error)
 }
 
 func readHome(x *invocation) (string, error) {
-	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
-	defer lines.close()
 	if x.prompts() {
 		x.eprintf("join code: ")
 	}
-	r, err := lines.next(x.ctx)
+	r, err := x.lines().next(x.ctx)
 	switch {
 	case err != nil:
 		return "", err
@@ -747,7 +749,10 @@ func (x *invocation) linked(s management.LinkStatus, body []byte) error {
 	if !x.json {
 		x.printf("linked to your home, %s\n", x.cell(s.Home.Name))
 	}
-	give := x.accountsToGive(s.AccountsHere)
+	give, err := x.accountsToGive(s.AccountsHere)
+	if err != nil {
+		return err
+	}
 	for _, a := range give {
 		only := false
 		if _, err := x.client.Call(x.ctx, http.MethodPatch, accountPath(a.ID), nil, management.AccountPatch{OnlyHere: &only}, nil); err != nil {
@@ -756,7 +761,6 @@ func (x *invocation) linked(s management.LinkStatus, body []byte) error {
 	}
 	if x.json {
 		if len(give) > 0 {
-			var err error
 			if body, err = x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, nil); err != nil {
 				return err
 			}
@@ -792,21 +796,21 @@ func checkMoveAccounts(x *invocation) error {
 	return nil
 }
 
-func (x *invocation) accountsToGive(here []management.AccountHere) []management.AccountHere {
+func (x *invocation) accountsToGive(here []management.AccountHere) ([]management.AccountHere, error) {
 	here = slices.DeleteFunc(slices.Clone(here), func(a management.AccountHere) bool { return !a.OnlyHere })
 	want := x.opts.moveAccounts
 	switch {
 	case len(here) == 0 || want == "none":
-		return nil
+		return nil, nil
 	case want == "all":
-		return here
+		return here, nil
 	case want != "":
 		ids := strings.Split(want, ",")
-		return slices.DeleteFunc(here, func(a management.AccountHere) bool { return !slices.Contains(ids, a.ID) })
+		return slices.DeleteFunc(here, func(a management.AccountHere) bool { return !slices.Contains(ids, a.ID) }), nil
 	case !x.prompts():
 		x.eprintf("%s only: %s. To give one to your home, which lends it to your other computers, run: pluxy account set <id> only_here=false\n",
 			countOf(len(here), "account stays on this computer", "accounts stay on this computer"), joinNames(accountsNamed(x.errCell, here)))
-		return nil
+		return nil, nil
 	}
 	x.eprintf("this computer already has accounts of its own:\n")
 	for i, name := range accountsNamed(x.errCell, here) {
@@ -815,11 +819,14 @@ func (x *invocation) accountsToGive(here []management.AccountHere) []management.
 	x.eprintf("your home can take them: it then renews them and lends them to this computer and your others\n")
 	for {
 		a, err := x.asker()("Which ones? [all, none, or numbers such as 1,3] (none): ")
+		if x.ctx.Err() != nil {
+			return nil, errors.New("stopped: this pluxy is linked, and its accounts stay on this computer: pluxy account set <id> only_here=false gives one to your home")
+		}
 		if err != nil {
-			return nil
+			return nil, nil
 		}
 		if picked, ok := pickAccounts(a, here); ok {
-			return picked
+			return picked, nil
 		}
 		x.eprintf("Answer all, none, or numbers from 1 to %d.\n", len(here))
 	}
