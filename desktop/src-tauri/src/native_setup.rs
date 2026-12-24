@@ -184,9 +184,9 @@ fn first(c: &mut Checks, app: &AppHandle) {
         until(
             app,
             10,
-            &format!("(() => {{ const b = [...({CLAUDE_ROW}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Sign in'); if (!b || b.disabled) return false; b.click(); return true; }})()"),
+            &format!("(() => {{ const b = [...({CLAUDE_ROW}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Add'); if (!b || b.disabled) return false; b.click(); return true; }})()"),
         ),
-        "\"Sign in\" in the Claude row is there, enabled, and pressed",
+        "\"Add\" in the Claude row is there, enabled, and pressed",
     ) {
         return;
     }

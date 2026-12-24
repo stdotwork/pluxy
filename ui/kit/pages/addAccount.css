@@ -12,11 +12,6 @@
     margin: 0;
   }
 
-  .add-account-choose {
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-  }
-
   .provider-tiles {
     margin: 0;
     padding: 0;

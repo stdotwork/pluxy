@@ -1,6 +1,7 @@
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Account } from "../api";
 import { Button } from "../base";
+import { LINK_FORM_ADDRESS } from "../homeLink";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import {
@@ -27,7 +28,7 @@ import {
   type SetupFacts,
   settleApply,
 } from "./setup.helpers";
-import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { accountsWord, type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
 const t = strings("setupAccounts", {
   title: "Which AI accounts do you have?",
@@ -37,13 +38,12 @@ const t = strings("setupAccounts", {
   openExtensions: "Open Extensions",
   more: "More ({count})",
   hideMore: "Fewer",
-  signIn: "Sign in",
+  add: "Add",
   addAnother: "Add another",
   turnOn: "Turn on",
   turningOn: "Turning on…",
   turnOnFailed: "Could not turn on {provider}: {error}",
-  close: "Done adding",
-  cancel: "Cancel",
+  close: "Close",
   found: "{label}: sign in with the same account.",
   movable:
     "{label}. pluxy can take that sign-in over and point Codex at pluxy, so only pluxy keeps it signed in.",
@@ -52,19 +52,18 @@ const t = strings("setupAccounts", {
   useFailed: "pluxy could not take the sign-in: {error}",
   moved: "pluxy took the sign-in and Codex now goes through pluxy.",
   one: "Add another {account} and pluxy pools them: it shares the work and moves on when one runs out.",
-  addKey: "Add",
+  otherService: "OpenRouter, Ollama, or any service with an API address.",
   pooled: "Pooled: pluxy shares {provider} requests between {names}, and moves on when one runs out.",
-  poolCount: { one: "{count} account", other: "{count} accounts, pooled" },
-  asideCount: "{count} kept aside",
+  aside: "Kept aside",
   apiKey: "API key, paid per use",
   subscription: "Subscription",
-  keptAside:
-    "Kept aside: {provider} requests use your {serving}. It is used only if you add it to a fallback in Routing: a list of what to try once your {serving} are out.",
+  keptAside: "{provider} requests use your {serving}. A fallback in Routing can use this when they run out.",
   subscriptionsWord: "subscriptions",
   keysWord: "API keys",
   othersWord: "other accounts",
   servingNone: "None of these can take requests yet.",
-  next: "Continue to coding tools",
+  elsewhere: "Already have pluxy on another computer?",
+  linkHere: "Use its accounts here",
 });
 
 interface PoolView {
@@ -100,18 +99,24 @@ function poolsOf(extension: string, facts: Pick<SetupFacts, "setup" | "accounts"
 const servingWord = (kind: string | null | undefined) =>
   t(kind === "oauth" ? "subscriptionsWord" : kind === "api_key" ? "keysWord" : "othersWord");
 
-function PoolBar(props: { accounts: Account[]; running?: ReadonlySet<string> }) {
+function PoolBar(props: { accounts: Account[]; running?: ReadonlySet<string>; aside: boolean }) {
   const naming = useNaming(props.accounts);
   return (
     <ol class="setup-pool-bar" data-part="setup-pool" data-count={props.accounts.length}>
       {props.accounts.map((a) => {
         const condition = accountCondition(a, props.running);
+        const aside = props.aside && condition.group === "serving";
         return (
-          <li key={a.id} class="setup-pool-seg" data-group={condition.group} data-kind={condition.kind}>
+          <li
+            key={a.id}
+            class="setup-pool-seg"
+            data-group={aside ? "aside" : condition.group}
+            data-kind={condition.kind}
+          >
             <span class="setup-pool-name">{naming.of(a)}</span>
             <span class="setup-pool-state">
               <span class="setup-pool-dot" aria-hidden="true" />
-              {conditionWord(condition)}
+              {aside ? t("aside") : conditionWord(condition)}
             </span>
           </li>
         );
@@ -120,7 +125,13 @@ function PoolBar(props: { accounts: Account[]; running?: ReadonlySet<string> }) 
   );
 }
 
-function Provider(props: { kind: AccountKind; open: boolean; onOpen: (open: boolean) => void }) {
+function Provider(props: {
+  kind: AccountKind;
+  open: boolean;
+  added: boolean;
+  onOpen: (open: boolean) => void;
+  onAdded: (id: string) => void;
+}) {
   const s = useSetupState();
   const naming = useNaming(s.accounts);
   const { id } = props.kind;
@@ -129,12 +140,14 @@ function Provider(props: { kind: AccountKind; open: boolean; onOpen: (open: bool
   const pools = poolsOf(id, s);
   const count = pools.reduce((n, p) => n + p.accounts.length, 0);
   const first = pools[0];
-  const live = first ? first.accounts.filter((a) => !a.disabled && !a.quota_only).length : 0;
-  const aside = pools.slice(1).reduce((n, p) => n + p.accounts.filter((a) => !a.disabled).length, 0);
   const servingNow = servingKind(s.accounts.filter((a) => a.extension === id));
   const found = s.setup.found.sign_ins.find((x) => x.provider === id);
   const signIn = found?.movable || count === 0 ? found : undefined;
-  const because = count === 0 && !signIn ? props.kind.pick?.because : undefined;
+  const because =
+    count > 0 || signIn
+      ? undefined
+      : (props.kind.pick?.because ?? (knownProvider(id)?.keyOnly ? t("otherService") : undefined));
+  const [round, setRound] = useState(0);
   const { api, unauthorized } = useKit();
   const [using, setUsing] = useState(false);
   const [usedNote, setUsedNote] = useState<{ tone: "ok" | "danger"; text: string }>();
@@ -182,19 +195,10 @@ function Provider(props: { kind: AccountKind; open: boolean; onOpen: (open: bool
           <ProviderMark extension={id} size="medium" />
         </span>
         <h3>{provider}</h3>
-        {count > 0 && (
-          <span class="setup-provider-count">
-            {[
-              live > 0 ? t("poolCount", { count: live }) : "",
-              aside > 0 ? t("asideCount", { count: aside }) : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-        )}
-        {props.open ? (
+        {count > 0 && <span class="setup-provider-count">{accountsWord(id, s.accounts)}</span>}
+        {props.open && !props.added ? (
           <Button size="small" variant="ghost" onClick={() => props.onOpen(false)}>
-            {count === 0 ? t("cancel") : t("close")}
+            {t("close")}
           </Button>
         ) : count > 0 && !props.kind.runs ? (
           <Button size="small" variant="primary" busy={using} onClick={turnOn}>
@@ -203,10 +207,17 @@ function Provider(props: { kind: AccountKind; open: boolean; onOpen: (open: bool
         ) : (
           <Button
             size="small"
-            variant={count === 0 && (because || (signIn && !signIn.movable)) ? "primary" : "secondary"}
-            onClick={() => props.onOpen(true)}
+            variant={
+              count === 0 && (props.kind.pick?.because || (signIn && !signIn.movable))
+                ? "primary"
+                : "secondary"
+            }
+            onClick={() => {
+              setRound(round + 1);
+              props.onOpen(true);
+            }}
           >
-            {count === 0 ? t(knownProvider(id)?.keyOnly ? "addKey" : "signIn") : t("addAnother")}
+            {t(count === 0 ? "add" : "addAnother")}
           </Button>
         )}
       </div>
@@ -228,7 +239,7 @@ function Provider(props: { kind: AccountKind; open: boolean; onOpen: (open: bool
           {i > 0 && (
             <p class="setup-provider-label">{t(pool.kind === "api_key" ? "apiKey" : "subscription")}</p>
           )}
-          <PoolBar accounts={pool.accounts} running={s.running} />
+          <PoolBar accounts={pool.accounts} running={s.running} aside={i > 0} />
           {i === 0 && pooling && serving.length >= 2 && (
             <p class="setup-provider-note" data-part="setup-pooled">
               {t("pooled", {
@@ -252,7 +263,7 @@ function Provider(props: { kind: AccountKind; open: boolean; onOpen: (open: bool
       ))}
       {props.open && (
         <div class="setup-embed">
-          <AddAccountPage embedded providers={[props.kind]} onSuccess={s.setAdded} />
+          <AddAccountPage key={round} embedded providers={[props.kind]} onSuccess={props.onAdded} />
         </div>
       )}
     </li>
@@ -267,16 +278,18 @@ export function AccountsStep(props: { nav: SetupNav }) {
   const [open, setOpen] = useState<string | undefined>(
     s.accounts.length === 0 && running.length === 1 ? running[0]?.id : undefined,
   );
+  const [added, setAdded] = useState<string>();
+  const onward = useRef<HTMLButtonElement>(null);
   const [all, setAll] = useState(false);
   const inUse = more.some((kind) => kind.runs || has(kind));
-  const shown = all || inUse ? [...main, ...more] : main;
+  const folds = more.length > 1 && !inUse;
+  const shown = all || !folds ? [...main, ...more] : main;
   const done = s.accounts.some((a) => canServe(a, s.running));
-  const addedHere = open !== undefined && s.accounts.some((a) => a.id === s.added && a.extension === open);
-  const primary = !done ? null : open === undefined ? undefined : addedHere ? (
-    <Button size="small" variant="primary" onClick={props.nav.next}>
-      {t("next")}
-    </Button>
-  ) : null;
+  const addedHere = added !== undefined && s.accounts.some((a) => a.id === added);
+  const moves = done && (open === undefined || addedHere);
+  useEffect(() => {
+    if (addedHere && moves) onward.current?.focus();
+  }, [added, addedHere, moves]);
   return (
     <StepScreen
       step="accounts"
@@ -284,7 +297,8 @@ export function AccountsStep(props: { nav: SetupNav }) {
       lead={done || shown.length === 0 ? undefined : t("lead")}
       nav={props.nav}
       skip={!done}
-      primary={primary}
+      primary={moves ? undefined : null}
+      primaryRef={onward}
     >
       {shown.length === 0 ? (
         <div class="setup-empty">
@@ -298,16 +312,32 @@ export function AccountsStep(props: { nav: SetupNav }) {
               key={kind.id}
               kind={kind}
               open={open === kind.id}
-              onOpen={(on) => setOpen(on ? kind.id : undefined)}
+              added={open === kind.id && addedHere}
+              onOpen={(on) => {
+                setAdded(undefined);
+                setOpen(on ? kind.id : undefined);
+              }}
+              onAdded={(id) => {
+                setAdded(id);
+                s.setAdded(id);
+              }}
             />
           ))}
         </ul>
       )}
-      {more.length > 0 && !inUse && (
+      {folds && (
         <button type="button" class="setup-more" aria-expanded={all} onClick={() => setAll(!all)}>
           <Icon name={all ? "chevronDown" : "plus"} size={14} />
           {all ? t("hideMore") : t("more", { count: more.length })}
         </button>
+      )}
+      {s.accounts.length === 0 && (
+        <p class="setup-quiet setup-promise" data-part="setup-link">
+          <Icon name="devices" size={14} />
+          <span>
+            {t("elsewhere")} <a href={LINK_FORM_ADDRESS}>{t("linkHere")}</a>
+          </span>
+        </p>
       )}
     </StepScreen>
   );

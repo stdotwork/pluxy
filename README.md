@@ -44,8 +44,8 @@ If you lost the key or redirected the output, [make a new key](docs/cli.md#pluxy
 
 ### Connect a coding tool
 
-In **Setup**, install the provider you use, sign in or enter its API key, then choose the
-coding tool to connect. pluxy can also [bring over a CLIProxyAPI setup](docs/management-api.md#switch-from-cliproxyapi).
+In **Setup**, sign in to an AI account you have or enter its API key, then connect your
+coding tool. pluxy can also [bring over a CLIProxyAPI setup](docs/management-api.md#switch-from-cliproxyapi).
 If you prefer the terminal, run `cd ~/pluxy` and `./pluxy setup` in a second terminal.
 
 Providers come with the build. Setup installs only the ones you choose. You can use Claude,

@@ -10,6 +10,7 @@ import { Notice, useKit, useLoad } from "../ui";
 import {
   connectedTools,
   isSkippable,
+  isStep,
   onThisMachine,
   resumeStep,
   type SetupFacts,
@@ -61,6 +62,13 @@ const STEP_VIEWS: Record<StepId, (props: { nav: SetupNav; options?: SetupOptions
   tools: ToolsStep,
   done: DoneStep,
 };
+
+const STEP_IN_HISTORY = "setupStep";
+
+function stepInHistory(): StepId | undefined {
+  const step: unknown = history.state?.[STEP_IN_HISTORY];
+  return isStep(step) ? step : undefined;
+}
 
 function Rail(props: {
   steps: StepId[];
@@ -198,8 +206,25 @@ export function SetupPage(props: { options?: SetupOptions }) {
   useEffect(() => {
     if (started.current || !ready || !facts) return;
     started.current = true;
-    setAt(resumeStep(facts));
+    const step = stepInHistory() ?? resumeStep(facts);
+    history.replaceState({ [STEP_IN_HISTORY]: step }, "");
+    setAt(step);
   }, [ready]);
+  useEffect(() => {
+    const travelled = () => {
+      const step = stepInHistory();
+      if (!step) return;
+      if (switchBusy) {
+        history.pushState({ [STEP_IN_HISTORY]: at }, "");
+        return;
+      }
+      setProblemText(undefined);
+      setMoved(true);
+      setAt(step);
+    };
+    window.addEventListener("popstate", travelled);
+    return () => window.removeEventListener("popstate", travelled);
+  }, [switchBusy, at]);
 
   const reload = () => {
     loaded.reload();
@@ -258,6 +283,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const go = (step: StepId) => {
     setProblemText(undefined);
     setMoved(true);
+    if (step !== current) history.pushState({ [STEP_IN_HISTORY]: step }, "");
     setAt(step);
   };
   const nav: SetupNav = {

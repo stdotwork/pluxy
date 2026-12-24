@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { type Account, api, type Gate, type LoginMethod, type LoginMethodsExtension } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
 import { LoginFlow } from "../kit/loginFlow";
-import { AddAccountPage, groupMethods, methodWords } from "../kit/pages/addAccount";
+import { AddAccountPage, groupMethods, methodWords, poolHint } from "../kit/pages/addAccount";
 import { forgetWindows } from "../kit/parts/hooks";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
@@ -912,7 +912,7 @@ test("a name core refuses is said, masked in privacy mode", async () => {
   expect(page.text()).toContain("is taken");
 });
 
-test("embedded: no page title, no Open account and no CLIProxyAPI import; providers narrows the ways", async () => {
+test("embedded: no page title, no CLIProxyAPI import and nothing to fill in once added; providers narrows the ways", async () => {
   const w = world({
     accounts: [account({ label: "alice@example.com" })],
     reply: (c) => (c.method === "POST" && c.path === "/accounts" ? ok({ login: login("done") }) : undefined),
@@ -923,14 +923,14 @@ test("embedded: no page title, no Open account and no CLIProxyAPI import; provid
   expect(page.text()).toContain("Gemini");
   expect(page.text()).not.toContain("Claude");
   expect(page.text()).not.toContain("Codex");
-  expect(page.text()).not.toContain("Choose how to add it.");
   expect(buttons(page.root).some((b) => b.textContent === "Start")).toBe(false);
   expect(buttons(page.root).filter((b) => b.textContent === "Cancel")).toHaveLength(0);
   await type(field(page.root, "API key"), "k");
   await submit(must(all(page.root, "form")[0], "form"));
   expect(page.text()).toContain("Added");
   expect(page.text()).not.toContain("Open account");
-  expect(labelled(page.root, "Add another")).toBeDefined();
+  expect(labelled(page.root, "Save name")).toBeUndefined();
+  expect(labelled(page.root, "Add another")).toBeUndefined();
 });
 
 test("the page without embedded ends with the CLIProxyAPI import, quiet", async () => {
@@ -1774,4 +1774,16 @@ test("a pasted key's prompt keeps an acronym at the start of its label", () => {
   });
   expect(methodWords(method("API key"))).toBe("Paste the API key.");
   expect(methodWords(method("Session token"))).toBe("Paste the session token.");
+});
+
+test("a subscription is said to be kept aside only when API keys are set to go first, and a key whenever there are subscriptions", () => {
+  const key = account({ id: "key", kind: "api_key" });
+  const sub = account({ id: "sub", kind: "oauth" });
+  const hint = (kind: "subscription" | "key", accounts: Account[]) =>
+    poolHint(kind, "pluxy/claude", "Claude", accounts)?.line;
+  expect(hint("subscription", [key])).toBeUndefined();
+  expect(hint("subscription", [{ ...key, priority: 1 }])).toBe("Kept aside: your API keys serve first.");
+  expect(hint("subscription", [sub])).toContain("It joins your Claude subscription in one pool");
+  expect(hint("key", [sub])).toBe("Kept aside: your subscriptions serve first.");
+  expect(hint("key", [key])).toBe("It joins your Claude API key in one pool.");
 });

@@ -82,7 +82,6 @@ const t = strings("addAccount", {
   pooledWith: "pluxy pools it with {names}.",
   keptAsideAdded:
     "pluxy keeps it aside: {provider} requests use your subscriptions. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
-  choose: "Choose how to add it.",
   methods: "Ways to add it",
   recommended: "Recommended",
   otherWays: { one: "{count} other way", other: "{count} other ways" },
@@ -457,7 +456,15 @@ export function poolHint(
 ): Hint | undefined {
   if (!providerPools(extension)) return undefined;
   const all = accounts.filter((a) => a.extension === extension);
-  const serving = servingKind(all);
+  const joining: Account = {
+    id: "",
+    source: "login",
+    state: "active",
+    refreshable: false,
+    extension,
+    kind: kind === "subscription" ? "oauth" : "api_key",
+  };
+  const serving = servingKind([...all, joining]);
   const mine = all.filter((a) => !a.quota_only && !a.disabled);
   const subs = mine.filter((a) => a.kind === "oauth").length;
   const keys = mine.filter((a) => a.kind === "api_key").length;
@@ -566,7 +573,7 @@ function Added(props: {
     waiting,
   );
   useLayoutEffect(() => {
-    if (ready) field.current?.focus();
+    if (ready && !props.embedded) field.current?.focus();
   }, [ready]);
   const save = async () => {
     const why = nameProblem(value);
@@ -639,60 +646,62 @@ function Added(props: {
           {t("checking")}
         </p>
       )}
-      {account && <PoolLine account={account} accounts={accounts.data?.accounts ?? []} />}
-      <form
-        class="added-name"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <div class="added-name-row">
-          <label class="field" data-part="field">
-            <span class="label">{t("name")}</span>
-            <input
-              data-slot="input"
-              ref={field}
-              type="text"
-              autocomplete="off"
-              aria-describedby="added-name-help"
-              placeholder={p.on && label ? p.id(label) : t("namePlaceholder")}
-              value={value}
-              disabled={!ready}
-              aria-invalid={error ? "true" : undefined}
-              onInput={(e) => {
-                setTyped(e.currentTarget.value);
-                setError(undefined);
-                setSaved(false);
-              }}
-            />
-          </label>
-          <Button type="submit" disabled={busy || !ready || unchanged}>
-            {t("saveName")}
-          </Button>
-        </div>
-        <p class="hint" id="added-name-help">
-          {t("nameHelp")}
-        </p>
-        {error && <Notice tone="danger">{error}</Notice>}
-        {saved && <Notice tone="ok">{t("saved")}</Notice>}
-      </form>
-      <div class="actions">
-        {!props.embedded && (
-          <a
-            class="btn"
-            data-part="button"
-            data-variant="primary"
-            href={`#/accounts/${encodeURIComponent(props.id)}`}
+      {!props.embedded && (
+        <>
+          {account && <PoolLine account={account} accounts={accounts.data?.accounts ?? []} />}
+          <form
+            class="added-name"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
           >
-            {t("openAccount")}
-          </a>
-        )}
-        <Button onClick={props.onAnother}>
-          <Icon name="plus" size={14} />
-          {t("another")}
-        </Button>
-      </div>
+            <div class="added-name-row">
+              <label class="field" data-part="field">
+                <span class="label">{t("name")}</span>
+                <input
+                  data-slot="input"
+                  ref={field}
+                  type="text"
+                  autocomplete="off"
+                  aria-describedby="added-name-help"
+                  placeholder={p.on && label ? p.id(label) : t("namePlaceholder")}
+                  value={value}
+                  disabled={!ready}
+                  aria-invalid={error ? "true" : undefined}
+                  onInput={(e) => {
+                    setTyped(e.currentTarget.value);
+                    setError(undefined);
+                    setSaved(false);
+                  }}
+                />
+              </label>
+              <Button type="submit" disabled={busy || !ready || unchanged}>
+                {t("saveName")}
+              </Button>
+            </div>
+            <p class="hint" id="added-name-help">
+              {t("nameHelp")}
+            </p>
+            {error && <Notice tone="danger">{error}</Notice>}
+            {saved && <Notice tone="ok">{t("saved")}</Notice>}
+          </form>
+          <div class="actions">
+            <a
+              class="btn"
+              data-part="button"
+              data-variant="primary"
+              href={`#/accounts/${encodeURIComponent(props.id)}`}
+            >
+              {t("openAccount")}
+            </a>
+            <Button onClick={props.onAnother}>
+              <Icon name="plus" size={14} />
+              {t("another")}
+            </Button>
+          </div>
+        </>
+      )}
     </section>
   );
 }
@@ -893,7 +902,6 @@ export function AddAccountPage(
                       </Button>
                     </div>
                   )}
-                  {props.embedded && chosen === undefined && <p class="add-account-choose">{t("choose")}</p>}
                   {open.map((group) => {
                     const shown = chosen ? group.rows.filter((row) => row.id === chosen) : group.rows;
                     if (shown.length === 0) return null;

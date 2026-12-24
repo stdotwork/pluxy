@@ -158,7 +158,11 @@ export function onThisMachine(address?: string): boolean {
   }
 }
 
-export type StepId = "switch" | "accounts" | "tools" | "done";
+const STEPS = ["switch", "accounts", "tools", "done"] as const;
+
+export type StepId = (typeof STEPS)[number];
+
+export const isStep = (value: unknown): value is StepId => STEPS.some((step) => step === value);
 
 export type SkippableStep = Exclude<StepId, "done">;
 

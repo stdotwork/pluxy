@@ -839,6 +839,7 @@ export const PARTS = [
   "setup-foot",
   "setup-found-sign-in",
   "setup-provider",
+  "setup-link",
   "setup-pool",
   "setup-pooled",
   "setup-switch",
