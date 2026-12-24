@@ -38,7 +38,7 @@ func TestAModelsOwnLimitIsToldAndStillTried(t *testing.T) {
 	limited := func(when string) {
 		t.Helper()
 		got := h.healthOf("a")
-		if got.State != HealthOK || got.Why != "model m: "+limitWhy || got.Source != SourceProvider || got.Until == nil || !got.Until.Equal(reset) || got.Action != ActionWait {
+		if got.State != HealthOK || got.Model != "m" || got.Why != "model m: "+limitWhy || got.Source != SourceProvider || got.Until == nil || !got.Until.Equal(reset) || got.Action != ActionWait {
 			t.Errorf("%s: health %+v, want ok with the model and its reset at %v", when, got, reset)
 		}
 	}

@@ -96,3 +96,15 @@ func TestAModelRefusedOnEveryAccountAnswersWithTheRefusal(t *testing.T) {
 		h.wantAttempts("a", "b", "a", "a")
 	}
 }
+
+func TestAModelRefusedOnAnAccountLeavesItServingItsOtherModels(t *testing.T) {
+	const words = "Your organization must be verified to use the model."
+	h := newHarness(t, Config{}, accts("a")...)
+	h.on("a", fail(llm.Error{Code: llm.CodePermission, Status: 403, Retryable: true, Scope: llm.ScopeModel, Message: words}), ok())
+	h.run(h.req("m"))
+	h.runOK("other")
+	got := h.healthOf("a")
+	if got.State != HealthOK || got.Model != "m" || got.Why != "model m: "+words || got.Until == nil || got.Until.Sub(h.now) != 30*time.Minute {
+		t.Errorf("health = %+v, want ok, naming model m and when pluxy asks again", got)
+	}
+}
