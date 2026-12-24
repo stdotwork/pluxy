@@ -123,6 +123,29 @@ test("a second action takes the first Undo with it, and Remove and Try again now
   await expect(notices(page).getByRole("status")).toHaveCount(0);
 });
 
+test("an action pressed while Undo is failing takes that Undo's second offer with it", async ({ page }) => {
+  let refuse = () => {};
+  const held = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route("**/v0/management/accounts/work-max", async (route) => {
+    if (route.request().method() !== "PATCH" || route.request().postDataJSON().disabled)
+      return route.continue();
+    await held;
+    await route.fulfill({ status: 409, json: { error: { code: "conflict", message: "refused" } } });
+  });
+  await picking(page);
+  await pick(page, "Work").check();
+  await action(page, "Turn off").click();
+  await undo(page).click();
+  await action(page, "Turn off").click();
+  await expect(action(page, "Turn off")).toHaveAttribute("aria-busy", "true");
+  refuse();
+  await expect(action(page, "Turn off")).not.toHaveAttribute("aria-busy", "true");
+  await expect(notices(page).getByRole("status")).toHaveCount(0);
+  expect(await turnedOff()).toEqual(["claude-team", "work-max"]);
+});
+
 test("Undo stays while the focus is on it, and Dismiss gives the focus back", async ({ page }) => {
   await page.clock.install();
   await picking(page);

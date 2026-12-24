@@ -618,11 +618,11 @@ export function AccountsPage() {
     a ? p.text(t("failure", { name: naming.of(a), error: why }), accountIdentities(a)) : why;
 
   const runBatch = async (action: BatchAction) => {
-    toasts?.withdraw(UNDO_ABOUT);
     setAsking(false);
     setActing(action);
     setReport(undefined);
     await undoing.current;
+    toasts?.withdraw(UNDO_ABOUT);
     const turns = action === "turnOff" || action === "turnOn";
     const before = turns ? await readNow(api) : undefined;
     if (before?.kind === "unauthorized") return unauthorized();
