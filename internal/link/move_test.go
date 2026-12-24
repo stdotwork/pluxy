@@ -110,7 +110,7 @@ func TestAMoveGoesOverPlainHTTPOnlyToThisComputerOrAnAddressANetworkEncrypts(t *
 		t.Run(name, func(t *testing.T) {
 			f := &fakeNetwork{peers: c.peers, answers: map[string][][]string{"home.tail.test": c.answers}}
 			n, moves := linkedAt(t, c.host, f, !c.noMethod)
-			id, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))
+			id, err := n.MoveAccount(context.Background(), "m1", json.RawMessage(`{}`))
 			dialed := f.dials()
 			if c.dialed == "" {
 				if !errors.Is(err, ErrMoveUnsafe) || len(dialed) != 0 || moves.Load() != 0 {
@@ -130,7 +130,7 @@ func TestEachMoveChecksTheAddressAgainOnANewConnection(t *testing.T) {
 	f := &fakeNetwork{peers: []string{"100.100.5.5"}, answers: map[string][][]string{"home.tail.test": {{"100.100.5.5"}}}}
 	n, moves := linkedAt(t, "home.tail.test", f, true)
 	for _, move := range []string{"m1", "m2"} {
-		if _, err := n.MoveAccount(context.Background(), "acct", move, json.RawMessage(`{}`)); err != nil {
+		if _, err := n.MoveAccount(context.Background(), move, json.RawMessage(`{}`)); err != nil {
 			t.Fatalf("move %s: %v", move, err)
 		}
 	}
@@ -273,7 +273,7 @@ func TestAMoveThatSentNothingIsRefusedAndOneThatReachedTheHomeIsNot(t *testing.T
 			if c.dial != nil {
 				n.dialIP = c.dial
 			}
-			_, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))
+			_, err := n.MoveAccount(context.Background(), "m1", json.RawMessage(`{}`))
 			if err == nil || moves.Load() != 0 {
 				t.Fatalf("move: %v, the home took %d; want a failure and nothing taken", err, moves.Load())
 			}
@@ -316,7 +316,7 @@ func TestAMoveToAnHTTPSHomeThatNeverConnectsSentNothing(t *testing.T) {
 	moved.Address, moved.Addresses = "https://"+address, nil
 	n.link = &moved
 	n.mu.Unlock()
-	_, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))
+	_, err := n.MoveAccount(context.Background(), "m1", json.RawMessage(`{}`))
 	if err == nil || !NotSent(err) || !MoveRefused(err) || HomeDeclinedMove(err) || !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("move to an https home nothing listens at: %v; want it refused as not sent", err)
 	}
