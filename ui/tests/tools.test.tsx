@@ -6,6 +6,7 @@ import { type CoreEvent, createEventHub } from "../kit/events";
 import type { CallOptions, Feature, Host, Method, Reply } from "../kit/host";
 import { ROW_NOTE_MS, Steps, type ToolsOptions, ToolsPage, useMadeKeys } from "../kit/pages/tools";
 import { agentToolsOf, toolKeyName } from "../kit/pages/tools.helpers";
+import { REFRESH_WAIT_MS } from "../kit/refresh";
 import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, fakeWindow, mountIn, restoreDom, settle, untilTheNextAct } from "./fakeDom";
@@ -523,6 +524,41 @@ test("a tool reads Checking… until pluxy has looked again, never the state a k
   expect(rowOf(m.root, "Claude Code").textContent).toContain("Points at another address");
   expect(m.text()).not.toContain("Checking…");
   expect(w.calls.filter((c) => c.path === "/setup/scan")).toHaveLength(1);
+});
+
+test("a look that does not end stops saying Checking…, says when the states were read, and recovers", async () => {
+  jest.useFakeTimers();
+  let looked = false;
+  const w: ReturnType<typeof world> = world({
+    setup: () =>
+      looked ? pointed("needs-update") : pointed("configured", { scanned_at: KEPT_SCAN, scanning: true }),
+    scan: () => pointed("configured", { scanned_at: KEPT_SCAN, scanning: true }),
+  });
+  const m = await w.mount(<ToolsPage />);
+  const wait = async (ms: number) => {
+    for (let gone = 0; gone < ms; gone += 500) {
+      await act(async () => {
+        jest.advanceTimersByTime(500);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      });
+    }
+  };
+  const notices = () => descend(m.root).filter((n) => attribute(n, "class") === "stale-notice");
+  await wait(REFRESH_WAIT_MS - 1_000);
+  expect(rowOf(m.root, "Claude Code").textContent).toContain("Checking…");
+  expect(notices()).toHaveLength(0);
+  await wait(2_000);
+  expect(m.text()).not.toContain("Checking…");
+  expect(notices()).toHaveLength(1);
+  expect(notices()[0]?.textContent).toContain(clockText(Date.parse(KEPT_SCAN), Date.now()));
+  await press(buttonIn(notices()[0] as FakeNode, "Try again"));
+  await wait(1_000);
+  expect(w.calls.filter((c) => c.path === "/setup/scan")).toHaveLength(1);
+  expect(notices()).toHaveLength(1);
+  looked = true;
+  await wait(2_000);
+  expect(notices()).toHaveLength(0);
+  expect(rowOf(m.root, "Claude Code").textContent).toContain("Points at another address");
 });
 
 test("when pluxy cannot look again the kept states show with one line that says when they were read", async () => {

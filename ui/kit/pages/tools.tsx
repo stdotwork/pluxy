@@ -24,7 +24,7 @@ import {
   useShownAfter,
 } from "../parts";
 import { usePrivacy } from "../privacy";
-import { usePageRefresh, useRefreshSource } from "../refresh";
+import { REFRESH_WAIT_MS, usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { stateText, stateTone } from "../states";
 import { rich, strings } from "../strings";
@@ -68,6 +68,7 @@ const t = strings("tools", {
   older:
     "This pluxy cannot look for coding tools. For the address and a key to put in your tool's settings, open {link}.",
   readLate: "pluxy did not answer in time.",
+  lookLate: "pluxy is still looking at them.",
   scopeHere: "This computer",
   scopeThere: "The computer pluxy runs on",
   baseUrl: "Base URL",
@@ -311,6 +312,16 @@ export function useToolsState(): ToolsState {
   const asked = useRef(false);
   const data = setup.data;
   const running = data?.scanning === true;
+  const [late, setLate] = useState(false);
+  const looking = checking || running;
+  useEffect(() => {
+    if (!looking) return;
+    const timer = setTimeout(() => setLate(true), REFRESH_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      setLate(false);
+    };
+  }, [looking]);
   useEffect(() => {
     if (!data || asked.current) return;
     asked.current = true;
@@ -341,9 +352,9 @@ export function useToolsState(): ToolsState {
   return {
     setup,
     older: setup.phase === "failed" && status.current === 404,
-    scanError,
+    scanError: scanError ?? (late && data?.scanned_at ? t("lookLate") : undefined),
     scanBusy,
-    checking,
+    checking: checking && !late,
     accounts,
     scan,
     rescan,
