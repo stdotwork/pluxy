@@ -65,7 +65,8 @@ Core is one Go process. Its packages under `internal/`:
 | `quotastore` | Accounts' quota readings on disk: the last one of each in `state/quota.json` and a history in `state/quota-history.jsonl` (30 days, 64 MiB, at most one reading per 5 minutes per account plus every change of plan, limits, reset or used-up state), written in the background |
 | `daycount` | Packages' daily counters behind their UI pieces (rule matches and refusals, hook refusals, timeouts and overloads): per local day, the last 8 days, saved to `state/counters.json` at most every 10 seconds; deleted with the package |
 | `pages` | Serves extension pages on a separate origin |
-| `panel` | Embeds the built web panel (`internal/panel/dist`, built by `go generate ./internal/panel`) and serves it: files with a content hash in their name are cached for a year, `index.html` and any other file are revalidated by ETag |
+| `panel` | Embeds the built web panel (`internal/panel/dist`, built by `go generate ./internal/panel`) and serves it: files with a content hash in their name are cached for a year, `index.html` and any other file are revalidated by ETag. Each file of 1 KiB or more that gzip makes at least a tenth smaller is compressed once, on its first request, and that copy, with an ETag of its own, goes to a browser whose `Accept-Encoding` allows gzip |
+| `gzipped` | Gzip for core's own replies: whether a request's `Accept-Encoding` allows gzip (`Accepted`), the panel's compressed copies (`Compress`), and `JSON`, which the management routes reply through: it compresses a JSON reply once it reaches 1 KiB, and sends a smaller one, any other type and anything flushed before then as it is |
 | `mediatype` | The one table of the media types core serves files with, by extension, for the panel and extension pages |
 | `home` | Finds pluxy's home folder |
 | `toolenv` | Where each coding tool keeps its settings: the variables it reads (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME`, `PI_CODING_AGENT_DIR`, `HERMES_HOME`, `GROK_HOME` and the others), their values from the `tools.env` setting first and core's environment second, and `Folder`, the folder of a tool as the tool resolves it. Detection and the add-ons' environment (`core/setup_toolenv.go`) use it; each coding-tool add-on repeats the same rule for its own tool |
@@ -636,7 +637,8 @@ state, packages, models, the event stream and extension commands) and `internal/
 the `manage` routes and calls the `manage*.go` files for the rest); types and the Go client are in
 `management`. Management replies, and those of the link routes a home core serves, are written
 through `internal/manage/respond`, and JSON request bodies read through it; usage import, theme
-upload and file import read their own bodies, for their own size limits. Errors take the shape
+upload and file import read their own bodies, for their own size limits. `Management.route` hands each
+management reply to `internal/gzipped`, which gzip-compresses JSON replies for a client that accepts it. Errors take the shape
 management-api.md's Errors rule gives; `TestManagementErrorTable` checks each code the management
 routes write is in its table (the link routes' codes are in link.md). The CLI ([cli.md](cli.md)) is in `cmd/pluxy`: `cli.go` holds the command table and its flags,
 each command's code sits in the file of its area (such as `account.go`, `theme.go` or `usage.go`), and
