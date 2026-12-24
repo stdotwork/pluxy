@@ -166,12 +166,12 @@ for (const width of [320, 390, 560]) {
           return { left, right, top, bottom, width: right - left, whole: el.scrollWidth <= el.clientWidth };
         };
         const row = part(".req-row");
-        const account = part(".req-account-name, .req-none");
+        const account = part(".req-account-name, .req-account .req-none");
         const reason = part(".req-reason");
         const time = part(".req-time");
         const model = part(".req-model");
         return {
-          accountReadable: account.whole || account.width >= 100,
+          accountReadable: account.width > 0 && (account.whole || account.width >= 100),
           reasonWhole: reason.whole,
           reasonOnItsOwnLine: reason.top >= account.bottom,
           timeInside: time.right <= row.right && time.left >= row.left,
@@ -194,24 +194,49 @@ for (const width of [320, 390, 560]) {
   });
 }
 
-for (const width of [390, 1280]) {
+for (const width of [700, 860, 1280]) {
+  test(`failed requests show their whole reason beside the account at ${width}px wide`, async ({ page }) => {
+    await page.route("**/v0/management/usage/events?*", (route) =>
+      route.fulfill({ json: { events: failedRequests, next: 3, more: false, lost: false } }),
+    );
+    await page.setViewportSize({ width, height: 844 });
+    await openPanel(page, core, "/panel/#/requests?failed=1");
+    await signIn(page, core);
+    const reasons = page.locator(".activity-request .req-reason");
+    await expect(reasons).toHaveText(["Provider unavailable", "Model not served", "Limit used up"]);
+    expect(
+      await reasons.evaluateAll((items) =>
+        items.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+      ),
+    ).toEqual([]);
+  });
+}
+
+for (const width of [320, 390, 1280]) {
   test(`a request's figures show the first token's time in full at ${width}px wide`, async ({ page }) => {
     await page.route("**/v0/management/usage/events?*", async (route) => {
       const response = await route.fetch();
       const body = await response.json();
-      const events = body.events.map((event: object) => ({ ...event, ttft_ms: 1234 }));
+      const events = body.events.map((event: object) => ({
+        ...event,
+        latency_ms: 717,
+        ttft_ms: 1234,
+        tokens: { input_tokens: 12_345, output_tokens: 1234, total_tokens: 13_579 },
+      }));
       await route.fulfill({ response, json: { ...body, events } });
     });
     await page.setViewportSize({ width, height: 844 });
     await openPanel(page, core, "/panel/#/requests");
     await signIn(page, core);
     await page
-      .locator('.req-row[data-part="request-row"]:not([data-failed])')
+      .locator('[data-part="request-row"]')
+      .filter({ hasText: "gpt-demo-large", has: page.locator(".req-cost", { hasText: "$" }) })
       .first()
       .getByRole("button", { expanded: false })
       .click();
     const figures = page.locator(".request-tiles dd");
     await expect(figures.filter({ hasText: "first token 1.2 s" })).toBeVisible();
+    await expect(figures.filter({ hasText: "$" })).toBeVisible();
     expect(
       await figures.evaluateAll((items) =>
         items.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
