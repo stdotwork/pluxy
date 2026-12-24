@@ -691,9 +691,9 @@ a remote core over `https://`, plain `http://` over Tailscale, or a network the 
 (`conn.rs`). Plain `http://` counts as over Tailscale only to a machine on the tailnet (a peer in
 `tailscale status --json`, read at most a second earlier, while Tailscale runs) from a computer with
 a Tailscale network interface of its own (`tailnet.rs`); any other address in Tailscale's ranges is
-a plain network's. The app keeps up to 16 idle connections to core for 75 seconds, less than core's
-own idle limit, and drops one when the computer slept past that or its route to core changed
-(`kept_connection.rs`). A management key the user asks the app to keep for such a core goes to the system
+a plain network's. The app keeps up to 10 idle connections to core for 15
+seconds, by the wall clock too, so time the computer slept counts (`kept_connection.rs`).
+A management key the user asks the app to keep for such a core goes to the system
 keyring (`kept_key.rs`: Secret Service, Keychain or Credential Manager); where there is none the app
 can use, it stays in the app's `connection.json`, readable by the user only, and the app says so.
 The app shows the kit's Remote access page, where core shares itself on the tailnet

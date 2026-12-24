@@ -1425,7 +1425,7 @@ mod tests {
         z.finish().unwrap()
     }
 
-    const PAGE: usize = 14;
+    const PAGE: usize = 9;
 
     fn answer_a_page_at_once() -> Answer {
         let together = std::sync::Barrier::new(PAGE);
@@ -1583,5 +1583,82 @@ mod tests {
         let head = server.join().unwrap();
         assert!(head.contains("accept-encoding: identity\r\n"), "{head}");
         assert!(!head.contains("gzip"), "{head}");
+    }
+
+    #[cfg(target_os = "linux")]
+    fn refuse_silently(listener: &std::net::TcpListener) -> Vec<std::net::TcpStream> {
+        use std::os::fd::AsRawFd;
+        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 0) }, 0);
+        let addr = listener.local_addr().unwrap();
+        let mut waiting = Vec::new();
+        while let Ok(s) = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)) {
+            waiting.push(s);
+            assert!(waiting.len() < 10, "the listener still takes connections");
+        }
+        waiting
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_core_gone_silent_since_the_last_page_fails_within_the_connect_limit() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = Client::new(&format!("http://{}", listener.local_addr().unwrap()), None);
+        let answered = std::thread::scope(|s| {
+            let call = s.spawn(|| client.call("k", "GET", "/status", None).status);
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0];
+            while !head.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+            stream.write_all(&json_reply("", b"{}")).unwrap();
+            assert_eq!(call.join().unwrap(), 200);
+            stream
+        });
+        let waiting = refuse_silently(&listener);
+        std::thread::sleep(Duration::from_secs(17));
+        let started = std::time::Instant::now();
+        let r = client.call_within("k", "GET", "/status", None, Duration::from_secs(30));
+        let waited = started.elapsed();
+        drop((answered, waiting));
+        assert_eq!(r.status, 0, "{r:?}");
+        assert_eq!(r.error.unwrap().code, "timeout");
+        assert!(waited < Duration::from_secs(8), "{waited:?}");
+    }
+
+    #[test]
+    fn a_core_whose_name_moved_since_the_last_page_is_followed() {
+        use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
+        #[derive(Debug)]
+        struct Named(Arc<Mutex<std::net::SocketAddr>>);
+        impl Resolver for Named {
+            fn resolve(
+                &self,
+                _: &ureq::http::Uri,
+                _: &ureq::config::Config,
+                _: ureq::unversioned::transport::NextTimeout,
+            ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+                let mut found = self.empty();
+                found.push(*self.0.lock().unwrap());
+                Ok(found)
+            }
+        }
+        let answer = || CountingCore::start("127.0.0.1:0", Arc::new(|_| json_reply("", b"{}")));
+        let (before, after) = (answer(), answer());
+        let name = Arc::new(Mutex::new(before.addr));
+        let mut client = Client::new("http://core.test:8317", None);
+        client.agent = ureq::Agent::with_parts(
+            Client::config(None, false),
+            Client::connector(&client.tls_done),
+            Named(name.clone()),
+        );
+        assert_eq!(client.call("k", "GET", "/status", None).status, 200);
+        *name.lock().unwrap() = after.addr;
+        std::thread::sleep(Duration::from_secs(17));
+        assert_eq!(client.call("k", "GET", "/status", None).status, 200);
+        assert_eq!(before.requests.load(Ordering::SeqCst), 1);
+        assert_eq!(after.requests.load(Ordering::SeqCst), 1);
     }
 }

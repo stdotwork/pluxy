@@ -1,9 +1,8 @@
-use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::time::{Duration, SystemTime};
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTimeout, Transport};
 
-pub const MAX_IDLE: usize = 16;
-pub const MAX_IDLE_AGE: Duration = Duration::from_secs(75);
+pub const MAX_IDLE: usize = 10;
+pub const MAX_IDLE_AGE: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]
 pub struct Keep;
@@ -13,40 +12,15 @@ impl Connector<Box<dyn Transport>> for Keep {
 
     fn connect(
         &self,
-        details: &ConnectionDetails,
+        _: &ConnectionDetails,
         chained: Option<Self::Out>,
     ) -> Result<Option<Self::Out>, ureq::Error> {
         Ok(chained.map(|inner| {
             Box::new(KeptConnection {
                 inner,
                 last_read_by_wall_clock: SystemTime::now(),
-                routes: details.addrs.iter().map(|a| Route::to(*a)).collect(),
             }) as Self::Out
         }))
-    }
-}
-
-#[derive(Debug, PartialEq)]
-struct Route {
-    to: SocketAddr,
-    from: Option<IpAddr>,
-}
-
-impl Route {
-    fn to(to: SocketAddr) -> Route {
-        let any: SocketAddr = match to {
-            SocketAddr::V4(_) => ([0; 4], 0).into(),
-            SocketAddr::V6(_) => ([0u16; 8], 0).into(),
-        };
-        let from = UdpSocket::bind(any)
-            .and_then(|s| s.connect(to).and_then(|()| s.local_addr()))
-            .ok()
-            .map(|a| a.ip());
-        Route { to, from }
-    }
-
-    fn unchanged(&self) -> bool {
-        Route::to(self.to) == *self
     }
 }
 
@@ -54,7 +28,6 @@ impl Route {
 struct KeptConnection {
     inner: Box<dyn Transport>,
     last_read_by_wall_clock: SystemTime,
-    routes: Vec<Route>,
 }
 
 impl Transport for KeptConnection {
@@ -75,8 +48,7 @@ impl Transport for KeptConnection {
     fn is_open(&mut self) -> bool {
         self.last_read_by_wall_clock
             .elapsed()
-            .is_ok_and(|e| e < MAX_IDLE_AGE)
-            && self.routes.iter().all(Route::unchanged)
+            .is_ok_and(|idle| idle < MAX_IDLE_AGE)
             && self.inner.is_open()
     }
 
@@ -108,36 +80,19 @@ mod tests {
         }
     }
 
-    fn kept(last_read_by_wall_clock: SystemTime, routes: Vec<Route>) -> KeptConnection {
-        KeptConnection {
-            inner: Box::new(Open(LazyBuffers::new(1, 1))),
-            last_read_by_wall_clock,
-            routes,
-        }
-    }
-
     #[test]
     fn a_connection_idle_past_the_limit_by_the_wall_clock_is_not_reused() {
-        let now = SystemTime::now();
-        assert!(kept(now, vec![]).is_open());
-        assert!(kept(now - Duration::from_secs(40), vec![]).is_open());
-        assert!(!kept(now - MAX_IDLE_AGE, vec![]).is_open());
-        assert!(!kept(now + Duration::from_secs(3600), vec![]).is_open());
-    }
-
-    #[test]
-    fn a_connection_is_not_reused_once_this_computer_reaches_core_from_another_address() {
-        let now = SystemTime::now();
-        let core: SocketAddr = "127.0.0.1:8317".parse().unwrap();
-        let here = Route::to(core);
-        assert_eq!(here.from, Some("127.0.0.1".parse().unwrap()));
-        assert!(kept(now, vec![here]).is_open());
-        let before = |from: Option<&str>| Route {
-            to: core,
-            from: from.map(|ip| ip.parse().unwrap()),
+        let open = |last_read_by_wall_clock| {
+            KeptConnection {
+                inner: Box::new(Open(LazyBuffers::new(1, 1))),
+                last_read_by_wall_clock,
+            }
+            .is_open()
         };
-        assert!(!kept(now, vec![before(Some("192.0.2.7"))]).is_open());
-        assert!(!kept(now, vec![before(None)]).is_open());
-        assert!(!kept(now, vec![Route::to(core), before(Some("192.0.2.7"))]).is_open());
+        let now = SystemTime::now();
+        assert!(open(now));
+        assert!(open(now - MAX_IDLE_AGE / 2));
+        assert!(!open(now - MAX_IDLE_AGE));
+        assert!(!open(now + Duration::from_secs(3600)));
     }
 }
