@@ -41,7 +41,7 @@ const t = strings("deviceLink", {
   makeHomeNow: "Take these sign-ins",
   madeHome: "This pluxy is the home now, with {count} sign-ins.",
   madeHomeMovesCancelled:
-    "Moves to the old home cancelled, as the backup does not hold them: {accounts}. This pluxy keeps and refreshes them.",
+    "Moves to the old home cancelled, as the backup has no working copy from them: {accounts}. This pluxy keeps and refreshes them.",
   codeOrAddress: "Join code or address",
   codeOrAddressFrom: "On your home, choose Add a computer to get a join code.",
   codeOrAddressPlaceholder: "pxj_… or 192.168.1.20",

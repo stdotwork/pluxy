@@ -64,11 +64,7 @@ func (m *Manager) renewAtFor(r Record) int64 {
 		return at
 	}
 	latest := exp - int64(shareLead/time.Second)
-	issued := r.IssuedAt
-	if issued.IsZero() {
-		issued = r.UpdatedAt
-	}
-	if issued := issued.Unix(); issued < exp {
+	if issued := r.Issued().Unix(); issued < exp {
 		latest = max(latest, issued+(exp-issued)/2)
 	}
 	if at == 0 || latest < at {
