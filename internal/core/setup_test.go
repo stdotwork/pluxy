@@ -109,7 +109,7 @@ func TestSetupAndPasteAgreeOnTheConfigBeforeInstallingTheAddon(t *testing.T) {
 			check := func(want string) {
 				t.Helper()
 				before := treeOf(t, xdg)
-				cfg, state := inspectNoAddons(t.Context(), spec, home, "")
+				cfg, state, _ := inspectNoAddons(t.Context(), spec, home, "")
 				paste := clientSnippetIn(snip, toolenv.New(nil), home, runtime.GOOS)
 				if cfg != want || paste.Files[0].Path != want || state != stateNotConfigured {
 					t.Errorf("setup shows %q (%s), paste shows %q, want %q and not configured", cfg, state, paste.Files[0].Path, want)
@@ -164,7 +164,7 @@ func TestOpenCodePiAndOmpAreReadThroughTheirAddOns(t *testing.T) {
 				}
 				writeTestFile(t, filepath.Join(home, p), c)
 			}
-			if _, got := c.inspectAddon(context.Background(), spec, home, coreURL); got != s.want {
+			if _, got, _ := c.inspectAddon(context.Background(), spec, home, coreURL); got != s.want {
 				t.Errorf("%s: state %q, want %q", s.name, got, s.want)
 			}
 		}

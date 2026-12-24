@@ -512,7 +512,7 @@ func TestConnectFollowsTheFolderEachToolReads(t *testing.T) {
 			c, h := startConnectCore(t, servingCore)
 			installClientTools(t, h, tc.crate)
 			spec, _ := clientSpecByID(tc.tool)
-			if cfg, _ := c.setup.inspectClient(context.Background(), spec, home, connectURL); !strings.HasPrefix(homeExpanded(home, cfg), tc.folder) {
+			if cfg, _, _ := c.setup.inspectClient(context.Background(), spec, home, connectURL); !strings.HasPrefix(homeExpanded(home, cfg), tc.folder) {
 				t.Errorf("before the connect, detection shows %q, want a file in %s", cfg, tc.folder)
 			}
 
@@ -573,7 +573,7 @@ func TestConnectFollowsTheToolsEnvSettingOverTheEnvironment(t *testing.T) {
 	}
 	for _, tc := range cases {
 		spec, _ := clientSpecByID(tc.tool)
-		if cfg, state := c.setup.inspectClient(context.Background(), spec, home, connectURL); cfg != tc.want || state != stateNotConfigured {
+		if cfg, state, _ := c.setup.inspectClient(context.Background(), spec, home, connectURL); cfg != tc.want || state != stateNotConfigured {
 			t.Errorf("before the connect, %s reads %q %q, want %s %s", tc.tool, cfg, state, tc.want, stateNotConfigured)
 		}
 		code, reply, body := connectCall(t, h, "connect", tc.tool)

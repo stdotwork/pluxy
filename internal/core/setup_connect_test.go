@@ -715,7 +715,7 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 			writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
 		}
 		spec, _ := clientSpecByID(tool)
-		if _, state := c.inspectAddon(context.Background(), spec, home, core); state != stateConfigured {
+		if _, state, _ := c.inspectAddon(context.Background(), spec, home, core); state != stateConfigured {
 			t.Errorf("%s at %s reads %q against %s", tool, reached, state, core)
 		}
 	}
@@ -813,7 +813,7 @@ func TestDetectionReadsThroughTheAddOns(t *testing.T) {
 	c, h := startConnectCore(t, servingCore)
 	state := func(tool string) string {
 		spec, _ := clientSpecByID(tool)
-		_, got := c.inspectAddon(context.Background(), spec, home, connectURL)
+		_, got, _ := c.inspectAddon(context.Background(), spec, home, connectURL)
 		return got
 	}
 	claudeEnv := func(base string) string {
@@ -927,7 +927,7 @@ func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
 				writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
 			}
 			spec, _ := clientSpecByID(tc.tool)
-			if _, got := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {
+			if _, got, _ := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {
 				t.Errorf("%s's paste text reads %q, want %q:\n%+v", tc.tool, got, stateConfigured, snip.Files)
 			}
 		})

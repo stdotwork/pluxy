@@ -52,7 +52,7 @@ func (c *Core) addAgentToolsOnly(ctx context.Context, id, name, home, coreURL st
 		}
 	}()
 	spec, _ := clientSpecByID(id)
-	if _, state := c.setup.inspectClient(ctx, spec, home, coreURL); state != stateConfigured {
+	if _, state, _ := c.setup.inspectClient(ctx, spec, home, coreURL); state != stateConfigured {
 		return nil, &editError{http.StatusConflict, "conflict",
 			fmt.Sprintf("pluxy did not connect %s, and its settings do not point at this pluxy, so it does not add its agent tools to it: connect it first (pluxy tool connect %s)", name, id)}
 	}

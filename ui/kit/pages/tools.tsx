@@ -52,6 +52,7 @@ import {
   listsAppTools,
   MODEL_PLACEHOLDER,
   requestsByKey,
+  settingsLeft,
   type ToolGroups,
   toolKeyName,
   toolMarkKind,
@@ -84,6 +85,7 @@ const t = strings("tools", {
   connect: "Connect",
   connectAgain: "Connect again",
   disconnect: "Disconnect",
+  removeSettings: "Remove pluxy's settings",
   connected: "Connected. Start {tool} again so it reads the new settings.",
   replaced: "Its {what} model was {from}, which pluxy does not serve, so it is now {to}.",
   testIt: "Test it",
@@ -659,6 +661,8 @@ function disconnectedText(reply: ClientConnection): string {
   return t("disconnected");
 }
 
+export const removeSettingsWord = () => t("removeSettings");
+
 export function ConnectButtons(props: {
   client: SetupClient;
   model?: string;
@@ -747,7 +751,7 @@ export function ConnectButtons(props: {
           busy={busy("disconnect")}
           onClick={() => run("disconnect")}
         >
-          {t("disconnect")}
+          {settingsLeft(props.client) ? t("removeSettings") : t("disconnect")}
         </Button>
       )}
     </>

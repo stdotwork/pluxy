@@ -889,7 +889,7 @@ func coreAddress(listen string, tlsEnable bool) string {
 	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
-type clientInspector func(ctx context.Context, spec clientProbeSpec, home, coreURL string) (cfg, state string)
+type clientInspector func(ctx context.Context, spec clientProbeSpec, home, coreURL string) (cfg, state string, settingsLeft bool)
 
 func (m *setupManager) env() toolenv.Env {
 	if m.toolEnv == nil {
@@ -898,13 +898,13 @@ func (m *setupManager) env() toolenv.Env {
 	return m.toolEnv()
 }
 
-func (m *setupManager) inspectClient(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string) {
+func (m *setupManager) inspectClient(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string, bool) {
 	env := m.env()
 	switch {
 	case spec.badFolder(env, home):
-		return spec.display, stateRefused
+		return spec.display, stateRefused, false
 	case m.inspectAddon == nil:
-		return spec.shown(env, home), stateNotConfigured
+		return spec.shown(env, home), stateNotConfigured, false
 	}
 	return m.inspectAddon(ctx, spec, home, coreURL)
 }
@@ -917,7 +917,7 @@ func refreshCoreState(ctx context.Context, found management.SetupFound, listen s
 	for i := range found.Clients {
 		c := &found.Clients[i]
 		if spec, ok := clientSpecByID(c.ID); ok {
-			c.Config, c.State = inspect(ctx, spec, home, coreURL)
+			c.Config, c.State, c.SettingsLeft = inspect(ctx, spec, home, coreURL)
 		}
 	}
 	return found
@@ -1188,14 +1188,15 @@ func scanMachine(ctx context.Context, scratch, listen string, tlsEnable bool, ti
 			} else if spec.apps != nil {
 				installed = slices.ContainsFunc(spec.apps(home), isDir)
 			}
-			cfg, state := inspect(ctx, spec, home, coreURL)
+			cfg, state, left := inspect(ctx, spec, home, coreURL)
 			clients[i] = management.SetupClient{
-				ID:        spec.id,
-				Name:      spec.name,
-				Installed: installed,
-				Version:   version,
-				Config:    cfg,
-				State:     state,
+				ID:           spec.id,
+				Name:         spec.name,
+				Installed:    installed,
+				Version:      version,
+				Config:       cfg,
+				State:        state,
+				SettingsLeft: left,
 			}
 		})
 	}

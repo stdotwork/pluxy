@@ -775,7 +775,9 @@ paths of the paste text and of `connect` and `disconnect`, where other systems h
 
 `GET /setup` adds to each client `can_connect` (core can write its settings itself: every one of the
 twelve, unless `refused` or `unchecked`) and `connected_by_pluxy` (core connected it and keeps the file as it
-was); both are left out when false. It also adds `agent_tools`: `on` when core added `pluxy mcp` to the
+was); both are left out when false. `settings_left` is true when a connect of the tool did not finish and
+the settings it wrote are still in the tool's file, which was edited before they could be taken out;
+connecting again or `disconnect` clears it. It is left out when false. It also adds `agent_tools`: `on` when core added `pluxy mcp` to the
 tool ([Agent tools](#agent-tools)), whoever connected it, `off`, or `unsupported` for a tool core cannot add it to (all but
 `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` and `kilo`).
 
@@ -797,7 +799,8 @@ Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicCl
   for `0.0.0.0`, IPv6 for `::`) or of either family when the listener takes both, as Go's does where
   the system allows it; `localhost` counts only then. When core's own address is not known, no address
   counts.
-- `needs-update`: the tool's files hold pluxy's setup but it is not complete or not current. Two cases that look
+- `needs-update`: the tool's files hold pluxy's setup but it is not complete or not current. With
+  `settings_left`, such a tool reads `not-configured`. Two cases that look
   like something else: a Pi whose `settings.json` lists only the plugin folder an earlier pluxy named
   (`./pluxy-cliproxyapi-provider`), and an OpenCode file that holds `providers.pluxy` (OpenCode 2's own form of the
   provider), where `connect` refuses to write until it is removed.

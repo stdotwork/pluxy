@@ -403,6 +403,84 @@ describe("the head, by state", () => {
     }
   });
 
+  const LEFT = "Remove pluxy's settings";
+  const leftBehind = async (tool: Tool, state: string) => {
+    const ch = channel();
+    const page = await mount(tool.page, ch.invoke);
+    ch.reads[0]?.answer({ ...(tool.read(state) as object), can_undo: true, settings_left: true });
+    await settle();
+    return { ch, page };
+  };
+
+  for (const tool of TOOLS) {
+    test(`${tool.name}: a connect that did not finish says its settings are still in the file and takes them out`, async () => {
+      for (const state of ["needs-update", "not-configured"]) {
+        const { ch, page } = await leftBehind(tool, state);
+        const head = page.text();
+        expect(head).toContain(
+          `Connecting did not finish, and pluxy's settings are still in ${tool.name}'s file.`,
+        );
+        expect(head).toContain("Not connected");
+        expect(head).not.toContain("Points elsewhere");
+        expect(head).not.toContain("not at this pluxy");
+        expect(page.canPress(`Connect ${tool.name}`)).toBe(true);
+        expect(page.hasButton("Disconnect")).toBe(false);
+        await page.click(LEFT);
+        expect(ch.writes.map((w) => w.op)).toEqual(["clear"]);
+        expect(page.text()).toContain(`pluxy's settings are out of ${tool.name}'s file.`);
+      }
+    });
+  }
+
+  test("a connect that stops partway offers to take its settings out at once", async () => {
+    const stopped = "pluxy/claude-code stopped before it answered apply";
+    const { ch, page } = await opened(TOOLS[0] as Tool, "not-configured", {
+      ops: { apply: () => new Error(stopped) },
+    });
+    await page.click("Connect Claude Code");
+    expect(page.text()).toContain(stopped);
+    expect(page.hasButton(LEFT)).toBe(false);
+    ch.reads[1]?.fail("pluxy/claude-code crashed (signal: 9); a call may restart it in 1 ms");
+    await settle();
+    await new Promise((done) => setTimeout(done, 20));
+    await settle();
+    ch.reads[2]?.answer({ ...claudeCode("needs-update"), can_undo: true, settings_left: true });
+    await settle();
+    expect(page.text()).toContain(stopped);
+    expect(page.text()).toContain("pluxy's settings are still in Claude Code's file.");
+    await page.click(LEFT);
+    expect(ch.writes.map((w) => w.op)).toEqual(["apply", "clear"]);
+  });
+
+  test("a failed connect that left nothing keeps the page as it was read", async () => {
+    const { ch, page } = await opened(TOOLS[0] as Tool, "not-configured", {
+      ops: { apply: () => new Error("settings.json changed since it was read") },
+    });
+    await page.click("Connect Claude Code");
+    const before = page.text();
+    ch.reads[1]?.answer(claudeCode("configured"));
+    await settle();
+    expect(page.text()).toBe(before);
+    expect(page.hasButton(LEFT)).toBe(false);
+  });
+
+  test("a tool that works although its connect did not finish is connected, and can be disconnected", async () => {
+    const { ch, page } = await leftBehind(TOOLS[0] as Tool, "configured");
+    expect(page.text()).not.toContain("Connecting did not finish");
+    expect(page.hasButton(LEFT)).toBe(false);
+    await page.click("Disconnect");
+    expect(ch.writes.map((w) => w.op)).toEqual(["clear"]);
+  });
+
+  test("nothing is offered once pluxy's settings are out of the file", async () => {
+    const ch = channel();
+    const page = await mount(() => <CodexPage />, ch.invoke);
+    ch.reads[0]?.answer({ ...codex("not-configured"), can_undo: true, settings_left: false });
+    await settle();
+    expect(page.hasButton(LEFT)).toBe(false);
+    expect(page.text()).not.toContain("Connecting did not finish");
+  });
+
   test("Claude Desktop honours applied: Disconnect only when pluxy changed the files", async () => {
     const yes = await opened(TOOLS[2] as Tool, "configured", {}, true);
     expect(yes.page.text()).toContain("Connected");
@@ -2170,6 +2248,16 @@ describe("intent from address query", () => {
     await settle();
     expect(ch.writes.map((w) => w.op)).toEqual(["clear"]);
     expect(page.text()).toContain("Disconnected. Claude Code is back as it was.");
+  });
+
+  test("do=disconnect takes out what a connect that did not finish left", async () => {
+    withHash("#/tools/claude-code?do=disconnect");
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke);
+    ch.reads[0]?.answer({ ...claudeCode("needs-update"), can_undo: true, settings_left: true });
+    await settle();
+    expect(ch.writes.map((w) => w.op)).toEqual(["clear"]);
+    expect(page.text()).toContain("pluxy's settings are out of Claude Code's file.");
   });
 
   test("do=disconnect writes nothing when pluxy did not make the settings, and says so", async () => {

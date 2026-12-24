@@ -379,7 +379,12 @@ impl<'a> Transactions<'a> {
         }
     }
 
-    pub fn preview(&self, set: &str, selections: &[Selection]) -> Result<Value, Error> {
+    pub fn preview(
+        &self,
+        set: &str,
+        selections: &[Selection],
+        merge: &dyn Merge,
+    ) -> Result<Value, Error> {
         check_set(set)?;
         if selections.is_empty() || selections.len() > MAX_TARGETS {
             return Err(Error::invalid_request(format!(
@@ -404,8 +409,30 @@ impl<'a> Transactions<'a> {
             "targets": pins.iter().map(Pin::to_json).collect::<Vec<_>>(),
             "applied": applied,
             "can_undo": leaves_writes(&state, set, &pins),
+            "settings_left": !applied && self.settings_left(&state, set, &pins, merge)?,
             "edited": edited,
         }))
+    }
+
+    fn settings_left(
+        &self,
+        state: &Value,
+        set: &str,
+        pins: &[Pin],
+        merge: &dyn Merge,
+    ) -> Result<bool, Error> {
+        for (i, pin) in pins.iter().enumerate() {
+            if writes_left_at(state, set, pin).next().is_none() {
+                continue;
+            }
+            for c in self.open(set, std::slice::from_ref(pin))? {
+                let without = self.without_kept_writes(state, merge, i, &c);
+                if without.map_or(true, |(now, _)| now != c.before) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     pub fn apply(
