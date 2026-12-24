@@ -12,6 +12,7 @@ export interface Device {
   os?: string;
   version?: string;
   match: string;
+  code?: string;
   linked_at: string;
   online: boolean;
   since?: string;
@@ -81,10 +82,30 @@ export interface HomeAddress {
   kind: AddressKind;
 }
 
+export interface JoinCode {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  computers: number;
+  joined: number;
+}
+
+export interface JoinCodeAsk {
+  computers?: number;
+  seconds?: number;
+  address?: string;
+}
+
+export interface JoinCodeMade {
+  code: JoinCode;
+  join: string;
+}
+
 export interface DevicesReply {
   linking: Linking;
   devices: Device[];
   requests: LinkRequest[];
+  codes?: JoinCode[];
   accounts: LentAccount[];
   addresses: HomeAddress[];
   reachable: boolean;
@@ -122,6 +143,14 @@ export interface LinkEnded {
   message?: string;
 }
 
+export interface KnownAddress {
+  url: string;
+  kind?: AddressKind;
+  given?: boolean;
+  in_use?: boolean;
+  error?: string;
+}
+
 export interface LinkStatus {
   state: LinkState;
   core_id: string;
@@ -133,6 +162,7 @@ export interface LinkStatus {
   connection?: Connection;
   since?: string;
   last_error?: string;
+  addresses?: KnownAddress[];
   ended?: LinkEnded;
 }
 
@@ -179,6 +209,7 @@ export interface HomesNearby {
 }
 
 export const DEVICES_CHANGED = "devices.changed";
+export const DEVICE_ASKED = "device.asked";
 export const LINK_CHANGED = "link.changed";
 
 export const devicesApi = (host: Host) => ({
@@ -186,6 +217,8 @@ export const devicesApi = (host: Host) => ({
   openLinking: (seconds?: number) =>
     host.call<Linking>("POST", "/devices/linking", seconds === undefined ? {} : { seconds }),
   closeLinking: () => host.call<Linking>("DELETE", "/devices/linking"),
+  makeJoinCode: (ask: JoinCodeAsk) => host.call<JoinCodeMade>("POST", "/devices/codes", ask),
+  revokeJoinCode: (id: string) => host.call<undefined>("DELETE", `/devices/codes/${one(id)}`),
   approveRequest: (id: string) =>
     host.call<{ device: Device }>("POST", `/devices/requests/${one(id)}/approve`),
   declineRequest: (id: string) => host.call<undefined>("POST", `/devices/requests/${one(id)}/decline`),

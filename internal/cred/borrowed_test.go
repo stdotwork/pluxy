@@ -201,3 +201,34 @@ func TestAskAgainAsksAboutLeasesStillRefused(t *testing.T) {
 		t.Fatalf("asked again about %q, want [work]", got)
 	}
 }
+
+func TestOnlyALeaseThatRanOutNudgesTheHome(t *testing.T) {
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
+	now := fixedClock(m)
+	for id, expires := range map[string]time.Time{"fresh": now.Add(time.Hour), "lapsed": now.Add(time.Minute)} {
+		if _, err := m.PutLeased("home-1", lease(id, "token-"+id, expires)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, e := m.Credential(context.Background(), provID, "lapsed"); e == nil {
+		t.Fatal("a lease that ran out gave its token before anything listens for it")
+	}
+	nudges := 0
+	m.OnLeaseRanOut(func() { nudges++ })
+	for _, tc := range []struct {
+		name string
+		meet func()
+		want int
+	}{
+		{"a request reads a fresh lease", func() { _, _, _ = m.Credential(context.Background(), provID, "fresh") }, 0},
+		{"routing holds a fresh lease", func() { m.LeaseWanted("fresh") }, 0},
+		{"routing holds an account that is gone", func() { m.LeaseWanted("gone") }, 0},
+		{"a request reads a lease that ran out", func() { _, _, _ = m.Credential(context.Background(), provID, "lapsed") }, 1},
+		{"routing holds a lease that ran out", func() { m.LeaseWanted("lapsed") }, 1},
+	} {
+		nudges = 0
+		if tc.meet(); nudges != tc.want {
+			t.Errorf("%s: %d nudges, want %d", tc.name, nudges, tc.want)
+		}
+	}
+}

@@ -1,18 +1,17 @@
-import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import type { ComponentChildren, Ref } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
 import {
+  DEVICE_ASKED,
   DEVICES_CHANGED,
   type Device,
   type DeviceRemoved,
   type DeviceStatus,
   type DevicesReply,
-  type HomeAddress,
+  type JoinCode,
   LINK_CHANGED,
   type LinkRequest,
   type LinkStatus,
-  type NetworkNote,
-  type NoAddressWhy,
 } from "../api/devices";
 import { Button, Empty, SegmentedControl, StateChip } from "../base";
 import { forgetLinkForm, linkFormAsked } from "../homeLink";
@@ -34,7 +33,7 @@ import {
   usePoll,
   usePref,
 } from "../ui";
-import { CopyButton } from "./copyButton";
+import { AddComputer, LinkHowTo, WithoutCode } from "./addComputer";
 import { DeviceView, EndedNotice, LinkToHome, MakeHomeRow, NotToldNotice } from "./deviceLink";
 import {
   coreMap,
@@ -44,10 +43,8 @@ import {
   devicesMode,
   isDevicesLook,
   type LentRow,
-  type LinkAddress,
   lentRows,
   linkAddress,
-  linkCommand,
   type MapPick,
   osName,
   sortedDevices,
@@ -65,34 +62,22 @@ const t = strings("devices", {
   tryAgain: "Try again",
   choose: "Link computers",
   becomeHome: "Let your other computers link to this pluxy",
-  becomeHomeAbout: "Keep sign-ins here and approve each device that asks to use them.",
+  becomeHomeAbout: "Keep the sign-ins here and use them on your other computers.",
   becomeDevice: "Link this pluxy to your home",
   becomeDeviceAbout: "Use accounts from another computer and sign in only there.",
-  letLink: "Let a device link",
+  addComputer: "Add a computer",
   linking: "Linking",
-  letLinkAbout: "Accept requests for 10 minutes. You approve each device here.",
+  otherComputers: "Your other computers",
   taking: "Taking link requests",
   closes: "Closes {time}",
   stop: "Stop",
-  onDevice: "On the device, run:",
-  copyCommand: "Copy the command",
-  addressChoice: "Address of this computer",
-  tailnet: "Tailnet",
-  homeNetwork: "Home network",
-  otherNetwork: "Other",
-  local: "This pluxy only listens on this computer. Other computers cannot link directly.",
-  localHow: "Turn on {network}, or share it on your tailnet from {sharing}. Then come back here.",
-  needsHttps:
-    "This computer's addresses are not on a home network or a tailnet, and a device links to those only over https.",
-  needsHttpsHow: "Turn on Use HTTPS in {network}, then come back here.",
-  needsHttpsNoNetwork:
-    "This computer's addresses are not on a home network, so a device links to them over plain http only through a network that encrypts them.",
-  noteFix: "To fix: {fix}.",
-  noAddress: "This computer has no network address a device could reach this pluxy at.",
-  noAddressHow: "Connect it to a network, or check {network}.",
-  network: "Network settings",
-  openToOthers: "Open to other computers",
-  remoteAccess: "Remote access",
+  stopWithCodes: { one: "Stop and end the join code", other: "Stop and end {count} join codes" },
+  joinCode: { one: "Join code for one computer", other: "Join code for {count} computers" },
+  notUsed: "Not used yet",
+  joined: "{joined} joined",
+  ends: "Ends {time}",
+  revoke: "Revoke",
+  revokeQuestion: "Revoke this join code? It links no more computers. Those it linked stay linked.",
   waiting: "Waiting for you",
   waitingAbout: "Check that your device shows the same three words before you approve it.",
   request: "Link request from {name}",
@@ -103,7 +88,7 @@ const t = strings("devices", {
   decline: "Decline",
   devices: "Devices",
   noDevices: "No device is linked yet",
-  nextDevice: "Approve a request here to add your first device.",
+  nextDevice: "Add a computer above.",
   reconnect: "Check that pluxy is running on {name} and can reach this home.",
   hourly: {
     one: "Requests per hour over the last 24 hours. Peak of {count} request at {time}.",
@@ -159,7 +144,7 @@ const t = strings("devices", {
 const POLL_MS = 5000;
 const COUNT_REFRESH_MS = 60_000;
 
-const DEVICE_EVENTS = [DEVICES_CHANGED, LINK_CHANGED];
+const DEVICE_EVENTS = [DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED];
 
 interface DevicesView {
   devices: DevicesReply;
@@ -187,6 +172,13 @@ export function DevicesPage() {
   const state = useDevices();
   const [removed, setRemoved] = useState<DeviceRemoved>();
   const [notTold, setNotTold] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const added = useRef(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (adding) added.current = true;
+    else if (added.current && document.activeElement === document.body) addButton.current?.focus();
+  }, [adding]);
   const view = state.data;
   const onRemoved = (r: DeviceRemoved) => {
     if (r.keys && r.keys.length > 0) return setRemoved(r);
@@ -222,7 +214,20 @@ export function DevicesPage() {
             reload={state.reload}
             removed={onRemoved}
             notTold={setNotTold}
+            add={
+              <AddButton
+                devices={view.devices}
+                reload={state.reload}
+                add={() => setAdding(true)}
+                button={addButton}
+              />
+            }
           />
+        )}
+        {view && adding && (
+          <AddComputer devices={view.devices} reload={state.reload} close={() => setAdding(false)}>
+            <RequestList requests={view.devices.requests} reload={state.reload} />
+          </AddComputer>
         )}
       </SettingsColumn>
     </>
@@ -236,10 +241,11 @@ function DevicesBody(props: {
   reload: () => void;
   removed: (r: DeviceRemoved) => void;
   notTold: (home: string) => void;
+  add: ComponentChildren;
 }) {
   switch (props.mode.kind) {
     case "standalone":
-      return <Standalone link={props.link} reload={props.reload} notTold={props.notTold} />;
+      return <Standalone link={props.link} reload={props.reload} notTold={props.notTold} add={props.add} />;
     case "home":
       return (
         <HomeView
@@ -247,6 +253,7 @@ function DevicesBody(props: {
           devices={props.devices}
           reload={props.reload}
           removed={props.removed}
+          add={props.add}
         />
       );
     case "device":
@@ -271,20 +278,31 @@ function useRun(reload: () => void) {
   return { error, run };
 }
 
-function LetLinkButton(props: { reload: () => void }) {
+function AddButton(props: {
+  devices: DevicesReply;
+  reload: () => void;
+  add: () => void;
+  button: Ref<HTMLButtonElement>;
+}) {
   const { api } = useKit();
   const { error, run } = useRun(props.reload);
+  const press = () => (props.devices.codes ? props.add() : run(() => api.openLinking()));
   return (
     <>
-      <Button variant="primary" icon="plus" onClick={() => run(() => api.openLinking())}>
-        {t("letLink")}
+      <Button variant="primary" icon="plus" buttonRef={props.button} onClick={press}>
+        {t("addComputer")}
       </Button>
       {error && <Notice tone="danger">{error}</Notice>}
     </>
   );
 }
 
-function Standalone(props: { link: LinkStatus; reload: () => void; notTold: (home: string) => void }) {
+function Standalone(props: {
+  link: LinkStatus;
+  reload: () => void;
+  notTold: (home: string) => void;
+  add: ComponentChildren;
+}) {
   const [formAsked] = useState(() => linkFormAsked(location.hash));
   useEffect(() => {
     if (formAsked) forgetLinkForm();
@@ -311,7 +329,7 @@ function Standalone(props: { link: LinkStatus; reload: () => void; notTold: (hom
             <span class="setting-name">{t("becomeHome")}</span>
             <span class="setting-description">{t("becomeHomeAbout")}</span>
           </div>
-          <LetLinkButton reload={props.reload} />
+          {props.add}
         </div>
         <LinkToHome
           startOpen={formAsked}
@@ -331,20 +349,15 @@ function HomeView(props: {
   devices: DevicesReply;
   reload: () => void;
   removed: (r: DeviceRemoved) => void;
+  add: ComponentChildren;
 }) {
   const { api } = useKit();
   const { devices, reload } = props;
   const accounts = useLoad(api.accounts).data?.accounts;
   return (
     <>
-      <LinkingGroup devices={devices} reload={reload} />
-      {devices.requests.length > 0 && (
-        <SettingGroup title={t("waiting")} about={t("waitingAbout")}>
-          {devices.requests.map((r) => (
-            <RequestRow key={r.id} request={r} reload={reload} />
-          ))}
-        </SettingGroup>
-      )}
+      <LinkingGroup devices={devices} reload={reload} add={props.add} />
+      <RequestList requests={devices.requests} reload={reload} />
       <DevicesGroup
         homeName={props.homeName}
         devices={devices}
@@ -357,136 +370,66 @@ function HomeView(props: {
   );
 }
 
-function LinkingGroup(props: { devices: DevicesReply; reload: () => void }) {
+function LinkingGroup(props: { devices: DevicesReply; reload: () => void; add: ComponentChildren }) {
   const { api, host } = useKit();
   const { error, run } = useRun(props.reload);
   const linking = props.devices.linking;
-  if (!linking.open || !linking.until) {
-    return (
-      <SettingGroup title={t("linking")}>
-        <SettingRow name={t("letLink")} description={t("letLinkAbout")}>
-          <LetLinkButton reload={props.reload} />
-        </SettingRow>
-      </SettingGroup>
-    );
-  }
+  const codes = props.devices.codes ?? [];
+  const address = linkAddress(host.address, props.devices);
   return (
     <SettingGroup title={t("linking")}>
-      <div class="setting-piece devices-open">
-        <div class="devices-open-head">
-          <StateChip tone="good">{t("taking")}</StateChip>
-          <span class="devices-muted">{rich(t("closes"), { time: <Time value={linking.until} /> })}</span>
-          <span class="devices-spacer" />
-          <Button onClick={() => run(() => api.closeLinking())}>{t("stop")}</Button>
+      <SettingRow name={t("otherComputers")}>{props.add}</SettingRow>
+      {linking.open && linking.until && (
+        <div class="setting-piece devices-open">
+          <div class="devices-open-head">
+            <StateChip tone="good">{t("taking")}</StateChip>
+            <span class="devices-muted">{rich(t("closes"), { time: <Time value={linking.until} /> })}</span>
+            <span class="devices-spacer" />
+            <Button onClick={() => run(() => api.closeLinking())}>
+              {codes.length > 0 ? t("stopWithCodes", { count: codes.length }) : t("stop")}
+            </Button>
+          </div>
+          {codes.length > 0 ? <WithoutCode address={address} /> : <LinkHowTo address={address} />}
+          {error && <Notice tone="danger">{error}</Notice>}
         </div>
-        <LinkHowTo address={linkAddress(host.address, props.devices)} />
-        {error && <Notice tone="danger">{error}</Notice>}
-      </div>
+      )}
+      {codes.map((code) => (
+        <JoinCodeRow key={code.id} code={code} reload={props.reload} />
+      ))}
     </SettingGroup>
   );
 }
 
-const kindName = (kind: HomeAddress["kind"]): string =>
-  kind === "tailnet" ? t("tailnet") : kind === "home" ? t("homeNetwork") : t("otherNetwork");
-
-function CommandLine(props: { address: string }) {
-  const command = linkCommand(props.address);
+function JoinCodeRow(props: { code: JoinCode; reload: () => void }) {
+  const { api } = useKit();
+  const { error, run } = useRun(props.reload);
+  const { code } = props;
   return (
-    <div class="devices-command-line">
-      <code class="mono">{command}</code>
-      <CopyButton value={command} name={t("copyCommand")} />
-    </div>
-  );
-}
-
-function ListedCommand(props: { addresses: readonly HomeAddress[] }) {
-  const [chosen, setChosen] = useState(props.addresses[0]?.url);
-  const shown = props.addresses.find((a) => a.url === chosen) ?? props.addresses[0];
-  if (!shown) return null;
-  return (
-    <div class="devices-command">
-      <span class="devices-muted">{t("onDevice")}</span>
-      <CommandLine address={shown.url} />
-      {props.addresses.length > 1 && (
-        <SegmentedControl
-          label={t("addressChoice")}
-          choices={props.addresses.map((a) => ({
-            value: a.url,
-            label: `${kindName(a.kind)} ${new URL(a.url).host}`,
-          }))}
-          value={shown.url}
-          onChange={setChosen}
-        />
-      )}
-    </div>
-  );
-}
-
-function LinkHowTo(props: { address: LinkAddress }) {
-  const a = props.address;
-  switch (a.kind) {
-    case "listed":
-      return <ListedCommand addresses={a.addresses} />;
-    case "reached":
-      return (
-        <div class="devices-command">
-          <span class="devices-muted">{t("onDevice")}</span>
-          <CommandLine address={a.address} />
+    <div class="setting-piece devices-device">
+      <div class="devices-device-main">
+        <div class="devices-device-head">
+          <Icon name="key" />
+          <span class="devices-name">{t("joinCode", { count: code.computers })}</span>
         </div>
-      );
-    case "closed":
-      return <NoAddress why={a.why} note={a.note} />;
-    default: {
-      const _exhaustive: never = a;
-      return _exhaustive;
-    }
-  }
-}
-
-function NoAddress(props: { why: NoAddressWhy; note?: NetworkNote }) {
-  const network = <a href="#/settings/network">{t("network")}</a>;
-  switch (props.why) {
-    case "loopback":
-      return (
-        <Notice tone="warn">
-          <p>{t("local")}</p>
-          <p>
-            {rich(t("localHow"), {
-              network: <a href="#/settings/network">{t("openToOthers")}</a>,
-              sharing: <a href="#/settings/remote">{t("remoteAccess")}</a>,
-            })}
-          </p>
-        </Notice>
-      );
-    case "needs_https":
-      if (props.note) {
-        return (
-          <Notice tone="warn">
-            <p>{t("needsHttpsNoNetwork")}</p>
-            <p>{props.note.message}</p>
-            {props.note.fix && <p>{t("noteFix", { fix: props.note.fix })}</p>}
-            <p>{rich(t("needsHttpsHow"), { network })}</p>
-          </Notice>
-        );
-      }
-      return (
-        <Notice tone="warn">
-          <p>{t("needsHttps")}</p>
-          <p>{rich(t("needsHttpsHow"), { network })}</p>
-        </Notice>
-      );
-    case "no_address":
-      return (
-        <Notice tone="warn">
-          <p>{t("noAddress")}</p>
-          <p>{rich(t("noAddressHow"), { network })}</p>
-        </Notice>
-      );
-    default: {
-      const _exhaustive: never = props.why;
-      return _exhaustive;
-    }
-  }
+        <Meta
+          parts={[
+            ["joined", code.joined === 0 ? t("notUsed") : t("joined", { joined: code.joined })],
+            ["ends", rich(t("ends"), { time: <Time value={code.expires_at} /> })],
+            ["id", <code class="mono">{code.id}</code>],
+          ]}
+        />
+        {error && <Notice tone="danger">{error}</Notice>}
+      </div>
+      <div class="devices-actions">
+        <ConfirmButton
+          question={t("revokeQuestion")}
+          onConfirm={() => run(() => api.revokeJoinCode(code.id))}
+        >
+          {t("revoke")}
+        </ConfirmButton>
+      </div>
+    </div>
+  );
 }
 
 type MetaPart = [key: string, value: ComponentChildren];
@@ -499,6 +442,17 @@ function Meta(props: { parts: MetaPart[] }) {
         <span key={key}>{value}</span>
       ))}
     </span>
+  );
+}
+
+function RequestList(props: { requests: LinkRequest[]; reload: () => void }) {
+  if (props.requests.length === 0) return null;
+  return (
+    <SettingGroup title={t("waiting")} about={t("waitingAbout")}>
+      {props.requests.map((r) => (
+        <RequestRow key={r.id} request={r} reload={props.reload} />
+      ))}
+    </SettingGroup>
   );
 }
 

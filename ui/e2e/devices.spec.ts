@@ -3,7 +3,7 @@ import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
-test("Devices lets a device link and stops, and a core on loopback says no other computer can reach it", async ({
+test("Add a computer on a core that listens only on loopback says no other computer can reach it, and makes no code", async ({
   page,
 }) => {
   await openPanel(page, core);
@@ -16,16 +16,22 @@ test("Devices lets a device link and stops, and a core on loopback says no other
   const recovery = modal.getByRole("region", { name: "Replace a lost home" });
   await expect(recovery.getByRole("button", { name: "Make this pluxy the home" })).toBeVisible();
   await expect(linking.getByRole("button", { name: "Link to a home" })).toBeVisible();
-  await linking.getByRole("button", { name: "Let a device link" }).click();
+  await linking.getByRole("button", { name: "Add a computer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a computer" });
+  await expect(dialog.getByText(/only listens on this computer/)).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Open to other computers" })).toBeVisible();
+  await expect(dialog.getByText(/pluxy link/)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  const asked = await core.mgmt("GET", "/devices");
+  expect(asked.body).toMatchObject({ linking: { open: false }, codes: [] });
+
+  await core.mgmt("POST", "/devices/linking", {});
   await expect(modal.getByText("Taking link requests")).toBeVisible();
   await expect(modal.getByText(/only listens on this computer/)).toBeVisible();
-  await expect(modal.getByRole("link", { name: "Open to other computers" })).toBeVisible();
   await expect(modal.getByText(/pluxy link http/)).toHaveCount(0);
-  const open = await core.mgmt("GET", "/devices");
-  expect((open.body as { linking: { open: boolean } }).linking.open).toBe(true);
-
   await modal.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(modal.getByRole("button", { name: "Let a device link" })).toBeVisible();
+  await expect(modal.getByText("Let your other computers link to this pluxy")).toBeVisible();
   const closed = await core.mgmt("GET", "/devices");
   expect((closed.body as { linking: { open: boolean } }).linking.open).toBe(false);
 });
@@ -36,7 +42,7 @@ test("Link to a home says in plain words when nothing answers at the address", a
   await goTo(page, "Devices");
   const modal = settingsModal(page);
   await modal.getByRole("button", { name: "Link to a home" }).click();
-  await modal.getByLabel("Your home's address").fill("http://127.0.0.1:1");
+  await modal.getByLabel("Your home's address or a join code").fill("http://127.0.0.1:1");
   await modal.getByRole("button", { name: "Ask to link" }).click();
   await expect(modal.getByText("Nothing answered at that address.", { exact: false })).toBeVisible();
   const link = await core.mgmt("GET", "/link");

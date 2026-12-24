@@ -59,9 +59,9 @@ const t = strings("devicesMap", {
   requests: "Requests, last hour",
   requestsNone: "Request counts unavailable",
   requestsCount: { one: "{count} request", other: "{count} requests" },
-  noDevices: "No device is linked yet. Let a device link, then approve it here.",
+  noDevices: "No device is linked yet. Add a computer above.",
   nextDevice: "Your next device",
-  nextDeviceAbout: "Let a device link above",
+  nextDeviceAbout: "Add a computer above",
   details: "Details: {name}",
   canUse: "Accounts it can use",
   cannotUse: "Accounts it cannot use yet",
@@ -75,6 +75,8 @@ const t = strings("devicesMap", {
   legend: "How to read the map",
   legendLacks: "Lacks a provider",
   matchPhrase: "Match phrase {match}",
+  joinedWith: "Joined with",
+  joinCode: "Join code {id}",
 });
 
 const MAX_ACCOUNTS = 5;
@@ -308,6 +310,12 @@ function MapFacts(props: { map: CoreMap; pick: MapPick }) {
     <div class="dmap-facts">
       <FactList title={t("canUse")} rows={d.usable} empty={t("none")} />
       {d.blocked.length > 0 && <FactList title={t("cannotUse")} rows={d.blocked} quiet />}
+      {d.device.code && (
+        <div class="dmap-fact">
+          <span class="dmap-fact-title">{t("joinedWith")}</span>
+          <span class="dmap-fact-value">{t("joinCode", { id: d.device.code })}</span>
+        </div>
+      )}
       {d.requests === undefined && (
         <div class="dmap-fact">
           <span class="dmap-fact-title">{t("requests")}</span>

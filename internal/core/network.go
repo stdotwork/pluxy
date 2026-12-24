@@ -95,6 +95,7 @@ func (c *Core) handleNetwork(m *server.Management) {
 			return
 		}
 		err := change(sharer)
+		c.pokeAddresses()
 		var refused *network.Refusal
 		switch {
 		case errors.As(err, &refused):
