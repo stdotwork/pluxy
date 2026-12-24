@@ -372,7 +372,7 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   return story;
 }
 
-const lower = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
+export const lower = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
 
 export function decisionOf(
   e: Pick<UsageEvent, "failed" | "account" | "tried" | "status">,
