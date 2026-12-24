@@ -21,6 +21,7 @@ import {
   joinNames,
   stepDone,
   stepsFor,
+  workingAccounts,
 } from "./setup.helpers";
 import { accountsWord, type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { ToolMark } from "./tools";
@@ -193,15 +194,22 @@ function Updates() {
 
 export function DoneStep(props: { nav: SetupNav }) {
   const s = useSetupState();
-  const facts = { setup: s.setup, accounts: s.accounts, running: s.running, tools: s.connected };
-  const { main, more } = accountKinds(s.setup, s.packages);
+  const facts = {
+    setup: s.setup,
+    accounts: s.accounts,
+    running: s.running,
+    used: s.used,
+    tools: s.connected,
+  };
+  const live = workingAccounts(s.accounts, s.running, s.used);
+  const { main, more } = accountKinds(s.setup, s.packages, s.accounts, s.running);
   const serving = [...main, ...more]
     .map((kind) => ({
       kind,
       accounts: s.accounts.filter((a) => a.extension === kind.id && canServe(a, s.running)),
     }))
-    .filter(({ accounts }) => accounts.length > 0);
-  const working = s.accounts.some((a) => canServe(a, s.running));
+    .filter(({ accounts }) => accounts.some((a) => live.includes(a)));
+  const working = live.length > 0;
   const left = stepsFor(s.setup).some((step) => isSkippable(step) && !stepDone(step, facts));
   const tools = s.connected.map((c) => c.name);
   return (
@@ -239,7 +247,7 @@ export function DoneStep(props: { nav: SetupNav }) {
                     <ProviderMark extension={kind.id} size="small" />
                   </span>
                   <span class="setup-summary-name">{kind.title ?? providerName(kind.id)}</span>
-                  <span class="setup-quiet">{accountsWord(kind.id, accounts)}</span>
+                  <span class="setup-quiet">{accountsWord(kind.id, accounts, s)}</span>
                 </li>
               ))}
             </ul>

@@ -414,6 +414,30 @@ test("only copying sends the import, installs what the copied accounts need and 
   expect(w.changed.times).toBe(1);
 });
 
+test("a copy whose accounts pluxy could not get ready says so and why, and the next step turns them on", async () => {
+  const w = switching(
+    CPA,
+    (c, dry) => (c.path === "/setup/import" ? { status: 200, body: copyReport(dry) } : undefined),
+    {
+      reply: (c) =>
+        c.path === "/setup/apply"
+          ? {
+              status: 200,
+              body: { results: [{ id: "pluxy/claude", status: "error", error: "fetch failed" }] },
+            }
+          : undefined,
+    },
+  );
+  const m = await w.mount(<SetupPage />);
+  await openSwitch(m.root);
+  await pickCopy(m);
+  await press(buttonIn(foot(m.root), "Copy now"));
+  expect(state(m.root)).toBe("done");
+  expect(step(m.root).textContent).toContain(
+    "pluxy could not turn on Claude, so its accounts take no requests yet. Turn it on in the next step. fetch failed",
+  );
+});
+
 test("an account kind this pluxy does not offer is said, with a way to Extensions", async () => {
   const w = switching(CPA, (c, dry) =>
     c.path === "/setup/import"

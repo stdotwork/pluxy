@@ -10,6 +10,7 @@ import {
   type SetupPool,
   type SetupSignIn,
 } from "../kit/api";
+import type { EventSignal } from "../kit/events";
 import type { Feature, Host, Method, Reply } from "../kit/host";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, settle } from "./fakeDom";
@@ -208,7 +209,24 @@ export function world(init: WorldInit = {}) {
   const signedOut = { times: 0 };
   const changed = { times: 0 };
   const firstRun: boolean[] = [];
+  const followers = new Set<{ types: readonly string[]; tell: (signal: EventSignal) => void }>();
+  const emit = async (type: string) => {
+    await act(async () => {
+      for (const { types, tell } of [...followers])
+        if (types.includes(type)) tell({ kind: "event", event: { id: 1, type, at: SCANNED } });
+    });
+    await flush();
+  };
   const kit = {
+    events: {
+      subscribe: (types: readonly string[], tell: (signal: EventSignal) => void) => {
+        const follower = { types, tell };
+        followers.add(follower);
+        return () => {
+          followers.delete(follower);
+        };
+      },
+    },
     host,
     api: api(host),
     unauthorized: () => {
@@ -227,7 +245,7 @@ export function world(init: WorldInit = {}) {
     return m;
   };
   const sent = (method: Method, path: string) => calls.filter((c) => c.method === method && c.path === path);
-  return { calls, state, signedOut, changed, firstRun, prefs, host, mount, sent };
+  return { calls, state, signedOut, changed, firstRun, prefs, host, emit, mount, sent };
 }
 
 export const attribute = (node: FakeNode, name: string) =>

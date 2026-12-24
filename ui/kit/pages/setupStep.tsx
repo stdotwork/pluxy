@@ -6,8 +6,7 @@ import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
 import { keptAside, providerPools } from "../parts";
 import { strings } from "../strings";
-import { servingKind } from "./routing.helpers";
-import type { StepId } from "./setup.helpers";
+import { type StepId, servingKindNow } from "./setup.helpers";
 import type { ToolsState } from "./tools";
 
 const t = strings("setupStep", {
@@ -33,6 +32,7 @@ export interface SetupState {
   accounts: Account[];
   packages?: Package[];
   running?: ReadonlySet<string>;
+  used?: ReadonlySet<string>;
   remote: boolean;
   tools: ToolsState;
   connected: SetupClient[];
@@ -52,9 +52,13 @@ export function useSetupState(): SetupState {
   return state;
 }
 
-export function accountsWord(extension: string, accounts: Account[]): string {
+export function accountsWord(
+  extension: string,
+  accounts: Account[],
+  { running, used }: Pick<SetupState, "running" | "used">,
+): string {
   const mine = accounts.filter((a) => a.extension === extension);
-  const serving = servingKind(mine);
+  const serving = servingKindNow(mine, running, used);
   const on = mine.filter((a) => !a.disabled && !a.quota_only);
   const aside = on.filter((a) => keptAside(a, serving)).length;
   const live = on.length - aside;

@@ -18,7 +18,7 @@ import { providerName } from "../parts";
 import { type Masker, usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { Badge, Notice, useCopy, useKit } from "../ui";
-import { cpaFound, joinNames, kindTitle, onComputer, providerPicks } from "./setup.helpers";
+import { cpaFound, joinNames, kindTitle, onComputer, providerPicks, settleApply } from "./setup.helpers";
 import {
   type Across,
   across,
@@ -162,6 +162,8 @@ const t = strings("setupSwitch", {
   needSignIns: { one: "{count} sign-in", other: "{count} sign-ins" },
   needKeys: { one: "{count} API key", other: "{count} API keys" },
   needAccounts: { one: "{count} account", other: "{count} accounts" },
+  notReady:
+    "pluxy could not turn on {name}, so its accounts take no requests yet. Turn it on in the next step.",
   notOffered: {
     one: "This pluxy does not offer {names}, so the accounts that need it cannot be used yet.",
     other: "This pluxy does not offer {names}, so the accounts that need them cannot be used yet.",
@@ -232,7 +234,7 @@ type Screen =
       was: Was;
       version?: string;
     }
-  | { kind: "result"; mode: Mode; plan: Plan; left?: SetupSwitched; was: Was }
+  | { kind: "result"; mode: Mode; plan: Plan; left?: SetupSwitched; was: Was; notReady?: NotReady[] }
   | { kind: "refused"; mode: Mode; key: string; refusal: Refusal }
   | { kind: "lost"; mode: Mode; lastBefore?: string }
   | { kind: "dropped"; mode: Mode };
@@ -251,6 +253,20 @@ const fromSwitch = (r: SwitchReport): Plan => ({
   steps: r.steps,
   advice: r.advice,
 });
+
+interface NotReady {
+  id: string;
+  why: string;
+}
+
+async function getReady(api: Pick<Api, "applySetup">, ids: string[]): Promise<NotReady[]> {
+  const reply = await api.applySetup(ids);
+  return ids.flatMap((id) => {
+    const settled = settleApply(reply, id);
+    if (settled.kind === "done") return [];
+    return [{ id, why: settled.kind === "failed" ? (problem(settled.reply) ?? "") : "" }];
+  });
+}
 
 interface Settled {
   status: number;
@@ -778,8 +794,15 @@ export function SwitchStep(props: { nav: SetupNav }) {
       });
     } else {
       const needs = (out.plan.import?.needs ?? []).map((need) => need.pick).filter((id) => offered.has(id));
-      if (plan.mode === "copy" && needs.length > 0) await api.applySetup(needs);
-      setScreen({ kind: "result", mode: plan.mode, plan: out.plan, left: plan.left, was: plan.was });
+      const notReady = plan.mode === "copy" && needs.length > 0 ? await getReady(api, needs) : [];
+      setScreen({
+        kind: "result",
+        mode: plan.mode,
+        plan: out.plan,
+        left: plan.left,
+        was: plan.was,
+        notReady,
+      });
     }
     busy.current = false;
     s.reload();
@@ -1044,6 +1067,12 @@ export function SwitchStep(props: { nav: SetupNav }) {
                 })}
             </section>
           )}
+          {shown.notReady?.map(({ id, why }) => (
+            <Notice key={id} tone="warn">
+              {t("notReady", { name: pickName(id) })}
+              {why && ` ${why}`}
+            </Notice>
+          ))}
           {missing.length > 0 && (
             <p>
               {t("notOffered", {

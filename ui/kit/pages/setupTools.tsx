@@ -6,7 +6,7 @@ import { strings } from "../strings";
 import { Notice } from "../ui";
 import { AgentToolsLine, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
 import type { SetupOptions } from "./setup";
-import { canServe } from "./setup.helpers";
+import { workingAccounts } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { ConnectButtons, NoteLine, ToolRowItem, toolHref, useRowNote } from "./tools";
 import { isUnchecked } from "./tools.helpers";
@@ -35,7 +35,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const clients = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
     (c, i, all) => c.installed && all.findIndex((x) => x.id === c.id) === i,
   );
-  const working = s.accounts.some((a) => canServe(a, s.running));
+  const working = workingAccounts(s.accounts, s.running, s.used).length > 0;
   const everyTool = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
     (c, i, all) => all.findIndex((x) => x.id === c.id) === i,
   );

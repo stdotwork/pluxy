@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
-import type { Gate, SetupImport, SetupPick } from "../kit/api";
+import type { Account, Gate, SetupImport, SetupPick } from "../kit/api";
 import { FocusedContext } from "../kit/focus";
 import { SetupPage } from "../kit/pages/setup";
 import { onThisMachine, resumeStep, type SetupFacts, stepDone, stepsFor } from "../kit/pages/setup.helpers";
@@ -386,6 +386,95 @@ test("someone with pluxy on another computer is led to linking until there is an
   const some = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["accounts"] });
   await goRail(some.m.root, "accounts");
   expect(withPart(some.m.root, "setup-link")).toHaveLength(0);
+});
+
+test("someone back from linking is told where the link to the home stands", async () => {
+  const home = { core_id: "h", name: "Desk" };
+  const cases: [Record<string, unknown>, Account[], string][] = [
+    [{ state: "waiting", home }, [], "Waiting for Desk to approve this computer."],
+    [
+      { state: "linked", home, connection: "online" },
+      [],
+      "This computer is linked to Desk, but has no accounts from it yet.",
+    ],
+    [
+      { state: "linked", home, connection: "online" },
+      [{ ...WORK, source: "home" }],
+      "This computer uses the accounts on Desk.",
+    ],
+    [
+      { state: "linked", home, connection: "offline" },
+      [{ ...WORK, source: "home" }],
+      "This computer is linked to Desk, which is not answering now.",
+    ],
+  ];
+  for (const [link, accounts, says] of cases) {
+    restoreDom();
+    const { m } = await mount({
+      picks: [CLAUDE_RUNS],
+      accounts,
+      reply: (c) => (c.path === "/link" ? { status: 200, body: link } : undefined),
+    });
+    await goRail(m.root, "accounts");
+    const line = must(withPart(m.root, "setup-link")[0]);
+    expect(line.textContent).toContain(says);
+    expect(line.textContent).not.toContain("Already have pluxy");
+    expect(attribute(linkIn(line, "Open the link"), "href")).toBe("#/settings/devices");
+  }
+});
+
+test("an account that stops working while setup is open no longer counts as ready", async () => {
+  const { w, m } = await mount(READY);
+  expect(heading(m.root).textContent).toBe("pluxy is ready");
+  w.state.accounts = [{ ...WORK, state: "reauth_required" }];
+  await w.emit("account.changed");
+  expect(heading(m.root).textContent).toBe("Almost there");
+});
+
+test("an account that only shows its quota is not taken for one that serves", async () => {
+  const { m } = await mount({ ...READY, accounts: [{ ...WORK, quota_only: true }] });
+  expect(atStep(m.root)).toBe("accounts");
+  expect(must(withPart(m.root, "setup-pool")[0]).textContent).toBe("WorkQuota only");
+  expect(footLabels(m.root)).toEqual(["Skip for now"]);
+  await goRail(m.root, "done");
+  expect(heading(m.root).textContent).toBe("Almost there");
+});
+
+test("a key beside a signed-out subscription counts as working only when core sends requests to it", async () => {
+  const out: Account = { ...WORK, kind: "oauth", state: "reauth_required" };
+  const beside = (models: { accounts: string[] }[]) =>
+    mount({
+      ...READY,
+      accounts: [out, KEY],
+      reply: (c) => (c.path === "/models" ? { status: 200, body: { models } } : undefined),
+    });
+  const aside = await beside([]);
+  expect(atStep(aside.m.root)).toBe("accounts");
+  expect(footLabels(aside.m.root)).toEqual(["Skip for now"]);
+  expect(text(aside.m.root)).toContain("Paid keyKept aside");
+  await goRail(aside.m.root, "tools");
+  expect(text(aside.m.root)).toContain("Coding tools need an AI account first.");
+  await goRail(aside.m.root, "done");
+  expect(heading(aside.m.root).textContent).toBe("Almost there");
+  expect(text(aside.m.root)).toContain("No working account yet");
+  restoreDom();
+  const used = await beside([{ accounts: [KEY.id] }]);
+  expect(heading(used.m.root).textContent).toBe("pluxy is ready");
+  await goRail(used.m.root, "accounts");
+  expect(text(used.m.root)).toContain("Paid keyServing");
+  expect(text(used.m.root)).not.toContain("Kept aside");
+  expect(text(used.m.root)).not.toContain("Claude requests use your");
+});
+
+test("an account of an extension that setup does not offer is still shown, with a way to Extensions", async () => {
+  const other = account("acc_00000009", { label: "Lent", extension: "acme/ai", source: "home" });
+  const { m } = await mount({
+    accounts: [other],
+    reply: (c) => (c.path === "/status" ? { status: 200, body: { extensions: [] } } : undefined),
+  });
+  const row = must(rows(m.root, "setup-provider").find((r) => r.textContent.includes("Lent")));
+  expect(row.textContent).toContain("Provider stopped");
+  expect(attribute(linkIn(row, "Open Extensions"), "href")).toBe("#/extensions");
 });
 
 test("a refused install request says why and stays", async () => {
