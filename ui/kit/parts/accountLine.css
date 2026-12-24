@@ -219,6 +219,25 @@
     white-space: nowrap;
   }
 
+  .al-missed {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--b-s);
+    color: var(--px-color-text-muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .al-missed .icon {
+    flex: none;
+    color: var(--px-color-warning);
+  }
+
+  .al-list:not([data-stale]) :is(.al-row, .ac-card)[data-stale] .b-meter-bar,
+  .home:not([data-stale]) .hq-seat[data-stale] .b-meter-bar {
+    opacity: 0.6;
+  }
+
   .al-act {
     display: flex;
     grid-column: act;

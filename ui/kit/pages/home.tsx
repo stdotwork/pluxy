@@ -24,12 +24,13 @@ import {
   useWindows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
-import { usePageRefresh, useRefreshSource } from "../refresh";
+import { type RefreshOutcome, unreadParts, usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { formatTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll } from "../ui";
 import {
+  failedReads,
   groupAccounts,
   noAccountsTitle,
   providersOf,
@@ -117,7 +118,7 @@ const PARTS: readonly Part[] = ["accounts", "status", "week", "failed", "latest"
 function useRound() {
   const { api, unauthorized } = useKit();
   const [round, setRound] = useState<Round>(LOADING);
-  const inflight = useRef<Promise<boolean>>(undefined);
+  const inflight = useRef<Promise<RefreshOutcome>>(undefined);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -127,7 +128,7 @@ function useRound() {
   }, []);
   const asked = useRef<Partial<Record<Part, Promise<boolean>>>>({});
   const readParts = useCallback(
-    async (parts: readonly Part[]): Promise<boolean> => {
+    async (parts: readonly Part[]): Promise<RefreshOutcome> => {
       let refused = false;
       const read = <T,>(
         part: Part,
@@ -151,7 +152,7 @@ function useRound() {
         asked.current[part] = mine;
         return mine;
       };
-      const ok = await Promise.all([
+      const [accounts, status, week, failed, latest] = await Promise.all([
         read("accounts", api.accounts, (prev, r) => ({
           accounts: settle(prev.accounts, r, (b) => b.accounts ?? []),
         })),
@@ -174,11 +175,13 @@ function useRound() {
           }),
         ),
       ]);
-      return ok.every(Boolean);
+      const unread = unreadParts({ accounts, status, week, failed, latest });
+      answered(unread, parts);
+      return unread;
     },
     [api, unauthorized],
   );
-  const run = useCallback((): Promise<boolean> => {
+  const run = useCallback((): Promise<RefreshOutcome> => {
     if (inflight.current) return inflight.current;
     setRound((prev) => ({
       ...prev,
@@ -195,7 +198,7 @@ function useRound() {
     await inflight.current;
     return live.current && (await run());
   }, [run]);
-  useRefreshSource(again);
+  const answered = useRefreshSource("accounts", again);
   useEffect(() => {
     void run();
   }, [run]);
@@ -258,13 +261,13 @@ function useOnce() {
     [api, read],
   );
   const readAll = useCallback(async () => {
-    const ok = await Promise.all([
+    const [settings, packages, setup, keys] = await Promise.all([
       readSettings(),
       readPackages(),
       read(api.setup(), setSetup),
       read(api.clientKeys(), (body) => setKeys(body?.keys)),
     ]);
-    return ok.every(Boolean);
+    return unreadParts({ settings, packages, setup, keys });
   }, [api, read, readSettings, readPackages]);
   useEffect(() => {
     live.current = true;
@@ -273,7 +276,7 @@ function useOnce() {
       live.current = false;
     };
   }, [readAll]);
-  useRefreshSource(readAll);
+  useRefreshSource("settings", readAll);
   return { setup, keys, packages, settings, readSettings, readPackages };
 }
 
@@ -478,7 +481,8 @@ export function HomePage() {
     week: record?.enabled ? { total: record.total_requests, failed: record.failure_count } : undefined,
     now,
   });
-  const stale = staleOf([accounts, status, week, failed, latest]);
+  const reads = { accounts, status, week, failed, latest };
+  const stale = staleOf(Object.values(reads));
   const config = status.data;
   const refusedConfig =
     config && config.desired.revision !== config.active.revision ? config.desired : undefined;
@@ -490,7 +494,7 @@ export function HomePage() {
       <SetupLaterCard />
       <div class="home" data-stale={stale ? "" : undefined}>
         {stale ? (
-          <StaleNotice at={stale.at} error={stale.error} onRetry={again} />
+          <StaleNotice of={failedReads(reads)} at={stale.at} error={stale.error} onRetry={again} />
         ) : (
           refusedConfig &&
           config && (

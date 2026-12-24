@@ -7,7 +7,7 @@ import { Button } from "../base";
 import type { Reply } from "../host";
 import { StaleNotice, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
-import { useRefreshSource } from "../refresh";
+import { unreadParts, useRefreshSource } from "../refresh";
 import { Notice, useKit, useLoad } from "../ui";
 import { fileError, configText as t } from "./configStrings";
 import { settingAt } from "./routing.rules";
@@ -129,10 +129,12 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
   };
 
   const readAll = async () => {
-    const read = await Promise.all([loadSettings(), loadFile(), loadStatus()]);
-    return read.every(Boolean);
+    const [settings, settingsFile, status] = await Promise.all([loadSettings(), loadFile(), loadStatus()]);
+    const unread = unreadParts({ settings, settingsFile, status });
+    answered(unread);
+    return unread;
   };
-  useRefreshSource(readAll);
+  const answered = useRefreshSource("settings", readAll);
 
   const reload = () => void readAll();
 
@@ -227,7 +229,7 @@ export function CoreSettingsFrame(props: {
 }) {
   const p = usePrivacy();
   const { api } = useKit();
-  const schema = useLoad(api.settingsSchema);
+  const schema = useLoad("settings", api.settingsSchema);
   const { settings, fileBroken, notInUse, reload } = props.state;
   return (
     <SettingsSchemaContext.Provider value={schema.data?.settings}>
@@ -255,7 +257,12 @@ export function CoreSettingsFrame(props: {
         ) : (
           <>
             {settings.phase === "failed" && (
-              <StaleNotice at={settings.at} error={settings.error} onRetry={reload} />
+              <StaleNotice
+                of={[{ what: "settings" }]}
+                at={settings.at}
+                error={settings.error}
+                onRetry={reload}
+              />
             )}
             {props.search ? (
               <SettingsSearchScope>{props.children(settings.data)}</SettingsSearchScope>

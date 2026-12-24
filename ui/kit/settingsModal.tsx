@@ -8,6 +8,7 @@ import { Icon } from "./icons";
 import { groupLabel, type Nav, type Route, SETTINGS_GROUPS, settingsLabel } from "./nav";
 import { RefreshContext, type RefreshHub } from "./refresh";
 import { RefreshControl } from "./refreshControl";
+import { RefreshNotice } from "./refreshNotice";
 import { strings } from "./strings";
 import { HeadContext } from "./ui";
 
@@ -342,6 +343,7 @@ export function SettingsModal(props: {
             {!compact && refresh}
             {!compact && close}
           </header>
+          <RefreshNotice hub={props.refresh} />
           <div class="sm-body" ref={body} data-pane data-section={section.id}>
             <HeadContext.Provider value={slot.head}>
               <FrameContext.Provider value={framed.slot}>

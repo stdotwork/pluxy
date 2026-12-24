@@ -420,8 +420,8 @@ export function ExtensionsPage() {
     false,
   );
   const updatesHead = useUpdatesHead(reads.updates.data, again);
-  const registries = useLoad(api.registries);
-  const status = useLoad(api.status);
+  const registries = useLoad("registries", api.registries);
+  const status = useLoad("status", api.status);
   const [address, setAddress] = useAddress();
   const [adding, setAdding] = useState(false);
   const starting = (reads.packages.data?.packages ?? []).some((p) => p.state === "starting");
@@ -494,7 +494,7 @@ export function ExtensionsPage() {
   return (
     <>
       {head}
-      <RoundNotice reads={[reads.packages, reads.updates]} unread={[]} ids={[]} onRetry={run} />
+      <RoundNotice reads={reads} unread={[]} ids={[]} onRetry={run} />
       <div class="ext-page" data-part="ext-page">
         {status.data?.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
         <div class="ext-top">

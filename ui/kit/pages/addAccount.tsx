@@ -491,7 +491,7 @@ function Added(props: {
 }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
-  const accounts = useLoad(api.accounts);
+  const accounts = useLoad("accounts", api.accounts);
   const account: Account | undefined = accounts.data?.accounts.find((a) => a.id === props.id);
   const one = useMemo(() => (account ? [account] : []), [account]);
   const windows = useWindows(one).get(props.id);
@@ -655,11 +655,11 @@ export function AddAccountPage(
   props: { onSuccess?: (accountId: string) => void; embedded?: boolean; providers?: ProviderChoice[] } = {},
 ) {
   const { api } = useKit();
-  const methods = useLoad(api.loginMethods);
-  const packages = useLoad(api.packages);
+  const methods = useLoad("loginMethods", api.loginMethods);
+  const packages = useLoad("packages", api.packages);
   const readers = quotaReaders(packages.data?.packages ?? []);
-  const setup = useLoad(api.setup);
-  const accounts = useLoad(api.accounts);
+  const setup = useLoad("setup", api.setup);
+  const accounts = useLoad("accounts", api.accounts);
   const [quotaOnly, setQuotaOnly] = useState(false);
   const proxy = useLoginProxy();
   const [installing, setInstalling] = useState<SetupPick>();

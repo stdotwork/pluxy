@@ -25,7 +25,7 @@ import {
   type Windows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
-import { isUnanswered, useRefreshSource, useTurned } from "../refresh";
+import { isUnanswered, useTurnedSource } from "../refresh";
 import { rich, strings } from "../strings";
 import { Time } from "../time";
 import { stateText, useKit, usePoll } from "../ui";
@@ -219,7 +219,7 @@ type RouteState =
 function useRoute(model: string, pin: string, session: string, version: unknown) {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<RouteState>({ kind: "idle" });
-  const { turn, next, again, settle } = useTurned();
+  const { turn, next, settle } = useTurnedSource("route");
   const key = `${model}\n${pin}\n${session}`;
   useEffect(() => {
     if (!model) {
@@ -256,7 +256,6 @@ function useRoute(model: string, pin: string, session: string, version: unknown)
     };
   }, [key, turn, version, api, unauthorized, settle]);
   const reload = useCallback(() => void next(), [next]);
-  useRefreshSource(again);
   usePoll(reload, ROUTE_POLL_MS, model !== "");
   return { state, reload };
 }

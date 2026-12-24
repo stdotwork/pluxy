@@ -1,13 +1,14 @@
 import { useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
-import { Button, LinkButton, Meter, PlanPill, StateChip } from "../base";
+import { Button, clockText, LinkButton, Meter, PlanPill, StateChip } from "../base";
 import type { PoolMember } from "../base/pool";
 import type { PlanLook } from "../base/tiers";
+import { Icon } from "../icons";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { useKit } from "../ui";
 import { accountHref, type Billing, billingOf, billingWord } from "./account";
-import { keepWindow, type Outcome, useOutcome } from "./hooks";
+import { keepWindow, type Outcome, type QuotaMiss, useOutcome } from "./hooks";
 import { providerId } from "./providers";
 import { type AccountStatus, type FixRun, type StatusFix, statusTone } from "./status";
 
@@ -24,6 +25,8 @@ const t = strings("parts.accountLine", {
   notReadYet: "Quota not read yet",
   reading: "Reading quota…",
   fixFor: "{fix}: {name}",
+  missed: "Not refreshed, read {time}",
+  unread: "Could not read quota",
 });
 
 export const providerColour = (extension?: string) =>
@@ -185,7 +188,19 @@ export function StatusSentence(props: { status: AccountStatus; ids: readonly str
   );
 }
 
-export type WindowsState = "reading" | "read" | "none";
+export function QuotaMissed(props: { miss?: QuotaMiss; now: number; ids: readonly string[] }) {
+  const p = usePrivacy();
+  const { miss } = props;
+  if (!miss) return null;
+  return (
+    <span class="al-missed" data-part="quota-missed" title={p.text(miss.error, props.ids)}>
+      <Icon name="alert" size={12} />
+      {miss.readAt === undefined ? t("unread") : t("missed", { time: clockText(miss.readAt, props.now) })}
+    </span>
+  );
+}
+
+export type WindowsState = "reading" | "read" | "none" | "failed";
 
 export function plainLine(input: { requests?: number; billing?: Billing; windows: WindowsState }): string {
   const { requests, billing } = input;
@@ -197,7 +212,7 @@ export function plainLine(input: { requests?: number; billing?: Billing; windows
         : t("requestsWeek", { count: requests, n: requests.toLocaleString() });
   if (billing) return [billingWord(billing), used].filter(Boolean).join(" · ");
   if (input.windows === "reading") return t("reading");
-  return used ?? t("notReadYet");
+  return used ?? (input.windows === "failed" ? "" : t("notReadYet"));
 }
 
 export type LineBody = "windows" | "sentence" | "plain";
@@ -246,6 +261,7 @@ export interface LineProps {
   plan?: PlanLook;
   windows: LineWindow[];
   windowsState: WindowsState;
+  miss?: QuotaMiss;
   requests?: number;
   now: number;
   quietFix?: boolean;
@@ -275,6 +291,7 @@ export function LineBodyText(props: LineProps & { body: LineBody; ids: readonly 
       ) : (
         <StatusSentence status={props.status} ids={props.ids} />
       )}
+      <QuotaMissed miss={props.miss} now={now} ids={props.ids} />
       {a.moving && (
         <span class="al-moving" data-part="account-moving">
           {t(a.kind === "api_key" ? "movingKey" : "moving")}
@@ -284,11 +301,12 @@ export function LineBodyText(props: LineProps & { body: LineBody; ids: readonly 
   );
 }
 
-export function lineLook(props: Pick<LineProps, "account" | "status" | "windows">) {
+export function lineLook(props: Pick<LineProps, "account" | "status" | "windows" | "miss">) {
   return {
     "data-group": props.status.group,
     "data-status": props.status.kind,
     "data-body": lineBody(props.status, props.windows),
+    "data-stale": props.miss ? "" : undefined,
     style: { "--b-colour": providerColour(props.account.extension) },
   };
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Account, type ActiveRequest, isRoutePlan, type RoutePlan, type RouteStep } from "../api";
 import type { UsageGroup } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
-import { isUnanswered, useNewestRead, useRefreshSource, useTurned } from "../refresh";
+import { isUnanswered, useNewestRead, useRefreshSource, useTurnedSource } from "../refresh";
 import { useCoreEvents, useKit, usePoll } from "../ui";
 import { finishedEvent, useRunning } from "./requestsLive";
 
@@ -85,8 +85,12 @@ export function useTurns(
     );
     return !replies.some(isUnanswered);
   };
-  const read = () => newest.start(readPlans);
-  useRefreshSource(read);
+  const read = async () => {
+    const ok = await newest.start(readPlans);
+    answered(ok);
+    return ok;
+  };
+  const answered = useRefreshSource("turns", read);
   useEffect(() => {
     void read();
     return newest.drop;
@@ -133,8 +137,7 @@ const LATELY_READ = 50;
 export function useLately(): UsageEvent[] {
   const { api } = useKit();
   const [events, setEvents] = useState<UsageEvent[]>([]);
-  const { turn, again, settle } = useTurned();
-  useRefreshSource(again);
+  const { turn, settle } = useTurnedSource("latest");
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;

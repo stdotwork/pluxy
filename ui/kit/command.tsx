@@ -89,8 +89,8 @@ export function CommandMenu(props: CommandMenuProps) {
   const from = useRef<Element | null>(document.activeElement);
   const byKeyboard = useRef(false);
 
-  const accounts = useLoad(() => api.accounts());
-  const fromExtensions = useLoad(() => api.commands());
+  const accounts = useLoad("accounts", () => api.accounts());
+  const fromExtensions = useLoad("commands", () => api.commands());
   const naming = useNaming(accounts.data?.accounts);
   const [late, setLate] = useState(false);
   useEffect(() => {

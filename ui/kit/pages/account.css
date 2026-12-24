@@ -322,6 +322,14 @@
     font-size: var(--px-font-size-small);
   }
 
+  .account-limits > .al-missed {
+    padding: calc(var(--s) * 2.5) calc(var(--s) * 4);
+  }
+
+  .account-limits:has(> .al-missed) .b-meter-bar {
+    opacity: 0.6;
+  }
+
   .account-limits-empty {
     display: flex;
     align-items: center;

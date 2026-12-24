@@ -1,7 +1,15 @@
 import { createContext } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ReadName } from "./reads";
 
-export type RefreshRead = (progress: () => void) => Promise<boolean>;
+export interface Unread {
+  what: ReadName;
+  account?: { id: string; name: string };
+}
+
+export type RefreshOutcome = boolean | readonly Unread[];
+
+export type RefreshRead = (progress: () => void) => Promise<RefreshOutcome>;
 
 export type RefreshPhase = "idle" | "running" | "done" | "failed";
 
@@ -11,18 +19,20 @@ export interface RefreshPage {
 }
 
 export interface RefreshSource {
+  what: ReadName;
   read: RefreshRead;
   at?: number;
 }
 
 export type RefreshState =
   | { offered: false }
-  | { offered: true; at?: number; disabled: boolean; phase: RefreshPhase };
+  | { offered: true; at?: number; disabled: boolean; phase: RefreshPhase; unread: readonly Unread[] };
 
 export interface RefreshHub {
   offer(page: RefreshPage | undefined): void;
   setSource(key: object, source: RefreshSource): void;
   dropSource(key: object): void;
+  answered(key: object, outcome: RefreshOutcome, asked?: readonly ReadName[]): void;
   refresh(): Promise<void>;
   state(): RefreshState;
   subscribe(changed: () => void): () => void;
@@ -30,24 +40,33 @@ export interface RefreshHub {
 
 export const REFRESH_WAIT_MS = 15_000;
 export const REFRESH_DONE_SHOWS_MS = 1_500;
-export const REFRESH_FAILED_SHOWS_MS = 6_000;
 
-const settledWithin = (read: RefreshRead, ms: number): Promise<boolean> =>
-  new Promise((resolve) => {
+const NOTHING_UNREAD: readonly Unread[] = [];
+
+const sameRead = (a: Unread, b: Unread) => a.what === b.what && a.account?.id === b.account?.id;
+
+const unreadOf = (what: ReadName, outcome: RefreshOutcome): readonly Unread[] =>
+  outcome === true ? NOTHING_UNREAD : outcome === false ? [{ what }] : outcome;
+
+const settledWithin = (reading: (progress: () => void) => Promise<RefreshOutcome>, ms: number) =>
+  new Promise<RefreshOutcome>((resolve) => {
     let late: ReturnType<typeof setTimeout>;
     let ended = false;
-    const end = (ok: boolean) => {
+    const end = (outcome: RefreshOutcome) => {
       ended = true;
       clearTimeout(late);
-      resolve(ok);
+      resolve(outcome);
     };
     const progress = () => {
       clearTimeout(late);
       if (!ended) late = setTimeout(() => end(false), ms);
     };
     progress();
-    read(progress).then(end, () => end(false));
+    reading(progress).then(end, () => end(false));
   });
+
+export const unreadParts = <W extends ReadName>(parts: Partial<Record<W, boolean>>): Unread[] =>
+  (Object.keys(parts) as W[]).filter((what) => parts[what] === false).map((what) => ({ what }));
 
 export const isUnanswered = (r: { status: number } | undefined): boolean =>
   !r || r.status === 0 || r.status === 401 || r.status >= 500;
@@ -64,28 +83,54 @@ export function createRefreshHub(): RefreshHub {
   let phase: RefreshPhase = "idle";
   let turn = 0;
   let resting: ReturnType<typeof setTimeout> | undefined;
+  const failed = new Map<object, readonly Unread[]>();
+  let unread = NOTHING_UNREAD;
 
   const tell = () => {
     for (const changed of [...listeners]) changed();
   };
+  const count = () => {
+    const all: Unread[] = [];
+    for (const one of [...failed.values()].flat()) if (!all.some((u) => sameRead(u, one))) all.push(one);
+    unread = all;
+  };
   const enter = (next: RefreshPhase) => {
     clearTimeout(resting);
     phase = next;
-    if (next === "done" || next === "failed")
-      resting = setTimeout(
-        () => enter("idle"),
-        next === "done" ? REFRESH_DONE_SHOWS_MS : REFRESH_FAILED_SHOWS_MS,
-      );
+    if (next === "done") resting = setTimeout(() => enter("idle"), REFRESH_DONE_SHOWS_MS);
     tell();
+  };
+  const answered: RefreshHub["answered"] = (key, outcome, asked) => {
+    const had = failed.get(key);
+    const source = sources.get(key);
+    if (!had || phase === "running") return;
+    const still = source ? unreadOf(source.what, outcome) : NOTHING_UNREAD;
+    const left = had.filter((u) => (asked && !asked.includes(u.what)) || still.some((s) => sameRead(s, u)));
+    if (left.length === had.length) return;
+    if (left.length > 0) failed.set(key, left);
+    else failed.delete(key);
+    count();
+    enter(unread.length > 0 ? "failed" : "idle");
   };
 
   const start = async () => {
     if (!page || phase === "running") return;
     const mine = ++turn;
     enter("running");
-    const reads = [...sources.values()].map((source) => settledWithin(source.read, REFRESH_WAIT_MS));
-    const ok = await Promise.all(reads);
-    if (mine === turn) enter(ok.every(Boolean) ? "done" : "failed");
+    const reads = [...sources].map(async ([key, { what, read }]) => {
+      const reading = async (progress: () => void) => {
+        const outcome = await read(progress);
+        if (mine === turn) answered(key, outcome);
+        return outcome;
+      };
+      return [key, unreadOf(what, await settledWithin(reading, REFRESH_WAIT_MS))] as const;
+    });
+    const read = await Promise.all(reads);
+    if (mine !== turn) return;
+    failed.clear();
+    for (const [key, left] of read) if (left.length > 0 && sources.has(key)) failed.set(key, left);
+    count();
+    enter(unread.length > 0 ? "failed" : "done");
   };
 
   return {
@@ -96,6 +141,8 @@ export function createRefreshHub(): RefreshHub {
         turn++;
         clearTimeout(resting);
         phase = "idle";
+        failed.clear();
+        count();
       }
       if (changed) tell();
     },
@@ -107,8 +154,10 @@ export function createRefreshHub(): RefreshHub {
     dropSource(key) {
       const timed = sources.get(key)?.at !== undefined;
       sources.delete(key);
+      if (failed.has(key)) answered(key, true);
       if (timed) tell();
     },
+    answered,
     async refresh() {
       if (!page || page.disabled || phase === "running") return;
       if (page.asks?.(() => void start())) return;
@@ -121,6 +170,7 @@ export function createRefreshHub(): RefreshHub {
             at: oldestOf([...sources.values()].map((source) => source.at)),
             disabled: page.disabled,
             phase,
+            unread,
           }
         : { offered: false },
     subscribe(changed) {
@@ -146,15 +196,44 @@ export function usePageRefresh(page: Partial<RefreshPage> & { offered?: boolean 
   useLayoutEffect(() => () => hub?.offer(undefined), [hub]);
 }
 
-export function useRefreshSource(read: RefreshRead, at?: number): void {
+export function useRefreshState(): RefreshState {
+  const hub = useContext(RefreshContext);
+  return useHubState(hub);
+}
+
+export function useHubState(hub: RefreshHub | undefined): RefreshState {
+  const [state, setState] = useState<RefreshState>(() => hub?.state() ?? { offered: false });
+  useEffect(() => {
+    if (!hub) return;
+    const read = () => setState(hub.state());
+    read();
+    return hub.subscribe(read);
+  }, [hub]);
+  return state;
+}
+
+export function useSaidInHeader(whats: readonly ReadName[]): boolean {
+  const state = useRefreshState();
+  return (
+    whats.length > 0 &&
+    state.offered &&
+    (state.phase === "running" ||
+      whats.every((what) => state.unread.some((u) => u.what === what && !u.account)))
+  );
+}
+
+export type Answered = (outcome: RefreshOutcome, asked?: readonly ReadName[]) => void;
+
+export function useRefreshSource(what: ReadName, read: RefreshRead, at?: number): Answered {
   const hub = useContext(RefreshContext);
   const latest = useRef(read);
   latest.current = read;
   useLayoutEffect(
-    () => hub?.setSource(latest, { read: (progress) => latest.current(progress), at }),
-    [hub, at],
+    () => hub?.setSource(latest, { what, read: (progress) => latest.current(progress), at }),
+    [hub, what, at],
   );
   useLayoutEffect(() => () => hub?.dropSource(latest), [hub]);
+  return useCallback((outcome, asked) => hub?.answered(latest, outcome, asked), [hub]);
 }
 
 export interface NewestRead {
@@ -227,4 +306,17 @@ export function useTurned(): Turned {
   }, []);
   const again = useCallback(() => wait(next()), [wait, next]);
   return { turn, next, again, wait, settle };
+}
+
+export function useTurnedSource(what: ReadName, at?: number): Turned {
+  const turned = useTurned();
+  const answered = useRefreshSource(what, turned.again, at);
+  const settle = useCallback(
+    (turn: number, ok: boolean) => {
+      turned.settle(turn, ok);
+      answered(ok);
+    },
+    [turned.settle, answered],
+  );
+  return { ...turned, settle };
 }

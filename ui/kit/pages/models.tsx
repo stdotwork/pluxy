@@ -399,11 +399,11 @@ export function ModelsPage() {
   const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
   const core = useCoreSettings({ after: afterWrites });
-  const models = useLoad(api.servedModels);
-  const pools = useLoad(() => loadPools(api));
-  const packages = useLoad(api.packages);
-  const accounts = useLoad(api.accounts);
-  const schema = useLoad(api.settingsSchema);
+  const models = useLoad("models", api.servedModels);
+  const pools = useLoad("pools", () => loadPools(api));
+  const packages = useLoad("packages", api.packages);
+  const accounts = useLoad("accounts", api.accounts);
+  const schema = useLoad("settings", api.settingsSchema);
   const modelNamesHome = schema.data?.settings.find((s) => s.name === MODEL_ALIAS)?.home;
   const naming = useNaming(accounts.data?.accounts);
   const [editingService, setEditingService] = useState<string>();

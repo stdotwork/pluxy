@@ -168,8 +168,12 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
     );
     return error === undefined;
   };
-  const load = useCallback(() => newest.start(read), [api, unauthorized, newest]);
-  useRefreshSource(load);
+  const load = useCallback(async (): Promise<boolean> => {
+    const ok = await newest.start(read);
+    answered(ok);
+    return ok;
+  }, [api, unauthorized, newest]);
+  const answered = useRefreshSource("usage", load);
   useEffect(() => {
     void load();
     return newest.drop;
@@ -187,10 +191,11 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
   });
   const mine = state && state.query === query ? state : undefined;
   const reload = useCallback(() => void load(), [load]);
-  if (!mine) return { phase: "loading", loading: true, reload };
+  const what = "usage";
+  if (!mine) return { phase: "loading", what, loading: true, reload };
   if (mine.phase === "failed")
-    return { phase: "failed", data: mine.data, error: mine.error ?? "", loading, reload };
-  return { phase: "ready", data: mine.data, updated: mine.updated, loading, reload };
+    return { phase: "failed", what, data: mine.data, error: mine.error ?? "", loading, reload };
+  return { phase: "ready", what, data: mine.data, updated: mine.updated, loading, reload };
 }
 
 function UsageTiles(props: {
@@ -352,7 +357,7 @@ export const usageKeyName = (id: string, keys?: ClientKey[], label?: string): st
 
 function EmptyDeviceFilter(props: { id: string; onRemove: () => void }) {
   const { api } = useKit();
-  const linked = useLoad(api.devices);
+  const linked = useLoad("devices", api.devices);
   const device = linked.data?.devices.find((d) => d.id === props.id);
   return (
     <FilterChip
@@ -517,8 +522,8 @@ export function UsagePage() {
   const [chosenBy, setBy] = useState<By>("keys");
   const [all, setAll] = useState(false);
   const [metric, setMetric] = useState<Metric>("requests");
-  const accounts = useLoad(api.accounts);
-  const keys = useLoad(api.clientKeys);
+  const accounts = useLoad("accounts", api.accounts);
+  const keys = useLoad("keys", api.clientKeys);
   const naming = useNaming(accounts.data?.accounts);
   const picked = PICKED.find((k) => address.get(k));
   const value = picked ? (address.get(picked) ?? "") : "";

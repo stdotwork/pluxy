@@ -169,7 +169,7 @@ interface DevicesView {
 
 function useDevices() {
   const { api } = useKit();
-  const state = useLoad(async (): Promise<Reply<DevicesView>> => {
+  const state = useLoad("devices", async (): Promise<Reply<DevicesView>> => {
     const [devices, link] = await Promise.all([api.devices(), api.linkStatus()]);
     if (!devices.body || devices.status >= 300) return { ...devices, body: undefined };
     if (!link.body || link.status >= 300) return { ...link, body: undefined };
@@ -336,7 +336,7 @@ function HomeView(props: {
 }) {
   const { api } = useKit();
   const { devices, reload } = props;
-  const accounts = useLoad(api.accounts).data?.accounts;
+  const accounts = useLoad("accounts", api.accounts).data?.accounts;
   return (
     <>
       <LinkingGroup devices={devices} reload={reload} />
@@ -622,7 +622,9 @@ function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
 
 function HourlyRequests(props: { id: string }) {
   const { api } = useKit();
-  const history = useLoad(() => api.usage(`device=${encodeURIComponent(props.id)}&since=24h&bucket=1h`));
+  const history = useLoad("usage", () =>
+    api.usage(`device=${encodeURIComponent(props.id)}&since=24h&bucket=1h`),
+  );
   usePoll(history.reload, COUNT_REFRESH_MS, !history.loading);
   const series = history.data?.series;
   if (history.phase === "failed" || !history.data?.enabled || !series?.length) return null;

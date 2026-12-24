@@ -267,12 +267,12 @@ export interface ToolsState {
 export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
   const { api, unauthorized } = useKit();
   const status = useRef(0);
-  const setup = useLoad(async () => {
+  const setup = useLoad("setup", async () => {
     const reply = await api.setup();
     status.current = reply.status;
     return reply;
   });
-  const accounts = useLoad(api.accounts);
+  const accounts = useLoad("accounts", api.accounts);
   const [scanError, setScanError] = useState<string>();
   const [scanBusy, setScanBusy] = useState(false);
   const starting = useRef<Promise<boolean>>(undefined);
@@ -409,14 +409,14 @@ export function Steps(props: {
   const tool = props.client.name;
   const modelId = useId();
   const model = props.model;
-  const paste = useLoad(() => api.clientPaste(props.client.id, undefined, model));
+  const paste = useLoad("clientPaste", () => api.clientPaste(props.client.id, undefined, model));
   const askedFor = useRef(model);
   useEffect(() => {
     if (askedFor.current === model) return;
     askedFor.current = model;
     paste.reload();
   }, [model, paste.reload]);
-  const keys = useLoad(api.clientKeys);
+  const keys = useLoad("keys", api.clientKeys);
   const ownKeys = (keys.data?.keys ?? []).filter((k) => k.source !== "home");
   const earlier = ownKeys.filter((k) => k.label?.trim() === tool).length;
   const key = props.made.list.find((k) => k.tool === props.client.id);
@@ -975,12 +975,17 @@ export function ToolListView(
       <>
         {setup.phase === "failed" && (
           <div class="tools-stale-wrap">
-            <StaleNotice at={seen} error={setup.error} onRetry={setup.reload} />
+            <StaleNotice of={[{ what: "setup" }]} at={seen} error={setup.error} onRetry={setup.reload} />
           </div>
         )}
         {state.scanError && (
           <div class="tools-stale-wrap">
-            <StaleNotice at={Date.parse(data.scanned_at)} error={state.scanError} onRetry={state.scan} />
+            <StaleNotice
+              of={[{ what: "setup" }]}
+              at={Date.parse(data.scanned_at)}
+              error={state.scanError}
+              onRetry={state.scan}
+            />
           </div>
         )}
         <div class="tools-fade" data-stale={stale ? "" : undefined}>
@@ -1739,18 +1744,25 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
   const { api, host } = useKit();
   const options = props.options;
   const state = useToolsState();
-  const keys = useLoad(api.clientKeys);
-  const usage = useLoad(() => api.usage("since=7d"));
+  const keys = useLoad("keys", api.clientKeys);
+  const usage = useLoad("usage", () => api.usage("since=7d"));
   const made = useMadeKeys();
   const owners = useOwners(options?.keyOwners, keys.data);
   const [addingKey, setAddingKey] = useState(false);
   const remote = options?.isRemote === true || !onThisMachine(host.address);
   usePageRefresh();
-  useRefreshSource(async () => {
-    const found = await state.rescan();
-    options?.onRefresh?.();
-    return found !== undefined;
-  }, scannedAt(state.setup.data));
+  const answered = useRefreshSource(
+    "setup",
+    async () => {
+      const found = await state.rescan();
+      options?.onRefresh?.();
+      return found !== undefined;
+    },
+    scannedAt(state.setup.data),
+  );
+  useEffect(() => {
+    if (!state.scanBusy) answered(state.scanError === undefined && state.setup.phase === "ready");
+  }, [state.scanBusy, state.scanError, state.setup.phase, answered]);
   const changed = () => {
     keys.reload();
     usage.reload();

@@ -6,6 +6,7 @@ const core = useCore();
 const refresh = (page: Page) => page.getByRole("button", { name: "Refresh", exact: true });
 const said = (page: Page) => page.locator('[data-part="page-refresh"]:not([inert] *) [role="status"]');
 const newest = (page: Page) => page.locator("[data-seq]").first();
+const notice = (page: Page) => page.locator('[data-part="refresh-notice"]:not([inert] *)');
 const requestRows = (page: Page) => page.locator(".req-row");
 
 async function openNewest(page: Page) {
@@ -116,13 +117,16 @@ test("a Refresh that fails says so in the header and leaves the page as it was",
     route.fulfill({ status: 500, json: { error: { code: "internal", message: "down" } } }),
   );
   await refresh(page).click();
-  await expect(said(page)).toHaveText("Could not refresh everything");
+  await expect(notice(page)).toContainText(/^Could not refresh .*accounts/);
+  await expect(notice(page)).toBeInViewport({ ratio: 1 });
+  await expect(said(page)).toHaveText(/^Could not refresh .*accounts/);
+  await expect(page.getByText("Could not refresh. Showing")).toHaveCount(0);
   await expect(rows).toHaveCount(shown);
   await page.unroute(refuse);
-  await expect(refresh(page)).toBeEnabled();
-  await refresh(page).click();
+  await notice(page).getByRole("button", { name: "Try again" }).click();
   await expect(said(page)).toHaveText("Page refreshed");
-  await expect(page.getByText("Could not refresh.")).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
+  await expect(refresh(page)).toBeFocused();
 });
 
 test("the age of the requests shows once it is over two minutes, and Refresh clears it", async ({ page }) => {
@@ -188,7 +192,7 @@ test("Refresh reads every account, also those the search hides, in a list longer
   broken = "many-30";
   used = 70;
   await refresh(page).click();
-  await expect(said(page)).toHaveText("Could not refresh everything");
+  await expect(notice(page)).toContainText("Could not refresh quota for Many 30.");
   await search.fill("");
   await expect(rows).toHaveCount(count);
   await expect(left(0).first()).toHaveAttribute("aria-label", /30% left/);
@@ -271,14 +275,13 @@ test("the open request and the list survive a Refresh that fails, and the next o
     route.fulfill({ status: 500, json: { error: { code: "internal", message: "down" } } }),
   );
   await refresh(page).click();
-  await expect(said(page)).toHaveText("Could not refresh everything");
+  await expect(notice(page)).toContainText("Could not refresh requests");
   await expect(detail).toBeVisible();
   expect(await detail.textContent()).toBe(words);
-  await expect(page.getByText("Could not refresh.")).toBeVisible();
   await page.unroute(events);
   await refresh(page).click();
   await expect(said(page)).toHaveText("Page refreshed");
-  await expect(page.getByText("Could not refresh.")).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
   await expect(detail).toBeVisible();
 });
 
@@ -297,8 +300,8 @@ test("without events, the requests are read again by themselves after a Refresh 
     route.fulfill({ status: 500, json: { error: { code: "internal", message: "down" } } }),
   );
   await refresh(page).click();
-  const warning = page.getByText("Could not refresh.");
-  await expect(warning).toBeVisible();
+  const warning = page.getByText("Could not refresh");
+  await expect(notice(page)).toBeVisible();
   await page.unroute(events);
   await page.clock.runFor(20_000);
   await expect(warning).toHaveCount(0);
