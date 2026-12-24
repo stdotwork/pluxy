@@ -154,6 +154,7 @@
     place-items: center;
     width: 24px;
     height: 24px;
+    margin-block: calc(var(--b-s) * -1);
   }
 
   .al-who {

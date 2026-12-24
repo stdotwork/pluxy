@@ -94,8 +94,8 @@
     filter: grayscale(1);
   }
 
-  .accounts-page[data-selecting] .al-act {
-    display: none;
+  .accounts-page[data-selecting] :is(.al-fix, .al-section-add) {
+    visibility: hidden;
   }
 
   .accounts-page[data-view="cards"] .al-section {

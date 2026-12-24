@@ -1,4 +1,4 @@
-import type { Ref } from "preact";
+import type { Ref, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions } from "../api";
 import { Button, Empty, LinkButton, PlanPill, Search, Select, StateChip } from "../base";
@@ -529,12 +529,21 @@ function useAccountList(active: boolean) {
   return { reads, run, again };
 }
 
+interface Landing {
+  on: RefObject<HTMLElement | null>;
+  scroll?: boolean;
+  ifLost?: boolean;
+}
+
+const isFocusLost = () => document.activeElement === null || document.activeElement === document.body;
+
 export function AccountsPage() {
   const { api, unauthorized } = useKit();
   const themes = useThemeState();
   const p = usePrivacy();
   const [selecting, setSelecting] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [acting, setActing] = useState<BatchAction>();
+  const busy = acting !== undefined;
   const { reads, run, again } = useAccountList(!selecting && !busy);
   const { accounts, status, week, chains, packages } = reads;
   const list = accounts.data?.accounts;
@@ -550,18 +559,24 @@ export function AccountsPage() {
   const fix = useFix(again);
 
   useEffect(() => {
-    if (list) setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
+    if (!list) return;
+    setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
+    if (list.length === 0) setSelecting(false);
   }, [list]);
 
   const allButton = useRef<HTMLButtonElement>(null);
   const find = useRef<HTMLSpanElement>(null);
-  const [allShown, setAllShown] = useState(0);
+  const selectButton = useRef<HTMLButtonElement>(null);
+  const doneButton = useRef<HTMLButtonElement>(null);
+  const [landing, setLanding] = useState<Landing>();
   useEffect(() => {
-    if (allShown > 0) (allButton.current ?? document.querySelector<HTMLElement>("h1"))?.focus();
-  }, [allShown]);
+    if (!landing || (landing.ifLost && !isFocusLost())) return;
+    const target = landing.on.current ?? document.querySelector<HTMLElement>("h1");
+    target?.focus({ preventScroll: !landing.scroll });
+  }, [landing]);
   const showAll = () => {
     setAddress({ sort: address.sort });
-    setAllShown((n) => n + 1);
+    setLanding({ on: allButton, scroll: true });
   };
   const focusSearch = () => find.current?.querySelector("input")?.focus();
 
@@ -600,7 +615,7 @@ export function AccountsPage() {
 
   const runBatch = async (action: BatchAction) => {
     setAsking(false);
-    setBusy(true);
+    setActing(action);
     setReport(undefined);
     const targets = batchTargets(selected, action);
     const errors: string[] = [];
@@ -628,15 +643,20 @@ export function AccountsPage() {
     }
     setChecked((old) => new Set([...old].filter((id) => !removed.has(id))));
     setReport({ skipped: selected.length - targets.length, errors });
-    setBusy(false);
-    void again();
+    setActing(undefined);
+    void again().then(() => setLanding({ on: doneButton, ifLost: true }));
   };
 
   const stopSelecting = () => {
+    setLanding({ on: selectButton, scroll: document.activeElement?.matches(":focus-visible") });
     setSelecting(false);
     setChecked(new Set());
     setReport(undefined);
   };
+  const batchButton = (action: BatchAction) => ({
+    busy: acting === action,
+    disabled: acting === undefined ? selected.length === 0 : acting !== action,
+  });
   const tick = (id: string, on: boolean) =>
     setChecked((old) => {
       const next = new Set(old);
@@ -767,8 +787,15 @@ export function AccountsPage() {
                 ]}
               />
             )}
-            {list.length >= 2 && !selecting && (
-              <Button variant="secondary" size="small" icon="check" onClick={() => setSelecting(true)}>
+            {(list.length >= 2 || selecting) && (
+              <Button
+                buttonRef={selectButton}
+                size="small"
+                icon="check"
+                pressed={selecting}
+                disabled={busy}
+                onClick={selecting ? stopSelecting : () => setSelecting(true)}
+              >
                 {t("select")}
               </Button>
             )}
@@ -857,15 +884,15 @@ export function AccountsPage() {
                   {allVisibleSelected ? t("clearSelection") : t("selectAll")}
                 </Button>
               )}
-              <Button size="small" disabled={busy || !selected.length} onClick={() => runBatch("turnOn")}>
+              <Button size="small" {...batchButton("turnOn")} onClick={() => runBatch("turnOn")}>
                 {t("turnOn")}
               </Button>
-              <Button size="small" disabled={busy || !selected.length} onClick={() => runBatch("turnOff")}>
+              <Button size="small" {...batchButton("turnOff")} onClick={() => runBatch("turnOff")}>
                 {t("turnOff")}
               </Button>
               <Button
                 size="small"
-                disabled={busy || !selected.length}
+                {...batchButton("clearCooldown")}
                 onClick={() => runBatch("clearCooldown")}
               >
                 {t("clearCooldown")}
@@ -873,12 +900,18 @@ export function AccountsPage() {
               <Button
                 size="small"
                 variant="danger"
-                disabled={busy || !selected.length}
+                {...batchButton("remove")}
                 onClick={() => setAsking(true)}
               >
                 {t("remove")}
               </Button>
-              <Button size="small" variant="primary" disabled={busy} onClick={stopSelecting}>
+              <Button
+                buttonRef={doneButton}
+                size="small"
+                variant="primary"
+                disabled={busy}
+                onClick={stopSelecting}
+              >
                 {t("done")}
               </Button>
             </div>
