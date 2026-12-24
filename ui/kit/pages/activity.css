@@ -1021,7 +1021,8 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
-    html[data-detail] .req-split-grid[data-open] > .req-list {
+    html[data-detail] .req-split-grid[data-open] > .req-list,
+    html[data-detail] :is(.req-top, .req-new):has(~ .req-split-grid[data-open]) {
       display: none;
     }
 

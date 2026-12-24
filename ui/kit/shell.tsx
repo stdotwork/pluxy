@@ -40,6 +40,7 @@ import {
   routePage,
   SETUP_PAGE,
   settingsLabel,
+  splitHash,
 } from "./nav";
 import { createNotificationFeed, NOTIFICATION_EVENT, notificationToast } from "./notifications";
 import { CopyButton } from "./pages/copyButton";
@@ -111,6 +112,11 @@ export function setupGate(
   if (reply.status === 404) return { offered: false, open: false };
   return { offered: true, open: reply.body?.first_run === true && hash.replace(/^#\/?/, "") === "" };
 }
+
+const isOutside = (hash: string): boolean => {
+  const [first] = splitHash(hash).path.split("/");
+  return first !== "settings" && first !== SETUP_PAGE;
+};
 
 export function currentId(pages: PageDef[], hash = location.hash): string {
   const route = routeOf(buildNav(pages), hash);
@@ -617,6 +623,7 @@ export function Shell(props: {
   );
   const nav = useMemo(() => buildNav(pages), [pages]);
 
+  const outside = useRef<string>("#/home");
   const settled = useRef(location.href);
   useEffect(() => {
     const onHash = (e?: HashChangeEvent) => {
@@ -630,6 +637,8 @@ export function Shell(props: {
         }
       }
       settled.current = location.href;
+      const left = e?.oldURL ? new URL(e.oldURL).hash : "";
+      if (left !== "" && isOutside(left)) outside.current = left;
       setHash(location.hash);
     };
     onHash();
@@ -638,7 +647,6 @@ export function Shell(props: {
   }, []);
 
   const route = useMemo(() => routeOf(nav, hash), [nav, hash]);
-  const outside = useRef<string>("#/home");
   if (route && route.kind !== "settings" && route.kind !== "flow") outside.current = hash || "#/home";
   const behind = useMemo(
     () => (route?.kind === "settings" ? routeOf(nav, outside.current) : route),
