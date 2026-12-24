@@ -267,7 +267,7 @@ never gives that computer its token; `last_error` says what answered. Each side 
 | `{"type": "status", "accounts", "more_accounts", "packages", "more_packages"}` | device | the device's accounts and packages and their state, whole: sent when the device connects and again when one changes, at most every 5 seconds. Each account is `{"id", "name", "label", "extension", "source", "state", "reason", "disabled"}`, as `GET /accounts` on the device gives them (`source` is `home` for an account the home lends, `login` or `config` for its own; `state` is its health), each package `{"id", "version", "state", "error"}`. The device sends at most 200 accounts and 100 packages, in ID order, fewer when the message would pass 60 KiB, and counts the rest in `more_accounts` and `more_packages`; it cuts each text to 128 characters (300 for `reason` and `error`). The home checks the same limits, keeps the last report in memory until it stops or the device is removed, and shows it read-only ([`GET /devices`](management-api.md#devices-and-home-link) `status`, `pluxy device show`). An older home ignores the message |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 | `{"type": "usage", "seq", "records"}` | device | usage records the home has not acknowledged, oldest first: at most 200, in at most 48 KiB. They are numbered `seq`, `seq`+1, and so on, in the order the device made them ([below](#usage-a-device-sends-its-home)) |
-| `{"type": "leases.again"}` | device | the device has taken one of the home's accounts into its own copy or removed its own copy of one: the home sends its accounts again, whole, as it does when the device connects |
+| `{"type": "leases.again"}` | device | the device has handed an account over to the home: the home sends its accounts again, whole, as it does when the device connects |
 | `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and always right after `hello`: the device sends no `usage` until that first one comes ([below](#usage-a-device-sends-its-home)) |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
@@ -406,11 +406,15 @@ A sign-in or an API key a device made itself stays its own. To give it to the ho
    back, and the device finishes the move as below. While `.moves-taken` cannot be read, the home
    takes no move (it answers 500, so the device's move stays pending) and refuses to remove an
    account a device moved to it; fix the file or remove it. Only removing the account on the home records
-   a move: undoing a failed take-over, and a device deleting its own copy once its home took it, neither
+   a move: undoing a failed take-over, and a device giving up its own copy once its home took it, neither
    write the file nor need it;
-4. the device then deletes its own copy and tells the home (`leases.again`) to send its accounts
-   again, so the account comes back to the device as a lent one, with no refresh token. From then
-   on only the home refreshes it.
+4. the device then turns its own copy into a lent one: it asks its own copy of the extension for a
+   lease of the sign-in and keeps that in place of the refresh token, so the account goes on working
+   here, also when the home goes away at once. It tells the home (`leases.again`) to send its
+   accounts again, and the home's lease replaces that first one. From then on only the home
+   refreshes it. When the extension cannot make a lease, the device deletes its copy instead and the
+   account comes back with the home's. A copy the home has not lent 30 seconds after the move is
+   dropped the next time the home sends its accounts.
 
 A move the home's pluxy answers without keeping the account leaves the device's copy as it was,
 refreshing again, and `move-to-home` says the home did not take it: 409 `conflict` when the home
@@ -434,7 +438,7 @@ itself refuses it, with 409 `conflict` or 400 `invalid_request`, which it answer
 for that `move` among those it took; on any other answer (401, 403, 404, 413 included), when the link
 has ended, when the home's name no longer resolves or no connection to it can be made, or when the
 home's address is no longer one a move may go to (below), the move stays pending, as the first send may have been kept though its reply was lost. When the home took the account but the device could
-not delete its own copy, the copy stays moving the same way and goes on that next connect too. The
+not save that on its own copy, the copy stays moving the same way and goes on that next connect too. The
 account list shows a pending move as `moving` (`pluxy account list` and the panel mark it, until the home confirms).
 
 `pluxy unlink` does not cancel a pending move: the account stays moving, unrefreshed, and the move
