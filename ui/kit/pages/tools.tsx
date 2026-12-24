@@ -10,7 +10,7 @@ import {
 } from "../api";
 import { Button, LinkButton, Select, type SelectOption, StateChip } from "../base";
 import { Slot } from "../extensions/slot";
-import type { Reply, Tagged } from "../host";
+import { answerWithin, type Reply, type Tagged } from "../host";
 import { Icon } from "../icons";
 import {
   baseUrlFor,
@@ -41,6 +41,7 @@ import {
   usePoll,
 } from "../ui";
 import { agentToolsProblemText, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
+import { READ_MS } from "./home.helpers";
 import { OutsideTools } from "./outsideTools";
 import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
@@ -66,6 +67,7 @@ const t = strings("tools", {
   looking: "Looking for coding tools…",
   older:
     "This pluxy cannot look for coding tools. For the address and a key to put in your tool's settings, open {link}.",
+  readLate: "pluxy did not answer in time.",
   scopeHere: "This computer",
   scopeThere: "The computer pluxy runs on",
   baseUrl: "Base URL",
@@ -285,7 +287,7 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
   const ask = async (): Promise<boolean> => {
     setScanBusy(true);
     setScanError(undefined);
-    const reply = await api.scanSetup();
+    const reply = await answerWithin(api.scanSetup(), READ_MS, t("readLate"));
     setScanBusy(false);
     if (reply.status === 401) {
       unauthorized();

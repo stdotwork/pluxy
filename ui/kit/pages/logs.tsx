@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
+import { answerWithin } from "../host";
 import { traceLogAddress } from "../nav";
 import { StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
@@ -9,6 +10,7 @@ import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { dateText } from "../time";
 import { ConfirmButton, Notice, PageHead, Switch, useKit, usePoll } from "../ui";
+import { READ_MS } from "./home.helpers";
 import { LOG_CAP, type LogLevel, logDay, logLevel, logParts } from "./logs.helpers";
 import { t } from "./logsStrings";
 
@@ -88,7 +90,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   };
   const readLines = async (append: boolean) => {
     const before = epoch.current;
-    const r = await api.logs(append ? latest.current : undefined);
+    const r = await answerWithin(api.logs(append ? latest.current : undefined), READ_MS, t("readLate"));
     if (!mounted.current || before !== epoch.current) return true;
     if (r.status === 401) {
       unauthorized();
@@ -119,8 +121,9 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
     });
     return true;
   };
-  const answered = useRefreshSource("log", async () => {
+  const answered = useRefreshSource("log", async (progress) => {
     await inFlight.current;
+    progress();
     return read(latest.current !== undefined);
   });
   useEffect(() => {

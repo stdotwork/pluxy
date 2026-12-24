@@ -7,7 +7,7 @@ import { Button } from "../base";
 import type { Reply } from "../host";
 import { StaleNotice, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
-import { unreadParts, useRefreshSource } from "../refresh";
+import { useRefreshSource } from "../refresh";
 import { Notice, useKit, useLoad } from "../ui";
 import { fileError, configText as t } from "./configStrings";
 import { settingAt } from "./routing.rules";
@@ -129,12 +129,15 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
   };
 
   const readAll = async () => {
-    const [settings, settingsFile, status] = await Promise.all([loadSettings(), loadFile(), loadStatus()]);
-    const unread = unreadParts({ settings, settingsFile, status });
-    answered(unread);
-    return unread;
+    await Promise.all([
+      loadSettings().then(settingsRead),
+      loadFile().then(fileRead),
+      loadStatus().then(statusRead),
+    ]);
   };
-  const answered = useRefreshSource("settings", readAll);
+  const settingsRead = useRefreshSource("settings", loadSettings);
+  const fileRead = useRefreshSource("settingsFile", loadFile);
+  const statusRead = useRefreshSource("status", loadStatus);
 
   const reload = () => void readAll();
 

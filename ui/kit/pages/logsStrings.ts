@@ -2,6 +2,7 @@ import { strings } from "../strings";
 
 export const t = strings("logs", {
   title: "Logs",
+  readLate: "pluxy did not answer in time.",
   tabFailed: "Failed requests",
   hidden: "Names are hidden on screen only. A download has the log as pluxy wrote it.",
 

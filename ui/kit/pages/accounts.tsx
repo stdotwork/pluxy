@@ -159,7 +159,10 @@ export function useRound<T extends Partial<Record<ReadName, unknown>>>(
         }
         if (!keys.length) return true;
         const replies = await Promise.all(
-          keys.map(async (key) => ({ key, reply: await now[key]().catch(unreachable) })),
+          keys.map(async (key) => ({
+            key,
+            reply: await answerWithin(now[key](), READ_MS, t("readLate")).catch(unreachable),
+          })),
         );
         if (!live.current) return false;
         if (replies.some(({ reply }) => reply.status === 401)) {
@@ -193,7 +196,11 @@ export function useRound<T extends Partial<Record<ReadName, unknown>>>(
     await inflight.current;
     return live.current && (await run());
   }, [run]);
-  const answered = useRefreshSource("accounts", again);
+  const answered = useRefreshSource("accounts", async (progress) => {
+    await inflight.current;
+    progress();
+    return again();
+  });
   useEffect(() => {
     void run();
   }, [run]);
@@ -440,13 +447,12 @@ const LIST_EVENTS = [
 
 function useAccountList(active: boolean) {
   const { api } = useKit();
-  const bounded = <T,>(request: Promise<Reply<T>>) => answerWithin(request, READ_MS, t("readLate"));
   const loads = {
-    accounts: () => bounded(api.accounts()),
-    status: () => bounded(api.status()),
-    week: () => bounded(api.usage(usageQuery())),
-    chains: () => bounded(api.chains()),
-    packages: () => bounded(api.packages()),
+    accounts: api.accounts,
+    status: api.status,
+    week: () => api.usage(usageQuery()),
+    chains: api.chains,
+    packages: api.packages,
   };
   const pending = useRef(new Set<keyof typeof loads>());
   const [visible, setVisible] = useState(true);

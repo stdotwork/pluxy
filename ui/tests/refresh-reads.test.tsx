@@ -10,6 +10,7 @@ import { useTurns } from "../kit/pages/turns";
 import { UsagePage } from "../kit/pages/usage";
 import {
   forgetWindows,
+  PROVIDER_LATE_IN_A_ROW,
   quotaMiss,
   useWindows,
   WINDOWS_AT_ONCE,
@@ -48,16 +49,20 @@ afterEach(async () => {
   }
 });
 
-type Answer = (path: string, method: Method) => Reply<unknown> | Promise<Reply<unknown>>;
+type Answer = (
+  path: string,
+  method: Method,
+  signal?: AbortSignal,
+) => Reply<unknown> | Promise<Reply<unknown>>;
 
 const down: Reply<unknown> = { status: 500, error: { code: "internal", message: "down" } };
 
 async function mountPage(answer: Answer, page: ComponentChildren) {
   const calls: string[] = [];
   const host = {
-    call: async (method: Method, path: string) => {
+    call: async (method: Method, path: string, _body?: unknown, opts?: { signal?: AbortSignal }) => {
       calls.push(path);
-      return answer(path, method);
+      return answer(path, method, opts?.signal);
     },
   } as unknown as Host;
   const hub = createRefreshHub();
@@ -183,25 +188,103 @@ test("a quota read that fails keeps its numbers, says when they are from, and na
   expect(quotaMiss(probe.window("a1"))).toBeUndefined();
 });
 
-test("when no quota read answers, Refresh stops, and every account not read is named and marked", async () => {
+const idOf = (path: string) => /accounts\/(\w+)\/quota/.exec(path)?.[1];
+
+async function hangingPage(list: Account[], stops = true) {
   jest.useFakeTimers();
-  const list = accounts(8);
+  const hung = new Set<string>();
   const probe = windowsPage(list);
-  let silent = false;
-  const page = await mountPage(() => (silent ? new Promise(() => {}) : quota(10)), probe.page);
+  const open = { now: 0, most: 0 };
+  const page = await mountPage((path, _method, signal) => {
+    const id = idOf(path);
+    if (!hung.has(id ?? "pluxy")) return id ? quota(60) : { status: 200, body: {} };
+    open.most = Math.max(open.most, ++open.now);
+    return new Promise((_, stopped) => {
+      if (!stops) return;
+      signal?.addEventListener("abort", () => {
+        open.now--;
+        stopped(new Error("aborted"));
+      });
+    });
+  }, probe.page);
   await settle();
   page.calls.length = 0;
-  silent = true;
+  const pass = async (ms: number) => {
+    await act(async () => void jest.advanceTimersByTime(ms));
+    for (let i = 0; i < 5; i++) await settle();
+  };
+  const marked = () => list.filter((a) => quotaMiss(probe.window(a.id))).map((a) => a.id);
+  const asked = () => page.calls.map(idOf).filter((id) => id !== undefined);
+  return { page, hung, pass, marked, asked, open };
+}
+
+test("when pluxy answers nothing at all, Refresh stops, and every account not read is named and marked", async () => {
+  const list = accounts(8);
+  const { page, hung, pass, marked, asked } = await hangingPage(list);
+  for (const id of ["pluxy", ...list.map((a) => a.id)]) hung.add(id);
   await page.refresh();
-  await act(async () => void jest.advanceTimersByTime(WINDOWS_WAIT_MS));
-  await settle();
-  expect(page.calls).toHaveLength(WINDOWS_AT_ONCE);
+  await pass(WINDOWS_WAIT_MS);
+  expect(page.phase()).toBe("running");
+  await pass(REFRESH_WAIT_MS - WINDOWS_WAIT_MS - 1);
+  expect(page.phase()).toBe("failed");
+  expect(asked()).toHaveLength(WINDOWS_AT_ONCE);
+  expect(page.calls).toHaveLength(WINDOWS_AT_ONCE + 1);
   expect(unreadOf(page.hub).sort()).toEqual(list.map((a) => `quota ${a.id}`));
-  expect(list.every((a) => quotaMiss(probe.window(a.id)) && probe.used(a.id) === 10)).toBe(true);
-  silent = false;
+  expect(marked()).toHaveLength(list.length);
+  hung.clear();
   await page.refresh();
-  await settle();
+  await pass(0);
   expect(page.phase()).toBe("done");
+});
+
+test("accounts that never answer do not keep Refresh from the others, and are asked last the next time", async () => {
+  const list = accounts(14);
+  const first = ["a0", "a1", "a2"];
+  const { page, hung, pass, marked, asked, open } = await hangingPage(list);
+  for (const id of first) hung.add(id);
+  await page.refresh();
+  await pass(WINDOWS_WAIT_MS);
+  expect(page.phase()).toBe("failed");
+  expect(asked()).toEqual(list.map((a) => a.id));
+  expect(marked()).toEqual(first);
+  expect(unreadOf(page.hub)).toEqual(first.map((id) => `quota ${id}`));
+  page.calls.length = 0;
+  await page.refresh();
+  await pass(WINDOWS_WAIT_MS);
+  expect(asked().slice(-3)).toEqual(first);
+  expect(asked()).toHaveLength(list.length);
+  expect(open.most).toBe(WINDOWS_AT_ONCE);
+  hung.clear();
+  await page.refresh();
+  await pass(0);
+  expect(page.phase()).toBe("done");
+  expect(marked()).toEqual([]);
+});
+
+test("a host that cannot stop a request is not sent another for an account whose first is still out", async () => {
+  const list = accounts(8);
+  const { page, hung, pass, asked, open } = await hangingPage(list, false);
+  hung.add("a0");
+  for (let i = 0; i < 3; i++) {
+    await page.refresh();
+    await pass(WINDOWS_WAIT_MS);
+    expect(page.phase()).toBe("failed");
+  }
+  expect(asked().filter((id) => id === "a0")).toHaveLength(1);
+  expect(open.most).toBe(1);
+});
+
+test("one provider that never answers is given up after a few accounts, and the other is read", async () => {
+  const list = accounts(60).map((a, i) => (i < 50 ? a : { ...a, extension: "pluxy/codex" }));
+  const { page, hung, pass, marked, asked } = await hangingPage(list);
+  for (const a of list.slice(0, 50)) hung.add(a.id);
+  await page.refresh();
+  for (let i = 0; i < 3; i++) await pass(WINDOWS_WAIT_MS);
+  expect(page.phase()).toBe("failed");
+  const late = asked().filter((id) => hung.has(id));
+  expect(late.length).toBeLessThan(PROVIDER_LATE_IN_A_ROW + WINDOWS_AT_ONCE);
+  expect(marked()).toEqual(list.slice(0, 50).map((a) => a.id));
+  expect(asked().filter((id) => !hung.has(id))).toHaveLength(10);
 });
 
 test("when pluxy is gone, Refresh does not ask for the quota of every account", async () => {
