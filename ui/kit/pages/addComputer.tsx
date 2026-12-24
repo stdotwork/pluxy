@@ -11,7 +11,7 @@ import type {
 } from "../api/devices";
 import { Button, SegmentedControl } from "../base";
 import { rich, strings } from "../strings";
-import { Notice, Time, useKit } from "../ui";
+import { ConfirmButton, Notice, Time, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
 import { CopyButton } from "./copyButton";
 import {
@@ -43,6 +43,12 @@ const t = strings("addComputer", {
     one: "This join code has ended. No computer joined.",
     other: "This join code has ended. {joined} of {count} computers joined.",
   },
+  stillWorks: {
+    one: "The join code for one computer you made here still works, and ends {time}.",
+    other: "The join code for {count} computers you made here still works, and ends {time}.",
+  },
+  revoke: "Revoke",
+  revokeQuestion: "Revoke this join code? Its command stops working.",
   makeAgain: "Make another",
   done: "Done",
   close: "Close",
@@ -135,6 +141,7 @@ export function AddComputer(props: {
   const [error, setError] = useState<string>();
   const shown = useRef(true);
   const listed = useRef(false);
+  const madeHere = useRef(new Set<string>());
   const box = useRef<HTMLDivElement>(null);
 
   const make = async (ask: JoinCodeAsk = {}) => {
@@ -150,6 +157,7 @@ export function AddComputer(props: {
     if (r.status === 401) return unauthorized();
     if (!r.body || r.status >= 300) return setError(r.error?.message ?? `HTTP ${r.status}`);
     listed.current = false;
+    madeHere.current.add(r.body.code.id);
     setMade({ code: r.body.code, command: joinCommand(r.body.join), before: devices.devices });
     setSeveral(false);
     if (r.body.code.computers === 1 && !devices.linking.open) await api.openLinking();
@@ -169,12 +177,19 @@ export function AddComputer(props: {
 
   if (devices.codes?.some((c) => c.id === made?.code.id)) listed.current = true;
   const step: Step = several ? { kind: "several" } : stepOf(made, devices, listed.current);
+  const spare = (devices.codes ?? []).filter(
+    (c) =>
+      madeHere.current.has(c.id) &&
+      (c.id !== made?.code.id || (step.kind !== "command" && step.kind !== "several")),
+  );
+  const addAnother = () =>
+    made && spare.some((c) => c.id === made.code.id) ? setMade({ ...made, before: devices.devices }) : make();
 
   useEffect(() => {
     const at = box.current;
     if (!at || step.kind === "making" || at.contains(document.activeElement)) return;
     at.querySelector<HTMLElement>(FIRST_CONTROL[step.kind])?.focus();
-  }, [step.kind, made?.code.id]);
+  }, [step.kind, made?.code.id, spare.length]);
 
   const body = () => {
     switch (step.kind) {
@@ -212,7 +227,7 @@ export function AddComputer(props: {
               <Button variant="primary" onClick={close}>
                 {t("done")}
               </Button>
-              <Button busy={busy} onClick={() => make()}>
+              <Button busy={busy} onClick={addAnother}>
                 {t("another")}
               </Button>
             </div>
@@ -243,6 +258,9 @@ export function AddComputer(props: {
       <div class="devices-add" ref={box}>
         {props.children}
         {body()}
+        {spare.map((code) => (
+          <SpareCode key={code.id} code={code} reload={reload} />
+        ))}
       </div>
     </ConfigDialog>
   );
@@ -305,6 +323,31 @@ function Command(props: {
   );
 }
 
+function SpareCode(props: { code: JoinCode; reload: () => void }) {
+  const { api, unauthorized } = useKit();
+  const [error, setError] = useState<string>();
+  const { code } = props;
+  const revoke = async () => {
+    setError(undefined);
+    const r = await api.revokeJoinCode(code.id);
+    if (r.status === 401) return unauthorized();
+    if (r.status !== 404 && (r.status >= 300 || r.status === 0))
+      setError(r.error?.message ?? `HTTP ${r.status}`);
+    props.reload();
+  };
+  return (
+    <div class="devices-spare" data-part="spare-code">
+      <p class="devices-muted">
+        {rich(t("stillWorks", { count: code.computers }), { time: <Time value={code.expires_at} /> })}
+      </p>
+      <ConfirmButton question={t("revokeQuestion")} onConfirm={revoke}>
+        {t("revoke")}
+      </ConfirmButton>
+      {error && <Notice tone="danger">{error}</Notice>}
+    </div>
+  );
+}
+
 function Several(props: {
   busy: boolean;
   error?: string;
@@ -352,7 +395,9 @@ function Several(props: {
         <Button variant="primary" type="submit" busy={props.busy}>
           {t("make")}
         </Button>
-        <Button onClick={props.back}>{t("back")}</Button>
+        <Button disabled={props.busy} onClick={props.back}>
+          {t("back")}
+        </Button>
       </div>
     </form>
   );

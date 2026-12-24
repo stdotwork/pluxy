@@ -921,6 +921,42 @@ the saved address. A failed request exits 1.
 | `--key-id <value>` | Use a client key from `pluxy key list` even without a saved connection. Without `--model`, ask the tool's saved model or, if none is available, the best match. |
 | `--model <value>` | Ask this model, even if pluxy does not list it. Without `--key-id`, the tool's saved client key must still match a key pluxy holds. |
 
+### Use Codex Cloud beside pluxy
+
+Codex Cloud runs on OpenAI's servers and takes only a ChatGPT sign-in. A Codex that pluxy
+connected uses a pluxy key instead, so `codex --cloud` stops with `This account is not supported by
+the cloud conversation preview`. Keep that Codex as it is, and give Cloud a second Codex folder,
+`~/.codex-cloud`, with its own sign-in. Cloud tasks then use your ChatGPT plan directly, outside
+pluxy's accounts, logs and usage totals.
+
+You need Bash on Linux, macOS or WSL, and a Codex CLI that has `--cloud` (checked with 0.179.0).
+Save [the launcher](../examples/codex-cloud) as `~/codex-cloud`, then sign in once:
+
+```bash
+chmod +x ~/codex-cloud
+~/codex-cloud login
+```
+
+On a computer without a browser, use `~/codex-cloud login --device-auth`. Then, from a checkout of
+your project:
+
+```bash
+~/codex-cloud
+~/codex-cloud exec "<task>"
+~/codex-cloud exec resume <thread-id> "<message>"
+```
+
+The first opens a Cloud session in the terminal, the second runs one task, and the third sends a
+follow-up to it (`exec --json` prints the thread ID). `codex` still goes through pluxy, and you can
+run both at once.
+
+- **Do not run plain `codex login` on a Codex that pluxy connected.** It replaces pluxy's key, and
+  Codex then sends your ChatGPT token to pluxy's address, which refuses it. `pluxy tool connect codex`
+  puts the key back.
+- `--cloud cannot enforce the local config override` means the `codex` that ran is a wrapper that adds
+  its own `-c` setting. The launcher already goes around the one in the Arch and Omarchy package. For
+  another, set `CODEX_CLOUD_CLI` to the path of the real program.
+
 ## Accounts
 
 ### `pluxy account methods`

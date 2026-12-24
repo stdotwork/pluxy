@@ -153,6 +153,7 @@ function world(opts: {
   removed?: DeviceRemoved;
   accounts?: Account[];
   linkError?: { status: number; code: string; message: string };
+  homeAnswers?: Promise<void>;
   codeError?: { status: number; code: string; message: string };
   homeTold?: boolean;
   nearby?: HomesNearby | (() => Promise<Reply<HomesNearby>>);
@@ -219,6 +220,7 @@ function world(opts: {
         return reply<T>(204);
       }
       if (method === "POST" && path === "/link") {
+        if (opts.homeAnswers) await opts.homeAnswers;
         if (opts.linkError) {
           const e = opts.linkError;
           return { status: e.status, error: { code: e.code, message: e.message } } as Reply<T>;
@@ -528,6 +530,76 @@ test("a computer that asks without a code shows in the open dialog as soon as it
   expect(inDialog(m.root)).toContain("desk is linked.");
 });
 
+test("a computer another code links leaves the command for one computer on screen", async () => {
+  const w = world({ devices: standalone() });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  w.state.devices = { ...w.state.devices, devices: [{ ...laptop, name: "rollout-7", code: "0ther0ne" }] };
+  await w.emit("devices.changed");
+  expect(inDialog(m.root)).toContain(`pluxy link ${JOIN}1`);
+  expect(inDialog(m.root)).not.toContain("is linked.");
+});
+
+test("an approval says the unused code still works, and Add another shows its command again", async () => {
+  const w = world({ devices: standalone() });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  const dialog = () => parts(m.root, "dialog")[0] as FakeNode;
+  expect(inDialog(m.root)).not.toContain("still works");
+  w.state.devices = { ...w.state.devices, requests: [request] };
+  await w.emit("device.asked");
+  await w.click(button(dialog(), "Approve"));
+  expect(inDialog(m.root)).toContain("desk is linked.");
+  expect(inDialog(m.root)).toContain("one computer you made here still works, and ends in 9m.");
+  await w.click(button(dialog(), "Add another"));
+  expect(inDialog(m.root)).toContain(`pluxy link ${JOIN}1`);
+  expect(inDialog(m.root)).not.toContain("still works");
+  expect(posts(w, "/devices/codes")).toHaveLength(1);
+});
+
+test("a code for several computers revokes the first one only when asked", async () => {
+  const w = world({ devices: standalone() });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  await w.click(button(m.root, "Several computers"));
+  expect(inDialog(m.root)).not.toContain("still works");
+  await w.submit(all(parts(m.root, "dialog")[0] as FakeNode, "form")[0] as FakeNode);
+  const revoked = () => w.calls.filter((c) => c.method === "DELETE").map((c) => c.path);
+  expect(inDialog(m.root)).toContain(`pluxy link ${JOIN}2`);
+  expect(inDialog(m.root)).toContain("one computer you made here still works");
+  expect(revoked()).toEqual([]);
+  const spare = parts(m.root, "spare-code")[0] as FakeNode;
+  await w.click(button(spare, "Revoke"));
+  await w.click(button(spare, "Yes, revoke"));
+  expect(revoked()).toEqual(["/devices/codes/made1"]);
+  expect(inDialog(m.root)).toContain(`pluxy link ${JOIN}2`);
+  expect(inDialog(m.root)).not.toContain("still works");
+});
+
+test("while the home is asked, the link form says so and Cancel waits for the answer", async () => {
+  let answer = () => {};
+  const homeAnswers = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const w = world({
+    devices: standalone(),
+    homeAnswers,
+    linkError: { status: 502, code: "home_unreachable", message: "no answer" },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  const form = all(m.root, "form")[0] as FakeNode;
+  await w.type(all(form, "input")[0] as FakeNode, JOIN);
+  await w.submit(form);
+  expect(button(m.root, "Cancel").disabled).toBe(true);
+  expect(m.text()).toContain("Linking… This cannot be cancelled until your home answers");
+  await w.settle(async () => answer());
+  expect(button(m.root, "Cancel").disabled).toBe(false);
+  expect(m.text()).not.toContain("Linking…");
+  expect(m.text()).toContain("Your home did not answer at any address in this join code.");
+  expect((all(form, "input")[0] as FakeNode).value).toBe(JOIN);
+});
+
 test("a join code that cannot be made says why, and can be tried again", async () => {
   const w = world({
     devices: standalone(),
@@ -637,6 +709,13 @@ test("a code is live until it was listed and is gone, or everyone it was for joi
     relinked,
   ]);
   expect(codeProgress(code, { devices: [laptop], codes: [code] }, [laptop], true).arrived).toEqual([]);
+  const joined = { ...laptop, code: code.id };
+  const elsewhere = { ...relinked, code: "0ther0ne" };
+  expect(codeProgress(code, { devices: [joined, elsewhere], codes: [code] }, [], true)).toEqual({
+    live: true,
+    joined: 1,
+    arrived: [joined],
+  });
 });
 
 test("the other addresses can be chosen, and the command follows the choice", async () => {
