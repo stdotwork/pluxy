@@ -184,8 +184,8 @@ const box = (root: FakeNode, name: string) => {
   return found;
 };
 const rowNames = (root: FakeNode) =>
-  all(root, "a")
-    .filter((n) => n.attributes.some((a) => a.name === "class" && a.value === "al-name"))
+  [...all(root, "a"), ...all(root, "span")]
+    .filter((n) => attr(n, "class") === "al-name")
     .map((n) => n.textContent);
 const headings = (root: FakeNode) => all(root, "h2").map((n) => n.textContent);
 const attr = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;

@@ -1,14 +1,14 @@
-import type { Ref } from "preact";
+import type { Ref, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { problem, runningExtensions } from "../api";
+import { type Account, problem, runningExtensions } from "../api";
 import { Button, Empty, LinkButton, PlanPill, Search, Select, StateChip } from "../base";
 import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
   AccountLine,
-  accountHref,
   FixButton,
   LineBodyText,
+  LineName,
   LinePick,
   type LineProps,
   type LineSelect,
@@ -59,6 +59,7 @@ import {
   sectionsOf,
 } from "./accounts.helpers";
 import { headsOf, SectionHead } from "./accountsSection";
+import { offerUndo, readNow, turnedBy, UNDO_ABOUT } from "./accountsUndo";
 import { ConfigDialog } from "./configDialog";
 import { failedReads, READ_MS, type Read, staleOf, usageQuery } from "./home.helpers";
 import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
@@ -276,9 +277,7 @@ function AccountCard(props: LineProps) {
     >
       <div class="ac-card-top">
         {props.select && <LinePick select={props.select} />}
-        <a class="ac-card-name" href={accountHref(a.id)} title={props.name}>
-          {props.name}
-        </a>
+        <LineName account={a} name={props.name} class="ac-card-name" select={props.select} />
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
       </div>
       <StateWord status={s} turn={props.turn} model={props.model} ids={ids} />
@@ -529,12 +528,21 @@ function useAccountList(active: boolean) {
   return { reads, run, again };
 }
 
+interface Landing {
+  on: RefObject<HTMLElement | null>;
+  scroll?: boolean;
+  ifLost?: boolean;
+}
+
+const isFocusLost = () => document.activeElement === null || document.activeElement === document.body;
+
 export function AccountsPage() {
-  const { api, unauthorized } = useKit();
+  const { api, toasts, unauthorized } = useKit();
   const themes = useThemeState();
   const p = usePrivacy();
   const [selecting, setSelecting] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [acting, setActing] = useState<BatchAction>();
+  const busy = acting !== undefined;
   const { reads, run, again } = useAccountList(!selecting && !busy);
   const { accounts, status, week, chains, packages } = reads;
   const list = accounts.data?.accounts;
@@ -550,18 +558,24 @@ export function AccountsPage() {
   const fix = useFix(again);
 
   useEffect(() => {
-    if (list) setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
+    if (!list) return;
+    setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
+    if (list.length === 0) setSelecting(false);
   }, [list]);
 
   const allButton = useRef<HTMLButtonElement>(null);
   const find = useRef<HTMLSpanElement>(null);
-  const [allShown, setAllShown] = useState(0);
+  const selectButton = useRef<HTMLButtonElement>(null);
+  const doneButton = useRef<HTMLButtonElement>(null);
+  const [landing, setLanding] = useState<Landing>();
   useEffect(() => {
-    if (allShown > 0) (allButton.current ?? document.querySelector<HTMLElement>("h1"))?.focus();
-  }, [allShown]);
+    if (!landing || (landing.ifLost && !isFocusLost())) return;
+    const target = landing.on.current ?? document.querySelector<HTMLElement>("h1");
+    target?.focus({ preventScroll: !landing.scroll });
+  }, [landing]);
   const showAll = () => {
     setAddress({ sort: address.sort });
-    setAllShown((n) => n + 1);
+    setLanding({ on: allButton, scroll: true });
   };
   const focusSearch = () => find.current?.querySelector("input")?.focus();
 
@@ -598,13 +612,24 @@ export function AccountsPage() {
   const hidden = selected.filter((a) => !shownIds.has(a.id)).length;
   const allVisibleSelected = ordered.length > 0 && ordered.every((a) => checked.has(a.id));
 
+  const undoing = useRef<Promise<void>>(undefined);
+  const refocus = () => void again().then(() => setLanding({ on: doneButton, ifLost: true }));
+  const failure = (why: string, a?: Account) =>
+    a ? p.text(t("failure", { name: naming.of(a), error: why }), accountIdentities(a)) : why;
+
   const runBatch = async (action: BatchAction) => {
+    toasts?.withdraw(UNDO_ABOUT);
     setAsking(false);
-    setBusy(true);
+    setActing(action);
     setReport(undefined);
+    await undoing.current;
+    const turns = action === "turnOff" || action === "turnOn";
+    const before = turns ? await readNow(api) : undefined;
+    if (before?.kind === "unauthorized") return unauthorized();
     const targets = batchTargets(selected, action);
     const errors: string[] = [];
     const removed = new Set<string>();
+    const turned: Account[] = [];
     for (const a of targets) {
       let why: string | undefined;
       try {
@@ -622,21 +647,40 @@ export function AccountsPage() {
       } catch (error) {
         why = String(error);
       }
-      if (why !== undefined)
-        errors.push(p.text(t("failure", { name: naming.of(a), error: why }), accountIdentities(a)));
+      if (why !== undefined) errors.push(failure(why, a));
       else if (action === "remove") removed.add(a.id);
+      else if (turns) turned.push(a);
     }
     setChecked((old) => new Set([...old].filter((id) => !removed.has(id))));
     setReport({ skipped: selected.length - targets.length, errors });
-    setBusy(false);
-    void again();
+    setActing(undefined);
+    refocus();
+    if (!toasts || !before) return;
+    offerUndo(turnedBy(before, { off: action === "turnOff", accounts: turned }), {
+      api,
+      toasts,
+      unauthorized,
+      failure,
+      running: (undone) => {
+        undoing.current = undone;
+      },
+      onDone: () => {
+        setReport(undefined);
+        refocus();
+      },
+    });
   };
 
   const stopSelecting = () => {
+    setLanding({ on: selectButton, scroll: document.activeElement?.matches(":focus-visible") });
     setSelecting(false);
     setChecked(new Set());
     setReport(undefined);
   };
+  const batchButton = (action: BatchAction) => ({
+    busy: acting === action,
+    disabled: acting === undefined ? selected.length === 0 : acting !== action,
+  });
   const tick = (id: string, on: boolean) =>
     setChecked((old) => {
       const next = new Set(old);
@@ -767,8 +811,15 @@ export function AccountsPage() {
                 ]}
               />
             )}
-            {list.length >= 2 && !selecting && (
-              <Button variant="secondary" size="small" icon="check" onClick={() => setSelecting(true)}>
+            {(list.length >= 2 || selecting) && (
+              <Button
+                buttonRef={selectButton}
+                size="small"
+                icon="check"
+                pressed={selecting}
+                disabled={busy}
+                onClick={selecting ? stopSelecting : () => setSelecting(true)}
+              >
                 {t("select")}
               </Button>
             )}
@@ -857,15 +908,15 @@ export function AccountsPage() {
                   {allVisibleSelected ? t("clearSelection") : t("selectAll")}
                 </Button>
               )}
-              <Button size="small" disabled={busy || !selected.length} onClick={() => runBatch("turnOn")}>
+              <Button size="small" {...batchButton("turnOn")} onClick={() => runBatch("turnOn")}>
                 {t("turnOn")}
               </Button>
-              <Button size="small" disabled={busy || !selected.length} onClick={() => runBatch("turnOff")}>
+              <Button size="small" {...batchButton("turnOff")} onClick={() => runBatch("turnOff")}>
                 {t("turnOff")}
               </Button>
               <Button
                 size="small"
-                disabled={busy || !selected.length}
+                {...batchButton("clearCooldown")}
                 onClick={() => runBatch("clearCooldown")}
               >
                 {t("clearCooldown")}
@@ -873,12 +924,18 @@ export function AccountsPage() {
               <Button
                 size="small"
                 variant="danger"
-                disabled={busy || !selected.length}
+                {...batchButton("remove")}
                 onClick={() => setAsking(true)}
               >
                 {t("remove")}
               </Button>
-              <Button size="small" variant="primary" disabled={busy} onClick={stopSelecting}>
+              <Button
+                buttonRef={doneButton}
+                size="small"
+                variant="primary"
+                disabled={busy}
+                onClick={stopSelecting}
+              >
                 {t("done")}
               </Button>
             </div>
