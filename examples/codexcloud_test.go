@@ -12,8 +12,9 @@ import (
 
 const fakeCodex = `#!/bin/sh
 if [ "$1 $2" = "login status" ] && [ $# = 2 ]; then
-	[ -e "$CODEX_HOME/auth.json" ]
-	exit
+	[ -e "$CODEX_HOME/auth.json" ] && exit 0
+	echo "Not logged in" >&2
+	exit 1
 fi
 echo "home=$CODEX_HOME"
 echo "keys=$CODEX_API_KEY$CODEX_ACCESS_TOKEN$CODEX_SQLITE_HOME$OPENAI_API_KEY$OPENAI_BASE_URL"
@@ -93,4 +94,36 @@ func TestCodexCloudRefusesTheRegularFolder(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCodexCloudReportsStartupErrors(t *testing.T) {
+	home := t.TempDir()
+	missing := filepath.Join(home, "missing-codex")
+	out, err := codexCloud(t, home, []string{"CODEX_CLOUD_CLI=" + missing}, "exec", "task")
+	if err == nil || !strings.Contains(out, missing) || strings.Contains(out, "codex-cloud login") {
+		t.Fatalf("missing executable: %v\n%s", err, out)
+	}
+}
+
+func TestCodexCloudChoosesCLI(t *testing.T) {
+	home := t.TempDir()
+	launcher, err := os.ReadFile("codex-cloud")
+	if err != nil {
+		t.Fatal(err)
+	}
+	packaged := filepath.Join(home, "packaged")
+	path := filepath.Join(home, "codex-cloud")
+	write(t, path, strings.Replace(string(launcher), "/usr/lib/openai-codex/bin/codex", packaged, 1), 0o700)
+	write(t, filepath.Join(home, "codex"), "#!/bin/sh\necho fallback", 0o700)
+	check := func(want string) {
+		t.Helper()
+		cmd := exec.Command(path, "login", "status")
+		cmd.Env = []string{"HOME=" + home, "PATH=" + home + ":" + os.Getenv("PATH")}
+		if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != want {
+			t.Fatalf("want %s: %v\n%s", want, err, out)
+		}
+	}
+	check("fallback")
+	write(t, packaged, "#!/bin/sh\necho packaged", 0o700)
+	check("packaged")
 }

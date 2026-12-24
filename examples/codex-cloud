@@ -35,7 +35,11 @@ case ${1:-} in
 login | logout) exec "$codex" "$@" ;;
 esac
 
-if ! "$codex" login status >/dev/null 2>&1; then
+if ! status=$("$codex" login status 2>&1); then
+    if [[ ${status##*$'\n'} != "Not logged in" ]]; then
+        printf '%s\n' "$status" >&2
+        exit 1
+    fi
     echo 'Codex Cloud needs a ChatGPT sign-in. Run codex-cloud login, or codex-cloud login --device-auth without a browser here.' >&2
     exit 1
 fi
