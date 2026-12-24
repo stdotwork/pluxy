@@ -186,7 +186,7 @@ func (x *invocation) ownAccounts(s management.LinkStatus) (ownAccounts, error) {
 	if err != nil {
 		return ownAccounts{}, err
 	}
-	seen := seenAccounts(s, accounts, saysGoing(s))
+	seen := seenAccounts(s, accounts, false)
 	own := ownAccounts{here: seen.own, chosen: maps.Clone(seen.accounts), link: pinLink(s), inStatus: len(s.AccountsHere) > 0, retries: saysGoing(s)}
 	for _, a := range x.namedAccounts {
 		own.chosen[a.ID] = a
@@ -226,7 +226,7 @@ func seenAccounts(s management.LinkStatus, accounts []management.Account, linkLi
 		}
 		if !linkListsOwn {
 			seen.own = append(seen.own, heldHere(a))
-		} else if h, ok := accountHere(s.AccountsHere, a.ID); ok {
+		} else if h, ok := accountHere(s.AccountsHere, a.ID); ok && (h.SignIn == "" || h.SignIn == a.SignIn) {
 			seen.own = append(seen.own, h)
 		}
 	}

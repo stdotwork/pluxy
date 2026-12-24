@@ -276,12 +276,14 @@ type MoveReceipt struct {
 	Home   string `json:"home"`
 }
 
-// AccountHere is an account this core holds itself while it is linked. Going is true while a move to
-// the home is on its way, so its outcome is not known yet; otherwise NotMoved says why an account
-// that is not OnlyHere is still here. A core that does not say leaves Going out.
+// AccountHere is an account this core holds itself while it is linked. SignIn is as in Account.
+// Going is true while a move to the home is on its way, so its outcome is not known yet; otherwise
+// NotMoved says why an account that is not OnlyHere is still here. A core that does not say leaves
+// Going out.
 type AccountHere struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
+	SignIn   string `json:"sign_in,omitempty"`
 	OnlyHere bool   `json:"only_here"`
 	Going    *bool  `json:"going,omitempty"`
 	NotMoved string `json:"not_moved,omitempty"`

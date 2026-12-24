@@ -108,6 +108,29 @@ func TestStoppingALinkLeavesALaterRequestWaiting(t *testing.T) {
 	}
 }
 
+func TestTheAccountLinkAsksAboutIsTheOneItGives(t *testing.T) {
+	t.Parallel()
+	home, dev := homeAndDeviceWithAccounts(t, "mine")
+	next := user(t, 2)
+	front := beforeCall(t, dev, http.MethodGet, "/accounts", func() {
+		if c := dev.cli(t, "account", "remove", "mine"); c.code != 0 {
+			t.Errorf("pluxy account remove: %+v", c)
+		}
+		deviceLoginWith(t, dev.base, next, map[string]any{"id": "mine", "only_here": true})
+	})
+	r := onTerminal(t, append(os.Environ(), front.env...), "link", home.base)
+	approveShown(t, home, r)
+	r.expect(`1\. user2@example\.test`)
+	r.expect(whichOnes)
+	r.send("1\n")
+	r.expect(`your home has this account now: user2@example\.test`)
+	r.exitsWith(0)
+	if strings.Contains(r.text(), "user1@example.test") {
+		t.Errorf("pluxy link names an account that is gone:\n%s", r.text())
+	}
+	lendsBack(t, home, dev, "mine")
+}
+
 func TestSetupStopsOnceItsLinkRequestWasReplaced(t *testing.T) {
 	t.Parallel()
 	homeIP := spareLoopback(t)

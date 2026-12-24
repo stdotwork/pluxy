@@ -5,8 +5,10 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -121,6 +123,53 @@ func TestStoppingWithdrawsOnlyTheRequestOfThisCommand(t *testing.T) {
 			err := linkTo(x, "192.168.1.20")
 			if err == nil || !strings.Contains(err.Error(), tc.says) || slices.Contains(calls(), "DELETE /link") != tc.unlinks || !slices.Contains(calls(), own) {
 				t.Errorf("stopped with %v after %v, want %q and DELETE /link %t", err, calls(), tc.says, tc.unlinks)
+			}
+		})
+	}
+}
+
+func TestTheAccountsAskedAboutAreTheOnesSent(t *testing.T) {
+	shortLinkWaits(t)
+	const replaced = `{"id":"mine","source":"login","name":"you@example.test","only_here":true,"created_at":"2026-12-24T15:12:40Z","version":1,"sign_in":"77ff"}`
+	const olderReplaced = `{"id":"mine","source":"login","name":"you@example.test","only_here":true,"created_at":"2026-12-24T15:12:40Z","version":1}`
+	for core, tc := range map[string]struct{ status, then, account, sent string }{
+		"this core":     {`"accounts_here":[{"id":"mine","name":"me@example.test","sign_in":"5a01","only_here":true,"going":false}]`, `"accounts_here":[{"id":"mine","name":"you@example.test","sign_in":"77ff","only_here":true,"going":false}]`, replaced, `"sign_in":"77ff"`},
+		"an older core": {`"accounts_here":[{"id":"mine","name":"me@example.test","only_here":true}]`, `"accounts_here":[{"id":"mine","name":"you@example.test","only_here":true}]`, olderReplaced, `"only_here":false`},
+	} {
+		t.Run(core, func(t *testing.T) {
+			saying := func(accounts string) cannedReply {
+				return ok(strings.TrimSuffix(linkedHere, "}") + "," + accounts + "}")
+			}
+			for _, how := range []string{"pluxy link", "setup"} {
+				canned, _ := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusAccepted, waitingHere}}, "GET /link": {saying(tc.status), saying(tc.then)}, "GET /accounts": {listed(tc.account)},
+					"GET /link/homes": {ok(homesFound)}, "PATCH /accounts/mine": {ok(`{}`)}})
+				var mu sync.Mutex
+				var sent []string
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPatch {
+						b, _ := io.ReadAll(r.Body)
+						mu.Lock()
+						sent = append(sent, string(b))
+						mu.Unlock()
+					}
+					canned.Config.Handler.ServeHTTP(w, r)
+				}))
+				defer srv.Close()
+				w, errOut := setupAt(srv.URL, "y\nall\n")
+				if how == "setup" {
+					_ = w.linkStep()
+				} else {
+					w, errOut = setupAt(srv.URL, "all\n")
+					_ = linkTo(w.x, "192.168.1.20")
+				}
+				mu.Lock()
+				if shown := errOut.String(); !strings.Contains(shown, "1. you@example.test (mine)") || strings.Contains(shown, "me@example.test") {
+					t.Errorf("%s asked about another account than the one there:\n%s", how, shown)
+				}
+				if len(sent) == 0 || !strings.Contains(sent[len(sent)-1], tc.sent) {
+					t.Errorf("%s sent %q, want the account it showed (%s)", how, sent, tc.sent)
+				}
+				mu.Unlock()
 			}
 		})
 	}
