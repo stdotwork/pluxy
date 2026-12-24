@@ -4,6 +4,12 @@ import { expect, type Page, test } from "@playwright/test";
 import { nav, useCore } from "./support";
 
 const core = useCore();
+const ELSEWHERE = "http://pluxy-remote.test";
+
+test.use({
+  channel: "chromium",
+  launchOptions: { args: [`--unsafely-treat-insecure-origin-as-secure=${ELSEWHERE}`] },
+});
 
 async function signInLink(): Promise<string> {
   const localKey = readFileSync(join(dirname(core.config), "state", "local-management-key"), "utf8").trim();
@@ -16,11 +22,19 @@ async function signInLink(): Promise<string> {
   return `${core.base}/panel/#sign-in=${code}`;
 }
 
+const fromElsewhere = (address: string) => {
+  const url = new URL(address);
+  return ELSEWHERE + url.pathname.replace(/^\/$/, "") + url.hash;
+};
+
 const keptKey = (page: Page) =>
   page.evaluate(() => sessionStorage.getItem("pluxy.key") ?? localStorage.getItem("pluxy.key"));
 
 test.describe("from another address", () => {
-  test.use({ extraHTTPHeaders: { "X-Forwarded-For": "203.0.113.9" } });
+  test.use({
+    extraHTTPHeaders: { "X-Forwarded-For": "203.0.113.9" },
+    proxy: async ({ browserName: _ }, use) => use({ server: core.base }),
+  });
 
   test("the sign-in screen leads with how to use this pluxy from here", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -28,23 +42,23 @@ test.describe("from another address", () => {
     page.on("request", (r) => {
       if (r.url().includes("/v0/management") && r.headers().authorization) keyed.push(r.url());
     });
-    await page.goto(`${core.base}/panel/`);
+    await page.goto(`${fromElsewhere(core.base)}/panel/`);
 
     await expect(page.getByRole("heading", { name: "This pluxy runs on another computer" })).toBeVisible();
     await expect(page.getByText("From this device you can use it in your coding tools.")).toBeVisible();
-    await expect(page.locator('[data-part="signin-address"] .mono')).toHaveText(core.base);
+    await expect(page.locator('[data-part="signin-address"] .mono')).toHaveText(fromElsewhere(core.base));
     await expect(page.getByText("Your tools also need a client key.")).toBeVisible();
     await expect(page.getByText("Managing pluxy is done on the computer it runs on.")).toBeVisible();
     await expect(page.getByLabel("Management key")).toBeHidden();
     expect(keyed).toEqual([]);
 
-    await page.getByRole("button", { name: `Copy ${core.base}` }).click();
-    await expect(page.getByRole("button", { name: `Copy ${core.base}` })).toHaveText("Copied");
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(core.base);
+    await page.getByRole("button", { name: `Copy ${fromElsewhere(core.base)}` }).click();
+    await expect(page.getByRole("button", { name: `Copy ${fromElsewhere(core.base)}` })).toHaveText("Copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(fromElsewhere(core.base));
   });
 
   test("a sign-in link signs in no browser that reaches pluxy through a proxy", async ({ page }) => {
-    await page.goto(await signInLink());
+    await page.goto(fromElsewhere(await signInLink()));
 
     await expect(page.getByRole("heading", { name: "This pluxy runs on another computer" })).toBeVisible();
     await expect(nav(page)).toBeHidden();
@@ -53,7 +67,7 @@ test.describe("from another address", () => {
   });
 
   test("the key form and how to turn on remote management are behind the disclosure", async ({ page }) => {
-    await page.goto(`${core.base}/panel/`);
+    await page.goto(`${fromElsewhere(core.base)}/panel/`);
     await page.getByText("I run pluxy on that computer").click();
 
     const owner = page.locator('[data-part="signin-owner"]');
@@ -71,12 +85,24 @@ test.describe("from another address", () => {
   });
 });
 
-test("from the computer it runs on, the sign-in is the plain key form", async ({ page }) => {
+test("from the computer it runs on, the sign-in is the plain key form, reached without asking core anything", async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  const errors: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/v0/management")) asked.push(r.url());
+  });
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
   await page.goto(`${core.base}/panel/`);
 
   await expect(page.getByRole("heading", { name: "Sign in to pluxy" })).toBeVisible();
   await expect(page.getByLabel("Management key")).toBeVisible();
   await expect(page.getByText("This pluxy runs on another computer")).toHaveCount(0);
+  expect(asked).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test("a sign-in link from the app opens the panel signed in once, and the same link again asks for the key", async ({

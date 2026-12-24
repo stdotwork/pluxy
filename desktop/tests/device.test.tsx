@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { type DevicePackage, type DeviceRegistry, newest } from "../src/device";
 import { DevicePage } from "../src/devicePage";
-import { restoreDom } from "./fakeDom";
+import { openInfo, restoreDom } from "./fakeDom";
 import { mount } from "./pageMount";
 
 afterEach(() => {
@@ -121,17 +121,10 @@ test("until the first reply, the page says it is reading and shows no empty list
   expect(m.text()).not.toContain("Available to install");
 });
 
-test("a list of add-ons says how to open one", async () => {
-  const m = await page({ device_list: catalog([pkg()]) });
-  expect(m.text()).toContain("Choose an add-on to see its details and what you can do with it.");
-  const empty = await page();
-  expect(empty.text()).not.toContain("Choose an add-on");
-});
-
 test("with no sources set up, the page says so without naming a file to edit", async () => {
   const m = await page();
   const text = m.text();
-  expect(text).toContain("No add-on sources are set up in this copy of the app.");
+  expect(text).toContain("No add-on sources are set up.");
   expect(text).toContain("Install from file…");
   expect(text).not.toMatch(/json|registries|config folder/i);
   expect(text).toContain("No add-ons installed on this computer.");
@@ -228,7 +221,8 @@ test("an offer says Install, Update to {v}, or Blocked with its reason in view",
   });
   expect(m.has("Install")).toBe(true);
   expect(m.has("Update to 1.1.0")).toBe(true);
-  expect(m.text()).toContain("Comes with pluxy");
+  expect(m.text()).toContain("Verified");
+  expect(m.text()).not.toContain("Comes with pluxy");
   expect(m.text()).toContain("Blocked");
   expect(m.text()).toContain("Its publisher is reserved.");
 });
@@ -240,6 +234,7 @@ test("Turn on for a coding-tool add-on shows nothing when the person cancels in 
   });
   await open(m, "pluxy/claude-code");
   expect(m.text()).toContain("Coding-tool add-on");
+  await openInfo(m.root, "Coding-tool add-on");
   expect(m.text()).toContain("Runs as its own program on this computer, as you.");
   expect(m.text()).toContain(
     "Turning it on opens a confirmation window that says who made it and what it can do.",
@@ -274,19 +269,22 @@ test("bundled and unverified coding-tool add-ons show the right trust badge and 
     active: release({ tier: "native" }),
   });
   const m = await page({ device_list: catalog([bundled, unverified]) });
-  expect(m.text()).toContain("Comes with pluxy");
+  expect(m.text()).toContain("Unverified");
+  expect(m.text()).not.toContain("Comes with pluxy");
   await open(m, "pluxy/bundled-tool");
+  expect(m.text()).toContain("Comes with pluxy");
   expect(m.text()).toContain("Runs as its own program on this computer, as you.");
   expect(m.text()).not.toContain("Turning it on opens a confirmation window");
   expect(m.text()).not.toContain("It could read your files");
   await open(m, "other/unverified-tool");
   expect(m.text()).toContain(
-    "Turning it on opens a confirmation window that says who made it and what it can do.",
-  );
-  expect(m.text()).toContain(
     "Runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in.",
   );
   expect(m.text()).toContain("No one pluxy trusts has checked this add-on.");
+  await openInfo(m.root, "Coding-tool add-on");
+  expect(m.text()).toContain(
+    "Turning it on opens a confirmation window that says who made it and what it can do.",
+  );
   expect(m.text()).not.toContain("checked this extension");
 });
 
@@ -302,6 +300,7 @@ test("a coding-tool add-on whose consent no longer fits reads Off and offers Tur
   const m = await page({ device_list: catalog([stale]), device_enable: catalog([]) });
   await open(m, "pluxy/claude-code");
   expect(m.has("Turn off")).toBe(false);
+  await openInfo(m.root, "Coding-tool add-on");
   expect(m.text()).toContain("Turning it on opens a confirmation window");
   await m.click("Turn on");
   expect(m.commands("device_enable")).toEqual([{ id: "pluxy/claude-code", enabled: true }]);

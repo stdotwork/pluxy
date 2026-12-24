@@ -1,8 +1,10 @@
-import type { ComponentChildren, Ref } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type ComponentChildren, createContext, type Ref } from "preact";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { PageHeader } from "./base";
+import type { Crumb } from "./base/header";
 import { BrandMark } from "./brand";
-import { type CoreStatus, type NavLink, type SearchButton, Sidebar } from "./sidebar";
+import { Icon, type IconName } from "./icons";
+import { type CoreStatus, type NavLink, type SearchButton, Sidebar, TabBar } from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
 import { HeadContext, type HeadSlot } from "./ui";
@@ -12,7 +14,41 @@ const t = strings("appFrame", {
   viewHeading: "{place}: {view}",
   resize: "Sidebar width",
   resizeTip: "Drag to resize, double-click to reset",
+  moreActions: "More actions",
+  menu: "Menu",
+  closeMenu: "Close menu",
 });
+
+const TABBABLE =
+  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+export function tabbables(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+    (el) => !el.closest("[inert]") && el.getClientRects().length > 0,
+  );
+}
+
+export function useTabTrap(box: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const root = box.current;
+      if (e.key !== "Tab" || e.defaultPrevented || !root) return;
+      const list = tabbables(root);
+      const first = list[0];
+      const last = list[list.length - 1];
+      const active = document.activeElement;
+      const modal = active?.closest('dialog[open], [aria-modal="true"]');
+      if (modal && modal !== root) return;
+      const inside = active !== null && root.contains(active);
+      const wrap = !first || !inside || active === root || (e.shiftKey ? active === first : active === last);
+      if (!wrap) return;
+      e.preventDefault();
+      ((e.shiftKey ? last : first) ?? root).focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [box]);
+}
 
 const WIDTH_KEY = "pluxy.sidebar-width";
 const MIN_WIDTH = 208;
@@ -100,6 +136,7 @@ function SidebarResize(props: {
   );
 }
 
+const PHONE = "(max-width: 639.98px)";
 const NARROW = "(max-width: 819.98px)";
 const CROWDED = "(max-width: 1099.98px)";
 
@@ -153,11 +190,149 @@ export function useHeadSlot(): {
 
 export interface FrameHead {
   title: string;
+  icon?: IconName;
+  crumbs?: Crumb[];
   lead?: ComponentChildren;
   fixedTitle?: boolean;
   view?: string;
   controls?: ComponentChildren;
   end?: ComponentChildren;
+}
+
+export type PageWidth = "wide" | "reading" | "full";
+
+export interface PageFrame {
+  width?: PageWidth;
+  view?: ComponentChildren;
+}
+
+interface FrameSlot {
+  set(frame: PageFrame | undefined): void;
+}
+
+export const FrameContext = createContext<FrameSlot | undefined>(undefined);
+
+export function usePageFrame(frame: PageFrame): void {
+  const slot = useContext(FrameContext);
+  useLayoutEffect(() => slot?.set(frame));
+  useLayoutEffect(() => () => slot?.set(undefined), [slot]);
+}
+
+export function useFrameSlot(): { slot: FrameSlot; frame: PageFrame | undefined } {
+  const [frame, setFrame] = useState<PageFrame>();
+  const slot = useMemo<FrameSlot>(() => ({ set: setFrame }), []);
+  return { slot, frame };
+}
+
+function HeaderMenu(props: { id: string; phone: boolean; open: boolean; onOpen: (open: boolean) => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const { open, onOpen } = props;
+  useLayoutEffect(() => {
+    if (!open) return;
+    const panel = document.getElementById(props.id);
+    tabbables(panel ?? document.body)[0]?.focus();
+    const away = (e: PointerEvent) => {
+      const at = e.target;
+      if (at instanceof Node && (panel?.contains(at) || button.current?.contains(at))) return;
+      onOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      onOpen(false);
+      button.current?.focus();
+    };
+    const chosen = (e: MouseEvent) => {
+      const at = e.target instanceof Element ? e.target.closest("a, button") : null;
+      if (!at || ["radio", "tab", "switch", "checkbox", "option"].includes(at.getAttribute("role") ?? ""))
+        return;
+      if (at.getAttribute("aria-haspopup") !== null) return;
+      onOpen(false);
+    };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", key);
+    panel?.addEventListener("click", chosen);
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("keydown", key);
+      panel?.removeEventListener("click", chosen);
+    };
+  }, [open, onOpen, props.id]);
+  if (!props.phone) return null;
+  return (
+    <button
+      type="button"
+      ref={button}
+      class="frame-more"
+      data-part="header-more"
+      aria-label={t("moreActions")}
+      title={t("moreActions")}
+      aria-expanded={open}
+      aria-controls={props.id}
+      onClick={() => onOpen(!open)}
+    >
+      <Icon name="more" size={16} />
+    </button>
+  );
+}
+
+function NavSheet(props: { onClose: () => void; children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  const { onClose } = props;
+  useTabTrap(box);
+  useLayoutEffect(() => {
+    const root = box.current;
+    if (!root) return;
+    const current = root.querySelector<HTMLElement>('[aria-current="page"]');
+    (current ?? tabbables(root)[0] ?? root).focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    const away = () => onClose();
+    window.addEventListener("hashchange", away);
+    return () => window.removeEventListener("hashchange", away);
+  }, [onClose]);
+  return (
+    <div
+      class="nav-sheet-backdrop"
+      data-part="nav-sheet-backdrop"
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={box}
+        class="nav-sheet"
+        data-part="nav-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("menu")}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || e.defaultPrevented) return;
+          e.preventDefault();
+          onClose();
+        }}
+      >
+        {props.children}
+        <button type="button" class="nav-sheet-close" aria-label={t("closeMenu")} onClick={onClose}>
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function useScrolled(pane: { current: HTMLElement | null }, page: string): boolean {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const el = pane.current;
+    if (!el) return;
+    const read = () => setScrolled(el.scrollTop > 2);
+    read();
+    el.addEventListener("scroll", read, { passive: true });
+    return () => el.removeEventListener("scroll", read);
+  }, [pane, page]);
+  return scrolled;
 }
 
 export function AppFrame(props: {
@@ -174,6 +349,7 @@ export function AppFrame(props: {
   settings?: NavLink;
   head: FrameHead;
   page: string;
+  width?: PageWidth;
   rootRef?: Ref<HTMLDivElement>;
   announced?: string;
   overlay?: ComponentChildren;
@@ -183,11 +359,29 @@ export function AppFrame(props: {
   const { themes } = props;
   const [, bump] = useState(0);
   useEffect(() => themes.subscribe(() => bump((n) => n + 1)), [themes]);
+  const phone = useMedia(PHONE);
   const narrow = useMedia(NARROW);
   const crowded = useMedia(CROWDED);
-  const shown = narrow ? "rail" : themes.resolved.layout.nav;
+  const shown = phone ? "phone" : narrow ? "rail" : themes.resolved.layout.nav;
   const icons = shown === "rail" || (shown === "top" && crowded);
   const resizable = shown === "sidebar";
+  const [sheet, setSheet] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const actionsId = useId();
+  useEffect(() => {
+    if (phone) return;
+    setSheet(false);
+    setMenuOpen(false);
+  }, [phone]);
+  useEffect(() => setMenuOpen(false), [props.page]);
+  const closeSheet = useMemo(
+    () => () => {
+      setSheet(false);
+      requestAnimationFrame(() => moreButton.current?.focus({ preventScroll: true }));
+    },
+    [],
+  );
   const [width, setWidth] = useState(readWidth);
   const frame = useRef<HTMLDivElement>(null);
   const fitted = width === undefined ? undefined : clampWidth(width, viewport());
@@ -201,9 +395,40 @@ export function AppFrame(props: {
   }, [props.page]);
 
   const slot = useHeadSlot();
+  const framed = useFrameSlot();
+  const scrolled = useScrolled(pane, props.page);
+  const pageFrame = framed.frame;
+  const pageWidth = pageFrame?.width ?? props.width ?? "wide";
   const title = props.head.fixedTitle ? props.head.title : (slot.title ?? props.head.title);
   const label = props.head.view ? t("viewHeading", { place: title, view: props.head.view }) : undefined;
-  const covered = props.overlay !== undefined && props.overlay !== null && props.overlay !== false;
+  const overlaid = props.overlay !== undefined && props.overlay !== null && props.overlay !== false;
+  const sheetShown = phone && sheet;
+  const covered = overlaid || sheetShown;
+  const sidebar = (inSheet: boolean) => (
+    <Sidebar
+      brand={props.brand}
+      home={props.home}
+      switcher={props.switcher}
+      search={
+        props.search && inSheet
+          ? {
+              ...props.search,
+              open: (by) => {
+                setSheet(false);
+                props.search?.open(by);
+              },
+            }
+          : props.search
+      }
+      places={props.places}
+      extensions={props.extensions}
+      extensionsLabel={props.extensionsLabel}
+      status={props.status}
+      link={props.link}
+      settings={props.settings}
+      icons={inSheet ? false : icons}
+    />
+  );
 
   return (
     <div
@@ -230,19 +455,7 @@ export function AppFrame(props: {
         >
           {t("skip")}
         </a>
-        <Sidebar
-          brand={props.brand}
-          home={props.home}
-          switcher={props.switcher}
-          search={props.search}
-          places={props.places}
-          extensions={props.extensions}
-          extensionsLabel={props.extensionsLabel}
-          status={props.status}
-          link={props.link}
-          settings={props.settings}
-          icons={icons}
-        />
+        {!phone && sidebar(false)}
         {resizable && (
           <SidebarResize
             width={fitted}
@@ -250,34 +463,57 @@ export function AppFrame(props: {
             sidebar={() => frame.current?.querySelector<HTMLElement>("[data-slot=sidebar]") ?? null}
           />
         )}
-        <div class="frame-body">
+        <div class="frame-body" data-scrolled={scrolled ? "" : undefined}>
           <PageHeader
             title={title}
+            icon={props.head.icon}
+            crumbs={props.head.crumbs}
             lead={props.head.lead}
             titleLabel={label}
             focusable
-            controls={
-              props.head.controls || props.head.end ? (
-                <>
-                  {props.head.controls}
-                  {props.head.end}
-                </>
-              ) : undefined
-            }
+            controls={props.head.controls}
+            view={phone ? undefined : pageFrame?.view}
+            end={props.head.end}
             action={
-              <div class="frame-actions" data-part="header-actions">
-                <slot.Actions />
-              </div>
+              <>
+                <div
+                  class={phone && menuOpen ? "frame-actions b-glass" : "frame-actions"}
+                  id={actionsId}
+                  data-part="header-actions"
+                  data-open={phone && menuOpen ? "" : undefined}
+                >
+                  {phone && pageFrame?.view && (
+                    <span class="b-header-view" data-part="header-view">
+                      {pageFrame.view}
+                    </span>
+                  )}
+                  <slot.Actions />
+                </div>
+                <HeaderMenu id={actionsId} phone={phone} open={phone && menuOpen} onOpen={setMenuOpen} />
+              </>
             }
           />
           {props.notice}
           <main class="main" data-part="main" data-pane tabIndex={-1} ref={pane}>
             <HeadContext.Provider value={slot.head}>
-              <div class="content">{props.children}</div>
+              <FrameContext.Provider value={framed.slot}>
+                <div class="content" data-part="content" data-width={pageWidth}>
+                  {props.children}
+                </div>
+              </FrameContext.Provider>
             </HeadContext.Provider>
           </main>
         </div>
+        {phone && (
+          <TabBar
+            places={props.places}
+            extensions={props.extensions}
+            settings={props.settings}
+            more={{ open: sheetShown, onOpen: () => setSheet(true), ref: moreButton }}
+          />
+        )}
       </div>
+      {sheetShown && <NavSheet onClose={closeSheet}>{sidebar(true)}</NavSheet>}
       {props.overlay}
       <div class="sr-only" data-part="page-announcer" aria-live="polite" aria-atomic="true">
         {props.announced}
@@ -305,7 +541,9 @@ export function FlowFrame(props: {
         </header>
         <main class="main flow-main" data-part="main" data-pane tabIndex={-1}>
           <HeadContext.Provider value={undefined}>
-            <div class="content flow-content">{props.children}</div>
+            <div class="content flow-content" data-width="reading">
+              {props.children}
+            </div>
           </HeadContext.Provider>
         </main>
       </div>

@@ -1,0 +1,154 @@
+@layer kit {
+  .hr-list {
+    container-type: inline-size;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--px-shape-radius-card);
+    background: var(--px-color-card);
+    list-style: none;
+  }
+
+  .hr-list > li + li {
+    border-top: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-card-border) 70%, transparent);
+  }
+
+  .hr-row {
+    display: grid;
+    grid-template-columns: minmax(0, 8rem) minmax(0, 1fr) minmax(0, 7.5rem) minmax(4.25rem, auto);
+    align-items: center;
+    column-gap: calc(var(--b-s) * 3);
+    min-height: 44px;
+    padding: calc(var(--b-s) * 1.5) var(--hr-inset, calc(var(--b-s) * 4));
+    color: var(--px-color-text);
+    font-size: 13px;
+    line-height: 18px;
+    text-decoration: none;
+  }
+
+  .hr-list[data-of-account] .hr-row {
+    grid-template-columns: minmax(0, 8rem) minmax(0, 1fr) auto auto;
+  }
+
+  .hr-list[data-of-account] .hr-time {
+    grid-column: 4;
+  }
+
+  .hr-list[data-of-account] .hr-account:empty {
+    display: none;
+  }
+
+  .hr-row[data-kind="failure"] {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .hr-row:hover {
+    background: var(--px-color-row-hover);
+  }
+
+  .hr-row:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: -2px;
+  }
+
+  .hr-tool,
+  .hr-account {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--b-s) * 2);
+    min-width: 0;
+  }
+
+  .hr-tool:empty {
+    display: none;
+  }
+
+  .hr-tool:empty + .hr-model {
+    grid-column: 1 / 3;
+  }
+
+  .hr-name,
+  .hr-model {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hr-tool .hr-name,
+  .hr-row[data-kind="failure"] .hr-name {
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .hr-model,
+  .hr-time {
+    color: var(--px-color-text-muted);
+  }
+
+  .hr-count {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hr-account[data-failed] {
+    display: block;
+    overflow: hidden;
+    color: var(--px-color-danger);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hr-time {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: calc(var(--b-s) * 1.5);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .hr-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--px-color-ok);
+    animation: hr-pulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes hr-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hr-dot {
+      animation: none;
+    }
+  }
+
+  @container (max-width: 27rem) {
+    .hr-row,
+    .hr-list[data-of-account] .hr-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      row-gap: 2px;
+      padding: calc(var(--b-s) * 2.5) calc(var(--b-s) * 4);
+    }
+
+    .hr-row:not([data-kind="failure"]) .hr-time,
+    .hr-list[data-of-account] .hr-time {
+      grid-area: 1 / 2;
+    }
+
+    .hr-tool:empty + .hr-model {
+      grid-column: 1;
+    }
+
+    .hr-row:not([data-kind="failure"]) .hr-account {
+      grid-area: 2 / 2;
+      max-width: 9rem;
+    }
+  }
+}

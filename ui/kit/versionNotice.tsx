@@ -1,9 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { type Status, statusApi } from "./api/status";
+import { Button } from "./base";
 import { type Mismatch, mismatchAbout, mismatchOf, mismatchTitle, reloadLabel, type Surface } from "./compat";
 import type { Host, Reply } from "./host";
-import { Button, usePoll } from "./ui";
+import { usePoll } from "./ui";
 
 const ASK_EVERY_MS = 60_000;
 
@@ -32,7 +33,9 @@ export function VersionNotice(props: { mismatch: Mismatch; surface: Surface; act
   const { mismatch, surface } = props;
   const fallback =
     surface === "page" && mismatch.older === "client" ? (
-      <Button onClick={() => location.reload()}>{reloadLabel()}</Button>
+      <Button size="small" onClick={() => location.reload()}>
+        {reloadLabel()}
+      </Button>
     ) : undefined;
   const actions = props.actions ?? fallback;
   return (

@@ -6,7 +6,6 @@ import { ExtensionsPage, entryHref, listAddress, listHash } from "../kit/pages/e
 import {
   attribute,
   buttonNamed,
-  choose,
   dialogText,
   gate,
   groupOf,
@@ -48,16 +47,20 @@ const search = (root: FakeNode) => {
 };
 const stateOf = (root: FakeNode, id: string) => withPart(rowOf(root, id), "state-chip")[0]?.textContent;
 const trustOf = (root: FakeNode, id: string) => withPart(rowOf(root, id), "ext-trust")[0];
+const fine = (root: FakeNode, id: string) => [attribute(rowOf(root, id), "data-state"), stateOf(root, id)];
+const lastChecked = (root: FakeNode) => attribute(withPart(root, "ext-checked")[0] as FakeNode, "title");
 const heading = (root: FakeNode, id: string) => all(groupOf(root, id), "h2")[0]?.textContent;
 const isOn = (n: FakeNode) => attribute(n, "aria-selected") === "true";
 const posts = (w: ReturnType<typeof world>) =>
   w.sent("POST", "/packages").filter((c) => c.path === "/packages");
 
-test("the installed list shows each extension's title, publisher, kind, trust and state, and links to its page", async () => {
+test("the installed list shows each extension's title, publisher and kind, trust only when not bundled and state only when not fine, and links to its page", async () => {
   const w = world({ registries: [registry("official", [gemini])] });
   const m = await w.mount(<ExtensionsPage />);
   expect(rowIds(m.root)).toEqual(["pluxy/claude", "pluxy/codex"]);
-  expect(heading(m.root, "ext-installed")).toBe("Installed2");
+  expect(heading(m.root, "ext-installed")).toBeUndefined();
+  expect(attribute(groupOf(m.root, "ext-installed"), "aria-label")).toBe("Installed");
+  expect(isOn(tabNamed(m.root, "Installed2"))).toBe(true);
   const claude = rowOf(m.root, "pluxy/claude");
   const link = all(claude, "a")[0] as FakeNode;
   expect(attribute(link, "href")).toBe("#/extensions/pluxy/claude");
@@ -65,8 +68,8 @@ test("the installed list shows each extension's title, publisher, kind, trust an
   expect(link.textContent).toContain("pluxy");
   expect(link.textContent.indexOf("Claude")).toBeLessThan(link.textContent.indexOf("pluxy"));
   expect(withPart(claude, "ext-kind").map((k) => k.textContent)).toEqual(["AI service"]);
-  expect(trustOf(m.root, "pluxy/claude")?.textContent).toBe("Comes with pluxy");
-  expect(stateOf(m.root, "pluxy/claude")).toBe("On");
+  expect(trustOf(m.root, "pluxy/claude")).toBeUndefined();
+  expect(stateOf(m.root, "pluxy/claude")).toBeUndefined();
   expect(stateOf(m.root, "pluxy/codex")).toBe("Turned off");
   expect(attribute(claude, "data-state")).toBe("active");
   expect(attribute(rowOf(m.root, "pluxy/codex"), "data-state")).toBe("disabled");
@@ -87,7 +90,8 @@ test("the tabs are Installed and Add more with their counts, and Add more lists 
   expect(place.replaced.at(-1)).toBe("#/extensions?view=add");
   expect(rowIds(m.root)).toEqual(["pluxy/gemini", "acme/sunset-themes"]);
   expect(hasGroup(m.root, "ext-installed")).toBe(false);
-  expect(heading(m.root, "ext-available")).toBe("Add more2");
+  expect(heading(m.root, "ext-available")).toBeUndefined();
+  expect(attribute(groupOf(m.root, "ext-available"), "aria-label")).toBe("Add more");
   expect(attribute(rowOf(m.root, "pluxy/gemini"), "data-state")).toBe("available");
   expect(m.text()).toContain("Lists: official");
 
@@ -155,7 +159,7 @@ test("Find an extension matches composed and decomposed accents in titles and su
   expect(rowIds(m.root)).toEqual([]);
 });
 
-test("kind chips filter by the kinds on offer, and Shows on by where an extension appears", async () => {
+test("kind and placement menus filter by the kinds on offer and where an extension appears", async () => {
   const w = world({
     registries: [
       registry("official", [
@@ -168,21 +172,24 @@ test("kind chips filter by the kinds on offer, and Shows on by where an extensio
   });
   const m = await w.mount(<ExtensionsPage />);
   await press(tabNamed(m.root, "Add more4"));
-  const chips = withPart(m.root, "ext-chip");
-  expect(chips.map((c) => c.textContent)).toEqual(["All", "AI services", "Cards", "Themes"]);
-  const themes = all(chips[3] as FakeNode, "input")[0] as FakeNode;
-  await tick(themes, true);
+  const options = async (label: string) => {
+    await press(buttonNamed(m.root, label));
+    return withPart(m.root, "select-option");
+  };
+  const kinds = await options("Kind");
+  expect(kinds.map((c) => c.textContent)).toEqual(["All kinds", "AI services", "Cards", "Themes"]);
+  await press(kinds[3] as FakeNode);
   expect(rowIds(m.root)).toEqual(["acme/sunset-themes"]);
   expect(place.replaced.at(-1)).toBe("#/extensions?view=add&kind=themes");
-  await tick(all(withPart(m.root, "ext-chip")[0] as FakeNode, "input")[0] as FakeNode, true);
+  await press((await options("Kind"))[0] as FakeNode);
   expect(rowIds(m.root)).toHaveLength(4);
 
-  const select = all(m.root, "select")[0] as FakeNode;
-  expect(all(select, "option").map((o) => o.textContent)).toEqual(["Anywhere", "Home", "Usage"]);
-  await choose(select, "home.card");
+  const slots = await options("Shows on");
+  expect(slots.map((o) => o.textContent)).toEqual(["Anywhere", "Home", "Usage"]);
+  await press(slots[1] as FakeNode);
   expect(rowIds(m.root)).toEqual(["acme/home-clock"]);
   expect(place.replaced.at(-1)).toBe("#/extensions?view=add&slot=home.card");
-  await choose(select, "");
+  await press((await options("Shows on"))[0] as FakeNode);
   expect(rowIds(m.root)).toHaveLength(4);
 });
 
@@ -199,7 +206,7 @@ test("an address with a place on it opens Add more filtered to that place", asyn
   const m = await w.mount(<ExtensionsPage />);
   expect(isOn(tabNamed(m.root, "Add more2"))).toBe(true);
   expect(rowIds(m.root)).toEqual(["acme/home-clock"]);
-  expect(all(m.root, "select")[0]?.value).toBe("home.card");
+  expect(buttonNamed(m.root, "Shows on").textContent).toContain("Home");
 });
 
 test("the address of the list is read and written the same way", () => {
@@ -255,7 +262,7 @@ test("trust badges say who vouches: Comes with pluxy, Verified, Verified by a ke
     trustOf(m.root, id)?.textContent,
     attribute(trustOf(m.root, id) as FakeNode, "data-tier"),
   ];
-  expect(badge("pluxy/own")).toEqual(["Comes with pluxy", "bundled"]);
+  expect(trustOf(m.root, "pluxy/own")).toBeUndefined();
   expect(badge("acme/official-made")).toEqual(["Verified", "verified"]);
   expect(badge("acme/partner-made")).toEqual(["Verified by acme-co", "verified"]);
   expect(badge("acme/partner-unchecked")).toEqual(["Unverified", "unverified"]);
@@ -281,7 +288,7 @@ test("an extension with an update is in Updates with Update to X, and also still
   expect(update.textContent).toBe("Update to 1.5.0");
   expect(rowIds(groupOf(m.root, "ext-installed"))).toEqual(["pluxy/claude", "pluxy/codex"]);
   expect(hasButton(groupOf(m.root, "ext-installed"), "Update Claude to 1.5.0")).toBe(false);
-  expect(stateOf(groupOf(m.root, "ext-installed") as FakeNode, "pluxy/claude")).toBe("On");
+  expect(fine(groupOf(m.root, "ext-installed") as FakeNode, "pluxy/claude")).toEqual(["active", undefined]);
 
   await press(update);
   expect(w.sent("POST", "/packages/pluxy/claude/update")).toEqual([
@@ -352,7 +359,7 @@ test("list Undo asks for sign-in again on a 401", async () => {
   expect(toasts).toHaveLength(0);
 });
 
-test("Check now asks core to look for updates and says when it last did; a failed check says why", async () => {
+test("Check for updates asks core to look for updates and its tooltip says when it last did; a failed check says why", async () => {
   const w = world({
     registries: [],
     fail: (c) =>
@@ -361,16 +368,17 @@ test("Check now asks core to look for updates and says when it last did; a faile
         : undefined,
   });
   const m = await w.mount(<ExtensionsPage />);
-  expect(m.text()).toContain("Not checked for updates yet");
-  await press(buttonNamed(m.root, "Check now"));
-  expect(w.sent("POST", "/packages/updates/check")).toHaveLength(1);
-  expect(m.text()).toContain("Checked for updates");
+  expect(lastChecked(m.root)).toBe("Not checked for updates yet");
   expect(m.text()).not.toContain("Not checked for updates yet");
-  await press(buttonNamed(m.root, "Check now"));
+  await press(buttonNamed(m.root, "Check for updates"));
+  expect(w.sent("POST", "/packages/updates/check")).toHaveLength(1);
+  expect(lastChecked(m.root)).toStartWith("Checked for updates");
+  expect(m.text()).not.toContain("Checked for updates");
+  await press(buttonNamed(m.root, "Check for updates"));
   expect(m.text()).toContain("Could not check for updates: the list did not answer");
 });
 
-test("Check now warns about a failed update source and keeps the offer from the working source", async () => {
+test("Check for updates warns about a failed update source and keeps the offer from the working source", async () => {
   const claude = pkg("pluxy/claude", { title: "Claude" });
   const check: UpdatesReply = {
     checked_at: "2026-12-02T09:00:00Z",
@@ -389,14 +397,14 @@ test("Check now warns about a failed update source and keeps the offer from the 
     },
   });
   const m = await w.mount(<ExtensionsPage />);
-  await press(buttonNamed(m.root, "Check now"));
+  await press(buttonNamed(m.root, "Check for updates"));
   const updates = groupOf(m.root, "ext-updates");
   expect(hasButton(updates, "Update Claude to 1.5.0")).toBe(true);
   expect(updates.textContent).toContain("Could not check 1 update source");
   expect(m.text()).not.toContain("Could not check for updates:");
 });
 
-test("Check now reports unavailable sources even if the follow-up read fails", async () => {
+test("Check for updates reports unavailable sources even if the follow-up read fails", async () => {
   const check: UpdatesReply = {
     checked_at: "2026-12-02T09:00:00Z",
     updates: [],
@@ -411,13 +419,13 @@ test("Check now reports unavailable sources even if the follow-up read fails", a
     },
   });
   const m = await w.mount(<ExtensionsPage />);
-  await press(buttonNamed(m.root, "Check now"));
+  await press(buttonNamed(m.root, "Check for updates"));
   expect(groupOf(m.root, "ext-installed").textContent).toContain("Could not check 2 update sources");
-  expect(m.text()).not.toContain("Not checked for updates yet");
+  expect(lastChecked(m.root)).not.toBe("Not checked for updates yet");
   expect(m.text()).not.toContain("Could not check for updates:");
 });
 
-test("Check now clears the saved warning when all update sources are available again", async () => {
+test("Check for updates clears the saved warning when all update sources are available again", async () => {
   const check: UpdatesReply = {
     checked_at: "2026-12-01T09:00:00Z",
     updates: [],
@@ -433,9 +441,9 @@ test("Check now clears the saved warning when all update sources are available a
   const m = await w.mount(<ExtensionsPage />);
   expect(hasGroup(m.root, "ext-updates")).toBe(false);
   expect(groupOf(m.root, "ext-installed").textContent).toContain("Could not check 2 update sources");
-  await press(buttonNamed(m.root, "Check now"));
+  await press(buttonNamed(m.root, "Check for updates"));
   expect(m.text()).not.toContain("Could not check");
-  expect(m.text()).toContain("Checked for updates");
+  expect(lastChecked(m.root)).toStartWith("Checked for updates");
 });
 
 test("Try installs for one run and opens the extension's page; Install installs and says so", async () => {
@@ -480,7 +488,7 @@ test("Install says it is working meanwhile, then the extension is listed as inst
   expect(hasRow(m.root, "pluxy/gemini")).toBe(false);
   expect(m.text()).toContain("Every extension on offer is installed.");
   await press(tabNamed(m.root, "Installed3"));
-  expect(stateOf(m.root, "pluxy/gemini")).toBe("On");
+  expect(fine(m.root, "pluxy/gemini")).toEqual(["active", undefined]);
 });
 
 test("a refused Install says why under its row, and can be pressed again", async () => {
@@ -688,16 +696,26 @@ test("a kind with nothing in it says so and Show all brings the rest back", asyn
   expect(rowIds(m.root)).toHaveLength(2);
 });
 
-test("a list that failed is named, and does not claim everything is installed", async () => {
+test("a failed list offers retry and shows its packages once the list recovers", async () => {
+  let down = true;
   const w = world({
     hash: "#/extensions?view=add",
-    registries: [registry("mirror", [], { error: "timed out" })],
+    registries: [registry("mirror", [gemini])],
+    fail: (c) =>
+      down && c.path === "/registries"
+        ? { status: 200, body: { registries: [registry("mirror", [], { error: "timed out" })] } }
+        : undefined,
     packages: [pkg("pluxy/claude")],
   });
   const m = await w.mount(<ExtensionsPage />);
   expect(m.text()).toContain("Could not read the list mirror: timed out");
   expect(m.text()).not.toContain("Every extension on offer is installed.");
   expect(m.text()).not.toContain("pluxy reads no extension lists");
+  down = false;
+  await press(buttonNamed(m.root, "Try again"));
+  expect(w.sent("GET", "/registries")).toHaveLength(2);
+  expect(m.text()).not.toContain("timed out");
+  expect(hasButton(m.root, "Install Gemini")).toBe(true);
 });
 
 test("another list can still offer extensions when one fails", async () => {
@@ -771,7 +789,7 @@ test("an extension that is starting is read again until it runs, and nothing is 
   (w.packages[0] as Package).state = "active";
   await w.advance(5_000);
   expect(reads(w)).toBeGreaterThan(first);
-  expect(stateOf(m.root, "pluxy/claude")).toBe("On");
+  expect(fine(m.root, "pluxy/claude")).toEqual(["active", undefined]);
   const settled = reads(w);
   await w.advance(60_000);
   expect(reads(w)).toBe(settled);
@@ -800,7 +818,7 @@ test("with an event stream, a package change reads the list again, and a startin
   });
   expect(reads()).toBe(before.packages + 1);
   expect(checks()).toBe(before.updates + 1);
-  expect(stateOf(m.root, "acme/sunset")).toBe("On");
+  expect(fine(m.root, "acme/sunset")).toEqual(["active", undefined]);
 
   const p = w.packages[1] as Package;
   p.enabled = false;
@@ -845,7 +863,7 @@ test("a host with events whose stream is refused as unsupported still reads a st
   const before = reads();
   await w.advance(5_000);
   expect(reads()).toBeGreaterThan(before);
-  expect(stateOf(m.root, "pluxy/claude")).toBe("On");
+  expect(fine(m.root, "pluxy/claude")).toEqual(["active", undefined]);
 });
 
 test("a stream that ends and is not live again is polled meanwhile, and polling stops at the next ready", async () => {
@@ -901,9 +919,8 @@ test("an extension its home has is From your home in the list, is not offered it
   expect(hasGroup(m.root, "ext-updates")).toBe(false);
   expect(withPart(rowOf(m.root, "pluxy/claude"), "state-chip").map((c) => c.textContent)).toEqual([
     "From your home",
-    "On",
   ]);
   expect(hasButton(rowOf(m.root, "pluxy/claude"), "Update Claude to 1.5.0")).toBe(false);
   expect(rowOf(m.root, "pluxy/claude").textContent).not.toContain("Update to 1.5.0");
-  expect(withPart(rowOf(m.root, "pluxy/codex"), "state-chip").map((c) => c.textContent)).toEqual(["On"]);
+  expect(withPart(rowOf(m.root, "pluxy/codex"), "state-chip")).toEqual([]);
 });

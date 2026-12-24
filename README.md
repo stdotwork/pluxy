@@ -75,6 +75,7 @@ on each system.
 - [Connect or disconnect a tool](docs/cli.md#setup-and-coding-tools), [add another account](docs/cli.md#accounts) or [check usage](docs/cli.md#usage).
 - [Link several computers](docs/link.md) or connect the [desktop app](desktop/README.md) to a remote core.
 - Use the OpenAI, Anthropic, Gemini and Codex APIs. pluxy translates requests between them.
+- [Use Codex Cloud](docs/cli.md#use-codex-cloud-beside-pluxy) with your ChatGPT sign-in while Codex on your computer stays on pluxy.
 - [Build an extension](docs/extensions.md) to add a provider, routing strategy, request hook, command or theme.
 
 See [all documentation](docs/README.md), [how pluxy works](docs/architecture.md) and

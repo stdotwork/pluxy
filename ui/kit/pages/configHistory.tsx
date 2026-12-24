@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { ConfigHistoryEntry, ConfigHistoryVersion, HistorySubject } from "../api/config";
+import { SkeletonRows } from "../base";
 import { lineDiff } from "../diff";
-import { SettingRow } from "../parts";
-import { whenText } from "../time";
+import { Icon, type IconName } from "../icons";
+import { Time, whenText } from "../time";
 import { Badge, Button, Notice, useKit, useLoad } from "../ui";
 import { ConfigDialog } from "./configDialog";
+import { shownContent } from "./configSource.helpers";
 import { configText as t } from "./configStrings";
 import { SettingGroup } from "./settingGroup";
 
@@ -25,6 +27,40 @@ const who = (by: string) => {
       return t("byStart");
     default:
       return t("byCore");
+  }
+};
+
+const whoIcon = (by: string): IconName => {
+  switch (by) {
+    case "cli":
+      return "terminal";
+    case "panel":
+      return "globe";
+    case "app":
+      return "computer";
+    case "api":
+      return "plug";
+    case "file":
+      return "pencil";
+    case "start":
+      return "file";
+    default:
+      return "server";
+  }
+};
+
+const subjectIcon = (subject: HistorySubject): IconName => {
+  switch (subject.kind) {
+    case "config":
+      return "file";
+    case "account":
+      return "user";
+    case "appearance":
+      return "appearance";
+    default: {
+      const _exhaustive: never = subject;
+      return _exhaustive;
+    }
   }
 };
 
@@ -57,6 +93,64 @@ const restoreAbout = (subject: HistorySubject) => {
     }
   }
 };
+
+const shown = (content: string, format: ConfigHistoryVersion["format"]) =>
+  shownContent(content, format) ?? content;
+
+function HistoryRow(props: { entry: ConfigHistoryEntry; busy: boolean; review: () => void }) {
+  const e = props.entry;
+  const id = useId();
+  const sections = e.kind === "config" ? (e.sections ?? []) : [];
+  return (
+    <li class="config-history-row" data-part="history-row" data-current={e.current ? "" : undefined}>
+      <span class="config-history-node" aria-hidden="true">
+        <Icon name={subjectIcon(e)} size={14} />
+      </span>
+      <span class="config-history-main">
+        <span class="config-history-title" id={id}>
+          <span class="sr-only">{t("revision", { id: e.id })} </span>
+          <span class="config-history-what">{what(e)}</span>
+          <span class="config-history-rev" aria-hidden="true">
+            {t("revisionShort", { id: e.id })}
+          </span>
+        </span>
+        {(e.why || sections.length > 0) && (
+          <span class="config-history-why">
+            {e.why && <span class="config-history-reason">{e.why}</span>}
+            {sections.length > 0 && (
+              <span class="config-history-sections">
+                <span class="sr-only">{t("historyChangedLabel")} </span>
+                {sections.map((section) => (
+                  <code key={section} class="config-history-section">
+                    {section}
+                  </code>
+                ))}
+              </span>
+            )}
+          </span>
+        )}
+      </span>
+      <span class="config-history-meta">
+        <span class="config-history-when">
+          <Time value={e.at} mode="exact" />
+        </span>
+        <span class="config-history-who">
+          <Icon name={whoIcon(e.by)} size={12} />
+          {who(e.by)}
+        </span>
+      </span>
+      <span class="config-history-end">
+        {e.current ? (
+          <Badge tone="ok">{t("currentVersion")}</Badge>
+        ) : (
+          <Button disabled={props.busy} describedBy={id} onClick={props.review}>
+            {t("reviewRevision")}
+          </Button>
+        )}
+      </span>
+    </li>
+  );
+}
 
 export function ConfigHistory(props: {
   version: unknown;
@@ -114,34 +208,27 @@ export function ConfigHistory(props: {
   const entries = history.data?.entries ?? [];
   return (
     <SettingGroup title={t("history")} about={t("historyAbout")} card>
-      {history.phase === "failed" && (
-        <Notice tone="danger">{t("historyFailed", { error: history.error })}</Notice>
-      )}
-      {error && <Notice tone="danger">{error}</Notice>}
-      {message && <Notice tone="ok">{message}</Notice>}
-      {history.phase === "ready" && entries.length === 0 && <p>{t("historyEmpty")}</p>}
-      {entries.map((e) => (
-        <SettingRow
-          key={e.id}
-          name={`${t("revision", { id: e.id })} · ${what(e)} · ${whenText(e.at, "exact") ?? e.at} · ${who(e.by)}`}
-          description={[
-            e.why,
-            e.kind === "config" && e.sections?.length
-              ? t("historyChanged", { sections: e.sections.join(", ") })
-              : "",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        >
-          {e.current ? (
-            <Badge tone="ok">{t("currentVersion")}</Badge>
-          ) : (
-            <Button disabled={props.busy} onClick={() => void review(e)}>
-              {t("reviewRevision")}
-            </Button>
-          )}
-        </SettingRow>
-      ))}
+      <div class="config-history">
+        {history.phase === "failed" && (
+          <Notice tone="danger">{t("historyFailed", { error: history.error })}</Notice>
+        )}
+        {error && <Notice tone="danger">{error}</Notice>}
+        {message && <Notice tone="ok">{message}</Notice>}
+        {history.phase === "loading" && <SkeletonRows rows={3} height="44px" label={t("historyLoading")} />}
+        {history.phase === "ready" && entries.length === 0 && (
+          <p class="config-history-empty">
+            <Icon name="history" size={16} />
+            {t("historyEmpty")}
+          </p>
+        )}
+        {entries.length > 0 && (
+          <ol class="config-history-list" aria-label={t("history")}>
+            {entries.map((e) => (
+              <HistoryRow key={e.id} entry={e} busy={props.busy} review={() => void review(e)} />
+            ))}
+          </ol>
+        )}
+      </div>
       {open && (
         <ConfigDialog
           title={t("restoreTitle", { id: open.id, when: whenText(open.at, "exact") ?? open.at })}
@@ -161,7 +248,7 @@ export function ConfigHistory(props: {
                 <span data-change="add">+ {t("added")}</span>
               </div>
               <pre data-part="diff" class="config-diff">
-                {lineDiff(open.now, open.content).map((line, i) => (
+                {lineDiff(shown(open.now, open.format), shown(open.content, open.format)).map((line, i) => (
                   <span
                     key={i}
                     data-part="diff-line"

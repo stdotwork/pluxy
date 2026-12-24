@@ -19,10 +19,6 @@ const t = strings("kit", {
   details: "Details: {title}",
   closeDetails: "Close details",
   clearFilters: "Clear filters",
-  copy: "Copy",
-  copied: "Copied",
-  copyFailed: "Not copied",
-  copyTrace: "Copy trace ID {id}",
 });
 
 export interface Kit {
@@ -195,8 +191,51 @@ type Variant = "primary" | "quiet" | "ghost" | "danger";
 
 const COPIED_MS = 2000;
 
-export function useCopy(value: string): { state?: "copied" | "failed"; copy: () => Promise<void> } {
-  const [state, setState] = useState<"copied" | "failed">();
+export type CopyOutcome = "copied" | "failed";
+
+function copyWithoutSecureContext(value: string): boolean {
+  if (typeof document === "undefined") return false;
+  const before = document.activeElement;
+  const area = document.createElement("textarea");
+  try {
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.setAttribute("aria-hidden", "true");
+    area.setAttribute("tabindex", "-1");
+    Object.assign(area.style, {
+      position: "fixed",
+      top: "0",
+      left: "0",
+      width: "1px",
+      height: "1px",
+      opacity: "0",
+      pointerEvents: "none",
+    });
+    document.body.appendChild(area);
+    area.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+    if (before instanceof HTMLElement && before !== document.body) before.focus({ preventScroll: true });
+  }
+}
+
+export async function copyText(value: string): Promise<CopyOutcome> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return "copied";
+  } catch {
+    return copyWithoutSecureContext(value) ? "copied" : "failed";
+  }
+}
+
+export function useCopy(
+  value: string,
+  showsMs = COPIED_MS,
+): { state?: CopyOutcome; copy: () => Promise<CopyOutcome | undefined> } {
+  const [state, setState] = useState<CopyOutcome>();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const live = useRef(true);
   useEffect(() => {
@@ -210,17 +249,13 @@ export function useCopy(value: string): { state?: "copied" | "failed"; copy: () 
     return () => clearTimeout(timer.current);
   }, [value]);
   const copy = useCallback(async () => {
-    let next: "copied" | "failed" = "copied";
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
-      next = "failed";
-    }
-    if (!live.current) return;
+    const next = await copyText(value);
+    if (!live.current) return undefined;
     clearTimeout(timer.current);
     setState(next);
-    if (next === "copied") timer.current = setTimeout(() => setState(undefined), COPIED_MS);
-  }, [value]);
+    if (next === "copied") timer.current = setTimeout(() => setState(undefined), showsMs);
+    return next;
+  }, [value, showsMs]);
   return { state, copy };
 }
 
@@ -438,38 +473,6 @@ export function Empty(props: {
         </div>
       )}
     </div>
-  );
-}
-
-export function CopyTrace(props: { id: string }) {
-  const { state, copy } = useCopy(props.id);
-  return (
-    <button
-      type="button"
-      class="btn"
-      data-part="button"
-      data-slot="button"
-      data-variant="ghost"
-      data-size="small"
-      aria-label={t("copyTrace", { id: props.id })}
-      onClick={(e) => {
-        e.stopPropagation();
-        void copy();
-      }}
-    >
-      <span aria-live="polite">
-        {state === "copied" ? t("copied") : state === "failed" ? t("copyFailed") : t("copy")}
-      </span>
-    </button>
-  );
-}
-
-export function TraceId(props: { id: string; href?: string }) {
-  return (
-    <span class="trace-id" data-part="trace-id">
-      {props.href ? <a href={props.href}>{props.id}</a> : <span class="mono">{props.id}</span>}
-      <CopyTrace id={props.id} />
-    </span>
   );
 }
 

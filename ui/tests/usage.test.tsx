@@ -193,10 +193,10 @@ test("the list notes a detour in two words: 2nd, 3rd, via backup, fallback 2", (
     ...Array.from({ length: n }, () => ({ account: "b", provider: "p", result: "rate_limit" })),
     { account: "a", provider: "p", result: "ok" },
   ];
-  expect(detourOf(event({ account: "a", tried: tried(1) }))).toBe("2nd");
-  expect(detourOf(event({ account: "a", tried: tried(2) }))).toBe("3rd");
-  expect(detourOf(event({ account: "a", tried: tried(3) }))).toBe("4th");
-  expect(detourOf(event({ account: "a", tried: tried(4) }))).toBe("5th or later");
+  expect(detourOf(event({ account: "a", tried: tried(1) }))).toBe("2nd try");
+  expect(detourOf(event({ account: "a", tried: tried(2) }))).toBe("3rd try");
+  expect(detourOf(event({ account: "a", tried: tried(3) }))).toBe("4th try");
+  expect(detourOf(event({ account: "a", tried: tried(4) }))).toBe("5th try or later");
   expect(detourOf(event({ account: "a", why: "backup" }))).toBe("via backup");
   expect(detourOf(event({ account: "a", chain_step: 2 }))).toBe("fallback 2");
   expect(detourOf(event({ account: "a", why: "first" }))).toBeUndefined();
