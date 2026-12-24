@@ -399,7 +399,24 @@ func TestANewerSignInToTheSameAccountIsTakenWhileCodexIsConnected(t *testing.T) 
 func TestCodexChangedToSomethingPluxyCannotTakeWhileItsSignInIsBeingTaken(t *testing.T) {
 	const userKey = "made-up-replacement-key"
 	onlyKey := `{"auth_mode":"apikey","OPENAI_API_KEY":"` + userKey + `"}`
-	keyWithTokens := strings.Replace(strings.Replace(codexSignIn(), `"chatgpt"`, `"apikey"`, 1), `"OPENAI_API_KEY":null`, `"OPENAI_API_KEY":"`+userKey+`"`, 1)
+	replaceKey := func(t *testing.T, auth string) {
+		t.Helper()
+		data, err := os.ReadFile(auth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var current map[string]json.RawMessage
+		if err := json.Unmarshal(data, &current); err != nil {
+			t.Fatal(err)
+		}
+		current["auth_mode"] = json.RawMessage(`"apikey"`)
+		current["OPENAI_API_KEY"] = json.RawMessage(`"` + userKey + `"`)
+		changed, err := json.Marshal(current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, auth, string(changed))
+	}
 	write := func(s string) func(*testing.T, string) {
 		return func(t *testing.T, auth string) { writeTestFile(t, auth, s) }
 	}
@@ -410,7 +427,7 @@ func TestCodexChangedToSomethingPluxyCannotTakeWhileItsSignInIsBeingTaken(t *tes
 		undoFirst     func(*testing.T, string)
 	}{
 		{"an API key", write(onlyKey), "was given an API key", "leave codex as it is to use the key", nil},
-		{"an API key beside the sign-in", write(keyWithTokens), "was given an API key", "leave codex as it is to use the key", nil},
+		{"an API key beside the sign-in", replaceKey, "was given an API key", "leave codex as it is to use the key", nil},
 		{"signed out", func(t *testing.T, auth string) {
 			if err := os.Remove(auth); err != nil {
 				t.Fatal(err)
