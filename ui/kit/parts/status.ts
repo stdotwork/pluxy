@@ -37,6 +37,11 @@ const t = strings("parts.status", {
     one: "{count} model is paused until {clock}.",
     other: "{count} models are paused until {clock}. The others still work.",
   },
+  modelUsedUp: "{model} has used up its own limit, which resets {clock}. Its other models still work.",
+  noAnswer:
+    "{provider} did not answer in time. Until {clock} pluxy uses this account only when no other can take a request.",
+  noAnswerChecking:
+    "{provider} did not answer in time. pluxy is trying it with one request, and the others go elsewhere.",
   rateLimited: "{provider} asked pluxy to slow down.",
   refusedNow: "{provider} refused it for now.",
   failing: "{provider} kept failing.",
@@ -244,6 +249,30 @@ export function statusWord(a: Account, c: Condition): string {
   }
 }
 
+function standsBack(
+  a: Account,
+  resting: Condition["resting"],
+  now: number,
+): Pick<AccountStatus, "sentence" | "until"> | undefined {
+  const h = a.health;
+  if (h?.state !== "ok" || h.action !== "wait") return undefined;
+  const until = ms(h.until);
+  if (until !== undefined && until <= now) return undefined;
+  if (h.model) {
+    if (until === undefined || resting.some((r) => r.model === h.model && r.until === until))
+      return undefined;
+    return { sentence: t("modelUsedUp", { model: h.model, clock: clockAt(until, now) }), until };
+  }
+  const provider = providerName(a.extension);
+  return {
+    sentence:
+      until === undefined
+        ? t("noAnswerChecking", { provider })
+        : t("noAnswer", { provider, clock: clockText(until, now) }),
+    until,
+  };
+}
+
 export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly QuotaLimit[]): AccountStatus {
   const { now } = ctx;
   const c = accountCondition(a, ctx.running, now);
@@ -448,6 +477,10 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
     return chain ? { ...status, chain } : status;
   }
 
+  const tryNow: StatusFix = { kind: "run", label: t("tryNow"), run: "clearCooldown", primary: false };
+  const back = standsBack(a, c.resting, now);
+  if (back) return make("serving", t("serving"), back.sentence, tryNow, back.until);
+
   const first = c.resting[0];
   if (first) {
     const until = Math.max(...c.resting.map((r) => r.until));
@@ -458,7 +491,7 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
       c.resting.length === 1
         ? t("modelPaused", { model: first.model, clock })
         : t("modelsPaused", { count: c.resting.length, clock }),
-      { kind: "run", label: t("tryNow"), run: "clearCooldown", primary: false },
+      tryNow,
       until,
     );
   }
