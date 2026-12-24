@@ -124,6 +124,56 @@ func TestADamagedJoinCodeIsRefusedBeforeAnythingIsLookedUp(t *testing.T) {
 	}
 }
 
+func TestACodePastedAfterAPartOfItselfIsRefusedBeforeAnythingIsLookedUp(t *testing.T) {
+	network := &watchedNetwork{dials: refuseDial}
+	n := nodeOn(t, network)
+	for _, addresses := range []string{"my_nas.lan:9000", "office-server.lan:9000", "my_nas 192.168.1.99", "home.example.test https://home.example.test", "192.168.1.99 10.20.30.40"} {
+		code := codeHolding(addresses)
+		bare := strings.TrimPrefix(code, management.JoinCodePrefix)
+		if _, err := n.Link(t.Context(), code, ""); !errors.Is(err, ErrUnreachable) || len(network.seen()) == 0 {
+			t.Fatalf("the whole code for %q: %v; want its home looked for", addresses, err)
+		}
+		for i := range len(bare) + 1 {
+			for _, between := range []string{management.JoinCodePrefix, " " + management.JoinCodePrefix, "\r\n\t" + management.JoinCodePrefix, "pluxy link " + management.JoinCodePrefix, "", "\n"} {
+				if i == 0 && strings.TrimSpace(between) == "" {
+					continue
+				}
+				typed := management.JoinCodePrefix + bare[:i] + between + bare
+				wrapped := typed[:20] + "\n  " + typed[20:40] + "\r\n" + typed[40:]
+				for _, text := range []string{typed, wrapped} {
+					_, err := n.Link(t.Context(), text, "")
+					if looked := network.seen(); len(looked) > 0 || !errors.Is(err, errBadCode) && !errors.Is(err, errNewerCode) {
+						t.Errorf("%q after %d characters of itself and %q: looked up %q, then %v; want it refused at once", addresses, i, between, looked, err)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestACodeThatHappensToHoldThePrefixOrRepeatItsStartIsRead(t *testing.T) {
+	for _, addresses := range []string{"192.168.1.99", "my_nas", "my_nas.lan:9000", "192.168.1.99 my_nas.lan:9000"} {
+		bare := strings.TrimPrefix(codeHolding(addresses), management.JoinCodePrefix)
+		codes := map[string]string{"its start twice": bare[:4] + bare[:4] + bare[8:]}
+		for i := 2; i+prefixLong <= base64.RawURLEncoding.EncodedLen(codeHead)-1; i++ {
+			codes[fmt.Sprintf("the prefix at character %d", i)] = bare[:i] + management.JoinCodePrefix + bare[i+prefixLong:]
+		}
+		for what, payload := range codes {
+			c, err := parseJoinCode(management.JoinCodePrefix + payload)
+			if short := strings.Fields(addresses); err != nil || len(c.addresses) != len(short) {
+				t.Errorf("a code for %q with %s: %+v, %v", addresses, what, c, err)
+			}
+		}
+	}
+	versionAgain := "\x01" + printableHome[:2] + "\xa7\x18\xff\x01" + printableHome[6:] + printableSecret
+	for _, addresses := range []string{"192.168.1.99   ", "192.168.1.99 my_nas.lan:9000"} {
+		payload := base64.RawURLEncoding.EncodeToString([]byte(versionAgain + addresses))
+		if _, err := parseJoinCode(management.JoinCodePrefix + payload); err != nil {
+			t.Errorf("a code for %q that holds the prefix and a version: %v", addresses, err)
+		}
+	}
+}
+
 func TestOneMalformedAddressRefusesTheWholeJoinCode(t *testing.T) {
 	network := &watchedNetwork{dials: refuseDial}
 	n := nodeOn(t, network)
