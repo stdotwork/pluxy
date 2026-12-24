@@ -83,6 +83,8 @@ const t = strings("deviceLink", {
   unreachable:
     "Nothing answered at that address. Check it, and that your home runs and this computer can reach it.",
   needsHttps: "That address is not on your home network. Use your home's https:// address or a join code.",
+  notAHome: "What answered at that address is not a pluxy home. Check the address.",
+  wentWrong: "A problem in this pluxy stopped the link.",
   codeUnreachable:
     "Your home did not answer at any address in this join code. Check that it runs and that this computer can reach it.",
   details: "Details",
@@ -99,6 +101,9 @@ const t = strings("deviceLink", {
   underWayResult:
     "The result shows here. This cannot be cancelled until your home answers or pluxy stops waiting for it.",
   tryFailed: "Linking failed {time}: {message}",
+  tryFailedAt: "Linking to {address} failed {time}: {message}",
+  askerLeft:
+    "The page or command that started it closed before your home answered. Link again, with the same join code if you used one.",
   waitingTitle: "Waiting for your home",
   waitingFor: "Waiting for {home} to approve",
   waitingHow:
@@ -145,7 +150,7 @@ interface LinkFailure {
 
 function useLinkRun(
   reload: () => void,
-  failure: (r: Reply<unknown>) => LinkFailure = (r) => ({ text: linkErrorText(r) }),
+  failure: (r: Reply<unknown>) => LinkFailure = (r) => ({ text: rawError(r) }),
 ): { error?: LinkFailure; busy: boolean; run: Run; clear(): void } {
   const { unauthorized } = useKit();
   const [error, setError] = useState<LinkFailure>();
@@ -176,28 +181,38 @@ const CODE_ENDED = {
   other: "codeEnded",
 } as const;
 
-export function linkErrorText(r: Reply<unknown>): string {
-  switch (r.error?.code) {
+const rawError = (r: Reply<unknown>): string => r.error?.message ?? `HTTP ${r.status}`;
+
+const HOME_SAYS = "the home says: ";
+
+function explained(error: { code?: string; message: string }, joins: boolean): LinkFailure {
+  const { code, message } = error;
+  switch (code) {
     case "code_ended":
-      return t(CODE_ENDED[codeEnd(r.error.message)]);
+      return { text: t(CODE_ENDED[codeEnd(message)]) };
     case "link_closed":
-      return t("closed");
+      return { text: t("closed") };
+    case "asker_left":
+      return { text: t("askerLeft") };
     case "home_unreachable":
-      return t("unreachable");
-    default:
-      return r.error?.message ?? `HTTP ${r.status}`;
+      return { text: t(joins ? "codeUnreachable" : "unreachable"), details: message };
+    case "home_refused":
+      if (message.startsWith(HOME_SAYS)) break;
+      return { text: t("notAHome"), details: message };
+    case "invalid_request":
+      if (!message.startsWith("plain http ")) break;
+      return { text: t("needsHttps"), details: message };
+    case "internal":
+    case "unavailable":
+      return { text: t("wentWrong"), details: message };
   }
+  return { text: message };
 }
 
 const linkFailure =
   (joins: boolean) =>
-  (r: Reply<unknown>): LinkFailure => {
-    if (r.error?.code === "home_unreachable")
-      return { text: t(joins ? "codeUnreachable" : "unreachable"), details: r.error.message };
-    if (r.error?.code === "invalid_request" && r.error.message.startsWith("plain http "))
-      return { text: t("needsHttps"), details: r.error.message };
-    return { text: linkErrorText(r) };
-  };
+  (r: Reply<unknown>): LinkFailure =>
+    r.error ? explained(r.error, joins) : { text: rawError(r) };
 
 function FailureDetails(props: { children: string }) {
   const p = usePrivacy();
@@ -210,10 +225,11 @@ function FailureDetails(props: { children: string }) {
 }
 
 function LinkError(props: { error: LinkFailure }) {
+  const p = usePrivacy();
   const { text, details } = props.error;
   return (
     <Notice tone="danger">
-      {text}
+      {p.text(text)}
       {details && <FailureDetails>{details}</FailureDetails>}
     </Notice>
   );
@@ -254,15 +270,20 @@ export function EndedNotice(props: { ended: LinkEnded }) {
 
 function AttemptNotice(props: { attempt: LinkAttempt }) {
   const p = usePrivacy();
-  const { started_at, ended_at, address, error } = props.attempt;
+  const { started_at, ended_at, code, error } = props.attempt;
+  const address = p.text(props.attempt.address);
   if (ended_at) {
+    const { text, details } = explained({ code, message: error ?? "" }, !address);
+    const message = p.text(text);
+    const says = address ? t("tryFailedAt", { address, message }) : t("tryFailed", { message });
     return (
       <Notice tone="warn">
-        {rich(t("tryFailed", { message: p.text(error ?? "") }), { time: <Time value={ended_at} /> })}
+        {rich(says, { time: <Time value={ended_at} /> })}
+        {details && <FailureDetails>{details}</FailureDetails>}
       </Notice>
     );
   }
-  const text = address ? t("underWay", { address: p.text(address) }) : t("underWayCode");
+  const text = address ? t("underWay", { address }) : t("underWayCode");
   return (
     <div role="status" data-part="link-under-way">
       <p>{rich(text, { time: <Time value={started_at} /> })}</p>
@@ -319,7 +340,7 @@ function NearbyHomeList(props: {
     if (n !== asked.current) return;
     if (r.status === 401) return unauthorized();
     if (r.status >= 300 || r.status === 0 || !r.body) {
-      setLook({ phase: "failed", error: linkErrorText(r) });
+      setLook({ phase: "failed", error: rawError(r) });
       report([]);
       return;
     }

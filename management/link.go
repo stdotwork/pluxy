@@ -247,14 +247,19 @@ type LinkAddress struct {
 }
 
 // LinkAttempt is this core asking a home to link, from the moment a person asked until the home
-// has the request or, with a join code, links it. EndedAt and Error are set once it failed. Address
-// is the address given, empty for a join code. It is kept in memory only.
+// has the request or, with a join code, links it. EndedAt, Code and Error are set once it failed:
+// Code is the one POST /link answers with, or LinkAskerLeft. Address is the address given, empty
+// for a join code. It is kept in memory only.
 type LinkAttempt struct {
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at,omitempty"`
 	Address   string     `json:"address,omitempty"`
+	Code      string     `json:"code,omitempty"`
 	Error     string     `json:"error,omitempty"`
 }
+
+// LinkAskerLeft is the Code of a LinkAttempt whose POST /link closed before the home answered.
+const LinkAskerLeft = "asker_left"
 
 // LinkStatus is this core's link to a home. Home's address is the one last connected through.
 // Attempt is set only while State is LinkNone.

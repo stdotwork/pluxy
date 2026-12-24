@@ -111,7 +111,7 @@ func TestALinkWhoseAskerLeftSaysSoAndTheSameCodeStillLinks(t *testing.T) {
 		t.Fatal("the link went on without the page that asked for it")
 	}
 	a := h.node.Status().Attempt
-	if a == nil || a.EndedAt == nil || a.Error != errAskerLeft.Error() {
+	if a == nil || a.EndedAt == nil || a.Code != management.LinkAskerLeft || a.Error != errAskerLeft.Error() {
 		t.Fatalf("the attempt is %+v, want it ended because its page closed", a)
 	}
 	h.answer()
@@ -130,7 +130,7 @@ func TestAFailedLinkSaysWhyAndLeavesHowTheLastLinkEnded(t *testing.T) {
 		t.Fatal("a home that takes no requests took one")
 	}
 	s := p.node.Status()
-	if s.Attempt == nil || s.Attempt.EndedAt == nil || !strings.Contains(s.Attempt.Error, "not taking link requests") || s.Ended == nil || *s.Ended != *ended {
+	if s.Attempt == nil || s.Attempt.EndedAt == nil || s.Attempt.Code != "link_closed" || !strings.Contains(s.Attempt.Error, "not taking link requests") || s.Ended == nil || *s.Ended != *ended {
 		t.Fatalf("the status is %+v with attempt %+v", s, s.Attempt)
 	}
 	if again := newNodeIn(filepath.Dir(p.node.file.path), p.node.self).Status(); again.Attempt != nil || again.Ended == nil {

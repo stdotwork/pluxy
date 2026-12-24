@@ -155,6 +155,7 @@ export interface LinkAttempt {
   started_at: string;
   ended_at?: string;
   address?: string;
+  code?: string;
   error?: string;
 }
 

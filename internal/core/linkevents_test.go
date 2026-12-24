@@ -163,6 +163,28 @@ func TestLinkChangedWhenALinkStartsAndFailsBeforeTheHomeHasIt(t *testing.T) {
 	}
 }
 
+func TestAFailedAttemptKeepsTheCodeAndReasonThatPOSTLinkAnswered(t *testing.T) {
+	setTestHome(t)
+	device, closed := startLinkCore(t), startLinkCore(t)
+	notAHome := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(notAHome.Close)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	for address, want := range map[string]string{
+		serveLink(t, closed):      "link_closed",
+		serveLink(t, device):      "conflict",
+		notAHome.URL:              "home_refused",
+		gone.URL:                  "home_unreachable",
+		"http://203.0.113.5:7589": "invalid_request",
+	} {
+		rec := manageCall(t, device.Management(), http.MethodPost, "/link", `{"address":"`+address+`"}`)
+		a := linkOf(t, device).Attempt
+		if a == nil || a.Code != want || errorCodeOf(t, rec) != want || a.Address != address || a.Error == "" {
+			t.Errorf("%s: POST /link = %d %s with attempt %+v; want %s in both", address, rec.Code, rec.Body, a, want)
+		}
+	}
+}
+
 func TestDevicesChangedWhenLinkingClosesByItselfAndWhenADeclineIsSent(t *testing.T) {
 	setTestHome(t)
 	home, device := startLinkCore(t), startLinkCore(t)

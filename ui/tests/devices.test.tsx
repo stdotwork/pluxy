@@ -41,7 +41,7 @@ import {
   timelineSpan,
 } from "../kit/pages/devices.helpers";
 import { DevicesMap, ports, rove, summaryText } from "../kit/pages/devicesMap";
-import { PrivacyState } from "../kit/privacy";
+import { PrivacyContext, PrivacyState, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
 
@@ -623,9 +623,10 @@ test("the page opened while core links says so, offers no second try, and then s
   await w.emit("link.changed");
   expect(m.text()).toContain("Linking to http://192.168.1.20:7589, started 5m ago.");
 
-  w.state.link = underWay({ ended_at: EARLIER, error: refused });
+  w.state.link = underWay({ ended_at: EARLIER, code: "link_closed", error: refused });
   await w.emit("link.changed");
-  expect(m.text()).toContain(`Linking failed 5m ago: ${refused}`);
+  expect(m.text()).toContain("Linking failed 5m ago: That pluxy is not taking link requests now.");
+  expect(m.text()).not.toContain(refused);
   expect(m.text()).toContain("Not linked");
   expect(offers()).toContain("Add a computer");
   await w.click(button(m.root, "Link to a home"));
@@ -634,6 +635,71 @@ test("the page opened while core links says so, offers no second try, and then s
   w.state.link = linked;
   await w.emit("link.changed");
   expect(m.text()).toContain("Online since 5m ago");
+});
+
+test("a failed try is explained plainly, with only a technical reason kept in Details and masked", async () => {
+  const at = "http://192.168.1.20:7589";
+  const dial =
+    "the home cannot be reached: Get http://sam:pw@192.168.1.20:7589: dial tcp: refused for sam@example.com";
+  const cases: [Partial<LinkAttempt>, string, string?][] = [
+    [
+      { code: "asker_left", error: "the page or command that started it closed" },
+      "Linking failed 5m ago: The page or command that started it closed before your home answered. Link again, with the same join code if you used one.",
+    ],
+    [{ code: "code_ended", error: "this code ran out" }, "Linking failed 5m ago: This join code ran out."],
+    [
+      { code: "invalid_request", error: "the home does not know this join code: copy all of it" },
+      "Linking failed 5m ago: the home does not know this join code: copy all of it",
+    ],
+    [
+      { code: "home_refused", error: "the home says: 16 requests wait already" },
+      "Linking failed 5m ago: the home says: 16 requests wait already",
+    ],
+    [
+      { code: "home_unreachable", error: dial },
+      "Linking failed 5m ago: Your home did not answer at any address in this join code.",
+      "dial tcp: refused",
+    ],
+    [
+      { address: at, code: "home_unreachable", error: dial },
+      `Linking to ${at} failed 5m ago: Nothing answered at that address.`,
+      "dial tcp: refused",
+    ],
+    [
+      { address: at, code: "home_refused", error: `${at} did not answer as a pluxy home: HTTP 404` },
+      `Linking to ${at} failed 5m ago: What answered at that address is not a pluxy home.`,
+      "HTTP 404",
+    ],
+    [
+      { address: at, code: "invalid_request", error: "plain http carries the link's token" },
+      `Linking to ${at} failed 5m ago: That address is not on your home network.`,
+      "carries the link's token",
+    ],
+    [
+      { code: "internal", error: "open /srv/pluxy/state/home-link.json: permission denied" },
+      "Linking failed 5m ago: A problem in this pluxy stopped the link.",
+      "permission denied",
+    ],
+  ];
+  for (const [attempt, says, reason] of cases) {
+    const w = world({
+      devices: standalone(),
+      link: underWay({ ended_at: EARLIER, ...attempt }),
+    });
+    const m = await w.mountTree(
+      <PrivacyContext.Provider value={privacyMasks(true)}>
+        <DevicesPage />
+      </PrivacyContext.Provider>,
+    );
+    expect(m.text()).toContain(says);
+    if (reason) {
+      expect(lookDetails(m.root)).toContain(reason);
+      expect(m.text().replace(lookDetails(m.root), "")).not.toContain(reason);
+    } else expect(all(m.root, "details")).toHaveLength(0);
+    expect(m.text()).not.toContain("sam@example.com");
+    expect(m.text()).not.toContain("sam:pw");
+    await m.unmount();
+  }
 });
 
 test("a form that asked keeps its fields while core says it is linking, and says a failure once", async () => {
