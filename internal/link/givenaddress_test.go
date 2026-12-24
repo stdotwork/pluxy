@@ -232,15 +232,30 @@ func noneOf(err error) func(context.Context, string) ([]netip.Addr, error) {
 	}
 }
 
+func useTLS(t *testing.T, config *tls.Config) {
+	t.Helper()
+	previous := tlsClient
+	transport := previous.Transport.(*http.Transport).Clone()
+	transport.TLSClientConfig = config
+	tlsClient = &http.Client{Transport: transport, CheckRedirect: previous.CheckRedirect}
+	t.Cleanup(func() { tlsClient = previous })
+}
+
 func TestANameIsNotShownWhileAskedOrWhenAskingFails(t *testing.T) {
 	drop := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
 	cut := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "100")
 		_, _ = io.WriteString(w, "{")
 	})
+	const certified = "example.com"
+	trusting := func(issuer *x509.Certificate) *x509.CertPool {
+		roots := x509.NewCertPool()
+		roots.AddCert(issuer)
+		return roots
+	}
 	for what, c := range map[string]struct {
 		handler      http.Handler
-		tls          bool
+		tls          func(issuer *x509.Certificate) *tls.Config
 		gone         bool
 		resolve      func(context.Context, string) ([]netip.Addr, error)
 		says, linked string
@@ -270,10 +285,17 @@ func TestANameIsNotShownWhileAskedOrWhenAskingFails(t *testing.T) {
 		"a closed home": {handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(management.Descriptor{CoreID: strings.Repeat("e", 32), Name: "other", Link: management.LinkClosed})
 		}), says: "the pluxy at that address is not taking link requests", linked: "another pluxy", code: "link_closed"},
-		"a certificate for another name": {handler: http.NotFoundHandler(), tls: true, says: "the certificate there is for another name"},
+		"a certificate for another name": {tls: func(issuer *x509.Certificate) *tls.Config {
+			return &tls.Config{RootCAs: trusting(issuer)}
+		}, says: "the certificate there is for another name"},
+		"a certificate from an unknown authority": {tls: func(*x509.Certificate) *tls.Config {
+			return &tls.Config{RootCAs: x509.NewCertPool(), ServerName: certified}
+		}, says: "the certificate there is signed by an authority this computer does not trust"},
+		"a trusted certificate for the right name": {tls: func(issuer *x509.Certificate) *tls.Config {
+			return &tls.Config{RootCAs: trusting(issuer), ServerName: certified}
+		}, says: "HTTP 404", linked: "did not answer as a pluxy home", code: "unexpected"},
 	} {
 		t.Run(what, func(t *testing.T) {
-			p := newPair(t)
 			handler := c.handler
 			if handler == nil {
 				handler = http.NotFoundHandler()
@@ -281,8 +303,9 @@ func TestANameIsNotShownWhileAskedOrWhenAskingFails(t *testing.T) {
 			srv := httptest.NewUnstartedServer(handler)
 			srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 			scheme, name := "http://", typedName+".invalid"
-			if c.tls {
+			if c.tls != nil {
 				srv.StartTLS()
+				useTLS(t, c.tls(srv.Certificate()))
 				scheme, name = "https://", "localhost"
 			} else {
 				srv.Start()
@@ -295,6 +318,7 @@ func TestANameIsNotShownWhileAskedOrWhenAskingFails(t *testing.T) {
 			if c.gone {
 				srv.Close()
 			}
+			p := newPair(t)
 			p.node.resolve = func(context.Context, string) ([]netip.Addr, error) {
 				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 			}
