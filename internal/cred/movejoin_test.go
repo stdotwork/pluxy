@@ -30,14 +30,6 @@ func homeWithJane(t *testing.T) *Manager {
 	return m
 }
 
-func change(t *testing.T, m *Manager, id string, f func(*Record)) {
-	t.Helper()
-	r, _ := m.Record(id)
-	if _, err := m.store.Update(id, r.Registration, r.Version, f); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestAMoveOfAnAccountTheHomeHasKeepsTheSignInThatWorks(t *testing.T) {
 	used := func(p *fakeProvider) { p.used = map[string]bool{"refresh-device": true} }
 	for name, c := range map[string]struct {
