@@ -44,6 +44,14 @@ test("the same read asked twice in one turn is one request, and both callers get
   expect((await other).body).toBe("state");
 });
 
+test("callers that asked together hold the very same reply, so none may change it", async () => {
+  const { host, asked } = world();
+  const replies = Promise.all([host.call("GET", "/accounts"), host.call("GET", "/accounts")]);
+  asked[0]?.answer({ accounts: [] });
+  const [a, b] = await replies;
+  expect(b).toBe(a);
+});
+
 test("a read asked in a later turn is a new request, even while the first still waits", async () => {
   const { host, asked } = world();
   const before = host.call("GET", "/accounts");
