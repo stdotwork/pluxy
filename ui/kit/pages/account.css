@@ -281,10 +281,8 @@
 
   .account-limit-name {
     min-width: 0;
-    overflow: hidden;
     font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .account-limit-note {

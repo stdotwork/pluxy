@@ -173,7 +173,7 @@
 
   .hq-seats {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14.5rem), 1fr));
     gap: calc(var(--b-s) * 4) calc(var(--b-s) * 7);
     min-width: 0;
   }

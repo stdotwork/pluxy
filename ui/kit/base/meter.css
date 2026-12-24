@@ -24,12 +24,10 @@
 
   .b-meter-label {
     grid-area: label;
-    overflow: hidden;
+    overflow-wrap: anywhere;
     color: var(--px-color-text);
     font-size: 13px;
     line-height: 18px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .b-meter-bar {
@@ -84,12 +82,10 @@
 
   .b-meter-reset {
     grid-area: reset;
-    justify-self: end;
-    max-width: 100%;
-    overflow: hidden;
+    margin-inline-start: auto;
     color: var(--px-color-text-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    text-align: end;
+    overflow-wrap: anywhere;
   }
 
   .b-meter-reset > .b-meter-label {
@@ -99,9 +95,11 @@
   }
 
   .b-meter[data-stacked] {
-    grid-template-columns: minmax(0, auto) minmax(0, 1fr);
-    grid-template-areas:
-      "bar bar"
-      "value reset";
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .b-meter[data-stacked] .b-meter-bar {
+    flex: 1 0 100%;
   }
 }
