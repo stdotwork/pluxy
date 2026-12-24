@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Account, type ActiveRequest, isRoutePlan, type RoutePlan, type RouteStep } from "../api";
 import type { UsageGroup } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
-import { isUnanswered, useRefreshSource, useTurned } from "../refresh";
+import { isUnanswered, useNewestRead, useRefreshSource, useTurned } from "../refresh";
 import { useCoreEvents, useKit, usePoll } from "../ui";
 import { finishedEvent, useRunning } from "./requestsLive";
 
@@ -71,13 +71,11 @@ export function useTurns(
   const [plans, setPlans] = useState<RoutePlan[]>([]);
   const names = modelsAsked(models).join("\n");
   const state = standing(accounts);
-  const latest = useRef(0);
-  const newest = useRef<Promise<boolean>>(undefined);
-  const readPlans = async (): Promise<boolean> => {
-    const mine = ++latest.current;
+  const newest = useNewestRead();
+  const readPlans = async (isNewest: () => boolean): Promise<boolean> => {
     const asked = names ? names.split("\n") : [];
     const replies = await Promise.all(asked.map((name) => api.route(name).catch(() => undefined)));
-    if (mine !== latest.current) return newest.current ?? false;
+    if (!isNewest()) return false;
     setPlans((had) =>
       replies.flatMap((r, i) => {
         const body: unknown = r?.body;
@@ -87,16 +85,11 @@ export function useTurns(
     );
     return !replies.some(isUnanswered);
   };
-  const read = () => {
-    newest.current = readPlans();
-    return newest.current;
-  };
+  const read = () => newest.start(readPlans);
   useRefreshSource(read);
   useEffect(() => {
     void read();
-    return () => {
-      latest.current++;
-    };
+    return newest.drop;
   }, [names, state]);
   usePoll(read, TURNS_POLL_MS, names !== "");
   return useMemo(() => turnsOf(plans), [plans]);

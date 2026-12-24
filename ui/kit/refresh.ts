@@ -157,6 +157,38 @@ export function useRefreshSource(read: RefreshRead, at?: number): void {
   useLayoutEffect(() => () => hub?.dropSource(latest), [hub]);
 }
 
+export interface NewestRead {
+  start(read: (isNewest: () => boolean) => Promise<boolean>): Promise<boolean>;
+  drop(): void;
+}
+
+export function createNewestRead(): NewestRead {
+  let newest: object | undefined;
+  let reading: Promise<boolean> | undefined;
+  return {
+    start(read) {
+      const mine = {};
+      newest = mine;
+      const settled = (async () => {
+        const ok = await read(() => newest === mine);
+        if (newest === mine) return ok;
+        return newest === undefined || reading === undefined ? true : reading;
+      })();
+      reading = settled;
+      return settled;
+    },
+    drop() {
+      newest = undefined;
+      reading = undefined;
+    },
+  };
+}
+
+export function useNewestRead(): NewestRead {
+  const [read] = useState(createNewestRead);
+  return read;
+}
+
 export interface Settling {
   wait(turn: number): Promise<boolean>;
   settle(turn: number, ok: boolean): void;

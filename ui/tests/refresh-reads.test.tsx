@@ -7,8 +7,10 @@ import { ConfigPage } from "../kit/pages/config";
 import { LogsPage } from "../kit/pages/logs";
 import { useToolsState } from "../kit/pages/tools";
 import { useTurns } from "../kit/pages/turns";
+import { UsagePage } from "../kit/pages/usage";
 import { forgetWindows, useWindows, WINDOWS_PER_VIEW, type Windows } from "../kit/parts/hooks";
 import {
+  createNewestRead,
   createRefreshHub,
   REFRESH_WAIT_MS,
   RefreshContext,
@@ -226,6 +228,58 @@ test("a model no account serves any more leaves the turn order without failing t
   await page.refresh();
   expect(page.phase()).toBe("done");
   expect(turns).toBe(0);
+});
+
+const leaving: [string, () => ComponentChildren][] = [
+  [
+    "the turn order",
+    () => {
+      const models = usedModels("sonnet");
+      const list = accounts(1);
+      const Probe = () => {
+        useTurns(models, list);
+        return null;
+      };
+      return <Probe />;
+    },
+  ],
+  ["the usage", () => <UsagePage />],
+];
+for (const [what, probe] of leaving)
+  test(`leaving a page while it reads ${what} throws nothing`, async () => {
+    const thrown: unknown[] = [];
+    const note = (reason: unknown) => thrown.push(reason);
+    process.on("unhandledRejection", note);
+    const slow = Promise.withResolvers<Reply<unknown>>();
+    const page = await mountPage(() => slow.promise, probe());
+    expect(page.calls.length).toBeGreaterThan(0);
+    await page.unmount();
+    unmounts.pop();
+    slow.resolve(down);
+    await new Promise((done) => setTimeout(done));
+    process.off("unhandledRejection", note);
+    expect(thrown).toEqual([]);
+  });
+
+test("a read that a newer one replaced ends as the newer one does", async () => {
+  const newest = createNewestRead();
+  const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const read = (done: Promise<void>, ok: boolean) => async (isNewest: () => boolean) => {
+    await done;
+    return isNewest() && ok;
+  };
+  const old = newest.start(read(first.promise, true));
+  const next = newest.start(read(second.promise, false));
+  first.resolve();
+  second.resolve();
+  expect(await Promise.all([old, next])).toEqual([false, false]);
+  const left = newest.start(read(Promise.resolve(), true));
+  newest.drop();
+  expect(await left).toBe(true);
+  const dropped = newest.start(read(Promise.resolve(), true));
+  newest.drop();
+  const after = newest.start(read(Promise.resolve(), false));
+  expect(await Promise.all([dropped, after])).toEqual([false, false]);
 });
 
 const file = (content: string): Reply<unknown> => ({

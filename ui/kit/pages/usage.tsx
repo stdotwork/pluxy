@@ -6,7 +6,7 @@ import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { keyName, Phases, ProviderMark, providerColour, providerName, timeTaken, useNaming } from "../parts";
 import { exactMoney, money } from "../parts/cost";
-import { usePageRefresh, useRefreshSource } from "../refresh";
+import { useNewestRead, usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { type Loaded, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -147,16 +147,14 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
     error?: string;
   }>();
   const [loading, setLoading] = useState(true);
-  const run = useRef(0);
   const queryRef = useRef(query);
   queryRef.current = query;
-  const newest = useRef<Promise<boolean>>(undefined);
-  const read = useCallback(async (): Promise<boolean> => {
-    const mine = ++run.current;
+  const newest = useNewestRead();
+  const read = async (isNewest: () => boolean): Promise<boolean> => {
     const asked = queryRef.current;
     setLoading(true);
     const r = await api.usage(asked);
-    if (mine !== run.current) return newest.current ?? false;
+    if (!isNewest()) return false;
     setLoading(false);
     if (r.status === 401) {
       unauthorized();
@@ -169,17 +167,12 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
         : { query: asked, phase: "failed", data: s?.query === asked ? s.data : undefined, error },
     );
     return error === undefined;
-  }, [api, unauthorized]);
-  const load = useCallback(() => {
-    newest.current = read();
-    return newest.current;
-  }, [read]);
+  };
+  const load = useCallback(() => newest.start(read), [api, unauthorized, newest]);
   useRefreshSource(load);
   useEffect(() => {
     void load();
-    return () => {
-      run.current++;
-    };
+    return newest.drop;
   }, [query]);
   usePoll(load, 60_000);
   const due = useRef<ReturnType<typeof setTimeout>>(undefined);
