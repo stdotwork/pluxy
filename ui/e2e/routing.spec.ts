@@ -532,11 +532,10 @@ for (const appearance of ["light", "dark"] as const) {
 
     const textParts = page.locator(
       [
-        ".order-provider-meta",
-        ".order-provider-count",
+        ".order-provider .serving-words",
+        ".order-provider .al-head",
         ".order-tier-priority",
-        ".order-row .account-word",
-        ".order-row .b-meter-label",
+        '.order-row [data-part="state-chip"]',
         ".order-row .b-meter-value",
         ".order-row .b-meter-reset",
       ].join(", "),
@@ -553,21 +552,21 @@ for (const appearance of ["light", "dark"] as const) {
     const opacities = await page.evaluate(() => ({
       order: getComputedStyle(document.querySelector(".order") as Element).opacity,
       meter: getComputedStyle(document.querySelector(".order .b-meter-bar") as Element).opacity,
-      accountMark: getComputedStyle(document.querySelector(".order .account-mark") as Element).opacity,
+      stateDot: getComputedStyle(document.querySelector(".order .b-chip-dot") as Element).opacity,
       providerMark: getComputedStyle(
-        document.querySelector(".order-provider-head > .provider-mark") as Element,
+        document.querySelector(".order .al-section-head > .provider-mark") as Element,
       ).opacity,
     }));
     expect(opacities).toEqual({
       order: "1",
       meter: "0.6",
-      accountMark: "0.6",
+      stateDot: "0.6",
       providerMark: "0.6",
     });
   });
 }
 
-test("Clear cooldown shares the same quiet button border as Turn on", async ({ page }) => {
+test("Try again now shares the same quiet button border as Turn on", async ({ page }) => {
   const until = new Date(Date.now() + 10 * 60_000).toISOString();
   await page.route("**/v0/management/accounts", (route) =>
     route.request().method() === "GET"
@@ -602,7 +601,7 @@ test("Clear cooldown shares the same quiet button border as Turn on", async ({ p
       : route.fallback(),
   );
   await open(page);
-  const clear = page.getByRole("button", { name: "Clear cooldown: cooling-1", exact: true });
+  const clear = page.getByRole("button", { name: "Try again now: cooling-1", exact: true });
   const turnOn = page.getByRole("button", { name: "Turn on: paused-1", exact: true });
   await expect(clear).toBeVisible();
   await expect(turnOn).toBeVisible();
@@ -646,8 +645,8 @@ for (const size of [
     ).toBe(true);
     const box = await arrow(page, LONG, "down").boundingBox();
     expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(24);
-    await expect(row(page, LONG).locator(".account-name")).toHaveAttribute("title", LONG);
-    await expect(row(page, LONG).locator('[data-part="account-row"]')).toBeVisible();
+    await expect(row(page, LONG).locator(".al-name")).toHaveAttribute("title", LONG);
+    await expect(row(page, LONG).locator(".al-name")).toBeVisible();
   });
 }
 

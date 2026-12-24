@@ -69,10 +69,13 @@ async function openStaleAccount(page: Page, theme: string, appearance: (typeof A
   await openPanel(page, core, "/panel/#/accounts/alpha-1");
   await signIn(page, core);
   await expect(page.locator('[data-part="account-opening"]')).toBeVisible();
-  await expect(page.locator(".account-limit-pace").first()).toBeVisible();
   await page.clock.runFor(10_500);
   await expect(page.locator('[data-part="account-page"][data-stale]')).toBeVisible();
 }
+
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
 
 for (const theme of THEMES) {
   for (const appearance of APPEARANCES) {
@@ -91,11 +94,10 @@ for (const theme of THEMES) {
           ".account-limit .b-meter-label",
           ".account-limit .b-meter-value",
           ".account-limit .b-meter-reset",
-          ".account-limit-pace",
           ".account-read",
           ".account-week-summary strong",
-          ".account-bar-name",
-          ".account-bar-count",
+          ".account-week-name",
+          ".account-week-count",
           ".account-about dt",
           ".account-about dd",
         ].join(", "),
@@ -113,9 +115,8 @@ for (const theme of THEMES) {
         fade: getComputedStyle(document.querySelector(".account-fade") as Element).opacity,
         mark: getComputedStyle(document.querySelector(".account-hero .provider-mark") as Element).opacity,
         limitBar: getComputedStyle(document.querySelector(".account-limit .b-meter-bar") as Element).opacity,
-        weekBar: getComputedStyle(document.querySelector(".account-bar-track") as Element).opacity,
       }));
-      expect(opacities).toEqual({ fade: "1", mark: "0.6", limitBar: "0.6", weekBar: "0.6" });
+      expect(opacities).toEqual({ fade: "1", mark: "0.6", limitBar: "0.6" });
     });
 
     test(`waiting header reason text is readable on the warning band: ${name}`, async ({ page }) => {

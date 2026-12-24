@@ -1,157 +1,147 @@
-import { clockText, LinkButton, Meter, PlanPill, TIER_STEPS } from "../base";
+import type { Account } from "../api";
+import { clockText, Meter } from "../base";
 import { Icon } from "../icons";
-import { ProviderMark, providerName } from "../parts";
+import { billingWord, ProviderMark } from "../parts";
 import { strings } from "../strings";
-import { glanceOf, type Member, type Provider, type ProviderGlance, windowGlance } from "./home.helpers";
+import { providerAccountsHash } from "./accounts.helpers";
+import { glanceOf, type Provider, type ProviderGlance, type Seat, type Seats, seatsOf } from "./home.helpers";
+import { SignInLinks } from "./notSignedIn";
+import { ServingWords } from "./servingWords";
+import { nextOf, placesOf, type Turns } from "./turns";
 
 const t = strings("home.quota", {
-  title: "Quota",
-  accounts: "Accounts",
-  servingOf: "{serving} of {total} serving",
-  count: { one: "1 account", other: "{n} accounts" },
-  outUntil: "Out until {when}",
-  out: "Out",
-  off: "Turned off",
-  payPerUse: "Pay per use",
-  quotaOnly: "Quota only",
-  noLimits: "No limits reported",
-  noAccount: "No account",
-  signIn: "Sign in",
-  signInTo: "Sign in to {provider}",
+  title: "Accounts",
+  all: "All accounts",
+  now: "In use",
+  next: "Next",
+  nextFor: "Next for {model}",
+  back: "back {when}",
+  unknown: "Quota not known",
+  more: "{n} more",
+  moreWith: "{more}: {parts}",
+  restServing: "{n} serving",
+  restOut: "{n} out",
+  restUnchecked: "{n} not checked",
 });
 
-const rank = (m: Member) => (m.plan?.step ? TIER_STEPS.indexOf(m.plan.step) : TIER_STEPS.length);
-
-function TopPlan(props: { members: Member[] }) {
-  const top = props.members
-    .filter((m) => m.plan && m.condition.group !== "off")
-    .sort((a, b) => rank(a) - rank(b))[0]?.plan;
-  return top ? <PlanPill name={top.name} step={top.step} about={top.about} /> : null;
-}
-
-function Meta(props: { glance: ProviderGlance }) {
-  const g = props.glance;
-  if (g.state === "watch") return <span class="hq-meta">{t("quotaOnly")}</span>;
-  if (g.state === "off") return <span class="hq-meta">{t("off")}</span>;
-  const total = g.counted;
-  if (g.serving < total)
-    return (
-      <span class="hq-meta" data-short="">
-        {t("servingOf", { serving: g.serving, total })}
-      </span>
-    );
-  return <span class="hq-meta">{t("count", { count: total, n: total })}</span>;
-}
-
-function Windows(props: { glance: ProviderGlance; now: number }) {
-  const { glance: g, now } = props;
-  const pools = g.main.length > 0 ? g.main : g.watched;
-  const pool = pools.find((p) => p.windows.length > 0);
-  if (g.provider.out) {
-    const back = g.provider.back;
-    return (
-      <span class="hq-windows">
-        <Meter
-          now={now}
-          note={back !== undefined && back > now ? t("outUntil", { when: clockText(back, now) }) : t("out")}
-          tone="danger"
-          resetsAt={back}
-        />
-      </span>
-    );
-  }
-  if (!pool) {
-    const keys = pools.length > 0 && pools.every((p) => p.access === "key");
-    return (
-      <span class="hq-windows">
-        <span class="hq-none">{keys ? t("payPerUse") : g.state === "off" ? "" : t("noLimits")}</span>
-      </span>
-    );
-  }
+function SeatLine(props: { seat: Seat; model?: string; now: number }) {
+  const { seat, now } = props;
+  const { member } = seat;
   return (
-    <span class="hq-windows">
-      {pool.windows.map((w) => {
-        const glance = windowGlance(w, now);
-        return (
-          <Meter key={w.seconds} label={w.label} left={glance.left} resetsAt={glance.resetsAt} now={now} />
-        );
-      })}
+    <span
+      class="hq-seat"
+      data-part="home-account"
+      data-condition={member.condition.kind}
+      data-turn={seat.turn}
+    >
+      <span class="hq-seat-head">
+        <span class="hq-seat-name" title={member.name}>
+          {member.name}
+        </span>
+        {seat.turn === "now" && (
+          <span class="hq-turn" data-turn="now">
+            {t("now")}
+          </span>
+        )}
+        {seat.turn === "next" && (
+          <span class="hq-turn" title={props.model && t("nextFor", { model: props.model })}>
+            {t("next")}
+          </span>
+        )}
+      </span>
+      {seat.left !== undefined ? (
+        <Meter stacked left={seat.left} resetsAt={seat.resetsAt} now={now} label={seat.label} />
+      ) : (
+        <span class="hq-word">
+          {seat.word ?? (seat.access ? billingWord(seat.access) : t("unknown"))}
+          {seat.back !== undefined && seat.back > now && (
+            <span class="hq-back-time">{t("back", { when: clockText(seat.back, now) })}</span>
+          )}
+        </span>
+      )}
     </span>
   );
 }
 
-function ProviderRow(props: { glance: ProviderGlance; now: number }) {
-  const g = props.glance;
-  const members = [...g.main, ...g.watched].flatMap((p) => p.members);
+function restWords(rest: NonNullable<Seats["rest"]>): string {
+  const parts = [
+    rest.serving > 0 && t("restServing", { n: rest.serving }),
+    rest.waiting > 0 && t("restOut", { n: rest.waiting }),
+    rest.unchecked > 0 && t("restUnchecked", { n: rest.unchecked }),
+  ].filter((x) => x !== false);
+  const more = t("more", { n: rest.count });
+  return parts.length > 0 ? t("moreWith", { more, parts: parts.join(", ") }) : more;
+}
+
+function ProviderRow(props: {
+  glance: ProviderGlance;
+  turns?: Turns;
+  inUse: (a: Account) => boolean;
+  now: number;
+}) {
+  const { glance: g, turns, now } = props;
+  const using = new Set(g.members.filter((m) => props.inUse(m.account)).map((m) => m.account.id));
+  const seats = seatsOf(g, {
+    places: placesOf(turns),
+    next: nextOf(turns, (id) => using.has(id)),
+    inUse: (a) => using.has(a.id),
+  });
   return (
     <li>
       <a
         class="hq-row"
-        href="#/accounts"
+        href={providerAccountsHash(g.provider.extension)}
         data-part="home-provider"
         data-provider={g.provider.extension}
         data-state={g.state}
       >
         <ProviderMark extension={g.provider.extension} />
         <span class="hq-id">
-          <span class="hq-name">
-            {g.provider.name}
-            <TopPlan members={members} />
-          </span>
-          <Meta glance={g} />
+          <span class="hq-name">{g.provider.name}</span>
+          <ServingWords glance={g} now={now} />
         </span>
-        <Windows glance={g} now={props.now} />
+        <span class="hq-seats">
+          {seats.shown.map((seat) => (
+            <SeatLine key={seat.member.account.id} seat={seat} model={turns?.model} now={now} />
+          ))}
+          {seats.rest && <span class="hq-rest">{restWords(seats.rest)}</span>}
+        </span>
       </a>
     </li>
   );
 }
 
-function Unsigned(props: { id: string }) {
-  const name = providerName(props.id);
-  return (
-    <li>
-      <div class="hq-row" data-part="not-signed-in-row" data-extension={props.id} data-state="none">
-        <ProviderMark extension={props.id} />
-        <span class="hq-id">
-          <span class="hq-name">{name}</span>
-          <span class="hq-meta">{t("noAccount")}</span>
-        </span>
-        <span class="hq-windows">
-          <span class="hq-action">
-            <LinkButton
-              size="small"
-              href={`#/add-account?provider=${encodeURIComponent(props.id)}`}
-              label={t("signInTo", { provider: name })}
-            >
-              {t("signIn")}
-            </LinkButton>
-          </span>
-        </span>
-      </div>
-    </li>
-  );
-}
-
-export function QuotaList(props: { providers: Provider[]; unsigned: readonly string[]; now: number }) {
-  const glances = props.providers
-    .map((p) => glanceOf(p, props.now))
-    .sort((a, b) => a.provider.name.localeCompare(b.provider.name));
+export function QuotaList(props: {
+  providers: Provider[];
+  unsigned: readonly string[];
+  turns: ReadonlyMap<string, Turns>;
+  inUse: (a: Account) => boolean;
+  now: number;
+}) {
   return (
     <section class="home-quota" data-part="home-quota" aria-label={t("title")}>
       <header class="home-section-head">
         <h2 class="home-section-title">{t("title")}</h2>
         <a class="home-section-link" href="#/accounts">
-          {t("accounts")}
+          {t("all")}
           <Icon name="chevron" size={12} />
         </a>
       </header>
       <ul class="hq-list">
-        {glances.map((g) => (
-          <ProviderRow key={g.provider.extension} glance={g} now={props.now} />
+        {props.providers.map((provider) => (
+          <ProviderRow
+            key={provider.extension}
+            glance={glanceOf(provider)}
+            turns={props.turns.get(provider.extension)}
+            inUse={props.inUse}
+            now={props.now}
+          />
         ))}
-        {props.unsigned.map((id) => (
-          <Unsigned key={id} id={id} />
-        ))}
+        {props.unsigned.length > 0 && (
+          <li>
+            <SignInLinks services={props.unsigned} />
+          </li>
+        )}
       </ul>
     </section>
   );

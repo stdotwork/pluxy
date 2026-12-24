@@ -17,14 +17,6 @@ const t = strings("activity.chips", {
   nothing: "Nothing matches",
 });
 
-export function WordChip(props: { tone?: "danger"; title?: string; children: ComponentChildren }) {
-  return (
-    <span class="word-chip" data-part="word-chip" data-tone={props.tone} title={props.title}>
-      {props.children}
-    </span>
-  );
-}
-
 export function FilterChip(props: {
   kind: string;
   name: string;

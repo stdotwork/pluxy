@@ -183,6 +183,14 @@ export function DevicesPage() {
     else if (added.current && document.activeElement === document.body) addButton.current?.focus();
   }, [adding]);
   const view = state.data;
+  const mode = view && devicesMode(view.devices, view.link);
+  const wasHome = useRef(false);
+  const focused = document.activeElement;
+  useEffect(() => {
+    const focusLost = focused && !focused.isConnected && document.activeElement === document.body;
+    if (wasHome.current && focusLost) addButton.current?.focus();
+    wasHome.current = mode?.kind === "home";
+  });
   const onRemoved = (r: DeviceRemoved) => {
     if (r.keys && r.keys.length > 0) return setRemoved(r);
     setRemoved(undefined);
@@ -196,7 +204,7 @@ export function DevicesPage() {
         {notTold && (
           <NotToldNotice home={notTold} dismiss={() => setNotTold(undefined)} dismissLabel={t("dismiss")} />
         )}
-        {!view ? (
+        {!view || !mode ? (
           <div class="setting-group-card" data-part="setting-card">
             {state.phase === "failed" ? (
               <StatePane
@@ -211,7 +219,7 @@ export function DevicesPage() {
           </div>
         ) : (
           <DevicesBody
-            mode={devicesMode(view.devices, view.link)}
+            mode={mode}
             devices={view.devices}
             link={view.link}
             reload={state.reload}

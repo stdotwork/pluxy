@@ -70,7 +70,9 @@ function measure(page: Page): Promise<Fit[]> {
       .map((el) => {
         const box = el.getBoundingClientRect();
         const shown = [...el.childNodes].filter((n) =>
-          n instanceof Element ? !n.classList.contains("sr-only") : (n.textContent ?? "").trim() !== "",
+          n instanceof Element
+            ? !n.classList.contains("sr-only") && n.getClientRects().length > 0
+            : (n.textContent ?? "").trim() !== "",
         );
         const rects = shown.map((n) => {
           const range = document.createRange();
@@ -120,7 +122,7 @@ async function expectWhole(page: Page, where: string, shows?: RegExp) {
 }
 
 async function expectAligned(page: Page) {
-  const positions = await page.locator(".accounts-pool:has(> .al-rows[data-headed])").evaluateAll((groups) =>
+  const positions = await page.locator(".al-section:has(> .al-rows[data-headed])").evaluateAll((groups) =>
     groups.map((group) => {
       const edges = (selector: string) =>
         [...group.querySelectorAll(selector)].slice(0, 2).map((el) => {

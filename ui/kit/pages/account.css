@@ -14,9 +14,7 @@
   }
 
   .account-page[data-stale] .account-hero .provider-mark,
-  .account-page[data-stale] .account-limit .b-meter-bar,
-  .account-page[data-stale] .account-bar-track,
-  .account-page[data-stale] .account-week-split {
+  .account-page[data-stale] .account-limit .b-meter-bar {
     opacity: 0.6;
   }
 
@@ -251,9 +249,19 @@
   .account-limits {
     display: grid;
     overflow: hidden;
+  }
+
+  .account-card,
+  .account-limits {
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--px-shape-radius-card);
     background: var(--px-color-card);
+  }
+
+  .account-section p.account-quiet {
+    padding: calc(var(--s) * 3) calc(var(--s) * 4);
+    color: var(--px-color-text-muted);
+    font-size: 13px;
   }
 
   .account-limits > * + * {
@@ -268,30 +276,18 @@
   }
 
   .account-limit .b-meter {
-    grid-template-columns: minmax(10rem, 16rem) minmax(4rem, 1fr) 3.25ch 5.5ch;
-  }
-
-  .account-limit .b-meter-label {
-    color: var(--px-color-text);
-    font-size: 13px;
+    grid-template-columns: minmax(0, min(16rem, 40%)) minmax(0, auto) minmax(0, 1fr);
   }
 
   .account-limit-name {
     min-width: 0;
-    overflow: hidden;
     font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
-  .account-limit-pace,
-  .account-limit-note {
-    padding-inline-start: calc(min(16rem, 40%) + var(--s) * 2);
-  }
-
-  .account-limit-pace,
   .account-limit-note {
     margin: 0;
+    padding-inline-start: calc(min(16rem, 40%) + var(--s) * 2);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
     line-height: 16px;
@@ -414,7 +410,9 @@
   }
 
   .account-use-card {
+    display: grid;
     gap: calc(var(--s) * 2);
+    padding: calc(var(--s) * 1.5) calc(var(--s) * 4) calc(var(--s) * 3);
   }
 
   .account-use-aside {
@@ -545,27 +543,17 @@
     .account-fact {
       grid-template-columns: minmax(0, 1fr);
     }
-
-    .account-hero {
-      padding: calc(var(--s) * 4);
-    }
-
-    .account-hero > .provider-mark {
-      width: 40px;
-      height: 40px;
-    }
-
-    .account-hero > .provider-mark svg {
-      width: 22px;
-      height: 22px;
-    }
   }
 
   .account-columns {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-    gap: calc(var(--s) * 4);
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: calc(var(--s) * 5) calc(var(--s) * 4);
     align-items: start;
+  }
+
+  .account-columns:has(> :only-child) {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   @container (max-width: 52em) {
@@ -574,19 +562,11 @@
     }
   }
 
-  .account-week-card {
-    gap: calc(var(--s) * 4);
-  }
-
-  .account-week-figure {
-    display: grid;
-    gap: calc(var(--s) * 2.5);
-  }
-
   .account-week-summary {
+    padding: calc(var(--s) * 3) calc(var(--s) * 4);
     color: var(--px-color-text-muted);
-    font-size: calc(var(--px-font-size) - 1px);
-    line-height: 32px;
+    font-size: 13px;
+    line-height: 18px;
   }
 
   .account-week-summary strong {
@@ -594,134 +574,33 @@
     font-weight: var(--px-font-weight-strong);
   }
 
-  .account-week-total {
-    margin-inline-end: 2px;
-    font-size: var(--px-font-size-display);
-    letter-spacing: -0.02em;
-  }
-
-  .account-week-split {
-    display: block;
-    height: 6px;
-    overflow: hidden;
-    border-radius: var(--px-shape-radius-pill);
-    background: color-mix(in srgb, var(--px-tone-bad) 70%, transparent);
-  }
-
-  .account-week-ok {
-    display: block;
-    height: 100%;
-    background: var(--px-tone-good);
-  }
-
   .account-week-models {
-    display: grid;
-    gap: calc(var(--s) * 2.5);
-  }
-
-  .account-micro {
-    margin: 0;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    font-weight: var(--px-font-weight-medium);
-  }
-
-  .account-bars {
-    display: grid;
-    gap: calc(var(--s) * 2.5);
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .account-bar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: calc(var(--s) * 1.25) calc(var(--s) * 3);
-    font-size: var(--px-font-size-small);
+  .account-week-model {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--s) * 3);
+    min-height: 44px;
+    padding-inline: calc(var(--s) * 4);
+    border-top: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-card-border) 70%, transparent);
+    font-size: 13px;
   }
 
-  .account-bar-name {
+  .account-week-name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .account-bar-count {
+  .account-week-count {
     color: var(--px-color-text-muted);
     font-variant-numeric: tabular-nums;
-  }
-
-  .account-bar-track {
-    grid-column: 1 / -1;
-    height: 6px;
-    overflow: hidden;
-    border-radius: var(--px-shape-radius-pill);
-    background: var(--px-quota-track);
-  }
-
-  .account-bar-fill {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: color-mix(in srgb, var(--b-colour) var(--px-quota-bar-strength), transparent);
-  }
-
-  .account-requests {
-    margin-inline: calc(var(--px-size-card-padding) * -1);
-    margin-bottom: calc(var(--px-size-card-padding) * -1);
-    border-top: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 60%, transparent);
-  }
-
-  .account-requests .request-row:last-child {
-    border-bottom: 0;
-  }
-
-  .account-requests :is(.request-line, .request-detail) {
-    padding-inline: var(--px-size-card-padding);
-  }
-
-  .account-requests .request-line {
-    grid-template-columns: minmax(11ch, max-content) minmax(0, 1fr) 7ch auto 16px;
-  }
-
-  .account-requests :is(.request-account, .request-key, .request-tokens) {
-    display: none;
-  }
-
-  .account-latest-card {
-    container: account-latest / inline-size;
-  }
-
-  @container account-latest (max-width: 26rem) {
-    .account-requests .request-line {
-      grid-template-columns: minmax(0, 1fr) auto 16px;
-      row-gap: 2px;
-      padding-block: calc(var(--s) * 2);
-    }
-
-    .account-requests .request-model {
-      grid-area: 1 / 1;
-    }
-
-    .account-requests .request-time {
-      grid-area: 2 / 1;
-      color: var(--px-color-text-muted);
-    }
-
-    .account-requests .request-result {
-      grid-area: 1 / 2;
-      justify-self: end;
-    }
-
-    .account-requests .request-taken {
-      grid-area: 2 / 2;
-      justify-self: end;
-    }
-
-    .account-requests .request-chevron {
-      grid-area: 1 / 3 / 3 / 4;
-    }
   }
 
   .account-failed {
@@ -731,10 +610,6 @@
     gap: calc(var(--s) * 2);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
-  }
-
-  .account-week-none {
-    color: var(--px-color-text-muted);
   }
 
   .account-more.card {
@@ -919,11 +794,11 @@
 
   @media (max-width: 640px) {
     .account-limit .b-meter {
-      grid-template-columns: minmax(0, 1fr) 3.25ch 5.5ch;
+      grid-template-columns: minmax(0, auto) minmax(0, 1fr);
       grid-template-areas:
-        "label label label"
-        "bar value reset";
-      row-gap: calc(var(--s) * 1.5);
+        "label label"
+        "bar bar"
+        "value reset";
     }
 
     .account-limit-pace,

@@ -970,6 +970,96 @@ test("a listen address that applied at once names what else needs the new addres
   );
 });
 
+const OUTSIDE =
+  "Programs pluxy cannot update itself, such as T3 Code on another computer, need the new address";
+const copies = (root: FakeNode) =>
+  all(root, "button")
+    .map((b) => attribute(b, "aria-label") ?? "")
+    .filter((name) => name.startsWith("Copy "));
+const heardAt = (listen: string, ...urls: string[]): Reply<unknown> => ({
+  status: 200,
+  body: {
+    methods: [
+      {
+        id: "local",
+        label: "Local network",
+        state: urls.length ? "reachable" : "loopback",
+        notes: [],
+        addresses: urls.map((url) => ({ url, kind: "home" })),
+        peers: [],
+        detail: { listen, scheme: "http" },
+      },
+    ],
+  },
+});
+
+for (const listen of ["0.0.0.0:9001", ":9001", "[::]:9001"]) {
+  test(`listening on ${listen} names and copies the addresses pluxy reports, not that one`, async () => {
+    let running = "127.0.0.1:8317";
+    const w = world((c) => {
+      if (c.method === "PATCH") {
+        running = listen;
+        return { status: 200, body: { ...SETTINGS, listen } };
+      }
+      if (c.path !== "/network") return undefined;
+      return running === listen
+        ? heardAt(listen, "http://100.101.1.2:9001", "http://192.168.1.20:9001")
+        : heardAt(running);
+    });
+    const { root } = await w.network();
+    await type(listenField(root), listen);
+    await enter(listenField(root));
+    await settle();
+    expect(root.textContent).toContain(`${OUTSIDE}: http://100.101.1.2:9001`);
+    expect(copies(root)).toEqual(["Copy http://100.101.1.2:9001", "Copy http://192.168.1.20:9001"]);
+  });
+
+  test(`${listen} waiting for a restart offers no address, as pluxy reports only the old one's`, async () => {
+    const running = "192.168.1.20:8317";
+    const w = world(
+      (c) => {
+        if (c.method === "PATCH")
+          return { status: 200, body: { ...SETTINGS, listen: running, listen_after_restart: listen } };
+        return c.path === "/network" ? heardAt(running, `http://${running}`) : undefined;
+      },
+      undefined,
+      false,
+      { settings: { listen: running } },
+    );
+    const { root } = await w.network();
+    await type(listenField(root), listen);
+    await enter(listenField(root));
+    await settle();
+    expect(root.textContent).toContain(`${OUTSIDE}.`);
+    expect(copies(root)).toEqual([`Copy ${running}`]);
+  });
+}
+
+test("addresses pluxy cannot report leave the notice without one", async () => {
+  const listen = "0.0.0.0:9001";
+  const w = world((c) => (c.method === "PATCH" ? { status: 200, body: { ...SETTINGS, listen } } : undefined));
+  const { root } = await w.network();
+  await type(listenField(root), listen);
+  await enter(listenField(root));
+  expect(root.textContent).toContain(`${OUTSIDE}.`);
+  expect(copies(root)).toEqual([]);
+});
+
+test("a panel opened at 0.0.0.0 gives programs this computer's own address", async () => {
+  const w = world(undefined, undefined, false, {
+    settings: { listen: "0.0.0.0:8317" },
+    address: "http://0.0.0.0:8317",
+  });
+  const { root } = await w.network();
+  expect(copies(root)).toEqual([
+    "Copy http://127.0.0.1:8317/v1",
+    "Copy http://127.0.0.1:8317",
+    "Copy http://127.0.0.1:8317",
+    "Copy http://127.0.0.1:8317/v1",
+    "Copy http://127.0.0.1:8317/backend-api/codex",
+  ]);
+});
+
 test("text that is not an address and a port is not sent, and says what to type", async () => {
   const w = world();
   const { root } = await w.network();

@@ -1,4 +1,5 @@
 import type { ClientKey, Setup, SetupClient, UsageGroup } from "../api";
+import { programOrigin } from "../loopback";
 import { keyName, seriesOf } from "../parts";
 
 const PASTE_TOOLS: ReadonlySet<string> = new Set(["claude-code", "codex", "opencode", "pi", "omp"]);
@@ -55,7 +56,7 @@ export const listsAppTools = (groups: ToolGroups) => {
 };
 
 export const toolsAddress = (hostAddress: string | undefined, setup?: Setup) =>
-  hostAddress ?? setup?.found.core.listen;
+  programOrigin(hostAddress) ?? setup?.found.core.listen;
 
 export function toolKeyName(
   key: ClientKey,
