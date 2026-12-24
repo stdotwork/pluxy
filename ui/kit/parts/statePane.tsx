@@ -6,7 +6,7 @@ import { usePrivacy } from "../privacy";
 import type { ReadName } from "../reads";
 import { useSaidInHeader } from "../refresh";
 import { strings } from "../strings";
-import { formatTime } from "../time";
+import { clockText } from "../time";
 import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice } from "../ui";
 
 const t = strings("parts.statePane", {
@@ -124,7 +124,7 @@ export function StatePane(props: PaneProps) {
 }
 
 export const staleWords = (at?: number) =>
-  t("stale", { time: at === undefined ? "?" : formatTime(at, "clock") });
+  t("stale", { time: at === undefined ? "?" : clockText(at, Date.now()) });
 
 export function StaleNotice(props: {
   of?: readonly { what?: ReadName }[];

@@ -261,12 +261,13 @@ export interface ToolsState {
   older: boolean;
   scanError?: string;
   scanBusy: boolean;
+  checking: boolean;
   accounts: Loaded<{ accounts: Account[] }>;
   scan(): Promise<void>;
   rescan(): Promise<Setup | undefined>;
 }
 
-export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
+export function useToolsState(): ToolsState {
   const { api, unauthorized } = useKit();
   const status = useRef(0);
   const setup = useLoad("setup", async () => {
@@ -277,6 +278,7 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
   const accounts = useLoad("accounts", api.accounts);
   const [scanError, setScanError] = useState<string>();
   const [scanBusy, setScanBusy] = useState(false);
+  const [checking, setChecking] = useState(true);
   const starting = useRef<Promise<boolean>>(undefined);
   const start = (): Promise<boolean> => {
     starting.current ??= ask().finally(() => {
@@ -311,18 +313,16 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
   const running = data?.scanning === true;
   useEffect(() => {
     if (!data || asked.current) return;
-    if (data.scanning || (data.scanned_at && !opts.lookAgain)) {
-      asked.current = data.scanning === true;
-      return;
-    }
     asked.current = true;
-    void scan();
+    void (data.scanning ? found() : rescan()).then(() => setChecking(false));
   }, [data]);
   usePoll(() => !setup.loading && setup.reload(), 1000, running);
   useCoreEvents(["config.changed", "core.started", "client.changed"], () => setup.reload());
   useEffect(() => {
     const again = () => {
-      if (document.visibilityState === "visible") setup.reload();
+      if (document.visibilityState !== "visible") return;
+      if (asked.current) void scan();
+      else setup.reload();
     };
     window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);
@@ -343,16 +343,11 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
     older: setup.phase === "failed" && status.current === 404,
     scanError,
     scanBusy,
+    checking,
     accounts,
     scan,
     rescan,
   };
-}
-
-function useSeenAt(data: unknown): number {
-  const seen = useRef({ data, at: Date.now() });
-  if (seen.current.data !== data) seen.current = { data, at: Date.now() };
-  return seen.current.at;
 }
 
 function CopyButton(props: { value: string }) {
@@ -579,6 +574,7 @@ export const toolHref = (id: string) => `#/tools/${encodeURIComponent(id)}`;
 export function ToolRowItem(props: {
   client: SetupClient;
   unchecked?: boolean;
+  checking?: boolean;
   action?: ComponentChildren;
   children?: ComponentChildren;
   extra?: ComponentChildren;
@@ -587,7 +583,7 @@ export function ToolRowItem(props: {
 }) {
   const statusId = useId();
   const c = props.client;
-  const state = toolState(c, props.unchecked);
+  const state = props.checking ? "checking" : toolState(c, props.unchecked);
   const content = (
     <>
       <ToolMark id={c.id} name={c.name} />
@@ -942,7 +938,6 @@ export function ToolListView(
       )}
     </Notice>
   );
-  const seen = useSeenAt(setup.data);
   const data = setup.data;
   const stale = Boolean(data?.scanned_at) && (setup.phase === "failed" || Boolean(state.scanError));
   const groups = data?.scanned_at ? groupTools(data.found.clients, props.extraTools) : undefined;
@@ -975,23 +970,23 @@ export function ToolListView(
     }
     return (
       <>
-        {setup.phase === "failed" && (
-          <div class="tools-stale-wrap">
-            <StaleNotice of={[{ what: "setup" }]} at={seen} error={setup.error} onRetry={setup.reload} />
-          </div>
-        )}
-        {state.scanError && (
+        {stale && (
           <div class="tools-stale-wrap">
             <StaleNotice
               of={[{ what: "setup" }]}
               at={Date.parse(data.scanned_at)}
-              error={state.scanError}
+              error={state.scanError ?? setup.error}
               onRetry={state.scan}
             />
           </div>
         )}
         <div class="tools-fade" data-stale={stale ? "" : undefined}>
-          <ToolRows {...rows} groups={groups} appTools={!props.extraTools && !listsAppTools(groups)} />
+          <ToolRows
+            {...rows}
+            groups={groups}
+            checking={state.checking}
+            appTools={!props.extraTools && !listsAppTools(groups)}
+          />
         </div>
       </>
     );
@@ -1023,6 +1018,7 @@ function ToolRows(props: {
   noteOf: (id: string) => RowNote | undefined;
   setRowNote: (id: string, note?: RowNote) => void;
   onConnected: () => void;
+  checking?: boolean;
   appTools?: boolean;
   primaryConnect: boolean;
 }) {
@@ -1068,6 +1064,7 @@ function ToolRows(props: {
         key={client.id}
         client={client}
         unchecked={isUnchecked(client) && client.installed}
+        checking={props.checking && !props.extraTools?.includes(client)}
         action={action}
         extraInline
       >
@@ -1097,7 +1094,7 @@ function ToolRows(props: {
   return (
     <>
       {notes?.above && <div class="tools-card-note">{notes.above}</div>}
-      {shown.length === 0 && <p class="tools-none">{t("none")}</p>}
+      {shown.length === 0 && <p class="tools-none">{t(props.checking ? "looking" : "none")}</p>}
       {shown.length > 0 && <div class="tool-rows">{shown.map(row)}</div>}
       {groups.other.length > 0 && (
         <details class="tools-other" open={shown.length === 0}>

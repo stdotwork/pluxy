@@ -132,6 +132,44 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
   }
 });
 
+test("a tool whose settings moved since pluxy last looked is never called connected when the page opens", async ({
+  page,
+}) => {
+  await addServingAccount();
+  const settings = join(dirname(core.config), "home", ".claude", "settings.json");
+  try {
+    expect((await core.mgmt("POST", "/setup/clients/claude-code/connect", {})).status).toBe(200);
+    const moved = readFileSync(settings, "utf8").replace(core.base, "http://127.0.0.1:9");
+    writeFileSync(settings, moved);
+    const look = Promise.withResolvers<void>();
+    await page.route("**/setup/scan", async (route) => {
+      await look.promise;
+      await route.continue();
+    });
+    for (const open of ["#/tools", "#/tools/claude-code"]) {
+      await page.goto(`${core.base}/panel/${open}`);
+      await page.reload();
+      const status = page.locator(
+        open === "#/tools"
+          ? '[data-part="tool-row"]:has-text("Claude Code") .tools-row-status'
+          : '[data-part="tool-hero"] [data-part="state-chip"]',
+      );
+      await expect(status).toHaveText("Checking…");
+    }
+    look.resolve();
+    await expect(page.locator('[data-part="tool-hero"]')).toContainText("Points elsewhere");
+    await goTo(page, "Tools");
+    await expect(row(page, "Claude Code").locator(".tools-row-status")).toHaveText(
+      "Points at another address",
+    );
+    expect(readFileSync(settings, "utf8")).toBe(moved);
+  } finally {
+    await core.mgmt("POST", "/setup/clients/claude-code/disconnect");
+    rmSync(settings, { force: true });
+    await removeServingAccount();
+  }
+});
+
 test("a refused Connect says why under the row and changes nothing", async ({ page }) => {
   const home = join(dirname(core.config), "home");
   expect(existsSync(home)).toBe(true);
