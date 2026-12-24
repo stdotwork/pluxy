@@ -1,5 +1,6 @@
 @layer kit {
   .devices .setting-group-head {
+    align-items: center;
     flex-wrap: wrap;
     row-gap: calc(var(--s) * 1.5);
   }
@@ -190,34 +191,6 @@
     gap: calc(var(--s) * 1.5);
   }
 
-  .dmap-legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--s) * 1.5) calc(var(--s) * 4);
-    margin: 0;
-    padding: 0;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-label);
-    list-style: none;
-  }
-
-  .dmap-legend > li {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(var(--s) * 1.5);
-  }
-
-  .dmap-legend-wire {
-    width: 24px;
-    height: 4px;
-    overflow: visible;
-  }
-
-  .dmap-legend-flag {
-    display: inline-grid;
-    color: var(--dmap-warn);
-  }
-
   .dgraph-surface {
     display: grid;
     min-width: 0;
@@ -228,7 +201,7 @@
 
   .dgraph {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) clamp(2rem, 12%, 5rem) minmax(0, 1.9fr);
+    grid-template-columns: minmax(0, 1.2fr) clamp(2rem, 10%, 4rem) minmax(0, 1.8fr);
     align-items: center;
     min-width: 0;
     padding: clamp(12px, 4cqi, 32px);
@@ -240,14 +213,6 @@
     background-size: 16px 16px;
     border-start-start-radius: inherit;
     border-start-end-radius: inherit;
-  }
-
-  .dgraph-surface .dmap-legend {
-    padding: calc(var(--s) * 2.5) calc(var(--s) * 3);
-    border-top: var(--px-shape-border) solid var(--px-color-border);
-    border-end-start-radius: inherit;
-    border-end-end-radius: inherit;
-    background: var(--px-color-card);
   }
 
   .dgraph-wires {
@@ -398,42 +363,7 @@
     font-family: var(--px-font-mono);
   }
 
-  .dnode-status {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s);
-    padding: 1px var(--s);
-    border-radius: var(--px-shape-radius-chip);
-    background: var(--px-tone-muted-surface);
-    color: var(--px-tone-muted-text);
-    font-size: var(--px-font-size-label);
-    line-height: 16px;
-    white-space: nowrap;
-  }
-
-  .dnode-status[data-state="online"] {
-    background: var(--px-tone-good-surface);
-    color: var(--px-tone-good-text);
-  }
-
-  .dnode-status[data-state="never"] {
-    background: var(--px-tone-warn-surface);
-    color: var(--px-tone-warn-text);
-  }
-
-  .dnode-status[data-state="asking"] {
-    background: var(--px-tone-info-surface);
-    color: var(--px-tone-info-text);
-  }
-
-  .dnode-flag {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    border-radius: var(--px-shape-radius-chip);
-    background: var(--px-tone-warn-surface);
+  .dnode-lacks {
     color: var(--px-tone-warn-text);
   }
 
@@ -464,6 +394,8 @@
   }
 
   .dnode-home .dnode-name {
+    overflow-wrap: anywhere;
+    white-space: normal;
     font-size: var(--px-font-size-title);
     font-weight: var(--px-font-weight-strong);
   }
@@ -727,7 +659,16 @@
   }
 
   .dtl-row[data-state="home"] .dtl-state {
+    grid-column: 3 / -1;
+    align-items: center;
+    gap: calc(var(--s) * 3);
     color: var(--px-color-text-muted);
+  }
+
+  .dtl-lends {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
   }
 
   .dtl-seen {
@@ -854,6 +795,7 @@
     .dtl-row[data-state="home"] .dtl-state {
       grid-column: 2 / 4;
       align-items: flex-start;
+      gap: 0;
     }
   }
 

@@ -12,6 +12,7 @@ import type {
   NetworkNote,
   NoAddressWhy,
 } from "../api/devices";
+import type { Tone } from "../base";
 import { isLoopbackHost } from "../loopback";
 import { accountName } from "../parts/account";
 
@@ -30,6 +31,11 @@ export function devicesMode(devices: DevicesReply, link: LinkStatus): DevicesMod
   if (link.state !== "none") return { kind: "device", link };
   if (isHome(devices)) return { kind: "home" };
   return { kind: "standalone" };
+}
+
+export function onThisComputer(reachedAt: string | undefined): boolean {
+  if (!reachedAt || !URL.canParse(reachedAt)) return true;
+  return isLoopbackHost(new URL(reachedAt).hostname);
 }
 
 export type LinkAddress =
@@ -172,6 +178,13 @@ export function deviceState(d: Pick<Device, "online" | "last_seen">): DeviceStat
   if (d.online) return "online";
   return d.last_seen ? "offline" : "never";
 }
+
+export const STATE_TONES = {
+  online: "good",
+  offline: "muted",
+  never: "warn",
+  asking: "info",
+} as const satisfies Record<DeviceState | "asking", Tone>;
 
 export interface MapDevice {
   device: Device;

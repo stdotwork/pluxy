@@ -230,6 +230,47 @@ test("idle request counts expire while Devices is open without a new device even
   await expect(chart).toHaveCount(0);
 });
 
+test("on a home with many devices, choosing one brings its details into view, and Escape goes back to it", async ({
+  page,
+}) => {
+  const devices = Array.from({ length: 20 }, (_, i) => ({
+    id: `${i}`.padStart(32, "0"),
+    name: `machine-${`${i}`.padStart(2, "0")}`,
+    linked_at: new Date().toISOString(),
+    online: true,
+    since: new Date().toISOString(),
+    match: "one-two-three",
+    missing_providers: i === 1 ? ["pluxy/codex"] : undefined,
+    requests: { last_hour: 0, today: 0 },
+  }));
+  await page.route("**/v0/management/devices", async (route) => {
+    const reply = await route.fetch();
+    await route.fulfill({ response: reply, json: { ...(await reply.json()), devices } });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Devices");
+  const map = settingsModal(page).getByRole("group", { name: "Your home and its devices" });
+  await expect(map.getByRole("button", { name: /Home · This computer/ })).toBeVisible();
+  const node = map.getByRole("button", { name: /^machine-01/ });
+  await expect(node).toContainText("Cannot use ChatGPT (Codex)");
+  await node.click();
+  const details = map.getByRole("region", { name: "Details: machine-01" });
+  await expect(details.getByText("pluxy ext install pluxy/codex")).toBeInViewport();
+  await expect(node).not.toBeInViewport();
+
+  await details.getByRole("button", { name: "How requests are counted" }).click();
+  const note = page.getByText("Today starts at midnight on your home computer.", { exact: false });
+  await expect(note).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(note).toHaveCount(0);
+  await expect(details).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect(node).toBeFocused();
+  await expect(node).toBeInViewport();
+});
+
 test("View usage keeps the device name when it has no requests", async ({ page }) => {
   await core.mgmt("POST", "/devices/linking", {});
   const request = await askToLink(core, "laptop", "c4".repeat(16));

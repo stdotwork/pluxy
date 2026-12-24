@@ -96,6 +96,16 @@
     margin-block: calc(var(--s) * 1.5);
   }
 
+  .devices-shared {
+    justify-self: start;
+    font-size: var(--px-font-size-small);
+  }
+
+  .devices-device .notice .devices-command-line {
+    margin-top: var(--s);
+  }
+
+  .devices-open-home,
   .devices-usage a {
     display: inline-flex;
     align-items: center;
@@ -136,10 +146,6 @@
     background: var(--px-color-border);
   }
 
-  .devices-count-note {
-    padding: calc(var(--s) * 2) calc(var(--s) * 4);
-  }
-
   .devices-device .notice,
   .devices-open .notice {
     font-size: var(--px-font-size-small);
@@ -151,8 +157,6 @@
     margin: 0;
   }
 
-  .devices-device .notice summary,
-  .devices-count-note summary,
   .devices-report summary {
     cursor: pointer;
     min-height: 24px;
@@ -165,6 +169,14 @@
   }
 
   @container (max-width: 35rem) {
+    .devices .setting-group-head .actions {
+      display: contents;
+    }
+
+    .devices .setting-group-head .b-segmented {
+      order: 1;
+    }
+
     .devices-choice-head {
       grid-template-columns: auto minmax(0, 1fr);
       gap: calc(var(--s) * 2) calc(var(--s) * 3);
@@ -310,12 +322,6 @@
   .devices-warn {
     color: var(--px-tone-warn-text);
     font-size: var(--px-font-size-small);
-  }
-
-  .devices-error {
-    color: var(--px-tone-bad-text);
-    font-size: var(--px-font-size-small);
-    overflow-wrap: anywhere;
   }
 
   .devices-open {

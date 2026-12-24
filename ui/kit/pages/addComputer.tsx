@@ -403,7 +403,7 @@ function OwnAddress(props: {
 export const kindName = (kind: HomeAddress["kind"]): string =>
   kind === "tailnet" ? t("tailnet") : kind === "home" ? t("homeNetwork") : t("otherNetwork");
 
-function CommandLine(props: { command: string }) {
+export function CommandLine(props: { command: string }) {
   return (
     <div class="devices-command-line">
       <code class="mono">{props.command}</code>
