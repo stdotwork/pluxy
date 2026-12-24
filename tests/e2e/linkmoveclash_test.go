@@ -24,6 +24,9 @@ func TestAMovedAccountGoesOnWhereTheHomesIDIsAnotherAccountOfTheDevice(t *testin
 	if code, reply, errCode := moveToHome(t, dev.linkCore, "mine"); code != http.StatusOK || reply.Account != "work" {
 		t.Fatalf("moving mine, which the home has as work: status %d, code %q, account %q; want 200 and work", code, errCode, reply.Account)
 	}
+	if code, reply, _ := moveToHome(t, dev.linkCore, "mine"); code != http.StatusOK || reply.Account != "work" {
+		t.Fatalf("asking to move it again: status %d, account %q; want 200 and work, its ID on the home", code, reply.Account)
+	}
 	both := map[string]string{"mine": "home", "work": "login"}
 	keepsBoth := func(when string) {
 		t.Helper()
@@ -159,4 +162,26 @@ func TestATakeOverEndsAPausedMoveOnlyWithABackupThatShowsItWasTaken(t *testing.T
 			}
 		})
 	}
+}
+
+func TestANewSignInGoesHomeByItselfWhereTheHomesIDIsAnotherAccountOfTheDevice(t *testing.T) {
+	t.Parallel()
+	srv := oauthtest.New(t)
+	home, dev := oauthLinkCore(t), startStoppableHome(t)
+	deviceLogin(t, dev.base, otherUser(t), "work")
+	linkDevice(t, home, dev.linkCore)
+	online(t, dev.linkCore)
+	deviceLogin(t, home.base, srv, "work")
+	deviceLogin(t, dev.base, srv, "mine")
+	goesHomeAsMine := func(when string) {
+		t.Helper()
+		within(t, 60*time.Second, when, func() bool {
+			got := dev.sources(t)
+			return got["mine"] == "home" && got["work"] == "login" && dev.publicID(t, "mine") == home.publicID(t, "work")
+		})
+	}
+	goesHomeAsMine("the new sign-in goes to the home and keeps its ID here")
+	dev.stop()
+	dev.start(t)
+	goesHomeAsMine("and it is there again after the device restarted")
 }
