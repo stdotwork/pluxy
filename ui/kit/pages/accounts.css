@@ -168,7 +168,7 @@
 
   .ac-card .al-windows {
     grid-template-columns: minmax(0, 1fr);
-    row-gap: calc(var(--b-s) * 1.5);
+    row-gap: calc(var(--b-s) * 3);
   }
 
   .ac-card .al-body:not(:has(*)) {

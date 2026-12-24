@@ -33,7 +33,6 @@ const NUMBER_WORDS = new Set([
 const NUMBER_ELEMENTS = new Set(["time"]);
 
 const NUMBER_ALLOWLIST: string[] = [
-  ".b-meter-reset :: time until a quota limit resets",
   ".accounts-fact-n :: count beside an Accounts filter",
   ".serving-words :: account count of a provider",
   "dd :: definition value cell holding a count, an address or a version, not a label",

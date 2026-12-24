@@ -1,9 +1,10 @@
 import { meterTone, useThresholds } from "../meter";
-import { strings } from "../strings";
+import { rich, strings } from "../strings";
 import { clockText, dateText, daysFrom, formatTime, shortDuration } from "../time";
 
 const t = strings("base.meter", {
   percent: "{n}%",
+  left: "{percent} left",
   notRead: "Not read",
   value: "{n}% left",
   resets: "Resets in {duration}, {clock}",
@@ -29,7 +30,6 @@ export function Meter(props: {
   note?: string;
   tone?: MeterTone;
   stacked?: boolean;
-  name?: string;
 }) {
   const thresholds = useThresholds();
   const left = props.left === undefined ? undefined : Math.max(0, Math.min(100, Math.round(props.left)));
@@ -53,11 +53,17 @@ export function Meter(props: {
             duration: shortDuration((props.resetsAt - props.now) / 1000),
             clock: clockText(props.resetsAt, props.now),
           });
-  const named = props.label ?? props.name;
-  const label = named ? t("named", { label: named, value: props.note ?? value }) : value;
+  const when =
+    props.resetsAt !== undefined && props.resetsAt > props.now
+      ? rich(t("resetsAt"), {
+          when: <span class="b-meter-time">{resetWhen(props.resetsAt, props.now)}</span>,
+        })
+      : undefined;
+  const caption = props.stacked ? props.label : undefined;
+  const label = props.label ? t("named", { label: props.label, value: props.note ?? value }) : value;
   return (
     <div class="b-meter" data-part="meter" data-tone={tone} data-stacked={props.stacked ? "" : undefined}>
-      {props.label && <span class="b-meter-label">{props.label}</span>}
+      {props.label && !props.stacked && <span class="b-meter-label">{props.label}</span>}
       {props.note ? (
         <span class="b-meter-note" title={resets}>
           {props.note}
@@ -77,15 +83,17 @@ export function Meter(props: {
             {left !== undefined && left > 0 && <i style={{ width: `${left}%` }} />}
           </span>
           <span class="b-meter-value" aria-hidden="true">
-            {left === undefined ? "—" : t(props.stacked ? "value" : "percent", { n: left })}
+            {left === undefined
+              ? value
+              : rich(t("left"), { percent: <strong>{t("percent", { n: left })}</strong> })}
           </span>
         </>
       )}
-      {props.resetsAt !== undefined && props.resetsAt > props.now && (
-        <span class="b-meter-reset" title={resets} aria-hidden="true">
-          {props.stacked
-            ? t("resetsAt", { when: resetWhen(props.resetsAt, props.now) })
-            : resetWhen(props.resetsAt, props.now)}
+      {(caption || when) && (
+        <span class="b-meter-reset" title={when && resets} aria-hidden="true">
+          {caption && <span class="b-meter-label">{caption}</span>}
+          {caption && when && " "}
+          {when}
         </span>
       )}
     </div>
