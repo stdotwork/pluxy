@@ -953,9 +953,6 @@ run both at once.
 - `--cloud cannot enforce the local config override` means the `codex` that ran is a wrapper that adds
   its own `-c` setting. The launcher already goes around the one in the Arch and Omarchy package. For
   another, set `CODEX_CLOUD_CLI` to the path of the real program.
-- If you set Codex up by hand, with a `[model_providers]` table that holds pluxy's key, you do not
-  need the launcher: `codex login` leaves that key alone, and `codex --cloud` works from the same
-  folder. With the Arch and Omarchy package, run `/usr/lib/openai-codex/bin/codex --cloud`.
 
 ## Accounts
 

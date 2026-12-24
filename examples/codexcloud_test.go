@@ -72,15 +72,25 @@ func TestCodexCloudUsesItsOwnFolderAndSignIn(t *testing.T) {
 }
 
 func TestCodexCloudRefusesTheRegularFolder(t *testing.T) {
-	home := t.TempDir()
-	regular, profile := filepath.Join(home, ".codex"), filepath.Join(home, ".codex-cloud")
-	write(t, filepath.Join(regular, "auth.json"), "{}", 0o600)
-	if err := os.Symlink(regular, profile); err != nil {
-		t.Fatal(err)
-	}
-	for name, env := range map[string][]string{"a link to it": nil, "CODEX_HOME names it": {"CODEX_HOME=" + profile}} {
-		if out, err := codexCloud(t, home, env, "login"); err == nil || strings.Contains(out, "arg=") {
-			t.Errorf("%s: %v\n%s", name, err, out)
-		}
+	for _, kind := range []string{"symlink", "same path", "trailing slash"} {
+		t.Run(kind, func(t *testing.T) {
+			home := t.TempDir()
+			regular, profile := filepath.Join(home, ".codex"), filepath.Join(home, ".codex-cloud")
+			write(t, filepath.Join(regular, "auth.json"), "{}", 0o600)
+			var env []string
+			switch kind {
+			case "symlink":
+				if err := os.Symlink(regular, profile); err != nil {
+					t.Fatal(err)
+				}
+			case "same path":
+				env = []string{"CODEX_HOME=" + profile}
+			case "trailing slash":
+				env = []string{"CODEX_HOME=" + profile + "/"}
+			}
+			if out, err := codexCloud(t, home, env, "login"); err == nil || strings.Contains(out, "arg=") {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		})
 	}
 }

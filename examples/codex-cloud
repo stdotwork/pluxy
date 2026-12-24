@@ -12,7 +12,8 @@ fi
 
 profile=$HOME/.codex-cloud
 regular=${CODEX_HOME:-$HOME/.codex}
-if [[ $regular == "$profile" || $regular -ef "$profile" || -L $profile ]]; then
+(umask 077 && mkdir -p "$profile")
+if [[ $regular -ef "$profile" || -L $profile ]]; then
     echo 'Keep ~/.codex-cloud separate from your regular Codex folder.' >&2
     exit 1
 fi
@@ -28,7 +29,6 @@ fi
 
 unset CODEX_API_KEY CODEX_ACCESS_TOKEN CODEX_SQLITE_HOME OPENAI_API_KEY OPENAI_BASE_URL
 
-(umask 077 && mkdir -p "$profile")
 export CODEX_HOME=$profile
 
 case ${1:-} in
