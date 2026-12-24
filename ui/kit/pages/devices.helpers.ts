@@ -12,7 +12,6 @@ import type {
   NetworkNote,
   NoAddressWhy,
 } from "../api/devices";
-import type { Tone } from "../base";
 import { isLoopbackHost } from "../loopback";
 import { accountName } from "../parts/account";
 
@@ -184,7 +183,7 @@ export const STATE_TONES = {
   offline: "muted",
   never: "warn",
   asking: "info",
-} as const satisfies Record<DeviceState | "asking", Tone>;
+} as const;
 
 export interface MapDevice {
   device: Device;
