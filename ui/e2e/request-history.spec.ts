@@ -3,15 +3,16 @@ import { closeSettings, goTo, openPanel, openSettings, settingsModal, signIn, us
 
 const core = useCore({ pool: true });
 const WRONG_NAMES = 60;
+const ownKey = { id: "", value: "" };
 const SHAPES = [
   { name: "a wide window", width: 1280, height: 800, listHides: false },
   { name: "a phone", width: 390, height: 844, listHides: true },
 ] as const;
 
-async function send(model: string): Promise<number> {
+async function send(model: string, key = ownKey.value): Promise<number> {
   const r = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({ model, messages: [{ role: "user", content: "hi" }] }),
   });
   await r.arrayBuffer();
@@ -34,6 +35,9 @@ async function openRequests(page: Page, query = "") {
   await expect(rowButtons(page).first()).toBeVisible();
 }
 
+const paneStill = (page: Page) =>
+  detail(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => undefined));
+
 async function openProviderErrorRun(page: Page) {
   const run = page.locator('[data-part="request-run"]').filter({ hasText: "server-error" }).first();
   await run.getByRole("button").click();
@@ -45,6 +49,12 @@ test.beforeAll(async () => {
     models: ["claude-demo-sonnet", "claude-demo-haiku", "claude-demo-opus", "server-error"],
   });
   expect(set.status).toBe(200);
+  const made = await core.mgmt<{ key: { id: string }; value: string }>("POST", "/client-keys", {
+    label: "Request history",
+  });
+  expect(made.status).toBe(201);
+  Object.assign(ownKey, { id: made.body.key.id, value: made.body.value });
+  expect(await send("server-error", core.clientKey)).toBe(500);
   for (let n = 0; n < 3; n++) expect(await send("server-error")).toBe(500);
   for (let n = 0; n < WRONG_NAMES; n++) expect(await send(`wrong-name-${n}`)).toBe(404);
 });
@@ -70,6 +80,8 @@ for (const shape of SHAPES) {
     await expect(detail(page)).toContainText("server-error");
     const opened = hash(page);
     expect(opened).toMatch(/^#\/requests\?failed=1&trace=[\w-]+&seq=\d+$/);
+    await paneStill(page);
+    if (!shape.listHides) expect(await top(page)).toBe(at);
     await detail(page).getByRole("link", { name: "Open account", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Work", exact: true })).toBeVisible();
 
@@ -210,18 +222,19 @@ test("Settings opened from the sidebar leaves the Requests filters as they were"
 test("changing a filter closes the open request, and Back returns to the list as it was filtered before", async ({
   page,
 }) => {
-  await openRequests(page, "?failed=1");
+  const ours = `key=${ownKey.id}`;
+  await openRequests(page, `?failed=1&${ours}`);
   const listed = await rowButtons(page).count();
   await rowButtons(page).nth(2).click();
   await expect(detail(page)).toBeVisible();
   await providerError(page).click();
   await expect(detail(page)).toHaveCount(0);
-  expect(hash(page)).toBe("#/requests?failed=1&reason=upstream");
+  expect(hash(page)).toBe(`#/requests?failed=1&reason=upstream&${ours}`);
   await expect(rowButtons(page)).toHaveCount(1);
   await page.goBack();
   await expect(rowButtons(page)).toHaveCount(listed);
   await expect(detail(page)).toHaveCount(0);
-  expect(hash(page)).toBe("#/requests?failed=1");
+  expect(hash(page)).toBe(`#/requests?failed=1&${ours}`);
 });
 
 test("a search keeps the open request, and its address", async ({ page }) => {
