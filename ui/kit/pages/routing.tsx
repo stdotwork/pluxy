@@ -3,7 +3,6 @@ import { type Account, problem, runningExtensions } from "../api";
 import type { Reply } from "../host";
 import {
   expireWindows,
-  RefreshButton,
   StaleNotice,
   StatePane,
   tryAgainWord,
@@ -14,6 +13,7 @@ import {
   useWindows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource, useSettling } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice, PageHead, useKit } from "../ui";
@@ -66,6 +66,7 @@ function useTimedLoad<T>(load: () => Promise<Reply<T>>): TimedLoad<T> {
   const [n, setN] = useState(0);
   const loadRef = useRef(load);
   loadRef.current = load;
+  const { wait, settle } = useSettling();
   useEffect(() => {
     let live = true;
     setState((s) => ({ ...s, loading: true }));
@@ -79,21 +80,29 @@ function useTimedLoad<T>(load: () => Promise<Reply<T>>): TimedLoad<T> {
             ? { phase: "ready", data: r.body, loading: false, at: Date.now(), reads: s.reads + 1 }
             : { phase: "failed", data: s.data, error, loading: false, at: s.at, reads: s.reads },
         );
+        settle(error === undefined);
       },
       (err) => {
         if (!live) return;
         const error = err instanceof Error ? err.message : String(err);
         setState((s) => ({ phase: "failed", data: s.data, error, loading: false, at: s.at, reads: s.reads }));
+        settle(false);
       },
     );
     return () => {
       live = false;
     };
-  }, [n, unauthorized]);
-  return { ...state, reload: useCallback(() => setN((x) => x + 1), []) };
+  }, [n, unauthorized, settle]);
+  const reload = useCallback(() => setN((x) => x + 1), []);
+  useRefreshSource(() => {
+    reload();
+    return wait();
+  }, state.at);
+  return { ...state, reload };
 }
 
 export function RoutingPage() {
+  usePageRefresh();
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const accounts = useTimedLoad(api.accounts);
@@ -197,7 +206,7 @@ export function RoutingPage() {
   const weighted = settings.data?.routing.strategy === "weighted";
   return (
     <>
-      <PageHead title={t("title")} actions={<RefreshButton onClick={reloadAll} />} />
+      <PageHead title={t("title")} />
       {nothingYet ? (
         <>
           <StatePane kind="loading" title={t("loading")} rows={0} />

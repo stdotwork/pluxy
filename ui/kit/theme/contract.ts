@@ -753,6 +753,8 @@ export const PARTS = [
   "status",
   "page-title",
   "header-actions",
+  "page-refresh",
+  "refreshed-at",
   "privacy-toggle",
   "nav-group",
   "settings",

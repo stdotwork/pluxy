@@ -17,7 +17,6 @@ import {
   Phases,
   ProviderMark,
   providerName,
-  RefreshButton,
   StaleNotice,
   StatePane,
   toolState,
@@ -25,6 +24,7 @@ import {
   useShownAfter,
 } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { stateText, stateTone } from "../states";
 import { rich, strings } from "../strings";
@@ -899,7 +899,6 @@ export function ToolListView(
   props: ToolListProps & {
     state: ToolsState;
     onKeysChanged?: () => void;
-    refresh?: () => unknown;
     primaryConnect?: boolean;
     address?: string;
     keys?: ClientKey[];
@@ -996,7 +995,6 @@ export function ToolListView(
             {t("codingTools")}
           </h2>
           <span class="tools-scope-word">{remote ? t("scopeThere") : t("scopeHere")}</span>
-          {props.refresh && <RefreshButton onClick={props.refresh} />}
         </header>
         <div class="tools-list">{body()}</div>
       </section>
@@ -1731,6 +1729,9 @@ function useOwners(read: ToolsOptions["keyOwners"], stamp: unknown) {
   return owners;
 }
 
+export const scannedAt = (setup: Setup | undefined): number | undefined =>
+  setup?.scanned_at ? Date.parse(setup.scanned_at) : undefined;
+
 export function ToolsPage(props: { options?: ToolsOptions }) {
   const { api, host } = useKit();
   const options = props.options;
@@ -1741,12 +1742,12 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
   const owners = useOwners(options?.keyOwners, keys.data);
   const [addingKey, setAddingKey] = useState(false);
   const remote = options?.isRemote === true || !onThisMachine(host.address);
-  const refresh = async () => {
-    keys.reload();
-    usage.reload();
-    await state.scan();
+  usePageRefresh();
+  useRefreshSource(async () => {
+    const found = await state.rescan();
     options?.onRefresh?.();
-  };
+    return found !== undefined;
+  }, scannedAt(state.setup.data));
   const changed = () => {
     keys.reload();
     usage.reload();
@@ -1762,7 +1763,7 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
   );
   return (
     <>
-      <PageHead title={t("title")} actions={<RefreshButton onClick={refresh} />} />
+      <PageHead title={t("title")} />
       <div class="tools">
         <ToolListView
           toolAction={options?.toolAction}

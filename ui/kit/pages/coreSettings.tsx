@@ -7,6 +7,7 @@ import { Button } from "../base";
 import type { Reply } from "../host";
 import { StaleNotice, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
+import { useRefreshSource } from "../refresh";
 import { Notice, useKit, useLoad } from "../ui";
 import { fileError, configText as t } from "./configStrings";
 import { settingAt } from "./routing.rules";
@@ -61,33 +62,40 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
   const sent = useRef({ requests: 0, lastSave: 0, latestLoad: 0, settled: 0 });
   const saving = useRef(new Set<Promise<unknown>>());
   const after = options.after;
-  const loadSettings = async (): Promise<void> => {
+  const loadSettings = async (): Promise<boolean> => {
     setSettings((s) => (s.phase === "failed" && !s.data ? { phase: "loading" } : s));
     if (after) {
       await after();
-      if (!live.current) return;
+      if (!live.current) return false;
     }
     const n = ++sent.current.requests;
     sent.current.latestLoad = n;
     const r = await api.coreSettings();
-    if (!live.current) return;
-    if (r.status === 401) return unauthorized();
-    if (n < sent.current.settled) return;
+    if (!live.current) return false;
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
+    if (n < sent.current.settled) return true;
     sent.current.settled = n;
     if (sent.current.lastSave > n) {
-      if (sent.current.latestLoad !== n) return;
+      if (sent.current.latestLoad !== n) return true;
       await Promise.allSettled([...saving.current]);
-      if (!live.current) return;
+      if (!live.current) return false;
       return loadSettings();
     }
     const why = problem(r);
-    if (why === undefined && r.body) return setSettings({ phase: "ready", data: r.body, at: Date.now() });
+    if (why === undefined && r.body) {
+      setSettings({ phase: "ready", data: r.body, at: Date.now() });
+      return true;
+    }
     setSettings((s) => ({
       phase: "failed",
       error: why ?? "",
       data: s.phase === "loading" ? undefined : s.data,
       at: s.phase === "loading" ? undefined : s.at,
     }));
+    return false;
   };
 
   const loadFile = async () => {
@@ -112,9 +120,13 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
     setNotInUse(desired.revision !== active.revision && desired.error ? desired.error : undefined);
   };
 
-  const reload = () => {
-    void Promise.all([loadSettings(), loadFile(), loadStatus()]);
+  const readAll = async () => {
+    const [ok] = await Promise.all([loadSettings(), loadFile(), loadStatus()]);
+    return ok;
   };
+  useRefreshSource(readAll);
+
+  const reload = () => void readAll();
 
   const refreshFile = () => {
     void loadFile();

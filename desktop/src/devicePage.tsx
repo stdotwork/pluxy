@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Info, StateChip } from "../../ui/kit/base";
 import { canDo, type Trust, trustAbout } from "../../ui/kit/extensions/catalog";
 import { TrustBadge } from "../../ui/kit/extensions/look";
-import { Phases, RefreshButton } from "../../ui/kit/parts";
+import { Phases } from "../../ui/kit/parts";
+import { usePageRefresh } from "../../ui/kit/refresh";
 import type { PageDef } from "../../ui/kit/shell";
 import { strings } from "../../ui/kit/strings";
 import {
@@ -437,6 +438,7 @@ function Available(props: {
 }
 
 export function DevicePage(props: { onChanged: () => void }) {
+  usePageRefresh();
   const catalog = useLoad(device.list);
   const registries = useLoad(device.registries);
   const [selected, setSelected] = useState<string>();
@@ -453,22 +455,13 @@ export function DevicePage(props: { onChanged: () => void }) {
       <PageHead
         title={t("title")}
         actions={
-          <>
-            <RefreshButton
-              onClick={() => {
-                catalog.reload();
-                registries.reload();
-              }}
-              disabled={catalog.loading || registries.loading}
-            />
-            <Button
-              variant="primary"
-              disabled={file.busy}
-              onClick={() => file.run(askFirst(device.installFile))}
-            >
-              {t("installFile")}
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            disabled={file.busy}
+            onClick={() => file.run(askFirst(device.installFile))}
+          >
+            {t("installFile")}
+          </Button>
         }
       />
       <Phases

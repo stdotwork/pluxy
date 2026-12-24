@@ -13,7 +13,9 @@ import {
   opensMenu,
   pushRecent,
   RECENTS_PREF,
+  REFRESH_KEY,
   readRecents,
+  refreshLabel,
   SHORTCUTS_KEY,
   shortcutsLabel,
   step,
@@ -51,24 +53,9 @@ const t = strings("command", {
   copied: "Copied",
   copyFailed: "Couldn't copy: this window may not reach the clipboard.",
   addAccount: "Add an account",
-  refresh: "Refresh this page",
   toDark: "Switch to dark appearance",
   toLight: "Switch to light appearance",
 });
-
-const REFRESHABLE = new Set([
-  "home",
-  "accounts",
-  "account",
-  "requests",
-  "usage",
-  "logs",
-  "extensions",
-  "tools",
-]);
-
-export const canRefresh = (page: string, hash = location.hash) =>
-  REFRESHABLE.has(page) && !(page === "account" && /\/sign-in\/?(\?|$)/.test(hash));
 
 const NOTE_MS = 700;
 const RETRY = "action:accounts-again";
@@ -163,9 +150,10 @@ export function CommandMenu(props: CommandMenuProps) {
         id: "action:refresh",
         suggested: true,
         kind: "action",
-        label: t("refresh"),
+        label: refreshLabel(),
         keywords: ["reload", "update"],
         icon: "refresh",
+        shortcut: [REFRESH_KEY],
         run: () => {
           refresh();
           return undefined;

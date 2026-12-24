@@ -29,6 +29,7 @@ import { Slot } from "../extensions/slot";
 import { Icon, type IconName } from "../icons";
 import { StatePane, seriesOf } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll, when } from "../ui";
@@ -190,6 +191,7 @@ type Round = {
 const POLL_MS = 5_000;
 
 function ExtensionView(props: { id: string }) {
+  usePageRefresh();
   const { api } = useKit();
   const { reads, run, again } = useRound<Round>(
     { packages: api.packages, status: api.status },

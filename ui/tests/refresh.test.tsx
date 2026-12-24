@@ -1,0 +1,168 @@
+import { afterEach, expect, jest, test } from "bun:test";
+import { act } from "preact/test-utils";
+import type { UsageEvent } from "../kit/api/usageEvents";
+import { refreshesPage } from "../kit/commands";
+import { withOlder } from "../kit/pages/requests";
+import {
+  createRefreshHub,
+  REFRESH_DONE_SHOWS_MS,
+  REFRESH_FAILED_SHOWS_MS,
+  REFRESH_WAIT_MS,
+  type RefreshHub,
+} from "../kit/refresh";
+import { RefreshControl, STAMP_AFTER_MS } from "../kit/refreshControl";
+import { all, type FakeNode, mountIn, restoreDom } from "./fakeDom";
+
+afterEach(() => {
+  jest.useRealTimers();
+  restoreDom();
+});
+
+const attribute = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
+
+const phaseOf = (hub: RefreshHub) => {
+  const state = hub.state();
+  return state.offered ? state.phase : "none";
+};
+const offered = () => {
+  const hub = createRefreshHub();
+  hub.offer({ disabled: false });
+  return hub;
+};
+const flush = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+
+test("a page that offers no refresh shows no control and reads nothing", async () => {
+  const hub = createRefreshHub();
+  let reads = 0;
+  hub.setSource({}, { read: async () => ++reads > 0 });
+  await hub.refresh();
+  expect(reads).toBe(0);
+  const m = await mountIn(<RefreshControl hub={hub} short={false} />);
+  expect(all(m.root, "button")).toHaveLength(0);
+});
+
+test("one refresh reads every source once, however often it is asked while it runs, then says it is done", async () => {
+  jest.useFakeTimers();
+  const hub = offered();
+  const slow = Promise.withResolvers<boolean>();
+  const reads = { fast: 0, slow: 0 };
+  hub.setSource({}, { read: async () => ++reads.fast > 0 });
+  hub.setSource(
+    {},
+    {
+      read: () => {
+        reads.slow++;
+        return slow.promise;
+      },
+    },
+  );
+  void hub.refresh();
+  void hub.refresh();
+  await flush();
+  expect(phaseOf(hub)).toBe("running");
+  expect(reads).toEqual({ fast: 1, slow: 1 });
+  slow.resolve(true);
+  await flush();
+  expect(phaseOf(hub)).toBe("done");
+  jest.advanceTimersByTime(REFRESH_DONE_SHOWS_MS);
+  expect(phaseOf(hub)).toBe("idle");
+});
+
+test("a source that fails, throws or never answers makes the refresh fail, not hang", async () => {
+  jest.useFakeTimers();
+  for (const read of [
+    async () => false,
+    () => Promise.reject(new Error("no")),
+    () => new Promise<boolean>(() => {}),
+  ]) {
+    const hub = offered();
+    hub.setSource({}, { read });
+    void hub.refresh();
+    await flush();
+    if (phaseOf(hub) === "running") jest.advanceTimersByTime(REFRESH_WAIT_MS);
+    await flush();
+    expect(phaseOf(hub)).toBe("failed");
+    jest.advanceTimersByTime(REFRESH_FAILED_SHOWS_MS);
+    expect(phaseOf(hub)).toBe("idle");
+  }
+});
+
+test("a refresh of a page that was left does not report on the next page", async () => {
+  const hub = offered();
+  const slow = Promise.withResolvers<boolean>();
+  hub.setSource({}, { read: () => slow.promise });
+  void hub.refresh();
+  hub.offer(undefined);
+  hub.offer({ disabled: false });
+  slow.resolve(false);
+  await flush();
+  expect(phaseOf(hub)).toBe("idle");
+});
+
+test("a page can ask first, and the refresh waits for its answer", async () => {
+  const hub = createRefreshHub();
+  let go: (() => void) | undefined;
+  let reads = 0;
+  hub.offer({
+    disabled: false,
+    asks: (run) => {
+      go = run;
+      return true;
+    },
+  });
+  hub.setSource({}, { read: async () => ++reads > 0 });
+  await hub.refresh();
+  expect(reads).toBe(0);
+  go?.();
+  await flush();
+  expect(reads).toBe(1);
+});
+
+test("the control shows the age of the oldest data, and only once it is old", async () => {
+  const hub = offered();
+  const now = Date.now();
+  const older = {};
+  hub.setSource({}, { read: async () => true, at: now });
+  hub.setSource(older, { read: async () => true, at: now - 1000 });
+  const m = await mountIn(<RefreshControl hub={hub} short={false} />);
+  const stamp = () => all(m.root, "time").map((n) => n.textContent);
+  expect(all(m.root, "button").map((b) => b.textContent)).toEqual(["Refresh"]);
+  expect(all(m.root, "button").map((b) => attribute(b, "aria-keyshortcuts"))).toEqual(["R"]);
+  expect(stamp()).toEqual([]);
+  await act(async () => hub.setSource(older, { read: async () => true, at: now - 3 * STAMP_AFTER_MS }));
+  expect(stamp()).toEqual(["Updated 6m ago"]);
+  await act(async () => hub.dropSource(older));
+  expect(stamp()).toEqual([]);
+});
+
+test("R alone refreshes; R with a modifier is the browser's", () => {
+  const press = (key: string, more = {}) => ({
+    key,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...more,
+  });
+  expect(refreshesPage(press("r"))).toBe(true);
+  expect(refreshesPage(press("R"))).toBe(true);
+  expect(refreshesPage(press("t"))).toBe(false);
+  for (const more of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }])
+    expect(refreshesPage(press("r", more))).toBe(false);
+});
+
+const rows = (...seqs: number[]) => seqs.map((seq) => ({ seq }) as UsageEvent);
+const seqs = (r: { rows: UsageEvent[] }) => r.rows.map((e) => e.seq);
+
+test("refreshing the requests keeps the older ones already shown when the lists meet", () => {
+  const shown = { rows: rows(9, 8, 7, 6, 5), more: false };
+  const met = withOlder({ rows: rows(10, 9, 8), more: true }, shown);
+  expect(seqs(met)).toEqual([10, 9, 8, 7, 6, 5]);
+  expect(met.more).toBe(false);
+  const apart = withOlder({ rows: rows(30, 29, 28), more: true }, shown);
+  expect(seqs(apart)).toEqual([30, 29, 28]);
+  expect(apart.more).toBe(true);
+  expect(seqs(withOlder({ rows: [], more: false }, shown))).toEqual([]);
+});

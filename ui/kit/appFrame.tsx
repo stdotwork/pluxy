@@ -4,6 +4,8 @@ import { PageHeader } from "./base";
 import type { Crumb } from "./base/header";
 import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
+import { RefreshContext, type RefreshHub } from "./refresh";
+import { RefreshControl } from "./refreshControl";
 import { type CoreStatus, type NavLink, type SearchButton, Sidebar, TabBar } from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
@@ -350,6 +352,7 @@ export function AppFrame(props: {
   head: FrameHead;
   page: string;
   width?: PageWidth;
+  refresh?: RefreshHub;
   rootRef?: Ref<HTMLDivElement>;
   announced?: string;
   overlay?: ComponentChildren;
@@ -474,6 +477,7 @@ export function AppFrame(props: {
             controls={props.head.controls}
             view={phone ? undefined : pageFrame?.view}
             end={props.head.end}
+            refresh={props.refresh && <RefreshControl hub={props.refresh} short={phone} />}
             action={
               <>
                 <div
@@ -497,9 +501,11 @@ export function AppFrame(props: {
           <main class="main" data-part="main" data-pane tabIndex={-1} ref={pane}>
             <HeadContext.Provider value={slot.head}>
               <FrameContext.Provider value={framed.slot}>
-                <div class="content" data-part="content" data-width={pageWidth}>
-                  {props.children}
-                </div>
+                <RefreshContext.Provider value={props.refresh}>
+                  <div class="content" data-part="content" data-width={pageWidth}>
+                    {props.children}
+                  </div>
+                </RefreshContext.Provider>
               </FrameContext.Provider>
             </HeadContext.Provider>
           </main>

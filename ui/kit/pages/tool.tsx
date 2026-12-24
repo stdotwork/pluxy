@@ -5,6 +5,7 @@ import { Button, Select, SkeletonRows, StateChip, type Tone } from "../base";
 import { Icon, type IconName } from "../icons";
 import { requestHref, StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import { shownPath } from "../save";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
@@ -17,6 +18,7 @@ import {
   NoteLine,
   type RowNote,
   Steps,
+  scannedAt,
   ToolMark,
   useMadeKeys,
   useToolsState,
@@ -476,6 +478,8 @@ function ToolView(props: { id: string }) {
   const agentChoice = useAgentToolsChoice();
   const stepsRef = useRef<HTMLElement>(null);
   const seen = useSeenAt(state.setup.data);
+  usePageRefresh();
+  useRefreshSource(async () => (await state.rescan()) !== undefined, scannedAt(state.setup.data));
 
   const setup = state.setup;
   const data = setup.data;

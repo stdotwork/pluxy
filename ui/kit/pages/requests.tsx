@@ -13,6 +13,7 @@ import {
   useNaming,
 } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource, useSettling } from "../refresh";
 import { useSave } from "../save";
 import { isInView } from "../scroll";
 import type { PageDef } from "../shell";
@@ -152,6 +153,18 @@ function focusFirst(targets: readonly (HTMLElement | null | undefined)[], block:
   }
 }
 
+interface Rows {
+  rows: UsageEvent[];
+  more: boolean;
+}
+
+export function withOlder(newest: Rows, shown: Rows): Rows {
+  const last = newest.rows[newest.rows.length - 1];
+  if (!last || !shown.rows.some((e) => e.seq === last.seq)) return newest;
+  const older = shown.rows.filter((e) => e.seq < last.seq);
+  return older.length === 0 ? newest : { rows: [...newest.rows, ...older], more: shown.more };
+}
+
 export function RequestsPage() {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -176,6 +189,8 @@ export function RequestsPage() {
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
   const [revision, setRevision] = useState(0);
   const [stamp, setStamp] = useState(0);
+  const latest = useRef(list);
+  latest.current = list;
   const run = useRef(0);
   const arrived = useRef<UsageEvent[] | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
@@ -183,6 +198,7 @@ export function RequestsPage() {
   const grab = useRef(false);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [leaving, setLeaving] = useState(false);
+  const { wait, settle } = useSettling();
   const returnTo = useRef<number | undefined>(undefined);
   const saved = useSave();
   const [saving, setSaving] = useState(false);
@@ -229,6 +245,7 @@ export function RequestsPage() {
         if ("error" in r) {
           setFailure(r.error);
           setReading(false);
+          settle(false);
           return;
         }
         ({ rows, more, found } = r);
@@ -240,22 +257,34 @@ export function RequestsPage() {
         if (why !== undefined || !r.body) {
           setFailure(why ?? "");
           setReading(false);
+          settle(false);
           return;
         }
         enabled = r.body.enabled;
         rows = r.body.events;
         more = r.body.more;
       }
+      const before = latest.current;
+      const again = before?.key === key ? before : undefined;
       setOff(enabled === false);
-      rows = withNewer(rows, arrived.current ?? []);
+      const newest = { rows: withNewer(rows, arrived.current ?? []), more };
       arrived.current = undefined;
-      setList({ key, rows, more, at: Date.now(), found });
-      grab.current = !!found;
-      const traced = found ? rows[rows.length - 1]?.seq : undefined;
-      setExpanded(new Set(traced === undefined ? [] : [traced]));
-      setOpen(traced);
-      setStamp((n) => n + 1);
+      setList({
+        key,
+        ...(again ? withOlder(newest, again) : newest),
+        at: Date.now(),
+        found,
+        older: again?.older,
+      });
+      if (!again) {
+        grab.current = !!found;
+        const traced = found ? rows[rows.length - 1]?.seq : undefined;
+        setExpanded(new Set(traced === undefined ? [] : [traced]));
+        setOpen(traced);
+        setStamp((n) => n + 1);
+      }
       setReading(false);
+      settle(true);
     })();
     return () => {
       run.current++;
@@ -367,6 +396,12 @@ export function RequestsPage() {
     settings.reload();
     summary.reload();
   };
+
+  usePageRefresh();
+  useRefreshSource(() => {
+    setRevision((n) => n + 1);
+    return wait();
+  }, shown?.at);
 
   const showOlder = async () => {
     if (!shown) return;
@@ -484,6 +519,7 @@ export function RequestsPage() {
   const oldest = summary.data?.oldest ? Date.parse(summary.data.oldest) : Number.NaN;
   const usageOlder = !!last && !Number.isNaN(oldest) && oldest < Date.parse(last.timestamp);
   const opened = shown?.rows.find((e) => e.seq === open);
+  usePageFrame({ width: opened ? "full" : undefined });
   const seen = failedSeen && failedSeen.key === everyFailed ? failedSeen.events : undefined;
   const reasons = seen ? reasonCounts(seen) : [];
   if (filters.reason && !reasons.some((r) => r.group === filters.reason))
@@ -746,7 +782,6 @@ export function RequestsPage() {
           </span>
         }
       />
-      <PageFreshness at={shown?.at} wide={opened !== undefined} />
       {!recordOff && lost > 0 && (
         <Notice tone="warn">
           {t("lost", { count: lost })} <a href="#/settings/logging/log">{t("logs")}</a>
@@ -830,11 +865,6 @@ export function RequestsPage() {
       {body()}
     </div>
   );
-}
-
-function PageFreshness(props: { at?: number; wide: boolean }) {
-  usePageFrame({ width: props.wide ? "full" : undefined });
-  return null;
 }
 
 export const requestsPage = (): PageDef => ({

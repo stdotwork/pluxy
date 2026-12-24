@@ -9,22 +9,11 @@ import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice } from "../ui";
 
 const t = strings("parts.statePane", {
   tryAgain: "Try again",
-  refresh: "Refresh",
   details: "Details",
   stale: "Could not refresh. Showing what pluxy said at {time}.",
 });
 
 export const tryAgainWord = () => t("tryAgain");
-
-export function RefreshButton(props: { onClick: () => unknown; disabled?: boolean }) {
-  return (
-    <span class="refresh-action">
-      <Button size="small" variant="ghost" icon="refresh" onClick={props.onClick} disabled={props.disabled}>
-        {t("refresh")}
-      </Button>
-    </span>
-  );
-}
 
 export interface PaneAction {
   label: string;

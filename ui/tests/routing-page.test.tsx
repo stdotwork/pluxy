@@ -8,6 +8,7 @@ import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
 import { forgetWindows } from "../kit/parts";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 afterEach(() => {
@@ -114,7 +115,13 @@ async function mount(answers: Answers = {}, view: "order" | "rules" = "order") {
   } as unknown as Kit;
   const page = await mountIn(
     <KitContext.Provider value={kit}>
-      {view === "rules" ? <RoutingRulesPage /> : <RoutingPage />}
+      {view === "rules" ? (
+        <RoutingRulesPage />
+      ) : (
+        <RefreshFrame>
+          <RoutingPage />
+        </RefreshFrame>
+      )}
     </KitContext.Provider>,
   );
   const changes = () => calls.filter((c) => c.method !== "GET").map((c) => ({ ...c }));
@@ -1233,7 +1240,9 @@ test("a failed refresh over loaded data keeps the page under the stale notice", 
   } as unknown as Kit;
   const live = await mountIn(
     <KitContext.Provider value={kit}>
-      <RoutingPage />
+      <RefreshFrame>
+        <RoutingPage />
+      </RefreshFrame>
     </KitContext.Provider>,
   );
   expect(callsBefore).toBeGreaterThan(0);
@@ -1291,7 +1300,9 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
   } as unknown as Kit;
   const live = await mountIn(
     <KitContext.Provider value={kit}>
-      <RoutingPage />
+      <RefreshFrame>
+        <RoutingPage />
+      </RefreshFrame>
     </KitContext.Provider>,
   );
   expect(live.text()).toContain("a1");

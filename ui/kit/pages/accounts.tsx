@@ -27,6 +27,7 @@ import {
 } from "../parts";
 import type { AccountStatus } from "../parts/status";
 import { accountIdentities, usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll, useThemeState } from "../ui";
@@ -132,7 +133,7 @@ export function useRound<T extends Record<string, unknown>>(
   );
   const loadsRef = useRef(loads);
   loadsRef.current = loads;
-  const inflight = useRef<Promise<void>>(undefined);
+  const inflight = useRef<Promise<boolean>>(undefined);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -141,7 +142,7 @@ export function useRound<T extends Record<string, unknown>>(
     };
   }, []);
   const read = useCallback(
-    (include?: (key: keyof T) => boolean): Promise<void> => {
+    (include?: (key: keyof T) => boolean): Promise<boolean> => {
       if (inflight.current) return inflight.current;
       const p = (async () => {
         const now = loadsRef.current;
@@ -149,18 +150,22 @@ export function useRound<T extends Record<string, unknown>>(
         for (const key in now) {
           if (Object.hasOwn(now, key) && (!include || include(key))) keys.push(key);
         }
-        if (!keys.length) return;
+        if (!keys.length) return true;
         const replies = await Promise.all(
           keys.map(async (key) => ({ key, reply: await now[key]().catch(unreachable) })),
         );
-        if (!live.current) return;
-        if (replies.some(({ reply }) => reply.status === 401)) return unauthorized();
+        if (!live.current) return false;
+        if (replies.some(({ reply }) => reply.status === 401)) {
+          unauthorized();
+          return false;
+        }
         const at = Date.now();
         setReads((prev) => {
           const next = { ...prev };
           for (const { key, reply } of replies) next[key] = settleRead(prev[key], reply, at);
           return next;
         });
+        return replies.every(({ reply }) => problem(reply) === undefined);
       })().finally(() => {
         inflight.current = undefined;
       });
@@ -172,8 +177,9 @@ export function useRound<T extends Record<string, unknown>>(
   const run = useCallback(() => read(), [read]);
   const again = useCallback(async () => {
     await inflight.current;
-    if (live.current) await run();
+    return live.current && (await run());
   }, [run]);
+  useRefreshSource(again);
   useEffect(() => {
     void run();
   }, [run]);
@@ -507,6 +513,7 @@ export function AccountsPage() {
   const windows = useWindows(list, running);
   const turns = useTurns(week.data?.models, list);
   const inUse = useInUse(!!list?.length, useLately());
+  usePageRefresh();
   const now = Date.now();
   const sections = sectionsOf({
     accounts: list ?? [],

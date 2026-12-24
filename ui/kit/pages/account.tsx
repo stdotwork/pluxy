@@ -33,7 +33,6 @@ import {
   providerColour,
   providerId,
   providerName,
-  RefreshButton,
   StatePane,
   StateWord,
   statusTone,
@@ -45,9 +44,10 @@ import {
   type Windows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
-import { clockText, fullTime } from "../time";
+import { fullTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
 import { balanceLabel, isBalanceLimit, limitTitle, paidUsageReason, resetLabel } from "./account.helpers";
 import { AccountEdit, AccountSettings } from "./accountSettings";
@@ -124,7 +124,6 @@ const t = strings("account", {
   noLimit: "No limit",
   gauge: "{account}, {name}",
   subscriptionEnds: "Subscription ends {date}",
-  readAt: "Read at {time}",
   notRead: "pluxy reads its quota while it can take requests.",
   reading: "Reading quota…",
   none: "No quota reported",
@@ -231,6 +230,7 @@ function AccountSkeleton() {
 }
 
 function AccountView(props: { id: string; part: string }) {
+  usePageRefresh({ offered: props.part !== "sign-in" });
   const { reads, run, again } = useAccountRound(props.id);
   const accounts = reads.accounts;
   const list = accounts.data?.accounts;
@@ -530,16 +530,6 @@ function Loaded(props: {
               <section class="account-section account-limits-card" aria-labelledby="account-limits">
                 <div class="account-section-head">
                   <h2 id="account-limits">{t("limits")}</h2>
-                  {w.at !== undefined && a.kind !== "api_key" && (
-                    <span class="account-read" title={t("readAt", { time: clockText(w.at, now) })}>
-                      <RefreshButton
-                        onClick={() => {
-                          forgetWindow(a.id);
-                          setRefreshed((n) => n + 1);
-                        }}
-                      />
-                    </span>
-                  )}
                 </div>
                 <LimitList
                   w={w}

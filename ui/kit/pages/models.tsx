@@ -4,16 +4,9 @@ import type { ModelNamesEntry } from "../api/settings";
 import { Empty, Button as IconButton, Popover, Search, useHoverOpen } from "../base";
 import type { Reply } from "../host";
 import { Icon, type IconName } from "../icons";
-import {
-  Phases,
-  ProviderMark,
-  providerName,
-  RefreshButton,
-  StatePane,
-  tryAgainWord,
-  useNaming,
-} from "../parts";
+import { Phases, ProviderMark, providerName, StatePane, tryAgainWord, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Button, Notice, PageHead, useCopy, useKit, useLoad } from "../ui";
@@ -402,6 +395,7 @@ function ruleKey(entry: FlatPayloadRule): string {
 const MODEL_ALIAS = "extensions.<id>.model_alias";
 
 export function ModelsPage() {
+  usePageRefresh();
   const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
   const core = useCoreSettings({ after: afterWrites });
@@ -439,21 +433,7 @@ export function ModelsPage() {
 
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={
-          <RefreshButton
-            disabled={models.loading}
-            onClick={() => {
-              models.reload();
-              pools.reload();
-              packages.reload();
-              accounts.reload();
-              core.reload();
-            }}
-          />
-        }
-      />
+      <PageHead title={t("title")} />
       <CoreSettingsFrame state={core} search>
         {(settings) => {
           const services = modelServices(models.data?.models, settings.extensions, packages.data?.packages);

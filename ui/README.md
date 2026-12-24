@@ -6,7 +6,7 @@ with Bun's bundler. It has two builds: the panel (`panel/`, embedded in core and
 
 | Folder | What it holds |
 | --- | --- |
-| `kit/` | What both builds share: `host.ts` (the `Host` interface a build implements), `api/` (management API calls by area), `strings.ts`, `privacy.ts`, `ui.tsx`, `parts/`, `shell.tsx`, `compat.ts` and `versionNotice.tsx` (what the kit compares with core's `management_api`, and the notice when they differ), `nav.ts` (places, settings sections and old addresses), `appFrame.tsx`, `sidebar.tsx`, `settingsModal.tsx`, `command.tsx` (the Ctrl K palette), `shortcuts.tsx` (the list `?` opens), `destinations.ts` (`PageDef`), `kit.css`, `theme/`, `extensions/`, `pages/` (core's pages, listed in `pages/core.ts`) |
+| `kit/` | What both builds share: `host.ts` (the `Host` interface a build implements), `api/` (management API calls by area), `strings.ts`, `privacy.ts`, `ui.tsx`, `parts/`, `shell.tsx`, `compat.ts` and `versionNotice.tsx` (what the kit compares with core's `management_api`, and the notice when they differ), `nav.ts` (places, settings sections and old addresses), `appFrame.tsx`, `sidebar.tsx`, `settingsModal.tsx`, `command.tsx` (the Ctrl K palette), `shortcuts.tsx` (the list `?` opens), `refresh.ts` and `refreshControl.tsx` (the header's Refresh), `destinations.ts` (`PageDef`), `kit.css`, `theme/`, `extensions/`, `pages/` (core's pages, listed in `pages/core.ts`) |
 | `kit/base/` | The base components new pages are built from (buttons, pills and plan pills, rows, settings groups, meters and pooled bars, popover, dialog, toasts, tabs, switches, empty and loading states, raw panes), their styles in `@layer kit`, and the maths behind them (`tiers.ts`, `pool.ts`, `when.ts`, `loading.ts`, `toasts.ts`). `e2e/specimen/base.tsx` shows each one in every state |
 | `panel/` | The browser build: `main.tsx`, `browserHost.ts` (the kit's host in a browser), `status.ts` |
 | `themes/` | The built-in theme files ([README](themes/README.md)) |
@@ -23,6 +23,9 @@ with Bun's bundler. It has two builds: the panel (`panel/`, embedded in core and
   of `kit/kit.css`.
 - Every text goes through `strings(namespace, {...})` (`kit/strings.ts`); only English ships.
 - Use `useLoad` to read and `usePoll` to refresh; do not write a timer in a page.
+- A page that shows what core holds calls `usePageRefresh()` (`kit/refresh.ts`), which puts Refresh in the
+  header. It reads every `useLoad` on the page again; a read made another way joins in with
+  `useRefreshSource`.
 - A new `data-part` hook, token or layout value goes into `kit/theme/contract.ts` in the same change.
 - The kit imports nothing from `panel/`, `e2e/`, `tests/` or `../desktop`, and the app imports only `kit`
   and `themes` from `ui` (Biome `noRestrictedImports`, in `biome.json` here and in `../desktop/biome.json`).

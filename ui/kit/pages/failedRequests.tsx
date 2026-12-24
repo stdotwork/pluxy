@@ -4,6 +4,7 @@ import { Button, Empty as EmptyState, LinkButton } from "../base";
 import { sectionAddress } from "../nav";
 import { Phases } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
@@ -256,6 +257,7 @@ function traceInAddress(): string | undefined {
 }
 
 export function FailedRequestsPage() {
+  usePageRefresh();
   const privacy = usePrivacy();
   const saved = useSave();
   const save = (name: string, content: string) => saved.save(name, content, "text/plain;charset=utf-8");

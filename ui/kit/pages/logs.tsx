@@ -4,6 +4,7 @@ import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { traceLogAddress } from "../nav";
 import { StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { dateText } from "../time";
@@ -72,23 +73,28 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const atEnd = useRef(true);
 
   const read = async (append: boolean) => {
-    if (inFlight.current || !mounted.current) return;
+    if (inFlight.current || !mounted.current) return true;
     inFlight.current = true;
     const before = epoch.current;
     const r = await api.logs(append ? latest.current : undefined);
     inFlight.current = false;
-    if (!mounted.current || before !== epoch.current) return;
-    if (r.status === 401) return unauthorized();
+    if (!mounted.current || before !== epoch.current) return true;
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
     if (isOff(r)) {
       setPhase("off");
       setReadError(undefined);
       setLines([]);
       latest.current = undefined;
-      return;
+      return true;
     }
     const failure = problem(r);
-    if (failure !== undefined) return setReadError(failure);
-    if (!r.body) return;
+    if (failure !== undefined || !r.body) {
+      setReadError(failure);
+      return failure === undefined;
+    }
     setReadError(undefined);
     setPhase("ready");
     latest.current = r.body["latest-timestamp"];
@@ -100,7 +106,9 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
       else if (!append) setCapped(false);
       return next.slice(-LOG_CAP);
     });
+    return true;
   };
+  useRefreshSource(() => read(phase === "ready"));
   useEffect(() => {
     mounted.current = true;
     void read(false);
@@ -309,6 +317,7 @@ function movedTrace(): string | undefined {
 }
 
 export function LogsPage() {
+  usePageRefresh();
   const privacy = usePrivacy();
   const saved = useSave();
   const save = (name: string, content: string) => saved.save(name, content, "text/plain;charset=utf-8");

@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, problem, type QuotaLimit, type QuotaReply, type QuotaReset } from "../api";
 import type { Reply } from "../host";
 import { usePrivacy } from "../privacy";
+import { oldestOf, useRefreshSource, useSettling } from "../refresh";
 import { KitContext, useKit } from "../ui";
 import { accountCondition, accountName, resetPassed } from "./account";
 
@@ -109,6 +110,8 @@ export function useWindows(
   const { api, unauthorized } = useKit();
   const [now, setNow] = useState(() => Date.now());
   const [, bump] = useState(0);
+  const [asking, setAsking] = useState(0);
+  const { wait, settle } = useSettling();
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -152,6 +155,7 @@ export function useWindows(
       return !(have && windowsFresh(have, Date.now()));
     });
     let next = 0;
+    let failed = false;
     const work = async () => {
       while (live && next < due.length) {
         const id = due[next++] as string;
@@ -167,18 +171,33 @@ export function useWindows(
           unauthorized();
           return;
         }
-        kept.set(id, windowsOf(r, Date.now()));
+        const have = kept.get(id);
+        const read = windowsOf(r, Date.now());
+        failed ||= read.state === "failed";
+        const keepsLast = read.state === "failed" && have?.state === "read" && windowsFresh(have, Date.now());
+        if (!keepsLast) kept.set(id, read);
         asked.delete(id);
         if (mounted.current) bump((n) => n + 1);
       }
     };
-    for (let i = 0; i < WINDOWS_AT_ONCE; i++) void work();
+    const workers = Array.from({ length: WINDOWS_AT_ONCE }, work);
+    void Promise.all(workers).then(() => {
+      if (live) settle(!failed);
+    });
     return () => {
       live = false;
     };
-  }, [key, now, refreshed, api, unauthorized]);
+  }, [key, now, refreshed, asking, api, unauthorized, settle]);
   const out = new Map<string, Windows>();
   for (const id of ids) out.set(id, kept.get(id) ?? READING);
+  useRefreshSource(
+    () => {
+      for (const id of ids) if (!kept.get(id)?.unsupported) asked.add(id);
+      setAsking((n) => n + 1);
+      return wait();
+    },
+    oldestOf([...out.values()].map((w) => (w.state === "read" ? w.at : undefined))),
+  );
   return out;
 }
 

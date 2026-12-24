@@ -20,6 +20,7 @@ import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerName, SettingRow, StatePane } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { clockText } from "../time";
@@ -183,6 +184,7 @@ function useDevices() {
 }
 
 export function DevicesPage() {
+  usePageRefresh();
   const { toasts } = useKit();
   const state = useDevices();
   const [removed, setRemoved] = useState<DeviceRemoved>();

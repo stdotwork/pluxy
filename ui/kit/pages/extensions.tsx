@@ -24,6 +24,7 @@ import { ExtMark, KindChips, PackageState, ShelfHead, stateOf, TrustBadge } from
 import { Icon } from "../icons";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -411,6 +412,7 @@ function useAddress(): [Address, (a: Address) => void] {
 }
 
 export function ExtensionsPage() {
+  usePageRefresh();
   const { api, extensionsChanged } = useKit();
   const { reads, run, again } = useRound<Round>(
     { packages: api.packages, updates: api.updates },

@@ -6,6 +6,8 @@ import { type Command, rank } from "./commands";
 import { HostedContext } from "./hosted";
 import { Icon } from "./icons";
 import { groupLabel, type Nav, type Route, SETTINGS_GROUPS, settingsLabel } from "./nav";
+import { RefreshContext, type RefreshHub } from "./refresh";
+import { RefreshControl } from "./refreshControl";
 import { strings } from "./strings";
 import { HeadContext } from "./ui";
 
@@ -82,6 +84,7 @@ export function SettingsModal(props: {
   onClose: () => void;
   extra?: ComponentChildren;
   end?: ComponentChildren;
+  refresh: RefreshHub;
   children: ComponentChildren;
 }) {
   const { nav, route } = props;
@@ -193,6 +196,7 @@ export function SettingsModal(props: {
       )}
     </h1>
   );
+  const refresh = <RefreshControl hub={props.refresh} short={compact} />;
   const close = (
     <button
       type="button"
@@ -283,6 +287,7 @@ export function SettingsModal(props: {
               onKeyDown={onFieldKey}
             />
           </label>
+          {compact && refresh}
           {compact && close}
           {searching &&
             (results.length === 0 ? (
@@ -334,14 +339,17 @@ export function SettingsModal(props: {
               <slot.Actions />
             </div>
             {props.end}
+            {!compact && refresh}
             {!compact && close}
           </header>
           <div class="sm-body" ref={body} data-pane data-section={section.id}>
             <HeadContext.Provider value={slot.head}>
               <FrameContext.Provider value={framed.slot}>
-                <HostedContext.Provider value={{ query: route.query }}>
-                  {props.children}
-                </HostedContext.Provider>
+                <RefreshContext.Provider value={props.refresh}>
+                  <HostedContext.Provider value={{ query: route.query }}>
+                    {props.children}
+                  </HostedContext.Provider>
+                </RefreshContext.Provider>
               </FrameContext.Provider>
             </HeadContext.Provider>
             {props.extra}

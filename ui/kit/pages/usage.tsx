@@ -6,6 +6,7 @@ import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { keyName, Phases, ProviderMark, providerColour, providerName, timeTaken, useNaming } from "../parts";
 import { exactMoney, money } from "../parts/cost";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { type Loaded, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -154,16 +155,21 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
     const asked = queryRef.current;
     setLoading(true);
     const r = await api.usage(asked);
-    if (mine !== run.current) return;
+    if (mine !== run.current) return false;
     setLoading(false);
-    if (r.status === 401) return unauthorized();
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
     const error = problem(r);
     setState((s) =>
       error === undefined
         ? { query: asked, phase: "ready", data: r.body, updated: Date.now() }
         : { query: asked, phase: "failed", data: s?.query === asked ? s.data : undefined, error },
     );
+    return error === undefined;
   }, [api, unauthorized]);
+  useRefreshSource(load);
   useEffect(() => {
     void load();
     return () => {
@@ -507,6 +513,7 @@ function Breakdown(props: {
 
 export function UsagePage() {
   const { api } = useKit();
+  usePageRefresh();
   const [address, setAddress] = useAddressQuery();
   const [range, setRange] = useState<Range>("7d");
   const [chosenBy, setBy] = useState<By>("keys");

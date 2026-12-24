@@ -6,6 +6,7 @@ import type { Mismatch } from "./compat";
 import type { EventHub, EventSignal } from "./events";
 import type { Host, Reply } from "./host";
 import type { PrivacyState } from "./privacy";
+import { useRefreshSource, useSettling } from "./refresh";
 import { strings } from "./strings";
 import type { Layout } from "./theme/contract";
 import type { ThemeState } from "./theme/state";
@@ -56,7 +57,7 @@ export function useLayout(): Layout {
 
 export type Loaded<T> = LoadState<T> & { reload(): void };
 
-type LoadState<T> = { loading: boolean } & (
+type LoadState<T> = { loading: boolean; at?: number } & (
   | { phase: "loading"; data?: undefined; error?: undefined }
   | { phase: "ready"; data?: T; error?: undefined }
   | { phase: "failed"; data?: T; error: string }
@@ -68,6 +69,7 @@ export function useLoad<T>(load: () => Promise<Reply<T>>): Loaded<T> {
   const [n, setN] = useState(0);
   const loadRef = useRef(load);
   loadRef.current = load;
+  const { wait, settle } = useSettling();
   useEffect(() => {
     let live = true;
     setState((s) => ({ ...s, loading: true }));
@@ -77,15 +79,21 @@ export function useLoad<T>(load: () => Promise<Reply<T>>): Loaded<T> {
       const error = problem(r);
       setState((s) =>
         error === undefined
-          ? { phase: "ready", data: r.body, loading: false }
-          : { phase: "failed", data: s.data, error, loading: false },
+          ? { phase: "ready", data: r.body, loading: false, at: Date.now() }
+          : { phase: "failed", data: s.data, error, loading: false, at: s.at },
       );
+      settle(error === undefined);
     });
     return () => {
       live = false;
     };
-  }, [n, unauthorized]);
-  return { ...state, reload: useCallback(() => setN((x) => x + 1), []) };
+  }, [n, unauthorized, settle]);
+  const reload = useCallback(() => setN((x) => x + 1), []);
+  useRefreshSource(() => {
+    reload();
+    return wait();
+  });
+  return { ...state, reload };
 }
 
 export function useCoreEvents(types: readonly string[], handler: (signal: EventSignal) => void): boolean {
