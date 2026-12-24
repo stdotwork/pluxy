@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -124,6 +125,9 @@ func TestModelReadLogHoldsNoReplyText(t *testing.T) {
 			c, err := ln.Accept()
 			if err != nil {
 				return
+			}
+			if _, err := http.ReadRequest(bufio.NewReader(c)); err != nil {
+				t.Errorf("reading the request: %v", err)
 			}
 			io.WriteString(c, "denied-for-person@example.test-acct-claim-123456\r\n\r\n")
 			c.Close()
