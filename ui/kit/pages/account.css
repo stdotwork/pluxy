@@ -397,8 +397,8 @@
   .account-limits-foot {
     display: flex;
     flex-wrap: wrap;
-    padding: calc(var(--s) * 2.5) calc(var(--s) * 4);
     gap: var(--s) calc(var(--s) * 4);
+    padding: calc(var(--s) * 3) calc(var(--s) * 4);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
   }

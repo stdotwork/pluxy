@@ -175,6 +175,7 @@ for (const scheme of ["light", "dark"] as const) {
       expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
 
       await copy.click();
+      await page.unrouteAll({ behavior: "wait" });
       await core.mgmt("POST", `/devices/requests/${waiting.id}/decline`);
       await core.mgmt("DELETE", "/devices/linking");
     });
