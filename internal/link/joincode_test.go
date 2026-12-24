@@ -342,7 +342,7 @@ func TestThereAreLimitsOnJoinCodes(t *testing.T) {
 	}
 	madeCode(t, p, 1)
 	node := NewHome(filepath.Join(t.TempDir(), "devices.json"), Self{CoreID: nodeID})
-	node.SetIsNode(func() bool { return true })
+	node.SetIsNode(func() error { return ErrIsNode })
 	t.Cleanup(node.Stop)
 	if _, err := node.NewCode(1, 0, []string{p.srv.URL}); !errors.Is(err, ErrIsNode) {
 		t.Errorf("a pluxy that is a device made a join code: %v", err)

@@ -246,19 +246,38 @@ type LinkAddress struct {
 	Error string `json:"error,omitempty"`
 }
 
+// LinkAttempt is this core asking a home to link, from the moment a person asked until the home
+// has the request or, with a join code, links it. EndedAt, Code and Error are set once it failed:
+// Code is the one POST /link answers with, or LinkAskerLeft. JoinCode says that a join code was given,
+// which is never shown. Address is the address given when its host is an IP address; it is empty for a
+// host name, as a part of a join code can look like one. It is kept in memory only.
+type LinkAttempt struct {
+	StartedAt time.Time  `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at,omitempty"`
+	JoinCode  bool       `json:"join_code,omitempty"`
+	Address   string     `json:"address,omitempty"`
+	Code      string     `json:"code,omitempty"`
+	Error     string     `json:"error,omitempty"`
+}
+
+// LinkAskerLeft is the Code of a LinkAttempt whose POST /link closed before the home answered.
+const LinkAskerLeft = "asker_left"
+
 // LinkStatus is this core's link to a home. Home's address is the one last connected through.
+// Attempt is set only while State is LinkNone.
 type LinkStatus struct {
-	State      string     `json:"state"`
-	CoreID     string     `json:"core_id"`
-	Name       string     `json:"name"`
-	Home       *LinkHome  `json:"home,omitempty"`
-	Match      string     `json:"match,omitempty"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	LinkedAt   *time.Time `json:"linked_at,omitempty"`
-	Connection string     `json:"connection,omitempty"`
-	Since      *time.Time `json:"since,omitempty"`
-	LastError  string     `json:"last_error,omitempty"`
-	Ended      *LinkEnded `json:"ended,omitempty"`
+	State      string       `json:"state"`
+	CoreID     string       `json:"core_id"`
+	Name       string       `json:"name"`
+	Home       *LinkHome    `json:"home,omitempty"`
+	Match      string       `json:"match,omitempty"`
+	ExpiresAt  *time.Time   `json:"expires_at,omitempty"`
+	LinkedAt   *time.Time   `json:"linked_at,omitempty"`
+	Connection string       `json:"connection,omitempty"`
+	Since      *time.Time   `json:"since,omitempty"`
+	LastError  string       `json:"last_error,omitempty"`
+	Attempt    *LinkAttempt `json:"attempt,omitempty"`
+	Ended      *LinkEnded   `json:"ended,omitempty"`
 
 	Addresses []LinkAddress `json:"addresses,omitempty"`
 }
