@@ -178,6 +178,10 @@
     min-width: 0;
   }
 
+  :is(.al-who, .ac-card-top) > .b-plan {
+    max-width: 50%;
+  }
+
   .al-name {
     min-width: 0;
     overflow: hidden;

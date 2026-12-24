@@ -87,6 +87,7 @@
   }
 
   .home-need-name {
+    max-width: 100%;
     overflow: hidden;
     color: var(--px-color-text);
     font-weight: var(--px-font-weight-medium);
