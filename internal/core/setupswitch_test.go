@@ -12,12 +12,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/cpa"
+	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -187,12 +189,11 @@ var pickLoopbackAddr = freeLoopbackAddr
 
 func freeLoopbackAddr(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	port, err := testenv.FreePort()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-	return ln.Addr().String()
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 }
 
 func claudeAuthFile(access, refresh string) string {
