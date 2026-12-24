@@ -1,21 +1,25 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/configdoc"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/management"
@@ -124,6 +128,11 @@ func codexSignInOf(email, account, token string) string {
 
 func startCodexSignInCore(t *testing.T) (*Core, http.Handler) {
 	t.Helper()
+	return startCodexSignInCoreWith(t, func(string) {})
+}
+
+func startCodexSignInCoreWith(t *testing.T, changeAddOn func(program string)) (*Core, http.Handler) {
+	t.Helper()
 	extension := t.TempDir()
 	build := exec.Command("go", "build", "-o", filepath.Join(extension, testenv.Exe("pluxy-codex")), "../../extensions/codex")
 	build.Env = clientToolsEnv
@@ -150,7 +159,13 @@ func startCodexSignInCore(t *testing.T) (*Core, http.Handler) {
 	}
 	t.Cleanup(c.Stop)
 	h := c.Management()
-	body, _ := json.Marshal(map[string]any{"source": map[string]string{"kind": "folder", "path": clientToolPackage(t, "codex")}, "allow_unverified": true, "enable": true})
+	addOn := clientToolPackage(t, "codex")
+	programs, err := filepath.Glob(filepath.Join(addOn, "*", "*"))
+	if err != nil || len(programs) != 1 {
+		t.Fatalf("the add-on's programs are %q (%v), want one", programs, err)
+	}
+	changeAddOn(programs[0])
+	body, _ := json.Marshal(map[string]any{"source": map[string]string{"kind": "folder", "path": addOn}, "allow_unverified": true, "enable": true})
 	if rec := manageCall(t, h, http.MethodPost, "/packages", string(body)); rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
 		t.Fatalf("installing the Codex add-on = %d %s", rec.Code, rec.Body)
 	}
@@ -207,9 +222,16 @@ const (
 	atRefresh     = "once the tool is connected"
 )
 
+func codexAuthPath() string { return filepath.Join(userHomeDir(), ".codex", "auth.json") }
+
 func useSignInChangingTheFile(t *testing.T, c *Core, h http.Handler, at, body, changed string) management.SignInMoved {
 	t.Helper()
-	auth := filepath.Join(userHomeDir(), ".codex", "auth.json")
+	return useSignInWhile(t, c, h, at, body, func(auth string) { writeTestFile(t, auth, changed) })
+}
+
+func useSignInWhile(t *testing.T, c *Core, h http.Handler, at, body string, change func(auth string)) management.SignInMoved {
+	t.Helper()
+	auth := codexAuthPath()
 	c.setup.toolsMu.Lock()
 	release := c.setup.toolsMu.Unlock
 	defer func() { release() }()
@@ -229,7 +251,7 @@ func useSignInChangingTheFile(t *testing.T, c *Core, h http.Handler, at, body, c
 		next(&c.setup.mu)
 		waitUntil(t, "Codex to be connected", func() bool { b, err := os.ReadFile(auth); return err == nil && signInParked(b) })
 	}
-	writeTestFile(t, auth, changed)
+	change(auth)
 	release()
 	release = func() {}
 	rec := <-used
@@ -244,17 +266,17 @@ func useSignInChangingTheFile(t *testing.T, c *Core, h http.Handler, at, body, c
 }
 
 func TestSwitchingAccountsWhileASignInIsBeingTakenTakesNeitherTheOtherAccountNorItsFile(t *testing.T) {
-	type switchTo struct{ at, email, account, named string }
-	type choice struct{ body, again, note string }
+	type switchTo struct{ at, email, account, named, next string }
+	type choice struct{ body, flag, note string }
 	for _, to := range []switchTo{
-		{atToolLock, "other@example.invalid", "acct-other", otherSignInAccount},
-		{atToolLock, "person@example.invalid", sameIDAccount, "would also call"},
-		{atConfigWrite, "other@example.invalid", "acct-other", otherSignInAccount},
-		{atRefresh, "other@example.invalid", "acct-other", otherSignInAccount},
+		{atToolLock, "other@example.invalid", "acct-other", otherSignInAccount, "run pluxy setup use-sign-in codex%s again"},
+		{atToolLock, "person@example.invalid", sameIDAccount, "would also call", "run pluxy tool connect codex, which sets the other sign-in aside"},
+		{atConfigWrite, "other@example.invalid", "acct-other", otherSignInAccount, "run pluxy setup use-sign-in codex%s again"},
+		{atRefresh, "other@example.invalid", "acct-other", otherSignInAccount, "run pluxy setup use-sign-in codex%s again"},
 	} {
 		for _, choice := range []choice{
-			{"", "use-sign-in codex again", "only_here=false"},
-			{`{"only_here":true}`, "use-sign-in codex --only-here again", "as you asked"},
+			{"", "", "only_here=false"},
+			{`{"only_here":true}`, " --only-here", "as you asked"},
 		} {
 			t.Run(to.at+" to "+to.account+choice.body, func(t *testing.T) {
 				c, h := startCodexSignInCore(t)
@@ -266,7 +288,7 @@ func TestSwitchingAccountsWhileASignInIsBeingTakenTakesNeitherTheOtherAccountNor
 				if moved.Account != codexSignInAccount || moved.Connected != nil {
 					t.Errorf("the reply is for account %q with connected %v, want %q and no connected tool", moved.Account, moved.Connected, codexSignInAccount)
 				}
-				for _, want := range []string{"signed in to another account", to.named, "keeps account " + codexSignInAccount, "did not take the other sign-in", choice.again} {
+				for _, want := range []string{"signed in to another account", to.named, "keeps account " + codexSignInAccount, "did not take the other sign-in", strings.Replace(to.next, "%s", choice.flag, 1)} {
 					if !strings.Contains(moved.Problem, want) {
 						t.Errorf("the problem does not say %q: %s", want, moved.Problem)
 					}
@@ -277,8 +299,8 @@ func TestSwitchingAccountsWhileASignInIsBeingTakenTakesNeitherTheOtherAccountNor
 				if !strings.Contains(moved.Note, codexSignInAccount+" stays on this computer") || !strings.Contains(moved.Note, choice.note) {
 					t.Errorf("the note is %q, want the account taken to stay, with %q", moved.Note, choice.note)
 				}
-				if b, err := os.ReadFile(filepath.Join(userHomeDir(), ".codex", "auth.json")); err != nil || string(b) != other {
-					t.Errorf("auth.json = %s, %v; want the other account's file as it was written", b, err)
+				if b, err := os.ReadFile(codexAuthPath()); err != nil || string(b) != other {
+					t.Errorf("auth.json is not the other account's file as it was written (%v)", err)
 				}
 				records := c.creds.Records()
 				if len(records) != 1 || records[0].ID != codexSignInAccount || records[0].ToHome != "" {
@@ -291,7 +313,7 @@ func TestSwitchingAccountsWhileASignInIsBeingTakenTakesNeitherTheOtherAccountNor
 					if rec := manageCall(t, h, http.MethodPost, "/setup/clients/codex/disconnect", ""); rec.Code != http.StatusOK {
 						t.Fatalf("disconnecting Codex after the switch = %d %s", rec.Code, rec.Body)
 					}
-					if b, err := os.ReadFile(filepath.Join(userHomeDir(), ".codex", "auth.json")); err != nil || !strings.Contains(string(b), "rt-second-token") || usesAPIKey(b) {
+					if b, err := os.ReadFile(codexAuthPath()); err != nil || !strings.Contains(string(b), "rt-second-token") || usesAPIKey(b) {
 						t.Errorf("auth.json after the disconnect no longer signs in to the other account (%v)", err)
 					}
 				}
@@ -366,10 +388,259 @@ func TestANewerSignInToTheSameAccountIsTakenWhileCodexIsConnected(t *testing.T) 
 				if r, ok := c.creds.Record(codexSignInAccount); !ok || r.Credential.RefreshToken != "rt-newer" || r.ToHome != home {
 					t.Errorf("the account goes to home %q, want the newer sign-in, going to %q", r.ToHome, home)
 				}
-				if b, err := os.ReadFile(filepath.Join(userHomeDir(), ".codex", "auth.json")); err != nil || !signInParked(b) || !strings.Contains(string(b), "rt-newer") {
+				if b, err := os.ReadFile(codexAuthPath()); err != nil || !signInParked(b) || !strings.Contains(string(b), "rt-newer") {
 					t.Errorf("auth.json after the setup is not the newer sign-in kept beside pluxy's key (%v)", err)
 				}
 			})
 		}
+	}
+}
+
+func TestCodexChangedToSomethingPluxyCannotTakeWhileItsSignInIsBeingTaken(t *testing.T) {
+	const userKey = "made-up-replacement-key"
+	onlyKey := `{"auth_mode":"apikey","OPENAI_API_KEY":"` + userKey + `"}`
+	keyWithTokens := strings.Replace(strings.Replace(codexSignIn(), `"chatgpt"`, `"apikey"`, 1), `"OPENAI_API_KEY":null`, `"OPENAI_API_KEY":"`+userKey+`"`, 1)
+	write := func(s string) func(*testing.T, string) {
+		return func(t *testing.T, auth string) { writeTestFile(t, auth, s) }
+	}
+	for _, change := range []struct {
+		name          string
+		do            func(*testing.T, string)
+		says, without string
+		undoFirst     func(*testing.T, string)
+	}{
+		{"an API key", write(onlyKey), "was given an API key", "leave codex as it is to use the key", nil},
+		{"an API key beside the sign-in", write(keyWithTokens), "was given an API key", "leave codex as it is to use the key", nil},
+		{"signed out", func(t *testing.T, auth string) {
+			if err := os.Remove(auth); err != nil {
+				t.Fatal(err)
+			}
+		}, "was signed out", "sign in to codex again to use it without pluxy", nil},
+		{"unreadable", func(t *testing.T, auth string) {
+			if err := os.Remove(auth); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(auth, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, "is not a regular file", "", func(t *testing.T, auth string) {
+			if err := os.Remove(auth); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"not a sign-in file", write("not json"), "invalid json", "", func(t *testing.T, auth string) {
+			if err := os.Remove(auth); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		for _, at := range []string{atToolLock, atConfigWrite, atRefresh} {
+			t.Run(change.name+" "+at, func(t *testing.T) {
+				c, h := startCodexSignInCore(t)
+				var logged syncBuffer
+				log.SetOutput(&logged)
+				defer log.SetOutput(os.Stderr)
+				var left []byte
+
+				moved := useSignInWhile(t, c, h, at, "", func(auth string) {
+					change.do(t, auth)
+					left, _ = os.ReadFile(auth)
+				})
+
+				if moved.Account != codexSignInAccount || moved.Connected != nil {
+					t.Errorf("the reply is for account %q, connected %v; want %q, not connected", moved.Account, moved.Connected != nil, codexSignInAccount)
+				}
+				wants := []string{change.says, "pluxy tool connect codex"}
+				if at == atRefresh {
+					wants = append(wants, "codex's settings point at pluxy")
+				} else {
+					wants = append(wants, change.without)
+				}
+				for _, want := range wants {
+					if !strings.Contains(moved.Problem, want) {
+						t.Errorf("the problem does not say %q: %s", want, moved.Problem)
+					}
+				}
+				for _, not := range []string{"both renew", "use-sign-in", userKey} {
+					if strings.Contains(moved.Problem+moved.Note, not) {
+						t.Errorf("the reply says %q: %s", not, strings.ReplaceAll(moved.Problem, userKey, "<the key>"))
+					}
+				}
+				if strings.Contains(logged.String(), userKey) {
+					t.Error("the log has the person's API key")
+				}
+				if !strings.Contains(moved.Note, codexSignInAccount+" stays on this computer") {
+					t.Errorf("the note is %q, want the account to stay here", moved.Note)
+				}
+				if r, _ := c.creds.Record(codexSignInAccount); r.ToHome != "" {
+					t.Errorf("the account goes to home %q, want it to stay", r.ToHome)
+				}
+				if b, _ := os.ReadFile(codexAuthPath()); !bytes.Equal(b, left) {
+					t.Error("auth.json is not as the person left it")
+				}
+
+				if change.undoFirst != nil {
+					change.undoFirst(t, codexAuthPath())
+				}
+				for _, act := range []string{"connect", "disconnect"} {
+					if rec := manageCall(t, h, http.MethodPost, "/setup/clients/codex/"+act, ""); rec.Code != http.StatusOK {
+						t.Fatalf("pluxy tool %s codex afterwards = %d %s", act, rec.Code, rec.Body)
+					}
+					b, err := os.ReadFile(codexAuthPath())
+					if act == "connect" {
+						if err != nil || !usesAPIKey(b) || strings.Contains(string(b), userKey) {
+							t.Errorf("after pluxy tool connect codex, auth.json does not have pluxy's key (%v)", err)
+						}
+					} else if strings.Contains(string(left), userKey) && !strings.Contains(string(b), userKey) {
+						t.Error("pluxy tool disconnect codex did not put the person's key back")
+					}
+				}
+				if _, err := os.Stat(filepath.Join(userHomeDir(), ".codex", "config.toml")); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("Codex's config.toml after pluxy tool disconnect codex: %v, want none", err)
+				}
+			})
+		}
+	}
+}
+
+func TestAnAccountGoingHomeStaysSoWhenCodexChangesAfterItIsConnected(t *testing.T) {
+	for name, changed := range map[string]string{
+		"another account": codexSignInOf("other@example.invalid", "acct-other", "second-token"),
+		"an API key":      `{"auth_mode":"apikey","OPENAI_API_KEY":"made-up-replacement-key"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, h := startCodexSignInCore(t)
+			for _, call := range []string{"/setup/sign-ins/codex/use", "/setup/clients/codex/disconnect"} {
+				if rec := manageCall(t, h, http.MethodPost, call, ""); rec.Code != http.StatusOK {
+					t.Fatalf("%s = %d %s", call, rec.Code, rec.Body)
+				}
+			}
+
+			moved := useSignInChangingTheFile(t, c, h, atRefresh, "", changed)
+
+			if moved.Connected != nil || !strings.Contains(moved.Problem, "codex's settings point at pluxy") {
+				t.Errorf("the problem is %q, want that Codex's settings point at pluxy", moved.Problem)
+			}
+			if !strings.Contains(moved.Note, "is still set to go to your home: ") || !strings.Contains(moved.Note, "only_here=true") || strings.Contains(moved.Note, "not connected") || strings.Contains(moved.Note, "tool connect") {
+				t.Errorf("the note is %q, want where the account goes and nothing about connecting Codex", moved.Note)
+			}
+			if r, _ := c.creds.Record(codexSignInAccount); r.ToHome != atticID {
+				t.Errorf("the account goes to home %q, want %q as before", r.ToHome, atticID)
+			}
+		})
+	}
+}
+
+func TestASignInChangedWhenTheAddOnStartsToWriteIsLeftAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the add-on is started through a shell script")
+	}
+	for name, tc := range map[string]struct{ changed, says string }{
+		"another account": {codexSignInOf("other@example.invalid", "acct-other", "second-token"), "run pluxy setup use-sign-in codex again"},
+		"an API key":      {`{"auth_mode":"apikey","OPENAI_API_KEY":"made-up-replacement-key"}`, "run pluxy tool connect codex"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			swap := filepath.Join(t.TempDir(), "swap")
+			record := filepath.Join(t.TempDir(), "record")
+			c, h := startCodexSignInCoreWith(t, func(program string) {
+				real := program + ".real"
+				if err := os.Rename(program, real); err != nil {
+					t.Fatal(err)
+				}
+				script := fmt.Sprintf("#!/bin/sh\nif [ -e \"$(cat '%s')\" ] && [ -e '%s' ]; then mv '%s' '%s'; fi\nexec '%s' \"$@\"\n", record, swap, swap, codexAuthPath(), real)
+				if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			})
+			writeTestFile(t, record, filepath.Join(c.setup.toolsDir().Path, "codex.json"))
+			writeTestFile(t, swap, tc.changed)
+
+			rec := manageCall(t, h, http.MethodPost, "/setup/sign-ins/codex/use", "")
+
+			var moved management.SignInMoved
+			if err := json.Unmarshal(rec.Body.Bytes(), &moved); err != nil || rec.Code != http.StatusOK {
+				t.Fatalf("use-sign-in = %d %s", rec.Code, rec.Body)
+			}
+			if _, err := os.Stat(swap); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the file was not swapped while the add-on ran: %v", err)
+			}
+			for _, want := range []string{tc.says, "settings may already point at pluxy"} {
+				if moved.Connected != nil || !strings.Contains(moved.Problem, want) {
+					t.Errorf("connected %v, problem %q; want it not connected and %q", moved.Connected != nil, moved.Problem, want)
+				}
+			}
+			if b, err := os.ReadFile(codexAuthPath()); err != nil || string(b) != tc.changed {
+				t.Errorf("auth.json is not as the person left it (%v)", err)
+			}
+			if records := c.creds.Records(); len(records) != 1 || records[0].ToHome != "" {
+				t.Errorf("pluxy has %d accounts, the first going to home %q; want one, staying", len(records), records[0].ToHome)
+			}
+			next := "/setup/clients/codex/connect"
+			if strings.Contains(tc.says, "use-sign-in") {
+				next = "/setup/sign-ins/codex/use"
+			}
+			if rec := manageCall(t, h, http.MethodPost, next, ""); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"problem"`) {
+				t.Errorf("%s afterwards = %d %s", next, rec.Code, rec.Body)
+			}
+			if b, err := os.ReadFile(codexAuthPath()); err != nil || !usesAPIKey(b) || string(b) == tc.changed {
+				t.Errorf("auth.json does not have pluxy's key afterwards (%v)", err)
+			}
+		})
+	}
+}
+
+func TestParkedWithKeyTakesOnlyTheFilePluxyWrites(t *testing.T) {
+	ours := func(key string) bool { return key == "ours" }
+	was := `{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{"refresh_token":"rt-1"},"n":12345678901234567890}`
+	for now, want := range map[string]bool{
+		`{"n":12345678901234567890,"tokens":{"refresh_token":"rt-1"},"OPENAI_API_KEY":"ours","auth_mode":"apikey"}`:          true,
+		`{"n":12345678901234567890,"tokens":{"refresh_token":"rt-1"},"OPENAI_API_KEY":"theirs","auth_mode":"apikey"}`:        false,
+		`{"n":12345678901234567890,"tokens":{"refresh_token":"rt-2"},"OPENAI_API_KEY":"ours","auth_mode":"apikey"}`:          false,
+		`{"n":12345678901234567891,"tokens":{"refresh_token":"rt-1"},"OPENAI_API_KEY":"ours","auth_mode":"apikey"}`:          false,
+		`{"n":12345678901234567890,"tokens":{"refresh_token":"rt-1"},"OPENAI_API_KEY":"ours","auth_mode":"chatgpt"}`:         false,
+		`{"n":12345678901234567890,"tokens":{"refresh_token":"rt-1"},"OPENAI_API_KEY":"ours","auth_mode":"apikey","more":1}`: false,
+		`{"OPENAI_API_KEY":"ours","auth_mode":"apikey"}`:                                                                     false,
+		`{"n":12345678901234567890,"tokens":{"refresh_token":"rt-1"},"OPENAI_API_KEY":"ours","auth_mode":"apikey"} {}`:       false,
+		``:  false,
+		was: false,
+	} {
+		if got := parkedWithKey([]byte(now), []byte(was), ours); got != want {
+			t.Errorf("parkedWithKey(%s) = %v, want %v", now, got, want)
+		}
+	}
+}
+
+func TestCodexConnectedByAnotherCallWhileItsSignInIsBeingTakenIsFine(t *testing.T) {
+	c, h := startCodexSignInCore(t)
+	moved := useSignInWhile(t, c, h, atToolLock, "", func(auth string) {
+		if err := c.WriteConfig("a client key", c.edit(func(d *configdoc.Doc) error { return d.AddClientKey("sk-made-up-for-codex") })); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, auth, strings.Replace(strings.Replace(codexSignIn(), `"chatgpt"`, `"apikey"`, 1), `"OPENAI_API_KEY":null`, `"OPENAI_API_KEY":"sk-made-up-for-codex"`, 1))
+	})
+	if r, _ := c.creds.Record(codexSignInAccount); moved.Connected == nil || moved.Problem != "" || r.ToHome != atticID {
+		t.Errorf("connected %v, problem %q, going to home %q; want Codex connected and the account going to %q", moved.Connected != nil, moved.Problem, r.ToHome, atticID)
+	}
+}
+
+func TestUsingTheSignInOfTheDefaultFolderWhileCodexKeepsItsSettingsElsewhere(t *testing.T) {
+	c, h := startCodexSignInCore(t)
+	elsewhere := t.TempDir()
+	t.Setenv("CODEX_HOME", elsewhere)
+	before, err := os.ReadFile(codexAuthPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := manageCall(t, h, http.MethodPost, "/setup/sign-ins/codex/use", "")
+
+	if r, _ := c.creds.Record(codexSignInAccount); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"problem"`) || r.ToHome != atticID {
+		t.Errorf("use-sign-in = %d %s, going to home %q; want Codex connected and the account going to %q", rec.Code, rec.Body, r.ToHome, atticID)
+	}
+	if b, err := os.ReadFile(codexAuthPath()); err != nil || !bytes.Equal(b, before) {
+		t.Errorf("the default folder's auth.json was changed (%v)", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(elsewhere, "auth.json")); err != nil || !usesAPIKey(b) {
+		t.Errorf("Codex's own auth.json does not have pluxy's key (%v)", err)
 	}
 }

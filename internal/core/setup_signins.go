@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -111,17 +112,55 @@ func signInNotMovable(goos, from string) error {
 }
 
 func signInParked(data []byte) bool {
-	var f struct {
-		Tokens json.RawMessage `json:"tokens"`
-	}
-	return usesAPIKey(data) && json.Unmarshal(data, &f) == nil && len(f.Tokens) > 0 && string(f.Tokens) != "null"
+	f, ok := authFields(data)
+	return ok && usesAPIKey(data) && holdsTokens(f)
 }
 
 func usesAPIKey(data []byte) bool {
-	var f struct {
-		AuthMode string `json:"auth_mode"`
+	f, ok := authFields(data)
+	if !ok {
+		return false
 	}
-	return json.Unmarshal(data, &f) == nil && f.AuthMode == "apikey"
+	key, _ := f["OPENAI_API_KEY"].(string)
+	return f["auth_mode"] == "apikey" || key != "" && !holdsTokens(f)
+}
+
+func holdsTokens(auth map[string]any) bool { return auth["tokens"] != nil }
+
+func authFields(data []byte) (map[string]any, bool) {
+	var f map[string]any
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	if d.Decode(&f) != nil || f == nil {
+		return nil, false
+	}
+	_, err := d.Token()
+	return f, errors.Is(err, io.EOF)
+}
+
+func parkedWithKey(data, signIn []byte, ours func(key string) bool) bool {
+	now, ok := authFields(data)
+	was, wasOK := authFields(signIn)
+	if !ok || !wasOK {
+		return false
+	}
+	if key, _ := now["OPENAI_API_KEY"].(string); now["auth_mode"] != "apikey" || key == "" || !ours(key) {
+		return false
+	}
+	for _, f := range []map[string]any{now, was} {
+		delete(f, "auth_mode")
+		delete(f, "OPENAI_API_KEY")
+	}
+	return reflect.DeepEqual(now, was)
+}
+
+func sameFile(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
 }
 
 const signInTries = 3
@@ -195,88 +234,181 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 	if ierr != nil {
 		return management.SignInMoved{}, ierr
 	}
-	moved := management.SignInMoved{Account: fmt.Sprint(reply["account"])}
-	again := "pluxy setup use-sign-in " + found.from
+	account := fmt.Sprint(reply["account"])
+	left := signInLeft{account: account, client: found.client, path: path, again: "pluxy setup use-sign-in " + found.from}
 	if onlyHere {
-		again += " --only-here"
+		left.again += " --only-here"
 	}
-	left := func(why string) (management.SignInMoved, error) {
-		moved.Note = c.signInNote(moved.Account, found.client, onlyHere, false)
-		moved.Problem = why + "; " + path + " stays, so " + found.client + " and pluxy both renew the sign-in and will sign each other out: run " + again + " again, or sign out of " + found.client
-		return moved, nil
+	unfinished := func(problem string) (management.SignInMoved, error) {
+		return management.SignInMoved{Account: account, Problem: problem, Note: c.signInNote(account, found.client, onlyHere, notConnected)}, nil
 	}
-	pointed := false
-	switched := func(why string) (management.SignInMoved, error) {
-		moved.Note = c.signInNote(moved.Account, found.client, onlyHere, false)
-		if moved.Note == "" && onlyHere {
-			moved.Note = "account " + moved.Account + " stays on this computer, as you asked"
+	stopped := func(problem string) (management.SignInMoved, error) {
+		note := c.signInNote(account, found.client, onlyHere, toolChanged)
+		if note == "" && onlyHere {
+			note = "account " + account + " stays on this computer, as you asked"
 		}
-		moved.Problem = found.client + " was signed in to another account while pluxy took account " + moved.Account + ": " + why +
-			". pluxy keeps account " + moved.Account + ", did not take the other sign-in and left " + path + " as it is. To take the other one and connect " + found.client + ", run " + again + " again"
-		if pointed {
-			moved.Problem += "; until then " + found.client + "'s settings point at pluxy and may not work with that sign-in, and pluxy tool disconnect " + found.client + " puts them back"
-		}
-		return moved, nil
+		return management.SignInMoved{Account: account, Problem: problem, Note: note}, nil
 	}
-	now := func() (signInFile, error) {
-		f, err := readSignInFile(path)
-		if isNotFound(err) {
-			return signInFile{}, nil
-		}
-		return f, err
-	}
-	for range signInTries {
-		seen, err := now()
-		if err != nil {
-			return left("pluxy took the sign-in but could not read " + path + " again: " + c.scrub(err.Error()))
-		}
-		if seen.data != nil && !bytes.Equal(seen.data, file.data) {
-			_, ierr := m.ImportFile(ctx, found.importer, seen.data, options, &server.SetupImport{Account: moved.Account})
+	isClientKey := func(key string) bool { return slices.Contains(c.Config().ClientKeys, key) }
+	for try := 0; ; try++ {
+		seen, err := readSignInFile(path)
+		switch {
+		case isNotFound(err):
+			return stopped(left.signedOut())
+		case err != nil:
+			return stopped(left.unusable(c.scrub(err.Error())))
+		case bytes.Equal(seen.data, file.data), parkedWithKey(seen.data, file.data, isClientKey):
+		case usesAPIKey(seen.data):
+			return stopped(left.givenAKey())
+		default:
+			_, ierr := m.ImportFile(ctx, found.importer, seen.data, options, &server.SetupImport{Account: account})
 			switch {
-			case ierr != nil && ierr.Body.Error.Code == cred.CodeDifferentAccount:
-				return switched(c.scrub(ierr.Error()))
-			case ierr != nil:
-				return left(found.client + " renewed the sign-in while pluxy took it, and taking the renewed one failed: " + c.scrub(ierr.Error()))
+			case ierr == nil:
+				file = seen
+			case ierr.IDTaken:
+				return stopped(left.switchedToTheSameID(c.scrub(ierr.Error())))
+			case ierr.Body.Error.Code == cred.CodeDifferentAccount:
+				return stopped(left.switched(c.scrub(ierr.Error())))
+			case ierr.Status == http.StatusBadRequest:
+				return stopped(left.unusable(c.scrub(ierr.Error())))
+			default:
+				return unfinished(left.renewing(found.client + " renewed the sign-in while pluxy took it, and taking the renewed one failed: " + c.scrub(ierr.Error())))
 			}
-			file = seen
 		}
-		conn, err := c.connectClientIf(ctx, found.client, "", "", nil, func() error {
-			if f, err := now(); err != nil || !bytes.Equal(f.data, seen.data) {
+		if try == signInTries {
+			return unfinished(left.renewing(found.client + " keeps changing " + path))
+		}
+		elsewhere, asked := false, false
+		conn, err := c.connectClientIf(ctx, found.client, "", "", nil, func(targets []toolTarget) error {
+			if now, err := readSignInFile(path); err != nil || !bytes.Equal(now.data, seen.data) {
 				return &editError{http.StatusConflict, "conflict", path + " changed while pluxy connected " + found.client}
 			}
+			elsewhere = !slices.ContainsFunc(targets, func(t toolTarget) bool { return sameFile(t.Target, path) })
+			asked = true
 			return nil
 		})
-		if after, unread := now(); unread == nil && after.data != nil && !usesAPIKey(after.data) && !bytes.Equal(after.data, seen.data) {
-			pointed = pointed || err == nil
+		after, unread := readSignInFile(path)
+		same := unread == nil && bytes.Equal(after.data, seen.data)
+		if err != nil {
+			switch {
+			case !same:
+				if asked && left.settings == "" {
+					left.settings = "may already point at pluxy, so it may not work"
+				}
+				continue
+			case usesAPIKey(seen.data):
+				return stopped(left.notFinished(c.scrub(err.Error())))
+			}
+			return unfinished(left.renewing("pluxy took the sign-in but could not point " + found.client + " at pluxy: " + c.scrub(err.Error())))
+		}
+		written := unread == nil && conn.Key != nil && parkedWithKey(after.data, seen.data, func(key string) bool { return c.keyID(key) == conn.Key.ID })
+		if !written && !(elsewhere && same) {
+			left.settings, left.written = "point at pluxy, so it may not work", true
 			continue
 		}
-		if err != nil {
-			return left("pluxy took the sign-in but could not point " + found.client + " at pluxy: " + c.scrub(err.Error()))
+		if err := c.creds.LetGo(account); err != nil {
+			log.Printf("link: account %s stays on this pluxy: %v", account, err)
 		}
-		moved.Connected = &conn
-		if err := c.creds.LetGo(moved.Account); err != nil {
-			log.Printf("link: account %s stays on this pluxy: %v", moved.Account, err)
-		}
-		moved.Note = c.signInNote(moved.Account, found.client, onlyHere, true)
-		return moved, nil
+		return management.SignInMoved{Account: account, Connected: &conn, Note: c.signInNote(account, found.client, onlyHere, connected)}, nil
 	}
-	return left(found.client + " keeps changing " + path)
 }
 
-func (c *Core) signInNote(id, client string, onlyHere, connected bool) string {
+type signInLeft struct {
+	account, client, path, again string
+	settings                     string
+	written                      bool
+}
+
+func (l signInLeft) connect() string    { return "pluxy tool connect " + l.client }
+func (l signInLeft) disconnect() string { return "pluxy tool disconnect " + l.client }
+
+func (l signInLeft) renewing(why string) string {
+	return why + "; " + l.path + " stays, so " + l.client + " and pluxy both renew the sign-in and will sign each other out: run " + l.again + " again, or sign out of " + l.client
+}
+
+func (l signInLeft) notFinished(why string) string {
+	return "pluxy took the sign-in, and " + l.client + " already has pluxy's key, but connecting it did not finish: " + why + ". Run " + l.connect()
+}
+
+func (l signInLeft) switched(why string) string {
+	s := l.kept("was signed in to another account", why, "the other sign-in") + " To take the other one and connect " + l.client + ", run " + l.again + " again" + l.untilThen()
+	if l.written {
+		s += ", and " + l.disconnect() + " puts them back"
+	}
+	return s
+}
+
+func (l signInLeft) switchedToTheSameID(why string) string {
+	return l.kept("was signed in to another account", why, "the other sign-in") + " " +
+		l.goOn(", which sets the other sign-in aside", "leave "+l.client+" as it is to use the other account without pluxy")
+}
+
+func (l signInLeft) givenAKey() string {
+	return l.kept("was given an API key", "", "the key") + " " + l.goOn(", which sets the key aside", "leave "+l.client+" as it is to use the key without pluxy")
+}
+
+func (l signInLeft) signedOut() string {
+	return l.client + " was signed out while pluxy took account " + l.account + ": " + l.path + " is gone. pluxy keeps account " + l.account + ". " +
+		l.goOn("", "sign in to "+l.client+" again to use it without pluxy")
+}
+
+func (l signInLeft) unusable(why string) string {
+	return "pluxy took account " + l.account + " and keeps it, but cannot use what is in " + l.path + " now: " + why + ". pluxy left it as it is. Put it right or remove it, then run " + l.connect() + l.untilThen()
+}
+
+func (l signInLeft) kept(what, why, other string) string {
+	if why != "" {
+		why = ": " + why
+	}
+	return l.client + " " + what + " while pluxy took account " + l.account + why +
+		". pluxy keeps account " + l.account + ", did not take " + other + " and left " + l.path + " as it is."
+}
+
+func (l signInLeft) goOn(aside, without string) string {
+	s := "To use " + l.client + " through pluxy, run " + l.connect() + aside
+	switch {
+	case l.written:
+		return s + l.untilThen() + ". To use it without pluxy, run " + l.disconnect() + " and then sign in to " + l.client + " again"
+	case l.settings != "":
+		return s + l.untilThen()
+	}
+	return s + "; or " + without
+}
+
+func (l signInLeft) untilThen() string {
+	if l.settings == "" {
+		return ""
+	}
+	return "; until then " + l.client + "'s settings " + l.settings
+}
+
+type toolState int
+
+const (
+	connected toolState = iota
+	notConnected
+	toolChanged
+)
+
+func (c *Core) signInNote(id, client string, onlyHere bool, tool toolState) string {
 	r, ok := c.creds.Record(id)
 	if !ok || r.Home != "" {
 		return ""
 	}
 	only, notMoved := c.homeBound.staysHere(r)
+	keep := fmt.Sprintf("to keep the account on this computer instead, run pluxy account set %s only_here=true before it goes", id)
 	switch {
-	case only == nil, connected && (r.Moving != nil || !*only):
+	case only == nil, tool == connected && (r.Moving != nil || !*only):
 		return ""
+	case r.Moving != nil && tool == toolChanged:
+		return fmt.Sprintf("account %s was sent to your home, which has not confirmed it yet", id)
 	case r.Moving != nil:
 		return fmt.Sprintf("account %s was sent to your home, which has not confirmed it yet; once it has, connect %s with pluxy tool connect %s", id, client, client)
+	case !*only && tool == toolChanged:
+		return fmt.Sprintf("account %s is still set to go to your home: %s; %s", id, notMoved, keep)
 	case !*only:
-		return fmt.Sprintf("account %s is still set to go to your home, though %s is not connected: %s. Once the home has it, connect %s with pluxy tool connect %s; to keep the account on this computer instead, run pluxy account set %s only_here=true before it goes",
-			id, client, notMoved, client, client, id)
+		return fmt.Sprintf("account %s is still set to go to your home, though %s is not connected: %s. Once the home has it, connect %s with pluxy tool connect %s; %s",
+			id, client, notMoved, client, client, keep)
 	case onlyHere:
 		return ""
 	}

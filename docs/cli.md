@@ -777,7 +777,9 @@ goes when its tool could not be connected; the command says so, how to keep it h
 once the home has it. While a move of the account to the home is
 pending, a newer sign-in is refused (exit 6), and the message says how to finish or cancel the move. When the tool
 is signed in to another account while the command runs, pluxy keeps the first account, does not take the other or
-change its sign-in file, and says to run the command again for the other one.
+change its sign-in file, and says to run the command again for the other one. When the tool is signed out or given an
+API key while the command runs, or its sign-in file cannot be used any more, pluxy keeps the account and says to
+connect the tool with `pluxy tool connect`.
 
 ### `pluxy setup scan`
 

@@ -70,8 +70,9 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 }
 
 type ImportError struct {
-	Status int
-	Body   management.ErrorBody
+	Status  int
+	Body    management.ErrorBody
+	IDTaken bool
 }
 
 func (e *ImportError) Error() string { return e.Body.Error.Message }
@@ -183,7 +184,9 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 	}
 	if l.State != cred.LoginDone {
 		if setup != nil && setup.Account != "" && l.Error != nil && l.Error.Code == cred.CodeDifferentAccount {
-			return nil, importError(http.StatusConflict, cred.CodeDifferentAccount, fmt.Sprintf("the file is signed in to a different account that pluxy would also call %q", id))
+			e := importError(http.StatusConflict, cred.CodeDifferentAccount, fmt.Sprintf("the file is signed in to a different account that pluxy would also call %q", id))
+			e.IDTaken = true
+			return nil, e
 		}
 		return nil, fileLoginFailure(l, fa)
 	}

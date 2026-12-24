@@ -1397,29 +1397,31 @@ single-use refresh token sign each other out. In order, core:
    sign-in to an account whose `move-to-home` is still pending is refused the same way, as taking it would
    cancel that move: nothing changes, and the message says how to finish or cancel the move;
 3. reads the file again; when the tool renewed the sign-in meanwhile, core takes the renewed one too. When the
-   file is now signed in to another account, core stops: it does not take that account and leaves the file alone,
-   and step 5 says where the account from step 2 goes;
+   file is now signed in to another account, has an API key, is gone or cannot be used, core stops: it takes
+   nothing more and leaves the file alone, and step 5 says where the account from step 2 goes;
 4. [connects](#connect-and-disconnect-a-coding-tool) the tool to core, which leaves the file's
    ChatGPT sign-in in it but unused: the tool sends pluxy's key, and a disconnect puts the file back. When the file
-   changed since step 3, core does not write it and starts again at step 3; it does the same when the file
-   holds another sign-in right after the tool was connected. It gives up when the file changed in each of three tries;
+   changed since step 3, core does not write it and starts again at step 3; it does the same when, right after the
+   tool was connected, the file is not the one from step 3 with the tool's client key in it. It gives up when the
+   file changed in each of three tries;
 5. on a device, lets the account go to the home: a newly added one unless `only_here` is `true` or the person
    kept it here meanwhile, and one pluxy already had only if it was going there before. No account moves to the
    home before this step. When a step failed, or core stopped before this one, a newly added account stays on
    this pluxy, also when the call is made again, until someone sends it with `only_here` `false`; one pluxy
    already had still goes where it was going.
 
-It replies 200 with `{"account", "connected", "problem", "note"}` once the account is in pluxy: `connected` is
-what `connect` replies, `problem`, when a later step failed, says which and what to do (take the
-sign-in again) or, when the tool was signed in to another account meanwhile, names both and says how to take the
-other one (`account` stays the one core took first), and `note`, on a device, says where the account is when
-that may not be what was meant: it stays there though `only_here` was not asked for, with how to send it to the
-home; it stays there as asked, though the tool was signed in to another account; or a step failed and it still goes
-to the home, or was sent already, with how to connect the tool then and, before it was sent, how to keep the
+It replies 200 with `{"account", "connected", "problem", "note"}` once the account is in pluxy: `connected`
+is what `connect` replies, `problem`, when a later step failed, says which and what to do (take the sign-in
+again) or, when core stopped at step 3, what the tool changed to, whether its settings point at core already
+and how to go on: take the other account, or connect the tool as it is now (`account` stays the one core
+took first), and `note`, on a device, says where the account is when that may not be what was meant: it
+stays there though `only_here` was not asked for, with how to send it to the home; it stays there as asked,
+though core stopped at step 3; or a step failed and it still goes to the home, or was sent already, with how
+to connect the tool then (unless `problem` says how to go on) and, before it was sent, how to keep the
 account there. 404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for
-`claude-code` (on macOS its message says Claude Code keeps the sign-in in the Keychain, which pluxy does
-not read, and to sign in to the Claude account in pluxy with `pluxy account add pluxy/claude` or the
-panel's Accounts page), and 500 `internal` when core's home folder is not known.
+`claude-code` (on macOS its message says Claude Code keeps the sign-in in the Keychain, which pluxy does not
+read, and to sign in to the Claude account in pluxy with `pluxy account add pluxy/claude` or the panel's
+Accounts page), and 500 `internal` when core's home folder is not known.
 
 ### Test a coding tool
 
