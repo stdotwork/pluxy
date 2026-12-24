@@ -1199,14 +1199,12 @@
 
   .request-tiles dd {
     margin: 0;
-    overflow: hidden;
     font-size: 20px;
     font-weight: var(--px-font-weight-strong);
     font-variant-numeric: tabular-nums;
     line-height: 1.3;
     letter-spacing: -0.01em;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
   }
 
   .request-tiles dd.request-tile-sub {
@@ -1219,7 +1217,7 @@
     white-space: normal;
   }
 
-  @container req-split (max-width: 340px) {
+  @container req-split (max-width: 410px) {
     .request-tiles > div {
       padding-inline-end: calc(var(--s) * 1.5);
     }
@@ -1229,7 +1227,7 @@
     }
 
     .request-tiles dd:not(.request-tile-sub) {
-      font-size: 14px;
+      font-size: clamp(14px, 4.2cqi, 17px);
     }
   }
 
