@@ -994,25 +994,27 @@ function RequestLine(props: {
           <span class="req-model" title={model}>
             {model}
           </span>
-          <span class="req-line req-sub">
-            {account ? (
-              <>
-                <ProviderMark extension={e.provider} size="small" />
-                <span class="req-account-name" title={account}>
-                  {account}
-                </span>
-                {detour && <WordChip title={note}>{detour}</WordChip>}
-              </>
-            ) : e.provider ? (
-              <>
-                <ProviderMark extension={e.provider} size="small" />
-                <span class="req-account-none">
-                  {t("noAccountAt", { provider: providerName(e.provider) })}
-                </span>
-              </>
-            ) : (
-              <span class="req-account-none">{t("noAccount")}</span>
-            )}
+          <span class="req-sub">
+            <span class="req-account">
+              {account ? (
+                <>
+                  <ProviderMark extension={e.provider} size="small" />
+                  <span class="req-account-name" title={account}>
+                    {account}
+                  </span>
+                  {detour && <WordChip title={note}>{detour}</WordChip>}
+                </>
+              ) : e.provider ? (
+                <>
+                  <ProviderMark extension={e.provider} size="small" />
+                  <span class="req-account-none">
+                    {t("noAccountAt", { provider: providerName(e.provider) })}
+                  </span>
+                </>
+              ) : (
+                <span class="req-account-none">{t("noAccount")}</span>
+              )}
+            </span>
             {e.failed && (
               <span class="req-reason" data-result="failed">
                 {failureWord(e)}
