@@ -21,10 +21,10 @@ const t = strings("usage.chart", {
   partCharged: "{charged} paid on API keys",
   partSubscription: "{subscription} covered by subscriptions",
   partNoPrice: "no price",
-  sum: "{requests} requests in the last {range}, {failed} failed",
-  sumOne: "1 request in the last {range}, {failed} failed",
-  sumThrough: "{percent} went through in the last {range}",
-  sumTokens: "{tokens} tokens in the last {range}",
+  sum: "{requests} requests {when}, {failed} failed",
+  sumOne: "1 request {when}, {failed} failed",
+  sumThrough: "{percent} went through {when}",
+  sumTokens: "{tokens} tokens {when}",
   today: "Today",
   showNumbers: "Show the numbers",
   hideNumbers: "Hide the numbers",
@@ -34,9 +34,8 @@ const t = strings("usage.chart", {
   tokens: "Tokens",
   charged: "Paid on API keys",
   subscription: "Covered by subscriptions",
-  sumSpend:
-    "{charged} paid on API keys in the last {range}, and {subscription} covered by your subscriptions",
-  sumNoPrice: "pluxy knows no price for the models used in the last {range}",
+  sumSpend: "{charged} paid on API keys {when}, and {subscription} covered by your subscriptions",
+  sumNoPrice: "pluxy knows no price for the models used {when}",
   noPrice: "No price",
 });
 
@@ -154,11 +153,13 @@ function axisLabels(bars: Bar[], unit: "hour" | "day", width: number, slot: numb
 export function UsageChart(props: {
   bars: Bar[];
   unit: "hour" | "day";
-  range: string;
+  when: string;
+  dayHref?: (day: Date) => string;
   metric?: Metric;
   noPrice?: boolean;
 }) {
   const noPrice = props.noPrice ?? false;
+  const hrefOf = (bar: Bar) => (bar.requests > 0 ? props.dayHref?.(bar.start) : undefined);
   const { bars, unit } = props;
   const metric = props.metric ?? "requests";
   const last = Math.max(0, bars.length - 1);
@@ -202,19 +203,19 @@ export function UsageChart(props: {
   const y = (n: number) => TOP + plotH - (n / peak) * plotH;
   const sum =
     metric === "spend" && noPrice
-      ? t("sumNoPrice", { range: props.range })
+      ? t("sumNoPrice", { when: props.when })
       : metric === "spend"
-        ? t("sumSpend", { charged: money(charged), subscription: money(subscription), range: props.range })
+        ? t("sumSpend", { charged: money(charged), subscription: money(subscription), when: props.when })
         : metric === "tokens"
-          ? t("sumTokens", { tokens: tokens.toLocaleString(), range: props.range })
+          ? t("sumTokens", { tokens: tokens.toLocaleString(), when: props.when })
           : metric === "through"
             ? t("sumThrough", {
                 percent: requests === 0 ? "0%" : succeededPercent(requests - failed, requests),
-                range: props.range,
+                when: props.when,
               })
             : requests === 1
-              ? t("sumOne", { range: props.range, failed })
-              : t("sum", { requests, range: props.range, failed });
+              ? t("sumOne", { when: props.when, failed })
+              : t("sum", { requests, when: props.when, failed });
   const top =
     metric === "through"
       ? "100%"
@@ -297,15 +298,16 @@ export function UsageChart(props: {
             const secondTop = y(paired ? second : first + second);
             const label = labels[i];
             const text = barFigures(b, unit, metric, noPrice);
+            const href = hrefOf(b);
             return (
-              // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: a bar is read, not pressed; it takes focus so the keyboard hears its figures, as chart libraries do
+              // biome-ignore lint/a11y/noStaticElementInteractions: the rule reads only a literal role; this one is a link or an image
               <g
                 key={b.start.getTime()}
                 class="chart-bar"
                 ref={(el) => {
                   refs.current[i] = el;
                 }}
-                role="img"
+                role={href ? "link" : "img"}
                 aria-label={text}
                 tabindex={i === tabStop ? 0 : -1}
                 data-active={shown === i ? "" : undefined}
@@ -327,7 +329,14 @@ export function UsageChart(props: {
                   setFocused(undefined);
                   setTapped(undefined);
                 }}
+                onClick={() => {
+                  if (href) location.hash = href;
+                }}
                 onKeyDown={(e) => {
+                  if (e.key === "Enter" && href) {
+                    location.hash = href;
+                    return;
+                  }
                   if (e.key === "Escape") {
                     setHover(undefined);
                     setTapped(undefined);
@@ -457,7 +466,9 @@ export function UsageChart(props: {
             <tbody>
               {bars.map((b) => (
                 <tr key={b.start.getTime()}>
-                  <th scope="row">{barName(b, unit)}</th>
+                  <th scope="row">
+                    {hrefOf(b) ? <a href={hrefOf(b)}>{barName(b, unit)}</a> : barName(b, unit)}
+                  </th>
                   <td class="num">{b.requests.toLocaleString()}</td>
                   <td class="num">{b.failed.toLocaleString()}</td>
                   <td class="num">{b.tokens.toLocaleString()}</td>

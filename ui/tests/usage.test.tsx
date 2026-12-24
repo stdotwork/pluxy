@@ -7,7 +7,10 @@ import {
   coreFilters,
   csvName,
   csvOf,
+  dayFrom,
   dayHeading,
+  daySpan,
+  dayValue,
   decisionOf,
   detourOf,
   FIND_PAGES,
@@ -666,4 +669,20 @@ test("requests are grouped under Today, Yesterday and the day's name", () => {
     ["Today", 2],
     ["Yesterday", 1],
   ]);
+});
+
+test("a day in the address is one that has begun, and its span starts on the hours its bar counts", () => {
+  const now = new Date(2026, 11, 25, 9, 30);
+  expect(dayFrom("2026-12-24", now)).toEqual(new Date(2026, 11, 24));
+  expect(dayValue(new Date(2026, 0, 5))).toBe("2026-01-05");
+  for (const wrong of [null, "", "2026-12-26", "2026-02-30", "2026-1-5", "yesterday", "2026-12-24-1"])
+    expect(dayFrom(wrong, now)).toBeUndefined();
+  const { since, until } = daySpan(new Date(2026, 11, 24));
+  const hours = (Date.parse(until) - Date.parse(since)) / 3_600_000;
+  expect(hours).toBe(24);
+  const bucket = (start: string) => ({ start, requests: 1, failure_count: 0, total_tokens: 0 });
+  const last = new Date(Date.parse(until) - 3_600_000).toISOString();
+  const before = new Date(Date.parse(since) - 3_600_000).toISOString();
+  const bars = localDays([before, since, last, until].map(bucket), 7, now);
+  expect(bars.map((b) => b.requests).slice(-3)).toEqual([1, 2, 1]);
 });
