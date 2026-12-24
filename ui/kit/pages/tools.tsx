@@ -10,14 +10,13 @@ import {
 } from "../api";
 import { Button, LinkButton, Select, type SelectOption, StateChip } from "../base";
 import { Slot } from "../extensions/slot";
-import type { Reply, Tagged } from "../host";
+import { answerWithin, type Reply, type Tagged } from "../host";
 import { Icon } from "../icons";
 import {
   baseUrlFor,
   Phases,
   ProviderMark,
   providerName,
-  RefreshButton,
   StaleNotice,
   StatePane,
   toolState,
@@ -25,6 +24,7 @@ import {
   useShownAfter,
 } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { stateText, stateTone } from "../states";
 import { rich, strings } from "../strings";
@@ -41,6 +41,7 @@ import {
   usePoll,
 } from "../ui";
 import { agentToolsProblemText, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
+import { READ_MS } from "./home.helpers";
 import { OutsideTools } from "./outsideTools";
 import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
@@ -66,6 +67,7 @@ const t = strings("tools", {
   looking: "Looking for coding tools…",
   older:
     "This pluxy cannot look for coding tools. For the address and a key to put in your tool's settings, open {link}.",
+  readLate: "pluxy did not answer in time.",
   scopeHere: "This computer",
   scopeThere: "The computer pluxy runs on",
   baseUrl: "Base URL",
@@ -268,23 +270,26 @@ export interface ToolsState {
 export function useToolsState(): ToolsState {
   const { api, unauthorized } = useKit();
   const status = useRef(0);
-  const setup = useLoad(async () => {
+  const setup = useLoad("setup", async () => {
     const reply = await api.setup();
     status.current = reply.status;
     return reply;
   });
-  const accounts = useLoad(api.accounts);
+  const accounts = useLoad("accounts", api.accounts);
   const [scanError, setScanError] = useState<string>();
   const [scanBusy, setScanBusy] = useState(false);
   const [checking, setChecking] = useState(true);
-  const scanning = useRef(false);
-  const start = async (): Promise<boolean> => {
-    if (scanning.current) return false;
-    scanning.current = true;
+  const starting = useRef<Promise<boolean>>(undefined);
+  const start = (): Promise<boolean> => {
+    starting.current ??= ask().finally(() => {
+      starting.current = undefined;
+    });
+    return starting.current;
+  };
+  const ask = async (): Promise<boolean> => {
     setScanBusy(true);
     setScanError(undefined);
-    const reply = await api.scanSetup();
-    scanning.current = false;
+    const reply = await answerWithin(api.scanSetup(), READ_MS, t("readLate"));
     setScanBusy(false);
     if (reply.status === 401) {
       unauthorized();
@@ -293,14 +298,16 @@ export function useToolsState(): ToolsState {
     const why = problem(reply);
     setScanError(why);
     setup.reload();
+    scanned.current = found();
     return why === undefined;
   };
   const scan = async () => {
     await start();
   };
   const waiting = useRef<((found: Setup | undefined) => void)[]>([]);
+  const scanned = useRef<Promise<Setup | undefined>>(undefined);
   const found = () => new Promise<Setup | undefined>((resolve) => waiting.current.push(resolve));
-  const rescan = async () => ((await start()) ? found() : undefined);
+  const rescan = async () => ((await start()) ? scanned.current : undefined);
   const asked = useRef(false);
   const data = setup.data;
   const running = data?.scanning === true;
@@ -399,14 +406,14 @@ export function Steps(props: {
   const tool = props.client.name;
   const modelId = useId();
   const model = props.model;
-  const paste = useLoad(() => api.clientPaste(props.client.id, undefined, model));
+  const paste = useLoad("clientPaste", () => api.clientPaste(props.client.id, undefined, model));
   const askedFor = useRef(model);
   useEffect(() => {
     if (askedFor.current === model) return;
     askedFor.current = model;
     paste.reload();
   }, [model, paste.reload]);
-  const keys = useLoad(api.clientKeys);
+  const keys = useLoad("keys", api.clientKeys);
   const ownKeys = (keys.data?.keys ?? []).filter((k) => k.source !== "home");
   const earlier = ownKeys.filter((k) => k.label?.trim() === tool).length;
   const key = props.made.list.find((k) => k.tool === props.client.id);
@@ -893,7 +900,6 @@ export function ToolListView(
   props: ToolListProps & {
     state: ToolsState;
     onKeysChanged?: () => void;
-    refresh?: () => unknown;
     primaryConnect?: boolean;
     address?: string;
     keys?: ClientKey[];
@@ -967,6 +973,7 @@ export function ToolListView(
         {stale && (
           <div class="tools-stale-wrap">
             <StaleNotice
+              of={[{ what: "setup" }]}
               at={Date.parse(data.scanned_at)}
               error={state.scanError ?? setup.error}
               onRetry={state.scan}
@@ -993,7 +1000,6 @@ export function ToolListView(
             {t("codingTools")}
           </h2>
           <span class="tools-scope-word">{remote ? t("scopeThere") : t("scopeHere")}</span>
-          {props.refresh && <RefreshButton onClick={props.refresh} />}
         </header>
         <div class="tools-list">{body()}</div>
       </section>
@@ -1730,22 +1736,32 @@ function useOwners(read: ToolsOptions["keyOwners"], stamp: unknown) {
   return owners;
 }
 
+export const scannedAt = (setup: Setup | undefined): number | undefined =>
+  setup?.scanned_at ? Date.parse(setup.scanned_at) : undefined;
+
 export function ToolsPage(props: { options?: ToolsOptions }) {
   const { api, host } = useKit();
   const options = props.options;
   const state = useToolsState();
-  const keys = useLoad(api.clientKeys);
-  const usage = useLoad(() => api.usage("since=7d"));
+  const keys = useLoad("keys", api.clientKeys);
+  const usage = useLoad("usage", () => api.usage("since=7d"));
   const made = useMadeKeys();
   const owners = useOwners(options?.keyOwners, keys.data);
   const [addingKey, setAddingKey] = useState(false);
   const remote = options?.isRemote === true || !onThisMachine(host.address);
-  const refresh = async () => {
-    keys.reload();
-    usage.reload();
-    await state.scan();
-    options?.onRefresh?.();
-  };
+  usePageRefresh();
+  const answered = useRefreshSource(
+    "setup",
+    async () => {
+      const found = await state.rescan();
+      options?.onRefresh?.();
+      return found !== undefined;
+    },
+    scannedAt(state.setup.data),
+  );
+  useEffect(() => {
+    if (!state.scanBusy) answered(state.scanError === undefined && state.setup.phase === "ready");
+  }, [state.scanBusy, state.scanError, state.setup.phase, answered]);
   const changed = () => {
     keys.reload();
     usage.reload();
@@ -1761,7 +1777,7 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
   );
   return (
     <>
-      <PageHead title={t("title")} actions={<RefreshButton onClick={refresh} />} />
+      <PageHead title={t("title")} />
       <div class="tools">
         <ToolListView
           toolAction={options?.toolAction}

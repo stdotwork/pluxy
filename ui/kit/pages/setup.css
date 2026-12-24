@@ -689,39 +689,6 @@
     cursor: pointer;
   }
 
-  .setup-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(var(--s) * 1);
-    padding: 1px calc(var(--s) * 2);
-    border-radius: 999px;
-    background: var(--px-color-surface-raised);
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    font-weight: var(--px-font-weight-medium);
-    white-space: nowrap;
-  }
-
-  .setup-chip > svg {
-    width: 12px;
-    height: 12px;
-  }
-
-  .setup-chip[data-tone="ok"] {
-    background: color-mix(in srgb, var(--px-color-ok) 12%, transparent);
-    color: var(--px-color-ok);
-  }
-
-  .setup-chip[data-tone="warn"] {
-    background: color-mix(in srgb, var(--px-color-warn) 12%, transparent);
-    color: var(--px-color-warn);
-  }
-
-  .setup-chip .provider-mark[data-size="small"] {
-    width: 13px;
-    height: 13px;
-  }
-
   .setup-mark-tile {
     display: inline-grid;
     place-items: center;
@@ -1040,19 +1007,6 @@
     color: var(--px-color-success);
   }
 
-  .setup-result-num {
-    margin-inline-start: auto;
-    color: var(--px-color-text-muted);
-    font-size: calc(var(--px-font-size) * 10 / 7);
-    font-weight: var(--px-font-weight-strong);
-    font-variant-numeric: tabular-nums;
-    line-height: 1;
-  }
-
-  .setup-result[data-state="ok"] .setup-result-num {
-    color: var(--px-color-text);
-  }
-
   .setup-summary-list {
     gap: calc(var(--s) * 2);
   }
@@ -1072,7 +1026,7 @@
     white-space: nowrap;
   }
 
-  .setup-summary-list li > :last-child {
+  .setup-summary-list .setup-quiet {
     margin-inline-start: auto;
     white-space: nowrap;
   }

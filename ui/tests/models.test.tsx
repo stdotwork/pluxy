@@ -22,6 +22,7 @@ import {
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -162,7 +163,9 @@ function world(
     const m = await mountIn(
       <KitContext.Provider value={kit}>
         <PrivacyContext.Provider value={privacyMasks(opts.privacy ?? false)}>
-          <ModelsPage />
+          <RefreshFrame>
+            <ModelsPage />
+          </RefreshFrame>
         </PrivacyContext.Provider>
       </KitContext.Provider>,
     );

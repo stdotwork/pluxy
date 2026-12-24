@@ -1096,6 +1096,11 @@ func (w *setupWalk) finish(f walkFacts) error {
 			return err
 		}
 	}
+	if !s.FirstRun && w.device {
+		w.say("Setup is finished.\n")
+		w.nextSteps(f, used)
+		return nil
+	}
 	if !s.FirstRun {
 		if len(open) == 0 {
 			w.say("Setup is finished already.\n")

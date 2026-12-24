@@ -65,9 +65,16 @@ for (const theme of THEMES) {
       ).toEqual([]);
     });
 
-    test(`the Requests list's chips and headings are readable: ${name}`, async ({ page }) => {
+    test(`the Requests list's headings, counts and failures are readable: ${name}`, async ({ page }) => {
       await open(page, theme, appearance, "requests");
-      expect(await unreadable(page, ".word-chip, .requests-table thead th, .req-time")).toEqual([]);
+      expect(
+        await unreadable(
+          page,
+          ["thead th", "td", ".req-count", ".req-reason", ".activity-day-meta"]
+            .map((part) => `[data-part="requests-table"] ${part}`)
+            .join(", "),
+        ),
+      ).toEqual([]);
     });
 
     test(`the Logs warning and error lines are readable: ${name}`, async ({ page }) => {

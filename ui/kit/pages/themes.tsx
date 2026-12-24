@@ -386,7 +386,7 @@ function PlanBadges() {
 
 function usePackages(listed: Listed[]): readonly Package[] | undefined {
   const { api } = useKit();
-  const packages = useLoad(api.packages);
+  const packages = useLoad("packages", api.packages);
   const loaded = packages.data?.packages;
   const ids = listed.flatMap((l) => (l.package ? [l.package] : [])).join(" ");
   const missing = ids !== "" && ids.split(" ").some((id) => !loaded?.some((p) => p.id === id));

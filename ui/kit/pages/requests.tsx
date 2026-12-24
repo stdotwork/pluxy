@@ -1,40 +1,36 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type ClientKey, type Package, problem, type UsageEvent } from "../api";
+import { problem, type UsageEvent } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
-import { Icon } from "../icons";
 import {
   keyName,
   ProviderMark,
   providerName,
-  RefreshButton,
-  ResultMark,
   requestSource,
   StaleNotice,
   StatePane,
-  timeTaken,
   tryAgainWord,
   useNaming,
 } from "../parts";
-import { exactMoney, money, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
+import { isUnanswered, usePageRefresh, useRefreshSource, useSettling, useTurned } from "../refresh";
 import { useSave } from "../save";
+import { isInView } from "../scroll";
 import type { PageDef } from "../shell";
-import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord, failureWord } from "../states";
+import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord } from "../states";
 import { rich, strings } from "../strings";
-import { clockText, daysFrom, formatTime, fullTime, parseTime } from "../time";
-import { Notice, PageHead, TableFrame, useKit, useLoad } from "../ui";
+import { clockText, daysFrom, formatTime } from "../time";
+import { Notice, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import {
   accountValue,
-  byDay,
   coreFilters,
   csvName,
   csvOf,
-  detourOf,
   FIND_PAGE,
   type Filters,
   filtersOf,
   hasFilters,
+  isWanted,
   matchesSearch,
   type Picked,
   queryOf,
@@ -42,15 +38,36 @@ import {
   readNewest,
   SAVE_LIMIT,
   searchOf,
-  shortCount,
   traceMode,
-  useAddressQuery,
-  whyOf,
+  wantedOf,
+  withRequest,
   withSearch,
 } from "./activity";
-import { FilterChip, type FilterChoice, FilterMenu, WordChip } from "./activityChips";
+import { FilterChip, type FilterChoice, FilterMenu } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
 import { RequestPane } from "./requestPane";
+import type { Run } from "./requestRuns";
+import {
+  caughtUp,
+  FOLLOW_POLL_MS,
+  finishedEvent,
+  matchesFilters,
+  trimmed,
+  useInView,
+  useRunning,
+  withNewer,
+} from "./requestsLive";
+import { slug } from "./requestsRunning";
+import { dayRuns, isPriced, RequestHeads, RequestsTable } from "./requestsTable";
+import {
+  type KeptView,
+  keptView,
+  type List,
+  newView,
+  recordVisit,
+  type Visit,
+  visitHere,
+} from "./requestsVisit";
 import { ToolMark } from "./tools";
 
 const t = strings("requests", {
@@ -86,36 +103,15 @@ const t = strings("requests", {
       "pluxy could not save {count} requests to disk since it started. They show here until pluxy restarts.",
   },
   logs: "Logs",
+  accountProvider: "{account} · {provider}",
   hidden: "Names are hidden on screen only. The saved file has them.",
   savedCapped: "Saved the newest {count} matching requests. pluxy keeps more.",
   saveFailed: "Could not read the requests to save. Try again.",
-  list: "Requests",
-  colTime: "Time",
-  colRequest: "Request",
-  accountProvider: "{account} · {provider}",
-  colTokens: "Tokens",
-  colCost: "Cost",
-  colCostNote: "— means pluxy knows no price for that model.",
-  colTaken: "Took",
-  extension: "Extension",
-  noAccount: "No account took it",
-  noAccountAt: "{provider}: no account took it",
-  noPrice: "No price: pluxy knows no price for this model",
-  noValue: "—",
-  noTokens: "No tokens reported",
-  notCharged: "{amount} at API prices, covered by your subscription",
-  charged: "{amount}, charged to an API key",
-  costNote:
-    "Grey costs are covered by your subscriptions: what the request would cost at API prices. You are not billed per request for them.",
-  firstToken: "First token after {time}",
+  newer: { one: "{count} new", other: "{count} new" },
   reasons: "Why they failed",
   everyReason: "Every reason",
   auth: "Sign-in or key refused",
   reasonsFrom: "Counted over the last {count} failed requests pluxy keeps.",
-  succeeded: "Succeeded",
-  failedMark: "Failed",
-  dayCount: { one: "{count} request", other: "{count} requests" },
-  dayFailed: "{count} failed",
   provider: "Provider",
   account: "Account",
   model: "Model",
@@ -149,21 +145,11 @@ export function endWhen(time: string, now: number = Date.now(), locale?: string)
     : clockText(at, now, locale);
 }
 
-export const isPriced = (e: UsageEvent) => {
-  const kind = requestCost(e).kind;
-  return kind === "charged" || kind === "subscription";
-};
+const restoredList = (view: KeptView, revision: number): List | undefined =>
+  view.list && { ...view.list, revision, stale: true };
 
-export const stepKey = (key: string): -1 | 1 | undefined =>
-  key === "ArrowDown" || key === "j" ? 1 : key === "ArrowUp" || key === "k" ? -1 : undefined;
-
-interface List {
-  key: string;
-  rows: UsageEvent[];
-  more: boolean;
-  at: number;
-  found?: boolean;
-}
+const topIn = (scroller: HTMLElement, el: HTMLElement) =>
+  el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 
 function focusFirst(targets: readonly (HTMLElement | null | undefined)[], block: ScrollLogicalPosition) {
   for (const target of targets) {
@@ -175,42 +161,61 @@ function focusFirst(targets: readonly (HTMLElement | null | undefined)[], block:
   }
 }
 
-const slug = (name: string) =>
-  name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+interface Rows {
+  rows: UsageEvent[];
+  more: boolean;
+}
+
+export function withOlder(newest: Rows, shown: Rows): Rows {
+  const last = newest.rows[newest.rows.length - 1];
+  if (!last || !shown.rows.some((e) => e.seq === last.seq)) return newest;
+  const older = shown.rows.filter((e) => e.seq < last.seq);
+  return older.length === 0 ? newest : { rows: [...newest.rows, ...older], more: shown.more };
+}
 
 export function RequestsPage() {
-  const { api, unauthorized } = useKit();
+  const { api, host, unauthorized } = useKit();
   const p = usePrivacy();
-  const [query, setQuery] = useAddressQuery();
+  const [visit, setVisit] = useState<Visit>(
+    () => visitHere() ?? { query: new URLSearchParams(), view: newView(), pushed: false },
+  );
+  const memory = keptView(host, visit.view);
+  const { query } = visit;
   const filters = filtersOf(query);
-  const trace = query.get("trace") ?? "";
+  const wanted = wantedOf(query);
+  const want = wanted ? `${wanted.seq ?? ""}/${wanted.trace}` : "";
   const search = searchOf(query);
-  const key = queryOf(filters, trace);
-  const accounts = useLoad(api.accounts);
-  const keys = useLoad(api.clientKeys);
-  const packages = useLoad(api.packages);
-  const settings = useLoad(api.coreSettings);
-  const summary = useLoad(() => api.usage("since=30d&bucket=24h"));
+  const key = queryOf(filters);
+  const accounts = useLoad("accounts", api.accounts);
+  const keys = useLoad("keys", api.clientKeys);
+  const packages = useLoad("packages", api.packages);
+  const settings = useLoad("settings", api.coreSettings);
+  const summary = useLoad("usage", () => api.usage("since=30d&bucket=24h"));
   const naming = useNaming(accounts.data?.accounts);
   const requestLog = settings.data?.logs.request_log;
-  const [list, setList] = useState<List>();
+  const [list, setList] = useState(() => restoredList(memory, 0));
   const [failure, setFailure] = useState<string>();
   const [reading, setReading] = useState(true);
   const [older, setOlder] = useState(false);
   const [off, setOff] = useState(false);
-  const [open, setOpen] = useState<number>();
-  const [revision, setRevision] = useState(0);
+  const { turn, next, wait, settle } = useTurned();
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(memory.expanded ?? new Set());
   const [stamp, setStamp] = useState(0);
+  const latest = useRef(list);
+  latest.current = list;
   const run = useRef(0);
+  const arrived = useRef<UsageEvent[] | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
+  const [listTop, setListTop] = useState<HTMLDivElement | null>(null);
   const grab = useRef(false);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [leaving, setLeaving] = useState(false);
-  const returnTo = useRef<number | undefined>(undefined);
+  const closing = useRef(false);
+  const lastOpen = useRef<number | undefined>(undefined);
+  const listHidden = useRef(false);
+  const newest = useRef(memory.held);
+  const restoring = useRef(memory.list?.key === key);
+  const reasonsRead = useSettling();
   const saved = useSave();
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -219,33 +224,89 @@ export function RequestsPage() {
 
   const coreFilter = () => coreFilters(filters, accounts.data?.accounts);
   const everyFailed = filters.failed ? queryOf({ ...filters, reason: undefined }) : "";
-  const [failedSeen, setFailedSeen] = useState<{ key: string; events: UsageEvent[] }>();
+  const [failedSeen, setFailedSeen] = useState(memory.failed);
+  const shown = list?.key === key ? list : undefined;
+  const answer = shown?.answer?.want === want ? shown.answer : undefined;
+  const opened =
+    wanted && shown?.rows.find((e) => (answer?.seq ? e.seq === answer.seq : isWanted(e, wanted)));
+  const open = opened?.seq;
+  const gone = answer !== undefined && answer.seq === undefined;
+  const seek = opened || gone ? "" : want;
+
+  const visitRef = useRef(visit);
+  const leftForSettings = useRef<HTMLElement | undefined>(undefined);
+  const show = (next: Visit) => {
+    visitRef.current = next;
+    setVisit(next);
+  };
+  const arrive = () => {
+    const last = visitRef.current;
+    clearTimeout(leave.current);
+    setLeaving(false);
+    closing.current = false;
+    const next = visitHere(last);
+    if (!next) return;
+    grab.current = false;
+    if (next.view !== last.view) {
+      const back = keptView(host, next.view);
+      setList(restoredList(back, turn));
+      setExpanded(back.expanded ?? new Set());
+      setFailedSeen(back.failed);
+      newest.current = back.held;
+      restoring.current = back.list !== undefined && back.list.key === queryOf(filtersOf(next.query));
+    }
+    show(next);
+  };
+  const arriveRef = useRef(arrive);
+  arriveRef.current = arrive;
+  useEffect(() => {
+    const onHash = () => arriveRef.current();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const go = (next: Visit, how: "push" | "replace") => {
+    recordVisit(next, how);
+    show(next);
+  };
 
   useEffect(() => {
-    if (!everyFailed || accounts.phase === "loading") return;
+    if (accounts.phase === "loading") return;
+    if (!everyFailed) return reasonsRead.settle(turn, true);
     let live = true;
     const all = coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts);
     void api.usageEventsBefore(all, 0, FIND_PAGE).then((r) => {
-      if (live && r.body) setFailedSeen({ key: everyFailed, events: r.body.events });
+      if (!live) return;
+      if (r.body) setFailedSeen({ key: everyFailed, events: r.body.events });
+      reasonsRead.settle(turn, !isUnanswered(r));
     });
     return () => {
       live = false;
     };
-  }, [everyFailed, revision, accounts.phase]);
+  }, [everyFailed, turn, accounts.phase, reasonsRead]);
 
   useEffect(() => {
     if (accounts.phase === "loading") return;
+    setOlder(false);
+    if (shown?.revision === turn && !seek) {
+      setReading(false);
+      setFailure(undefined);
+      if (shown.stale) void catchUp();
+      settle(turn, true);
+      return;
+    }
     const mine = ++run.current;
+    const landing = !shown || seek !== "";
+    arrived.current = [];
     setReading(true);
     setFailure(undefined);
     const read = (before: number, limit: number) => api.usageEventsBefore(coreFilter(), before, limit);
     void (async () => {
       let rows: UsageEvent[];
       let more: boolean;
-      let found: boolean | undefined;
+      let answered: List["answer"];
       let enabled: boolean | undefined;
-      if (trace) {
-        const r = await readDownTo(trace, SHOW, async (before, limit) => {
+      if (wanted) {
+        const r = await readDownTo(wanted, SHOW, async (before, limit) => {
           const reply = await read(before, limit);
           if (reply.body?.enabled === false) enabled = false;
           return reply;
@@ -253,79 +314,203 @@ export function RequestsPage() {
         if (mine !== run.current) return;
         if ("unauthorized" in r) return unauthorized();
         if ("error" in r) {
+          arrived.current = undefined;
           setFailure(r.error);
           setReading(false);
+          settle(turn, false);
           return;
         }
-        ({ rows, more, found } = r);
+        ({ rows, more } = r);
+        answered = { want, seq: r.found ? rows[rows.length - 1]?.seq : undefined };
       } else {
         const r = await read(0, SHOW);
         if (mine !== run.current) return;
         if (r.status === 401) return unauthorized();
         const why = problem(r);
         if (why !== undefined || !r.body) {
+          arrived.current = undefined;
           setFailure(why ?? "");
           setReading(false);
+          settle(turn, false);
           return;
         }
         enabled = r.body.enabled;
         rows = r.body.events;
         more = r.body.more;
       }
+      const before = latest.current;
+      const again = before?.key === key ? before : undefined;
       setOff(enabled === false);
-      setList({ key, rows, more, at: Date.now(), found });
-      grab.current = !!found;
-      setOpen(found ? rows[rows.length - 1]?.seq : undefined);
-      setStamp((n) => n + 1);
+      const newest = { rows: withNewer(rows, arrived.current ?? []), more };
+      arrived.current = undefined;
+      setList({
+        key,
+        ...(again ? withOlder(newest, again) : newest),
+        at: Date.now(),
+        revision: turn,
+        answer: answered,
+        older: again?.older,
+      });
+      if (landing) {
+        const traced = answered?.seq;
+        grab.current = traced !== undefined;
+        setExpanded(new Set(traced === undefined ? [] : [traced]));
+        setStamp((n) => n + 1);
+      }
       setReading(false);
+      settle(turn, true);
     })();
     return () => {
       run.current++;
+      arrived.current = undefined;
     };
-  }, [key, revision, accounts.phase]);
+  }, [key, seek, turn, visit.view, accounts.phase, settle]);
 
   useEffect(() => () => clearTimeout(leave.current), []);
 
+  const atTop = useInView(listTop);
+  const catchUp = async () => {
+    if (arrived.current || list?.key !== key) return;
+    const mine = run.current;
+    const r = await api.usageEventsBefore(coreFilter(), 0, SHOW);
+    if (mine !== run.current) return;
+    if (r.status === 401) return unauthorized();
+    const why = problem(r);
+    const { body } = r;
+    if (why !== undefined || !body) return setFailure(why ?? "");
+    setFailure(undefined);
+    setOff(body.enabled === false);
+    setList((l) => (l?.key === key ? { ...l, ...caughtUp(l, body), stale: false, at: Date.now() } : l));
+  };
+  const following = useCoreEvents(["request.finished"], (signal) => {
+    if (signal.kind === "resync") return void catchUp();
+    const event = finishedEvent(signal.event);
+    if (!event) return;
+    if (
+      everyFailed &&
+      matchesFilters(event, coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts))
+    )
+      setFailedSeen((s) => (s?.key === everyFailed ? { ...s, events: withNewer(s.events, [event]) } : s));
+    if (!matchesFilters(event, coreFilter())) return;
+    arrived.current?.push(event);
+    const free = isInView(listTop) && open === undefined;
+    setList((l) => {
+      if (l?.key !== key) return l;
+      const next = { ...l, rows: withNewer(l.rows, [event]), at: Date.now() };
+      return free && !l.older && !l.answer?.seq ? trimmed(next) : next;
+    });
+  });
+  usePoll(catchUp, FOLLOW_POLL_MS, !following);
+  useCoreEvents(["config.changed"], (signal) => {
+    if (signal.kind !== "event") return;
+    settings.reload();
+    keys.reload();
+  });
+
+  const listHides = () =>
+    (root.current?.querySelector<HTMLElement>(".req-split")?.clientWidth ?? Number.POSITIVE_INFINITY) <=
+    PANE_ALONE;
+  const focusPane = () => root.current?.querySelector<HTMLElement>('[data-part="detail"]')?.focus();
+  const rowOf = (seq: number) =>
+    root.current?.querySelector<HTMLElement>(`[data-seq="${seq}"] .req-open`) ?? undefined;
+  const frame = () => root.current?.closest<HTMLElement>("[data-pane]") ?? undefined;
+  const scrollToListTop = (at: number | undefined) => {
+    const scroller = frame();
+    if (!scroller || !listTop) return;
+    scroller.scrollTop = at === undefined ? 0 : scroller.scrollTop + topIn(scroller, listTop) - at;
+  };
+
   useLayoutEffect(() => {
-    const seq = returnTo.current;
-    if (seq === undefined || open !== undefined) return;
-    returnTo.current = undefined;
-    const here = root.current;
+    const before = lastOpen.current;
+    lastOpen.current = open;
+    if (open !== undefined) {
+      listHidden.current = listHides();
+      setExpanded((all) => (all.has(open) ? all : new Set(all).add(open)));
+      if (listHidden.current) focusPane();
+      else if (!restoring.current) rowOf(open)?.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    if (before === undefined || !shown) return;
+    if (listHidden.current) scrollToListTop(memory.listTop);
+    listHidden.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
     focusFirst(
       [
-        here?.querySelector<HTMLElement>(`[data-seq="${seq}"] .req-open`),
-        here?.querySelector<HTMLElement>(".req-open"),
+        rowOf(before),
+        root.current?.querySelector<HTMLElement>(".req-open"),
         document.querySelector<HTMLElement>('[data-part="page-title"]'),
       ],
       "nearest",
     );
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!restoring.current || !listTop) return;
+    const scroller = frame();
+    if (open === undefined || !listHides()) scrollToListTop(memory.listTop);
+    else if (scroller && memory.pane?.seq === open) scroller.scrollTop = memory.pane.scroll;
+    if (open !== undefined && !listHides()) rowOf(open)?.focus({ preventScroll: true });
+    restoring.current = false;
+  }, [visit.view, listTop]);
+
   useEffect(() => {
-    if (!list?.found || !trace) return;
-    const here = root.current;
-    focusFirst(
-      [
-        here?.querySelector<HTMLElement>(`[data-trace="${CSS.escape(trace)}"] .req-open`),
-        here?.querySelector<HTMLElement>('[data-part="detail"]'),
-      ],
-      "center",
-    );
+    const at = leftForSettings.current;
+    if (!at || at.closest("[inert]")) return;
+    leftForSettings.current = undefined;
+    if (at.isConnected) at.focus({ preventScroll: true });
+  });
+
+  const noteSettingsOpened = (e: FocusEvent) => {
+    const { target, relatedTarget: to } = e;
+    if (target instanceof HTMLElement && to instanceof Element && to.closest('[data-part="settings"]'))
+      leftForSettings.current = target;
+  };
+
+  const readScroll = () => {
+    const scroller = frame();
+    if (!scroller || restoring.current) return;
+    if (listTop && listTop.getClientRects().length > 0)
+      memory.listTop = scroller.scrollTop > 0 ? topIn(scroller, listTop) : undefined;
+    else if (open !== undefined) memory.pane = { seq: open, scroll: scroller.scrollTop };
+  };
+  useLayoutEffect(() => {
+    const scroller = frame();
+    readScroll();
+    scroller?.addEventListener("scroll", readScroll, { passive: true });
+    return () => scroller?.removeEventListener("scroll", readScroll);
+  }, [memory, listTop, open]);
+
+  useLayoutEffect(() => {
+    Object.assign(memory, { list, expanded, held: newest.current, failed: failedSeen });
+  });
+
+  useEffect(() => {
+    const seq = list?.answer?.seq;
+    if (seq === undefined || stamp === 0) return;
+    focusFirst([rowOf(seq), root.current?.querySelector<HTMLElement>('[data-part="detail"]')], "center");
   }, [stamp]);
 
-  const shown = list && list.key === key ? list : undefined;
-  const pick = (seq: number | undefined, take: boolean) => {
+  const pick = (seq: number, take: boolean) => {
+    const event = shown?.rows.find((e) => e.seq === seq);
+    if (!event || closing.current) return;
     clearTimeout(leave.current);
     setLeaving(false);
+    readScroll();
     grab.current = take;
-    setOpen(seq);
+    const next = new URLSearchParams(withRequest(query.toString(), event));
+    if (opened) return go({ ...visit, query: next }, "replace");
+    go({ query: next, view: visit.view, pushed: true }, "push");
   };
   const closePane = () => {
-    const seq = open;
+    if (closing.current) return;
     const done = () => {
+      if (visit.pushed) {
+        closing.current = true;
+        history.back();
+        return;
+      }
       setLeaving(false);
-      returnTo.current = seq;
-      setOpen(undefined);
+      go({ ...visit, query: new URLSearchParams(withRequest(query.toString())) }, "replace");
     };
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
     if (still || listHides()) return done();
@@ -333,15 +518,25 @@ export function RequestsPage() {
     setLeaving(true);
     leave.current = setTimeout(done, PANE_MOTION_MS);
   };
+  const setQuery = (next: string) =>
+    go({ query: new URLSearchParams(next), view: newView(), pushed: false }, "replace");
   const setFilters = (next: Filters) => setQuery(withSearch(queryOf(next), search));
-  const setSearch = (next: string) => setQuery(withSearch(queryOf(filters), next));
+  const setSearch = (next: string) =>
+    go({ ...visit, query: new URLSearchParams(withSearch(query.toString(), next)) }, "replace");
   const refresh = () => {
-    setRevision((n) => n + 1);
+    next();
     accounts.reload();
     keys.reload();
     settings.reload();
     summary.reload();
   };
+
+  usePageRefresh();
+  const answered = useRefreshSource("requests", () => wait(next()), shown?.at);
+  useRefreshSource("failed", () => reasonsRead.wait(turn + 1));
+  useEffect(() => {
+    if (!reading) answered(failure === undefined);
+  }, [reading, failure, answered]);
 
   const showOlder = async () => {
     if (!shown) return;
@@ -361,7 +556,9 @@ export function RequestsPage() {
     setFailure(undefined);
     const body = r.body;
     setList((l) =>
-      l && l.key === key ? { ...l, rows: [...l.rows, ...body.events], more: body.more, at: Date.now() } : l,
+      l?.key === key && l.rows[l.rows.length - 1]?.seq === last.seq
+        ? { ...l, rows: [...l.rows, ...body.events], more: body.more, older: true, at: Date.now() }
+        : l,
     );
   };
 
@@ -456,7 +653,7 @@ export function RequestsPage() {
   const last = shown?.rows[shown.rows.length - 1];
   const oldest = summary.data?.oldest ? Date.parse(summary.data.oldest) : Number.NaN;
   const usageOlder = !!last && !Number.isNaN(oldest) && oldest < Date.parse(last.timestamp);
-  const opened = shown?.rows.find((e) => e.seq === open);
+  usePageFrame({ width: opened ? "full" : undefined });
   const seen = failedSeen && failedSeen.key === everyFailed ? failedSeen.events : undefined;
   const reasons = seen ? reasonCounts(seen) : [];
   if (filters.reason && !reasons.some((r) => r.group === filters.reason))
@@ -477,102 +674,60 @@ export function RequestsPage() {
       },
       providerName,
     );
-  const matching = shown ? shown.rows.filter(found) : [];
-  const subscriptionCosts = matching.some((e) => requestCost(e).kind === "subscription");
-  const priced = matching.some(isPriced);
   const searching = search.trim() !== "";
+  const runningNow = useRunning(!recordOff && !searching && !hasFilters(filters));
+  if ((atTop && !restoring.current) || newest.current?.key !== key)
+    newest.current = shown && { key, top: shown.rows[0]?.seq ?? 0, running: runningNow };
+  const held = atTop ? undefined : newest.current;
+  const running = held?.running ?? runningNow;
+  const matches = shown ? shown.rows.filter(found) : [];
+  const heldTop = held?.top;
+  const matching = heldTop === undefined ? matches : matches.filter((e) => e.seq <= heldTop);
+  const newer = matches.length - matching.length;
+  const priced = matching.some(isPriced);
 
-  const step = (by: number, from: "row" | "pane") => {
-    const at = matching.findIndex((e) => e.seq === open);
+  const days = dayRuns(matching);
+  const listed = days.flatMap((d) => d.runs.flatMap((r) => r.events));
+  const isExpanded = (run: Run) => run.events.some((e) => e.seq === open || expanded.has(e.seq));
+  const expand = (run: Run, now: boolean) => {
+    const seqs = new Set(run.events.map((e) => e.seq));
+    if (!now && open !== undefined && seqs.has(open)) closePane();
+    setExpanded((all) => new Set([...all].filter((seq) => !seqs.has(seq)).concat(now ? run.key : [])));
+  };
+
+  const step = (by: -1 | 1, from: "row" | "pane") => {
     const here = root.current;
-    const buttons = [...(here?.querySelectorAll<HTMLElement>(".req-open") ?? [])];
-    const focused =
-      document.activeElement instanceof HTMLElement ? buttons.indexOf(document.activeElement) : -1;
-    const index = from === "row" && focused >= 0 ? focused : at;
-    const next = matching[index + by];
-    if (!next) return;
     if (from === "row") {
-      const button = here?.querySelector<HTMLElement>(`[data-seq="${next.seq}"] .req-open`);
-      button?.focus();
-      button?.scrollIntoView?.({ block: "nearest" });
-      if (open !== undefined) pick(next.seq, false);
+      const buttons = [...(here?.querySelectorAll<HTMLElement>(".req-open") ?? [])];
+      const next = buttons[buttons.indexOf(document.activeElement as HTMLElement) + by];
+      if (!next) return;
+      next.focus();
+      next.scrollIntoView?.({ block: "nearest" });
+      const seq = next.closest("[data-seq]")?.getAttribute("data-seq");
+      if (open !== undefined && seq) pick(Number(seq), false);
       return;
     }
-    pick(next.seq, true);
-    here
-      ?.querySelector<HTMLElement>(`[data-seq="${next.seq}"] .req-open`)
-      ?.scrollIntoView?.({ block: "nearest" });
+    const next = listed[listed.findIndex((e) => e.seq === open) + by];
+    if (next) pick(next.seq, true);
   };
-  const focusPane = () => root.current?.querySelector<HTMLElement>('[data-part="detail"]')?.focus();
-  const listHides = () =>
-    (root.current?.querySelector<HTMLElement>(".req-split")?.clientWidth ?? Number.POSITIVE_INFINITY) <=
-    PANE_ALONE;
 
-  const table = (rows: UsageEvent[]) => (
+  const table = (
     <TableFrame>
-      <table
-        class="requests-table"
-        data-part="requests-table"
-        aria-label={t("list")}
-        data-cost={priced ? "" : undefined}
-      >
-        <thead>
-          <tr class="req-head-row">
-            <th scope="col" class="req-col-time">
-              {t("colTime")}
-            </th>
-            <th scope="col" class="req-col-what">
-              {t("colRequest")}
-            </th>
-            <th scope="col" class="num req-taken">
-              {t("colTaken")}
-            </th>
-            <th scope="col" class="num req-tokens">
-              {t("colTokens")}
-            </th>
-            {priced && (
-              <th scope="col" class="num req-cost" title={t("colCostNote")}>
-                {t("colCost")}
-              </th>
-            )}
-          </tr>
-        </thead>
-        {byDay(rows).flatMap((d) => {
-          const failed = d.events.filter((e) => e.failed).length;
-          return [
-            <tbody class="activity-day" key={`day-${d.day}`}>
-              <tr class="activity-day-row">
-                <th scope="colgroup" colSpan={priced ? 5 : 4}>
-                  <div class="activity-day-line">
-                    <h2 class="activity-day-heading">{d.day}</h2>
-                    <span class="activity-day-meta">
-                      {t("dayCount", { count: d.events.length })}
-                      {failed > 0 && (
-                        <span class="activity-day-failed">{t("dayFailed", { count: failed })}</span>
-                      )}
-                    </span>
-                  </div>
-                </th>
-              </tr>
-            </tbody>,
-            ...d.events.map((e) => (
-              <RequestLine
-                key={e.seq}
-                event={e}
-                name={naming.byId}
-                keys={keys.data?.keys}
-                packages={packages.data?.packages}
-                priced={priced}
-                open={open === e.seq}
-                onToggle={(now) => (now ? pick(e.seq, listHides()) : closePane())}
-                onStep={(by) => step(by, "row")}
-                onEnter={focusPane}
-                onEscape={open === undefined ? undefined : closePane}
-              />
-            )),
-          ];
-        })}
-      </table>
+      <RequestsTable
+        days={days}
+        running={running}
+        names={{ account: naming.byId, keys: keys.data?.keys, packages: packages.data?.packages }}
+        priced={priced}
+        open={open}
+        isExpanded={isExpanded}
+        keys={{
+          onStep: (by) => step(by, "row"),
+          onEnter: focusPane,
+          onEscape: open === undefined ? undefined : closePane,
+        }}
+        onOpen={(seq, now) => (now ? pick(seq, listHides()) : closePane())}
+        onExpand={expand}
+      />
     </TableFrame>
   );
 
@@ -584,11 +739,7 @@ export function RequestsPage() {
           <div class="req-list">
             <div class="requests-table req-skeleton-table" data-cost="">
               <div class="req-head-row" aria-hidden="true">
-                <span class="req-col-time">{t("colTime")}</span>
-                <span class="req-col-what">{t("colRequest")}</span>
-                <span class="num req-taken">{t("colTaken")}</span>
-                <span class="num req-tokens">{t("colTokens")}</span>
-                <span class="num req-cost">{t("colCost")}</span>
+                <RequestHeads as="span" priced />
               </div>
               <div class="req-skeleton">
                 <SkeletonRows rows={8} height="24px" label={t("loading")} />
@@ -610,12 +761,13 @@ export function RequestsPage() {
     }
     const stale = failure !== undefined && (
       <StaleNotice
+        of={[{ what: "requests" }]}
         at={shown.at}
         error={failure}
-        onRetry={older || shown.rows.length === 0 ? refresh : showOlder}
+        onRetry={seek || older || shown.rows.length === 0 ? refresh : showOlder}
       />
     );
-    if (shown.rows.length === 0) {
+    if (shown.rows.length === 0 && running.length === 0) {
       if (hasFilters(filters))
         return (
           <>
@@ -681,11 +833,19 @@ export function RequestsPage() {
     return (
       <>
         {stale}
-        {!shown.found && trace && <Notice tone="muted">{t("gone")}</Notice>}
+        {gone && <Notice tone="muted">{t("gone")}</Notice>}
         <div class="req-split" data-part="requests-split">
+          <div ref={setListTop} class="req-top" />
+          {newer > 0 && (
+            <div class="req-new" data-part="requests-new">
+              <Button size="small" onClick={() => listTop?.scrollIntoView({ block: "center" })}>
+                {t("newer", { count: newer })}
+              </Button>
+            </div>
+          )}
           <div class="req-split-grid" data-open={opened ? "" : undefined}>
             <div class="activity-list req-list">
-              <div class="req-card">{table(matching)}</div>
+              <div class="req-card">{table}</div>
               {searching && shown.more && (
                 <p class="req-cost-note">{t("searchLoaded", { count: shown.rows.length })}</p>
               )}
@@ -709,7 +869,6 @@ export function RequestsPage() {
                     </p>
                   )
                 )}
-                {subscriptionCosts && <p class="req-cost-note req-subscription-note">{t("costNote")}</p>}
               </div>
             </div>
             {opened && (
@@ -736,27 +895,23 @@ export function RequestsPage() {
   };
 
   return (
-    <div ref={root} class="activity" data-part="activity">
+    <div ref={root} class="activity" data-part="activity" onFocusOut={noteSettingsOpened}>
       <PageHead
         title={t("title")}
         actions={
-          <>
-            <RefreshButton onClick={refresh} disabled={reading} />
-            <span title={recordOff ? recordOffReason() : undefined}>
-              <Button
-                size="small"
-                onClick={save}
-                disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
-                busy={saving}
-                icon="download"
-              >
-                {t("save")}
-              </Button>
-            </span>
-          </>
+          <span title={recordOff ? recordOffReason() : undefined}>
+            <Button
+              size="small"
+              onClick={save}
+              disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
+              busy={saving}
+              icon="download"
+            >
+              {t("save")}
+            </Button>
+          </span>
         }
       />
-      <PageFreshness at={shown?.at} wide={opened !== undefined} />
       {!recordOff && lost > 0 && (
         <Notice tone="warn">
           {t("lost", { count: lost })} <a href="#/settings/logging/log">{t("logs")}</a>
@@ -839,203 +994,6 @@ export function RequestsPage() {
       )}
       {body()}
     </div>
-  );
-}
-
-function PageFreshness(props: { at?: number; wide: boolean }) {
-  usePageFrame({ width: props.wide ? "full" : undefined });
-  return null;
-}
-
-function SourceMark(props: { event: UsageEvent; keys?: ClientKey[]; name: string; kind: "key" | "package" }) {
-  const p = usePrivacy();
-  const e = props.event;
-  if (props.kind === "package") {
-    return (
-      <span class="req-mark" data-mark="package" aria-hidden="true">
-        <Icon name="extensions" size={12} />
-      </span>
-    );
-  }
-  const labelled = !!(e.label?.trim() || props.keys?.find((k) => k.id === e.key_id)?.label?.trim());
-  if (!labelled || p.on) {
-    return (
-      <span class="req-mark" data-mark="key" aria-hidden="true">
-        <Icon name="key" size={12} />
-      </span>
-    );
-  }
-  return (
-    <span class="req-mark" data-mark="tool">
-      <ToolMark id={slug(props.name)} name={props.name} />
-    </span>
-  );
-}
-
-function Nothing(props: { title: string }) {
-  return (
-    <span class="req-none" title={props.title}>
-      {t("noValue")}
-    </span>
-  );
-}
-
-function CostCell(props: { event: UsageEvent }) {
-  const cost = requestCost(props.event);
-  switch (cost.kind) {
-    case "charged":
-      return <span title={t("charged", { amount: exactMoney(cost.usd) })}>{money(cost.usd)}</span>;
-    case "subscription":
-      return (
-        <span
-          class="req-cost-sub"
-          data-cost="subscription"
-          title={t("notCharged", { amount: exactMoney(cost.usd) })}
-        >
-          {money(cost.usd)}
-        </span>
-      );
-    case "unpriced":
-      return <Nothing title={t("noPrice")} />;
-    case "none":
-      return <Nothing title={t("noTokens")} />;
-    default: {
-      const _exhaustive: never = cost;
-      return _exhaustive;
-    }
-  }
-}
-
-function RequestLine(props: {
-  event: UsageEvent;
-  name: (account: string, stored?: string) => string;
-  keys?: ClientKey[];
-  packages?: Package[];
-  priced: boolean;
-  open: boolean;
-  onToggle: (open: boolean) => void;
-  onStep: (by: -1 | 1) => void;
-  onEnter: () => void;
-  onEscape?: () => void;
-}) {
-  const p = usePrivacy();
-  const e = props.event;
-  const account = e.account ? props.name(e.account, e.account_name) : undefined;
-  const model = p.text(e.model);
-  const source = requestSource({ event: e, keys: props.keys, packages: props.packages, mask: p.id });
-  const detour = detourOf(e);
-  const note = whyOf(e, props.name).note;
-  const when = parseTime(e.timestamp);
-  const full = when ? fullTime(when) : e.timestamp;
-  const clock = when ? formatTime(when, "clockSeconds") : e.timestamp;
-  const total = e.tokens?.total_tokens;
-  const took = timeTaken(e.latency_ms);
-  return (
-    <tbody class="activity-request" data-trace={e.id} data-seq={e.seq}>
-      <tr
-        class="req-row"
-        data-part="request-row"
-        data-failed={e.failed ? "" : undefined}
-        data-open={props.open ? "" : undefined}
-        onClick={(ev) => {
-          if (ev.target instanceof Element && ev.target.closest("a, button")) return;
-          ev.currentTarget.querySelector<HTMLElement>(".req-open")?.focus({ preventScroll: true });
-          props.onToggle(!props.open);
-        }}
-      >
-        <td class="req-time-cell">
-          <button
-            type="button"
-            class="req-open"
-            aria-expanded={props.open}
-            onClick={() => props.onToggle(!props.open)}
-            onKeyDown={(ev) => {
-              if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-              const by = stepKey(ev.key);
-              if (by !== undefined) {
-                ev.preventDefault();
-                props.onStep(by);
-              } else if (ev.key === "Enter" && props.open) {
-                ev.preventDefault();
-                props.onEnter();
-              } else if (ev.key === "Escape" && props.onEscape) {
-                ev.preventDefault();
-                props.onEscape();
-              }
-            }}
-          >
-            <span class="req-status">
-              {e.failed ? (
-                <ResultMark failed label={t("failedMark")} size={14} />
-              ) : (
-                <span class="req-dot" role="img" aria-label={t("succeeded")} />
-              )}
-            </span>
-            <time class="req-time" dateTime={e.timestamp} title={full}>
-              {clock}
-            </time>
-          </button>
-        </td>
-        <td class="req-what">
-          <span class="req-from">
-            {source && (
-              <>
-                <SourceMark event={e} keys={props.keys} name={source.name} kind={source.kind} />
-                <span class="req-source" data-part="request-source" title={source.name}>
-                  {source.name}
-                </span>
-                {source.kind === "package" && <WordChip>{t("extension")}</WordChip>}
-                <span class="req-arrow" aria-hidden="true">
-                  <Icon name="chevron" size={12} />
-                </span>
-              </>
-            )}
-          </span>
-          <span class="req-model" title={model}>
-            {model}
-          </span>
-          <span class="req-line req-sub">
-            {account ? (
-              <>
-                <ProviderMark extension={e.provider} size="small" />
-                <span class="req-account-name" title={account}>
-                  {account}
-                </span>
-                {detour && <WordChip title={note}>{detour}</WordChip>}
-              </>
-            ) : e.provider ? (
-              <>
-                <ProviderMark extension={e.provider} size="small" />
-                <span class="req-account-none">
-                  {t("noAccountAt", { provider: providerName(e.provider) })}
-                </span>
-              </>
-            ) : (
-              <span class="req-account-none">{t("noAccount")}</span>
-            )}
-            {e.failed && (
-              <span class="req-reason" data-result="failed">
-                {failureWord(e)}
-              </span>
-            )}
-          </span>
-        </td>
-        <td
-          class="num req-taken"
-          title={e.ttft_ms !== undefined ? t("firstToken", { time: timeTaken(e.ttft_ms) }) : undefined}
-        >
-          {took}
-        </td>
-        <td class="num req-tokens">
-          {total === undefined ? <Nothing title={t("noTokens")} /> : shortCount(total)}
-        </td>
-        {props.priced && (
-          <td class="num req-cost">
-            <CostCell event={e} />
-          </td>
-        )}
-      </tr>
-    </tbody>
   );
 }
 

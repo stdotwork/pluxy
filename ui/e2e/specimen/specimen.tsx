@@ -1,10 +1,12 @@
 import { render } from "preact";
 import type { Account, QuotaLimit, SetupClient, UsageEvent } from "../../kit/api";
+import { linesOf, sectionsOf } from "../../kit/pages/accounts.helpers";
+import { headsOf, SectionHead } from "../../kit/pages/accountsSection";
+import { RequestLines } from "../../kit/pages/requestLines";
 import {
-  AccountRow,
+  AccountLine,
   ConnectionCard,
   ProviderMark,
-  RequestRow,
   SettingRow,
   StaleNotice,
   StatePane,
@@ -40,7 +42,7 @@ const read = (five: number, week: number, plan?: string): Windows => ({
 
 const LONG = `${"a-very-long-account-name-".repeat(9)}that-goes-on@example.com`.slice(0, 230);
 
-const ACCOUNTS: { a: Account; w?: Windows; requests?: number }[] = [
+const ACCOUNTS: { a: Account; w?: Windows }[] = [
   {
     a: account("acc_0000sign", {
       label: "work@example.com",
@@ -63,7 +65,6 @@ const ACCOUNTS: { a: Account; w?: Windows; requests?: number }[] = [
       cooldowns: [{ scope: "account", kind: "rate_limit", until: iso(now + 25 * MIN) }],
     }),
     w: read(40, 20, "Pro"),
-    requests: 87,
   },
   {
     a: account("acc_0000used", {
@@ -78,14 +79,13 @@ const ACCOUNTS: { a: Account; w?: Windows; requests?: number }[] = [
       cooldowns: [{ scope: "model", model: "opus-5", kind: "rate_limit", until: iso(now + 12 * MIN) }],
     }),
     w: read(93, 30, "Team"),
-    requests: 1204,
   },
-  { a: account("acc_0000serv", { label: "main@example.com" }), w: read(42, 7, "Ultra"), requests: 3310 },
+  { a: account("acc_0000serv", { label: "main@example.com" }), w: read(42, 7, "Ultra") },
   {
     a: account("acc_0000free", { label: "free@example.com", extension: "pluxy/gemini" }),
     w: read(5, 1, "Free"),
   },
-  { a: account("acc_0000long", { label: LONG }), w: read(10, 2, "Plus"), requests: 12 },
+  { a: account("acc_0000long", { label: LONG }), w: read(10, 2, "Plus") },
   { a: account("acc_0000read", { label: "reading@example.com" }), w: { state: "reading", limits: [] } },
   {
     a: account("acc_0000none", { label: "nolimits@example.com", extension: "pluxy/kimi" }),
@@ -98,8 +98,16 @@ const ACCOUNTS: { a: Account; w?: Windows; requests?: number }[] = [
   { a: account("acc_0000off0", { label: "spare@example.com", disabled: true }) },
 ];
 
+const SECTIONS = sectionsOf({
+  accounts: ACCOUNTS.map((x) => x.a),
+  windows: new Map(ACCOUNTS.flatMap((x) => (x.w ? [[x.a.id, x.w]] : []))),
+  running: new Set(["pluxy/claude", "pluxy/codex", "pluxy/gemini", "pluxy/kimi"]),
+  statusFailed: false,
+  now,
+  mask: (name) => name,
+});
+
 const failing = async () => "pluxy could not reach core; check that it is running.";
-const fine = () => undefined;
 
 const EVENTS: UsageEvent[] = [
   {
@@ -205,32 +213,22 @@ const Head = (props: { children: string }) => <h2 style={{ margin: "24px 0 8px" 
 function Specimen() {
   return (
     <div class="specimen">
-      <section aria-label="Accounts">
+      <section aria-label="Accounts" class="al-list">
         <Head>Accounts</Head>
-        {ACCOUNTS.map((x) => (
-          <AccountRow
-            key={x.a.id}
-            account={x.a}
-            windows={x.w}
-            running={new Set(["pluxy/claude", "pluxy/codex", "pluxy/gemini", "pluxy/kimi"])}
-            onTurnOn={failing}
-            onClearCooldown={fine}
-          />
-        ))}
-      </section>
-      <section aria-label="Accounts, wide">
-        <Head>Accounts, wide</Head>
-        {ACCOUNTS.slice(0, 9).map((x) => (
-          <AccountRow
-            key={x.a.id}
-            account={x.a}
-            windows={x.w}
-            wide
-            requests={x.requests}
-            onTurnOn={failing}
-            onClearCooldown={fine}
-          />
-        ))}
+        {SECTIONS.map((section) => {
+          const lines = linesOf([section]);
+          const heads = headsOf(lines);
+          return (
+            <section key={section.extension} class="al-section">
+              <SectionHead section={section} heads={heads} now={now} />
+              <ul class="al-rows" data-headed={heads.length > 0 ? "" : undefined}>
+                {lines.map((line) => (
+                  <AccountLine key={line.account.id} {...line} now={now} run={failing} />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
       </section>
       <section aria-label="Connection">
         <Head>Point a tool at pluxy</Head>
@@ -255,21 +253,15 @@ function Specimen() {
       </section>
       <section aria-label="Requests">
         <Head>Requests</Head>
-        {EVENTS.map((e, i) => (
-          <RequestRow
-            key={e.seq}
-            event={e}
-            name={name}
-            keys={KEYS}
-            note={i === 0 ? "after 2 others" : undefined}
-            story={i === 0 ? <p>Two accounts could not take it, so the third one did.</p> : undefined}
-            open={i === 0 ? true : undefined}
-          />
-        ))}
-        <Head>Latest requests (compact)</Head>
-        {EVENTS.map((e) => (
-          <RequestRow key={e.seq} event={e} name={name} keys={KEYS} compact />
-        ))}
+        <RequestLines running={[]} events={EVENTS} names={{ account: name, keys: KEYS }} now={now} />
+        <Head>An account's requests</Head>
+        <RequestLines
+          running={[]}
+          events={EVENTS}
+          names={{ account: name, keys: KEYS }}
+          now={now}
+          ofAccount
+        />
       </section>
       <section aria-label="Settings">
         <Head>Settings</Head>

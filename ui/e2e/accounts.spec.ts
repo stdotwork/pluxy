@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
+import type { RoutePlan } from "../kit/api/route";
 import { accountRow, factsShown, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
@@ -238,4 +239,34 @@ test("Select's sticky batch bar keeps the focused last row above it while scroll
   expect(endBarRect).not.toBeNull();
   expect((lastRowRect?.y ?? 0) + (lastRowRect?.height ?? 0)).toBeLessThanOrEqual(endBarRect?.y ?? 0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
+
+test("Accounts and Routing list accounts of one priority in the order core tries them under Fill first", async ({
+  page,
+}) => {
+  for (const [id, label] of [
+    ["fill-1", "Zebra"],
+    ["fill-2", "Mango"],
+    ["fill-3", "Apple"],
+  ])
+    await core.mgmt("POST", "/accounts", {
+      id,
+      extension: "test/alpha",
+      method: "api_key",
+      input: { api_key: `k-${id}`, label },
+    });
+  await expect.poll(async () => (await listed()).filter((a) => a.id.startsWith("fill-")).length).toBe(3);
+  await core.mgmt("PATCH", "/settings", { routing: { strategy: "fill-first" } });
+  const plan = await core.mgmt<RoutePlan>("GET", "/route?model=server-error");
+  const tried = plan.body.order.map((s) => s.name);
+  expect(tried).toEqual(["Zebra", "Mango", "Apple"]);
+
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Order & fallbacks");
+  const ordered = page.locator('[data-part="order-row"][data-account^="fill-"]');
+  await expect(ordered).toHaveText(tried.map((name) => new RegExp(name ?? "")));
+  await goTo(page, "Accounts");
+  const names = page.locator('[data-part="account-row"] a.al-name[href^="#/accounts/fill-"]');
+  await expect(names).toHaveText(tried.map((name) => name ?? ""));
 });

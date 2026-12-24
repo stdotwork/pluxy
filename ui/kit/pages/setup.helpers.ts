@@ -4,6 +4,7 @@ import type {
   Gate,
   Installed,
   Package,
+  ServedModel,
   Setup,
   SetupApplyResult,
   SetupClient,
@@ -13,7 +14,8 @@ import type {
 } from "../api";
 import type { Attempt } from "../extensions/consent";
 import type { Reply } from "../host";
-import { accountCondition, isQuotaOnly, providerAccount, providerTitle } from "../parts";
+import { accountCondition, isQuotaOnly, keptAside, providerAccount, providerTitle } from "../parts";
+import { servingKind } from "./routing.helpers";
 
 const MAIN_IDS = [
   "pluxy/claude",
@@ -90,6 +92,8 @@ export interface AccountKind {
 export function accountKinds(
   setup: Setup,
   packages: Package[] = [],
+  accounts: Account[] = [],
+  running?: ReadonlySet<string>,
 ): { main: AccountKind[]; more: AccountKind[] } {
   const { main, more } = installOrder(setup);
   const kind = (pick: SetupPick): AccountKind => {
@@ -106,7 +110,12 @@ export function accountKinds(
   const others = packages
     .filter((p) => !offered.has(p.id) && packageRuns(p) && p.kinds?.includes("provider") !== false)
     .map((p) => ({ id: p.id, runs: true }));
-  return { main: [...main.map(kind), ...others], more: more.map(kind) };
+  const listed = new Set([...offered, ...others.map((other) => other.id)]);
+  const owners = new Set(accounts.flatMap((a) => (a.extension ? [a.extension] : [])));
+  const unlisted = [...owners]
+    .filter((id) => !listed.has(id))
+    .map((id) => ({ id, runs: running?.has(id) === true }));
+  return { main: [...main.map(kind), ...others, ...unlisted], more: more.map(kind) };
 }
 
 export function connectedTools(setup: Setup | undefined, extra: SetupClient[] = []): SetupClient[] {
@@ -127,8 +136,35 @@ export function canTest(account: Account, running?: ReadonlySet<string>): boolea
 }
 
 export function canServe(account: Account, running?: ReadonlySet<string>): boolean {
+  if (isQuotaOnly(account)) return false;
   const group = accountCondition(account, running).group;
   return group === "serving" || group === "waiting";
+}
+
+export const usedAccounts = (models?: readonly ServedModel[]): ReadonlySet<string> | undefined =>
+  models && new Set(models.flatMap((model) => model.accounts ?? []));
+
+export function servingKindNow(
+  provider: Account[],
+  running?: ReadonlySet<string>,
+  used?: ReadonlySet<string>,
+): string | null | undefined {
+  const first = servingKind(provider);
+  const live = provider.filter((a) => canServe(a, running));
+  if (live.some((a) => !keptAside(a, first))) return first;
+  return live.find((a) => used?.has(a.id) ?? true)?.kind ?? first;
+}
+
+export function workingAccounts(
+  accounts: Account[],
+  running?: ReadonlySet<string>,
+  used?: ReadonlySet<string>,
+): Account[] {
+  return accounts.filter((a) => {
+    if (!canServe(a, running)) return false;
+    const provider = accounts.filter((x) => x.extension === a.extension);
+    return !keptAside(a, servingKindNow(provider, running, used));
+  });
 }
 
 export function defaultTestAccount(
@@ -158,7 +194,11 @@ export function onThisMachine(address?: string): boolean {
   }
 }
 
-export type StepId = "switch" | "accounts" | "tools" | "done";
+const STEPS = ["switch", "accounts", "tools", "done"] as const;
+
+export type StepId = (typeof STEPS)[number];
+
+export const isStep = (value: unknown): value is StepId => STEPS.some((step) => step === value);
 
 export type SkippableStep = Exclude<StepId, "done">;
 
@@ -166,6 +206,7 @@ export interface SetupFacts {
   setup: Setup;
   accounts: Account[];
   running?: ReadonlySet<string>;
+  used?: ReadonlySet<string>;
   tools: SetupClient[];
 }
 
@@ -189,7 +230,7 @@ export function stepDone(step: StepId, facts: SetupFacts): boolean {
       return !!cpa && (cpa.switched !== undefined || cpa.last_import !== undefined);
     }
     case "accounts":
-      return facts.accounts.some((a) => canServe(a, facts.running));
+      return workingAccounts(facts.accounts, facts.running, facts.used).length > 0;
     case "tools":
       return facts.tools.length > 0;
     case "done":

@@ -13,6 +13,7 @@ import {
   type SkippableStep,
   stepDone,
   stepsFor,
+  usedAccounts,
 } from "./setup.helpers";
 
 const t = strings("setupLater", {
@@ -69,13 +70,14 @@ export function SetupLaterCard() {
 function SetupProgress(props: { onHide: () => void }) {
   const { api } = useKit();
   const showLoading = useShownAfter(BUSY_SHOWS_AFTER_MS);
-  const progress = useLoad(async () => {
-    const [setup, accounts, status] = await Promise.all([
+  const progress = useLoad("setup", async () => {
+    const [setup, accounts, status, models] = await Promise.all([
       api.setup().catch(unreachable),
       api.accounts().catch(unreachable),
       api.status().catch(unreachable),
+      api.servedModels().catch(unreachable),
     ]);
-    const replies = [setup, accounts, status];
+    const replies = [setup, accounts, status, models];
     if (replies.some((r) => r.status === 401)) return { status: 401 };
     if (setup.status === 404) return { status: 200, body: [] };
     if (!setup.body) return { ...setup, body: undefined };
@@ -87,6 +89,7 @@ function SetupProgress(props: { onHide: () => void }) {
         setup: setup.body,
         accounts: accounts.body.accounts,
         running: runningExtensions(status.body),
+        used: usedAccounts(models.body?.models),
         tools: connectedTools(setup.body),
       }),
     };

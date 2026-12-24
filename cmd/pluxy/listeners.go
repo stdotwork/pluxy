@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
+	"time"
 )
+
+const firstRequestWait = time.Second
 
 type listenerSet struct {
 	srv  *http.Server
@@ -14,15 +19,20 @@ type listenerSet struct {
 	errc chan<- error
 
 	mu    sync.Mutex
+	kept  net.Listener
+	ended map[net.Listener]chan struct{}
 	open  map[string]net.Listener
 	shut  map[net.Listener]bool
 	conns map[net.Conn]*connEntry
 }
 
 type connEntry struct {
-	ln   net.Listener
-	idle bool
+	ln     net.Listener
+	idle   bool
+	served atomic.Bool
 }
+
+type connEntryKey struct{}
 
 type trackedListener struct {
 	net.Listener
@@ -31,6 +41,9 @@ type trackedListener struct {
 
 func (l trackedListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
+	if err != nil && l.isKept() {
+		return nil, net.ErrClosed
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -40,10 +53,38 @@ func (l trackedListener) Accept() (net.Conn, error) {
 	return c, nil
 }
 
+func (l trackedListener) Close() error {
+	if l.isKept() {
+		return nil
+	}
+	return l.Listener.Close()
+}
+
+func (l trackedListener) isKept() bool {
+	l.set.mu.Lock()
+	defer l.set.mu.Unlock()
+	return l.set.kept == l.Listener
+}
+
 func newListenerSet(srv *http.Server, tls bool, errc chan<- error) *listenerSet {
 	s := &listenerSet{srv: srv, tls: tls, errc: errc, open: map[string]net.Listener{}, shut: map[net.Listener]bool{},
-		conns: map[net.Conn]*connEntry{}}
+		conns: map[net.Conn]*connEntry{}, ended: map[net.Listener]chan struct{}{}}
 	srv.ConnState = s.connState
+	connContext, handler := srv.ConnContext, srv.Handler
+	srv.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+		if connContext != nil {
+			ctx = connContext(ctx, c)
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return context.WithValue(ctx, connEntryKey{}, s.conns[rawConn(c)])
+	}
+	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if e, _ := r.Context().Value(connEntryKey{}).(*connEntry); e != nil {
+			e.served.Store(true)
+		}
+		handler.ServeHTTP(w, r)
+	})
 	return s
 }
 
@@ -76,6 +117,8 @@ func (s *listenerSet) connState(c net.Conn, state http.ConnState) {
 func (s *listenerSet) serve(ln net.Listener) {
 	s.mu.Lock()
 	s.open[ln.Addr().String()] = ln
+	ended := make(chan struct{})
+	s.ended[ln] = ended
 	s.mu.Unlock()
 	tracked := trackedListener{Listener: ln, set: s}
 	go func() {
@@ -85,6 +128,7 @@ func (s *listenerSet) serve(ln net.Listener) {
 		} else {
 			err = s.srv.Serve(tracked)
 		}
+		close(ended)
 		s.mu.Lock()
 		closed := s.shut[ln]
 		s.mu.Unlock()
@@ -153,4 +197,54 @@ func (s *listenerSet) listener(addr string, fallback net.Listener) net.Listener 
 		}
 	}
 	return fallback
+}
+
+func (s *listenerSet) keep(ln net.Listener) net.Listener {
+	tl, ok := ln.(*net.TCPListener)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	s.kept = ln
+	ended := s.ended[ln]
+	s.mu.Unlock()
+	_ = tl.SetDeadline(time.Unix(1, 0))
+	<-ended
+	for until := time.Now().Add(firstRequestWait); s.awaitsFirstRequest() && time.Now().Before(until); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	return ln
+}
+
+func (s *listenerSet) awaitsFirstRequest() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.conns {
+		if !e.idle && !e.served.Load() {
+			return true
+		}
+	}
+	return false
+}
+
+func listenAgain(kept net.Listener, addr string) (net.Listener, error) {
+	if kept == nil {
+		return listen(addr, -1)
+	}
+	if tl, ok := kept.(*net.TCPListener); ok && opens(addr, tl.Addr().(*net.TCPAddr)) {
+		return tl, tl.SetDeadline(time.Time{})
+	}
+	kept.Close()
+	return listen(addr, -1)
+}
+
+func opens(addr string, bound *net.TCPAddr) bool {
+	want, err := net.ResolveTCPAddr("tcp", addr)
+	if err != nil || want.Port != 0 && want.Port != bound.Port {
+		return false
+	}
+	if want.IP == nil {
+		want.IP = net.IPv6unspecified
+	}
+	return want.IP.Equal(bound.IP)
 }
