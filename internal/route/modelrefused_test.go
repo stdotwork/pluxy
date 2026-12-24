@@ -1,6 +1,7 @@
 package route
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,44 @@ func TestARequestNoAccountPaysForAnswersWithTheRefusal(t *testing.T) {
 	h.on("a", ok())
 	h.runOK("m")
 	h.wantAttempts("a", "b", "a", "b", "a")
+}
+
+func TestExtraRoundsDoNotRepeatARequestNoAccountTakes(t *testing.T) {
+	declined := fail(llm.Error{Code: llm.CodeUnsupported, Status: 429, Retryable: true, Scope: llm.ScopeCredential, Message: "Extra usage is required for long context requests."})
+
+	h := newHarness(t, Config{Strategy: StrategyFillFirst, RequestRetry: rounds(3)}, accts("a", "b")...)
+	h.on("a", declined)
+	h.on("b", declined)
+	if e := lastError(t, h.run(h.req("m"))); e.Code != llm.CodeUnsupported {
+		t.Errorf("reply %+v, want the refusal", e)
+	}
+	h.wantAttempts("a", "b")
+
+	h = newHarness(t, Config{Strategy: StrategyFillFirst, MaxWaitMS: 60_000}, Account{ID: "a", RequestRetry: rounds(1)}, Account{ID: "b"})
+	h.on("a", rateLimited(time.Second), ok())
+	h.on("b", declined)
+	h.runOK("m")
+	h.wantAttempts("a", "b", "a")
+}
+
+func TestARefusedModelIsWaitedForWithinMaxWait(t *testing.T) {
+	const words = "Your organization must be verified to use the model."
+	refused := fail(llm.Error{Code: llm.CodePermission, Status: 403, Retryable: true, Scope: llm.ScopeModel, Message: words})
+	for name, cfg := range map[string]Config{"max_wait_ms": {MaxWaitMS: 60_000}, "with request_retry": {MaxWaitMS: 60_000, RequestRetry: rounds(1)}} {
+		h := newHarness(t, cfg, accts("a")...)
+		h.on("a", refused, ok())
+		h.run(h.req("m"))
+		h.now = h.now.Add(20 * time.Minute)
+		if e := lastError(t, h.run(h.req("m"))); e.Status != 403 || !strings.HasPrefix(e.Message, words) {
+			t.Errorf("%s: 10 minutes before pluxy asks again: reply %d %q, want the refusal", name, e.Status, e.Message)
+		}
+		h.now = h.now.Add(9*time.Minute + 55*time.Second)
+		h.runOK("m")
+		if !slices.Equal(h.slept, []time.Duration{5 * time.Second}) {
+			t.Errorf("%s: slept %v, want the 5 seconds left", name, h.slept)
+		}
+		h.wantAttempts("a", "a")
+	}
 }
 
 func TestAModelRefusedOnEveryAccountAnswersWithTheRefusal(t *testing.T) {

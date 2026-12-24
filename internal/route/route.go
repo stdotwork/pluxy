@@ -971,18 +971,13 @@ func (c *call) attempts() llm.Event {
 			}
 			return errorEvent(&llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf("no account can serve model %q", model)})
 		}
-		if last == nil {
-			if e := c.modelRefused(next, now); e != nil {
-				return errorEvent(e)
-			}
-		}
 		wait := max(next.Sub(now), 0)
 		if rounded {
-			if !more || last != nil && (last.Code == llm.CodeAuth || last.Code == llm.CodeNotFound) {
+			if !more || last != nil && (last.Code == llm.CodeAuth || last.Code == llm.CodeNotFound || last.Code == llm.CodeUnsupported && !nextRound.After(now)) {
 				if last != nil {
 					return errorEvent(last)
 				}
-				return errorEvent(coolingError(model, wait, nextReason))
+				return errorEvent(cmp.Or(c.modelRefused(next, now), coolingError(model, wait, nextReason)))
 			}
 			wait = max(nextRound.Sub(now), 0)
 			budget = r.cfg.MaxWait()
@@ -993,7 +988,7 @@ func (c *call) attempts() llm.Event {
 			if last != nil {
 				return errorEvent(last)
 			}
-			return errorEvent(coolingError(model, wait, nextReason))
+			return errorEvent(cmp.Or(c.modelRefused(next, now), coolingError(model, wait, nextReason)))
 		}
 		jitter := min(time.Duration(r.rand()*float64(wait/4)), 2*time.Second, budget-wait)
 		wait += jitter
@@ -1625,6 +1620,7 @@ func (c *call) modelRefused(next, now time.Time) *llm.Error {
 		return nil
 	}
 	e := *refusal
+	e.Raw = nil
 	e.Message += fmt.Sprintf(" (pluxy asks the provider again in %s)", llm.WholeSeconds(next.Sub(now)))
 	return &e
 }

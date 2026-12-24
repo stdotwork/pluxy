@@ -77,3 +77,31 @@ func TestARefusalHoldsBackOnlyWhatItIsAbout(t *testing.T) {
 		})
 	}
 }
+
+func TestAModelRefusedOnEveryAccountTellsClientsToStopOnEveryTransport(t *testing.T) {
+	t.Parallel()
+	const words = "Your organization must be verified to use the model `gpt-test`."
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		io.WriteString(w, `{"error":{"message":"`+words+`","type":"invalid_request_error","param":null,"code":null}}`)
+	}
+	base := startCoreAccounts(t, u, nil, "sk-a")
+	retryHeaders(t, base)
+	want := words + " (pluxy asks the provider again in "
+	status, message, retry, after := retryHeaders(t, base)
+	if status != http.StatusForbidden || !strings.HasPrefix(message, want) || retry != "false" || after != "" {
+		t.Errorf("HTTP: status %d, message %q, X-Should-Retry %q, Retry-After %q; want 403, %q, false and none", status, message, retry, after, want)
+	}
+	m := wsTurn(t, dialResponses(t, base), wsCreate("hi", ""))
+	headers, _ := m["headers"].(map[string]any)
+	e, _ := m["error"].(map[string]any)
+	got, _ := e["message"].(string)
+	if m["type"] != "error" || m["status"] != float64(status) || headers["X-Should-Retry"] != retry || !strings.HasPrefix(got, want) {
+		t.Errorf("WebSocket: %v; want an error with the status, X-Should-Retry and message of the HTTP reply", m)
+	}
+	if n := len(usedKeys(u)); n != 1 {
+		t.Errorf("the upstream got %d requests, want 1", n)
+	}
+}
