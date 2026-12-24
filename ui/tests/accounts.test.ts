@@ -12,6 +12,7 @@ import {
   nameProblem,
   orderWord,
   providerAccountsHash,
+  providerPick,
   sectionsOf,
   showOf,
   signsInWith,
@@ -309,6 +310,20 @@ test("arrange sorts inside each group by name, or puts what needs the person fir
   ]);
 });
 
+test("a provider is picked only among several, and one with no accounts left still has its name", () => {
+  const both = sectionsFor([account("c"), account("g", { extension: "pluxy/gemini" })]);
+  const picked = providerPick(both, "pluxy/gemini");
+  expect(picked?.name).toBe("Gemini");
+  expect(linesOf(picked?.sections ?? []).map((l) => l.account.id)).toEqual(["g"]);
+  expect(providerPick(both, undefined)).toBeUndefined();
+  expect(providerPick(sectionsFor([account("c")]), "pluxy/claude")).toBeUndefined();
+  expect(providerPick(both, "pluxy/codex")).toEqual({
+    extension: "pluxy/codex",
+    name: "ChatGPT (Codex)",
+    sections: [],
+  });
+});
+
 test("the Accounts address keeps the list and the sort, and drops what it does not know", () => {
   expect(accountsAddress("#/accounts")).toEqual({ show: undefined, sort: "order" });
   expect(accountsAddress("#/accounts?show=needs&sort=name")).toEqual({ show: "needs", sort: "name" });
@@ -316,6 +331,13 @@ test("the Accounts address keeps the list and the sort, and drops what it does n
   expect(accountsAddress("#/accounts?provider=pluxy%2Fclaude").provider).toBe("pluxy/claude");
   expect(providerAccountsHash("pluxy/claude")).toBe("#/accounts?provider=pluxy%2Fclaude");
   expect(accountsHash({ show: "needs", sort: "order" })).toBe("#/accounts?show=needs");
+  expect(accountsHash({ provider: "pluxy/claude", sort: "name" })).toBe(
+    "#/accounts?provider=pluxy%2Fclaude&sort=name",
+  );
+  expect(accountsAddress("#/accounts?show=needs&provider=pluxy%2Fclaude")).toEqual({
+    show: "needs",
+    sort: "order",
+  });
   expect(accountsHash({ sort: "needs" })).toBe("#/accounts?sort=needs");
   expect(accountsHash({ sort: "order" })).toBe("#/accounts");
 });

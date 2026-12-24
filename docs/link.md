@@ -504,6 +504,23 @@ account is this pluxy's own again, refreshed here:
   account that goes to the home by itself then goes again, with the new sign-in. `pluxy setup use-sign-in`
   never cancels a move someone asked for: it refuses and says how to finish or cancel it.
 
+While a move is pending, the account's API key cannot be replaced (`pluxy account set <id> api_key=-`, or
+`api_key` in a `PATCH`): the home may hold the current key already, and finishing the move would drop
+the new key or send it. The call answers 409 `conflict` and changes nothing, not even the other members
+sent with the key. Wait until the home confirms the move, then replace the key on the home. A new sign-in
+to the account cancels the move, but is no way to keep a new key off the home: it does not take back
+a key the home already has, and any later move of the account sends the new key there too; an account
+that goes to the home by itself is sent again at once.
+After `pluxy unlink` that home cannot confirm the move: sign in to the account again here to use the new
+key, or link to another home, which ends the move so the key can be replaced here.
+
+Edits that leave the key as it is still go through, but those made while the move is pending can be lost.
+When the home took the account and its reply was lost, the home holds the account as it was first sent:
+finishing the move does not send the edits, and the home's copy, with the old address (`base_url`,
+`proxy_url`), headers, name and other settings, replaces the one here. Only whether the account is
+turned off here stays as set. When the home never got the account, the move sent again carries the
+edits. After the move finishes, check these settings on the home and make the change there if it is missing.
+
 The device sends a move only while the account is still in it, so a move cancelled before it is
 sent sends nothing. One cancelled while it is on its way does not count as done: when the home took
 it, `move-to-home` fails with 409 `conflict` and says so, this pluxy keeps its own copy (the new
