@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -137,5 +139,74 @@ func TestSetupGoesOnOnceLinkedWhenAnAccountStays(t *testing.T) {
 	}
 	if n := len(slices.DeleteFunc(calls(), func(c string) bool { return c != "POST /link" })); n != 1 {
 		t.Errorf("setup linked %d times, want once", n)
+	}
+}
+
+const (
+	olderLinked   = `{"state":"linked","core_id":"3199f8b191781dca493d10b163137f40","name":"laptop","home":{"core_id":"fc14a6f12c1aad93fd039fe4595b8964","name":"server","address":"http://127.0.0.1:40067","version":"dev"},"match":"juniper-kettle-cider","linked_at":"2026-12-24T13:41:42Z","connection":"online","since":"2026-12-24T13:41:42Z"}`
+	olderAccounts = `{"accounts":[
+		{"id":"off","public_id":"acc_0a51c1d2","source":"login","extension":"example/oauth","kind":"oauth","state":"active","disabled":true,"name":"off@example.test","version":2,"refreshable":true,"health":{"state":"disabled"}},
+		{"id":"two","public_id":"acc_84ef0ad5","source":"login","extension":"example/oauth","kind":"oauth","state":"active","name":"two@example.test","version":1,"refreshable":true,"health":{"state":"ok"}}]}`
+	olderMoved = `{"account":"two","home":{"core_id":"fc14a6f12c1aad93fd039fe4595b8964","name":"server","address":"http://127.0.0.1:40067","version":"dev"}}`
+)
+
+func TestLinkGivesAccountsOnACoreOlderThanTheChoice(t *testing.T) {
+	shortLinkWaits(t)
+	ok := func(body string) []cannedReply { return []cannedReply{{http.StatusOK, body}} }
+	for _, tc := range []struct {
+		name  string
+		move  []cannedReply
+		args  []string
+		code  int
+		says  []string
+		never string
+		moves int
+	}{
+		{"an account goes", ok(olderMoved), []string{"--move-accounts", "two"}, exitOK, []string{"your home has this account now: two@example.test (two)"}, "stays", 1},
+		{"one turned off stays, as the move would turn it on", ok(olderMoved), []string{"--move-accounts", "all"}, exitChange,
+			[]string{"your home has this account now: two@example.test (two)", "account off@example.test (off) stays on this computer: it is turned off here", "pluxy account list shows what is still here"}, "only_here", 1},
+		{"the move is refused", []cannedReply{{http.StatusBadRequest, apiError("invalid_request", "over plain http it goes only to this computer; elsewhere, link to the home's https:// address")}}, []string{"--move-accounts", "two"}, exitChange,
+			[]string{"stays on this computer: over plain http", "https:// address"}, "your home has", 1},
+		{"the home has not confirmed it", []cannedReply{{http.StatusBadGateway, apiError("move_pending", "the move is pending")}}, []string{"--move-accounts", "two"}, exitWaiting, []string{"still on its way: the move is pending"}, "your home has this", 1},
+		{"a core older than moving accounts", nil, []string{"--move-accounts", "two"}, exitChange, []string{"is older than giving accounts to a home: update it"}, "your home has", 1},
+		{"no choice given", nil, nil, exitOK, []string{"2 accounts stay on this computer only", "run: pluxy account move-to-home <id>"}, "only_here", 0},
+		{"none", nil, []string{"--move-accounts", "none"}, exitOK, []string{"linked to your home, server"}, "account", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			replies := map[string][]cannedReply{"POST /link": ok(olderLinked), "GET /link": ok(olderLinked), "GET /accounts": ok(olderAccounts)}
+			if tc.move != nil {
+				replies["POST /accounts/two/move-to-home"] = tc.move
+			}
+			srv, calls := scriptedCore(t, replies)
+			out, errOut, code := runLogs(srv, false, append([]string{"link", "pxj_AAAA"}, tc.args...)...)
+			if code != tc.code || strings.Contains(out+errOut, tc.never) {
+				t.Errorf("pluxy link exited %d, want %d, never saying %q:\n%s%s", code, tc.code, tc.never, out, errOut)
+			}
+			mustContain(t, "pluxy link", out+errOut, tc.says...)
+			if n := len(slices.DeleteFunc(calls(), func(c string) bool { return !strings.HasSuffix(c, "/move-to-home") })); n != tc.moves {
+				t.Errorf("%d moves asked for, want %d: %v", n, tc.moves, calls())
+			}
+		})
+	}
+}
+
+func TestLinkingAgainOnAnOlderCoreSaysHowToGiveAnAccount(t *testing.T) {
+	refused := apiError("conflict", "this pluxy is already linked to a home; pluxy unlink first")
+	srv, _ := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusConflict, refused}}, "GET /link": {{http.StatusOK, olderLinked}}, "GET /accounts": {{http.StatusOK, olderAccounts}}})
+	if _, errOut, code := runLogs(srv, false, "link", "192.168.1.20", "--move-accounts", "all"); code != exitChange || !strings.Contains(errOut, "keep the link and run pluxy account move-to-home <id>") {
+		t.Errorf("linking again on an older core: exit %d:\n%s", code, errOut)
+	}
+}
+
+func TestStoppingWhileAnAccountIsOnItsWaySaysTheLinkStays(t *testing.T) {
+	sent := management.AccountHere{ID: "mine", Name: "me@example.test", Going: true, NotMoved: "it was sent to your home"}
+	srv, _ := scriptedCore(t, map[string][]cannedReply{"GET /link": {linkedWith(management.ConnectionOnline, sent)}})
+	ctx, stop := context.WithCancel(t.Context())
+	time.AfterFunc(100*time.Millisecond, stop)
+	x := &invocation{ctx: ctx, client: &management.Client{URL: srv.URL, Key: "k"}, stdout: io.Discard, stderr: io.Discard, opts: opts{moveAccounts: "all"}}
+	began := time.Now()
+	err := x.settleAccounts(management.LinkStatus{State: management.LinkLinked, AccountsHere: []management.AccountHere{sent}}, nil)
+	if err == nil || !strings.Contains(err.Error(), "stopped waiting: this pluxy is linked") || time.Since(began) > giveWait/2 {
+		t.Errorf("stopped while an account was on its way: %v after %s", err, time.Since(began))
 	}
 }

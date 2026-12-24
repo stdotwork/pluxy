@@ -98,12 +98,12 @@ func runLinkStdin(srv *httptest.Server, stdin string, args ...string) (string, s
 
 func TestLinkReadsAJoinCodeFromStandardInput(t *testing.T) {
 	const linked = `{"state":"linked","core_id":"a","name":"n","home":{"core_id":"h","name":"server-x","address":"http://10.77.0.1:7589"}}`
-	srv, calls := fakeConfigCore(t, map[string]string{"POST /link": linked})
+	srv, calls := fakeConfigCore(t, map[string]string{"POST /link": linked, "GET /accounts": `{"accounts":[]}`})
 	out, errOut, code := runLinkStdin(srv, "pxj_AAAA\n", "link", "-")
 	if code != 0 || errOut != "" || !strings.Contains(out, "linked to your home, server-x") || strings.Contains(out, "pxj_") {
 		t.Errorf("link - with a code: %d %q %q", code, out, errOut)
 	}
-	if got := calls(); len(got) != 1 || !strings.Contains(got[0].body, `"address":"pxj_AAAA"`) {
+	if got := calls(); len(got) != 2 || !strings.Contains(got[0].body, `"address":"pxj_AAAA"`) {
 		t.Errorf("link - sent %+v", got)
 	}
 	if _, errOut, code := runLinkStdin(srv, "", "link", "-"); code != 2 || !strings.Contains(errOut, "had none") {

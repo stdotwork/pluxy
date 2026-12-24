@@ -696,7 +696,7 @@ func linkTo(x *invocation, address string) error {
 	var s management.LinkStatus
 	body, err := x.client.Call(x.ctx, http.MethodPost, "/link", nil, management.LinkToHomeRequest{Address: address, Name: x.opts.linkName}, &s)
 	if err != nil {
-		return err
+		return x.olderCoreLinked(err)
 	}
 	if s.State == management.LinkLinked && !strings.HasPrefix(strings.TrimSpace(address), management.JoinCodePrefix) {
 		if !x.json {

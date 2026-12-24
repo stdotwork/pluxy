@@ -1230,7 +1230,10 @@ The command waits, at most 30 seconds, to see what becomes of the accounts it gi
 the home has now. It exits 6 when one stays on this computer, with why and what would fix it: over
 plain `http` on a home network, for example, the link works but no account goes, as a move sends the
 account's secret. It exits 7 when the home has not confirmed one in that time. The link stays either
-way, and `pluxy link status` shows the accounts still here. With `--json` it prints the link's status
+way, and `pluxy link status` shows the accounts still here. A core older than this choice does not say
+which accounts are its own or send one by itself: the command then lists them itself and moves each as
+[`pluxy account move-to-home`](#pluxy-account-move-to-home-id) does, except one that is turned off, which
+that move would turn on. With `--json` it prints the link's status
 on standard output in both cases, and the error object on standard error.
 
 Without an address it looks for homes on the other machines the [network methods](#pluxy-network)
