@@ -311,7 +311,7 @@ export function UsageChart(props: {
                 aria-label={text}
                 tabindex={i === tabStop ? 0 : -1}
                 data-active={shown === i ? "" : undefined}
-                onPointerEnter={(e) => {
+                onPointerMove={(e) => {
                   if (e.pointerType !== "touch") setHover(i);
                 }}
                 onPointerDown={(e) => {

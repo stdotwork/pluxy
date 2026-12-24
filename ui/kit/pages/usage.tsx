@@ -604,7 +604,7 @@ export function UsagePage() {
       <div class="usage-range">
         <SegmentedControl<Range>
           label={t("range")}
-          value={range}
+          value={day ? undefined : range}
           choices={[
             { value: "24h", label: t("h24") },
             { value: "7d", label: t("d7") },
@@ -695,6 +695,7 @@ export function UsagePage() {
               <section class="usage-panel" data-part="usage-panel">
                 <UsageTiles bars={bars} oldest={oldest} u={data} metric={metric} onMetric={setMetric} />
                 <UsageChart
+                  key={shownDay ?? "range"}
                   bars={bars}
                   unit={hourly ? "hour" : "day"}
                   when={when}

@@ -56,6 +56,15 @@ test("a day opens by keyboard with focus on its range, and Back returns to the w
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
   await expect(chip(page)).toBeFocused();
+  const week = page.getByRole("radio", { name: "7 days", exact: true });
+  await expect(week).not.toBeChecked();
+  await week.check();
+  await expect(chip(page)).toHaveCount(0);
+  await expect(bars(page)).toHaveCount(8);
+  await bars(page).last().focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await expect(chip(page)).toBeFocused();
   await page.goBack();
   await expect(bars(page)).toHaveCount(8);
   await page.getByRole("button", { name: "Show the numbers" }).click();
@@ -76,6 +85,7 @@ test.describe("touch", () => {
     await bars(page).nth(6).tap();
     await expect.poll(() => bars(page).count()).toBeGreaterThanOrEqual(23);
     await expect(chip(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-part="usage-chart"]')).toContainText(/requests? yesterday, \d+ failed/);
     expect(await page.getByRole("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   });
 });
