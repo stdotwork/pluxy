@@ -27,7 +27,8 @@ with Bun's bundler. It has two builds: the panel (`panel/`, embedded in core and
   header. It reads every `useLoad` on the page again; a read made another way joins in with
   `useRefreshSource`. Both take the name of what they read from `kit/reads.ts`, which the notice under the
   header shows when the read fails. A read that also runs by itself passes its outcome to the function
-  `useRefreshSource` returns, so the notice goes once the data is read again.
+  `useRefreshSource` returns, so the notice goes once the data is read again. Give each thing read
+  its own source, and bound a read with `answerWithin`, so one that hangs is named and Try again can read it.
 - A new `data-part` hook, token or layout value goes into `kit/theme/contract.ts` in the same change.
 - The kit imports nothing from `panel/`, `e2e/`, `tests/` or `../desktop`, and the app imports only `kit`
   and `themes` from `ui` (Biome `noRestrictedImports`, in `biome.json` here and in `../desktop/biome.json`).

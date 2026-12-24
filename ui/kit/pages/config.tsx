@@ -5,7 +5,7 @@ import { useHosted } from "../hosted";
 import { splitHash } from "../nav";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
-import { unreadParts, usePageRefresh, useRefreshSource } from "../refresh";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import { guardLeave, type PageDef } from "../shell";
 import { Button, Notice, PageHead, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
@@ -119,10 +119,8 @@ export function ConfigPage() {
       return true;
     },
   });
-  useRefreshSource("settingsFile", async () => {
-    const [settingsFile, status] = await Promise.all([loadFile("refresh"), loadStatus()]);
-    return unreadParts({ settingsFile, status });
-  });
+  useRefreshSource("settingsFile", () => loadFile("refresh"));
+  useRefreshSource("status", loadStatus);
   const refused = () => {
     void loadFile("keepEdits");
     void loadStatus();

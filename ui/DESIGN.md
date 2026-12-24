@@ -35,9 +35,14 @@ controlling as much of the look as possible.
    reads everything on the page again where it stands: scroll, search, filters and open details stay,
    and a read that fails keeps the last data. What could not be read is named under the header, in
    view however far the page is scrolled, with Try again, until it is read or the page is left. An
-   account whose quota could not be read says so in its row, with the time of the numbers shown. A page never draws its own Refresh button. Pages still
-   poll and follow core's events, so the age of the data shows only once its oldest part is over two
-   minutes old. Pages that only change settings have no Refresh.
+   account whose quota could not be read says so in its row, with the time of the numbers shown.
+   The notice names three of each kind and opens to the rest, the first line and Try again always in
+   reach; it closes again when a new Refresh starts, and keyboard focus stays in it, or goes to
+   Refresh when it goes. It is the only warning about what it names. Accounts that never answer do not
+   keep the others from being read: a provider with several in a row that never answer is left for
+   that Refresh, and all reading stops once pluxy itself does not answer. A page never draws its own
+   Refresh button. Pages still poll and follow core's events, so the age of the data shows only once
+   its oldest part is over two minutes old. Pages that only change settings have no Refresh.
 9. **Colour is for information.** The page is neutral; the one accent marks the main action; green,
    amber and red appear only on something that needs the person. Provider colour lives in the
    provider mark only.

@@ -38,7 +38,7 @@ export interface RefreshHub {
   subscribe(changed: () => void): () => void;
 }
 
-export const REFRESH_WAIT_MS = 15_000;
+export const REFRESH_WAIT_MS = 18_000;
 export const REFRESH_DONE_SHOWS_MS = 1_500;
 
 const NOTHING_UNREAD: readonly Unread[] = [];

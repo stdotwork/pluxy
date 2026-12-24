@@ -1,5 +1,5 @@
-import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import type { ComponentChildren, Ref } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "./base";
 import { Icon } from "./icons";
 import { accountHref } from "./parts/account";
@@ -48,15 +48,16 @@ const joined = (parts: ComponentChildren[]) => parts.flatMap((part, i) => (i ===
 
 function readsLine(
   groups: Group[],
-  named: (item: Named) => ComponentChildren,
-  more: (n: number) => ComponentChildren,
+  named: (item: Named, place: number, group: string) => ComponentChildren,
+  more: (n: number, group: string) => ComponentChildren,
   most: number,
 ): ComponentChildren[] {
   return joined(
     groups.map(({ what, items }) => {
-      const shown = items.slice(0, most).map(named);
+      const group = what ?? "pages";
+      const shown = items.slice(0, most).map((item, place) => named(item, place, group));
       const left = items.length - shown.length;
-      const line = [...joined(shown), ...(left > 0 ? [" ", more(left)] : [])];
+      const line = [...joined(shown), ...(left > 0 ? [" ", more(left, group)] : [])];
       return what ? rich(t("of"), { read: readWord(what), accounts: line }) : line;
     }),
   );
@@ -72,35 +73,63 @@ export function failedWords(unread: readonly Unread[], p: Privacy): string {
   return t("failed", { reads: line.flat(4).join("") });
 }
 
+const PAGE = '[data-part="settings"], [data-part="shell"]';
+const PAGE_REFRESH = '[data-part="page-refresh"] button';
+
 export function RefreshNotice(props: { hub: RefreshHub }) {
   const { hub } = props;
   const p = usePrivacy();
   const state = useHubState(hub);
-  const box = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
-  if (!state.offered || state.unread.length === 0) return null;
-  const again = async () => {
-    const held = box.current?.contains(document.activeElement);
-    const page = box.current?.parentElement?.closest('[data-part="settings"], [data-part="shell"]');
-    await hub.refresh();
-    const now = hub.state();
-    if (held && now.offered && now.unread.length === 0)
-      page?.querySelector<HTMLElement>('[data-part="page-refresh"] button')?.focus();
-  };
+  const toggled = useRef("");
+  const box = useRef<HTMLDivElement>(null);
+  const landing = useRef<HTMLElement>(null);
+  const running = state.offered && state.phase === "running";
+  const shown = state.offered && state.unread.length > 0;
+  const page = box.current?.parentElement?.closest(PAGE);
+  const held = !!box.current?.contains(document.activeElement);
+  useLayoutEffect(() => {
+    if (running) setAll(false);
+  }, [running]);
+  useLayoutEffect(() => {
+    if (!held || !state.offered || document.activeElement !== document.body) return;
+    const next = shown
+      ? (landing.current ?? box.current?.querySelector<HTMLElement>(":scope > .b-button"))
+      : page?.querySelector<HTMLElement>(PAGE_REFRESH);
+    next?.focus();
+  });
+  if (!shown) return null;
   const groups = groupsOf(state.unread, p);
   const long = groups.some((g) => g.items.length > READS_NAMED);
   const line = readsLine(
     groups,
-    (item) =>
-      item.href ? (
-        <a key={item.key} href={item.href}>
+    (item, place, group) => {
+      const lands = all && group === toggled.current && place === READS_NAMED;
+      if (item.href)
+        return (
+          <a key={item.key} href={item.href} ref={lands ? (landing as Ref<HTMLAnchorElement>) : undefined}>
+            {item.name}
+          </a>
+        );
+      return lands ? (
+        <span key={item.key} tabIndex={-1} ref={landing}>
           {item.name}
-        </a>
+        </span>
       ) : (
         item.name
-      ),
-    (n) => (
-      <button type="button" class="refresh-notice-more" aria-expanded="false" onClick={() => setAll(true)}>
+      );
+    },
+    (n, group) => (
+      <button
+        type="button"
+        class="refresh-notice-more"
+        aria-expanded="false"
+        ref={group === toggled.current ? (landing as Ref<HTMLButtonElement>) : undefined}
+        onClick={() => {
+          toggled.current = group;
+          setAll(true);
+        }}
+      >
         {t("more", { n })}
       </button>
     ),
@@ -125,7 +154,7 @@ export function RefreshNotice(props: { hub: RefreshHub }) {
           </>
         )}
       </p>
-      <Button size="small" busy={state.phase === "running"} disabled={state.disabled} onClick={again}>
+      <Button size="small" busy={running} disabled={state.disabled} onClick={() => hub.refresh()}>
         {t("tryAgain")}
       </Button>
     </div>

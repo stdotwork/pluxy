@@ -10,6 +10,8 @@ import {
   type HomesNearby,
   type JoinCode,
   type JoinCodeAsk,
+  type LinkAttempt,
+  type LinkEnded,
   type LinkStatus,
   type NoAddressWhy,
 } from "../kit/api";
@@ -40,7 +42,7 @@ import {
   timelineSpan,
 } from "../kit/pages/devices.helpers";
 import { DevicesMap, ports, rove, summaryText } from "../kit/pages/devicesMap";
-import { PrivacyState } from "../kit/privacy";
+import { PrivacyContext, PrivacyState, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
 
@@ -605,6 +607,151 @@ test("while the home is asked, the link form says so and Cancel waits for the an
   expect((all(form, "input")[0] as FakeNode).value).toBe(JOIN);
 });
 
+const underWay = (more: Partial<LinkAttempt> = {}): LinkStatus => ({
+  ...none,
+  attempt: { started_at: EARLIER, ...more },
+});
+
+const refused = "the pluxy at http://192.168.1.20:7589 is not taking link requests";
+
+test("the page opened while core links says so, offers no second try, and then shows the result", async () => {
+  const w = world({
+    devices: standalone(),
+    link: underWay({ join_code: true }),
+    hash: "#/settings/devices?link",
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Linking with a join code, started 5m ago. Your home has not answered yet.");
+  expect(m.text()).toContain("This cannot be cancelled until your home answers");
+  expect(m.text()).not.toContain("Not linked");
+  expect(all(m.root, "form")).toHaveLength(0);
+  const offers = () => all(m.root, "button").map((b) => b.textContent);
+  expect(offers()).not.toContain("Link to a home");
+  expect(offers()).not.toContain("Add a computer");
+  expect(m.text()).toContain("Not while this pluxy is linking to a home.");
+  w.state.link = underWay({ address: "http://192.168.1.20:7589" });
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Linking to http://192.168.1.20:7589, started 5m ago.");
+  w.state.link = underWay();
+  await w.emit("link.changed");
+  expect(m.text()).toContain(
+    "Linking to the address you gave, started 5m ago. Your home has not answered yet.",
+  );
+  expect(m.text()).not.toContain("join code, started");
+
+  w.state.link = underWay({ ended_at: EARLIER, code: "link_closed", error: refused });
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Linking failed 5m ago: That pluxy is not taking link requests now.");
+  expect(m.text()).not.toContain(refused);
+  expect(m.text()).toContain("Not linked");
+  expect(offers()).toContain("Add a computer");
+  await w.click(button(m.root, "Link to a home"));
+  expect(all(m.root, "form")).toHaveLength(1);
+
+  w.state.link = linked;
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Online since 5m ago");
+});
+
+test("a failed try is explained plainly, with only a technical reason kept in Details and masked", async () => {
+  const at = "http://192.168.1.20:7589";
+  const dial =
+    "the home cannot be reached: Get http://sam:pw@192.168.1.20:7589: dial tcp: refused for sam@example.com";
+  const cases: [Partial<LinkAttempt>, string, string?][] = [
+    [
+      { code: "asker_left", error: "the page or command that started it closed" },
+      "Linking failed 5m ago: The page or command that started it closed before your home answered. Link again, with the same join code if you used one.",
+    ],
+    [{ code: "code_ended", error: "this code ran out" }, "Linking failed 5m ago: This join code ran out."],
+    [
+      { code: "invalid_request", error: "the home does not know this join code: copy all of it" },
+      "Linking failed 5m ago: the home does not know this join code: copy all of it",
+    ],
+    [
+      { code: "home_refused", error: "the home says: 16 requests wait already" },
+      "Linking failed 5m ago: the home says: 16 requests wait already",
+    ],
+    [
+      { join_code: true, code: "home_unreachable", error: dial },
+      "Linking failed 5m ago: Your home did not answer at any address in this join code.",
+      "dial tcp: refused",
+    ],
+    [
+      { code: "home_unreachable", error: "the home cannot be reached: no computer has that name" },
+      "Linking failed 5m ago: Nothing answered at that address.",
+      "no computer has that name",
+    ],
+    [
+      { address: at, code: "home_unreachable", error: dial },
+      `Linking to ${at} failed 5m ago: Nothing answered at that address.`,
+      "dial tcp: refused",
+    ],
+    [
+      { address: at, code: "home_refused", error: `${at} did not answer as a pluxy home: HTTP 404` },
+      `Linking to ${at} failed 5m ago: What answered at that address is not a pluxy home.`,
+      "HTTP 404",
+    ],
+    [
+      { address: at, code: "invalid_request", error: "plain http carries the link's token" },
+      `Linking to ${at} failed 5m ago: That address is not on your home network.`,
+      "carries the link's token",
+    ],
+    [
+      { code: "internal", error: "open /srv/pluxy/state/home-link.json: permission denied" },
+      "Linking failed 5m ago: A problem in this pluxy stopped the link.",
+      "permission denied",
+    ],
+  ];
+  for (const [attempt, says, reason] of cases) {
+    const w = world({
+      devices: standalone(),
+      link: underWay({ ended_at: EARLIER, ...attempt }),
+    });
+    const m = await w.mountTree(
+      <PrivacyContext.Provider value={privacyMasks(true)}>
+        <DevicesPage />
+      </PrivacyContext.Provider>,
+    );
+    expect(m.text()).toContain(says);
+    if (reason) {
+      expect(lookDetails(m.root)).toContain(reason);
+      expect(m.text().replace(lookDetails(m.root), "")).not.toContain(reason);
+    } else expect(all(m.root, "details")).toHaveLength(0);
+    expect(m.text()).not.toContain("sam@example.com");
+    expect(m.text()).not.toContain("sam:pw");
+    await m.unmount();
+  }
+});
+
+test("a form that asked keeps its fields while core says it is linking, and says a failure once", async () => {
+  let answer = () => {};
+  const homeAnswers = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const linkError = { status: 409, code: "link_closed", message: refused };
+  const w = world({ devices: standalone(), homeAnswers, linkError });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  const form = all(m.root, "form")[0] as FakeNode;
+  await w.type(all(form, "input")[0] as FakeNode, "192.168.1.20");
+  await w.submit(form);
+  w.state.link = underWay({ address: "http://192.168.1.20:7589" });
+  await w.emit("link.changed");
+  expect((all(m.root, "input")[0] as FakeNode).value).toBe("192.168.1.20");
+  expect(button(m.root, "Cancel").disabled).toBe(true);
+  expect(m.text()).toContain("Asking your home…");
+  expect(m.text()).not.toContain("has not answered yet");
+
+  w.state.link = underWay({ ended_at: EARLIER, error: refused });
+  await w.settle(async () => answer());
+  await w.emit("link.changed");
+  expect(m.text()).toContain("That pluxy is not taking link requests now.");
+  expect(m.text()).not.toContain("Linking failed");
+  await w.click(button(m.root, "Cancel"));
+  expect(m.text()).not.toContain("Linking failed");
+  expect(button(m.root, "Link to a home")).toBeDefined();
+});
+
 test("a join code that cannot be made says why, and can be tried again", async () => {
   const w = world({
     devices: standalone(),
@@ -1035,7 +1182,7 @@ test("a join code that ended says how, and what to do on the home", async () => 
 });
 
 test("a join code whose addresses do not answer says so, with what core tried folded under it", async () => {
-  const tried = "none of the addresses in the join code (http://192.168.1.20:7589: connection refused)";
+  const tried = "none of the addresses in the join code (a connection was refused)";
   const w = world({
     devices: standalone(),
     linkError: { status: 502, code: "home_unreachable", message: tried },
@@ -1542,8 +1689,55 @@ test("why the last link ended is said on a standalone pluxy", () => {
   expect(endedText({ why: "failed", at, message: "disk full" })).toEqual({
     home: "",
     key: "endedFailed",
-    message: "disk full",
+    failure: { text: "This pluxy could not finish the link.", details: "disk full" },
   });
+});
+
+test("a request that failed after the home had it is explained plainly, its technical reason folded and masked", async () => {
+  const cases: [string | undefined, string, string?][] = [
+    [
+      "link: saving /srv/sam@example.com/state/home-link.json: permission denied",
+      "Your home approved it, but this pluxy could not save the link. Check that its disk has space and that pluxy may write to its folder, then ask again.",
+      "permission denied",
+    ],
+    [
+      "the home's approval names another pluxy than the one asked",
+      "This pluxy could not finish the link.",
+      "names another pluxy",
+    ],
+    [
+      "http://sam:pw@192.168.1.20:7589/v0/link/requests/1?wait=1 did not answer as a pluxy home: HTTP 502",
+      "Its address no longer answers as a pluxy home. Check that pluxy runs there, then ask again.",
+      "HTTP 502",
+    ],
+    [
+      "http://192.168.1.20:7589/v0/link answered with more than 1048576 bytes, which no pluxy home sends",
+      "Its address no longer answers as a pluxy home.",
+      "1048576 bytes",
+    ],
+    [
+      "the home says: this home cannot read its devices file; its owner has to fix it",
+      "the home says: this home cannot read its devices file; its owner has to fix it",
+    ],
+    [undefined, "This pluxy could not finish the link."],
+  ];
+  for (const [message, says, reason] of cases) {
+    const ended: LinkEnded = { why: "failed", at: EARLIER, home: server, message };
+    const w = world({ devices: standalone(), link: { ...none, ended } });
+    const m = await w.mountTree(
+      <PrivacyContext.Provider value={privacyMasks(true)}>
+        <DevicesPage />
+      </PrivacyContext.Provider>,
+    );
+    expect(m.text()).toContain(`Linking to server failed 5m ago: ${says}`);
+    if (reason) {
+      expect(lookDetails(m.root)).toContain(reason);
+      expect(m.text().replace(lookDetails(m.root), "")).not.toContain(reason);
+    } else expect(all(m.root, "details")).toHaveLength(0);
+    expect(m.text()).not.toContain("sam@example.com");
+    expect(m.text()).not.toContain("sam:pw");
+    await m.unmount();
+  }
 });
 
 test("a standalone pluxy that a home declined shows it", async () => {
@@ -1558,6 +1752,8 @@ test("a standalone pluxy that a home declined shows it", async () => {
 test("the sidebar says this pluxy is a device of its home, with the connection", () => {
   expect(homeLinkStatus(none)).toBeUndefined();
   expect(homeLinkStatus(undefined)).toBeUndefined();
+  expect(homeLinkStatus(underWay())).toMatchObject({ state: "unknown", word: "Linking to a home" });
+  expect(homeLinkStatus(underWay({ ended_at: EARLIER, error: refused }))).toBeUndefined();
   expect(homeLinkStatus(linked)).toEqual({
     state: "running",
     word: "Device of server",

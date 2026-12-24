@@ -62,12 +62,20 @@ export const WINDOWS_AT_ONCE = 3;
 export const WINDOWS_PER_VIEW = 24;
 export const WINDOWS_PAST_RESET_MS = 3 * 60_000;
 export const WINDOWS_WAIT_MS = 12_000;
+export const PROVIDER_LATE_IN_A_ROW = 6;
+const PLUXY_WAIT_MS = 4_000;
 const LOOK_EVERY_MS = 30_000;
 
 const kept = new Map<string, Windows>();
 type WindowRead = "read" | "failed" | "unreached" | "refused" | "late";
 
-const reading = new Map<string, Promise<WindowRead>>();
+interface Reading {
+  answer: Promise<WindowRead>;
+  stop: AbortController;
+}
+
+const reading = new Map<string, Reading>();
+const slow = new Set<string>();
 const asked = new Set<string>();
 const READING: Windows = { state: "reading", limits: [] };
 
@@ -78,6 +86,7 @@ export function expireWindows() {
 export function forgetWindows() {
   kept.clear();
   reading.clear();
+  slow.clear();
   asked.clear();
 }
 
@@ -91,51 +100,68 @@ export function keepWindow(id: string, r: Reply<QuotaReply>) {
   asked.delete(id);
 }
 
-function readWindow(id: string, ask: () => Promise<Reply<QuotaReply>>): Promise<WindowRead> {
+type AskQuota = (signal: AbortSignal) => Promise<Reply<QuotaReply>>;
+
+function readWindow(id: string, ask: AskQuota): Reading {
   const already = reading.get(id);
   if (already) return already;
+  const stop = new AbortController();
   const began = Date.now();
-  const read: Promise<WindowRead> = ask()
+  const answer = ask(stop.signal)
     .catch((): Reply<QuotaReply> => ({ status: 0 }))
     .then((r): WindowRead => {
+      const replaced = reading.get(id) !== mine;
+      if (!replaced) reading.delete(id);
+      if (stop.signal.aborted && r.status === 0) return "late";
       if (r.status === 401) return "refused";
       const next = windowsOf(r, Date.now());
       const failed = next.state === "failed";
-      const answer = !failed ? "read" : r.status === 0 ? "unreached" : "failed";
-      const replaced = reading.get(id) !== read;
-      if (replaced && (failed || (kept.get(id)?.at ?? 0) > began)) return answer;
+      const read = !failed ? "read" : r.status === 0 ? "unreached" : "failed";
+      if (replaced && (failed || (kept.get(id)?.at ?? 0) > began)) return read;
       if (failed) missWindow(id, next.error);
       else kept.set(id, next);
       asked.delete(id);
-      return answer;
-    })
-    .finally(() => {
-      if (reading.get(id) === read) reading.delete(id);
+      if (!failed) slow.delete(id);
+      return read;
     });
-  reading.set(id, read);
-  return read;
+  const mine: Reading = { answer, stop };
+  reading.set(id, mine);
+  return mine;
 }
 
 function missWindow(id: string, error?: string) {
   const now = Date.now();
   const have = kept.get(id);
+  asked.delete(id);
   if (have?.state === "read" && !pastReset(have, now)) kept.set(id, { ...have, missed: { at: now, error } });
   else kept.set(id, { state: "failed", limits: [], error, at: now });
 }
 
-async function readWindowWithin(id: string, ask: () => Promise<Reply<QuotaReply>>): Promise<WindowRead> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<WindowRead>((resolve) => {
-    timer = setTimeout(() => resolve("late"), WINDOWS_WAIT_MS);
-  });
-  const read = await Promise.race([readWindow(id, ask), late]);
-  clearTimeout(timer);
+async function readWindowWithin(id: string, ask: AskQuota): Promise<WindowRead> {
+  const { answer, stop } = readWindow(id, ask);
+  const read = await within<WindowRead>(answer, WINDOWS_WAIT_MS, "late");
   if (read === "late") {
-    reading.delete(id);
+    stop.abort();
+    slow.add(id);
     missWindow(id);
   }
   return read;
 }
+
+async function within<T>(answer: Promise<T>, ms: number, late: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const over = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(late), ms);
+  });
+  const first = await Promise.race([answer, over]);
+  clearTimeout(timer);
+  return first;
+}
+
+const slowLast = (ids: readonly string[]) => [
+  ...ids.filter((id) => !slow.has(id)),
+  ...ids.filter((id) => slow.has(id)),
+];
 
 export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
   if (r.status === 422) return { state: "none", limits: [], at, unsupported: true };
@@ -197,36 +223,66 @@ export function useWindows(
   }
   const ids = wanted.map((a) => a.id);
   const key = ids.join("\n");
+  const providers = useRef(new Map<string, string | undefined>());
+  providers.current = new Map(wanted.map((a) => [a.id, a.extension]));
   const readEach = useCallback(
     async (due: string[], wanting: () => boolean, progress?: () => void): Promise<string[]> => {
-      const left = [...due];
+      const left = slowLast(due);
       const unread: string[] = [];
       let answeredAt = 0;
       let unreached = 0;
-      let silent = false;
+      const late = new Map<string | undefined, number>();
+      let given = false;
       let refused = false;
+      let looking: Promise<boolean> | undefined;
+      const pluxyAnswers = () => {
+        looking ??= within(
+          api.status().then(
+            (r) => r.status !== 0,
+            () => false,
+          ),
+          PLUXY_WAIT_MS,
+          false,
+        ).finally(() => {
+          looking = undefined;
+        });
+        return looking;
+      };
+      const leaveProvider = (provider: string | undefined) => {
+        const rest = left.filter((id) => providers.current.get(id) === provider);
+        for (const id of rest) {
+          left.splice(left.indexOf(id), 1);
+          missWindow(id);
+        }
+        unread.push(...rest);
+      };
       const work = async () => {
-        while (!refused && !silent && wanting()) {
+        while (!refused && !given && wanting()) {
           const id = left.shift();
           if (id === undefined) return;
           const began = Date.now();
-          const ask = () => api.quota(id, WINDOWS_MIN_READ_S);
-          const read = await (progress ? readWindowWithin(id, ask) : readWindow(id, ask));
+          const ask: AskQuota = (signal) => api.quota(id, WINDOWS_MIN_READ_S, signal);
+          const read = await (progress ? readWindowWithin(id, ask) : readWindow(id, ask).answer);
           if (read !== "read") unread.push(id);
           if (read === "refused") {
             refused = true;
             return unauthorized();
           }
-          unreached = read === "unreached" ? unreached + 1 : 0;
-          if (unreached === WINDOWS_AT_ONCE || (read === "late" && answeredAt < began)) silent = true;
-          else if (read !== "late") answeredAt = Date.now();
+          const provider = providers.current.get(id);
+          late.set(provider, read === "late" ? (late.get(provider) ?? 0) + 1 : 0);
+          if ((late.get(provider) ?? 0) >= PROVIDER_LATE_IN_A_ROW) leaveProvider(provider);
           if (mounted.current) bump((n) => n + 1);
           progress?.();
+          unreached = read === "unreached" ? unreached + 1 : 0;
+          if (read === "read" || read === "failed") answeredAt = Date.now();
+          if (unreached >= WINDOWS_AT_ONCE) given = true;
+          else if (read === "late" && left.length > 0 && answeredAt < began && !(await pluxyAnswers()))
+            given = true;
         }
       };
       await Promise.all(Array.from({ length: WINDOWS_AT_ONCE }, work));
-      if (silent) for (const id of left) missWindow(id);
-      if (silent && mounted.current) bump((n) => n + 1);
+      if (given) for (const id of left) missWindow(id);
+      if (given && mounted.current) bump((n) => n + 1);
       return [...unread, ...left];
     },
     [api, unauthorized],

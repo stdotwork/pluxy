@@ -3,6 +3,7 @@ import type {
   HomeNearby,
   HomesNearby,
   KnownAddress,
+  LinkAttempt,
   LinkEnded,
   LinkStatus,
   TakeOverReply,
@@ -82,6 +83,8 @@ const t = strings("deviceLink", {
   unreachable:
     "Nothing answered at that address. Check it, and that your home runs and this computer can reach it.",
   needsHttps: "That address is not on your home network. Use your home's https:// address or a join code.",
+  notAHome: "What answered at that address is not a pluxy home. Check the address.",
+  wentWrong: "A problem in this pluxy stopped the link.",
   codeUnreachable:
     "Your home did not answer at any address in this join code. Check that it runs and that this computer can reach it.",
   details: "Details",
@@ -93,6 +96,15 @@ const t = strings("deviceLink", {
     "Linking… This cannot be cancelled until your home answers or pluxy stops waiting for it. Once linked, you can unlink it.",
   asking:
     "Asking your home… This cannot be cancelled until your home answers or pluxy stops waiting for it. Once your home has the request, you can cancel it.",
+  underWay: "Linking to {address}, started {time}. Your home has not answered yet.",
+  underWayName: "Linking to the address you gave, started {time}. Your home has not answered yet.",
+  underWayCode: "Linking with a join code, started {time}. Your home has not answered yet.",
+  underWayResult:
+    "The result shows here. This cannot be cancelled until your home answers or pluxy stops waiting for it.",
+  tryFailed: "Linking failed {time}: {message}",
+  tryFailedAt: "Linking to {address} failed {time}: {message}",
+  askerLeft:
+    "The page or command that started it closed before your home answered. Link again, with the same join code if you used one.",
   waitingTitle: "Waiting for your home",
   waitingFor: "Waiting for {home} to approve",
   waitingHow:
@@ -128,6 +140,11 @@ const t = strings("deviceLink", {
   endedDeclined: "{home} declined the link request {time}.",
   endedExpired: "The link request to {home} expired {time}, before anyone approved it.",
   endedFailed: "Linking to {home} failed {time}: {message}",
+  stoppedAnswering:
+    "Its address no longer answers as a pluxy home. Check that pluxy runs there, then ask again.",
+  notSaved:
+    "Your home approved it, but this pluxy could not save the link. Check that its disk has space and that pluxy may write to its folder, then ask again.",
+  notFinished: "This pluxy could not finish the link.",
 });
 
 type Run = (call: () => Promise<Reply<unknown>>) => Promise<Reply<unknown> | undefined>;
@@ -139,7 +156,7 @@ interface LinkFailure {
 
 function useLinkRun(
   reload: () => void,
-  failure: (r: Reply<unknown>) => LinkFailure = (r) => ({ text: linkErrorText(r) }),
+  failure: (r: Reply<unknown>) => LinkFailure = (r) => ({ text: rawError(r) }),
 ): { error?: LinkFailure; busy: boolean; run: Run; clear(): void } {
   const { unauthorized } = useKit();
   const [error, setError] = useState<LinkFailure>();
@@ -170,28 +187,38 @@ const CODE_ENDED = {
   other: "codeEnded",
 } as const;
 
-export function linkErrorText(r: Reply<unknown>): string {
-  switch (r.error?.code) {
+const rawError = (r: Reply<unknown>): string => r.error?.message ?? `HTTP ${r.status}`;
+
+const HOME_SAYS = "the home says: ";
+
+function explained(error: { code?: string; message: string }, joins: boolean): LinkFailure {
+  const { code, message } = error;
+  switch (code) {
     case "code_ended":
-      return t(CODE_ENDED[codeEnd(r.error.message)]);
+      return { text: t(CODE_ENDED[codeEnd(message)]) };
     case "link_closed":
-      return t("closed");
+      return { text: t("closed") };
+    case "asker_left":
+      return { text: t("askerLeft") };
     case "home_unreachable":
-      return t("unreachable");
-    default:
-      return r.error?.message ?? `HTTP ${r.status}`;
+      return { text: t(joins ? "codeUnreachable" : "unreachable"), details: message };
+    case "home_refused":
+      if (message.startsWith(HOME_SAYS)) break;
+      return { text: t("notAHome"), details: message };
+    case "invalid_request":
+      if (!message.startsWith("plain http ")) break;
+      return { text: t("needsHttps"), details: message };
+    case "internal":
+    case "unavailable":
+      return { text: t("wentWrong"), details: message };
   }
+  return { text: message };
 }
 
 const linkFailure =
   (joins: boolean) =>
-  (r: Reply<unknown>): LinkFailure => {
-    if (r.error?.code === "home_unreachable")
-      return { text: t(joins ? "codeUnreachable" : "unreachable"), details: r.error.message };
-    if (r.error?.code === "invalid_request" && r.error.message.startsWith("plain http "))
-      return { text: t("needsHttps"), details: r.error.message };
-    return { text: linkErrorText(r) };
-  };
+  (r: Reply<unknown>): LinkFailure =>
+    r.error ? explained(r.error, joins) : { text: rawError(r) };
 
 function FailureDetails(props: { children: string }) {
   const p = usePrivacy();
@@ -204,16 +231,30 @@ function FailureDetails(props: { children: string }) {
 }
 
 function LinkError(props: { error: LinkFailure }) {
+  const p = usePrivacy();
   const { text, details } = props.error;
   return (
     <Notice tone="danger">
-      {text}
+      {p.text(text)}
       {details && <FailureDetails>{details}</FailureDetails>}
     </Notice>
   );
 }
 
-export function endedText(e: LinkEnded): { home: string; message?: string; key: Parameters<typeof t>[0] } {
+function explainedEnd(message = ""): LinkFailure {
+  if (message.startsWith(HOME_SAYS)) return { text: message };
+  const details = message || undefined;
+  if (message.startsWith("link: saving ")) return { text: t("notSaved"), details };
+  if (/ did not answer as a pluxy home: | answered with more than \d+ bytes/.test(message))
+    return { text: t("stoppedAnswering"), details };
+  return { text: t("notFinished"), details };
+}
+
+export function endedText(e: LinkEnded): {
+  home: string;
+  key: Parameters<typeof t>[0];
+  failure?: LinkFailure;
+} {
   const home = homeName(e.home);
   switch (e.why) {
     case "unlinked_by_home":
@@ -225,7 +266,7 @@ export function endedText(e: LinkEnded): { home: string; message?: string; key: 
     case "expired":
       return { home, key: "endedExpired" };
     case "failed":
-      return { home, key: "endedFailed", message: e.message };
+      return { home, key: "endedFailed", failure: explainedEnd(e.message) };
     default: {
       const _exhaustive: never = e.why;
       return _exhaustive;
@@ -235,14 +276,39 @@ export function endedText(e: LinkEnded): { home: string; message?: string; key: 
 
 export function EndedNotice(props: { ended: LinkEnded }) {
   const p = usePrivacy();
-  const e = endedText(props.ended);
+  const { home, key, failure } = endedText(props.ended);
   const tone = props.ended.why === "failed" || props.ended.why === "declined" ? "warn" : "muted";
   return (
     <Notice tone={tone}>
-      {rich(t(e.key, { home: e.home, message: p.text(e.message ?? "") }), {
+      {rich(t(key, { home, message: p.text(failure?.text ?? "") }), {
         time: <Time value={props.ended.at} />,
       })}
+      {failure?.details && <FailureDetails>{failure.details}</FailureDetails>}
     </Notice>
+  );
+}
+
+function AttemptNotice(props: { attempt: LinkAttempt }) {
+  const p = usePrivacy();
+  const { started_at, ended_at, join_code = false, code, error } = props.attempt;
+  const address = p.text(props.attempt.address);
+  if (ended_at) {
+    const { text, details } = explained({ code, message: error ?? "" }, join_code);
+    const message = p.text(text);
+    const says = address ? t("tryFailedAt", { address, message }) : t("tryFailed", { message });
+    return (
+      <Notice tone="warn">
+        {rich(says, { time: <Time value={ended_at} /> })}
+        {details && <FailureDetails>{details}</FailureDetails>}
+      </Notice>
+    );
+  }
+  const text = join_code ? t("underWayCode") : address ? t("underWay", { address }) : t("underWayName");
+  return (
+    <div role="status" data-part="link-under-way">
+      <p>{rich(text, { time: <Time value={started_at} /> })}</p>
+      <p class="devices-muted">{t("underWayResult")}</p>
+    </div>
   );
 }
 
@@ -294,7 +360,7 @@ function NearbyHomeList(props: {
     if (n !== asked.current) return;
     if (r.status === 401) return unauthorized();
     if (r.status >= 300 || r.status === 0 || !r.body) {
-      setLook({ phase: "failed", error: linkErrorText(r) });
+      setLook({ phase: "failed", error: rawError(r) });
       report([]);
       return;
     }
@@ -372,7 +438,10 @@ export function LinkToHome(props: {
   takeLostFocus?: boolean;
 }) {
   const { api } = useKit();
-  const [open, setOpen] = useState(props.startOpen === true);
+  const { attempt } = props.link;
+  const underWay = attempt !== undefined && !attempt.ended_at;
+  const [open, setOpen] = useState(props.startOpen === true && !underWay);
+  const [seen, setSeen] = useState<string>();
   const [address, setAddress] = useState("");
   const [found, setFound] = useState<HomeNearby[]>([]);
   const [name, setName] = useState("");
@@ -391,7 +460,9 @@ export function LinkToHome(props: {
   const input = readLinkInput(address);
   const act = useLinkRun(props.reload, linkFailure(input.joins));
   const [accepted, setAccepted] = useState(false);
-  useEffect(() => setAccepted(false), [props.link]);
+  useEffect(() => {
+    if (!underWay) setAccepted(false);
+  }, [props.link]);
   const busy = act.busy || accepted;
   const progress = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -406,14 +477,21 @@ export function LinkToHome(props: {
         <span class="setting-name">{props.name}</span>
         <span class="setting-description">{props.about}</span>
       </div>
-      {!open && (
+      {!open && !underWay && (
         <Button icon="link" buttonRef={opener} onClick={() => setOpen(true)}>
           {t("linkTo")}
         </Button>
       )}
     </div>
   );
-  if (!open) return <div class="setting-piece devices-choice">{head}</div>;
+  if (!open) {
+    return (
+      <div class="setting-piece devices-choice">
+        {head}
+        {attempt && (underWay || attempt.started_at !== seen) && <AttemptNotice attempt={attempt} />}
+      </div>
+    );
+  }
   const picked = found.find((h) => h.address === input.address);
   const submit = async (e: Event) => {
     e.preventDefault();
@@ -472,6 +550,7 @@ export function LinkToHome(props: {
             disabled={busy}
             onClick={() => {
               cancelled.current = true;
+              if (!underWay) setSeen(attempt?.started_at);
               setOpen(false);
               setAddress("");
               act.clear();

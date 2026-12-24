@@ -151,6 +151,15 @@ export interface KnownAddress {
   error?: string;
 }
 
+export interface LinkAttempt {
+  started_at: string;
+  ended_at?: string;
+  join_code?: boolean;
+  address?: string;
+  code?: string;
+  error?: string;
+}
+
 export interface LinkStatus {
   state: LinkState;
   core_id: string;
@@ -164,6 +173,7 @@ export interface LinkStatus {
   last_error?: string;
   addresses?: KnownAddress[];
   ended?: LinkEnded;
+  attempt?: LinkAttempt;
 }
 
 export interface UnlinkReply extends LinkStatus {

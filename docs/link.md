@@ -67,6 +67,14 @@ pluxy device approve amber-otter-maple
 request not answered in 10 minutes, or before the home restarts, ends. `pluxy device decline <match>` turns one down, and
 `pluxy link` then exits 6. Ctrl-C while `pluxy link` waits withdraws the request.
 
+Before that, and for all of a join with a code, this pluxy looks for the home and waits for its first
+answer, which can take a minute or more when the home is slow. The home may have taken the request or used the code
+already, so nothing here can take it back: `pluxy unlink` and a second `pluxy link` are refused (exit 6) and
+say so, and so is `pluxy device add`. `pluxy link status`, and Settings, Devices opened again, show that it is linking and since when, never
+the join code, and then the result: linked, waiting for approval, or why it failed. When the command or the page
+that started it closes first (Ctrl-C, a reload), core stops and they say that; link again, with the same join
+code if you used one. Closing only Settings stops nothing.
+
 A new pluxy listens only on this computer, so no other computer can reach it: `pluxy device add`
 then prints a warning (still exit 0) and the fix, `pluxy settings set listen=0.0.0.0:7589`, or
 `pluxy network share tailscale`, which shares it on your tailnet and leaves it listening only on
@@ -123,6 +131,10 @@ that answers with the core id in it, over the same transport as a link
 same code, and is counted once. On a device of that home already, the code is not used; it only gives the
 device the home's addresses, as `pluxy link <address>` does.
 
+A code with a malformed address in it, as a damaged paste often has, is refused whole before any of its
+addresses is looked up. When the home answers at none of them, the error says why and what to do, but
+never shows an address from the code.
+
 Joining makes no link request, so the limits on requests below do not hold a rollout back. A wrong code counts
 toward the lockout of [a wrong link token](#link-routes); one that ended (used up, run out, or
 revoked) is refused with the reason and does not count, so machines that come late do not lock out
@@ -136,6 +148,33 @@ the code it joined with; the home's log has the same. `pluxy device code revoke 
 and leaves the computers it linked, which `pluxy device remove` takes off one by one. `pluxy device
 close` ends every code. A code lasts through a restart of the home. A pluxy older than join codes takes the
 code for an address and says it is not one it can reach; link it with the home's address instead.
+
+#### A part of a join code
+
+A join code copied without its start or end can look like a host name. Where an address is typed
+(`pluxy link`, `pluxy device add --address`, and the same fields in Settings, Devices), pluxy refuses
+text built like a join code, before it looks up any name and without repeating it:
+
+- text with `pxj_` in it, in capitals or small letters, wherever it is in a URL;
+- the first 23 characters or more after a damaged `pxj_`, such as `xj_` or `pxj-`;
+- the first 46 characters or more, which have the start of the home's first address, whatever that address is, with
+  or without a scheme, port or domain;
+- the end of a code that has one of the home's IP addresses, an `https` address or the filling of a short code in it;
+- 23 to 45 characters that start as every join code does after `pxj_` (a capital `A`, then a letter from `Q` to
+  `Z` or `a` to `f`), typed with no scheme, port or dot.
+
+A long computer name can be built the same way, such as `Adams-MacBook-Pro-14-inch` or
+`Abigails-MacBook-Pro-16-inch-2024-Media-Server`. Type it in small letters: name servers and certificates do not
+tell capitals from small letters, and every sign of a code above but `pxj_` itself has a capital in it, so pluxy takes a
+name in small letters for a name, with or without `http://`. Do not do that with text from a join code.
+
+Any other piece cannot be told from a name: one from the middle of a code, an end of a code whose addresses are all names
+without `https`, or 23 to 45 characters from its start with a scheme, port or dot. pluxy looks it up
+like a name, so your name server sees it, and any computer it leads to. Until a home there takes the link request, though, pluxy
+shows no host name it was given in `pluxy link status`, in Settings, Devices or in an error: only that
+linking is under way or why it failed. It shows an IP address as given. Once a home takes the request, its address is
+kept and shown as typed. Revoke a join code that went somewhere it should not have:
+`pluxy device code revoke <id>`.
 
 ### Finding your home
 
@@ -228,7 +267,7 @@ never gives that computer its token; `last_error` says what answered. Each side 
 | `{"type": "status", "accounts", "more_accounts", "packages", "more_packages"}` | device | the device's accounts and packages and their state, whole: sent when the device connects and again when one changes, at most every 5 seconds. Each account is `{"id", "name", "label", "extension", "source", "state", "reason", "disabled"}`, as `GET /accounts` on the device gives them (`source` is `home` for an account the home lends, `login` or `config` for its own; `state` is its health), each package `{"id", "version", "state", "error"}`. The device sends at most 200 accounts and 100 packages, in ID order, fewer when the message would pass 60 KiB, and counts the rest in `more_accounts` and `more_packages`; it cuts each text to 128 characters (300 for `reason` and `error`). The home checks the same limits, keeps the last report in memory until it stops or the device is removed, and shows it read-only ([`GET /devices`](management-api.md#devices-and-home-link) `status`, `pluxy device show`). An older home ignores the message |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 | `{"type": "usage", "seq", "records"}` | device | usage records the home has not acknowledged, oldest first: at most 200, in at most 48 KiB. They are numbered `seq`, `seq`+1, and so on, in the order the device made them ([below](#usage-a-device-sends-its-home)) |
-| `{"type": "leases.again"}` | device | the device has taken one of the home's accounts into its own copy or removed its own copy of one: the home sends its accounts again, whole, as it does when the device connects |
+| `{"type": "leases.again"}` | device | the device has handed an account over to the home: the home sends its accounts again, whole, as it does when the device connects |
 | `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and always right after `hello`: the device sends no `usage` until that first one comes ([below](#usage-a-device-sends-its-home)) |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
@@ -367,11 +406,15 @@ A sign-in or an API key a device made itself stays its own. To give it to the ho
    back, and the device finishes the move as below. While `.moves-taken` cannot be read, the home
    takes no move (it answers 500, so the device's move stays pending) and refuses to remove an
    account a device moved to it; fix the file or remove it. Only removing the account on the home records
-   a move: undoing a failed take-over, and a device deleting its own copy once its home took it, neither
+   a move: undoing a failed take-over, and a device giving up its own copy once its home took it, neither
    write the file nor need it;
-4. the device then deletes its own copy and tells the home (`leases.again`) to send its accounts
-   again, so the account comes back to the device as a lent one, with no refresh token. From then
-   on only the home refreshes it.
+4. the device then turns its own copy into a lent one: it asks its own copy of the extension for a
+   lease of the sign-in and keeps that in place of the refresh token, so the account goes on working
+   here, also when the home goes away at once. It tells the home (`leases.again`) to send its
+   accounts again, and the home's lease replaces that first one. From then on only the home
+   refreshes it. When the extension cannot make a lease, the device deletes its copy instead and the
+   account comes back with the home's. A copy the home has not lent 30 seconds after the move is
+   dropped the next time the home sends its accounts.
 
 A move the home's pluxy answers without keeping the account leaves the device's copy as it was,
 refreshing again, and `move-to-home` says the home did not take it: 409 `conflict` when the home
@@ -395,7 +438,7 @@ itself refuses it, with 409 `conflict` or 400 `invalid_request`, which it answer
 for that `move` among those it took; on any other answer (401, 403, 404, 413 included), when the link
 has ended, when the home's name no longer resolves or no connection to it can be made, or when the
 home's address is no longer one a move may go to (below), the move stays pending, as the first send may have been kept though its reply was lost. When the home took the account but the device could
-not delete its own copy, the copy stays moving the same way and goes on that next connect too. The
+not save that on its own copy, the copy stays moving the same way and goes on that next connect too. The
 account list shows a pending move as `moving` (`pluxy account list` and the panel mark it, until the home confirms).
 
 `pluxy unlink` does not cancel a pending move: the account stays moving, unrefreshed, and the move

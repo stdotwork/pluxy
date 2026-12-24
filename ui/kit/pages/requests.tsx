@@ -13,14 +13,7 @@ import {
   useNaming,
 } from "../parts";
 import { usePrivacy } from "../privacy";
-import {
-  isUnanswered,
-  unreadParts,
-  usePageRefresh,
-  useRefreshSource,
-  useSettling,
-  useTurned,
-} from "../refresh";
+import { isUnanswered, usePageRefresh, useRefreshSource, useSettling, useTurned } from "../refresh";
 import { useSave } from "../save";
 import { isInView } from "../scroll";
 import type { PageDef } from "../shell";
@@ -539,17 +532,10 @@ export function RequestsPage() {
   };
 
   usePageRefresh();
-  const answered = useRefreshSource(
-    "requests",
-    async () => {
-      const mine = next();
-      const [requests, failed] = await Promise.all([wait(mine), reasonsRead.wait(mine)]);
-      return unreadParts({ requests, failed });
-    },
-    shown?.at,
-  );
+  const answered = useRefreshSource("requests", () => wait(next()), shown?.at);
+  useRefreshSource("failed", () => reasonsRead.wait(turn + 1));
   useEffect(() => {
-    if (!reading) answered(failure === undefined, ["requests"]);
+    if (!reading) answered(failure === undefined);
   }, [reading, failure, answered]);
 
   const showOlder = async () => {

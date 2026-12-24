@@ -1048,7 +1048,7 @@ Renew an account's credential now.
 
 ### `pluxy account move-to-home <id>`
 
-Move a sign-in or an API key this pluxy holds itself to its home: the home keeps it (a sign-in with its refresh token) and lends it back to this pluxy, which then deletes its own copy and never refreshes a sign-in again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused (exit 2) over plain `http` unless the address is this computer or one a network method encrypts (with Tailscale running here with its own network interface, not userspace networking, a machine on the tailnet, by its address or its MagicDNS name, so the home's Tailscale share works), and for an account whose `proxy_url` or a setting names this computer while the home is on another one. Prints the home's name and the ID it keeps the account under. When the home's pluxy answers without taking it (it has that account already, does not run its extension, no longer knows this device, or is too old to take moves), the command fails, says why, and the account stays here, refreshing again. When the move was sent but the home did not confirm it, the command fails and says the move is pending: the account stays moving (a sign-in is not refreshed) until the home confirms it on the next connect, and `pluxy account list` and `pluxy account show` mark it as moving. When a new sign-in cancels the move while it is on its way, the command fails and says the home took a copy, which it keeps beside this pluxy's.
+Move a sign-in or an API key this pluxy holds itself to its home: the home keeps it (a sign-in with its refresh token) and lends it back to this pluxy, where it goes on working and is never refreshed again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused (exit 2) over plain `http` unless the address is this computer or one a network method encrypts (with Tailscale running here with its own network interface, not userspace networking, a machine on the tailnet, by its address or its MagicDNS name, so the home's Tailscale share works), and for an account whose `proxy_url` or a setting names this computer while the home is on another one. Prints the home's name and the ID it keeps the account under. When the home's pluxy answers without taking it (it has that account already, does not run its extension, no longer knows this device, or is too old to take moves), the command fails, says why, and the account stays here, refreshing again. When the move was sent but the home did not confirm it, the command fails and says the move is pending: the account stays moving (a sign-in is not refreshed) until the home confirms it on the next connect, and `pluxy account list` and `pluxy account show` mark it as moving. When a new sign-in cancels the move while it is on its way, the command fails and says the home took a copy, which it keeps beside this pluxy's.
 
 ### `pluxy account set <id> <name=value>...`
 
@@ -1238,6 +1238,9 @@ Link this pluxy to your home, the pluxy at the address given (`http://host:port`
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
 request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
 
+While the home has not answered at all yet, `pluxy link status` says that this pluxy is linking and
+since when; after a try that failed, it says when and why, until the next one or a restart of core.
+
 With a join code (`pxj_...`, from [`pluxy device add`](#pluxy-device-add) on the home) in place of the
 address, it links at once and exits 0, and nothing is approved. `pluxy link -` reads the code (or the
 address) from one line of standard input, which keeps it out of the shell's history and the process
@@ -1275,7 +1278,8 @@ how to give its new address.
 ### `pluxy unlink`
 
 Unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it
-can be reached.
+can be reached. It exits 6 while the home has not answered the first request yet, as that cannot be
+cancelled ([link.md](link.md#linking-a-device)).
 
 ### `pluxy home take-over <backup>`
 

@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/host"
@@ -206,7 +207,8 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 		log.Printf("link: account %s: the home did not confirm the move (%v); it stays paused and finishes when the home confirms it", name, err)
 		return management.MoveToHomeReply{}, &movePendingError{cause: err}
 	}
-	switch err := c.creds.FinishMove(id, move); {
+	lease, _ := c.lender.lease(ctx, rec)
+	switch err := c.creds.HandOver(id, move, lease); {
 	case errors.Is(err, cred.ErrNotFound):
 		c.node.LeasesAgain()
 		return management.MoveToHomeReply{}, fmt.Errorf("%w: it was removed here while it moved; the home %s has it as %s and lends it back", err, home.Name, homeID)
@@ -219,6 +221,7 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 		return management.MoveToHomeReply{}, fmt.Errorf("the home %s has the account as %s, but this pluxy could not remove its own copy (%w); that copy stays paused and is removed the next time this pluxy connects to the home", home.Name, homeID, err)
 	}
 	c.node.LeasesAgain()
+	time.AfterFunc(cred.HandoverWait, c.node.LeasesAgain)
 	log.Printf("link: account %s moved to home %s as %s", name, home.Name, homeID)
 	return management.MoveToHomeReply{Account: homeID, Home: home}, nil
 }

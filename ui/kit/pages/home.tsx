@@ -198,7 +198,11 @@ function useRound() {
     await inflight.current;
     return live.current && (await run());
   }, [run]);
-  const answered = useRefreshSource("accounts", again);
+  const answered = useRefreshSource("accounts", async (progress) => {
+    await inflight.current;
+    progress();
+    return again();
+  });
   useEffect(() => {
     void run();
   }, [run]);
@@ -260,23 +264,19 @@ function useOnce() {
     () => read(api.packages(), (body) => setPackages(body?.packages)),
     [api, read],
   );
-  const readAll = useCallback(async () => {
-    const [settings, packages, setup, keys] = await Promise.all([
-      readSettings(),
-      readPackages(),
-      read(api.setup(), setSetup),
-      read(api.clientKeys(), (body) => setKeys(body?.keys)),
-    ]);
-    return unreadParts({ settings, packages, setup, keys });
-  }, [api, read, readSettings, readPackages]);
+  const readSetup = useCallback(() => read(api.setup(), setSetup), [api, read]);
+  const readKeys = useCallback(() => read(api.clientKeys(), (body) => setKeys(body?.keys)), [api, read]);
   useEffect(() => {
     live.current = true;
-    void readAll();
+    for (const readOne of [readSettings, readPackages, readSetup, readKeys]) void readOne();
     return () => {
       live.current = false;
     };
-  }, [readAll]);
-  useRefreshSource("settings", readAll);
+  }, [readSettings, readPackages, readSetup, readKeys]);
+  useRefreshSource("settings", readSettings);
+  useRefreshSource("packages", readPackages);
+  useRefreshSource("setup", readSetup);
+  useRefreshSource("keys", readKeys);
   return { setup, keys, packages, settings, readSettings, readPackages };
 }
 

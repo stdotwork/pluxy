@@ -487,6 +487,7 @@ test("Refresh scans again, then reads the keys and the week's use again, and tel
   expect(after).toContain("POST /setup/scan");
   expect(after).toContain("GET /client-keys");
   expect(after.some((c) => c.startsWith("GET /usage"))).toBe(true);
+  for (let i = 0; i < 100 && told === 0; i++) await Bun.sleep(10);
   expect(told).toBe(1);
 });
 
