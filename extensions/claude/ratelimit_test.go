@@ -210,6 +210,7 @@ func TestAModelsOwnLimitSaysWhenItResets(t *testing.T) {
 		{"no model asked", issue7197, "", time.Time{}},
 		{"the account's own window", map[string]string{"Retry-After": "546534", hUnifiedStatus: "rejected", h5hStatus: "allowed", h7dStatus: "rejected", h7dReset: at, h7dOIStatus: "rejected", h7dOIReset: at}, "claude-test", time.Time{}},
 		{"a short limit", map[string]string{"Retry-After": "30", hUnifiedStatus: "allowed", h5hStatus: "allowed", h7dStatus: "allowed"}, "claude-test", time.Time{}},
+		{"a short limit with extra usage off", map[string]string{"Retry-After": "30", hUnifiedStatus: "rejected", h5hStatus: "allowed", h7dStatus: "allowed", hOverageStatus: "rejected", hOverageReason: "org_level_disabled"}, "claude-test", time.Time{}},
 		{"a reset in the past", map[string]string{hUnifiedStatus: "rejected", h5hStatus: "allowed", h7dStatus: "allowed", h7dOIStatus: "rejected", h7dOIReset: "1000000000"}, "claude-test", time.Time{}},
 	} {
 		h := http.Header{}

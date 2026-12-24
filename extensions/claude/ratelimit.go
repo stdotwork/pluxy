@@ -83,11 +83,11 @@ func rateLimit(h http.Header, body []byte, modelLevelCooling bool, now time.Time
 
 func modelLimitReset(h http.Header, now time.Time) int64 {
 	s7dOI := limitStatus(h, h7dOIStatus)
-	if !overageOrModelOnly(h, limitStatus(h, hUnifiedStatus), limitStatus(h, h5hStatus), limitStatus(h, h7dStatus), s7dOI) {
+	if s7dOI != "rejected" || !overageOrModelOnly(h, limitStatus(h, hUnifiedStatus), limitStatus(h, h5hStatus), limitStatus(h, h7dStatus), s7dOI) {
 		return 0
 	}
 	reset, ok := parseReset(h.Get(h7dOIReset))
-	if s7dOI != "rejected" || !ok {
+	if !ok {
 		reset, ok = parseRetryAfter(h.Get("Retry-After"), now)
 	}
 	if !ok || !reset.After(now) || reset.Sub(now) > maxLimitWait {
