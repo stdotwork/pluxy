@@ -134,7 +134,8 @@ function AskedCells(props: {
           </span>
         ) : (
           <span class="req-none" title={t("noneTook")}>
-            {t("none")}
+            <span class="req-none-short">{t("none")}</span>
+            <span class="req-none-full">{t("noneTook")}</span>
           </span>
         )}
         {props.detour && (

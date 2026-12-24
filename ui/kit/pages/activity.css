@@ -757,6 +757,10 @@
     color: var(--px-color-text-muted);
   }
 
+  .req-none-full {
+    display: none;
+  }
+
   .req-cost-covered {
     color: var(--px-color-secondary-label);
   }
@@ -773,7 +777,7 @@
     }
 
     .requests-table:not([data-cost]) {
-      --req-cols: 120px minmax(104px, 0.7fr) minmax(0, 1.6fr) minmax(0, 1.1fr) 76px;
+      --req-cols: 120px minmax(104px, 0.7fr) minmax(0, 1.6fr) minmax(0, 1.1fr) 152px;
     }
 
     .requests-table .req-tokens {
@@ -787,7 +791,7 @@
     }
 
     .requests-table:not([data-cost]) {
-      --req-cols: 100px 16px minmax(0, 1.5fr) minmax(0, 1fr) 76px;
+      --req-cols: 100px 16px minmax(0, 1.5fr) minmax(0, 1fr) 152px;
     }
 
     .req-head-row,
@@ -855,9 +859,14 @@
       justify-self: start;
     }
 
-    .req-account > .req-none,
+    .req-row:not([data-failed]) > .req-account > .req-none,
+    .req-none-short,
     .requests-table .req-in-run {
       display: none;
+    }
+
+    .req-none-full {
+      display: inline;
     }
 
     .requests-table td.req-time {
@@ -886,6 +895,10 @@
       justify-content: flex-start;
     }
 
+    .req-reason {
+      white-space: normal;
+    }
+
     .requests-table td:is(.req-tool, .req-account) {
       color: var(--px-color-text-muted);
       font-size: var(--px-font-size-small);
@@ -909,7 +922,11 @@
     }
 
     .requests-table td.req-tool:empty + .req-model + .req-account {
-      grid-column-start: 1;
+      grid-column: 1 / 3;
+    }
+
+    .requests-table [data-failed] > td.req-tool:empty + .req-model + .req-account {
+      grid-column: 1 / -1;
     }
 
     .requests-table td.req-tool:not(:empty) ~ .req-account > .provider-mark {
@@ -1152,14 +1169,14 @@
 
   .request-tiles {
     display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-columns: minmax(min-content, 0.8fr) minmax(0, 2fr) minmax(min-content, 1fr);
     margin: 0;
     border-block: var(--px-shape-border) solid var(--px-color-border);
   }
 
   .request-tiles > div {
-    display: grid;
-    align-content: start;
+    display: flex;
+    flex-direction: column;
     gap: calc(var(--s) * 0.5);
     min-width: 0;
     padding: calc(var(--s) * 3) calc(var(--s) * 3) calc(var(--s) * 3) 0;
@@ -1182,14 +1199,12 @@
 
   .request-tiles dd {
     margin: 0;
-    overflow: hidden;
     font-size: 20px;
     font-weight: var(--px-font-weight-strong);
     font-variant-numeric: tabular-nums;
     line-height: 1.3;
     letter-spacing: -0.01em;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
   }
 
   .request-tiles dd.request-tile-sub {
@@ -1200,6 +1215,20 @@
     letter-spacing: 0;
     text-wrap: balance;
     white-space: normal;
+  }
+
+  @container req-split (max-width: 410px) {
+    .request-tiles > div {
+      padding-inline-end: calc(var(--s) * 1.5);
+    }
+
+    .request-tiles > div + div {
+      padding-inline-start: calc(var(--s) * 1.5);
+    }
+
+    .request-tiles dd:not(.request-tile-sub) {
+      font-size: clamp(14px, 4.2cqi, 17px);
+    }
   }
 
   .request-tiles [data-cost="subscription"] dd:not(.request-tile-sub),
