@@ -1,22 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { StateChip } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
 import { Phases, SettingRow } from "../../ui/kit/parts";
 import type { PageDef } from "../../ui/kit/shell";
 import { rich, strings } from "../../ui/kit/strings";
 import { formatTime } from "../../ui/kit/time";
-import {
-  Badge,
-  Button,
-  Choices,
-  Notice,
-  PageHead,
-  useKit,
-  useLoad,
-  useThemeState,
-  when,
-} from "../../ui/kit/ui";
+import { Button, Choices, Notice, PageHead, useKit, useLoad, useThemeState, when } from "../../ui/kit/ui";
 import { Section } from "./clientPage";
 import { type Connection, reply } from "./host";
 import { Details, Intro, TextField } from "./pageBits";
@@ -122,7 +113,6 @@ const t = strings("updates", {
   cancelled: "Download cancelled",
   cancel: "Cancel download",
   goBack: "Go back to {version}…",
-  goBackAbout: "Versions this app had before. Going back asks you to confirm.",
   noDownload: "Version {version} has no download for this computer.",
   notesFor: "Release notes for {version}",
   show: "Show",
@@ -249,26 +239,23 @@ function AppUpdate(props: {
               </div>
             )}
             {u.rollback.length > 0 && (
-              <>
-                <p class="muted">{t("goBackAbout")}</p>
-                <div class="actions">
-                  {u.rollback.map((p) => (
-                    <span
-                      key={p.version}
-                      data-part="app-rollback"
-                      data-version={p.version}
-                      data-sha256={p.sha256}
+              <div class="actions">
+                {u.rollback.map((p) => (
+                  <span
+                    key={p.version}
+                    data-part="app-rollback"
+                    data-version={p.version}
+                    data-sha256={p.sha256}
+                  >
+                    <Button
+                      disabled={busy}
+                      onClick={() => call("app_update_rollback", { version: p.version, sha256: p.sha256 })}
                     >
-                      <Button
-                        disabled={busy}
-                        onClick={() => call("app_update_rollback", { version: p.version, sha256: p.sha256 })}
-                      >
-                        {t("goBack", { version: p.version })}
-                      </Button>
-                    </span>
-                  ))}
-                </div>
-              </>
+                      {t("goBack", { version: p.version })}
+                    </Button>
+                  </span>
+                ))}
+              </div>
             )}
           </div>
         </Section>
@@ -437,13 +424,13 @@ function VersionRow(props: {
 }) {
   const l = props.view.latest;
   const status = !props.sourceSet ? undefined : !props.checked ? (
-    <Badge tone={props.failed ? "danger" : "muted"}>
+    <StateChip tone={props.failed ? "bad" : "muted"}>
       {props.failed ? t("checkFailed") : t("notChecked")}
-    </Badge>
+    </StateChip>
   ) : l?.newer === true ? (
-    <Badge tone="warn">{t("available", { version: l.version })}</Badge>
+    <StateChip tone="warn">{t("available", { version: l.version })}</StateChip>
   ) : l?.newer === false ? (
-    <Badge tone="ok">{t("upToDate")}</Badge>
+    <StateChip tone="good">{t("upToDate")}</StateChip>
   ) : undefined;
   const published = l && when(l.published);
   return (
@@ -453,7 +440,7 @@ function VersionRow(props: {
       data-installed={props.view.installed ?? ""}
       data-latest={l?.version ?? ""}
     >
-      <SettingRow name={props.name} description={props.about}>
+      <SettingRow name={props.name} note={props.about}>
         <div class="version-facts">
           <span class="version-line">
             {props.installed ? (
@@ -462,14 +449,14 @@ function VersionRow(props: {
               <span class="mono">{props.view.installed ?? t("unknown")}</span>
             )}
             {status}
-            {props.fit && <Badge tone="warn">{props.fit}</Badge>}
+            {props.fit && <StateChip tone="warn">{props.fit}</StateChip>}
           </span>
           {props.sourceSet && props.checked && (
             <span class="version-latest muted">
               {l ? (
                 <>
                   {l.newer == null && <span>{t("latest", { version: l.version })}</span>}
-                  {l.channel === "preview" && <Badge tone="muted">{t("preview")}</Badge>}
+                  {l.channel === "preview" && <span>{t("preview")}</span>}
                   {published && <span>{rich(t("published", { date: "{date}" }), { date: published })}</span>}
                 </>
               ) : (
@@ -513,7 +500,7 @@ function pluxyAbout(c: Connection): string {
 export function UpdatesPage(props: { connection: Connection }) {
   const { mismatch } = useKit();
   const themes = useThemeState();
-  const loaded = useLoad(readBoth);
+  const loaded = useLoad("updates", readBoth);
   const [view, setView] = useState<ReleaseView>();
   const [update, setUpdate] = useState<AppUpdateView>();
   const [busy, setBusy] = useState(false);

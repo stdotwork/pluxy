@@ -54,7 +54,7 @@ func (c *Core) openLink() {
 }
 
 func (c *Core) startLink() {
-	c.home.SetIsNode(c.node.Busy)
+	c.home.SetIsNode(c.node.HomeBlocker)
 	c.node.SetIsHome(c.home.LinkBlocker)
 	c.node.SetEncrypts(c.network.Encrypts)
 	c.home.OnLinkedChange(func(linked bool) {
@@ -171,6 +171,9 @@ func (c *Core) handleLink(m *server.Management) {
 		if r.ContentLength != 0 && !respond.ReadJSON(w, r, &req) {
 			return
 		}
+		if writeLinkError(w, c.home.NodeBlocker(), "") {
+			return
+		}
 		addresses, err := c.codeAddresses(r.Context(), req.Address)
 		var made management.JoinCodeReply
 		if err == nil {
@@ -254,7 +257,7 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 	case errors.Is(err, link.ErrNotFound):
 		respond.Error(w, http.StatusNotFound, "not_found", "no such "+what)
 	case errors.Is(err, link.ErrNotPending), errors.Is(err, link.ErrIsHome), errors.Is(err, link.ErrIsNode),
-		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrNotLinked), errors.Is(err, link.ErrTooManyCodes):
+		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrAsking), errors.Is(err, link.ErrNotLinked), errors.Is(err, link.ErrTooManyCodes):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case errors.As(err, &he):
 		switch he.Code {

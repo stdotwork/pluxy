@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { strings } from "../strings";
 import type { Toast, Toasts } from "./toasts";
 
@@ -11,6 +11,19 @@ function useToastList(store: Toasts): readonly Toast[] {
     return store.subscribe(() => setList(store.list));
   }, [store]);
   return list;
+}
+
+function SelectedValue(props: { value: string }) {
+  const box = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el) window.getSelection?.()?.selectAllChildren(el);
+  }, [props.value]);
+  return (
+    <p class="b-toast-value" data-part="toast-value" ref={box}>
+      {props.value}
+    </p>
+  );
 }
 
 function ToastCard(props: { toast: Toast; store: Toasts }) {
@@ -33,6 +46,7 @@ function ToastCard(props: { toast: Toast; store: Toasts }) {
         )}
         <p class="b-toast-title">{toast.title}</p>
         {toast.body && <p class="b-toast-body">{toast.body}</p>}
+        {toast.kind === "note" && toast.select !== undefined && <SelectedValue value={toast.select} />}
       </div>
       <div class="b-toast-actions">
         {toast.kind === "undo" && (

@@ -807,7 +807,22 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 			x.printf("the request expires at %s\n", s.ExpiresAt.Local().Format(time.DateTime))
 		}
 	default:
+		if a := s.Attempt; a != nil && a.EndedAt == nil {
+			with := "to the address you gave"
+			switch {
+			case a.JoinCode:
+				with = "with a join code"
+			case a.Address != "":
+				with = "to " + x.cell(a.Address)
+			}
+			x.printf("linking %s now, since %s: the home has not answered yet\n", with, a.StartedAt.Local().Format(time.DateTime))
+			x.printf("this cannot be cancelled until the home answers or pluxy stops waiting for it; run pluxy link status again for the result\n")
+			break
+		}
 		x.printf("not linked to a home\n")
+		if a := s.Attempt; a != nil {
+			x.printf("the last try to link failed at %s: %s\n", a.EndedAt.Local().Format(time.DateTime), x.cell(a.Error))
+		}
 		if e := s.Ended; e != nil {
 			home := "the home"
 			if e.Home != nil && e.Home.Name != "" {

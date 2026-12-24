@@ -1,71 +1,109 @@
 import { expect, test } from "bun:test";
 import { renderToString } from "preact-render-to-string";
-import { WindowMeter } from "../kit/base";
+import { Meter, resetWhen } from "../kit/base";
+import { formatTime } from "../kit/time";
+import { type Kit, KitContext } from "../kit/ui";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const HOUR = 3_600_000;
 
-test("a pooled meter says its number covers every account, and says in words when it runs out fast", () => {
-  const html = renderToString(
-    <WindowMeter
-      label="5-hour"
-      now={NOW}
-      source={{
-        kind: "pool",
-        members: [
-          { id: "a", name: "Work", usedPercent: 90, resetsAt: NOW + 4 * HOUR, windowMs: 5 * HOUR },
-          { id: "b", name: "Home", usedPercent: 80, resetsAt: NOW + 4 * HOUR, windowMs: 5 * HOUR },
-        ],
-      }}
-    />,
-  );
-  expect(html).toContain("left across 2 accounts");
-  expect(html).toContain("Running out fast");
-  expect(html).toContain("at this rate it runs out before it resets");
-  expect(html).not.toContain("Ahead of pace");
+const attr = (html: string, name: string) => html.match(new RegExp(`${name}="([^"]*)"`))?.[1];
+const plain = (html: string) => html.replace(/<[^>]+>/g, "");
+const tone = (html: string) => attr(html, "data-tone");
+
+test("a meter is a label, a bar, the percentage left and the reset", () => {
+  const html = renderToString(<Meter label="5h" left={42} resetsAt={NOW + 90 * 60_000} now={NOW} />);
+  expect(html).toContain('class="b-meter-label">5h<');
+  expect(html).toContain('role="meter"');
+  expect(attr(html, "aria-label")).toBe("5h: 42% left");
+  expect(attr(html, "aria-valuenow")).toBe("42");
+  expect(attr(html, "aria-valuetext")).toMatch(/^42% left, Resets in 1h 30m, /);
+  expect(html).toContain("width:42%");
+  expect(plain(html)).toBe(`5h42% leftresets ${formatTime(NOW + 90 * 60_000, "clock")}`);
 });
 
-test("one account's meter says only what is left", () => {
-  const html = renderToString(
-    <WindowMeter
-      label="Weekly"
-      now={NOW}
-      source={{ kind: "one", reading: { usedPercent: 10, resetsAt: NOW + 24 * HOUR, windowMs: 168 * HOUR } }}
-    />,
-  );
-  expect(html).toContain(">left<");
-  expect(html).not.toContain("across");
-  expect(html).not.toContain("Running out fast");
+test("the fill is neutral, amber under 20% and red under 5%", () => {
+  const at = (left: number) => tone(renderToString(<Meter left={left} now={NOW} />));
+  expect(at(100)).toBe("ok");
+  expect(at(20)).toBe("ok");
+  expect(at(19)).toBe("warn");
+  expect(at(5)).toBe("warn");
+  expect(at(4)).toBe("danger");
+  expect(at(0)).toBe("danger");
 });
 
-test("a used-up limit shows its reset without predicting that it will run out", () => {
-  const html = renderToString(
-    <WindowMeter
-      label="5-hour"
-      now={NOW}
-      source={{ kind: "one", reading: { usedPercent: 100, resetsAt: NOW + 2 * HOUR, windowMs: 5 * HOUR } }}
-    />,
-  );
-  expect(html).toContain(">0%<");
-  expect(html).toContain("resets in 2h");
-  expect(html).not.toContain("Running out fast");
+test("a theme moves the colour changes with meter.mid-below and meter.low-below", () => {
+  const themes = {
+    resolved: { tokens: { "meter.mid-below": "50", "meter.low-below": "15" } },
+    subscribe: () => () => {},
+  };
+  const kit = { themes } as unknown as Kit;
+  const at = (left: number) =>
+    tone(
+      renderToString(
+        <KitContext.Provider value={kit}>
+          <Meter left={left} now={NOW} />
+        </KitContext.Provider>,
+      ),
+    );
+  expect(at(50)).toBe("ok");
+  expect(at(49)).toBe("warn");
+  expect(at(15)).toBe("warn");
+  expect(at(14)).toBe("danger");
 });
 
-test("a pooled meter counts only the accounts its number is the mean of", () => {
+test("a used-up limit draws no fill and keeps its reset", () => {
+  const html = renderToString(<Meter label="5h" left={0} resetsAt={NOW + 2 * HOUR} now={NOW} />);
+  expect(tone(html)).toBe("danger");
+  expect(html).not.toContain("<i ");
+  expect(attr(html, "aria-label")).toBe("5h: 0% left");
+  expect(plain(html)).toBe(`5h0% leftresets ${formatTime(NOW + 2 * HOUR, "clock")}`);
+});
+
+test("what is left is rounded and kept between 0 and 100", () => {
+  expect(attr(renderToString(<Meter left={41.6} now={NOW} />), "aria-valuenow")).toBe("42");
+  expect(attr(renderToString(<Meter left={-3} now={NOW} />), "aria-valuenow")).toBe("0");
+  expect(renderToString(<Meter left={140} now={NOW} />)).toContain("width:100%");
+});
+
+test("an unread limit says Not read, to the eye and to screen readers", () => {
+  const html = renderToString(<Meter label="wk" now={NOW} />);
+  expect(tone(html)).toBe("unread");
+  expect(attr(html, "aria-label")).toBe("wk: Not read");
+  expect(attr(html, "aria-valuetext")).toBe("Not read");
+  expect(plain(html)).toBe("wkNot read");
+  expect(html).not.toContain("<i ");
+});
+
+test("a note replaces the bar and the percentage", () => {
+  const html = renderToString(<Meter label="5h" note="No limit" tone="ok" now={NOW} />);
+  expect(tone(html)).toBe("ok");
+  expect(html).not.toContain('role="meter"');
+  expect(html).not.toContain("b-meter-value");
+  expect(plain(html)).toBe("5hNo limit");
+  expect(tone(renderToString(<Meter note="Paused" now={NOW} />))).toBe("off");
+});
+
+test("a reset that has passed says Resets now and shows no countdown", () => {
+  const html = renderToString(<Meter left={60} resetsAt={NOW - 1000} now={NOW} />);
+  expect(attr(html, "aria-valuetext")).toBe("60% left, Resets now");
+  expect(html).not.toContain("b-meter-reset");
+});
+
+test("the reset is a clock time within a day, a weekday within a week and a date after", () => {
+  const noon = new Date(2026, 11, 1, 12).getTime();
+  expect(resetWhen(noon + 5 * HOUR, noon, "en-US")).toMatch(/^5:00\sPM$/);
+  expect(resetWhen(noon + 23 * HOUR, noon, "en-US")).toMatch(/^11:00\sAM$/);
+  expect(resetWhen(noon + 3 * 24 * HOUR, noon, "en-US")).toBe("Fri");
+  expect(resetWhen(noon + 7 * 24 * HOUR, noon, "en-US")).toBe("Dec 8");
+  expect(resetWhen(noon + 5 * HOUR, noon, "de-DE")).toBe("17:00");
+});
+
+test("a stacked meter says under its bar what is left, and which limit resets when", () => {
   const html = renderToString(
-    <WindowMeter
-      label="5-hour"
-      now={NOW}
-      source={{
-        kind: "pool",
-        members: [
-          { id: "a", name: "Work", usedPercent: 0, resetsAt: NOW + HOUR, windowMs: 5 * HOUR },
-          { id: "b", name: "Old", note: "Needs sign-in" },
-          { id: "c", name: "Home", usedPercent: 80, resetsAt: NOW + HOUR, windowMs: 5 * HOUR },
-        ],
-      }}
-    />,
+    <Meter stacked label="Weekly" left={42} resetsAt={NOW + 3 * 24 * HOUR} now={NOW} />,
   );
-  expect(html).toContain("60%");
-  expect(html).toContain("left across 2 of 3 accounts");
+  expect(attr(html, "aria-label")).toBe("Weekly: 42% left");
+  expect(plain(html)).toBe(`42% leftWeekly resets ${formatTime(NOW + 3 * 24 * HOUR, "weekday")}`);
+  expect(plain(renderToString(<Meter stacked label="Weekly" left={42} now={NOW} />))).toBe("42% leftWeekly");
 });

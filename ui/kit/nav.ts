@@ -10,8 +10,10 @@ const t = strings("nav", {
   "place.tools": "Tools",
   "place.extensions": "Extensions",
   settings: "Settings",
-  "group.core": "pluxy",
+  "group.top": "General",
+  "group.core": "Proxy",
   "group.connections": "Connections",
+  "group.bottom": "Advanced",
   "section.general": "General",
   "section.themes": "Appearance",
   "section.routing": "Routing",
@@ -32,6 +34,7 @@ const t = strings("nav", {
   "view.routing-rules": "Rules",
   "view.logging": "Settings",
   "view.logs": "Log",
+  "view.failed-requests": "Failed requests",
   "view.updates": "Checks",
   "view.versions": "Versions",
   extensionPages: "From extensions",
@@ -63,11 +66,7 @@ export const extensionPagesLabel = (): string => t("extensionPages");
 export const SETTINGS_GROUPS = ["top", "core", "connections", "bottom"] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
-export function groupLabel(group: SettingsGroup): string | undefined {
-  if (group === "core") return t("group.core");
-  if (group === "connections") return t("group.connections");
-  return undefined;
-}
+export const groupLabel = (group: SettingsGroup): string => t(`group.${group}`);
 
 const SECTION_IDS = [
   "general",
@@ -113,6 +112,7 @@ const SECTIONS: SectionDef[] = [
     views: [
       { id: "", page: "logging" },
       { id: "log", page: "logs" },
+      { id: "failed", page: "failed-requests" },
     ],
   },
   {
@@ -189,6 +189,7 @@ const VIEW_PAGES = [
   "routing-rules",
   "logging",
   "logs",
+  "failed-requests",
   "updates",
   "versions",
 ] as const;
@@ -203,6 +204,9 @@ const sectionLabel = (id: SectionId, page: PageDef): string =>
 
 export const sectionAddress = (section: string, view = ""): string =>
   view ? `settings/${section}/${view}` : `settings/${section}`;
+
+export const traceLogAddress = (trace: string): string =>
+  `#/${sectionAddress("logging", "failed")}/${encodeURIComponent(trace)}`;
 
 export function packageName(id: string): string {
   const own = id

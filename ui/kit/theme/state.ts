@@ -3,6 +3,7 @@ import { type AppearancePatch, type CoreAppearance, type StoredTheme, themesApi 
 import type { Host, Reply } from "../host";
 import { isLayoutValue, isTierLook, LAYOUT_OPTIONS, type Layout, type Theme } from "./contract";
 import {
+  type Appearance,
   type Choices,
   DEFAULT_CHOICES,
   type Environment,
@@ -133,6 +134,12 @@ export class ThemeState {
       this.update();
     });
     this.update();
+  }
+
+  get chosenAppearance(): Appearance {
+    const { appearance } = this.choices;
+    if (appearance !== "system") return appearance;
+    return this.env.systemDark ? "dark" : "light";
   }
 
   private readJSON<T>(name: string, fallback: T): T {

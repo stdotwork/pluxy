@@ -28,10 +28,14 @@
     gap: 0 calc(var(--s) * 1.5);
     max-width: 100%;
     padding: 0 calc(var(--s) * 2);
-    border: var(--px-shape-border) solid var(--px-color-border);
-    border-radius: var(--r-chip);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--px-shape-radius-chip);
     background: var(--px-color-surface-raised);
     overflow-wrap: anywhere;
+    transition: border-color var(--t);
+  }
+  .account-model-list li:hover {
+    border-color: var(--px-color-border);
   }
   .account-model-copy {
     display: inline-flex;
@@ -67,11 +71,11 @@
   .account-test-row {
     display: flex;
     flex-wrap: wrap;
-    align-items: end;
+    align-items: center;
     gap: calc(var(--s) * 2);
   }
-  .account-test-row .field {
-    flex: 0 1 20rem;
+  .account-test-row .b-select {
+    flex: 0 1 22rem;
     min-width: 0;
   }
   .account-test-result {
@@ -80,10 +84,9 @@
     align-items: baseline;
     gap: var(--s) calc(var(--s) * 3);
     padding: calc(var(--s) * 3);
-    border: var(--px-shape-border) solid var(--px-color-border);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--px-shape-radius);
     background: var(--px-color-surface-raised);
-    font-variant-numeric: tabular-nums;
   }
   .account-tools pre {
     flex-basis: 100%;

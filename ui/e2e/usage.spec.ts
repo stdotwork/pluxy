@@ -40,9 +40,21 @@ const trace: Record<string, string> = {};
 const rows = (page: Page) => page.locator('[data-page="requests"] [data-part="request-row"]');
 const row = (page: Page, id: string) => page.locator(`[data-trace="${id}"] [data-part="request-row"]`);
 const pane = (page: Page) => page.locator('[data-part="detail"]');
+const filterMenu = (page: Page) => page.getByRole("dialog", { name: "Filter requests" });
 const openFilter = async (page: Page) => {
-  if ((await page.locator(".filter-panel").count()) === 0)
+  if ((await filterMenu(page).count()) === 0)
     await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await expect(filterMenu(page).getByRole("combobox", { name: "Filter by", exact: true })).toBeFocused();
+};
+const kindOption = (page: Page, kind: string) =>
+  filterMenu(page).getByRole("option", { name: new RegExp(`^${kind}`) });
+const choose = async (page: Page, kind: string, option: string) => {
+  await openFilter(page);
+  await kindOption(page, kind).click();
+  await expect(filterMenu(page).getByRole("combobox", { name: kind, exact: true })).toBeFocused();
+  await filterMenu(page).getByRole("option", { name: option, exact: true }).click();
+  await expect(filterMenu(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeFocused();
 };
 
 test.beforeAll(async () => {
@@ -75,37 +87,36 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await expect(rows(page).first()).toContainText("server-error");
   expect(new URL(page.url()).hash).toBe("#/requests?failed=1");
 
-  await openFilter(page);
-  await page.getByLabel("Every account", { exact: true }).selectOption({ label: "usage-second" });
-  await expect(page.getByRole("button", { name: /^Account: usage-second/ })).toBeVisible();
+  await choose(page, "Account", "usage-second");
+  await expect(page.getByRole("button", { name: /^Account is usage-second/ })).toBeVisible();
   await expect(page.getByText("No requests match.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(rows(page)).toHaveCount(3);
   expect(new URL(page.url()).hash).toBe("#/requests");
 
-  await openFilter(page);
-  await page.getByLabel("Every account", { exact: true }).selectOption({ label: "usage-second" });
+  await choose(page, "Account", "usage-second");
   await expect(rows(page)).toHaveCount(1);
-  await page.getByLabel("Every tool or key", { exact: true }).selectOption({ label: "Claude Code" });
+  await choose(page, "Tool or key", "Claude Code");
   await expect(rows(page)).toHaveCount(1);
   const hash = new URL(page.url()).hash;
   expect(hash).toMatch(/^#\/requests\?account=usage-second&key=/);
 
   await page.reload();
   await expect(rows(page)).toHaveCount(1);
-  await expect(page.getByRole("button", { name: /^Account: usage-second/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Tool or key: Claude Code/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Account is usage-second/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Tool or key is Claude Code/ })).toBeVisible();
   await openFilter(page);
-  await expect(page.getByLabel("Every account", { exact: true }).locator("option:checked")).toHaveText(
-    "usage-second",
-  );
-  await expect(page.getByLabel("Every tool or key", { exact: true }).locator("option:checked")).toHaveText(
-    "Claude Code",
+  await expect(kindOption(page, "Account")).toContainText("usage-second");
+  await expect(kindOption(page, "Tool or key")).toContainText("Claude Code");
+  await kindOption(page, "Account").click();
+  await expect(filterMenu(page).getByRole("option", { name: "usage-second", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
   );
   await page.keyboard.press("Escape");
-  await expect(page.locator(".filter-panel")).toHaveCount(0);
-  await page.getByRole("button", { name: /^Tool or key: Claude Code/ }).click();
-  await expect(page.getByRole("button", { name: /^Tool or key: Claude Code/ })).toHaveCount(0);
+  await expect(filterMenu(page)).toHaveCount(0);
+  await page.getByRole("button", { name: /^Tool or key is Claude Code/ }).click();
+  await expect(page.getByRole("button", { name: /^Tool or key is Claude Code/ })).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe("#/requests?account=usage-second");
 });
 
@@ -121,19 +132,32 @@ for (const width of [320, 375, 640]) {
     await page.getByRole("radio", { name: "All", exact: true }).press("Tab");
     await expect(filter).toBeFocused();
     await page.keyboard.press("Enter");
-    const menu = page.getByRole("group", { name: "Filter requests" });
+    const menu = filterMenu(page);
     await expect(menu).toBeInViewport({ ratio: 1 });
+    await expect(menu.getByRole("combobox", { name: "Filter by", exact: true })).toBeFocused();
     expect(await page.getByRole("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 
-    await page.keyboard.press("Tab");
-    await expect(menu.getByRole("combobox", { name: "Every provider" })).toBeFocused();
-    await page.keyboard.press("Tab");
-    const account = menu.getByRole("combobox", { name: "Every account" });
+    await page.keyboard.type("Acc");
+    await expect(kindOption(page, "Account")).toHaveAttribute("data-active", "");
+    await page.keyboard.press("Enter");
+    const account = menu.getByRole("combobox", { name: "Account", exact: true });
     await expect(account).toBeFocused();
-    await expect(account).toBeInViewport({ ratio: 1 });
+    await expect(account).toHaveValue("");
+    await expect(menu).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("End");
+    await expect(menu.getByRole("option", { name: "usage-second", exact: true })).toHaveAttribute(
+      "data-active",
+      "",
+    );
+    await page.keyboard.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await expect(filter).toBeFocused();
+    await expect(page.getByRole("button", { name: /^Account is usage-second/ })).toBeVisible();
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page).first()).toContainText("usage-second");
+
+    await page.keyboard.press("Enter");
+    await expect(menu.getByRole("combobox", { name: "Filter by", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await expect(filter).toBeFocused();
@@ -150,13 +174,12 @@ test("a row opens in the side pane to why it went where it did, and its trace li
   await expect(failed).toContainText("Provider error");
   await failed.getByRole("button", { expanded: false }).click();
   await expect(pane(page)).toContainText("Tried usage-account: provider error. No account answered.");
-  await expect(pane(page).getByRole("link", { name: "Open usage-account" })).toHaveAttribute(
-    "href",
-    "#/accounts/usage-account",
-  );
+  const account = pane(page).getByRole("link", { name: "Open account" });
+  await expect(account).toHaveAttribute("href", "#/accounts/usage-account");
+  await expect(account).toHaveAttribute("title", "Open usage-account");
   await expect(pane(page).getByRole("link", { name: trace.failed })).toHaveAttribute(
     "href",
-    `#/settings/logging/log/${trace.failed}`,
+    `#/settings/logging/failed/${trace.failed}`,
   );
   const named = row(page, trace.named ?? "");
   await named.getByRole("button", { expanded: false }).click();
@@ -177,13 +200,12 @@ test("a row opens in the side pane to why it went where it did, and its trace li
   await expect(ok.getByRole("button", { expanded: false })).toBeFocused();
   try {
     await core.mgmt("PATCH", "/settings", { logs: { request_log: true } });
-    await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await row(page, trace.ok ?? "")
       .getByRole("button", { expanded: false })
       .click();
     await expect(pane(page).getByRole("link", { name: trace.ok })).toHaveAttribute(
       "href",
-      `#/settings/logging/log/${trace.ok}`,
+      `#/settings/logging/failed/${trace.ok}`,
     );
   } finally {
     await core.mgmt("PATCH", "/settings", { logs: { request_log: false } });
@@ -229,8 +251,8 @@ test("a request that fell back says how many accounts failed, and its row what e
   await page.goto(`${core.base}/panel/#/requests`);
   const request = row(page, answered.trace);
   await expect(request).toContainText("tries-second");
-  await expect(request.locator(".word-chip")).toHaveText("2nd");
-  await expect(request.locator(".word-chip")).toHaveAttribute("title", "after 1 other");
+  await expect(request.locator(".req-detour")).toHaveText("2nd try");
+  await expect(request.locator(".req-detour")).toHaveAttribute("title", "after 1 other");
   await request.getByRole("button", { expanded: false }).click();
   await expect(pane(page)).toContainText(/Tried tries-first: .+\. Then tries-second answered in /);
   await expect(pane(page)).toContainText(
@@ -272,16 +294,16 @@ test("Usage adds the requests up, by range and by name; a name filters, and its 
 
   await page.getByRole("radio", { name: "Account", exact: true }).check();
   await page.getByRole("button", { name: "usage-second", exact: true }).click();
-  const chip = page.getByRole("button", { name: /^Account: usage-second/ });
+  const chip = page.getByRole("button", { name: /^Account is usage-second/ });
   await expect(chip).toBeVisible();
   await expect(page.locator(".usage-figures")).toContainText("1 request");
   await page.getByRole("link", { name: "See these requests" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Requests", exact: true })).toBeVisible();
   await expect(rows(page)).toHaveCount(1);
-  await expect(page.getByRole("button", { name: /^Account: usage-second/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Account is usage-second/ })).toBeVisible();
   await page.goto(`${core.base}/panel/#/usage?account=nobody`);
   await expect(page.getByText("No requests in the last 7 days.")).toBeVisible();
-  await page.getByRole("button", { name: /^Account: nobody/ }).click();
+  await page.getByRole("button", { name: /^Account is nobody/ }).click();
   await expect(page.locator(".usage-figures")).toContainText("requests");
 });
 
@@ -291,6 +313,9 @@ test("Usage keeps price fields together on desktop and chart dates apart on a ph
   await goTo(page, "Usage");
   const prices = page.getByRole("region", { name: "Prices you set" });
   const rates = prices.getByRole("spinbutton");
+  await expect(rates).toHaveCount(0);
+  await prices.getByRole("button", { name: "Add a price" }).click();
+  await expect(prices.getByLabel("Model", { exact: true })).toBeFocused();
   await expect(rates).toHaveCount(5);
   await page.evaluate(() => document.fonts.ready);
   const rows = await rates.evaluateAll((fields) => fields.map((field) => field.getBoundingClientRect().y));
@@ -422,7 +447,9 @@ test("a load that failed says so, and a save that could not read says that, not 
   await expect(rows(page).first()).toBeVisible();
 });
 
-test("the Open-account button wraps a long account name instead of cutting it off", async ({ page }) => {
+test("the Open-account button stays one short line beside a long account name, which its tooltip names in full", async ({
+  page,
+}) => {
   const long = "alpha-shared-research-workspace-account-with-a-deliberately-very-long-name-0123456789";
   await page.route("**/v0/management/usage/events?*", (route) =>
     route.fulfill({
@@ -456,10 +483,12 @@ test("the Open-account button wraps a long account name instead of cutting it of
   await page.goto(`${core.base}/panel/#/requests`);
   await rows(page).first().getByRole("button", { expanded: false }).click();
   const detail = pane(page);
-  const open = detail.getByRole("link", { name: `Open ${long}`, exact: true });
+  const open = detail.getByRole("link", { name: "Open account", exact: true });
   await expect(open).toBeVisible();
+  await expect(open).toHaveAttribute("title", `Open ${long}`);
+  await expect(detail.locator('[data-part="request-story"]')).toContainText(long);
   const check = await open.evaluate((btn) => {
-    const span = btn.querySelector<HTMLElement>(".btn-label");
+    const span = btn.querySelector<HTMLElement>(".b-button-text");
     const box = btn.getBoundingClientRect();
     const paneBox = btn.closest('[data-part="detail"]')?.getBoundingClientRect();
     const control = Number.parseFloat(
@@ -469,14 +498,14 @@ test("the Open-account button wraps a long account name instead of cutting it of
     if (span) range.selectNodeContents(span);
     return {
       overflows: span ? span.scrollWidth > span.clientWidth + 1 : true,
-      lines: span ? range.getClientRects().length : 0,
+      lines: span ? new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size : 0,
       fitsPane: paneBox ? box.right <= paneBox.right + 1 : false,
       height: box.height,
       control,
     };
   });
   expect(check.overflows).toBe(false);
-  expect(check.lines).toBeGreaterThan(1);
+  expect(check.lines).toBe(1);
   expect(check.fitsPane).toBe(true);
   expect(check.height).toBeGreaterThanOrEqual(check.control - 0.5);
 });
@@ -526,7 +555,7 @@ test("the tool and model stay readable beside a failure on a phone", async ({ pa
   await expect
     .poll(() =>
       request
-        .locator(".req-source, .req-model")
+        .locator(".req-source, .req-model-name")
         .evaluateAll((els) => els.map((el) => el.scrollWidth <= el.clientWidth + 1)),
     )
     .toEqual([true, true]);
@@ -546,9 +575,7 @@ test("the tool and model stay readable beside a failure on a phone", async ({ pa
   await expect(detail).toHaveCount(0);
 });
 
-test("a narrow Requests list keeps the detour chip visible and shrinks the account name", async ({
-  page,
-}) => {
+test("a narrow Requests list keeps the detour visible and shrinks the account name", async ({ page }) => {
   const long = "alpha-shared-research-workspace-account-with-a-deliberately-very-long-name-0123456789";
   await page.route("**/v0/management/usage/events?*", (route) =>
     route.fulfill({
@@ -575,20 +602,20 @@ test("a narrow Requests list keeps the detour chip visible and shrinks the accou
       },
     }),
   );
-  await page.setViewportSize({ width: 560, height: 800 });
+  await page.setViewportSize({ width: 550, height: 800 });
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/requests`);
   const listWidth = await page.locator(".activity-list").evaluate((el) => el.getBoundingClientRect().width);
   expect(listWidth).toBeLessThanOrEqual(520);
-  const chip = rows(page).first().locator(".req-sub .word-chip");
+  const chip = rows(page).first().locator(".req-detour");
   await expect(chip).toBeVisible();
   await expect(chip).toHaveText("via backup");
   const layout = await rows(page)
     .first()
     .evaluate((tr) => {
       const name = tr.querySelector<HTMLElement>(".req-account-name");
-      const chipEl = tr.querySelector<HTMLElement>(".req-sub .word-chip");
+      const chipEl = tr.querySelector<HTMLElement>(".req-detour");
       return {
         nameShrunk: name ? name.scrollWidth > name.clientWidth : false,
         chipFits: chipEl ? chipEl.scrollWidth <= chipEl.clientWidth + 1 : false,
@@ -619,7 +646,10 @@ test("Requests can be searched by what a row shows, and the address carries the 
   await search.fill("no-such-thing");
   await expect(rows(page)).toHaveCount(0);
   await expect(page.getByRole("main")).toContainText("No loaded request matches “no-such-thing”.");
-  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  await page
+    .locator('[data-part="empty"]')
+    .getByRole("button", { name: "Clear search", exact: true })
+    .click();
   await expect(rows(page)).toHaveCount(all);
   expect(new URL(page.url()).hash).toBe("#/requests");
   await page.goto(`${core.base}/panel/#/requests?q=usage-second`);

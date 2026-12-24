@@ -138,8 +138,8 @@ func TestAJoinCodeIsSentOnlyToItsHome(t *testing.T) {
 	})))
 	defer other.Close()
 	_, err := p.node.Link(t.Context(), madeCode(t, p, 1, other.URL).Join, "")
-	if err == nil || !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "someone-else") {
-		t.Errorf("a code whose address is another pluxy's: %v, want who answers there", err)
+	if err == nil || !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "another pluxy answered") {
+		t.Errorf("a code whose address is another pluxy's: %v, want that another one answers there", err)
 	}
 	if s, err := p.node.Link(t.Context(), madeCode(t, p, 1, other.URL, p.srv.URL).Join, ""); err != nil || s.State != management.LinkLinked {
 		t.Errorf("a code whose second address is the home's: %+v, %v", s, err)
@@ -342,7 +342,7 @@ func TestThereAreLimitsOnJoinCodes(t *testing.T) {
 	}
 	madeCode(t, p, 1)
 	node := NewHome(filepath.Join(t.TempDir(), "devices.json"), Self{CoreID: nodeID})
-	node.SetIsNode(func() bool { return true })
+	node.SetIsNode(func() error { return ErrIsNode })
 	t.Cleanup(node.Stop)
 	if _, err := node.NewCode(1, 0, []string{p.srv.URL}); !errors.Is(err, ErrIsNode) {
 		t.Errorf("a pluxy that is a device made a join code: %v", err)
