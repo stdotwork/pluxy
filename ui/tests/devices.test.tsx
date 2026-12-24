@@ -30,6 +30,7 @@ import {
   linkAddress,
   linkCommand,
   mapCounts,
+  onThisComputer,
   osName,
   pageAddress,
   pickStillThere,
@@ -801,9 +802,7 @@ test("a waiting request shows its phrase and where it comes from, and Approve li
   });
   const m = await w.mount();
   expect(m.text()).toContain("prairie-dune-quill");
-  expect(m.text()).not.toContain("Check that your device shows the same three words");
-  await openInfo(m.root, "Waiting for you");
-  expect(m.text()).toContain("Check that your device shows the same three words");
+  expect(m.text()).toContain("Approve only if desk shows the same three words:prairie-dune-quill");
   expect(m.text()).toContain("from 192.168.1.31");
   expect(m.text()).toContain("Linux");
   expect(m.text()).toContain("Approving it unlinks old desk");
@@ -849,7 +848,7 @@ test("a device row says whether it is online, and Remove asks first", async () =
   expect(m.text()).toContain("pluxy 1.4.0");
   expect(m.text()).toContain("Offline");
   expect(m.text()).toContain("Last seen 5m ago");
-  expect(m.text()).toContain("Check that pluxy is running on attic and can reach this home.");
+  expect(m.text()).toContain("If it should be online, run pluxy link status on attic to see why it is not.");
   const removes = all(m.root, "button").filter((b) => b.textContent === "Remove");
   expect(removes.length).toBe(2);
   await w.click(removes[0] as FakeNode);
@@ -866,10 +865,11 @@ test("a device row lists the providers it lacks and what to do", async () => {
   const w = world({ devices: { ...standalone(), devices: [lacking, fine] } });
   const m = await w.mount();
   const text = m.text();
-  expect(text).toContain("Missing on this device: pluxy/codex, acme/other");
-  expect(text).toContain("installs a provider by itself");
-  expect(text).toContain("pluxy ext install <id> on work laptop");
-  expect(text.split("Missing on this device").length).toBe(2);
+  expect(text).toContain("work laptop cannot use your ChatGPT (Codex), Other accounts yet");
+  expect(text).toContain("run this on work laptop:");
+  const commands = all(m.root, "code").map((c) => c.textContent);
+  expect(commands).toEqual(["pluxy ext install pluxy/codex", "pluxy ext install acme/other"]);
+  expect(text.split("cannot use your").length).toBe(2);
 });
 
 test("a device row lists the providers it lacks, an offline one as last reported", async () => {
@@ -887,11 +887,11 @@ test("a device row lists the providers it lacks, an offline one as last reported
   const w = world({ devices: { ...standalone(), devices: [lacking, attic, fine] } });
   const m = await w.mount();
   const text = m.text();
-  expect(text).toContain("Missing on this device: pluxy/codex");
-  expect(text).toContain("Missing as last reported 5m ago: acme/other");
-  expect(text).toContain("pluxy ext install <id> on work laptop");
-  expect(text).toContain("pluxy ext install <id> on attic");
-  expect(text.split("Missing").length).toBe(3);
+  expect(text).toContain("work laptop cannot use your ChatGPT (Codex) accounts yet");
+  expect(text).toContain("attic could not use your Other accounts 5m ago");
+  expect(text).toContain("run this on work laptop:pluxy ext install pluxy/codex");
+  expect(text).toContain("run this on attic:pluxy ext install acme/other");
+  expect(text.split("run this on").length).toBe(3);
 });
 
 test("a device row shows what the device last reported: its accounts, where each came from, and its packages", async () => {
@@ -1409,6 +1409,59 @@ test("a linked device shows its home, the connection and when it linked, and Unl
   expect(m.text()).not.toContain("could not be reached");
 });
 
+test("a linked device counts the accounts it uses from its home, and opens the home while it answers", async () => {
+  const lent: Account = { ...codexAccount, source: "home" };
+  const w = world({ devices: standalone(), link: linked, accounts: [lent, { ...codexAccount, id: "own" }] });
+  const m = await w.mount();
+  const links = () => all(m.root, "a").map((a) => [a.textContent, attr(a, "href")]);
+  expect(links()).toEqual([
+    ["Uses 1 account from your home", "#/accounts"],
+    ["Open your home", "http://192.168.1.20:7589/panel/"],
+  ]);
+  w.state.link = { ...linked, connection: "offline" };
+  await w.emit("link.changed");
+  expect(links()).toEqual([["Uses 1 account from your home", "#/accounts"]]);
+});
+
+test("the page says this computer only when it was reached on this computer", async () => {
+  expect(onThisComputer("http://127.0.0.1:7589")).toBe(true);
+  expect(onThisComputer("http://localhost:7589")).toBe(true);
+  expect(onThisComputer(undefined)).toBe(true);
+  expect(onThisComputer("http://192.168.1.20:7589")).toBe(false);
+  expect(onThisComputer("https://pluxy.example.com")).toBe(false);
+  for (const [address, word] of [
+    ["http://127.0.0.1:7589", "This computer"],
+    ["http://192.168.1.20:7589", "This pluxy"],
+  ] as const) {
+    const home = world({ devices: { ...standalone(), devices: [laptop] }, view: null, address });
+    expect(nodeOf((await home.mount()).root, "home").textContent).toContain(`Home · ${word}`);
+    const device = world({ devices: standalone(), link: linked, address });
+    expect((await device.mount()).text()).toContain(`${word}laptop`);
+    const alone = world({ devices: standalone(), address });
+    expect((await alone.mount()).text()).toContain(`${word}server`);
+  }
+});
+
+test("a home shows Linking only while it takes requests or a join code is out", async () => {
+  const w = world({ devices: { ...standalone(), devices: [laptop] } });
+  const m = await w.mount();
+  expect(m.text()).not.toContain("Linking");
+  expect(add(m.root)).toBeDefined();
+  w.state.devices = { ...w.state.devices, linking: { open: true, until: LATER } };
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("LinkingTaking link requests");
+  w.state.devices = { ...w.state.devices, linking: { open: false }, codes: [codeOf()] };
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("LinkingJoin code for one computer");
+});
+
+test("a device that never connected says so the same way in the list and on the map", async () => {
+  const w = world({ devices: { ...standalone(), devices: [neverBox] } });
+  const m = await w.mount();
+  expect(m.text()).toContain("Not connected yet");
+  expect(m.text()).not.toContain("Offline");
+});
+
 test("reconnect guidance clears when a device gets back online", async () => {
   const w = world({ devices: standalone(), link: { ...linked, connection: "connecting" } });
   const m = await w.mount();
@@ -1693,8 +1746,8 @@ for (const view of MAP_VIEWS) {
     expect(nodeOf(m.root, `device:${laptop.id}`).textContent).not.toContain("ChatGPT (Codex)");
     await w.click(node);
     const details = region(m.root) as FakeNode;
-    expect(details.textContent).toContain("Missing on this device: pluxy/codex");
-    expect(details.textContent).toContain("pluxy ext install <id> on studio");
+    expect(details.textContent).toContain("studio cannot use your ChatGPT (Codex) accounts yet");
+    expect(details.textContent).toContain("run this on studio:pluxy ext install pluxy/codex");
     expect(details.textContent).toContain("Accounts it cannot use yet");
     expect(details.textContent).toContain("Work Codex");
     expect(details.textContent).toContain("Request counts unavailable");
@@ -1729,7 +1782,7 @@ for (const view of MAP_VIEWS) {
     });
     const m = await w.mount();
     const home = nodeOf(m.root, "home");
-    expect(home.textContent).toContain(view === "cards" ? "Keeps the sign-ins" : "Lends 1 account");
+    expect(home.textContent).toContain("Lends 1 account");
     await w.click(home);
     const details = region(m.root) as FakeNode;
     expect(attr(details, "aria-label")).toBe("Details: server");
@@ -1796,6 +1849,8 @@ for (const view of [...MAP_VIEWS, "list"]) {
     if (!row) throw new Error("missing device details");
     expect(row.textContent).toContain("3 requests in the last hour");
     expect(row.textContent).toContain("12 requests today");
+    expect(m.text()).not.toContain("Today starts at midnight");
+    await openInfo(m.root, "How requests are counted");
     expect(m.text()).toContain("Today starts at midnight on your home computer.");
     const links = all(row, "a").filter((a) => a.textContent === "View usage");
     expect(links.map((a) => attr(a, "href"))).toEqual([`#/usage?device=${laptop.id}`]);

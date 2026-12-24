@@ -146,6 +146,12 @@ async function slowWay(target: string) {
   };
 }
 
+async function tabTo(page: Page, target: ReturnType<typeof dialogOf>, key: "Tab" | "Shift+Tab" = "Tab") {
+  const reached = () => target.evaluate((el) => el === document.activeElement);
+  for (let i = 0; i < 80 && !(await reached()); i++) await page.keyboard.press(key);
+  await expect(target).toBeFocused();
+}
+
 const SIZES = [
   { width: 390, height: 844 },
   { width: 1280, height: 900 },
@@ -154,6 +160,121 @@ const SIZES = [
 for (const size of SIZES) {
   test.describe(`at ${size.width}px wide`, () => {
     test.use({ viewport: size });
+
+    test("by keyboard, a request answered before any code is made is confirmed and keeps the focus", async ({
+      page,
+    }) => {
+      const modal = await openDevices(page, home);
+      const askAs = async (name: string) => {
+        await home.mgmt("POST", "/devices/linking", {});
+        expect((await other.mgmt("POST", "/link", { address: home.base, name })).status).toBe(202);
+      };
+      const dialog = dialogOf(page);
+      const address = dialog.getByLabel(/an address that leads to this pluxy/);
+      await askAs("desk");
+      await expect(modal.getByRole("article", { name: "Link request from desk" })).toBeVisible();
+      await tabTo(page, modal.getByRole("button", { name: "Add a computer" }));
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("button", { name: "Approve" })).toBeFocused();
+      await tabTo(page, dialog.getByRole("button", { name: "Decline" }));
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("article")).toHaveCount(0);
+      await expect(address).toBeFocused();
+
+      await askAs("laptop");
+      await expect(dialog.getByRole("article", { name: "Link request from laptop" })).toBeVisible();
+      await tabTo(page, dialog.getByRole("button", { name: "Approve" }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("status").getByText("laptop is linked.")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Done" })).toBeFocused();
+      expect(await codesOut()).toEqual([]);
+
+      await page.keyboard.press("Tab");
+      await expect(dialog.getByRole("button", { name: "Add another" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(address).toBeFocused();
+      await expect(dialog.getByText("laptop is linked.")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(modal.getByRole("button", { name: "Add a computer" })).toBeFocused();
+    });
+
+    test("by keyboard, a control on the page that goes away with its row hands the focus to Add a computer", async ({
+      page,
+    }) => {
+      const modal = await openDevices(page, home);
+      const add = modal.getByRole("button", { name: "Add a computer" });
+      const answer = async (name: string, press: "Approve" | "Decline") => {
+        await home.mgmt("POST", "/devices/linking", {});
+        expect((await other.mgmt("POST", "/link", { address: home.base, name })).status).toBe(202);
+        const row = modal.getByRole("article", { name: `Link request from ${name}` });
+        await expect(row).toBeVisible();
+        await tabTo(page, row.getByRole("button", { name: press }), "Shift+Tab");
+        await page.keyboard.press("Enter");
+        await expect(row).toHaveCount(0);
+        await expect(add).toBeFocused();
+      };
+      await tabTo(page, add);
+      await answer("desk", "Decline");
+      expect(await linkState()).toBe("none");
+      const stop = async () => {
+        await tabTo(page, modal.getByRole("button", { name: "Stop", exact: true }), "Shift+Tab");
+        await page.keyboard.press("Enter");
+        await expect(modal.getByText("Taking link requests")).toHaveCount(0);
+        await expect(add).toBeFocused();
+      };
+      await stop();
+      await expect(modal.getByText("Not linked")).toBeVisible();
+      await answer("laptop", "Approve");
+      await expect(modal.getByRole("button", { name: /^laptop/ })).toBeVisible();
+      expect(await linkState()).toBe("linked");
+
+      await joinCode(2);
+      await tabTo(page, modal.getByRole("button", { name: "Revoke" }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await tabTo(page, modal.getByRole("button", { name: "Yes, revoke" }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(modal.getByText("Join code for 2 computers")).toHaveCount(0);
+      await expect(add).toBeFocused();
+
+      await stop();
+    });
+
+    test("by keyboard, linking shows its whole progress message and then a whole focus ring", async ({
+      page,
+    }) => {
+      const way = await slowWay(home.base);
+      try {
+        const modal = await openDevices(page, other);
+        const code = await joinCode(1, way.address);
+        await tabTo(page, modal.getByRole("button", { name: "Link to a home" }));
+        await page.keyboard.press("Enter");
+        await tabTo(page, modal.getByLabel("Your home's address or a join code"));
+        await page.keyboard.type(code);
+        await page.keyboard.press("Enter");
+        await expect.poll(way.asked).toBeGreaterThan(0);
+        await expect(modal.getByText(/^Linking…/)).toBeInViewport({ ratio: 1 });
+
+        way.answer();
+        const pair = modal.locator(".devices-pair");
+        await expect(pair).toBeFocused();
+        const ring = await pair.evaluate((el) => {
+          const style = getComputedStyle(el);
+          const card = el.closest(".setting-group-card")?.getBoundingClientRect();
+          if (!card) throw new Error("no card");
+          const box = el.getBoundingClientRect();
+          const reach = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+          return {
+            shown: el.matches(":focus-visible") && style.outlineStyle !== "none",
+            inside:
+              box.left - reach >= card.left && box.right + reach <= card.right && box.top - reach >= card.top,
+          };
+        });
+        expect(ring).toEqual({ shown: true, inside: true });
+      } finally {
+        way.close();
+      }
+    });
 
     test("a computer that joins with another code leaves the command on screen, and it still links", async ({
       page,

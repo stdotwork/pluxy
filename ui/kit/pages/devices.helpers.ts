@@ -32,6 +32,11 @@ export function devicesMode(devices: DevicesReply, link: LinkStatus): DevicesMod
   return { kind: "standalone" };
 }
 
+export function onThisComputer(reachedAt: string | undefined): boolean {
+  if (!reachedAt || !URL.canParse(reachedAt)) return true;
+  return isLoopbackHost(new URL(reachedAt).hostname);
+}
+
 export type LinkAddress =
   | { kind: "listed"; addresses: HomeAddress[] }
   | { kind: "reached"; address: string }
@@ -91,6 +96,12 @@ export interface CodeProgress {
   arrived: Device[];
 }
 
+const newSince = (before: readonly Device[]) => (d: Device) =>
+  !before.some((was) => was.id === d.id && was.linked_at === d.linked_at);
+
+export const approvedSince = (devices: readonly Device[], before: readonly Device[]): Device[] =>
+  devices.filter((d) => !d.code && newSince(before)(d));
+
 export function codeProgress(
   code: JoinCode,
   reply: Pick<DevicesReply, "devices" | "codes">,
@@ -102,9 +113,7 @@ export function codeProgress(
   return {
     live: listed !== undefined || (!wasListed && joined < code.computers),
     joined,
-    arrived: reply.devices.filter((d) =>
-      d.code ? d.code === code.id : !before.some((was) => was.id === d.id && was.linked_at === d.linked_at),
-    ),
+    arrived: reply.devices.filter((d) => (d.code ? d.code === code.id : newSince(before)(d))),
   };
 }
 
@@ -173,6 +182,13 @@ export function deviceState(d: Pick<Device, "online" | "last_seen">): DeviceStat
   if (d.online) return "online";
   return d.last_seen ? "offline" : "never";
 }
+
+export const STATE_TONES = {
+  online: "good",
+  offline: "muted",
+  never: "warn",
+  asking: "info",
+} as const;
 
 export interface MapDevice {
   device: Device;
