@@ -256,3 +256,23 @@ func TestLinkSaysTheHomeHasAnAccountOnlyOnceTheHomeSaidSo(t *testing.T) {
 		}
 	})
 }
+
+func TestLinkingAgainConfirmsAMoveWhoseReplyWasLost(t *testing.T) {
+	t.Parallel()
+	home, dev := homeAndDeviceWithAccounts(t, "mine")
+	front := frontHome(t, home.base)
+	front.fail.Store("cut")
+	r := onTerminal(t, append(os.Environ(), dev.env...), "link", front.URL, "--move-accounts", "mine")
+	approveShown(t, home, r)
+	r.expect(`account [^\n]*mine[^\n]* is still on its way`)
+	r.exitsWith(7)
+	if home.sources(t)["mine"] != "login" || dev.sources(t)["mine"] != "login" || strings.Contains(r.text(), "your home has this") {
+		t.Fatalf("a move whose reply was lost: home %v, device %v:\n%s", home.sources(t), dev.sources(t), r.text())
+	}
+	front.fail.Store("")
+	again := dev.cli(t, "link", front.URL, "--move-accounts", "mine")
+	if again.code != 0 || !strings.Contains(again.stdout, "your home has this account now") || front.moves.Load() != 1 {
+		t.Fatalf("linking again: %+v, want exit 0 and the move confirmed", again)
+	}
+	lendsBack(t, home, dev, "mine")
+}

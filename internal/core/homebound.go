@@ -68,7 +68,11 @@ func (h *homeBound) again() {
 }
 
 func (h *homeBound) retry(id string) {
+	r, ok := h.c.creds.Record(id)
 	h.mu.Lock()
+	if ok && r.Moving != nil {
+		h.resend = time.Time{}
+	}
 	if s, ok := h.stays[id]; ok {
 		s.until = time.Time{}
 		h.stays[id] = s

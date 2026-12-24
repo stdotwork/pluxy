@@ -426,8 +426,8 @@ account is this pluxy's own again and refreshes, and `move-to-home` fails with 5
 that cannot be read, or a reply that names no account) means the home may have taken
 the account, a sign-in's refresh token included, so the move is pending: `move-to-home` fails with 502
 `move_pending`, the account stays moving (a sign-in is not refreshed, as two holders refreshing one single-use token
-would break it) and the device finishes the move the next time it connects to that home, or within 5
-minutes while it stays connected, with the same `move` ID, so the home takes nothing twice. A move sent again ends only when the home's pluxy
+would break it) and the device finishes the move the next time it connects to that home, within 5
+minutes while it stays connected, or at once when someone sends `only_here=false` for it (or runs `pluxy link` with `--move-accounts` again), with the same `move` ID, so the home takes nothing twice. A move sent again ends only when the home's pluxy
 itself refuses it, with 409 `conflict` or 400 `invalid_request`, which it answers only after looking
 for that `move` among those it took; on any other answer (401, 403, 404, 413 included), when the link
 has ended, when the home's name no longer resolves or no connection to it can be made, or when the
