@@ -148,7 +148,7 @@ func TestAnAccountTheTransportKeepsHereSaysTheWholeFixAndGoesWhenAskedAgain(t *t
 	within(t, 30*time.Second, "pluxy link status says all of what would fix it", func() bool {
 		return strings.Contains(dev.cli(t, "link", "status").stdout, "elsewhere, link to the home's https:// address")
 	})
-	if here := dev.linkStatus(t).AccountsHere; len(here) != 1 || here[0].Going || here[0].OnlyHere {
+	if here := dev.linkStatus(t).AccountsHere; len(here) != 1 || here[0].Going == nil || *here[0].Going || here[0].OnlyHere {
 		t.Fatalf("accounts this computer holds itself: %+v, want mine, neither on its way nor kept here on purpose", here)
 	}
 	fake.Set(tailscaletest.State{Status: tailscaletest.Running("desk", "tail.example", false).WithPeer("homebox", "linux", true, ip)})
@@ -219,4 +219,40 @@ func TestLinkingAgainGivesTheAccountsTheCommandNames(t *testing.T) {
 	if here := dev.linkStatus(t).AccountsHere; len(here) != 1 || !slices.ContainsFunc(here, func(a mgmt.AccountHere) bool { return a.ID == "kept" && a.OnlyHere }) {
 		t.Fatalf("accounts this computer holds itself: %+v, want only kept", here)
 	}
+}
+
+func TestLinkSaysTheHomeHasAnAccountOnlyOnceTheHomeSaidSo(t *testing.T) {
+	t.Parallel()
+	t.Run("the home keeps it under another ID", func(t *testing.T) {
+		home, dev := oauthLinkCore(t), oauthLinkCore(t)
+		srv := user(t, 1)
+		deviceLogin(t, home.base, srv, "work")
+		deviceLogin(t, dev.base, srv, "mine")
+		openForDevices(t, home)
+		r := onTerminal(t, append(os.Environ(), dev.env...), "link", home.base, "--move-accounts", "mine")
+		approveShown(t, home, r)
+		r.expect(`your home has this account now: .*mine`)
+		r.exitsWith(0)
+		within(t, 30*time.Second, "the two are one account", func() bool {
+			got := dev.sources(t)
+			return len(got) == 1 && got["work"] == "home"
+		})
+		if s := dev.linkStatus(t); !slices.Equal(s.AccountsMoved, []string{"mine"}) || len(s.AccountsHere) != 0 {
+			t.Errorf("the link says %+v, want mine moved and no account held here", s)
+		}
+	})
+	t.Run("it is deleted while pluxy link asks", func(t *testing.T) {
+		home, dev := homeAndDeviceWithAccounts(t, "mine")
+		r := onTerminal(t, append(os.Environ(), dev.env...), "link", home.base)
+		approveShown(t, home, r)
+		r.expect(whichOnes)
+		if c := dev.cli(t, "account", "remove", "mine"); c.code != 0 {
+			t.Fatalf("pluxy account remove: %+v", c)
+		}
+		r.send("all\n")
+		r.exitsWith(7)
+		if strings.Contains(r.text(), "your home has this") || !strings.Contains(r.text(), "your home has not confirmed that it has it") {
+			t.Errorf("pluxy link claims a deleted account went to the home:\n%s", r.text())
+		}
+	})
 }

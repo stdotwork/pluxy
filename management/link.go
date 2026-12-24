@@ -262,16 +262,19 @@ type LinkStatus struct {
 
 	Addresses    []LinkAddress `json:"addresses,omitempty"`
 	AccountsHere []AccountHere `json:"accounts_here,omitempty"`
+	// AccountsMoved are the IDs, on this core, of the accounts the home confirmed it took from it
+	// since this core started.
+	AccountsMoved []string `json:"accounts_moved,omitempty"`
 }
 
 // AccountHere is an account this core holds itself while it is linked. Going is true while a move to
 // the home is on its way, so its outcome is not known yet; otherwise NotMoved says why an account
-// that is not OnlyHere is still here.
+// that is not OnlyHere is still here. A core that does not say leaves Going out.
 type AccountHere struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	OnlyHere bool   `json:"only_here"`
-	Going    bool   `json:"going,omitempty"`
+	Going    *bool  `json:"going,omitempty"`
 	NotMoved string `json:"not_moved,omitempty"`
 }
 

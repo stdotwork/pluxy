@@ -30,8 +30,11 @@ type homeBound struct {
 
 	mu     sync.Mutex
 	stays  map[string]stay
+	taken  map[string]takenAccount
 	resend time.Time
 }
+
+type takenAccount struct{ home, registration string }
 
 type stay struct {
 	why     string
@@ -40,7 +43,7 @@ type stay struct {
 }
 
 func newHomeBound(c *Core) *homeBound {
-	return &homeBound{c: c, wake: make(chan struct{}, 1), stays: map[string]stay{}}
+	return &homeBound{c: c, wake: make(chan struct{}, 1), stays: map[string]stay{}, taken: map[string]takenAccount{}}
 }
 
 func (h *homeBound) poke() {
@@ -234,17 +237,37 @@ func (h *homeBound) holds(r cred.Record) time.Duration {
 	return 0
 }
 
-func (h *homeBound) accountsHere() []management.AccountHere {
-	var out []management.AccountHere
+func (h *homeBound) tookIt(r cred.Record, home string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.taken[r.ID] = takenAccount{home: home, registration: r.Registration}
+}
+
+func (h *homeBound) addAccounts(s *management.LinkStatus) {
+	if s.State != management.LinkLinked || s.Home == nil {
+		return
+	}
+	held := map[string]cred.Record{}
 	for _, r := range h.c.creds.Records() {
 		if r.Home != "" {
 			continue
 		}
+		held[r.ID] = r
 		if a, linked := h.here(r); linked {
-			out = append(out, a)
+			s.AccountsHere = append(s.AccountsHere, a)
 		}
 	}
-	return out
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	maps.DeleteFunc(h.taken, func(id string, m takenAccount) bool {
+		again, ok := held[id]
+		return m.home != s.Home.CoreID || ok && (again.Moving == nil || again.Registration != m.registration)
+	})
+	for _, id := range slices.Sorted(maps.Keys(h.taken)) {
+		if _, still := held[id]; !still {
+			s.AccountsMoved = append(s.AccountsMoved, id)
+		}
+	}
 }
 
 func (h *homeBound) staysHere(r cred.Record) (onlyHere *bool, notMoved string) {
@@ -260,9 +283,10 @@ func (h *homeBound) here(r cred.Record) (a management.AccountHere, linked bool) 
 	if s.State != management.LinkLinked || s.Home == nil {
 		return a, false
 	}
-	a = management.AccountHere{ID: r.ID, Name: r.Name()}
+	going := false
+	a = management.AccountHere{ID: r.ID, Name: r.Name(), Going: &going}
 	if r.Moving != nil {
-		a.Going, a.NotMoved = true, "it was sent to your home, which has not confirmed it yet; this pluxy does not renew it until then"
+		going, a.NotMoved = true, "it was sent to your home, which has not confirmed it yet; this pluxy does not renew it until then"
 		return a, true
 	}
 	if r.ToHome == "" {
@@ -279,9 +303,9 @@ func (h *homeBound) here(r cred.Record) (a management.AccountHere, linked bool) 
 	case s.Connection != management.ConnectionOnline:
 		a.NotMoved = fmt.Sprintf("your home %s cannot be reached now: the account works here, and goes to the home by itself once it is back", s.Home.Name)
 	case stays.version == r.Version:
-		a.Going, a.NotMoved = !time.Now().Before(stays.until), stays.why
+		going, a.NotMoved = !time.Now().Before(stays.until), stays.why
 	default:
-		a.Going, a.NotMoved = true, "it is on its way to your home "+s.Home.Name
+		going, a.NotMoved = true, "it is on its way to your home "+s.Home.Name
 	}
 	return a, true
 }

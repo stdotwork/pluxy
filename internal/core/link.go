@@ -209,7 +209,7 @@ func (c *Core) handleLink(m *server.Management) {
 	})
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
 		s := c.node.Status()
-		s.AccountsHere = c.homeBound.accountsHere()
+		c.homeBound.addAccounts(&s)
 		respond.JSON(w, http.StatusOK, s)
 	})
 	m.Handle("POST /link", func(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +221,7 @@ func (c *Core) handleLink(m *server.Management) {
 		if writeLinkError(w, err, "home") {
 			return
 		}
-		s.AccountsHere = c.homeBound.accountsHere()
+		c.homeBound.addAccounts(&s)
 		code := http.StatusAccepted
 		if s.State == management.LinkLinked {
 			code = http.StatusOK

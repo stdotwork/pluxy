@@ -208,6 +208,7 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 	case err != nil:
 		return management.MoveToHomeReply{}, &movePendingError{cause: err}
 	}
+	c.homeBound.tookIt(rec, home.CoreID)
 	lease, _ := c.lender.lease(ctx, rec)
 	switch err := c.creds.HandOver(id, move, homeID, lease); {
 	case errors.Is(err, cred.ErrNotFound):

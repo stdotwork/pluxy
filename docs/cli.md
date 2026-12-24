@@ -1229,9 +1229,12 @@ others ([link.md](link.md#moving-a-sign-in-to-the-home)). An account added later
 The command waits, at most 30 seconds, to see what becomes of the accounts it gives, and says which
 the home has now. It exits 6 when one stays on this computer, with why and what would fix it: over
 plain `http` on a home network, for example, the link works but no account goes, as a move sends the
-account's secret. It exits 7 when the home has not confirmed one in that time. The link stays either
-way, and `pluxy link status` shows the accounts still here. A core older than this choice does not say
-which accounts are its own or send one by itself: the command then lists them itself and moves each as
+account's secret. It exits 7 when the home has not confirmed one in that time. An account that is gone
+from this computer is not taken for one the home has: unless the home confirmed it or lends it, the
+command says that it is not known and exits 7. The link stays either
+way, and `pluxy link status` shows the accounts still here (`pluxy account list` on a core whose link
+status does not list them). A core older than this choice does not send an account to the home by
+itself: the command then moves each as
 [`pluxy account move-to-home`](#pluxy-account-move-to-home-id) does, except one that is turned off, which
 that move would turn on. With `--json` it prints the link's status
 on standard output in both cases, and the error object on standard error.
