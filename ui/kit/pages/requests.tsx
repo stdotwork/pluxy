@@ -3,6 +3,7 @@ import { problem, type UsageEvent } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import {
+  accountStatus,
   keyName,
   ProviderMark,
   providerName,
@@ -643,6 +644,11 @@ export function RequestsPage() {
   const accountFor = (id: string) => accountList.find((a) => a.id === id || a.public_id === id);
   const idOf = (id: string) => accountFor(id)?.id ?? id;
   const editable = (id: string) => accountFor(id)?.source !== "config";
+  const signIn = (id: string) => {
+    const account = accountFor(id);
+    const status = account && accountStatus(account, { now: Date.now() });
+    return status?.condition.kind === "needs_login" && status.fix?.kind === "link" ? status.fix : undefined;
+  };
   const choiceName = (id: string) => {
     const account = accountFor(id);
     const name = naming.byId(id);
@@ -879,6 +885,7 @@ export function RequestsPage() {
                 choiceName={choiceName}
                 idOf={idOf}
                 editable={editable}
+                signIn={signIn}
                 keys={keys.data?.keys}
                 packages={packages.data?.packages}
                 trace={traceMode(opened, requestLog)}

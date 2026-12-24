@@ -1,4 +1,4 @@
-import type { UsageEvent } from "./api/usageEvents";
+import type { UsageEvent, UsageLeftOut } from "./api/usageEvents";
 import { strings } from "./strings";
 
 const t = strings("states", {
@@ -98,6 +98,7 @@ const f = strings("failures", {
   rate_limit: "Rate limited",
   auth: "Sign-in refused",
   keyRefused: "Key refused",
+  needsSignIn: "Needs sign-in",
   account_closed: "Account closed",
   upstream: "Provider error",
   overloaded: "Overloaded",
@@ -155,7 +156,14 @@ const OVERLOADED = 529;
 
 export type FailureReason = Exclude<FailureKey, "status" | "failed">;
 
-type FailureFrom = Pick<UsageEvent, "error_code" | "status" | "account" | "tried">;
+type FailureFrom = Pick<UsageEvent, "error_code" | "status" | "account" | "tried" | "left_out">;
+
+const NEVER_IN_LINE: readonly string[] = ["other_pool", "disabled"];
+
+function allNeedSignIn(leftOut: readonly UsageLeftOut[] = []): boolean {
+  const inLine = leftOut.filter((l) => !NEVER_IN_LINE.includes(l.state));
+  return inLine.length > 0 && inLine.every((l) => l.state === "needs_login");
+}
 
 export function failureReason(code: string | undefined, status?: number): FailureReason | undefined;
 export function failureReason(event: FailureFrom): FailureReason | undefined;
@@ -167,6 +175,7 @@ export function failureReason(
     const tried = !!from.account || (from.tried?.length ?? 0) > 0;
     const code = from.error_code;
     if (!tried && (code === "auth" || code === "permission")) return "keyRefused";
+    if (!tried && code === "unavailable" && allNeedSignIn(from.left_out)) return "needsSignIn";
     return failureReason(code, from.status);
   }
   const key = failureGroupOf(from);
