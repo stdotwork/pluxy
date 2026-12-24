@@ -1958,25 +1958,37 @@ func quotaWindow(l protocol.QuotaLimit) string {
 }
 
 func humanSpan(d time.Duration) string {
-	if d < 0 {
-		d = 0
+	seconds := int64(math.Ceil(max(d, 0).Seconds()))
+	if seconds < 60 {
+		return plural(seconds, "second")
 	}
-	switch {
-	case d >= 24*time.Hour:
-		return plural(math.Ceil(d.Hours()/24), "day")
-	case d >= time.Hour:
-		return plural(math.Ceil(d.Hours()), "hour")
-	case d >= time.Minute:
-		return plural(math.Ceil(d.Minutes()), "minute")
+	minutes := ceilDiv(seconds, 60)
+	if minutes < 60 {
+		return plural(minutes, "minute")
 	}
-	return plural(math.Ceil(d.Seconds()), "second")
+	if minutes < 24*60 {
+		return twoUnits(minutes/60, "hour", minutes%60, "minute")
+	}
+	hours := ceilDiv(seconds, 3600)
+	return twoUnits(hours/24, "day", hours%24, "hour")
 }
 
-func plural(n float64, unit string) string {
+func ceilDiv(n, d int64) int64 {
+	return (n + d - 1) / d
+}
+
+func twoUnits(n int64, unit string, rest int64, restUnit string) string {
+	if rest == 0 {
+		return plural(n, unit)
+	}
+	return plural(n, unit) + " " + plural(rest, restUnit)
+}
+
+func plural(n int64, unit string) string {
 	if n == 1 {
 		return "1 " + unit
 	}
-	return strconv.FormatFloat(n, 'f', -1, 64) + " " + unit + "s"
+	return strconv.FormatInt(n, 10) + " " + unit + "s"
 }
 
 func comma(v float64) string {
