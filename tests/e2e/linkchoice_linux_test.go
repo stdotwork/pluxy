@@ -3,7 +3,9 @@
 package e2e
 
 import (
+	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,4 +119,41 @@ func TestCtrlCAtALinkQuestionStopsWithoutEnter(t *testing.T) {
 		r.expect(`join code: `)
 		r.stopsOnCtrlC()
 	})
+}
+
+func lanHomeAndDevice(t *testing.T) (home, dev linkCore, fake *tailscaletest.Fake, ip string) {
+	t.Helper()
+	if ip = networkAddress(t); ip == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("no IPv4 address on this machine that is not loopback")
+		}
+		t.Skip("no IPv4 address on this machine that is not loopback")
+	}
+	base, _, _ := runCoreArgs(t, oauthCoreConfig(t, net.JoinHostPort(ip, "0")))
+	home = linkCore{base: base, env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
+	openForDevices(t, home)
+	dev, fake = oauthDeviceWithTailscale(t, tailscaletest.State{Status: tailscaletest.Running("desk", "tail.example", false).WithPeer("homebox", "linux", true, "100.64.0.9")})
+	deviceLogin(t, dev.base, user(t, 1), "mine")
+	return home, dev, fake, ip
+}
+
+func TestAnAccountTheTransportKeepsHereSaysTheWholeFixAndGoesWhenAskedAgain(t *testing.T) {
+	t.Parallel()
+	home, dev, fake, ip := lanHomeAndDevice(t)
+	linkDeviceAt(t, home, dev, home.base, "--move-accounts", "mine")
+	within(t, 30*time.Second, "pluxy link status says all of what would fix it", func() bool {
+		return strings.Contains(dev.cli(t, "link", "status").stdout, "elsewhere, link to the home's https:// address")
+	})
+	if here := dev.linkStatus(t).AccountsHere; len(here) != 1 || here[0].Going || here[0].OnlyHere {
+		t.Fatalf("accounts this computer holds itself: %+v, want mine, neither on its way nor kept here on purpose", here)
+	}
+	fake.Set(tailscaletest.State{Status: tailscaletest.Running("desk", "tail.example", false).WithPeer("homebox", "linux", true, ip)})
+	within(t, 60*time.Second, "asking again sends the account at once", func() bool {
+		if r := dev.cli(t, "account", "set", "mine", "only_here=false"); r.code != 0 {
+			return dev.sources(t)["mine"] == "home"
+		}
+		time.Sleep(time.Second)
+		return dev.sources(t)["mine"] == "home"
+	})
+	lendsBack(t, home, dev, "mine")
 }

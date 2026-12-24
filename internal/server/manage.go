@@ -107,6 +107,7 @@ type Management struct {
 	Shape             func(extension string) *protocol.CredentialShape
 	AccountChanged    func(r *http.Request, before, after cred.Record)
 	StaysHere         func(r cred.Record) (onlyHere *bool, notMoved string)
+	SendHome          func(id string)
 	state             *route.State
 	throttle          *throttle
 	routes            []string
@@ -1072,6 +1073,9 @@ func (m *Management) setOnlyHere(w http.ResponseWriter, id string, only bool) {
 	if err != nil {
 		writeCredError(w, err)
 		return
+	}
+	if !only && m.SendHome != nil {
+		m.SendHome(id)
 	}
 	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
 }

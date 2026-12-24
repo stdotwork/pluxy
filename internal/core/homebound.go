@@ -64,6 +64,16 @@ func (h *homeBound) again() {
 	h.poke()
 }
 
+func (h *homeBound) retry(id string) {
+	h.mu.Lock()
+	if s, ok := h.stays[id]; ok {
+		s.until = time.Time{}
+		h.stays[id] = s
+	}
+	h.mu.Unlock()
+	h.poke()
+}
+
 func (h *homeBound) run(ctx context.Context) {
 	for {
 		t := time.NewTimer(h.pass(ctx))
@@ -179,14 +189,16 @@ func (h *homeBound) movable(ctx context.Context, r cred.Record) error {
 	case !r.Usable():
 		return fmt.Errorf("it needs a new sign-in first (pluxy account login %s)", r.ID)
 	}
-	_, e := h.c.lender.lease(ctx, r)
-	switch {
-	case e == nil:
+	_, refused := h.c.lender.lease(ctx, r)
+	if refused == nil {
 		return nil
-	case e.Code == llm.CodeUnsupported:
+	}
+	e := *refused
+	e.Message = cleanText(e.Message)
+	if e.Code == llm.CodeUnsupported {
 		return fmt.Errorf("your home could not lend it back to your computers: %s", e.Message)
 	}
-	return e
+	return &e
 }
 
 func (h *homeBound) note(id string, err error, retry time.Duration) {
@@ -196,7 +208,7 @@ func (h *homeBound) note(id string, err error, retry time.Duration) {
 	delete(h.stays, id)
 	why := ""
 	if err != nil && ok && r.Home == "" && r.Moving == nil {
-		why = cleanText(err.Error())
+		why = err.Error()
 		h.stays[id] = stay{why: why, version: r.Version, until: time.Now().Add(retry)}
 	}
 	h.mu.Unlock()
@@ -223,44 +235,53 @@ func (h *homeBound) holds(r cred.Record) time.Duration {
 }
 
 func (h *homeBound) accountsHere() []management.AccountHere {
-	if _, linked := h.c.linkedHome(); !linked {
-		return nil
-	}
 	var out []management.AccountHere
 	for _, r := range h.c.creds.Records() {
 		if r.Home != "" {
 			continue
 		}
-		a := management.AccountHere{ID: r.ID, Name: r.Name(), NotMoved: "it was sent to your home, which has not confirmed it yet; this pluxy does not renew it until then"}
-		if r.Moving == nil {
-			only, why := h.staysHere(r)
-			a.OnlyHere, a.NotMoved = only != nil && *only, why
+		if a, linked := h.here(r); linked {
+			out = append(out, a)
 		}
-		out = append(out, a)
 	}
 	return out
 }
 
 func (h *homeBound) staysHere(r cred.Record) (onlyHere *bool, notMoved string) {
-	s := h.c.node.Status()
-	if s.State != management.LinkLinked || s.Home == nil {
+	a, linked := h.here(r)
+	if !linked {
 		return nil, ""
 	}
-	only := r.ToHome == ""
-	if only {
+	return &a.OnlyHere, a.NotMoved
+}
+
+func (h *homeBound) here(r cred.Record) (a management.AccountHere, linked bool) {
+	s := h.c.node.Status()
+	if s.State != management.LinkLinked || s.Home == nil {
+		return a, false
+	}
+	a = management.AccountHere{ID: r.ID, Name: r.Name()}
+	if r.Moving != nil {
+		a.Going, a.NotMoved = true, "it was sent to your home, which has not confirmed it yet; this pluxy does not renew it until then"
+		return a, true
+	}
+	if r.ToHome == "" {
+		a.OnlyHere = true
 		if lent, ok := h.c.creds.LentToo(r); ok {
-			return &only, fmt.Sprintf("your home lends this same account too, as %s, so it is here twice: give this one to the home (pluxy account set %s only_here=false), which keeps one of them, or remove it here", lent.ID, r.ID)
+			a.NotMoved = fmt.Sprintf("your home lends this same account too, as %s, so it is here twice: give this one to the home (pluxy account set %s only_here=false), which keeps one of them, or remove it here", lent.ID, r.ID)
 		}
-		return &only, ""
+		return a, true
 	}
 	h.mu.Lock()
 	stays := h.stays[r.ID]
 	h.mu.Unlock()
 	switch {
 	case s.Connection != management.ConnectionOnline:
-		return &only, fmt.Sprintf("your home %s cannot be reached now: the account works here, and goes to the home by itself once it is back", s.Home.Name)
+		a.NotMoved = fmt.Sprintf("your home %s cannot be reached now: the account works here, and goes to the home by itself once it is back", s.Home.Name)
 	case stays.version == r.Version:
-		return &only, stays.why
+		a.Going, a.NotMoved = !time.Now().Before(stays.until), stays.why
+	default:
+		a.Going, a.NotMoved = true, "it is on its way to your home "+s.Home.Name
 	}
-	return &only, "it is on its way to your home " + s.Home.Name
+	return a, true
 }

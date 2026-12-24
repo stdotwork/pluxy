@@ -358,6 +358,7 @@ home's (409 `conflict`). An account that has not gone yet says why (`not_moved`,
 account list` and `pluxy account show`), such as an address no move may go to, a home that does not
 run the extension, or an extension that cannot lend the account back; it stays usable and renewed on
 the device. The device tries again when it connects, when the account or the home's settings change,
+when someone sends `only_here=false` again,
 and every 10 minutes (every minute when the home was not reached). A turned-off account waits until
 it is turned on.
 
