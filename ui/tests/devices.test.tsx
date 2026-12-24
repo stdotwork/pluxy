@@ -1182,7 +1182,7 @@ test("a join code that ended says how, and what to do on the home", async () => 
 });
 
 test("a join code whose addresses do not answer says so, with what core tried folded under it", async () => {
-  const tried = "none of the addresses in the join code (http://192.168.1.20:7589: connection refused)";
+  const tried = "none of the addresses in the join code (a connection was refused)";
   const w = world({
     devices: standalone(),
     linkError: { status: 502, code: "home_unreachable", message: tried },
