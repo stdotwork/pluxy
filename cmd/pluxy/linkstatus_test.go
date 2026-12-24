@@ -38,3 +38,25 @@ func TestLinkStatusSaysWhatToDoWhenTheHomeIsAway(t *testing.T) {
 		t.Errorf("link status of a device offline does not say how to give the home's new address:\n%s", out)
 	}
 }
+
+func TestLinkStatusSaysALinkIsUnderWayOrWhyItFailed(t *testing.T) {
+	for reply, want := range map[string][]string{
+		`{"started_at":"2026-12-24T14:02:08Z"}`:                                                                                      {"linking with a join code now, since ", "cannot be cancelled until the home answers"},
+		`{"started_at":"2026-12-24T14:02:08Z","address":"http://192.168.1.20:7589"}`:                                                 {"linking to http://192.168.1.20:7589 now, since "},
+		`{"started_at":"2026-12-24T14:02:08Z","ended_at":"2026-12-24T14:02:23Z","error":"this join code was revoked: make another"}`: {"not linked to a home\n", "the last try to link failed at ", ": this join code was revoked: make another\n"},
+	} {
+		srv, _ := fakeConfigCore(t, map[string]string{"GET /link": `{"state":"none","core_id":"d","name":"laptop","attempt":` + reply + `}`})
+		out, errOut, code := runLogs(srv, false, "link", "status")
+		if code != 0 || errOut != "" {
+			t.Fatalf("link status: %d %q %q", code, out, errOut)
+		}
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Errorf("link status lacks %q:\n%s", w, out)
+			}
+		}
+		if strings.Contains(out, "not linked") != strings.Contains(reply, "ended_at") {
+			t.Errorf("link status of %s says:\n%s", reply, out)
+		}
+	}
+}

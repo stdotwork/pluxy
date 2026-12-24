@@ -45,6 +45,7 @@ import {
   type LentRow,
   lentRows,
   linkAddress,
+  linkingNow,
   type MapPick,
   osName,
   sortedDevices,
@@ -55,6 +56,7 @@ import { SettingGroup, SettingsColumn } from "./settingGroup";
 const t = strings("devices", {
   title: "Devices",
   standalone: "Not linked",
+  linkingNow: "Linking",
   thisComputer: "This computer",
   intro: "Your home keeps the sign-ins. Each device sends requests directly to providers.",
   loading: "Reading devices…",
@@ -318,7 +320,11 @@ function Standalone(props: {
           <span class="devices-muted">{t("thisComputer")}</span>
           <h2>{props.link.name}</h2>
         </div>
-        <StateChip tone="muted">{t("standalone")}</StateChip>
+        {linkingNow(props.link) ? (
+          <StateChip tone="warn">{t("linkingNow")}</StateChip>
+        ) : (
+          <StateChip tone="muted">{t("standalone")}</StateChip>
+        )}
       </div>
       <SettingGroup title={t("choose")} about={t("intro")}>
         <div class="setting-piece devices-choice-head">

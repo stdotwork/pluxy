@@ -75,6 +75,9 @@ export function readLinkInput(typed: string): LinkInput {
   return { address, joins: address.startsWith("pxj_") };
 }
 
+export const linkingNow = (link: LinkStatus): boolean =>
+  link.state === "none" && link.attempt !== undefined && !link.attempt.ended_at;
+
 export type CodeEnd = "used" | "expired" | "revoked" | "other";
 
 export function codeEnd(message: string | undefined): CodeEnd {

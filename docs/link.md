@@ -67,6 +67,14 @@ pluxy device approve amber-otter-maple
 request not answered in 10 minutes, or before the home restarts, ends. `pluxy device decline <match>` turns one down, and
 `pluxy link` then exits 6. Ctrl-C while `pluxy link` waits withdraws the request.
 
+Before that, and for all of a join with a code, this pluxy looks for the home and waits for its first
+answer, which can take a minute or more when the home is slow. The home may have taken the request or used the code
+already, so nothing here can take it back: `pluxy unlink` and a second `pluxy link` are refused (exit 6) and
+say so. `pluxy link status`, and Settings, Devices opened again, show that it is linking and since when, never
+the join code, and then the result: linked, waiting for approval, or why it failed. When the command or the page
+that started it closes first (Ctrl-C, a reload), core stops and they say that; link again, with the same join
+code if you used one. Closing only Settings stops nothing.
+
 A new pluxy listens only on this computer, so no other computer can reach it: `pluxy device add`
 then prints a warning (still exit 0) and the fix, `pluxy settings set listen=0.0.0.0:7589`, or
 `pluxy network share tailscale`, which shares it on your tailnet and leaves it listening only on

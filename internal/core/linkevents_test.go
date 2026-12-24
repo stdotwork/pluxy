@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -120,6 +122,40 @@ func TestDevicesAndLinkChangedFollowALinkFromAskToRemove(t *testing.T) {
 		s := linkOf(t, device)
 		return s.State == management.LinkNone && s.Ended != nil && s.Ended.Why == management.EndedUnlinkedByHome
 	})
+}
+
+func TestLinkChangedWhenALinkStartsAndFailsBeforeTheHomeHasIt(t *testing.T) {
+	setTestHome(t)
+	device := startLinkCore(t)
+	answer := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-answer
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(slow.Close)
+	stopWaiting := sync.OnceFunc(func() { close(answer) })
+	t.Cleanup(stopWaiting)
+	sub := device.events.Subscribe([]string{management.EventLinkChanged}, "")
+	t.Cleanup(sub.Close)
+	linked := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		linked <- manageCall(t, device.Management(), http.MethodPost, "/link", `{"address":"`+slow.URL+`"}`)
+	}()
+	awaitChange(t, sub, management.EventLinkChanged, "the home is asked", func() bool {
+		a := linkOf(t, device).Attempt
+		return a != nil && a.EndedAt == nil && a.Address == slow.URL
+	})
+	if rec := manageCall(t, device.Management(), http.MethodDelete, "/link", ""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "cannot be cancelled") {
+		t.Errorf("DELETE /link while the home is asked = %d %s, want 409 that says it cannot be cancelled", rec.Code, rec.Body)
+	}
+	stopWaiting()
+	awaitChange(t, sub, management.EventLinkChanged, "the attempt failed", func() bool {
+		a := linkOf(t, device).Attempt
+		return a != nil && a.EndedAt != nil && a.Error != ""
+	})
+	if rec := <-linked; rec.Code != http.StatusBadGateway {
+		t.Errorf("POST /link = %d %s, want 502", rec.Code, rec.Body)
+	}
 }
 
 func TestDevicesChangedWhenLinkingClosesByItselfAndWhenADeclineIsSent(t *testing.T) {

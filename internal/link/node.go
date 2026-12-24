@@ -32,7 +32,10 @@ import (
 var (
 	ErrLinked    = errors.New("this pluxy is already linked to a home: pluxy link <address> tells it the home's new address; to link to another home, run pluxy unlink first")
 	ErrWaiting   = errors.New("this pluxy is already waiting for a home to approve it; pluxy unlink cancels that")
+	ErrAsking    = errors.New("this pluxy is asking a home to link right now, and that cannot be cancelled: wait until the home answers or pluxy stops waiting for it; pluxy link status shows the result")
 	ErrNotLinked = errors.New("this pluxy is not linked to a home")
+
+	errAskerLeft = errors.New("the page or command that started it closed before the home answered: link again, with the same join code if you used one")
 )
 
 type HomeError struct {
@@ -62,6 +65,7 @@ type homeLink struct {
 }
 
 type attempt struct {
+	asked   management.LinkAttempt
 	name    string
 	home    management.LinkHome
 	id      string
@@ -69,6 +73,13 @@ type attempt struct {
 	match   string
 	expires time.Time
 	cancel  context.CancelFunc
+}
+
+func (a *attempt) refusal() error {
+	if a.id == "" {
+		return ErrAsking
+	}
+	return ErrWaiting
 }
 
 type Node struct {
@@ -94,6 +105,7 @@ type Node struct {
 	mu             sync.Mutex
 	link           *homeLink
 	attempt        *attempt
+	failed         *management.LinkAttempt
 	connection     string
 	since          time.Time
 	lastErr        string
@@ -326,7 +338,7 @@ func (n *Node) CanLink() error {
 	case n.link != nil:
 		return ErrLinked
 	case n.attempt != nil:
-		return ErrWaiting
+		return n.attempt.refusal()
 	}
 	return nil
 }
@@ -343,7 +355,12 @@ func (n *Node) Status() management.LinkStatus {
 		s.Home = &management.LinkHome{CoreID: n.link.HomeID, Name: n.link.HomeName, Address: n.link.Address, Version: n.homeVer}
 		s.Connection, s.Since, s.LastError = n.connection, &since, n.lastErr
 		s.Addresses = n.addressViews(n.link)
-	case n.attempt != nil && n.attempt.id != "":
+	case n.attempt == nil:
+		s.Attempt = n.failed
+	case n.attempt.id == "":
+		asked := n.attempt.asked
+		s.Attempt = &asked
+	default:
 		home, expires := n.attempt.home, n.attempt.expires
 		s.State, s.Home, s.Match, s.ExpiresAt = management.LinkWaiting, &home, n.attempt.match, &expires
 	}
@@ -374,18 +391,15 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 		n.mu.Unlock()
 		return n.readdress(ctx, l, addr)
 	case n.attempt != nil:
+		err := n.attempt.refusal()
 		n.mu.Unlock()
-		return management.LinkStatus{}, ErrWaiting
+		return management.LinkStatus{}, err
 	}
 	a := &attempt{name: name}
-	n.attempt = a
+	n.startAttempt(a, addr)
 	n.mu.Unlock()
 	fail := func(err error) (management.LinkStatus, error) {
-		n.mu.Lock()
-		if n.attempt == a {
-			n.attempt = nil
-		}
-		n.mu.Unlock()
+		n.failAttempt(ctx, a, err)
 		return management.LinkStatus{}, err
 	}
 	var d management.Descriptor
@@ -426,6 +440,27 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 		n.await(actx, a)
 	}()
 	return n.Status(), nil
+}
+
+func (n *Node) startAttempt(a *attempt, address string) {
+	a.asked = management.LinkAttempt{StartedAt: second(n.now()), Address: address}
+	n.attempt, n.failed = a, nil
+	n.changed()
+}
+
+func (n *Node) failAttempt(ctx context.Context, a *attempt, err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.attempt != a {
+		return
+	}
+	if ctx.Err() != nil {
+		err = errAskerLeft
+	}
+	failed, at := a.asked, second(n.now())
+	failed.EndedAt, failed.Error = &at, cleanTo(err.Error(), maxReason)
+	n.attempt, n.failed = nil, &failed
+	n.changed()
 }
 
 func (n *Node) await(ctx context.Context, a *attempt) {
@@ -522,10 +557,11 @@ func (n *Node) approved(a *attempt, ans answer, others []string) error {
 func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 	n.mu.Lock()
 	a, l := n.attempt, n.link
+	asking := a != nil && a.id == ""
 	n.mu.Unlock()
 	switch {
-	case a != nil && a.cancel == nil:
-		return management.UnlinkReply{}, ErrWaiting
+	case asking:
+		return management.UnlinkReply{}, ErrAsking
 	case a != nil:
 		n.mu.Lock()
 		if n.attempt != a {

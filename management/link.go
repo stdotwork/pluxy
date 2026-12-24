@@ -246,19 +246,31 @@ type LinkAddress struct {
 	Error string `json:"error,omitempty"`
 }
 
+// LinkAttempt is this core asking a home to link, from the moment a person asked until the home
+// has the request or, with a join code, links it. EndedAt and Error are set once it failed. Address
+// is the address given, empty for a join code. It is kept in memory only.
+type LinkAttempt struct {
+	StartedAt time.Time  `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at,omitempty"`
+	Address   string     `json:"address,omitempty"`
+	Error     string     `json:"error,omitempty"`
+}
+
 // LinkStatus is this core's link to a home. Home's address is the one last connected through.
+// Attempt is set only while State is LinkNone.
 type LinkStatus struct {
-	State      string     `json:"state"`
-	CoreID     string     `json:"core_id"`
-	Name       string     `json:"name"`
-	Home       *LinkHome  `json:"home,omitempty"`
-	Match      string     `json:"match,omitempty"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	LinkedAt   *time.Time `json:"linked_at,omitempty"`
-	Connection string     `json:"connection,omitempty"`
-	Since      *time.Time `json:"since,omitempty"`
-	LastError  string     `json:"last_error,omitempty"`
-	Ended      *LinkEnded `json:"ended,omitempty"`
+	State      string       `json:"state"`
+	CoreID     string       `json:"core_id"`
+	Name       string       `json:"name"`
+	Home       *LinkHome    `json:"home,omitempty"`
+	Match      string       `json:"match,omitempty"`
+	ExpiresAt  *time.Time   `json:"expires_at,omitempty"`
+	LinkedAt   *time.Time   `json:"linked_at,omitempty"`
+	Connection string       `json:"connection,omitempty"`
+	Since      *time.Time   `json:"since,omitempty"`
+	LastError  string       `json:"last_error,omitempty"`
+	Attempt    *LinkAttempt `json:"attempt,omitempty"`
+	Ended      *LinkEnded   `json:"ended,omitempty"`
 
 	Addresses []LinkAddress `json:"addresses,omitempty"`
 }

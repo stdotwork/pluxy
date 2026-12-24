@@ -318,7 +318,7 @@ func (h *Home) serveJoin(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 }
 
-func (n *Node) join(ctx context.Context, text, name string) (management.LinkStatus, error) {
+func (n *Node) join(ctx context.Context, text, name string) (_ management.LinkStatus, err error) {
 	code, err := parseJoinCode(text)
 	if err != nil {
 		return management.LinkStatus{}, err
@@ -330,18 +330,17 @@ func (n *Node) join(ctx context.Context, text, name string) (management.LinkStat
 		n.mu.Unlock()
 		return management.LinkStatus{}, ErrLinked
 	case l == nil && n.attempt != nil:
+		err := n.attempt.refusal()
 		n.mu.Unlock()
-		return management.LinkStatus{}, ErrWaiting
+		return management.LinkStatus{}, err
 	case l == nil:
-		n.attempt = a
+		n.startAttempt(a, "")
 	}
 	online := n.connection == management.ConnectionOnline
 	n.mu.Unlock()
 	defer func() {
-		n.mu.Lock()
-		defer n.mu.Unlock()
-		if n.attempt == a {
-			n.attempt = nil
+		if err != nil {
+			n.failAttempt(ctx, a, err)
 		}
 	}()
 	if l != nil && online {
