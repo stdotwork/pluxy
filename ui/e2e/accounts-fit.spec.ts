@@ -78,3 +78,22 @@ for (const list of ["table", "cards"] as const)
       await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
     }
   });
+
+test("a long name in Home's needs list ends in dots on a phone", async ({ page }) => {
+  await page.route("**/v0/management/accounts", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { accounts: { id: string; label?: string; name?: string }[] };
+    for (const a of body.accounts) if (a.id === "codex-old") a.label = a.name = LONG_NAME;
+    await route.fulfill({ response, json: body });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Home");
+  const band = page.locator('[data-part="needs-band"]');
+  const name = band.getByRole("link", { name: LONG_NAME, exact: true });
+  expect(await isCut(name)).toBe(true);
+  const text = await box(name);
+  const frame = await box(band);
+  expect(text.x + text.width).toBeLessThan(frame.x + frame.width);
+});
