@@ -240,6 +240,10 @@ func TestEveryAccountParkedAnswersWithTheFix(t *testing.T) {
 		e.Message != `no account can serve model "m": its provider refused the sign-in or key of every account that serves it; sign in again or enter a new key (pluxy tries again in 30m0s)` {
 		t.Fatalf("error = %+v, want a 503 that names the fix and the next try", e)
 	}
+	e = lastError(t, h.run(Request{AnyModel: true}))
+	if e.Message != `no account can take the request: its provider refused the sign-in or key of every account that serves it; sign in again or enter a new key (pluxy tries again in 30m0s)` {
+		t.Errorf("a request that names no model: message = %q", e.Message)
+	}
 	h.wantAttempts()
 }
 
@@ -251,6 +255,7 @@ func TestEveryAccountRefusedByItsProviderAnswersWithTheWayBack(t *testing.T) {
 		name   string
 		a, b   script
 		pin    string
+		any    bool
 		later  time.Duration
 		status int
 		code   string
@@ -264,6 +269,10 @@ func TestEveryAccountRefusedByItsProviderAnswersWithTheWayBack(t *testing.T) {
 			want: `no account can serve model "m": pluxy took out every account that serves it, because the provider kept refusing them; fix it with the provider, then run pluxy account enable (pluxy checks again in 30m0s). The provider said: Payment overdue.`},
 		{name: "a refusal without words", a: refusedFor(""), b: refusedFor(""), status: 402, code: llm.CodePermission,
 			want: `no account can serve model "m": pluxy took out every account that serves it, because the provider kept refusing them; fix it with the provider, then run pluxy account enable (pluxy checks again in 1h0m0s)`},
+		{name: "a request that names no model", a: closed(), b: closed(), any: true, status: 403, code: llm.CodeAccountClosed,
+			want: `no account can take the request: pluxy took out every account that serves it, because the provider kept refusing them; fix it with the provider, then run pluxy account enable (pluxy checks again in 1h0m0s). The provider said: Your account has been suspended.`},
+		{name: "no model, and the account it asked for", a: closed(), b: ok(), pin: "a", any: true, status: 403, code: llm.CodeAccountClosed,
+			want: `account "a" cannot take the request: pluxy took it out, because its provider kept refusing it; fix it with the provider, then run pluxy account enable (pluxy checks again in 1h0m0s). The provider said: Your account has been suspended.`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
@@ -272,7 +281,11 @@ func TestEveryAccountRefusedByItsProviderAnswersWithTheWayBack(t *testing.T) {
 			h.takeOut("m")
 			h.now = h.now.Add(c.later)
 			h.attempts = nil
-			e := lastError(t, h.run(Request{LLM: llm.Request{Model: "m"}, Pin: c.pin}))
+			req := Request{LLM: llm.Request{Model: "m"}, Pin: c.pin}
+			if c.any {
+				req.LLM.Model, req.AnyModel = "", true
+			}
+			e := lastError(t, h.run(req))
 			if e.Message != c.want || e.Status != c.status || e.Code != c.code {
 				t.Errorf("reply %d %s %q\nwant %d %s %q", e.Status, e.Code, e.Message, c.status, c.code, c.want)
 			}

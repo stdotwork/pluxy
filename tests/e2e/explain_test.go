@@ -284,6 +284,14 @@ func TestBannedAccountIsNamedInTheError(t *testing.T) {
 		!strings.Contains(last.Error.Message, "pluxy checks again in ") || !strings.HasSuffix(last.Error.Message, "The provider said: Your account has been suspended.") {
 		t.Errorf("after the ban: status %d, body %s, want the ban's 403, that pluxy took the account out, its next check and the provider's words", status, raw)
 	}
+	msg := wsCreate("hi", "")
+	msg["model"] = "claude-sonnet-4-5-20250929"
+	turn := wsTurn(t, dialResponses(t, base), msg)
+	e, _ := turn["error"].(map[string]any)
+	if text, _ := e["message"].(string); turn["type"] != "error" || turn["status"] != float64(status) || !strings.Contains(text, "pluxy took out every account that serves it") ||
+		!strings.HasSuffix(text, "The provider said: Your account has been suspended.") {
+		t.Errorf("after the ban, over a WebSocket: %v, want the status and text of the HTTP reply", turn)
+	}
 	p := last.Error.Pluxy
 	if calls.Load() != 3 || len(p.Tried) != 0 || len(p.LeftOut) != 1 || p.LeftOut[0].State != "banned" || p.LeftOut[0].Account != ids["me@example.com"] {
 		t.Errorf("after the ban: upstream calls %d, status %d, pluxy %s", calls.Load(), status, mustJSON(p))

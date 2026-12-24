@@ -1603,9 +1603,9 @@ func (c *call) banned() *llm.Error {
 }
 
 func refusedError(model, pin string, reason *llm.Error, check, now time.Time) *llm.Error {
-	msg := fmt.Sprintf("no account can serve model %q: pluxy took out every account that serves it, because the provider kept refusing them", model)
+	msg := noAccountServes(model, pin) + ": pluxy took out every account that serves it, because the provider kept refusing them"
 	if pin != "" {
-		msg = fmt.Sprintf("account %q cannot serve model %q: pluxy took it out, because its provider kept refusing it", pin, model)
+		msg = noAccountServes(model, pin) + ": pluxy took it out, because its provider kept refusing it"
 	}
 	msg += "; fix it with the provider, then run pluxy account enable"
 	if check.After(now) {
@@ -1615,8 +1615,19 @@ func refusedError(model, pin string, reason *llm.Error, check, now time.Time) *l
 		msg += ". The provider said: " + reason.Message
 	}
 	e := *reason
-	e.Message = msg
+	e.Message, e.Raw = msg, nil
 	return &e
+}
+
+func noAccountServes(model, pin string) string {
+	who, what := "no account can ", "take the request"
+	if pin != "" {
+		who = fmt.Sprintf("account %q cannot ", pin)
+	}
+	if model != "" {
+		what = fmt.Sprintf("serve model %q", model)
+	}
+	return who + what
 }
 
 const (
@@ -1630,9 +1641,9 @@ func WaitingForHomeError(msg string) *llm.Error {
 }
 
 func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
-	msg := fmt.Sprintf("no account can serve model %q: its provider refused the sign-in or key of every account that serves it", model)
+	msg := noAccountServes(model, pin) + ": its provider refused the sign-in or key of every account that serves it"
 	if pin != "" {
-		msg = fmt.Sprintf("account %q cannot serve model %q: its provider refused its sign-in or key", pin, model)
+		msg = noAccountServes(model, pin) + ": its provider refused its sign-in or key"
 	}
 	msg += "; sign in again or enter a new key"
 	if retry.After(now) {
