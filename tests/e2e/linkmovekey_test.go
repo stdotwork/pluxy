@@ -90,8 +90,8 @@ func TestAKeyReplacedDuringAPendingMoveIsRefusedAndTheMoveFinishes(t *testing.T)
 			}
 
 			r := runCLIStdin(t, k.dev.env, k.new+"\n", "account", "set", "mine", "api_key=-", "priority=7")
-			if r.code == 0 || !strings.Contains(r.stderr, "pluxy account login mine") {
-				t.Errorf("replacing the key during the move: %+v; want it refused, saying how to use the new key", r)
+			if r.code == 0 || !strings.Contains(r.stderr, "replace the key on the home") || strings.Contains(r.stderr, "pluxy account login") {
+				t.Errorf("replacing the key during the move: %+v; want it refused, saying to replace it on the home once the move is confirmed", r)
 			}
 			if strings.Contains(r.stdout+r.stderr, k.new) || strings.Contains(r.stdout+r.stderr, k.old) {
 				t.Error("the refusal shows a key")
@@ -113,11 +113,18 @@ func TestAKeyReplacedDuringAPendingMoveIsRefusedAndTheMoveFinishes(t *testing.T)
 			if code := manage(t, k.dev.base, http.MethodGet, "/accounts/mine", nil, &got); code != http.StatusOK || !got.Account.Disabled {
 				t.Errorf("the account the home lends: status %d, disabled %v; want it still turned off here", code, got.Account.Disabled)
 			}
+
+			if r := runCLIStdin(t, k.home.env, k.new+"\n", "account", "set", "mine", "api_key=-"); r.code != 0 {
+				t.Fatalf("replacing the key on the home after the move: %+v", r)
+			}
+			within(t, 30*time.Second, "the home lends the account back with the new key", func() bool {
+				return k.home.storedKey(t, "mine") == k.new && k.dev.storedKey(t, "mine") == k.new
+			})
 		})
 	}
 }
 
-func TestSigningInWithANewKeyDuringAPendingMoveKeepsItOnTheDevice(t *testing.T) {
+func TestSigningInWithANewKeyCancelsThePendingMoveAndSendsNothing(t *testing.T) {
 	t.Parallel()
 	for name, c := range unconfirmedMoves {
 		t.Run(name, func(t *testing.T) {

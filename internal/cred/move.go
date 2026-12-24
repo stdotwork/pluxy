@@ -72,7 +72,7 @@ func moveEnded(id string) error {
 }
 
 func keyMovingError(id string) error {
-	return fmt.Errorf("%w: account %q is moving to the home, which has not confirmed it yet and may already hold the current API key, so the key cannot be replaced now and nothing was changed: once the home confirms the move, replace the key on the home; to keep the account on this pluxy with the new key instead, sign in to it again (pluxy account login %s), which cancels the move, then remove the account on the home if it took it", ErrConflict, id, id)
+	return fmt.Errorf("%w: account %q is moving to the home, which has not confirmed it yet and may already hold the current API key, so the key cannot be replaced now and nothing was changed: wait until the home confirms the move, which happens when they next connect, then replace the key on the home; a new sign-in here does not take back a key the home already has, and any later move of the account sends the new key there too", ErrConflict, id)
 }
 
 func (m *Manager) InMove(id, home, move string) (Record, error) {
