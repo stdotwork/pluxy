@@ -99,3 +99,124 @@ test("the details step through the requests in the order they are listed, openin
   await page.keyboard.press("j");
   await expect(inRun.nth(1).getByRole("button")).toHaveAttribute("aria-expanded", "true");
 });
+
+const failedRequest = {
+  timestamp: new Date().toISOString(),
+  endpoint: "/v1/chat/completions",
+  stream: false,
+  failed: true,
+  status: 503,
+  latency_ms: 85,
+};
+
+const failedRequests = [
+  {
+    ...failedRequest,
+    seq: 3,
+    id: "trace-long",
+    model: "claude-demo-sonnet-with-a-deliberately-long-model-name-2026-12-25",
+    provider: "demo/claude",
+    account: "gone",
+    account_name: "Engineering shared subscription for the Melbourne office",
+    label: "Continuous integration runner in the Melbourne office",
+    error_code: "unavailable",
+  },
+  {
+    ...failedRequest,
+    seq: 2,
+    id: "trace-unserved",
+    model: "nope-model",
+    label: "Claude Code",
+    error_code: "not_found",
+  },
+  {
+    ...failedRequest,
+    seq: 1,
+    id: "trace-unlabelled",
+    model: "claude-demo-haiku",
+    provider: "demo/claude",
+    account: "home-max",
+    error_code: "quota",
+  },
+];
+
+for (const width of [320, 390, 560]) {
+  test(`failed requests keep their account, reason and time readable at ${width}px wide`, async ({
+    page,
+  }) => {
+    await page.route("**/v0/management/usage/events?*", (route) =>
+      route.fulfill({ json: { events: failedRequests, next: 3, more: false, lost: false } }),
+    );
+    await page.setViewportSize({ width, height: 844 });
+    await openPanel(page, core, "/panel/#/requests?failed=1");
+    await signIn(page, core);
+    const rows = page.locator(".activity-request");
+    await expect(rows).toHaveCount(failedRequests.length);
+    await expect(rows.locator(".req-reason")).toHaveText([
+      "Provider unavailable",
+      "Model not served",
+      "Limit used up",
+    ]);
+    const layout = await rows.evaluateAll((items) =>
+      items.map((item) => {
+        const part = (selector: string) => {
+          const el = item.querySelector<HTMLElement>(selector);
+          if (!el) throw new Error(`no ${selector}`);
+          const { left, right, top, bottom } = el.getBoundingClientRect();
+          return { left, right, top, bottom, width: right - left, whole: el.scrollWidth <= el.clientWidth };
+        };
+        const row = part(".req-row");
+        const account = part(".req-account-name, .req-none");
+        const reason = part(".req-reason");
+        const time = part(".req-time");
+        const model = part(".req-model");
+        return {
+          accountReadable: account.whole || account.width >= 100,
+          reasonWhole: reason.whole,
+          reasonOnItsOwnLine: reason.top >= account.bottom,
+          timeInside: time.right <= row.right && time.left >= row.left,
+          timeClear: time.left >= model.right || model.left >= time.right,
+          rowInside: row.right <= innerWidth,
+        };
+      }),
+    );
+    expect(layout).toEqual(
+      failedRequests.map(() => ({
+        accountReadable: true,
+        reasonWhole: true,
+        reasonOnItsOwnLine: true,
+        timeInside: true,
+        timeClear: true,
+        rowInside: true,
+      })),
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+for (const width of [390, 1280]) {
+  test(`a request's figures show the first token's time in full at ${width}px wide`, async ({ page }) => {
+    await page.route("**/v0/management/usage/events?*", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const events = body.events.map((event: object) => ({ ...event, ttft_ms: 1234 }));
+      await route.fulfill({ response, json: { ...body, events } });
+    });
+    await page.setViewportSize({ width, height: 844 });
+    await openPanel(page, core, "/panel/#/requests");
+    await signIn(page, core);
+    await page
+      .locator('.req-row[data-part="request-row"]:not([data-failed])')
+      .first()
+      .getByRole("button", { expanded: false })
+      .click();
+    const figures = page.locator(".request-tiles dd");
+    await expect(figures.filter({ hasText: "first token 1.2 s" })).toBeVisible();
+    expect(
+      await figures.evaluateAll((items) =>
+        items.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+      ),
+    ).toEqual([]);
+    await page.unrouteAll({ behavior: "wait" });
+  });
+}
