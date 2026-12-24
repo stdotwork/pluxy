@@ -46,6 +46,7 @@ const (
 
 var (
 	errNotAsked = errors.New("this pluxy was not asked to give it")
+	errRelinked = errors.New("this pluxy was unlinked and linked to that home again after it was chosen, so it was not sent: run this command again to give it")
 	errEdited   = errors.New("it changed on this computer after it was chosen, and this older pluxy cannot say whether it is still the same sign-in, so it was not sent: run this command again to give it as it is now")
 )
 
@@ -60,6 +61,7 @@ type ownAccounts struct {
 	here     []management.AccountHere
 	chosen   map[string]management.Account
 	home     string
+	link     pinnedLink
 	older    bool
 	inStatus bool
 	retries  bool
@@ -185,7 +187,7 @@ func (x *invocation) ownAccounts(s management.LinkStatus) (ownAccounts, error) {
 		return ownAccounts{}, err
 	}
 	seen := seenAccounts(s, accounts, saysGoing(s))
-	own := ownAccounts{here: seen.own, chosen: maps.Clone(seen.accounts), inStatus: len(s.AccountsHere) > 0, retries: saysGoing(s)}
+	own := ownAccounts{here: seen.own, chosen: maps.Clone(seen.accounts), link: pinLink(s), inStatus: len(s.AccountsHere) > 0, retries: saysGoing(s)}
 	for _, a := range x.namedAccounts {
 		own.chosen[a.ID] = a
 	}
@@ -310,6 +312,9 @@ func (x *invocation) moveOnOlderCore(give []management.AccountHere, own ownAccou
 		case !held || !seen.linkedTo(own.home):
 			asks[a.ID] = ask{err: errNotAsked}
 			continue
+		case !own.link.is(seen.link):
+			asks[a.ID] = ask{err: errRelinked}
+			continue
 		case seen.accounts[a.ID].Version != chosen.Version:
 			asks[a.ID] = ask{err: errEdited}
 			continue
@@ -416,6 +421,10 @@ func (x *invocation) sendHome(give []management.AccountHere, own ownAccounts) ([
 			asks[a.ID] = ask{err: errNotAsked}
 			continue
 		}
+		if !own.link.is(seen.link) {
+			asks[a.ID] = ask{err: errRelinked}
+			continue
+		}
 		asks[a.ID] = x.askToSend(now, seen.accounts[a.ID], own)
 	}
 	confirmed := map[string]givenAccount{}
@@ -473,7 +482,7 @@ func outcomeOf(a management.AccountHere, own ownAccounts, seen accountsSeen, ask
 	g := givenAccount{name: accountShown(a.ID, a.Name), settled: true}
 	var refused *management.APIError
 	errors.As(asked.err, &refused)
-	notSent := errors.Is(asked.err, errNotAsked) || errors.Is(asked.err, errEdited) || refused != nil && refused.Status == http.StatusPreconditionFailed
+	notSent := errors.Is(asked.err, errNotAsked) || errors.Is(asked.err, errRelinked) || errors.Is(asked.err, errEdited) || refused != nil && refused.Status == http.StatusPreconditionFailed
 	chosen, linked := own.chosen[a.ID], seen.linkedTo(own.home)
 	listed, isListed := seen.accounts[a.ID]
 	lent := listed.Source == "home" && sameAccount(chosen, listed)

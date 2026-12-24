@@ -1,0 +1,145 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/management"
+)
+
+const (
+	askedHome    = `"home":{"core_id":"h","name":"server","address":"http://192.168.1.20:7589"}`
+	otherHome    = `"home":{"core_id":"o","name":"attic","address":"http://192.168.1.30:7589"}`
+	waitingHere  = `{"state":"waiting","match":"amber-otter-maple",` + askedHome + `}`
+	waitingAgain = `{"state":"waiting","match":"cedar-finch-stone",` + askedHome + `}`
+	waitingOther = `{"state":"waiting","match":"cedar-finch-stone",` + otherHome + `}`
+	linkedHere   = `{"state":"linked","match":"amber-otter-maple","linked_at":"2026-12-24T15:12:27Z","connection":"online",` + askedHome + `}`
+	linkedAgain  = `{"state":"linked","match":"cedar-finch-stone","linked_at":"2026-12-24T15:12:40Z","connection":"online",` + askedHome + `}`
+	linkedByCode = `{"state":"linked","linked_at":"2026-12-24T15:12:40Z","connection":"online",` + askedHome + `}`
+	linkedOther  = `{"state":"linked","match":"cedar-finch-stone","linked_at":"2026-12-24T15:12:40Z","connection":"online",` + otherHome + `}`
+	homesFound   = `{"homes":[{"name":"server","machine":"server","address":"http://192.168.1.20:7589","link":"open","method_label":"Tailscale"}],"online":1,"checked":1}`
+	chosenOne    = `{"id":"mine","source":"login","name":"me@example.test","only_here":true,"created_at":"2026-12-24T15:12:27Z","version":1,"sign_in":"5a01"}`
+	olderOne     = `{"id":"mine","source":"login","name":"me@example.test","created_at":"2026-12-24T15:12:27Z","version":1}`
+)
+
+func ok(body string) cannedReply { return cannedReply{http.StatusOK, body} }
+
+func setupAt(url, typed string) (*setupWalk, *bytes.Buffer) {
+	var errOut bytes.Buffer
+	x := &invocation{ctx: context.Background(), client: &management.Client{URL: url, Key: "k"}, stdout: io.Discard, stderr: &errOut, tty: true}
+	w := &setupWalk{x: x, in: newWalkInput(x.ctx, strings.NewReader(typed), nil)}
+	x.ask = w.ask
+	return w, &errOut
+}
+
+func changesAnything(call string) bool {
+	return strings.HasPrefix(call, "PATCH ") || strings.HasPrefix(call, "DELETE ") || strings.HasSuffix(call, "/move-to-home")
+}
+
+func TestARequestReplacedWhileItWaitsGivesNoAccount(t *testing.T) {
+	shortLinkWaits(t)
+	for name, tc := range map[string]struct{ now, says string }{
+		"another home's request waits":    {waitingOther, "this pluxy waits for attic (http://192.168.1.30:7589) now"},
+		"linked to another home":          {linkedOther, "this pluxy is linked to attic (http://192.168.1.30:7589) now; to link to the first one instead, run pluxy unlink, then pluxy link http://192.168.1.20:7589"},
+		"a later request to that home":    {waitingAgain, "a later request to that home waits now, with match phrase cedar-finch-stone"},
+		"linked there by a later request": {linkedAgain, "a later request linked this pluxy to that home; pluxy link http://192.168.1.20:7589 --move-accounts"},
+		"linked there by a join code":     {linkedByCode, "a later request linked this pluxy to that home"},
+	} {
+		for core, account := range map[string]string{"this core": chosenOne, "an older core": olderOne} {
+			t.Run(name+" on "+core, func(t *testing.T) {
+				replies := func() map[string][]cannedReply {
+					return map[string][]cannedReply{"POST /link": {{http.StatusAccepted, waitingHere}}, "GET /link": {ok(waitingHere), ok(tc.now)}, "GET /accounts": {listed(account)},
+						"GET /link/homes": {ok(homesFound)}}
+				}
+				srv, calls := scriptedCore(t, replies())
+				out, errOut, code := runLogs(srv, false, "link", "192.168.1.20", "--move-accounts", "mine")
+				if code != exitChange || slices.ContainsFunc(calls(), changesAnything) || !strings.Contains(errOut, tc.says) || strings.Contains(out, "linked to") {
+					t.Errorf("pluxy link: exit %d after %v, want %d, nothing changed and %q:\n%s%s", code, calls(), exitChange, tc.says, out, errOut)
+				}
+				srv, calls = scriptedCore(t, replies())
+				w, asked := setupAt(srv.URL, "y\nall\n")
+				if err := w.linkStep(); err == nil || !strings.Contains(err.Error(), tc.says) || slices.ContainsFunc(calls(), changesAnything) || strings.Contains(asked.String(), "Which ones") {
+					t.Errorf("setup: %v after %v, want it stopped and nothing changed:\n%s", err, calls(), asked)
+				}
+			})
+		}
+	}
+}
+
+func TestAnAnsweredRequestIsTheOneAsked(t *testing.T) {
+	shortLinkWaits(t)
+	for name, tc := range map[string]struct {
+		now  string
+		code int
+		says string
+	}{
+		"approved":                      {linkedHere, exitOK, "linked to your home, server"},
+		"declined":                      {`{"state":"none","ended":{"why":"declined","message":"the home declined the link request",` + askedHome + `}}`, exitChange, "the home declined the link request"},
+		"another home declined another": {`{"state":"none","ended":{"why":"declined","message":"the home declined the link request",` + otherHome + `}}`, exitFailed, "the link request ended"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusAccepted, waitingHere}}, "GET /link": {ok(waitingHere), ok(tc.now)}, "GET /accounts": {listed()}})
+			out, errOut, code := runLogs(srv, false, "link", "192.168.1.20")
+			if code != tc.code || !strings.Contains(out+errOut, tc.says) {
+				t.Errorf("exit %d, want %d saying %q:\n%s%s", code, tc.code, tc.says, out, errOut)
+			}
+		})
+	}
+}
+
+func TestStoppingWithdrawsOnlyTheRequestOfThisCommand(t *testing.T) {
+	const own = "DELETE /link/requests/amber-otter-maple"
+	notFound := cannedReply{http.StatusNotFound, apiError("not_found", "no such link request")}
+	failed := cannedReply{http.StatusInternalServerError, apiError("internal", "it broke")}
+	for name, tc := range map[string]struct {
+		withdraw cannedReply
+		now      string
+		unlinks  bool
+		says     string
+	}{
+		"it waits":                            {ok(`{"state":"none"}`), waitingHere, false, "the link request was withdrawn"},
+		"it waits on an older core":           {notFound, waitingHere, true, "the link request was withdrawn"},
+		"withdrawing it fails":                {failed, waitingHere, false, "whether the link request still waits is not known"},
+		"another home's request waits":        {notFound, waitingOther, false, "a later one, to attic (http://192.168.1.30:7589), was left waiting"},
+		"a later request to that home":        {notFound, waitingAgain, false, "a later one, to server (http://192.168.1.20:7589), was left waiting"},
+		"it was approved":                     {notFound, linkedHere, false, "had approved the request already"},
+		"linked to another home":              {notFound, linkedOther, false, "the later link to attic (http://192.168.1.30:7589) was left as it is"},
+		"linked there by a later request":     {notFound, linkedAgain, false, "the later link to server (http://192.168.1.20:7589) was left as it is"},
+		"nothing waits and nothing is linked": {notFound, `{"state":"none"}`, false, "the link request had ended already"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, calls := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusAccepted, waitingHere}}, "GET /link": {ok(tc.now)}, own: {tc.withdraw}, "DELETE /link": {ok(`{"state":"none"}`)}})
+			ctx, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer stop()
+			x := &invocation{ctx: ctx, client: &management.Client{URL: srv.URL, Key: "k"}, stdout: io.Discard, stderr: io.Discard}
+			err := linkTo(x, "192.168.1.20")
+			if err == nil || !strings.Contains(err.Error(), tc.says) || slices.Contains(calls(), "DELETE /link") != tc.unlinks || !slices.Contains(calls(), own) {
+				t.Errorf("stopped with %v after %v, want %q and DELETE /link %t", err, calls(), tc.says, tc.unlinks)
+			}
+		})
+	}
+}
+
+func TestAnAccountChosenBeforeTheLinkWasReplacedIsNotSent(t *testing.T) {
+	shortLinkWaits(t)
+	for name, tc := range map[string]struct{ now, says string }{
+		"that home again": {linkedAgain, "was unlinked and linked to that home again after it was chosen"},
+		"another home":    {linkedOther, "the link to your home ended"},
+	} {
+		for core, account := range map[string]string{"this core": chosenOne, "an older core": olderOne} {
+			t.Run(name+" on "+core, func(t *testing.T) {
+				srv, calls := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusAccepted, waitingHere}}, "GET /link": {ok(linkedHere), ok(tc.now)}, "GET /accounts": {listed(account)}})
+				_, errOut, code := runLogs(srv, false, "link", "192.168.1.20", "--move-accounts", "mine")
+				if code != exitChange || slices.ContainsFunc(calls(), changesAnything) || !strings.Contains(errOut, tc.says) {
+					t.Errorf("exit %d after %v, want %d and nothing sent, saying %q:\n%s", code, calls(), exitChange, tc.says, errOut)
+				}
+			})
+		}
+	}
+}

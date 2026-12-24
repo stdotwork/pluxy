@@ -673,6 +673,26 @@ func TestUnlinkWhileWaitingSaysItWasWithdrawn(t *testing.T) {
 	}
 }
 
+func TestWithdrawEndsOnlyTheRequestNamed(t *testing.T) {
+	p := newPair(t)
+	first := p.link(t).Match
+	if _, err := p.node.Unlink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	second := p.link(t).Match
+	if _, err := p.node.Withdraw(t.Context(), first); !errors.Is(err, ErrNotFound) || p.node.Status().Match != second {
+		t.Fatalf("withdrawing the request that ended: %v, left %+v; want the later one waiting", err, p.node.Status())
+	}
+	if r, err := p.node.Withdraw(t.Context(), second); err != nil || !r.HomeTold || r.State != management.LinkNone {
+		t.Fatalf("withdrawing the one that waits: %+v, %v", r, err)
+	}
+	third := p.link(t).Match
+	p.approve(t, third)
+	if _, err := p.node.Withdraw(t.Context(), third); !errors.Is(err, ErrNotFound) || p.node.Status().State != management.LinkLinked {
+		t.Fatalf("withdrawing an approved request: %v, left %+v; want the link kept", err, p.node.Status())
+	}
+}
+
 func TestDeviceKeepsTheHomesReasonThroughARefusedRetry(t *testing.T) {
 	p := newPair(t)
 	var refused atomic.Bool

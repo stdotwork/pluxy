@@ -304,6 +304,10 @@ func DevicePath(id string) string { return "/devices/" + url.PathEscape(id) }
 
 func JoinCodePath(id string) string { return "/devices/codes/" + url.PathEscape(id) }
 
+func OwnLinkRequestPath(match string) string {
+	return "/link/requests/" + url.PathEscape(match)
+}
+
 func LinkRequestPath(id, verb string) string {
 	return "/devices/requests/" + url.PathEscape(id) + "/" + verb
 }

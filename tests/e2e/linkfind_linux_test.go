@@ -167,11 +167,8 @@ func TestLinkWithoutAnAddressOffersTheHomesFoundAndLinksThePickedOne(t *testing.
 	}
 }
 
-func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
-	t.Parallel()
-	homeIP := spareLoopback(t)
-	home := openHomeAt(t, homeIP)
-
+func setUpAsADeviceOf(t *testing.T, homeIP string) (r *terminalRun, onDevice func(args ...string) cliResult) {
+	t.Helper()
 	dir := t.TempDir()
 	config := filepath.Join(dir, "pluxy", "config.json")
 	fake := tailscaletest.NewAt(t, filepath.Join(binDir, testenv.Exe("testtailscale")), tailscaletest.State{
@@ -183,7 +180,7 @@ func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
 		t.Fatalf("pluxy init: %s", r)
 	}
 
-	r := onTerminal(t, env, "setup", "--config", config, "--start", "process")
+	r = onTerminal(t, env, "setup", "--config", config, "--start", "process")
 	r.expect(`Where should pluxy run\?`)
 	r.expect(`3\. On this computer, as a device of my home`)
 	r.expect(`Answer \[1/2/3, Enter for 1\]: `)
@@ -200,6 +197,16 @@ func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
 	r.expect(`on server at http://` + regexp.QuoteMeta(homeIP) + `:7589, found through Tailscale`)
 	r.expect(`Link to .*\? \[Y/n\]: `)
 	r.send("\n")
+	return r, func(args ...string) cliResult {
+		return runCLIIn(t, dir, env, append(args, "--config", config)...)
+	}
+}
+
+func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
+	t.Parallel()
+	homeIP := spareLoopback(t)
+	home := openHomeAt(t, homeIP)
+	r, _ := setUpAsADeviceOf(t, homeIP)
 	approveShown(t, home, r)
 	r.expect(`1/2 Tools`)
 	r.expect(`2/2 Done`)

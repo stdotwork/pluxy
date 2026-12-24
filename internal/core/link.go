@@ -228,6 +228,13 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		respond.JSON(w, code, s)
 	})
+	m.Handle("DELETE /link/requests/{match}", func(w http.ResponseWriter, r *http.Request) {
+		s, err := c.node.Withdraw(r.Context(), r.PathValue("match"))
+		if writeLinkError(w, err, "link request") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, s)
+	})
 	m.Handle("DELETE /link", func(w http.ResponseWriter, r *http.Request) {
 		s, err := c.node.Unlink(r.Context())
 		if writeLinkError(w, err, "home") {

@@ -76,6 +76,11 @@ func linkedWith(connection string, here ...management.AccountHere) cannedReply {
 	return cannedReply{http.StatusOK, string(b)}
 }
 
+func matched(r cannedReply) cannedReply {
+	r.body = strings.Replace(r.body, `"state":"linked"`, `"state":"linked","match":"amber-otter-maple"`, 1)
+	return r
+}
+
 func shortLinkWaits(t *testing.T) {
 	t.Helper()
 	asked, wait, poll := linkWait, giveWait, givePoll
@@ -211,7 +216,7 @@ func TestSetupGoesOnOnceLinkedWhenAnAccountStays(t *testing.T) {
 		"POST /link":           {{http.StatusAccepted, `{"state":"waiting","match":"amber-otter-maple","home":{"core_id":"h","name":"server","address":"http://192.168.1.20:7589"}}`}},
 		"PATCH /accounts/mine": {{http.StatusOK, `{}`}},
 		"GET /accounts":        {listed(`{"id":"mine","source":"login","created_at":"2026-12-24T15:12:27Z"}`)},
-		"GET /link":            {linkedWith(management.ConnectionOnline, mine), linkedWith(management.ConnectionOnline, stays)},
+		"GET /link":            {matched(linkedWith(management.ConnectionOnline, mine)), matched(linkedWith(management.ConnectionOnline, stays))},
 	})
 	var out, errOut bytes.Buffer
 	x := &invocation{ctx: t.Context(), client: &management.Client{URL: srv.URL, Key: "k"}, stdout: &out, stderr: &errOut, tty: true}

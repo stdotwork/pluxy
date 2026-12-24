@@ -1208,7 +1208,12 @@ device keeps the keys on its disk until it connects.
 Link this pluxy to your home, the pluxy at the address given (`http://host:port`, `https://host`, or
 `host[:port]` for http on port 7589): prints a match phrase to approve on the home on standard error,
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
-request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request. At one of the questions below
+request expires. When its request was replaced while it waited, by another terminal that unlinked and
+linked to another home or to the same one again, it gives no account to any home, says what this
+pluxy is linked to or waits for now and what to run, and exits 6; `pluxy setup` stops there too.
+Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request, not a later one or a link already made (a core
+without `DELETE /link/requests/{match}` can only withdraw whichever waits, so there the command looks
+first that it is its own). At one of the questions below
 they stop the command at once: before the link, nothing is linked; at the question about accounts,
 the link stays and so do the accounts.
 

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -90,7 +89,7 @@ func deviceCommands() []command {
 		{words: "device remove", aliases: []string{"devices remove"}, args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
-		{words: "link", args: []string{"home"}, optional: true, routes: []string{"GET /link/homes", "POST /link", "GET /link", "DELETE /link"},
+		{words: "link", args: []string{"home"}, optional: true, routes: []string{"GET /link/homes", "POST /link", "GET /link", "DELETE /link/requests/{match}", "DELETE /link"},
 			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on the home, then waits until it is answered. A join code made on the home, or - to read one from standard input, links at once. On a pluxy linked already, the new address of its home: the link stays",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.linkName, "name", "", "the name the home shows for this computer (default: its host name)")
@@ -724,16 +723,8 @@ func linkTo(x *invocation, address string) error {
 			return waitingError{"waiting for the home to answer the link request: pluxy link status shows the result"}
 		}
 	}
-	for s.State == management.LinkWaiting {
-		select {
-		case <-x.ctx.Done():
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_, _ = x.client.Call(ctx, http.MethodDelete, "/link", nil, nil, nil)
-			return errors.New("stopped waiting: the link request was withdrawn")
-		case <-time.After(linkWait):
-		}
-		if body, err = x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, &s); err != nil && x.ctx.Err() == nil {
+	if s.State == management.LinkWaiting {
+		if s, body, err = x.untilAnswered(s); err != nil {
 			return err
 		}
 	}
