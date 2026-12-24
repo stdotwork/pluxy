@@ -265,6 +265,7 @@ type Account struct {
 	Name            string             `json:"name"`
 	Label           string             `json:"label,omitempty"`
 	Version         uint64             `json:"version,omitempty"`
+	SignIn          string             `json:"sign_in,omitempty"`
 	ExpiresAt       int64              `json:"expires_at,omitempty"`
 	ServesUntil     *time.Time         `json:"serves_until,omitempty"`
 	Moving          *AccountMoving     `json:"moving,omitempty"`
@@ -362,6 +363,16 @@ type AccountReply struct {
 type AccountPatch struct {
 	Disabled *bool `json:"disabled,omitempty"`
 	OnlyHere *bool `json:"only_here,omitempty"`
+	// OnlyIf makes a change of OnlyHere apply only while it holds; a core that does not know it
+	// refuses the whole patch.
+	OnlyIf *AccountCondition `json:"only_if,omitempty"`
+}
+
+// AccountCondition names the sign-in an account must hold still, as Account.SignIn gave it, and,
+// when set, the core ID of the home this core must be linked to.
+type AccountCondition struct {
+	SignIn string `json:"sign_in"`
+	Home   string `json:"home,omitempty"`
 }
 
 type LoginMethods struct {

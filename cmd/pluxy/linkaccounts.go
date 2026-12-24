@@ -44,7 +44,15 @@ const (
 	lentAlready
 )
 
-var errNotAsked = errors.New("this pluxy was not asked to give it")
+var (
+	errNotAsked = errors.New("this pluxy was not asked to give it")
+	errEdited   = errors.New("it changed on this computer after it was chosen, and this older pluxy cannot say whether it is still the same sign-in, so it was not sent: run this command again to give it as it is now")
+)
+
+type ask struct {
+	err  error
+	byID bool
+}
 
 const onItsWayWhy = "it is on its way to your home"
 
@@ -90,9 +98,7 @@ func (s accountsSeen) linkedTo(home string) bool {
 }
 
 func (s accountsSeen) homeTook(a management.Account) bool {
-	return slices.ContainsFunc(s.link.AccountsMoved, func(m management.MovedAccount) bool {
-		return m.ID == a.ID && a.CreatedAt != nil && m.CreatedAt.Equal(*a.CreatedAt)
-	})
+	return a.SignIn != "" && slices.Contains(s.link.MoveReceipts, management.MoveReceipt{ID: a.ID, SignIn: a.SignIn, Home: s.link.Home.CoreID})
 }
 
 func (s accountsSeen) holds(a management.Account) (management.AccountHere, bool) {
@@ -103,6 +109,13 @@ func (s accountsSeen) holds(a management.Account) (management.AccountHere, bool)
 }
 
 func sameAccount(a, b management.Account) bool {
+	if a.SignIn != "" && b.SignIn != "" {
+		return a.ID == b.ID && a.SignIn == b.SignIn
+	}
+	return sameRecord(a, b)
+}
+
+func sameRecord(a, b management.Account) bool {
 	return a.ID == b.ID && a.CreatedAt != nil && b.CreatedAt != nil && a.CreatedAt.Equal(*b.CreatedAt)
 }
 
@@ -180,7 +193,7 @@ func (x *invocation) ownAccounts(s management.LinkStatus) (ownAccounts, error) {
 		own.home = s.Home.CoreID
 	}
 	for _, a := range accounts {
-		if !own.inStatus && ownSignIn(a) && a.OnlyHere == nil && a.Moving == nil {
+		if !own.inStatus && ownSignIn(a) && a.SignIn == "" && a.OnlyHere == nil && a.Moving == nil {
 			own.older = true
 		}
 	}
@@ -287,9 +300,18 @@ func (x *invocation) moveOnOlderCore(give []management.AccountHere, own ownAccou
 	if err != nil {
 		return nil, accountsSeen{}, err
 	}
-	answered, lost, noRoute := map[string]givenAccount{}, map[string]error{}, map[string]string{}
+	answered, asks, noRoute, wentAs := map[string]givenAccount{}, map[string]ask{}, map[string]string{}, map[string]string{}
 	for _, a := range give {
-		if now, held := seen.holds(own.chosen[a.ID]); !held || *now.Going || !seen.linkedTo(own.home) {
+		chosen := own.chosen[a.ID]
+		now, held := seen.holds(chosen)
+		switch {
+		case held && *now.Going:
+			continue
+		case !held || !seen.linkedTo(own.home):
+			asks[a.ID] = ask{err: errNotAsked}
+			continue
+		case seen.accounts[a.ID].Version != chosen.Version:
+			asks[a.ID] = ask{err: errEdited}
 			continue
 		}
 		g := givenAccount{name: accountShown(a.ID, a.Name)}
@@ -300,34 +322,41 @@ func (x *invocation) moveOnOlderCore(give []management.AccountHere, own ownAccou
 		}
 		var moved management.MoveToHomeReply
 		_, err := x.client.Call(x.ctx, http.MethodPost, accountPath(a.ID)+"/move-to-home", nil, nil, &moved)
+		asks[a.ID] = ask{err: err, byID: true}
 		var refused *management.APIError
 		switch {
 		case err == nil && moved.Home.CoreID != own.home:
 			continue
 		case err == nil:
-			g.outcome = atHome
+			wentAs[a.ID] = moved.Account
+			continue
 		case !errors.As(err, &refused):
-			lost[a.ID] = err
 			continue
 		case refused.Code == "move_pending":
 			g.outcome, g.why = onItsWay, refused.Message
 		case refused.Status == http.StatusNotFound || refused.Status == http.StatusMethodNotAllowed:
-			lost[a.ID], noRoute[a.ID] = err, fmt.Sprintf("the pluxy at %s is older than giving accounts to a home: update it (it says: %s)", x.target.url, refused.Message)
+			noRoute[a.ID] = fmt.Sprintf("the pluxy at %s is older than giving accounts to a home: update it (it says: %s)", x.target.url, refused.Message)
 			continue
 		default:
 			g.outcome, g.why = staysHere, refused.Message
 		}
 		answered[a.ID] = g
 	}
-	if seen, err = x.lookAtAccounts(own.retries); err != nil {
+	if seen, err = x.untilLentBack(wentAs, own.retries); err != nil {
 		return nil, accountsSeen{}, err
 	}
 	given := make([]givenAccount, 0, len(give))
 	for _, a := range give {
 		g, ok := answered[a.ID]
 		_, held := seen.holds(own.chosen[a.ID])
-		if !ok || g.outcome != atHome && (!held || !seen.linkedTo(own.home)) {
-			g = outcomeOf(a, own, seen, lost[a.ID])
+		if !ok || !held || !seen.linkedTo(own.home) {
+			g = outcomeOf(a, own, seen, asks[a.ID])
+		}
+		if id, went := wentAs[a.ID]; went {
+			g = givenAccount{name: accountShown(a.ID, a.Name), outcome: atHome, settled: true}
+			if back := seen.accounts[id]; back.Source != "home" || back.Name != own.chosen[a.ID].Name {
+				g.outcome, g.why = unconfirmed, "your home took the account that had its ID then, and lends back none that shows it was the one chosen here: this older pluxy can only be told an ID"
+			}
 		}
 		if why := noRoute[a.ID]; why != "" && held && g.outcome == staysHere {
 			g.why = why
@@ -335,6 +364,27 @@ func (x *invocation) moveOnOlderCore(give []management.AccountHere, own ownAccou
 		given = append(given, g)
 	}
 	return given, seen, nil
+}
+
+func (x *invocation) untilLentBack(ids map[string]string, listsOwn bool) (accountsSeen, error) {
+	for deadline := time.Now().Add(giveWait); ; {
+		seen, err := x.lookAtAccounts(listsOwn)
+		if err != nil {
+			return accountsSeen{}, err
+		}
+		waiting := false
+		for _, id := range ids {
+			waiting = waiting || seen.accounts[id].Source != "home"
+		}
+		if !waiting || seen.link.State != management.LinkLinked || time.Now().After(deadline) {
+			return seen, nil
+		}
+		select {
+		case <-x.ctx.Done():
+			return accountsSeen{}, x.ctx.Err()
+		case <-time.After(givePoll):
+		}
+	}
 }
 
 func (x *invocation) untilOnline() error {
@@ -359,14 +409,14 @@ func (x *invocation) sendHome(give []management.AccountHere, own ownAccounts) ([
 	if err != nil {
 		return nil, accountsSeen{}, err
 	}
-	failed := map[string]error{}
+	asks := map[string]ask{}
 	for _, a := range give {
 		now, held := seen.holds(own.chosen[a.ID])
 		if !held || !seen.linkedTo(own.home) {
-			failed[a.ID] = errNotAsked
+			asks[a.ID] = ask{err: errNotAsked}
 			continue
 		}
-		failed[a.ID] = x.askToSend(now, own)
+		asks[a.ID] = x.askToSend(now, seen.accounts[a.ID], own)
 	}
 	confirmed := map[string]givenAccount{}
 	for deadline := time.Now().Add(giveWait); ; {
@@ -377,7 +427,7 @@ func (x *invocation) sendHome(give []management.AccountHere, own ownAccounts) ([
 		for _, a := range give {
 			g, ok := confirmed[a.ID]
 			if !ok {
-				g = outcomeOf(a, own, seen, failed[a.ID])
+				g = outcomeOf(a, own, seen, asks[a.ID])
 			}
 			if g.outcome == atHome {
 				confirmed[a.ID] = g
@@ -395,27 +445,43 @@ func (x *invocation) sendHome(give []management.AccountHere, own ownAccounts) ([
 	}
 }
 
-func (x *invocation) askToSend(a management.AccountHere, own ownAccounts) error {
-	set := func(ctx context.Context, only bool) error {
-		_, err := x.client.Call(ctx, http.MethodPatch, accountPath(a.ID), nil, management.AccountPatch{OnlyHere: &only}, nil)
+func (x *invocation) askToSend(a management.AccountHere, listed management.Account, own ownAccounts) ask {
+	set := func(ctx context.Context, only bool, onlyIf *management.AccountCondition) error {
+		_, err := x.client.Call(ctx, http.MethodPatch, accountPath(a.ID), nil, management.AccountPatch{OnlyHere: &only, OnlyIf: onlyIf}, nil)
 		return err
+	}
+	chosen := own.chosen[a.ID]
+	switch {
+	case chosen.SignIn != "":
+		return ask{err: set(x.ctx, false, &management.AccountCondition{SignIn: chosen.SignIn, Home: own.home})}
+	case listed.SignIn != "":
+		return ask{err: errNotAsked}
+	case *a.Going:
+		return ask{}
+	case listed.Version != chosen.Version:
+		return ask{err: errEdited}
 	}
 	ctx := x.ctx
 	if ignoresARepeat := !own.retries && !a.OnlyHere && !*a.Going; ignoresARepeat {
-		_ = set(ctx, true)
+		_ = set(ctx, true, nil)
 		ctx = context.WithoutCancel(ctx)
 	}
-	return set(ctx, false)
+	return ask{err: set(ctx, false, nil), byID: true}
 }
 
-func outcomeOf(a management.AccountHere, own ownAccounts, seen accountsSeen, failed error) givenAccount {
+func outcomeOf(a management.AccountHere, own ownAccounts, seen accountsSeen, asked ask) givenAccount {
 	g := givenAccount{name: accountShown(a.ID, a.Name), settled: true}
 	var refused *management.APIError
-	errors.As(failed, &refused)
+	errors.As(asked.err, &refused)
+	notSent := errors.Is(asked.err, errNotAsked) || errors.Is(asked.err, errEdited) || refused != nil && refused.Status == http.StatusPreconditionFailed
 	chosen, linked := own.chosen[a.ID], seen.linkedTo(own.home)
 	listed, isListed := seen.accounts[a.ID]
 	lent := listed.Source == "home" && sameAccount(chosen, listed)
 	now, held := seen.holds(chosen)
+	mayHaveSent := ""
+	if asked.byID {
+		mayHaveSent = "; this older pluxy can only be told an ID, so it may have sent that one instead"
+	}
 	switch {
 	case linked && lent && chosen.Source == "home":
 		g.outcome = lentAlready
@@ -426,20 +492,26 @@ func outcomeOf(a management.AccountHere, own ownAccounts, seen accountsSeen, fai
 	case !linked && (!held || *now.Going):
 		g.outcome, g.why = unconfirmed, "the link ended before your home confirmed that it has it"
 	case !held && isListed && listed.Source == "home":
-		g.outcome, g.why = unconfirmed, "your home lends "+accountShown(listed.ID, listed.Name)+" to this computer under that ID, and nothing shows that it is the account chosen here"
+		g.outcome, g.why = unconfirmed, "your home lends "+accountShown(listed.ID, listed.Name)+" to this computer under that ID, and nothing shows that it is the account chosen here"+mayHaveSent
+	case !held && sameRecord(chosen, listed) && listed.Source == "login" && !sameAccount(chosen, listed) && notSent && chosen.Moving == nil && (chosen.OnlyHere == nil || *chosen.OnlyHere):
+		g.outcome, g.why = staysHere, "it was signed in again here after it was chosen, so it was not sent: run this command again to give it as it is now"
+	case !held && sameRecord(chosen, listed) && !sameAccount(chosen, listed):
+		g.outcome, g.why = unconfirmed, "it was signed in again here after it was chosen, and your home has not confirmed that it has the sign-in it had then"
 	case !held && isListed && !sameAccount(chosen, listed):
-		g.outcome, g.why = unconfirmed, "another account has its ID on this computer now, and your home has not confirmed that it has the one chosen here"
+		g.outcome, g.why = unconfirmed, "another account has its ID on this computer now, and your home has not confirmed that it has the one chosen here"+mayHaveSent
 	case !held:
 		g.outcome, g.why = unconfirmed, "it is no longer on this computer, and your home has not confirmed that it has it"
-		g.settled = !own.retries || chosen.Source == "home" || errors.Is(failed, errNotAsked) || refused != nil && refused.Status == http.StatusNotFound
+		g.settled = !own.retries || chosen.Source == "home" || notSent || refused != nil && refused.Status == http.StatusNotFound
 	case !linked:
 		g.outcome, g.why = staysHere, "the link to your home ended meanwhile"
 	case *now.Going:
 		g.outcome, g.why, g.settled = onItsWay, now.NotMoved, false
 	case refused != nil:
 		g.outcome, g.why = staysHere, refused.Error()
-	case now.OnlyHere && failed != nil:
-		g.outcome, g.why = staysHere, "asking this pluxy to give it failed: "+failed.Error()
+	case notSent:
+		g.outcome, g.why = staysHere, asked.err.Error()
+	case now.OnlyHere && asked.err != nil:
+		g.outcome, g.why = staysHere, "asking this pluxy to give it failed: "+asked.err.Error()
 	case now.OnlyHere:
 		g.outcome, g.why = staysHere, "it was set to stay here meanwhile"
 	case seen.link.Connection != management.ConnectionOnline:

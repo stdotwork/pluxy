@@ -95,19 +95,24 @@ func TestLinkReportsWhatBecameOfTheAccountsItGave(t *testing.T) {
 	shortLinkWaits(t)
 	const online, connecting = management.ConnectionOnline, management.ConnectionConnecting
 	const (
-		own       = `{"id":"mine","source":"login","name":"me@example.test","only_here":true,"created_at":"2026-12-24T15:12:27.331663551Z"}`
-		signedIn  = `{"id":"mine","source":"login","name":"me@example.test","only_here":true,"created_at":"2026-12-24T15:12:40.5Z"}`
-		lent      = `{"id":"mine","source":"home","name":"me@example.test","created_at":"2026-12-24T15:12:27.331663551Z"}`
-		another   = `{"id":"mine","source":"home","name":"you@example.test","created_at":"2026-12-24T15:12:40.5Z"}`
-		sameName  = `{"id":"mine","source":"home","name":"me@example.test","created_at":"2026-12-24T15:12:40.5Z"}`
+		own       = `{"id":"mine","source":"login","name":"me@example.test","only_here":true,"created_at":"2026-12-24T15:12:27.331663551Z","sign_in":"5a01"}`
+		again     = `{"id":"mine","source":"login","name":"me@example.test","only_here":true,"created_at":"2026-12-24T15:12:27.331663551Z","sign_in":"5a02"}`
+		signedIn  = `{"id":"mine","source":"login","name":"me@example.test","only_here":true,"created_at":"2026-12-24T15:12:40.5Z","sign_in":"77ff"}`
+		lent      = `{"id":"mine","source":"home","name":"me@example.test","created_at":"2026-12-24T15:12:27.331663551Z","sign_in":"5a01"}`
+		lentAgain = `{"id":"mine","source":"home","name":"me@example.test","created_at":"2026-12-24T15:12:27.331663551Z","sign_in":"5a02"}`
+		another   = `{"id":"mine","source":"home","name":"you@example.test","created_at":"2026-12-24T15:12:40.5Z","sign_in":"77ff"}`
+		sameName  = `{"id":"mine","source":"home","name":"me@example.test","created_at":"2026-12-24T15:12:40.5Z","sign_in":"77ff"}`
 		linked    = `{"state":"linked","name":"laptop","connection":"online","home":{"core_id":"h","name":"server"}`
-		took      = linked + `,"accounts_moved":[{"id":"mine","created_at":"2026-12-24T15:12:27.331663551Z"}]}`
-		tookOther = linked + `,"accounts_moved":[{"id":"mine","created_at":"2026-12-24T15:12:40.5Z"}]}`
+		took      = linked + `,"accounts_moved":["mine"],"move_receipts":[{"id":"mine","sign_in":"5a01","home":"h"}]}`
+		tookIDs   = linked + `,"accounts_moved":["mine"]}`
+		tookThere = linked + `,"accounts_moved":["mine"],"move_receipts":[{"id":"mine","sign_in":"5a01","home":"h2"}]}`
+		tookOther = linked + `,"accounts_moved":["mine"],"move_receipts":[{"id":"mine","sign_in":"77ff","home":"h"}]}`
 		elsewhere = `{"state":"linked","name":"laptop","connection":"online","home":{"core_id":"h2","name":"other"}}`
 	)
 	mine, sent := here(false, true, ""), here(true, false, "it was sent to your home, which has not confirmed it yet")
 	refused := here(false, false, "the home does not run extension pluxy/codex")
 	patched := []cannedReply{{http.StatusOK, `{"account":{"id":"mine"}}`}}
+	changed := []cannedReply{{http.StatusPreconditionFailed, apiError("conflict", "it changed since it was read")}}
 	notFound := []cannedReply{{http.StatusNotFound, apiError("not_found", `no account "mine"`)}}
 	for _, tc := range []struct {
 		name     string
@@ -133,6 +138,12 @@ func TestLinkReportsWhatBecameOfTheAccountsItGave(t *testing.T) {
 		{"it is gone and the home lends another of its ID", patched, []cannedReply{listed(own), listed(own), listed(another)}, []cannedReply{linkedWith(online, mine), linkedWith(online)}, exitWaiting, "your home lends you@example.test (mine) to this computer under that ID, and nothing shows that it is the account chosen here", "your home has this"},
 		{"it is gone and the home lends another of its ID and name", patched, []cannedReply{listed(own), listed(own), listed(sameName)}, []cannedReply{linkedWith(online, mine), linkedWith(online)}, exitWaiting, "nothing shows that it is the account chosen here", "your home has this"},
 		{"it is gone and the home took a later one of its ID", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), {http.StatusOK, tookOther}}, exitWaiting, "your home has not confirmed that it has it", "your home has this"},
+		{"the core says only that an account of its ID went", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), {http.StatusOK, tookIDs}}, exitWaiting, "your home has not confirmed that it has it", "your home has this"},
+		{"the receipt is another home's", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), {http.StatusOK, tookThere}}, exitWaiting, "your home has not confirmed that it has it", "your home has this"},
+		{"it was signed in again just before it was sent", changed, []cannedReply{listed(own), listed(own), listed(again)}, []cannedReply{linkedWith(online, mine)}, exitChange, "it was signed in again here after it was chosen, so it was not sent", "your home has this"},
+		{"it was signed in again after it was asked for", patched, []cannedReply{listed(own), listed(own), listed(lentAgain)}, []cannedReply{linkedWith(online, mine), linkedWith(online)}, exitWaiting, "nothing shows that it is the account chosen here", "your home has this"},
+		{"it was signed in again and is still here", patched, []cannedReply{listed(own), listed(own), listed(again)}, []cannedReply{linkedWith(online, mine)}, exitWaiting, "your home has not confirmed that it has the sign-in it had then", "your home has this"},
+		{"another took its ID just before it was sent", changed, []cannedReply{listed(own), listed(own), listed(signedIn)}, []cannedReply{linkedWith(online, mine)}, exitWaiting, "another account has its ID on this computer now", "may have sent"},
 		{"another was signed in under its ID before it was sent", nil, []cannedReply{listed(own), listed(signedIn)}, []cannedReply{linkedWith(online, mine)}, exitWaiting, "another account has its ID on this computer now", "your home has this"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -151,7 +162,7 @@ func TestLinkReportsWhatBecameOfTheAccountsItGave(t *testing.T) {
 func TestAnAccountTheHomeAlreadyLendsIsNamedAndNotCalledGiven(t *testing.T) {
 	shortLinkWaits(t)
 	const lent = `{"id":"mine","source":"home","name":"you@example.test","created_at":"2026-12-24T15:12:27Z"}`
-	took := cannedReply{http.StatusOK, `{"state":"linked","connection":"online","home":{"core_id":"h","name":"server"},"accounts_moved":[{"id":"mine","created_at":"2026-12-24T15:12:27Z"}]}`}
+	took := cannedReply{http.StatusOK, `{"state":"linked","connection":"online","home":{"core_id":"h","name":"server"},"accounts_moved":["mine"]}`}
 	for _, tc := range []struct {
 		name     string
 		accounts []cannedReply
@@ -245,6 +256,10 @@ func (c *undecidedCore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case ofAccount && r.Method == http.MethodPatch:
 		var p management.AccountPatch
 		_ = json.NewDecoder(r.Body).Decode(&p)
+		if p.OnlyIf != nil {
+			reply(http.StatusBadRequest, apiError("invalid_request", `"only_if" cannot be changed here`))
+			return
+		}
 		c.patches = append(c.patches, fmt.Sprintf("%s only_here=%t", id, *p.OnlyHere))
 		i := slices.IndexFunc(c.accounts, func(a management.Account) bool { return a.ID == id })
 		if i < 0 || c.delete == id {
@@ -331,7 +346,7 @@ func TestLinkGivesAccountsOnACoreWhoseLinkDoesNotListThem(t *testing.T) {
 		{"this pluxy's answer is lost", "kept", "", func(c *undecidedCore) { c.loseAnswer = true }, exitOK, []string{"your home has this account now: user1@example.test (kept)"}, "stays", "kept only_here=false"},
 		{"it is deleted meanwhile", "kept", "", func(c *undecidedCore) { c.delete = "kept" }, exitWaiting, []string{"it is no longer on this computer, and your home has not confirmed that it has it"}, "your home has this", "kept only_here=false"},
 		{"it is deleted and the home lends another of its ID", "all", "", func(c *undecidedCore) { c.delete, c.lendAs = "kept", "you@example.test" }, exitWaiting,
-			[]string{"your home has this account now: user2@example.test (given)", "your home lends you@example.test (kept) to this computer under that ID"}, "has these", "given only_here=false, kept only_here=false"},
+			[]string{"your home has this account now: user2@example.test (given)", "your home lends you@example.test (kept) to this computer under that ID", "so it may have sent that one instead"}, "has these", "given only_here=false, kept only_here=false"},
 		{"it is deleted and the home lends another of its ID and name", "kept", "", func(c *undecidedCore) { c.delete, c.lendAs = "kept", "user1@example.test" }, exitWaiting,
 			[]string{"nothing shows that it is the account chosen here"}, "your home has this", "kept only_here=false"},
 	} {
@@ -369,6 +384,9 @@ const (
 	olderAccounts = `{"accounts":[
 		{"id":"off","public_id":"acc_0a51c1d2","source":"login","extension":"example/oauth","kind":"oauth","state":"active","disabled":true,"name":"off@example.test","created_at":"2026-12-24T13:41:40Z","version":2,"refreshable":true,"health":{"state":"disabled"}},
 		{"id":"two","public_id":"acc_84ef0ad5","source":"login","extension":"example/oauth","kind":"oauth","state":"active","name":"two@example.test","created_at":"2026-12-24T13:41:41Z","version":1,"refreshable":true,"health":{"state":"ok"}}]}`
+	olderLends = `{"accounts":[
+		{"id":"off","public_id":"acc_0a51c1d2","source":"login","extension":"example/oauth","kind":"oauth","state":"active","disabled":true,"name":"off@example.test","created_at":"2026-12-24T13:41:40Z","version":2,"refreshable":true,"health":{"state":"disabled"}},
+		{"id":"two","public_id":"acc_84ef0ad5","source":"home","extension":"example/oauth","kind":"oauth","state":"active","name":"two@example.test","created_at":"2026-12-24T13:41:43Z","version":1,"health":{"state":"ok"}}]}`
 	olderMoved = `{"account":"two","home":{"core_id":"fc14a6f12c1aad93fd039fe4595b8964","name":"server","address":"http://127.0.0.1:40067","version":"dev"}}`
 )
 
@@ -399,6 +417,9 @@ func TestLinkGivesAccountsOnACoreOlderThanTheChoice(t *testing.T) {
 			if tc.move != nil {
 				replies["POST /accounts/two/move-to-home"] = tc.move
 			}
+			if slices.Equal(tc.move, ok(olderMoved)) {
+				replies["GET /accounts"] = []cannedReply{{http.StatusOK, olderAccounts}, {http.StatusOK, olderAccounts}, {http.StatusOK, olderAccounts}, {http.StatusOK, olderLends}}
+			}
 			srv, calls := scriptedCore(t, replies)
 			out, errOut, code := runLogs(srv, false, append([]string{"link", "pxj_AAAA"}, tc.args...)...)
 			if code != tc.code || strings.Contains(out+errOut, tc.never) {
@@ -407,6 +428,24 @@ func TestLinkGivesAccountsOnACoreOlderThanTheChoice(t *testing.T) {
 			mustContain(t, "pluxy link", out+errOut, tc.says...)
 			if n := len(slices.DeleteFunc(calls(), func(c string) bool { return !strings.HasSuffix(c, "/move-to-home") })); n != tc.moves {
 				t.Errorf("%d moves asked for, want %d: %v", n, tc.moves, calls())
+			}
+		})
+	}
+}
+
+func TestAnOlderCoreIsNotAskedForAnAccountChangedSinceItWasChosen(t *testing.T) {
+	shortLinkWaits(t)
+	for name, fixture := range map[string]struct{ linked, accounts, id string }{
+		"one that gives by itself": {undecidedLinked, `{"accounts":[{"id":"two","source":"login","name":"two@example.test","created_at":"2026-12-24T13:41:41Z","version":%d,"only_here":true}]}`, "PATCH /accounts/two"},
+		"one that does not":        {olderLinked, `{"accounts":[{"id":"two","source":"login","name":"two@example.test","created_at":"2026-12-24T13:41:41Z","version":%d}]}`, "POST /accounts/two/move-to-home"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ok := func(body string) []cannedReply { return []cannedReply{{http.StatusOK, body}} }
+			srv, calls := scriptedCore(t, map[string][]cannedReply{"POST /link": ok(fixture.linked), "GET /link": ok(fixture.linked), fixture.id: ok(`{}`),
+				"GET /accounts": {{http.StatusOK, fmt.Sprintf(fixture.accounts, 1)}, {http.StatusOK, fmt.Sprintf(fixture.accounts, 2)}}})
+			_, errOut, code := runLogs(srv, false, "link", "pxj_AAAA", "--move-accounts", "two")
+			if code != exitChange || slices.Contains(calls(), fixture.id) || !strings.Contains(errOut, "it changed on this computer after it was chosen") {
+				t.Errorf("exit %d after %v, want %d and nothing sent:\n%s", code, calls(), exitChange, errOut)
 			}
 		})
 	}
@@ -425,6 +464,8 @@ func TestAnOlderCoreGivesNoProofOfAnAccountThatIsGone(t *testing.T) {
 		{"deleted while the move is pending", cannedReply{http.StatusBadGateway, apiError("move_pending", "the move is pending")}, `{"accounts":[]}`, exitWaiting, "it is no longer on this computer"},
 		{"deleted while refused and the home lends another", cannedReply{http.StatusConflict, apiError("conflict", "account two is your home's")}, `{"accounts":[{"id":"two","source":"home","name":"you@example.test","created_at":"2026-12-24T13:42:00Z"}]}`, exitWaiting, "your home lends you@example.test (two) to this computer under that ID"},
 		{"another home took it", cannedReply{http.StatusOK, `{"account":"two","home":{"core_id":"h2","name":"other"}}`}, `{"accounts":[]}`, exitWaiting, "your home has not confirmed that it has it"},
+		{"it went and nothing is lent back", cannedReply{http.StatusOK, olderMoved}, `{"accounts":[]}`, exitWaiting, "lends back none that shows it was the one chosen here"},
+		{"another went under its ID", cannedReply{http.StatusOK, olderMoved}, `{"accounts":[{"id":"two","source":"home","name":"you@example.test","created_at":"2026-12-24T13:42:00Z"}]}`, exitWaiting, "lends back none that shows it was the one chosen here"},
 		{"deleted before the move", cannedReply{http.StatusNotFound, apiError("not_found", `no account "two"`)}, `{"accounts":[]}`, exitWaiting, "your home has not confirmed that it has it"},
 		{"the answer is lost and the account gone", cannedReply{}, `{"accounts":[]}`, exitWaiting, "your home has not confirmed that it has it"},
 		{"the answer is lost and it is lent instead", cannedReply{}, `{"accounts":[{"id":"two","source":"home","created_at":"2026-12-24T13:41:41Z"}]}`, exitOK, "your home has this account now: two@example.test (two)"},

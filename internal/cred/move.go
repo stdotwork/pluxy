@@ -92,31 +92,53 @@ func (m *Manager) which(match func(Record) bool) []Record {
 var ErrNoHome = errors.New("this pluxy is linked to no home")
 
 func (m *Manager) SetOnlyHere(id string, only bool) (Record, error) {
+	return m.setOnlyHere(id, only, false, func(Record) error { return nil })
+}
+
+var ErrChanged = errors.New("it changed since it was read")
+
+func (m *Manager) SetOnlyHereIf(id string, only bool, signIn, home string) (Record, error) {
+	return m.setOnlyHere(id, only, true, func(r Record) error {
+		switch {
+		case r.SignInID() != signIn:
+			return fmt.Errorf("%w: account %q was added or signed in again meanwhile, so nothing was done with it", ErrChanged, id)
+		case home != "" && home != m.leaseHome:
+			return fmt.Errorf("%w: this pluxy is not linked to home %s, so nothing was done with account %q", ErrChanged, home, id)
+		}
+		return nil
+	})
+}
+
+func (m *Manager) setOnlyHere(id string, only, chosen bool, allowed func(Record) error) (Record, error) {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
 	if only {
-		return m.setToHome(id, "")
+		return m.setToHome(id, "", false, allowed)
 	}
 	if m.leaseHome == "" {
 		return Record{}, fmt.Errorf("%w: %w, so account %q stays here", ErrConflict, ErrNoHome, id)
 	}
-	return m.setToHome(id, m.leaseHome)
+	return m.setToHome(id, m.leaseHome, chosen, allowed)
 }
 
-func (m *Manager) setToHome(id, home string) (Record, error) {
+func (m *Manager) setToHome(id, home string, chosen bool, allowed func(Record) error) (Record, error) {
 	for {
 		cur, ok := m.store.Get(id)
-		switch {
-		case !ok:
+		if !ok {
 			return Record{}, noAccount(id)
+		}
+		if err := allowed(cur); err != nil {
+			return cur, err
+		}
+		switch {
 		case cur.Home != "":
 			return cur, fmt.Errorf("%w: account %q is your home's already, which lends it to this pluxy: to have it on this computer only, remove it on the home, then sign in to it here and keep it here (only_here)", ErrConflict, id)
 		case cur.Moving != nil && home == "" && cur.Moving.Home == m.leaseHome:
 			return cur, fmt.Errorf("%w: account %q is on its way to your home, which may have it already; it finishes when the home confirms it", ErrConflict, id)
-		case cur.ToHome == home:
+		case cur.ToHome == home && (chosen || !cur.ToHomeChosen):
 			return cur, nil
 		}
-		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) { r.ToHome = home })
+		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) { r.ToHome, r.ToHomeChosen = home, chosen })
 		if errors.Is(err, ErrStale) {
 			continue
 		}
@@ -189,7 +211,7 @@ func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) erro
 		}
 		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.Home, r.Credential = cur.Moving.Home, *lease
-			r.ToHome, r.Moving, r.Renewing, r.MovedFrom = "", nil, nil, nil
+			r.ToHome, r.ToHomeChosen, r.Moving, r.Renewing, r.MovedFrom = "", false, nil, nil, nil
 		})
 		if errors.Is(err, ErrStale) {
 			continue
@@ -338,6 +360,7 @@ func (m *Manager) acceptMove(device, move string, r Record, state movedSignIn) (
 		}
 	}
 	rec := r
+	rec.ToHomeChosen = false
 	rec.Home, rec.ToHome, rec.Account, rec.Moving, rec.Renewing = "", "", a, nil, nil
 	rec.State, rec.Reason, rec.Disabled = StateActive, "", false
 	rec.MovedFrom = &MovedFrom{Device: device, Move: move, At: m.now().UTC()}

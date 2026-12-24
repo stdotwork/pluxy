@@ -4,13 +4,19 @@ package e2e
 
 import (
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/examples/oauth/oauthtest"
 	"github.com/stdotwork/pluxy/internal/tailscale/tailscaletest"
 	mgmt "github.com/stdotwork/pluxy/management"
 )
@@ -237,7 +243,7 @@ func TestLinkSaysTheHomeHasAnAccountOnlyOnceTheHomeSaidSo(t *testing.T) {
 			got := dev.sources(t)
 			return len(got) == 1 && got["work"] == "home"
 		})
-		if s := dev.linkStatus(t); len(s.AccountsMoved) != 1 || s.AccountsMoved[0].ID != "mine" || len(s.AccountsHere) != 0 {
+		if s := dev.linkStatus(t); !slices.Equal(s.AccountsMoved, []string{"mine"}) || len(s.MoveReceipts) != 1 || s.MoveReceipts[0].Home != s.Home.CoreID || len(s.AccountsHere) != 0 {
 			t.Errorf("the link says %+v, want mine moved and no account held here", s)
 		}
 	})
@@ -301,4 +307,88 @@ func TestLinkingAgainConfirmsAMoveWhoseReplyWasLost(t *testing.T) {
 		t.Fatalf("linking again: %+v, want exit 0 and the move confirmed", again)
 	}
 	lendsBack(t, home, dev, "mine")
+}
+
+func holdAccountChange(t *testing.T, dev linkCore) (held linkCore, reached chan struct{}, release func()) {
+	t.Helper()
+	target, err := url.Parse(dev.base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reached = make(chan struct{}, 8)
+	released := make(chan struct{})
+	release = sync.OnceFunc(func() { close(released) })
+	proxy := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) { pr.SetURL(target) }}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			reached <- struct{}{}
+			<-released
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { release(); srv.Close() })
+	return linkCore{base: srv.URL, env: []string{"PLUXY_URL=" + srv.URL, "PLUXY_MANAGEMENT_KEY=" + managementKey}}, reached, release
+}
+
+func TestLinkSendsOnlyTheSignInChosenAndOnlyToTheHomeChosen(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, dev linkCore, srv *oauthtest.Server, elsewhere linkCore)
+		code   int
+		says   string
+	}{
+		{"nothing changed", func(*testing.T, linkCore, *oauthtest.Server, linkCore) {}, 0, "your home has this account now"},
+		{"it was signed in again", func(t *testing.T, dev linkCore, srv *oauthtest.Server, _ linkCore) {
+			if _, err := signInAgain(dev.base, srv, "mine"); err != nil {
+				t.Fatal(err)
+			}
+		}, 6, "it was signed in again here after it was chosen, so it was not sent"},
+		{"another account took its ID", func(t *testing.T, dev linkCore, _ *oauthtest.Server, _ linkCore) {
+			if c := dev.cli(t, "account", "remove", "mine"); c.code != 0 {
+				t.Fatalf("pluxy account remove: %+v", c)
+			}
+			deviceLoginWith(t, dev.base, user(t, 2), map[string]any{"id": "mine", "only_here": true})
+		}, 7, "another account has its ID on this computer now"},
+		{"this computer was linked to another home", func(t *testing.T, dev linkCore, _ *oauthtest.Server, elsewhere linkCore) {
+			if c := dev.cli(t, "unlink"); c.code != 0 {
+				t.Fatalf("pluxy unlink: %+v", c)
+			}
+			linkDeviceAt(t, elsewhere, dev, elsewhere.base)
+		}, 6, "the link to your home ended meanwhile"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			home, dev, elsewhere := oauthLinkCore(t), oauthLinkCore(t), oauthLinkCore(t)
+			srv := user(t, 1)
+			deviceLogin(t, dev.base, srv, "mine")
+			openForDevices(t, home)
+			openForDevices(t, elsewhere)
+			front, reached, release := holdAccountChange(t, dev)
+			r := onTerminal(t, append(os.Environ(), front.env...), "link", home.base, "--move-accounts", "mine")
+			approveShown(t, home, r)
+			select {
+			case <-reached:
+			case <-time.After(time.Minute):
+				t.Fatalf("pluxy link asked for no change:\n%s", r.text())
+			}
+			tc.change(t, dev, srv, elsewhere)
+			release()
+			r.exitsWith(tc.code)
+			if !strings.Contains(r.text(), tc.says) || tc.code != 0 && strings.Contains(r.text(), "your home has this") {
+				t.Errorf("pluxy link said, want %q:\n%s", tc.says, r.text())
+			}
+			if tc.code == 0 {
+				lendsBack(t, home, dev, "mine")
+				return
+			}
+			time.Sleep(3 * time.Second)
+			if h, e, d := home.sources(t), elsewhere.sources(t), dev.sources(t); len(h) != 0 || len(e) != 0 || d["mine"] != "login" {
+				t.Errorf("the home holds %v, the other home %v and this computer %v, want the account here only", h, e, d)
+			}
+			if a := dev.account(t, "mine"); a.OnlyHere == nil || !*a.OnlyHere {
+				t.Errorf("the account now there is %+v, want it kept here", a)
+			}
+		})
+	}
 }
