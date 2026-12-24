@@ -500,7 +500,7 @@ function pluxyAbout(c: Connection): string {
 export function UpdatesPage(props: { connection: Connection }) {
   const { mismatch } = useKit();
   const themes = useThemeState();
-  const loaded = useLoad(readBoth);
+  const loaded = useLoad("updates", readBoth);
   const [view, setView] = useState<ReleaseView>();
   const [update, setUpdate] = useState<AppUpdateView>();
   const [busy, setBusy] = useState(false);

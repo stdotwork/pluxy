@@ -159,7 +159,7 @@ interface KeyedReply {
 export function useSlot(slot: SlotId, context: PieceContext = {}) {
   const { api } = useKit();
   const key = `${slot}|${context.account ?? ""}|${context.request ?? ""}|${context.package ?? ""}`;
-  const keyed = useLoad(async (): Promise<Reply<KeyedReply>> => {
+  const keyed = useLoad("extensionCards", async (): Promise<Reply<KeyedReply>> => {
     const r = await api.slot(slot, context);
     return { ...r, body: r.body && { key, reply: r.body } };
   });

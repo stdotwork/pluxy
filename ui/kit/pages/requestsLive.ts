@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type ActiveRequest, problem, type UsageEvent, type UsageFilters } from "../api";
 import type { CoreEvent, EventSignal } from "../events";
 import { answerWithin } from "../host";
+import { isUnanswered, useRefreshSource } from "../refresh";
 import { isInView } from "../scroll";
 import { strings } from "../strings";
 import { useCoreEvents, useKit, usePoll } from "../ui";
@@ -73,20 +74,21 @@ export function useRunning(active: boolean): ActiveRequest[] {
   const [running, setRunning] = useState<ActiveRequest[]>([]);
   const finished = useRef(new Map<string, number>());
   const during = useRef<ActiveRequest[]>([]);
-  const reading = useRef(false);
+  const reading = useRef<Promise<boolean>>(undefined);
   const soon = useRef<ReturnType<typeof setTimeout>>(undefined);
   const live = useRef(true);
-  const load = useCallback(async () => {
-    if (reading.current) return;
-    reading.current = true;
+  const readRunning = useCallback(async (): Promise<boolean> => {
     during.current = [];
     const control = new AbortController();
     try {
       const r = await answerWithin(api.requestsNow(control.signal), READ_MS, t("readLate"));
-      if (!live.current) return;
-      if (r.status === 401) return unauthorized();
+      if (!live.current) return false;
+      if (r.status === 401) {
+        unauthorized();
+        return false;
+      }
       const list = r.body?.requests;
-      if (problem(r) !== undefined || !Array.isArray(list)) return;
+      if (problem(r) !== undefined || !Array.isArray(list)) return !isUnanswered(r);
       const since = Date.now() - FINISHED_MEMORY_MS;
       for (const [id, at] of finished.current) if (at < since) finished.current.delete(id);
       const known = new Set(list.map((x) => x.id));
@@ -95,13 +97,29 @@ export function useRunning(active: boolean): ActiveRequest[] {
           (x) => !finished.current.has(x.id),
         ),
       );
+      return true;
     } catch {
-      return;
+      return false;
     } finally {
       control.abort();
-      reading.current = false;
     }
   }, [api, unauthorized]);
+  const load = useCallback((): Promise<boolean> => {
+    reading.current ??= readRunning()
+      .then((ok) => {
+        answered(ok);
+        return ok;
+      })
+      .finally(() => {
+        reading.current = undefined;
+      });
+    return reading.current;
+  }, [readRunning]);
+  const answered = useRefreshSource("running", async () => {
+    if (!active) return true;
+    await reading.current;
+    return load();
+  });
   useEffect(() => {
     live.current = true;
     return () => {

@@ -2,7 +2,7 @@ import type { Account, Chain, Package } from "../api";
 import type { PlanLook } from "../base/tiers";
 import { providerName } from "../parts/account";
 import type { LineWindow, Turn, WindowsState } from "../parts/accountLine";
-import type { Windows } from "../parts/hooks";
+import { type QuotaMiss, quotaMiss, type Windows } from "../parts/hooks";
 import { type AccountStatus, accountStatus } from "../parts/status";
 import { strings } from "../strings";
 import { type Access, glanceOf, type ProviderGlance, providersOf } from "./home.helpers";
@@ -65,6 +65,7 @@ export interface Line {
   plan?: PlanLook;
   windows: LineWindow[];
   windowsState: WindowsState;
+  miss?: QuotaMiss;
   turn?: Turn;
 }
 
@@ -120,7 +121,7 @@ const byTurn = (places: ReadonlyMap<string, number>) => {
 
 function windowsState(w: Windows | undefined): WindowsState {
   if (!w || w.state === "reading") return "reading";
-  return w.state === "read" ? "read" : "none";
+  return w.state;
 }
 
 const RANK: Record<PoolKey, number> = { main: 0, aside: 1, quota: 2 };
@@ -177,6 +178,7 @@ export function sectionsOf(input: SectionInput): Section[] {
               member: w.members.find((x) => x.id === m.account.id),
             })),
             windowsState: windowsState(m.windows),
+            miss: quotaMiss(m.windows),
             ...(turn && { turn }),
           };
         });

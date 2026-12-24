@@ -132,13 +132,14 @@ test("limits show on an account's row and on its page", async ({ page }) => {
   await openAccount(page, "limits-oauth");
   const oauth = page.getByRole("region", { name: "Quota" });
   await expect(oauth.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
-  await expect(oauth.locator(".account-read")).toHaveAttribute("title", /Read at \d{1,2}:\d\d/);
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await expect(refresh).toHaveAttribute("title", /last updated .*\d{1,2}:\d\d/);
   const read = page.waitForRequest(
     (r) => r.method() === "GET" && new URL(r.url()).pathname.endsWith("/accounts/limits-oauth/quota"),
   );
-  await oauth.getByRole("button", { name: "Refresh", exact: true }).click();
+  await refresh.click();
   await read;
-  await expect(oauth.locator(".account-read")).toHaveAttribute("title", /Read at \d{1,2}:\d\d/);
+  await expect(oauth.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
 });
 
 test("an account from the settings file leads to it; a signed-in one renews and signs in again", async ({
