@@ -478,12 +478,13 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 			emit(t, cmp.Or(pinPick(req.Pin), WhySession), r.standing(t, now, false).probe)
 		}
 	}
-	for n := range 2 * len(steps) {
-		i, last := n%len(steps), n >= len(steps)
+	for n := range 4 * len(steps) {
+		i, pass := n%len(steps), n/len(steps)
+		yielding, resting := pass%2 == 1, pass >= 2
 		var cands []target
 		checks := map[targetKey]bool{}
 		for _, t := range stepTargetsOf(capable, i) {
-			if ordered[t.key()] || !last && r.state.yields(t.a, t.model, now) {
+			if ordered[t.key()] || !yielding && r.state.yields(t.a, t.model, now) {
 				continue
 			}
 			if st := r.standing(t, now, false); st.free() {
@@ -491,7 +492,7 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 				checks[t.key()] = st.probe
 			}
 		}
-		if !last {
+		if !resting {
 			cands = r.state.awake(cands, now)
 		}
 		key := rotationKey(routedAs, chain, i)
