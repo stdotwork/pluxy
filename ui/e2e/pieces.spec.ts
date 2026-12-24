@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { measureContrast } from "./contrast";
 import { closeSettings, openPanel, openSettings, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore({ pieces: true });
@@ -89,6 +90,7 @@ test("Home shows Secret guard's card and it counts a removed key without a reloa
 test("the test package's good piece shows its stat, the bad one says so, and the rest of Home renders", async ({
   page,
 }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
   await openHome(page);
   const good = piece(page, "test/pieces/good");
   await expect(good).toHaveAttribute("data-state", "ok");
@@ -100,15 +102,23 @@ test("the test package's good piece shows its stat, the bad one says so, and the
   await expect(bad).toContainText("couldn't show this card.");
   await expect(bad).not.toContainText("For the extension's author");
   await expect(bad).not.toContainText("the manifest declares");
-  await expect(bad.getByRole("link", { name: "See why" })).toHaveAttribute(
-    "href",
-    "#/extensions/test/pieces",
-  );
+  const why = bad.getByRole("link", { name: "See why" });
+  await expect(why).toHaveAttribute("href", "#/extensions/test/pieces");
+  const samples = await measureContrast(why);
+  expect(samples).toHaveLength(1);
+  expect(
+    samples[0]?.ratio,
+    "The explanation link must be readable on its warning background",
+  ).toBeGreaterThanOrEqual(4.5);
 
-  await expect(page.locator('[data-part="home-status"]')).toBeVisible();
   await expect(page.locator('[data-part="home-quota"]')).toBeVisible();
-  await expect(page.locator('[data-part="home-activity"]')).toBeVisible();
+  await expect(page.locator('[data-part="home-requests"]')).toBeVisible();
   await expect(guardCard(page)).toHaveAttribute("data-state", "ok");
+
+  const source = good.getByRole("link", { name: "Good piece", exact: true });
+  await expect(source).toBeVisible();
+  await source.press("Enter");
+  await expect(page).toHaveURL(/#\/extensions\/test\/pieces$/);
 });
 
 test("See why on the bad card opens the extension's page, which says why for its author", async ({
@@ -126,7 +136,7 @@ test("See why on the bad card opens the extension's page, which says why for its
   await expect(bad.getByRole("link", { name: "See why" })).toHaveCount(0);
 });
 
-test("removing Secret guard leaves a greyed suggestion and Install fills the card again, without a reload", async ({
+test("removing Secret guard offers it in suggestions and Install fills the card again, without a reload", async ({
   page,
 }) => {
   await openHome(page);
@@ -154,7 +164,7 @@ test("removing Secret guard leaves a greyed suggestion and Install fills the car
   expect(installed).toMatchObject({ id: GUARD, enabled: true });
 });
 
-test("Suggest extensions off hides the greyed cards on Home and on brings them back", async ({ page }) => {
+test("Suggest extensions off hides suggestions on Home and on brings them back", async ({ page }) => {
   await openHome(page);
   await expect(guardCard(page)).toBeVisible();
   await removeGuard();

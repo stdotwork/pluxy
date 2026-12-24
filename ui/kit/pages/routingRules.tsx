@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigDocument } from "../api/config";
 import type { CoreSettings } from "../api/settings";
+import { Select } from "../base";
 import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { SettingRow, useSetting } from "../parts";
@@ -119,7 +120,7 @@ export function StrategyRule(props: RuleProps) {
   const info = useSettingInfo(def.key);
   const { save, saved } = useSave(props.settings, props.reload);
   const { api } = useKit();
-  const listed = useLoad(api.routingStrategies);
+  const listed = useLoad("strategies", api.routingStrategies);
   const selected = String(settingAt(props.settings, def.key));
   const s = useSetting<string>(selected, (value) => save(def.key, value));
   const options = withPackageStrategies(strategies(), listed.data, selected);
@@ -134,18 +135,12 @@ export function StrategyRule(props: RuleProps) {
         disabled={lockedBecause(info, props.format)}
       >
         <span class="routing-control-wrap">
-          <select
-            data-slot="select-trigger"
-            aria-label={words.name}
+          <Select
+            label={words.name}
             value={s.value}
-            onChange={(e) => s.set(e.currentTarget.value)}
-          >
-            {options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+            options={options.map((o) => ({ value: o.value, label: o.label }))}
+            onChange={(value) => void s.set(value)}
+          />
           <SavedTick shown={saved && !s.saving && !s.error} />
         </span>
       </SettingRow>

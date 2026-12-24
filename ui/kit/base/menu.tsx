@@ -1,0 +1,155 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Icon, type IconName } from "../icons";
+import { type Placement, place } from "./popover";
+
+export interface MenuItem {
+  label: string;
+  onSelect: () => unknown;
+  icon?: IconName;
+  danger?: boolean;
+  disabled?: boolean;
+  describedBy?: string;
+}
+
+type Focus = "first" | "last";
+
+export function MenuButton(props: { label: string; items: readonly MenuItem[]; icon?: IconName }) {
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<Placement | undefined>(undefined);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const target = useRef<Focus>("first");
+  const id = useId();
+
+  const items = () =>
+    [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].filter(
+      (b) => !b.disabled,
+    );
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) trigger.current?.focus();
+  };
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setAt(undefined);
+      return;
+    }
+    list.current?.showPopover?.();
+    const measure = () => {
+      const a = trigger.current?.getBoundingClientRect();
+      const p = list.current?.getBoundingClientRect();
+      if (!a || !p) return;
+      const spot = place(a, p, { width: window.innerWidth, height: window.innerHeight });
+      const left = Math.min(Math.max(8, a.right - p.width), window.innerWidth - 8 - p.width);
+      setAt({ ...spot, left });
+    };
+    measure();
+    const found = items();
+    (target.current === "last" ? found[found.length - 1] : found[0])?.focus();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const hit = e.target instanceof Node ? e.target : null;
+      if (list.current?.contains(hit) || trigger.current?.contains(hit)) return;
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [open]);
+
+  const openAt = (focus: Focus) => {
+    target.current = focus;
+    setOpen(true);
+  };
+
+  const onListKey = (e: KeyboardEvent) => {
+    const found = items();
+    const here = found.findIndex((b) => b === document.activeElement);
+    const move = (to: number) => {
+      e.preventDefault();
+      found[(to + found.length) % found.length]?.focus();
+    };
+    if (e.key === "ArrowDown") return move(here + 1);
+    if (e.key === "ArrowUp") return move(here < 0 ? found.length - 1 : here - 1);
+    if (e.key === "Home") return move(0);
+    if (e.key === "End") return move(found.length - 1);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close(true);
+      return;
+    }
+    if (e.key === "Tab") close(false);
+  };
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        class="b-button b-menu-trigger"
+        data-part="menu-button"
+        data-slot="button"
+        data-variant="ghost"
+        data-size="small"
+        data-icon-only=""
+        aria-haspopup="menu"
+        aria-expanded={open ? "true" : "false"}
+        aria-controls={open ? id : undefined}
+        aria-label={props.label}
+        onClick={() => (open ? close(false) : openAt("first"))}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          e.preventDefault();
+          openAt(e.key === "ArrowUp" ? "last" : "first");
+        }}
+      >
+        <Icon name={props.icon ?? "more"} size={16} />
+      </button>
+      {open && (
+        <div
+          ref={list}
+          id={id}
+          class="b-menu b-glass"
+          data-part="menu"
+          popover="manual"
+          role="menu"
+          tabIndex={-1}
+          aria-label={props.label}
+          data-side={at?.side}
+          data-placed={at ? "" : undefined}
+          style={at ? { top: `${at.top}px`, left: `${at.left}px` } : undefined}
+          onKeyDown={onListKey}
+        >
+          {props.items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              class="b-menu-item"
+              data-part="menu-item"
+              data-tone={item.danger ? "danger" : undefined}
+              disabled={item.disabled}
+              aria-describedby={item.describedBy}
+              onClick={() => {
+                close(true);
+                item.onSelect();
+              }}
+            >
+              {item.icon && <Icon name={item.icon} size={14} />}
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

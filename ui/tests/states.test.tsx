@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { renderToString } from "preact-render-to-string";
 import type { Account } from "../kit/api";
-import { accountCondition, conditionState, conditionUnchecked, conditionWord, GroupMark } from "../kit/parts";
+import { accountCondition, conditionState, conditionUnchecked, conditionWord } from "../kit/parts";
 import { stateText, stateTone } from "../kit/states";
 
 function coreStates(file: string, prefix: string): string[] {
@@ -111,13 +110,6 @@ test("an account's condition word: turned off first, then what keeps requests aw
   expect(tone({ state: "reauth_required" })).toBe("danger");
   expect(tone({}, new Set(["test/other"]))).toBe("danger");
   expect(tone({ disabled: true })).toBe("muted");
-  const mark = (fields: Partial<Account>, running?: ReadonlySet<string>) =>
-    renderToString(<GroupMark c={accountCondition(account(fields), running)} />);
-  expect(mark({}, new Set(["test/other"]))).toContain('data-group="needs"');
-  expect(mark({}, new Set(["test/other"]))).toContain('aria-label="Provider stopped"');
-  expect(mark({ cooldowns: [{ scope: "model", model: "m", kind: "rate_limit", until: later }] })).toContain(
-    'data-group="serving"',
-  );
 });
 
 test("while the status is not read, a condition that waits on it is not settled", () => {
@@ -141,7 +133,4 @@ test("while the status is not read, a condition that waits on it is not settled"
   expect(unchecked({ disabled: true })).toBe(false);
   expect(unchecked({ state: "reauth_required" })).toBe(false);
   expect(unchecked({ health: { state: "broken" }, extension: undefined })).toBe(false);
-  const mark = renderToString(<GroupMark c={accountCondition(account({}))} unchecked />);
-  expect(mark).toContain('data-group="unchecked"');
-  expect(mark).toContain('aria-label="Not checked"');
 });
