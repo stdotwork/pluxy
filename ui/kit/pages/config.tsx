@@ -5,6 +5,7 @@ import { useHosted } from "../hosted";
 import { splitHash } from "../nav";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import { guardLeave, type PageDef } from "../shell";
 import { Button, Notice, PageHead, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
@@ -61,10 +62,14 @@ export function ConfigPage() {
   const [busy, setBusy] = useState(false);
   const [leave, setLeave] = useState<{ run: () => void }>();
   const [saves, setSaves] = useState(0);
+  const [refreshAsk, setRefreshAsk] = useState<{ run: () => void }>();
+  const [refreshes, setRefreshes] = useState(0);
   const doc = file.phase === "ready" ? file.doc : undefined;
   const dirty = !!doc && doc.content !== text;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  const textRef = useRef(text);
+  textRef.current = text;
   const live = useRef(true);
   useEffect(
     () => () => {
@@ -73,32 +78,51 @@ export function ConfigPage() {
     [],
   );
 
-  const loadFile = async (keepEdits = false) => {
-    if (!keepEdits) setFile({ phase: "loading" });
+  const loadFile = async (how: "open" | "keepEdits" | "refresh" = "open"): Promise<boolean> => {
+    if (how === "open") setFile({ phase: "loading" });
+    const asked = textRef.current;
     const r = await api.config();
-    if (!live.current) return;
-    if (r.status === 401) return unauthorized();
+    if (!live.current) return false;
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
     if (r.status === 422 || r.error?.code === "invalid_config") {
       setFile({ phase: "broken", error: fileError(r.error?.message ?? "") });
-    } else if (keepEdits && dirtyRef.current) {
-      return;
-    } else if (r.status >= 200 && r.status < 300 && r.body) {
+      return true;
+    }
+    if (how === "keepEdits" && dirtyRef.current) return true;
+    if (how === "refresh" && doc && textRef.current !== asked) return r.body?.content === doc.content;
+    if (r.status >= 200 && r.status < 300 && r.body) {
       const ready = readyFile(r.body);
       setFile(ready);
       setText(ready.doc.content);
-    } else {
-      setFile({ phase: "failed", error: problem(r) ?? "" });
+      if (how === "refresh") setRefreshes((n) => n + 1);
+      return true;
     }
+    if (how === "open" || !doc) setFile({ phase: "failed", error: problem(r) ?? "" });
+    return false;
   };
-  const loadStatus = async () => {
+  const loadStatus = async (): Promise<boolean> => {
     const r = await api.status();
-    if (!live.current || !r.body) return;
+    if (!live.current || !r.body) return false;
     const { desired, active } = r.body;
     setNotInUse(desired.revision !== active.revision && desired.error ? desired.error : undefined);
+    return true;
   };
   const loadAll = () => Promise.all([loadFile(), loadStatus()]);
+  usePageRefresh({
+    disabled: busy,
+    asks: (go) => {
+      if (!dirtyRef.current) return false;
+      setRefreshAsk({ run: go });
+      return true;
+    },
+  });
+  useRefreshSource("settingsFile", () => loadFile("refresh"));
+  useRefreshSource("status", loadStatus);
   const refused = () => {
-    void loadFile(true);
+    void loadFile("keepEdits");
     void loadStatus();
   };
 
@@ -170,6 +194,7 @@ export function ConfigPage() {
           />
         ) : file.phase === "ready" ? (
           <ConfigSource
+            key={refreshes}
             busy={busy}
             setBusy={setBusy}
             base={file.doc}
@@ -177,10 +202,6 @@ export function ConfigPage() {
             account={account}
             text={text}
             setText={setText}
-            reload={() => {
-              void loadFile();
-              void loadStatus();
-            }}
             refused={refused}
             saved={(current) => {
               const ready = readyFile(current);
@@ -198,10 +219,26 @@ export function ConfigPage() {
             busy={busy}
             setBusy={setBusy}
             restored={() => {
-              void loadFile(true);
+              void loadFile("keepEdits");
               void loadStatus();
             }}
           />
+        )}
+        {refreshAsk && (
+          <ConfigDialog title={t("refreshQuestion")} close={() => setRefreshAsk(undefined)}>
+            <div class="actions">
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setRefreshAsk(undefined);
+                  refreshAsk.run();
+                }}
+              >
+                {t("refresh")}
+              </Button>
+              <Button onClick={() => setRefreshAsk(undefined)}>{t("cancel")}</Button>
+            </div>
+          </ConfigDialog>
         )}
         {leave && (
           <ConfigDialog title={t("leaveQuestion")} close={() => setLeave(undefined)}>

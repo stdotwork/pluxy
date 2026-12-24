@@ -52,7 +52,9 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
   const quotaCheck = checksSubscriptionQuota(a);
   const ids = [...accountIdentities(a), a.id];
   const owner = accountIdentities(a);
-  const models = useLoad(() => (a.disabled ? Promise.resolve(NO_MODELS) : api.accountModels(a.id)));
+  const models = useLoad("accountModels", () =>
+    a.disabled ? Promise.resolve(NO_MODELS) : api.accountModels(a.id),
+  );
   const changed = `${a.version ?? ""}/${a.updated_at ?? ""}/${a.disabled ? "off" : "on"}`;
   const seen = useRef(changed);
   useEffect(() => {

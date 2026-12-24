@@ -24,11 +24,13 @@ import {
   useWindows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
+import { type RefreshOutcome, unreadParts, usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { formatTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll } from "../ui";
 import {
+  failedReads,
   groupAccounts,
   noAccountsTitle,
   providersOf,
@@ -116,7 +118,7 @@ const PARTS: readonly Part[] = ["accounts", "status", "week", "failed", "latest"
 function useRound() {
   const { api, unauthorized } = useKit();
   const [round, setRound] = useState<Round>(LOADING);
-  const inflight = useRef<Promise<void>>(undefined);
+  const inflight = useRef<Promise<RefreshOutcome>>(undefined);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -124,26 +126,33 @@ function useRound() {
       live.current = false;
     };
   }, []);
-  const asked = useRef<Record<Part, number>>({ accounts: 0, status: 0, week: 0, failed: 0, latest: 0 });
+  const asked = useRef<Partial<Record<Part, Promise<boolean>>>>({});
   const readParts = useCallback(
-    async (parts: readonly Part[]): Promise<void> => {
+    async (parts: readonly Part[]): Promise<RefreshOutcome> => {
       let refused = false;
-      const read = async <T,>(
+      const read = <T,>(
         part: Part,
         ask: () => Promise<Reply<T>>,
         update: (prev: Round, r: Reply<T>) => Partial<Round>,
-      ) => {
-        if (!parts.includes(part)) return;
-        const mine = ++asked.current[part];
-        const reply = await answerWithin(ask(), READ_MS, t("readLate")).catch(unreachable);
-        if (!live.current || refused || mine !== asked.current[part]) return;
-        if (reply.status === 401) {
-          refused = true;
-          return unauthorized();
-        }
-        setRound((prev) => ({ ...prev, ...update(prev, reply) }));
+      ): Promise<boolean> => {
+        if (!parts.includes(part)) return Promise.resolve(true);
+        const answer = answerWithin(ask(), READ_MS, t("readLate")).catch(unreachable);
+        const mine: Promise<boolean> = answer.then((reply) => {
+          if (!live.current || refused) return false;
+          const newest = asked.current[part];
+          if (newest && newest !== mine) return newest;
+          if (reply.status === 401) {
+            refused = true;
+            unauthorized();
+            return false;
+          }
+          setRound((prev) => ({ ...prev, ...update(prev, reply) }));
+          return problem(reply) === undefined;
+        });
+        asked.current[part] = mine;
+        return mine;
       };
-      await Promise.all([
+      const [accounts, status, week, failed, latest] = await Promise.all([
         read("accounts", api.accounts, (prev, r) => ({
           accounts: settle(prev.accounts, r, (b) => b.accounts ?? []),
         })),
@@ -166,10 +175,13 @@ function useRound() {
           }),
         ),
       ]);
+      const unread = unreadParts({ accounts, status, week, failed, latest });
+      answered(unread, parts);
+      return unread;
     },
     [api, unauthorized],
   );
-  const run = useCallback((): Promise<void> => {
+  const run = useCallback((): Promise<RefreshOutcome> => {
     if (inflight.current) return inflight.current;
     setRound((prev) => ({
       ...prev,
@@ -184,8 +196,13 @@ function useRound() {
   }, [readParts]);
   const again = useCallback(async () => {
     await inflight.current;
-    if (live.current) await run();
+    return live.current && (await run());
   }, [run]);
+  const answered = useRefreshSource("accounts", async (progress) => {
+    await inflight.current;
+    progress();
+    return again();
+  });
   useEffect(() => {
     void run();
   }, [run]);
@@ -235,46 +252,32 @@ function useOnce() {
   const [keys, setKeys] = useState<ClientKey[]>();
   const [packages, setPackages] = useState<Package[]>();
   const [settings, setSettings] = useState<CoreSettings>();
-  const [settingsRead, setSettingsRead] = useState(0);
-  const [packagesRead, setPackagesRead] = useState(0);
+  const live = useRef(true);
+  const read = useCallback(async <T,>(request: Promise<Reply<T>>, take: (body: T | undefined) => void) => {
+    const reply = await request;
+    const ok = problem(reply) === undefined;
+    if (live.current && ok) take(reply.body);
+    return ok;
+  }, []);
+  const readSettings = useCallback(() => read(api.coreSettings(), setSettings), [api, read]);
+  const readPackages = useCallback(
+    () => read(api.packages(), (body) => setPackages(body?.packages)),
+    [api, read],
+  );
+  const readSetup = useCallback(() => read(api.setup(), setSetup), [api, read]);
+  const readKeys = useCallback(() => read(api.clientKeys(), (body) => setKeys(body?.keys)), [api, read]);
   useEffect(() => {
-    let live = true;
-    api.coreSettings().then((r) => {
-      if (live && problem(r) === undefined) setSettings(r.body);
-    });
+    live.current = true;
+    for (const readOne of [readSettings, readPackages, readSetup, readKeys]) void readOne();
     return () => {
-      live = false;
+      live.current = false;
     };
-  }, [api, settingsRead]);
-  useEffect(() => {
-    let live = true;
-    api.packages().then((r) => {
-      if (live && problem(r) === undefined) setPackages(r.body?.packages);
-    });
-    return () => {
-      live = false;
-    };
-  }, [api, packagesRead]);
-  useEffect(() => {
-    let live = true;
-    api.setup().then((r) => {
-      if (live && problem(r) === undefined) setSetup(r.body);
-    });
-    api.clientKeys().then((r) => {
-      if (live && problem(r) === undefined) setKeys(r.body?.keys);
-    });
-    return () => {
-      live = false;
-    };
-  }, [api]);
-  return {
-    setup,
-    keys,
-    packages,
-    settings,
-    readSettings: () => setSettingsRead((n) => n + 1),
-    readPackages: () => setPackagesRead((n) => n + 1),
-  };
+  }, [readSettings, readPackages, readSetup, readKeys]);
+  useRefreshSource("settings", readSettings);
+  useRefreshSource("packages", readPackages);
+  useRefreshSource("setup", readSetup);
+  useRefreshSource("keys", readKeys);
+  return { setup, keys, packages, settings, readSettings, readPackages };
 }
 
 function Skeleton() {
@@ -406,8 +409,8 @@ export function HomePage() {
       ...grouped.unchecked,
     ],
     running,
-    0,
   );
+  usePageRefresh();
 
   const fix = useFix(() => {
     readPackages();
@@ -478,7 +481,8 @@ export function HomePage() {
     week: record?.enabled ? { total: record.total_requests, failed: record.failure_count } : undefined,
     now,
   });
-  const stale = staleOf([accounts, status, week, failed, latest]);
+  const reads = { accounts, status, week, failed, latest };
+  const stale = staleOf(Object.values(reads));
   const config = status.data;
   const refusedConfig =
     config && config.desired.revision !== config.active.revision ? config.desired : undefined;
@@ -490,7 +494,7 @@ export function HomePage() {
       <SetupLaterCard />
       <div class="home" data-stale={stale ? "" : undefined}>
         {stale ? (
-          <StaleNotice at={stale.at} error={stale.error} onRetry={again} />
+          <StaleNotice of={failedReads(reads)} at={stale.at} error={stale.error} onRetry={again} />
         ) : (
           refusedConfig &&
           config && (

@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Info, StateChip } from "../../ui/kit/base";
 import { canDo, type Trust, trustAbout } from "../../ui/kit/extensions/catalog";
 import { TrustBadge } from "../../ui/kit/extensions/look";
-import { Phases, RefreshButton } from "../../ui/kit/parts";
+import { Phases } from "../../ui/kit/parts";
+import { usePageRefresh } from "../../ui/kit/refresh";
 import type { PageDef } from "../../ui/kit/shell";
 import { strings } from "../../ui/kit/strings";
 import {
@@ -182,7 +183,7 @@ function technicalFacts(r: DeviceRelease, p: DevicePackage): [string, ComponentC
 
 function Files(props: { p: DevicePackage }) {
   const { p } = props;
-  const grants = useLoad(access.list);
+  const grants = useLoad("appAccess", access.list);
   const act = useAction(grants.reload);
   const signer = p.active.signer?.access ? p.active.signer : null;
   if (p.active.declared.length === 0) return null;
@@ -437,8 +438,9 @@ function Available(props: {
 }
 
 export function DevicePage(props: { onChanged: () => void }) {
-  const catalog = useLoad(device.list);
-  const registries = useLoad(device.registries);
+  usePageRefresh();
+  const catalog = useLoad("appExtensions", device.list);
+  const registries = useLoad("registries", device.registries);
   const [selected, setSelected] = useState<string>();
   const changed = () => {
     catalog.reload();
@@ -453,22 +455,13 @@ export function DevicePage(props: { onChanged: () => void }) {
       <PageHead
         title={t("title")}
         actions={
-          <>
-            <RefreshButton
-              onClick={() => {
-                catalog.reload();
-                registries.reload();
-              }}
-              disabled={catalog.loading || registries.loading}
-            />
-            <Button
-              variant="primary"
-              disabled={file.busy}
-              onClick={() => file.run(askFirst(device.installFile))}
-            >
-              {t("installFile")}
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            disabled={file.busy}
+            onClick={() => file.run(askFirst(device.installFile))}
+          >
+            {t("installFile")}
+          </Button>
         }
       />
       <Phases

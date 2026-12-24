@@ -8,6 +8,7 @@ import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
 import { forgetWindows } from "../kit/parts";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 afterEach(() => {
@@ -114,7 +115,13 @@ async function mount(answers: Answers = {}, view: "order" | "rules" = "order") {
   } as unknown as Kit;
   const page = await mountIn(
     <KitContext.Provider value={kit}>
-      {view === "rules" ? <RoutingRulesPage /> : <RoutingPage />}
+      {view === "rules" ? (
+        <RoutingRulesPage />
+      ) : (
+        <RefreshFrame>
+          <RoutingPage />
+        </RefreshFrame>
+      )}
     </KitContext.Provider>,
   );
   const changes = () => calls.filter((c) => c.method !== "GET").map((c) => ({ ...c }));
@@ -1199,7 +1206,12 @@ test("editing an existing fallback opens the editor inline inside its row and re
   expect(all(fallback, "form").filter((n) => attr(n, "data-part") === "fallback-editor")).toHaveLength(1);
 });
 
-test("a failed refresh over loaded data keeps the page under the stale notice", async () => {
+const refreshNotices = (root: FakeNode) =>
+  all(root, "div")
+    .filter((n) => attr(n, "data-part") === "refresh-notice")
+    .map((n) => n.textContent);
+
+test("a failed refresh over loaded data keeps the page under the notice of what failed", async () => {
   let failAccounts = false;
   const page = await mount();
   expect(page.text()).toContain("Claude");
@@ -1233,7 +1245,9 @@ test("a failed refresh over loaded data keeps the page under the stale notice", 
   } as unknown as Kit;
   const live = await mountIn(
     <KitContext.Provider value={kit}>
-      <RoutingPage />
+      <RefreshFrame>
+        <RoutingPage />
+      </RefreshFrame>
     </KitContext.Provider>,
   );
   expect(callsBefore).toBeGreaterThan(0);
@@ -1243,11 +1257,12 @@ test("a failed refresh over loaded data keeps the page under the stale notice", 
     button(live.root, "Refresh").dispatchEvent(new Event("click"));
   });
   await settle();
-  expect(live.text().match(/Could not refresh\./g)).toHaveLength(1);
+  expect(refreshNotices(live.root)).toEqual([expect.stringMatching(/^Could not refresh accounts\./)]);
+  expect(live.text()).not.toContain("Could not refresh. Showing");
   expect(live.text()).toContain("a1");
 });
 
-test("one failed refresh across every read shows one stale notice, keeps an empty fallback list, and Try again reloads everything including limits", async () => {
+test("one failed refresh across every read shows one notice, keeps an empty fallback list, and Try again reloads everything including limits", async () => {
   let failRefresh = false;
   const calls: string[] = [];
   const base: Record<string, Answer> = {
@@ -1291,7 +1306,9 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
   } as unknown as Kit;
   const live = await mountIn(
     <KitContext.Provider value={kit}>
-      <RoutingPage />
+      <RefreshFrame>
+        <RoutingPage />
+      </RefreshFrame>
     </KitContext.Provider>,
   );
   expect(live.text()).toContain("a1");
@@ -1302,7 +1319,8 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
     button(live.root, "Refresh").dispatchEvent(new Event("click"));
   });
   await settle();
-  expect(live.text().match(/Could not refresh\./g)).toHaveLength(1);
+  expect(refreshNotices(live.root)).toEqual([expect.stringMatching(/^Could not refresh accounts, /)]);
+  expect(live.text()).not.toContain("Could not refresh. Showing");
   expect(all(live.root, "button").filter((b) => b.textContent === "Try again")).toHaveLength(1);
   expect(live.text()).toContain("a1");
   expect(live.text()).toContain("claude-opus-4-7");
@@ -1324,7 +1342,7 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
   ]) {
     expect(calls).toContain(path);
   }
-  expect(live.text()).not.toContain("Could not refresh.");
+  expect(live.text()).not.toContain("Could not refresh");
 
   base["GET /chains"] = ok({ chains: [] });
   await act(async () => {
@@ -1337,7 +1355,8 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
     button(live.root, "Refresh").dispatchEvent(new Event("click"));
   });
   await settle();
-  expect(live.text().match(/Could not refresh\./g)).toHaveLength(1);
+  expect(refreshNotices(live.root)).toEqual([expect.stringMatching(/^Could not refresh accounts, /)]);
+  expect(live.text()).not.toContain("Could not refresh. Showing");
   expect(live.text()).toContain("No fallbacks yet.");
   expect(live.text()).not.toContain("Could not read the fallbacks.");
 });

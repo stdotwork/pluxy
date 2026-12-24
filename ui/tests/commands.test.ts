@@ -351,13 +351,14 @@ describe("the shortcut list", () => {
 
   test("lists the menu, the list itself and every G shortcut the menu shows, in the menu's own words", () => {
     const rows = shortcutRows(pages, false);
-    expect(rows.slice(0, 2).map((r) => [r.label, r.keys, r.sequence])).toEqual([
+    expect(rows.slice(0, 3).map((r) => [r.label, r.keys, r.sequence])).toEqual([
       ["Search pluxy and run actions", ["Ctrl", "K"], false],
+      ["Refresh this page", ["R"], false],
       ["Show keyboard shortcuts", ["?"], false],
     ]);
     const fromMenu = pages.flatMap((c) => (c.shortcut ? [[c.label, c.shortcut]] : []));
-    expect(rows.slice(2).map((r) => [r.label.replace("Go to ", ""), r.keys])).toEqual(fromMenu);
-    expect(rows.slice(2).every((r) => r.sequence)).toBe(true);
+    expect(rows.slice(3).map((r) => [r.label.replace("Go to ", ""), r.keys])).toEqual(fromMenu);
+    expect(rows.slice(3).every((r) => r.sequence)).toBe(true);
     expect(rows.map((r) => r.keys.join(" ")).join("|")).toContain("G R");
   });
 

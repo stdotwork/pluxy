@@ -191,7 +191,7 @@ export function addonState(catalog: DeviceCatalog | undefined, pkg: string): Add
 }
 
 function useCatalog() {
-  const catalog = useLoad(() => device.list().then(plainReply));
+  const catalog = useLoad("appExtensions", () => device.list().then(plainReply));
   useDeviceChanged(catalog.reload);
   const unread = catalog.phase === "failed";
   return { catalog, data: unread ? undefined : catalog.data, unread, again: unread && !!catalog.data };
@@ -314,14 +314,14 @@ export function useToolSetup<P extends ToolPreview>(o: {
     connectionGet().then(setConn, () => setConn(null));
   }, []);
   const core = conn?.signed_in ? conn.target : undefined;
-  const secrets = useLoad(() => nativeReply<{ secrets?: Secret[] }>("vault_secrets"));
+  const secrets = useLoad("secrets", () => nativeReply<{ secrets?: Secret[] }>("vault_secrets"));
   const [chosen, setChosen] = useState("");
   const [made, setMade] = useState<Secret>();
   const listed = secrets.data?.secrets;
   const known = made && !listed?.some((k) => k.id === made.id) ? [...(listed ?? []), made] : listed;
   const keys = usableKeys(o.pkg, core, known);
   const key = keyFor(o.pkg, core, known, chosen);
-  const served = useLoad(() => api.servedModels());
+  const served = useLoad("models", () => api.servedModels());
   const [scan, setScan] = useState<SetupClient>();
   const [scanAgain, setScanAgain] = useState(0);
   const rescan = () => setScanAgain((n) => n + 1);
@@ -1197,8 +1197,10 @@ export function useStart(o: {
   const [override, setOverride] = useState("");
   const [terminal, setTerminal] = useState("automatic");
   const on = s.launcher === "on";
-  const state = useLoad(() => nativeReply<{ history: Record<string, string[]> }>("launcher_state"));
-  const terminals = useLoad(() =>
+  const state = useLoad("launcher", () =>
+    nativeReply<{ history: Record<string, string[]> }>("launcher_state"),
+  );
+  const terminals = useLoad("terminals", () =>
     nativeReply<{ terminals: { id: string; label: string }[] }>("launcher_terminals"),
   );
   useDeviceChanged(terminals.reload);

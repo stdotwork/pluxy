@@ -26,9 +26,8 @@ const open = async (page: Page) => {
   await expect(rows(page).first()).toBeVisible();
 };
 
-test("a request shows at the top as it finishes, and the page has no Refresh button", async ({ page }) => {
+test("a request shows at the top as it finishes, without Refresh", async ({ page }) => {
   await open(page);
-  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
   await send("gpt-demo-mini");
   await expect(rows(page).first()).toContainText("gpt-demo-mini");
   await send("claude-demo-haiku");

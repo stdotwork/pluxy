@@ -121,7 +121,7 @@ function NewLaunch(props: { state: State; done: () => void }) {
   const [cwd, setCwd] = useState("");
   const [terminal, setTerminal] = useState("automatic");
   const [lifetime, setLifetime] = useState<"detached" | "managed">("detached");
-  const terminals = useLoad(launcher.terminals);
+  const terminals = useLoad("terminals", launcher.terminals);
   const action = useAction(props.done);
   const name = client.trim() || baseName(program);
   const recent = props.state.history[name] ?? [];
@@ -294,8 +294,8 @@ function NoticeSetting(props: { s: State; reload: () => void }) {
 }
 
 export function LauncherPage() {
-  const state = useLoad(launcher.state);
-  const runtimes = useLoad(launcher.runtimes);
+  const state = useLoad("launcher", launcher.state);
+  const runtimes = useLoad("launcher", launcher.runtimes);
   const action = useAction(state.reload);
   const started = () => {
     state.reload();

@@ -42,7 +42,7 @@ export function NoServeHelp(props: {
   editable: (account: string) => boolean;
 }) {
   const { api } = useKit();
-  const served = useLoad(api.servedModels);
+  const served = useLoad("models", api.servedModels);
   if (served.phase === "loading") return <p class="muted">{t("loading")}</p>;
   const rows = modelsByAccount(served.data?.models ?? []);
   if (served.data && rows.length === 0) {

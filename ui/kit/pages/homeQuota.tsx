@@ -1,7 +1,7 @@
 import type { Account } from "../api";
 import { clockText, Meter } from "../base";
 import { Icon } from "../icons";
-import { billingWord, ProviderMark } from "../parts";
+import { billingWord, ProviderMark, QuotaMissed, quotaMiss } from "../parts";
 import { strings } from "../strings";
 import { providerAccountsHash } from "./accounts.helpers";
 import { glanceOf, type Provider, type ProviderGlance, type Seat, type Seats, seatsOf } from "./home.helpers";
@@ -33,6 +33,7 @@ function SeatLine(props: { seat: Seat; model?: string; now: number }) {
       data-part="home-account"
       data-condition={member.condition.kind}
       data-turn={seat.turn}
+      data-stale={quotaMiss(member.windows) ? "" : undefined}
     >
       <span class="hq-seat-head">
         <span class="hq-seat-name" title={member.name}>
@@ -59,6 +60,7 @@ function SeatLine(props: { seat: Seat; model?: string; now: number }) {
           )}
         </span>
       )}
+      <QuotaMissed miss={quotaMiss(member.windows)} now={now} ids={[member.name]} />
     </span>
   );
 }
