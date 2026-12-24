@@ -402,6 +402,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--s) calc(var(--s) * 4);
+    padding: calc(var(--s) * 3) calc(var(--s) * 4);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
   }

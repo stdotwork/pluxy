@@ -456,9 +456,9 @@ const fullList = ["/accounts", "/chains", "/packages", "/status", weekPath];
 
 test("a quiet stream leaves the list alone, but silent changes still get a fresh snapshot", async () => {
   const page = await followingAccounts();
-  await advance(30_000);
+  for (let poll = 0; poll < 3; poll++) await advance(10_000);
   expect(page.paths()).toEqual([]);
-  await advance(30_000);
+  for (let poll = 0; poll < 3; poll++) await advance(10_000);
   expect(page.paths()).toEqual(fullList);
 });
 
