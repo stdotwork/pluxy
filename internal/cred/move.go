@@ -121,12 +121,21 @@ func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) erro
 		if cur.Home != "" || cur.Moving == nil || cur.Moving.Move != move {
 			return moveEnded(id)
 		}
-		if lease == nil || cur.Moving.Home != m.leaseHome || protocol.LeaseProblem(&cur.Credential, lease) != "" {
+		if cur.Moving.Home != m.leaseHome {
 			return m.FinishMove(id, move)
+		}
+		if lease == nil || protocol.LeaseProblem(&cur.Credential, lease) != "" {
+			if as == id {
+				return m.FinishMove(id, move)
+			}
+			lease = ranOutLease(cur.Credential.Kind)
 		}
 		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.Home, r.Credential = cur.Moving.Home, *lease
-			r.Moving, r.Renewing, r.MovedFrom = nil, nil, nil
+			r.Moving, r.Renewing, r.MovedFrom, r.EarlierMoves = nil, nil, nil, nil
+			if as != id {
+				r.HomeID = as
+			}
 		})
 		if errors.Is(err, ErrStale) {
 			continue
@@ -144,6 +153,10 @@ func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) erro
 		m.credentialChanged(id)
 		return nil
 	}
+}
+
+func ranOutLease(kind string) *protocol.Credential {
+	return &protocol.Credential{Kind: kind, ExpiresAt: 1}
 }
 
 func (m *Manager) AwaitsLease(id string) bool {
@@ -277,7 +290,7 @@ func (m *Manager) acceptMove(device, move string, r Record, state movedSignIn) (
 	rec := r
 	rec.Home, rec.Account, rec.Moving, rec.Renewing = "", a, nil, nil
 	rec.State, rec.Reason, rec.Disabled = StateActive, "", false
-	rec.MovedFrom = &MovedFrom{Device: device, Move: move, At: m.now().UTC()}
+	rec.MovedFrom, rec.EarlierMoves = &MovedFrom{Device: device, Move: move, At: m.now().UTC()}, nil
 	next, err := m.store.Create(rec)
 	if err != nil {
 		return "", false, err
@@ -321,7 +334,7 @@ func (m *Manager) joinMove(device, move, id string, r Record, state movedSignIn)
 		}
 		take := !cur.Usable() || state == movedRenews
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(x *Record) {
-			x.MovedFrom = &MovedFrom{Device: device, Move: move, At: m.now().UTC()}
+			x.takeMove(MovedFrom{Device: device, Move: move, At: m.now().UTC()})
 			if take {
 				x.take(&protocol.Grant{Credential: &r.Credential, Identity: r.Identity, Label: r.ProviderLabel})
 				x.IssuedAt, x.FromFile = r.IssuedAt, r.FromFile
@@ -382,7 +395,7 @@ func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error
 		step := takeStep{kind: takeNew, id: r.ID, rec: r}
 		if i := slices.IndexFunc(own, func(s Record) bool { return same(s.ID) && !gone(s) }); i >= 0 {
 			s := own[i]
-			ownSignIn := s.Home == "" && s.Moving == nil && s.Extension == r.Extension
+			ownSignIn := s.Home == "" && s.Extension == r.Extension
 			backup := m.store.Viewed(r)
 			switch {
 			case backup.endsMoveOf(s):
@@ -481,10 +494,11 @@ func (r Record) endsMoveOf(s Record) bool {
 	if s.Home != "" || s.Moving == nil || s.Extension != r.Extension {
 		return false
 	}
-	if r.MovedFrom != nil && r.MovedFrom.Move == s.Moving.Move {
-		return true
-	}
-	return r.Usable() && sameUser(s, r)
+	return r.tookMove(s.Moving.Move) || r.Usable() && sameRefreshToken(s.Credential, r.Credential)
+}
+
+func sameRefreshToken(a, b protocol.Credential) bool {
+	return a.RefreshToken != "" && a.RefreshToken == b.RefreshToken
 }
 
 func sameUser(own, backup Record) bool {

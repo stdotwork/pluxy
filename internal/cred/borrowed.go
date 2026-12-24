@@ -76,7 +76,7 @@ func (m *Manager) askForLease(ctx context.Context, rec Record, version uint64) b
 	ask, arrived := m.askHome, m.leaseCh
 	m.mu.Unlock()
 	m.changed()
-	if ask == nil || !ask(rec.ID) {
+	if ask == nil || !ask(rec.idAtHome()) {
 		return false
 	}
 	t := time.NewTimer(askWait)
@@ -114,7 +114,7 @@ func (m *Manager) AskAgain() {
 	}
 	for _, id := range ids {
 		if rec, ok := m.store.Get(id); ok && rec.Home != "" {
-			ask(id)
+			ask(rec.idAtHome())
 		}
 	}
 }
