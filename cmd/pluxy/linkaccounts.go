@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -47,13 +46,10 @@ const (
 var (
 	errNotAsked = errors.New("this pluxy was not asked to give it")
 	errRelinked = errors.New("this pluxy was unlinked and linked to that home again after it was chosen, so it was not sent: run this command again to give it")
-	errEdited   = errors.New("it changed on this computer after it was chosen, and this older pluxy cannot say whether it is still the same sign-in, so it was not sent: run this command again to give it as it is now")
+	errOlder    = errors.New("the core here is older than this command and cannot check that it sends the very sign-in chosen, to the home chosen, so nothing was sent")
 )
 
-type ask struct {
-	err  error
-	byID bool
-}
+const updateCore = "update the core (pluxy update, or the desktop app for the core it runs)"
 
 const onItsWayWhy = "it is on its way to your home"
 
@@ -69,16 +65,16 @@ type ownAccounts struct {
 
 func (o ownAccounts) howToGive() string {
 	if o.older {
-		return "pluxy account move-to-home <id>"
+		return updateCore + ", then pluxy link " + o.link.home.Address + " --move-accounts <id>"
 	}
 	return "pluxy account set <id> only_here=false"
 }
 
-func (o ownAccounts) howToRetry() string {
-	if o.older || o.retries {
+func (o ownAccounts) thenTryAgain() string {
+	if o.older {
 		return o.howToGive()
 	}
-	return "pluxy link <home> --move-accounts <id>"
+	return "once the cause is fixed, " + o.howToGive() + " tries again at once"
 }
 
 func (o ownAccounts) whereListed() string {
@@ -158,14 +154,10 @@ func (x *invocation) settleAccounts(s management.LinkStatus, body []byte) error 
 		return x.showLink(body)
 	}
 	giving := slices.DeleteFunc(slices.Clone(give), func(a management.AccountHere) bool { return own.chosen[a.ID].Source == "home" })
-	if len(giving) > 0 && !x.json {
+	if len(giving) > 0 && !own.older && !x.json {
 		x.eprintf("giving %s to your home…\n", joinNames(accountsNamed(x.errCell, giving)))
 	}
-	send := x.sendHome
-	if own.older {
-		send = x.moveOnOlderCore
-	}
-	given, seen, err := send(give, own)
+	given, seen, err := x.sendHome(give, own)
 	if x.ctx.Err() != nil {
 		return afterLinkError{errors.New("stopped waiting: this pluxy is linked, and " + own.whereListed() + " shows the accounts that are still here")}
 	}
@@ -195,9 +187,7 @@ func (x *invocation) ownAccounts(s management.LinkStatus) (ownAccounts, error) {
 		own.home = s.Home.CoreID
 	}
 	for _, a := range accounts {
-		if !own.inStatus && ownSignIn(a) && a.SignIn == "" && a.OnlyHere == nil && a.Moving == nil {
-			own.older = true
-		}
+		own.older = own.older || ownSignIn(a) && a.SignIn == ""
 	}
 	return own, nil
 }
@@ -285,7 +275,7 @@ func (x *invocation) olderCoreLinked(err error) error {
 		case ownSignIn(a) && a.Moving != nil:
 			says = append(says, "account "+name+" is on its way to that home already, and finishes by itself once the home confirms it")
 		case ownSignIn(a) && a.OnlyHere == nil:
-			says = append(says, "pluxy account move-to-home "+id+" gives "+name+" to that home")
+			says = append(says, "account "+name+" stays on this computer, as "+errOlder.Error()+"; to give it, "+updateCore+", then run this command again")
 		}
 	}
 	if len(says) == 0 {
@@ -294,138 +284,23 @@ func (x *invocation) olderCoreLinked(err error) error {
 	return linkKept{err, fmt.Sprintf("this pluxy is linked to a home already, %s (%s), and an older pluxy like this one takes no new address while it is: %s", seen.link.Home.Name, seen.link.Home.Address, strings.Join(says, "; "))}
 }
 
-func (x *invocation) moveOnOlderCore(give []management.AccountHere, own ownAccounts) ([]givenAccount, accountsSeen, error) {
-	if err := x.untilOnline(); err != nil {
-		return nil, accountsSeen{}, err
-	}
-	seen, err := x.lookAtAccounts(own.retries)
-	if err != nil {
-		return nil, accountsSeen{}, err
-	}
-	answered, asks, noRoute, wentAs := map[string]givenAccount{}, map[string]ask{}, map[string]string{}, map[string]string{}
-	for _, a := range give {
-		chosen := own.chosen[a.ID]
-		now, held := seen.holds(chosen)
-		switch {
-		case held && *now.Going:
-			continue
-		case !held || !seen.linkedTo(own.home):
-			asks[a.ID] = ask{err: errNotAsked}
-			continue
-		case !own.link.is(seen.link):
-			asks[a.ID] = ask{err: errRelinked}
-			continue
-		case seen.accounts[a.ID].Version != chosen.Version:
-			asks[a.ID] = ask{err: errEdited}
-			continue
-		}
-		g := givenAccount{name: accountShown(a.ID, a.Name)}
-		if seen.accounts[a.ID].Disabled {
-			g.outcome, g.why = staysHere, fmt.Sprintf("it is turned off here: turn it on (pluxy account enable %s), then run pluxy account move-to-home %s", a.ID, a.ID)
-			answered[a.ID] = g
-			continue
-		}
-		var moved management.MoveToHomeReply
-		_, err := x.client.Call(x.ctx, http.MethodPost, accountPath(a.ID)+"/move-to-home", nil, nil, &moved)
-		asks[a.ID] = ask{err: err, byID: true}
-		var refused *management.APIError
-		switch {
-		case err == nil && moved.Home.CoreID != own.home:
-			continue
-		case err == nil:
-			wentAs[a.ID] = moved.Account
-			continue
-		case !errors.As(err, &refused):
-			continue
-		case refused.Code == "move_pending":
-			g.outcome, g.why = onItsWay, refused.Message
-		case refused.Status == http.StatusNotFound || refused.Status == http.StatusMethodNotAllowed:
-			noRoute[a.ID] = fmt.Sprintf("the pluxy at %s is older than giving accounts to a home: update it (it says: %s)", x.target.url, refused.Message)
-			continue
-		default:
-			g.outcome, g.why = staysHere, refused.Message
-		}
-		answered[a.ID] = g
-	}
-	if seen, err = x.untilLentBack(wentAs, own.retries); err != nil {
-		return nil, accountsSeen{}, err
-	}
-	given := make([]givenAccount, 0, len(give))
-	for _, a := range give {
-		g, ok := answered[a.ID]
-		_, held := seen.holds(own.chosen[a.ID])
-		if !ok || !held || !seen.linkedTo(own.home) {
-			g = outcomeOf(a, own, seen, asks[a.ID])
-		}
-		if id, went := wentAs[a.ID]; went {
-			g = givenAccount{name: accountShown(a.ID, a.Name), outcome: atHome, settled: true}
-			if back := seen.accounts[id]; back.Source != "home" || back.Name != own.chosen[a.ID].Name {
-				g.outcome, g.why = unconfirmed, "your home took the account that had its ID then, and lends back none that shows it was the one chosen here: this older pluxy can only be told an ID"
-			}
-		}
-		if why := noRoute[a.ID]; why != "" && held && g.outcome == staysHere {
-			g.why = why
-		}
-		given = append(given, g)
-	}
-	return given, seen, nil
-}
-
-func (x *invocation) untilLentBack(ids map[string]string, listsOwn bool) (accountsSeen, error) {
-	for deadline := time.Now().Add(giveWait); ; {
-		seen, err := x.lookAtAccounts(listsOwn)
-		if err != nil {
-			return accountsSeen{}, err
-		}
-		waiting := false
-		for _, id := range ids {
-			waiting = waiting || seen.accounts[id].Source != "home"
-		}
-		if !waiting || seen.link.State != management.LinkLinked || time.Now().After(deadline) {
-			return seen, nil
-		}
-		select {
-		case <-x.ctx.Done():
-			return accountsSeen{}, x.ctx.Err()
-		case <-time.After(givePoll):
-		}
-	}
-}
-
-func (x *invocation) untilOnline() error {
-	for deadline := time.Now().Add(giveWait); ; {
-		var s management.LinkStatus
-		if _, err := x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, &s); err != nil {
-			return err
-		}
-		if s.Connection == management.ConnectionOnline || s.State != management.LinkLinked || time.Now().After(deadline) {
-			return nil
-		}
-		select {
-		case <-x.ctx.Done():
-			return x.ctx.Err()
-		case <-time.After(givePoll):
-		}
-	}
-}
-
 func (x *invocation) sendHome(give []management.AccountHere, own ownAccounts) ([]givenAccount, accountsSeen, error) {
 	seen, err := x.lookAtAccounts(own.retries)
 	if err != nil {
 		return nil, accountsSeen{}, err
 	}
-	asks := map[string]ask{}
+	asks := map[string]error{}
 	for _, a := range give {
 		now, held := seen.holds(own.chosen[a.ID])
 		if !held || !seen.linkedTo(own.home) {
-			asks[a.ID] = ask{err: errNotAsked}
+			asks[a.ID] = errNotAsked
 			continue
 		}
-		if !own.link.is(seen.link) {
-			asks[a.ID] = ask{err: errRelinked}
+		if own.chosen[a.ID].SignIn != "" && !own.link.is(seen.link) {
+			asks[a.ID] = errRelinked
 			continue
 		}
-		asks[a.ID] = x.askToSend(now, seen.accounts[a.ID], own)
+		asks[a.ID] = x.askToSend(now, own)
 	}
 	confirmed := map[string]givenAccount{}
 	for deadline := time.Now().Add(giveWait); ; {
@@ -454,43 +329,28 @@ func (x *invocation) sendHome(give []management.AccountHere, own ownAccounts) ([
 	}
 }
 
-func (x *invocation) askToSend(a management.AccountHere, listed management.Account, own ownAccounts) ask {
-	set := func(ctx context.Context, only bool, onlyIf *management.AccountCondition) error {
-		_, err := x.client.Call(ctx, http.MethodPatch, accountPath(a.ID), nil, management.AccountPatch{OnlyHere: &only, OnlyIf: onlyIf}, nil)
-		return err
-	}
+func (x *invocation) askToSend(a management.AccountHere, own ownAccounts) error {
 	chosen := own.chosen[a.ID]
 	switch {
-	case chosen.SignIn != "":
-		return ask{err: set(x.ctx, false, &management.AccountCondition{SignIn: chosen.SignIn, Home: own.home})}
-	case listed.SignIn != "":
-		return ask{err: errNotAsked}
-	case *a.Going:
-		return ask{}
-	case listed.Version != chosen.Version:
-		return ask{err: errEdited}
+	case chosen.SignIn == "" && *a.Going:
+		return nil
+	case chosen.SignIn == "":
+		return errOlder
 	}
-	ctx := x.ctx
-	if ignoresARepeat := !own.retries && !a.OnlyHere && !*a.Going; ignoresARepeat {
-		_ = set(ctx, true, nil)
-		ctx = context.WithoutCancel(ctx)
-	}
-	return ask{err: set(ctx, false, nil), byID: true}
+	send := management.AccountPatch{OnlyHere: new(bool), OnlyIf: &management.AccountCondition{SignIn: chosen.SignIn, Home: own.home}}
+	_, err := x.client.Call(x.ctx, http.MethodPatch, accountPath(a.ID), nil, send, nil)
+	return err
 }
 
-func outcomeOf(a management.AccountHere, own ownAccounts, seen accountsSeen, asked ask) givenAccount {
+func outcomeOf(a management.AccountHere, own ownAccounts, seen accountsSeen, asked error) givenAccount {
 	g := givenAccount{name: accountShown(a.ID, a.Name), settled: true}
 	var refused *management.APIError
-	errors.As(asked.err, &refused)
-	notSent := errors.Is(asked.err, errNotAsked) || errors.Is(asked.err, errRelinked) || errors.Is(asked.err, errEdited) || refused != nil && refused.Status == http.StatusPreconditionFailed
+	errors.As(asked, &refused)
+	notSent := errors.Is(asked, errNotAsked) || errors.Is(asked, errRelinked) || errors.Is(asked, errOlder) || refused != nil && refused.Status == http.StatusPreconditionFailed
 	chosen, linked := own.chosen[a.ID], seen.linkedTo(own.home)
 	listed, isListed := seen.accounts[a.ID]
 	lent := listed.Source == "home" && sameAccount(chosen, listed)
 	now, held := seen.holds(chosen)
-	mayHaveSent := ""
-	if asked.byID {
-		mayHaveSent = "; this older pluxy can only be told an ID, so it may have sent that one instead"
-	}
 	switch {
 	case linked && lent && chosen.Source == "home":
 		g.outcome = lentAlready
@@ -501,13 +361,13 @@ func outcomeOf(a management.AccountHere, own ownAccounts, seen accountsSeen, ask
 	case !linked && (!held || *now.Going):
 		g.outcome, g.why = unconfirmed, "the link ended before your home confirmed that it has it"
 	case !held && isListed && listed.Source == "home":
-		g.outcome, g.why = unconfirmed, "your home lends "+accountShown(listed.ID, listed.Name)+" to this computer under that ID, and nothing shows that it is the account chosen here"+mayHaveSent
+		g.outcome, g.why = unconfirmed, "your home lends "+accountShown(listed.ID, listed.Name)+" to this computer under that ID, and nothing shows that it is the account chosen here"
 	case !held && sameRecord(chosen, listed) && listed.Source == "login" && !sameAccount(chosen, listed) && notSent && chosen.Moving == nil && (chosen.OnlyHere == nil || *chosen.OnlyHere):
 		g.outcome, g.why = staysHere, "it was signed in again here after it was chosen, so it was not sent: run this command again to give it as it is now"
 	case !held && sameRecord(chosen, listed) && !sameAccount(chosen, listed):
 		g.outcome, g.why = unconfirmed, "it was signed in again here after it was chosen, and your home has not confirmed that it has the sign-in it had then"
 	case !held && isListed && !sameAccount(chosen, listed):
-		g.outcome, g.why = unconfirmed, "another account has its ID on this computer now, and your home has not confirmed that it has the one chosen here"+mayHaveSent
+		g.outcome, g.why = unconfirmed, "another account has its ID on this computer now, and your home has not confirmed that it has the one chosen here"
 	case !held:
 		g.outcome, g.why = unconfirmed, "it is no longer on this computer, and your home has not confirmed that it has it"
 		g.settled = !own.retries || chosen.Source == "home" || notSent || refused != nil && refused.Status == http.StatusNotFound
@@ -518,9 +378,9 @@ func outcomeOf(a management.AccountHere, own ownAccounts, seen accountsSeen, ask
 	case refused != nil:
 		g.outcome, g.why = staysHere, refused.Error()
 	case notSent:
-		g.outcome, g.why = staysHere, asked.err.Error()
-	case now.OnlyHere && asked.err != nil:
-		g.outcome, g.why = staysHere, "asking this pluxy to give it failed: "+asked.err.Error()
+		g.outcome, g.why = staysHere, asked.Error()
+	case now.OnlyHere && asked != nil:
+		g.outcome, g.why = staysHere, "asking this pluxy to give it failed: "+asked.Error()
 	case now.OnlyHere:
 		g.outcome, g.why = staysHere, "it was set to stay here meanwhile"
 	case seen.link.Connection != management.ConnectionOnline:
@@ -580,7 +440,7 @@ func (x *invocation) sayGiven(given []givenAccount, own ownAccounts, linked bool
 	case len(waiting) > 0 && !linked:
 		return waitingError{fmt.Sprintf("the link to your home ended, and it had not confirmed %s: pluxy account list shows what is still here, and the same command on that home shows what it has", joinNames(waiting))}
 	case len(stay) > 0:
-		summary := fmt.Sprintf("this pluxy is linked, but %s did not go to your home: once the cause is fixed, %s tries again at once, and %s shows what is still here", countOf(len(stay), "account", "accounts"), own.howToRetry(), where)
+		summary := fmt.Sprintf("this pluxy is linked, but %s did not go to your home: %s; %s shows what is still here", countOf(len(stay), "account", "accounts"), own.thenTryAgain(), where)
 		return accountsStayed{changeRefused{summary + ": " + strings.Join(details, "; ")}, summary}
 	case len(waiting) > 0:
 		return waitingError{fmt.Sprintf("this pluxy is linked, and your home has not confirmed %s yet: %s shows what is still here%s", joinNames(waiting), where, elsewhere)}
@@ -623,8 +483,12 @@ func (x *invocation) accountsToGive(own ownAccounts) ([]management.AccountHere, 
 		return own.withIDs(strings.Split(want, ",")), nil
 	case len(here) == 0:
 		return nil, nil
+	case own.older:
+		x.eprintf("%s\n", errOlder)
+		x.sayAccountsStay(here, own)
+		return nil, nil
 	case !x.prompts():
-		x.sayAccountsStay(here, own.howToGive())
+		x.sayAccountsStay(here, own)
 		return nil, nil
 	}
 	x.eprintf("this computer already has accounts of its own:\n")
@@ -638,7 +502,7 @@ func (x *invocation) accountsToGive(own ownAccounts) ([]management.AccountHere, 
 			return nil, errors.New("stopped: this pluxy is linked, and its accounts stay on this computer: " + own.howToGive() + " gives one to your home")
 		}
 		if err != nil {
-			x.sayAccountsStay(here, own.howToGive())
+			x.sayAccountsStay(here, own)
 			return nil, nil
 		}
 		if picked, ok := pickAccounts(a, here); ok {
@@ -648,8 +512,12 @@ func (x *invocation) accountsToGive(own ownAccounts) ([]management.AccountHere, 
 	}
 }
 
-func (x *invocation) sayAccountsStay(here []management.AccountHere, how string) {
-	x.eprintf("%s only: %s. To give one to your home, which lends it to your other computers, run: %s\n",
+func (x *invocation) sayAccountsStay(here []management.AccountHere, own ownAccounts) {
+	how := own.howToGive()
+	if !own.older {
+		how = "run: " + how
+	}
+	x.eprintf("%s only: %s. To give one to your home, which lends it to your other computers, %s\n",
 		countOf(len(here), "account stays on this computer", "accounts stay on this computer"), joinNames(accountsNamed(x.errCell, here)), how)
 }
 

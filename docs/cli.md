@@ -1247,9 +1247,10 @@ then waits until it is answered. It exits 0 once linked, 6 when the home decline
 request expires. When its request was replaced while it waited, by another terminal that unlinked and
 linked to another home or to the same one again, it gives no account to any home, says what this
 pluxy is linked to or waits for now and what to run, and exits 6; `pluxy setup` stops there too.
-Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request, not a later one or a link already made (a core
-without `DELETE /link/requests/{match}` can only withdraw whichever waits, so there the command looks
-first that it is its own). At one of the questions below
+Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request, not a later one or a link already made. A core
+older than [`DELETE /link/requests/{match}`](management-api.md#devices-and-home-link) can only
+withdraw whichever request waits, so there the command leaves its own waiting, where the home can
+still approve it, and says how to withdraw it. At one of the questions below
 they stop the command at once: before the link, nothing is linked; at the question about accounts,
 the link stays and so do the accounts.
 
@@ -1281,15 +1282,19 @@ account's secret. It exits 7 when the home has not confirmed one in that time. A
 from this computer is not taken for one the home has, also when the home lends another under the same
 ID or name: unless the home confirmed that very account, the command says that it is not known and
 exits 7. Only the sign-in you chose is sent, and only to the home you chose: one signed in again here
-meanwhile stays, and the command exits 6 and gives it when run again. A core that lists no `sign_in`
-for its accounts can only be told an ID, so there the command sends nothing it sees was changed, but
-cannot stop a change made as it asks. The link stays either
+meanwhile stays, and the command exits 6 and gives it when run again. The link stays either
 way, and `pluxy link status` shows the accounts still here (`pluxy account list` on a core whose link
-status does not list them). A core older than this choice does not send an account to the home by
-itself: the command then moves each as
-[`pluxy account move-to-home`](#pluxy-account-move-to-home-id) does, except one that is turned off, which
-that move would turn on. With `--json` it prints the link's status
+status does not list them). With `--json` it prints the link's status
 on standard output in both cases, and the error object on standard error.
+
+A core on this computer that lists no `sign_in` for its accounts is older than this check and can only
+be told an ID, so the command links but gives it no account to send. It says so and what to do:
+update that core (`pluxy update`, or the desktop app for the core it runs), then run `pluxy link` with
+the home's address and `--move-accounts`. With `--move-accounts` it exits 6; without it, it asks no
+question it could not keep to, names the accounts that stay and exits 0, and `pluxy setup` goes on.
+The home's version does not matter for this. `pluxy account set <id> only_here=false` and
+[`pluxy account move-to-home`](#pluxy-account-move-to-home-id) send whatever sign-in the ID has when
+they run, on any core.
 
 Without an address it looks for homes on the other machines the [network methods](#pluxy-network)
 see, such as your tailnet ([`GET /link/homes`](management-api.md#devices-and-home-link); it can

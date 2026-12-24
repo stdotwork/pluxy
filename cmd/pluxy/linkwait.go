@@ -103,10 +103,7 @@ func (x *invocation) withdrawOnly(asked pinnedLink) error {
 	ours, home := asked.is(s), x.homeShown(pinLink(s).home)
 	switch {
 	case s.State == management.LinkWaiting && ours && olderCore:
-		if _, err := x.client.Call(ctx, http.MethodDelete, "/link", nil, nil, nil); err != nil {
-			return unknown
-		}
-		return withdrawn
+		return fmt.Errorf("stopped waiting, but the link request to %s still waits, and that home can still approve it: the core here is older than this command and can only withdraw whichever request waits; pluxy link status shows it, and while its match phrase is %s, pluxy unlink withdraws it", home, asked.match)
 	case s.State == management.LinkWaiting && ours:
 		return unknown
 	case s.State == management.LinkWaiting:

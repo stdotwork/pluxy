@@ -102,18 +102,17 @@ func TestStoppingWithdrawsOnlyTheRequestOfThisCommand(t *testing.T) {
 	for name, tc := range map[string]struct {
 		withdraw cannedReply
 		now      string
-		unlinks  bool
 		says     string
 	}{
-		"it waits":                            {ok(`{"state":"none"}`), waitingHere, false, "the link request was withdrawn"},
-		"it waits on an older core":           {notFound, waitingHere, true, "the link request was withdrawn"},
-		"withdrawing it fails":                {failed, waitingHere, false, "whether the link request still waits is not known"},
-		"another home's request waits":        {notFound, waitingOther, false, "a later one, to attic (http://192.168.1.30:7589), was left waiting"},
-		"a later request to that home":        {notFound, waitingAgain, false, "a later one, to server (http://192.168.1.20:7589), was left waiting"},
-		"it was approved":                     {notFound, linkedHere, false, "had approved the request already"},
-		"linked to another home":              {notFound, linkedOther, false, "the later link to attic (http://192.168.1.30:7589) was left as it is"},
-		"linked there by a later request":     {notFound, linkedAgain, false, "the later link to server (http://192.168.1.20:7589) was left as it is"},
-		"nothing waits and nothing is linked": {notFound, `{"state":"none"}`, false, "the link request had ended already"},
+		"it waits":                            {ok(`{"state":"none"}`), waitingHere, "the link request was withdrawn"},
+		"it waits on an older core":           {notFound, waitingHere, "still waits, and that home can still approve it: the core here is older than this command and can only withdraw whichever request waits; pluxy link status shows it, and while its match phrase is amber-otter-maple, pluxy unlink withdraws it"},
+		"withdrawing it fails":                {failed, waitingHere, "whether the link request still waits is not known"},
+		"another home's request waits":        {notFound, waitingOther, "a later one, to attic (http://192.168.1.30:7589), was left waiting"},
+		"a later request to that home":        {notFound, waitingAgain, "a later one, to server (http://192.168.1.20:7589), was left waiting"},
+		"it was approved":                     {notFound, linkedHere, "had approved the request already"},
+		"linked to another home":              {notFound, linkedOther, "the later link to attic (http://192.168.1.30:7589) was left as it is"},
+		"linked there by a later request":     {notFound, linkedAgain, "the later link to server (http://192.168.1.20:7589) was left as it is"},
+		"nothing waits and nothing is linked": {notFound, `{"state":"none"}`, "the link request had ended already"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, calls := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusAccepted, waitingHere}}, "GET /link": {ok(tc.now)}, own: {tc.withdraw}, "DELETE /link": {ok(`{"state":"none"}`)}})
@@ -121,8 +120,8 @@ func TestStoppingWithdrawsOnlyTheRequestOfThisCommand(t *testing.T) {
 			defer stop()
 			x := &invocation{ctx: ctx, client: &management.Client{URL: srv.URL, Key: "k"}, stdout: io.Discard, stderr: io.Discard}
 			err := linkTo(x, "192.168.1.20")
-			if err == nil || !strings.Contains(err.Error(), tc.says) || slices.Contains(calls(), "DELETE /link") != tc.unlinks || !slices.Contains(calls(), own) {
-				t.Errorf("stopped with %v after %v, want %q and DELETE /link %t", err, calls(), tc.says, tc.unlinks)
+			if err == nil || !strings.Contains(err.Error(), tc.says) || slices.Contains(calls(), "DELETE /link") || !slices.Contains(calls(), own) {
+				t.Errorf("stopped with %v after %v, want %q and no request but its own withdrawn", err, calls(), tc.says)
 			}
 		})
 	}
@@ -131,10 +130,8 @@ func TestStoppingWithdrawsOnlyTheRequestOfThisCommand(t *testing.T) {
 func TestTheAccountsAskedAboutAreTheOnesSent(t *testing.T) {
 	shortLinkWaits(t)
 	const replaced = `{"id":"mine","source":"login","name":"you@example.test","only_here":true,"created_at":"2026-12-24T15:12:40Z","version":1,"sign_in":"77ff"}`
-	const olderReplaced = `{"id":"mine","source":"login","name":"you@example.test","only_here":true,"created_at":"2026-12-24T15:12:40Z","version":1}`
 	for core, tc := range map[string]struct{ status, then, account, sent string }{
-		"this core":     {`"accounts_here":[{"id":"mine","name":"me@example.test","sign_in":"5a01","only_here":true,"going":false}]`, `"accounts_here":[{"id":"mine","name":"you@example.test","sign_in":"77ff","only_here":true,"going":false}]`, replaced, `"sign_in":"77ff"`},
-		"an older core": {`"accounts_here":[{"id":"mine","name":"me@example.test","only_here":true}]`, `"accounts_here":[{"id":"mine","name":"you@example.test","only_here":true}]`, olderReplaced, `"only_here":false`},
+		"this core": {`"accounts_here":[{"id":"mine","name":"me@example.test","sign_in":"5a01","only_here":true,"going":false}]`, `"accounts_here":[{"id":"mine","name":"you@example.test","sign_in":"77ff","only_here":true,"going":false}]`, replaced, `"sign_in":"77ff"`},
 	} {
 		t.Run(core, func(t *testing.T) {
 			saying := func(accounts string) cannedReply {
@@ -177,18 +174,18 @@ func TestTheAccountsAskedAboutAreTheOnesSent(t *testing.T) {
 
 func TestAnAccountChosenBeforeTheLinkWasReplacedIsNotSent(t *testing.T) {
 	shortLinkWaits(t)
-	for name, tc := range map[string]struct{ now, says string }{
-		"that home again": {linkedAgain, "was unlinked and linked to that home again after it was chosen"},
-		"another home":    {linkedOther, "the link to your home ended"},
+	for name, tc := range map[string]struct{ account, now, says string }{
+		"that home again":                  {chosenOne, linkedAgain, "was unlinked and linked to that home again after it was chosen"},
+		"another home":                     {chosenOne, linkedOther, "the link to your home ended"},
+		"that home again on an older core": {olderOne, linkedAgain, errOlder.Error()},
+		"another home on an older core":    {olderOne, linkedOther, "the link to your home ended"},
 	} {
-		for core, account := range map[string]string{"this core": chosenOne, "an older core": olderOne} {
-			t.Run(name+" on "+core, func(t *testing.T) {
-				srv, calls := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusAccepted, waitingHere}}, "GET /link": {ok(linkedHere), ok(tc.now)}, "GET /accounts": {listed(account)}})
-				_, errOut, code := runLogs(srv, false, "link", "192.168.1.20", "--move-accounts", "mine")
-				if code != exitChange || slices.ContainsFunc(calls(), changesAnything) || !strings.Contains(errOut, tc.says) {
-					t.Errorf("exit %d after %v, want %d and nothing sent, saying %q:\n%s", code, calls(), exitChange, tc.says, errOut)
-				}
-			})
-		}
+		t.Run(name, func(t *testing.T) {
+			srv, calls := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusAccepted, waitingHere}}, "GET /link": {ok(linkedHere), ok(tc.now)}, "GET /accounts": {listed(tc.account)}})
+			_, errOut, code := runLogs(srv, false, "link", "192.168.1.20", "--move-accounts", "mine")
+			if code != exitChange || slices.ContainsFunc(calls(), changesAnything) || !strings.Contains(errOut, tc.says) {
+				t.Errorf("exit %d after %v, want %d and nothing sent, saying %q:\n%s", code, calls(), exitChange, tc.says, errOut)
+			}
+		})
 	}
 }
