@@ -1,7 +1,10 @@
 @layer kit {
-  .add-account {
+  :is(.add-account, .account-sign-in) {
     --aa-hairline: color-mix(in srgb, var(--px-color-border) 60%, transparent);
     --aa-inset: calc(var(--s) * 4);
+  }
+
+  .add-account {
     gap: calc(var(--s) * 3);
   }
 
@@ -748,7 +751,7 @@
   }
 
   @media (max-width: 560px) {
-    .add-account {
+    :is(.add-account, .account-sign-in) {
       --aa-inset: calc(var(--s) * 3);
     }
 
