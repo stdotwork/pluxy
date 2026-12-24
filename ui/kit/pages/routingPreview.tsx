@@ -25,6 +25,7 @@ import {
   type Windows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
+import { isUnanswered, useRefreshSource, useTurned } from "../refresh";
 import { rich, strings } from "../strings";
 import { Time } from "../time";
 import { stateText, useKit, usePoll } from "../ui";
@@ -218,11 +219,12 @@ type RouteState =
 function useRoute(model: string, pin: string, session: string, version: unknown) {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<RouteState>({ kind: "idle" });
-  const [n, setN] = useState(0);
+  const { turn, next, again, settle } = useTurned();
   const key = `${model}\n${pin}\n${session}`;
   useEffect(() => {
     if (!model) {
       setState({ kind: "idle" });
+      settle(turn, true);
       return;
     }
     let live = true;
@@ -235,6 +237,7 @@ function useRoute(model: string, pin: string, session: string, version: unknown)
         if (r.status === 401) return unauthorized();
         const error = problem(r);
         const body = r.body;
+        settle(turn, !isUnanswered(r));
         setState((s) =>
           error === undefined && isRoutePlan(body)
             ? { kind: "ready", key, plan: body }
@@ -245,13 +248,15 @@ function useRoute(model: string, pin: string, session: string, version: unknown)
         if (!live) return;
         const error = err instanceof Error ? err.message : String(err);
         setState((s) => ({ kind: "failed", key, error, plan: kept(s) }));
+        settle(turn, false);
       },
     );
     return () => {
       live = false;
     };
-  }, [key, n, version, api, unauthorized]);
-  const reload = useCallback(() => setN((x) => x + 1), []);
+  }, [key, turn, version, api, unauthorized, settle]);
+  const reload = useCallback(() => void next(), [next]);
+  useRefreshSource(again);
   usePoll(reload, ROUTE_POLL_MS, model !== "");
   return { state, reload };
 }

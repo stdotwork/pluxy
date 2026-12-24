@@ -13,7 +13,7 @@ import {
   useWindows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
-import { usePageRefresh, useRefreshSource, useSettling } from "../refresh";
+import { usePageRefresh, useRefreshSource, useTurned } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice, PageHead, useKit } from "../ui";
@@ -63,10 +63,9 @@ type TimedLoad<T> = Loaded<T> & { at?: number; reads: number };
 function useTimedLoad<T>(load: () => Promise<Reply<T>>): TimedLoad<T> {
   const { unauthorized } = useKit();
   const [state, setState] = useState<TimedState<T>>({ phase: "loading", loading: true, reads: 0 });
-  const [n, setN] = useState(0);
+  const { turn, next, again, settle } = useTurned();
   const loadRef = useRef(load);
   loadRef.current = load;
-  const { wait, settle } = useSettling();
   useEffect(() => {
     let live = true;
     setState((s) => ({ ...s, loading: true }));
@@ -80,24 +79,21 @@ function useTimedLoad<T>(load: () => Promise<Reply<T>>): TimedLoad<T> {
             ? { phase: "ready", data: r.body, loading: false, at: Date.now(), reads: s.reads + 1 }
             : { phase: "failed", data: s.data, error, loading: false, at: s.at, reads: s.reads },
         );
-        settle(error === undefined);
+        settle(turn, error === undefined);
       },
       (err) => {
         if (!live) return;
         const error = err instanceof Error ? err.message : String(err);
         setState((s) => ({ phase: "failed", data: s.data, error, loading: false, at: s.at, reads: s.reads }));
-        settle(false);
+        settle(turn, false);
       },
     );
     return () => {
       live = false;
     };
-  }, [n, unauthorized, settle]);
-  const reload = useCallback(() => setN((x) => x + 1), []);
-  useRefreshSource(() => {
-    reload();
-    return wait();
-  }, state.at);
+  }, [turn, unauthorized, settle]);
+  const reload = useCallback(() => void next(), [next]);
+  useRefreshSource(again, state.at);
   return { ...state, reload };
 }
 

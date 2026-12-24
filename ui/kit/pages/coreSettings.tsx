@@ -98,31 +98,39 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
     return false;
   };
 
-  const loadFile = async () => {
+  const loadFile = async (): Promise<boolean> => {
     const r = await api.config();
-    if (!live.current) return;
-    if (r.status === 401) return unauthorized();
+    if (!live.current) return false;
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
     if (r.status === 422 || r.error?.code === "invalid_config") {
       setFormat(undefined);
       setFileBroken(fileError(r.error?.message ?? ""));
     } else if (r.status >= 200 && r.status < 300 && r.body) {
       setFormat(r.body.format);
       setFileBroken(undefined);
-    }
+    } else return false;
+    return true;
   };
 
-  const loadStatus = async () => {
+  const loadStatus = async (): Promise<boolean> => {
     const r = await api.status();
-    if (!live.current) return;
-    if (r.status === 401) return unauthorized();
-    if (!r.body?.desired || !r.body?.active) return;
+    if (!live.current) return false;
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
+    if (!r.body?.desired || !r.body?.active) return problem(r) === undefined;
     const { desired, active } = r.body;
     setNotInUse(desired.revision !== active.revision && desired.error ? desired.error : undefined);
+    return true;
   };
 
   const readAll = async () => {
-    const [ok] = await Promise.all([loadSettings(), loadFile(), loadStatus()]);
-    return ok;
+    const read = await Promise.all([loadSettings(), loadFile(), loadStatus()]);
+    return read.every(Boolean);
   };
   useRefreshSource(readAll);
 

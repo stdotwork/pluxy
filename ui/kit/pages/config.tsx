@@ -68,6 +68,8 @@ export function ConfigPage() {
   const dirty = !!doc && doc.content !== text;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  const textRef = useRef(text);
+  textRef.current = text;
   const live = useRef(true);
   useEffect(
     () => () => {
@@ -78,6 +80,7 @@ export function ConfigPage() {
 
   const loadFile = async (how: "open" | "keepEdits" | "refresh" = "open"): Promise<boolean> => {
     if (how === "open") setFile({ phase: "loading" });
+    const asked = textRef.current;
     const r = await api.config();
     if (!live.current) return false;
     if (r.status === 401) {
@@ -89,6 +92,7 @@ export function ConfigPage() {
       return true;
     }
     if (how === "keepEdits" && dirtyRef.current) return true;
+    if (how === "refresh" && doc && textRef.current !== asked) return r.body?.content === doc.content;
     if (r.status >= 200 && r.status < 300 && r.body) {
       const ready = readyFile(r.body);
       setFile(ready);
@@ -99,11 +103,12 @@ export function ConfigPage() {
     if (how === "open" || !doc) setFile({ phase: "failed", error: problem(r) ?? "" });
     return false;
   };
-  const loadStatus = async () => {
+  const loadStatus = async (): Promise<boolean> => {
     const r = await api.status();
-    if (!live.current || !r.body) return;
+    if (!live.current || !r.body) return false;
     const { desired, active } = r.body;
     setNotInUse(desired.revision !== active.revision && desired.error ? desired.error : undefined);
+    return true;
   };
   const loadAll = () => Promise.all([loadFile(), loadStatus()]);
   usePageRefresh({
@@ -115,8 +120,8 @@ export function ConfigPage() {
     },
   });
   useRefreshSource(async () => {
-    const [ok] = await Promise.all([loadFile("refresh"), loadStatus()]);
-    return ok;
+    const read = await Promise.all([loadFile("refresh"), loadStatus()]);
+    return read.every(Boolean);
   });
   const refused = () => {
     void loadFile("keepEdits");

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
+import { accountRow, goTo, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -7,6 +7,13 @@ const refresh = (page: Page) => page.getByRole("button", { name: "Refresh", exac
 const said = (page: Page) => page.locator('[data-part="page-refresh"]:not([inert] *) [role="status"]');
 const newest = (page: Page) => page.locator("[data-seq]").first();
 const requestRows = (page: Page) => page.locator(".req-row");
+
+async function openNewest(page: Page) {
+  const top = requestRows(page).first();
+  await expect(top).toBeVisible();
+  if ((await top.getAttribute("data-part")) === "request-run") await top.locator(".req-open").click();
+  await newest(page).locator(".req-open").click();
+}
 
 async function chat() {
   const r = await fetch(`${core.base}/v1/chat/completions`, {
@@ -131,4 +138,168 @@ test("the age of the requests shows once it is over two minutes, and Refresh cle
   await expect(age).toHaveText(/^Updated [45]m ago$/);
   await refresh(page).click();
   await expect(age).toHaveCount(0);
+});
+
+test("Refresh reads every account, also those the search hides, in a list longer than a page reads by itself", async ({
+  page,
+}) => {
+  const count = 40;
+  let used = 10;
+  let broken: string | undefined;
+  const asked = new Set<string>();
+  await page.route(/\/v0\/management\/accounts$/, async (route) => {
+    const reply = await route.fetch();
+    const { accounts } = await reply.json();
+    const { quota: _, no_quota: __, ...one } = accounts[0];
+    const many = Array.from({ length: count }, (_, i) => ({ ...one, id: `many-${i}`, label: `Many ${i}` }));
+    await route.fulfill({ response: reply, json: { accounts: many } });
+  });
+  await page.route(/\/accounts\/many-\d+\/quota/, (route) => {
+    const id = new URL(route.request().url()).pathname.split("/").at(-2) ?? "";
+    asked.add(id);
+    if (id === broken)
+      return route.fulfill({ status: 500, json: { error: { code: "internal", message: "down" } } });
+    const limits = [{ id: "five", window_seconds: 18_000, used_percent: used }];
+    return route.fulfill({ json: { quota: { limits }, fetched_at: new Date().toISOString() } });
+  });
+  const left = (id: number) =>
+    accountRow(page, `many-${id}`).locator(
+      '[data-part="meter"] [aria-label], [data-part="meter"][aria-label]',
+    );
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  const rows = page.locator('[data-part="account-row"]');
+  await expect(rows).toHaveCount(count);
+  await expect(left(0).first()).toHaveAttribute("aria-label", /90% left/);
+  const search = page.getByRole("searchbox", { name: "Find an account" });
+  await search.fill("Many 39");
+  await expect(rows).toHaveCount(1);
+
+  asked.clear();
+  used = 60;
+  await refresh(page).click();
+  await expect(said(page)).toHaveText("Up to date");
+  expect(asked.size).toBe(count);
+  await expect(search).toHaveValue("Many 39");
+  await expect(rows).toHaveCount(1);
+  await expect(left(39).first()).toHaveAttribute("aria-label", /40% left/);
+
+  broken = "many-30";
+  used = 70;
+  await refresh(page).click();
+  await expect(said(page)).toHaveText("Refresh failed");
+  await search.fill("");
+  await expect(rows).toHaveCount(count);
+  await expect(left(0).first()).toHaveAttribute("aria-label", /30% left/);
+  await expect(left(30).first()).toHaveAttribute("aria-label", /40% left/);
+
+  broken = undefined;
+  await search.blur();
+  await page.keyboard.press("r");
+  await expect(said(page)).toHaveText("Up to date");
+  await expect(left(30).first()).toHaveAttribute("aria-label", /30% left/);
+});
+
+test("Cancel keeps the edits in the config file, however Refresh was asked for", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Config file");
+  const editor = page.getByRole("textbox", { name: "Settings file", exact: true });
+  await expect(editor).not.toHaveValue("");
+  const original = await editor.inputValue();
+  const edited = `${original}\n\n`;
+  await editor.fill(edited);
+  let reads = 0;
+  await page.route(/\/v0\/management\/config$/, (route) => {
+    reads++;
+    return route.continue();
+  });
+  const question = page.getByRole("dialog", {
+    name: "Discard your edits and refresh the file?",
+    exact: true,
+  });
+  const ways = [
+    () => refresh(page).click(),
+    async () => {
+      await refresh(page).focus();
+      await page.keyboard.press("r");
+    },
+    async () => {
+      await refresh(page).focus();
+      await page.keyboard.press("Enter");
+    },
+    async () => {
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.getByRole("combobox", { name: "Search pluxy" }).fill("refresh this page");
+      await page.keyboard.press("Enter");
+    },
+  ];
+  for (const ask of ways) {
+    await ask();
+    await expect(question).toBeVisible();
+    await question.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(question).toHaveCount(0);
+    await expect(editor).toHaveValue(edited);
+  }
+  await refresh(page).click();
+  await expect(question).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(question).toHaveCount(0);
+  await expect(editor).toHaveValue(edited);
+  expect(reads).toBe(0);
+  await refresh(page).click();
+  await question.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(editor).toHaveValue(original);
+  await expect(said(page)).toHaveText("Up to date");
+  expect(reads).toBe(1);
+});
+
+test("the open request and the list survive a Refresh that fails, and the next one clears the warning", async ({
+  page,
+}) => {
+  await chat();
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Requests");
+  await openNewest(page);
+  const detail = page.locator('[data-part="detail"]');
+  await expect(detail).toBeVisible();
+  const words = await detail.textContent();
+  const events = /\/v0\/management\/usage\/events/;
+  await page.route(events, (route) =>
+    route.fulfill({ status: 500, json: { error: { code: "internal", message: "down" } } }),
+  );
+  await refresh(page).click();
+  await expect(said(page)).toHaveText("Refresh failed");
+  await expect(detail).toBeVisible();
+  expect(await detail.textContent()).toBe(words);
+  await expect(page.getByText("Could not refresh.")).toBeVisible();
+  await page.unroute(events);
+  await refresh(page).click();
+  await expect(said(page)).toHaveText("Up to date");
+  await expect(page.getByText("Could not refresh.")).toHaveCount(0);
+  await expect(detail).toBeVisible();
+});
+
+test("without events, the requests are read again by themselves after a Refresh that failed", async ({
+  page,
+}) => {
+  await chat();
+  await page.clock.install();
+  await page.route(/\/v0\/management\/events/, (route) => route.abort());
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Requests");
+  await expect(requestRows(page).first()).toBeVisible();
+  const events = /\/v0\/management\/usage\/events/;
+  await page.route(events, (route) =>
+    route.fulfill({ status: 500, json: { error: { code: "internal", message: "down" } } }),
+  );
+  await refresh(page).click();
+  const warning = page.getByText("Could not refresh.");
+  await expect(warning).toBeVisible();
+  await page.unroute(events);
+  await page.clock.runFor(20_000);
+  await expect(warning).toHaveCount(0);
 });

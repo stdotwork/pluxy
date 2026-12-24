@@ -6,7 +6,7 @@ import type { Mismatch } from "./compat";
 import type { EventHub, EventSignal } from "./events";
 import type { Host, Reply } from "./host";
 import type { PrivacyState } from "./privacy";
-import { useRefreshSource, useSettling } from "./refresh";
+import { useRefreshSource, useTurned } from "./refresh";
 import { strings } from "./strings";
 import type { Layout } from "./theme/contract";
 import type { ThemeState } from "./theme/state";
@@ -66,10 +66,9 @@ type LoadState<T> = { loading: boolean; at?: number } & (
 export function useLoad<T>(load: () => Promise<Reply<T>>): Loaded<T> {
   const { unauthorized } = useKit();
   const [state, setState] = useState<LoadState<T>>({ phase: "loading", loading: true });
-  const [n, setN] = useState(0);
+  const { turn, next, again, settle } = useTurned();
   const loadRef = useRef(load);
   loadRef.current = load;
-  const { wait, settle } = useSettling();
   useEffect(() => {
     let live = true;
     setState((s) => ({ ...s, loading: true }));
@@ -82,17 +81,14 @@ export function useLoad<T>(load: () => Promise<Reply<T>>): Loaded<T> {
           ? { phase: "ready", data: r.body, loading: false, at: Date.now() }
           : { phase: "failed", data: s.data, error, loading: false, at: s.at },
       );
-      settle(error === undefined);
+      settle(turn, error === undefined);
     });
     return () => {
       live = false;
     };
-  }, [n, unauthorized, settle]);
-  const reload = useCallback(() => setN((x) => x + 1), []);
-  useRefreshSource(() => {
-    reload();
-    return wait();
-  });
+  }, [turn, unauthorized, settle]);
+  const reload = useCallback(() => void next(), [next]);
+  useRefreshSource(again);
   return { ...state, reload };
 }
 

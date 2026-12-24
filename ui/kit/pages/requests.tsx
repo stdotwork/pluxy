@@ -13,7 +13,7 @@ import {
   useNaming,
 } from "../parts";
 import { usePrivacy } from "../privacy";
-import { usePageRefresh, useRefreshSource, useSettling } from "../refresh";
+import { isUnanswered, usePageRefresh, useRefreshSource, useSettling, useTurned } from "../refresh";
 import { useSave } from "../save";
 import { isInView } from "../scroll";
 import type { PageDef } from "../shell";
@@ -187,7 +187,7 @@ export function RequestsPage() {
   const [off, setOff] = useState(false);
   const [open, setOpen] = useState<number>();
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
-  const [revision, setRevision] = useState(0);
+  const { turn, next, wait, settle } = useTurned();
   const [stamp, setStamp] = useState(0);
   const latest = useRef(list);
   latest.current = list;
@@ -198,7 +198,7 @@ export function RequestsPage() {
   const grab = useRef(false);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [leaving, setLeaving] = useState(false);
-  const { wait, settle } = useSettling();
+  const reasonsRead = useSettling();
   const returnTo = useRef<number | undefined>(undefined);
   const saved = useSave();
   const [saving, setSaving] = useState(false);
@@ -211,16 +211,19 @@ export function RequestsPage() {
   const [failedSeen, setFailedSeen] = useState<{ key: string; events: UsageEvent[] }>();
 
   useEffect(() => {
-    if (!everyFailed || accounts.phase === "loading") return;
+    if (accounts.phase === "loading") return;
+    if (!everyFailed) return reasonsRead.settle(turn, true);
     let live = true;
     const all = coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts);
     void api.usageEventsBefore(all, 0, FIND_PAGE).then((r) => {
-      if (live && r.body) setFailedSeen({ key: everyFailed, events: r.body.events });
+      if (!live) return;
+      if (r.body) setFailedSeen({ key: everyFailed, events: r.body.events });
+      reasonsRead.settle(turn, !isUnanswered(r));
     });
     return () => {
       live = false;
     };
-  }, [everyFailed, revision, accounts.phase]);
+  }, [everyFailed, turn, accounts.phase, reasonsRead]);
 
   useEffect(() => {
     if (accounts.phase === "loading") return;
@@ -243,9 +246,10 @@ export function RequestsPage() {
         if (mine !== run.current) return;
         if ("unauthorized" in r) return unauthorized();
         if ("error" in r) {
+          arrived.current = undefined;
           setFailure(r.error);
           setReading(false);
-          settle(false);
+          settle(turn, false);
           return;
         }
         ({ rows, more, found } = r);
@@ -255,9 +259,10 @@ export function RequestsPage() {
         if (r.status === 401) return unauthorized();
         const why = problem(r);
         if (why !== undefined || !r.body) {
+          arrived.current = undefined;
           setFailure(why ?? "");
           setReading(false);
-          settle(false);
+          settle(turn, false);
           return;
         }
         enabled = r.body.enabled;
@@ -284,12 +289,12 @@ export function RequestsPage() {
         setStamp((n) => n + 1);
       }
       setReading(false);
-      settle(true);
+      settle(turn, true);
     })();
     return () => {
       run.current++;
     };
-  }, [key, revision, accounts.phase]);
+  }, [key, turn, accounts.phase, settle]);
 
   useEffect(() => () => clearTimeout(leave.current), []);
 
@@ -390,7 +395,7 @@ export function RequestsPage() {
   const setFilters = (next: Filters) => setQuery(withSearch(queryOf(next), search));
   const setSearch = (next: string) => setQuery(withSearch(queryOf(filters), next));
   const refresh = () => {
-    setRevision((n) => n + 1);
+    next();
     accounts.reload();
     keys.reload();
     settings.reload();
@@ -398,9 +403,10 @@ export function RequestsPage() {
   };
 
   usePageRefresh();
-  useRefreshSource(() => {
-    setRevision((n) => n + 1);
-    return wait();
+  useRefreshSource(async () => {
+    const mine = next();
+    const read = await Promise.all([wait(mine), reasonsRead.wait(mine)]);
+    return read.every(Boolean);
   }, shown?.at);
 
   const showOlder = async () => {

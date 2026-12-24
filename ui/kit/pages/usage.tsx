@@ -150,12 +150,13 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
   const run = useRef(0);
   const queryRef = useRef(query);
   queryRef.current = query;
-  const load = useCallback(async () => {
+  const newest = useRef<Promise<boolean>>(undefined);
+  const read = useCallback(async (): Promise<boolean> => {
     const mine = ++run.current;
     const asked = queryRef.current;
     setLoading(true);
     const r = await api.usage(asked);
-    if (mine !== run.current) return false;
+    if (mine !== run.current) return newest.current ?? false;
     setLoading(false);
     if (r.status === 401) {
       unauthorized();
@@ -169,6 +170,10 @@ function useSummary(query: string): Loaded<UsageSummary> & { updated?: number } 
     );
     return error === undefined;
   }, [api, unauthorized]);
+  const load = useCallback(() => {
+    newest.current = read();
+    return newest.current;
+  }, [read]);
   useRefreshSource(load);
   useEffect(() => {
     void load();

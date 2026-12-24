@@ -66,18 +66,24 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const [clearError, setClearError] = useState<string>();
   const [turnOnError, setTurnOnError] = useState<string>();
   const mounted = useRef(true);
-  const inFlight = useRef(false);
+  const inFlight = useRef<Promise<boolean>>(undefined);
   const latest = useRef<number | undefined>(undefined);
   const epoch = useRef(0);
   const box = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
 
-  const read = async (append: boolean) => {
-    if (inFlight.current || !mounted.current) return true;
-    inFlight.current = true;
+  const read = (append: boolean): Promise<boolean> => {
+    if (inFlight.current) return inFlight.current;
+    if (!mounted.current) return Promise.resolve(true);
+    const asked = readLines(append).finally(() => {
+      inFlight.current = undefined;
+    });
+    inFlight.current = asked;
+    return asked;
+  };
+  const readLines = async (append: boolean) => {
     const before = epoch.current;
     const r = await api.logs(append ? latest.current : undefined);
-    inFlight.current = false;
     if (!mounted.current || before !== epoch.current) return true;
     if (r.status === 401) {
       unauthorized();
@@ -108,7 +114,10 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
     });
     return true;
   };
-  useRefreshSource(() => read(phase === "ready"));
+  useRefreshSource(async () => {
+    await inFlight.current;
+    return read(latest.current !== undefined);
+  });
   useEffect(() => {
     mounted.current = true;
     void read(false);

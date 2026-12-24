@@ -1,7 +1,7 @@
 import { createContext } from "preact";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
-export type RefreshRead = () => Promise<boolean>;
+export type RefreshRead = (progress: () => void) => Promise<boolean>;
 
 export type RefreshPhase = "idle" | "running" | "done" | "failed";
 
@@ -32,15 +32,25 @@ export const REFRESH_WAIT_MS = 15_000;
 export const REFRESH_DONE_SHOWS_MS = 1_500;
 export const REFRESH_FAILED_SHOWS_MS = 6_000;
 
-const settledWithin = (read: Promise<boolean>, ms: number): Promise<boolean> =>
+const settledWithin = (read: RefreshRead, ms: number): Promise<boolean> =>
   new Promise((resolve) => {
-    const late = setTimeout(() => resolve(false), ms);
+    let late: ReturnType<typeof setTimeout>;
+    let ended = false;
     const end = (ok: boolean) => {
+      ended = true;
       clearTimeout(late);
       resolve(ok);
     };
-    read.then(end, () => end(false));
+    const progress = () => {
+      clearTimeout(late);
+      if (!ended) late = setTimeout(() => end(false), ms);
+    };
+    progress();
+    read(progress).then(end, () => end(false));
   });
+
+export const isUnanswered = (r: { status: number } | undefined): boolean =>
+  !r || r.status === 0 || r.status === 401 || r.status >= 500;
 
 export const oldestOf = (times: readonly (number | undefined)[]): number | undefined => {
   const known = times.filter((at): at is number => at !== undefined && at > 0);
@@ -73,7 +83,7 @@ export function createRefreshHub(): RefreshHub {
     if (!page || phase === "running") return;
     const mine = ++turn;
     enter("running");
-    const reads = [...sources.values()].map((source) => settledWithin(source.read(), REFRESH_WAIT_MS));
+    const reads = [...sources.values()].map((source) => settledWithin(source.read, REFRESH_WAIT_MS));
     const ok = await Promise.all(reads);
     if (mine === turn) enter(ok.every(Boolean) ? "done" : "failed");
   };
@@ -140,27 +150,49 @@ export function useRefreshSource(read: RefreshRead, at?: number): void {
   const hub = useContext(RefreshContext);
   const latest = useRef(read);
   latest.current = read;
-  useLayoutEffect(() => hub?.setSource(latest, { read: () => latest.current(), at }), [hub, at]);
+  useLayoutEffect(
+    () => hub?.setSource(latest, { read: (progress) => latest.current(progress), at }),
+    [hub, at],
+  );
   useLayoutEffect(() => () => hub?.dropSource(latest), [hub]);
 }
 
 export interface Settling {
-  wait(): Promise<boolean>;
-  settle(ok: boolean): void;
+  wait(turn: number): Promise<boolean>;
+  settle(turn: number, ok: boolean): void;
 }
 
 export function useSettling(): Settling {
   const settling = useMemo(() => {
-    let waiting: ((ok: boolean) => void)[] = [];
+    let waiting: { turn: number; resolve: (ok: boolean) => void }[] = [];
     return {
-      wait: () => new Promise<boolean>((resolve) => waiting.push(resolve)),
-      settle(ok: boolean) {
-        const done = waiting;
-        waiting = [];
-        for (const resolve of done) resolve(ok);
+      wait: (turn: number) => new Promise<boolean>((resolve) => waiting.push({ turn, resolve })),
+      settle(turn: number, ok: boolean) {
+        const done = waiting.filter((w) => w.turn <= turn);
+        waiting = waiting.filter((w) => w.turn > turn);
+        for (const { resolve } of done) resolve(ok);
       },
     };
   }, []);
-  useEffect(() => () => settling.settle(true), [settling]);
+  useEffect(() => () => settling.settle(Number.POSITIVE_INFINITY, true), [settling]);
   return settling;
+}
+
+export interface Turned extends Settling {
+  turn: number;
+  next(): number;
+  again(): Promise<boolean>;
+}
+
+export function useTurned(): Turned {
+  const { wait, settle } = useSettling();
+  const [turn, setTurn] = useState(0);
+  const asked = useRef(0);
+  const next = useCallback(() => {
+    asked.current++;
+    setTurn(asked.current);
+    return asked.current;
+  }, []);
+  const again = useCallback(() => wait(next()), [wait, next]);
+  return { turn, next, again, wait, settle };
 }

@@ -1,0 +1,277 @@
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import type { ComponentChildren } from "preact";
+import { act } from "preact/test-utils";
+import { type Account, api } from "../kit/api";
+import type { Host, Method, Reply } from "../kit/host";
+import { ConfigPage } from "../kit/pages/config";
+import { LogsPage } from "../kit/pages/logs";
+import { useTurns } from "../kit/pages/turns";
+import { forgetWindows, useWindows, WINDOWS_PER_VIEW, type Windows } from "../kit/parts/hooks";
+import { createRefreshHub, REFRESH_WAIT_MS, RefreshContext, usePageRefresh } from "../kit/refresh";
+import { type Kit, KitContext, useLoad } from "../kit/ui";
+import { all, mountIn, restoreDom, settle } from "./fakeDom";
+
+const unmounts: (() => Promise<void>)[] = [];
+beforeEach(() => {
+  forgetWindows();
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    writable: true,
+    value: { hash: "#/settings/config-file", href: "http://panel/#/settings/config-file" },
+  });
+});
+afterEach(async () => {
+  for (const unmount of unmounts.splice(0)) await unmount();
+  restoreDom();
+  Reflect.deleteProperty(globalThis, "location");
+  if (jest.isFakeTimers()) {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  }
+});
+
+type Answer = (path: string, method: Method) => Reply<unknown> | Promise<Reply<unknown>>;
+
+const down: Reply<unknown> = { status: 500, error: { code: "internal", message: "down" } };
+
+async function mountPage(answer: Answer, page: ComponentChildren) {
+  const calls: string[] = [];
+  const host = {
+    call: async (method: Method, path: string) => {
+      calls.push(path);
+      return answer(path, method);
+    },
+  } as unknown as Host;
+  const hub = createRefreshHub();
+  const kit = { api: api(host), host, unauthorized: () => {} } as unknown as Kit;
+  const m = await mountIn(
+    <KitContext.Provider value={kit}>
+      <RefreshContext.Provider value={hub}>{page}</RefreshContext.Provider>
+    </KitContext.Provider>,
+  );
+  unmounts.push(m.unmount);
+  const phase = () => {
+    const state = hub.state();
+    return state.offered ? state.phase : "none";
+  };
+  const refresh = async () => {
+    await act(async () => void hub.refresh());
+    await settle();
+  };
+  return { ...m, calls, phase, refresh };
+}
+
+const accounts = (count: number): Account[] =>
+  Array.from(
+    { length: count },
+    (_, i) => ({ id: `a${i}`, extension: "pluxy/claude", kind: "oauth" }) as Account,
+  );
+
+const quota = (used: number): Reply<unknown> => ({
+  status: 200,
+  body: {
+    quota: { limits: [{ id: "five", window_seconds: 18000, used_percent: used }] },
+    fetched_at: new Date().toISOString(),
+  },
+});
+
+function windowsPage(list: Account[]) {
+  let seen = new Map<string, Windows>();
+  const Probe = () => {
+    usePageRefresh();
+    seen = useWindows(list);
+    return <p>{seen.size}</p>;
+  };
+  return { page: <Probe />, used: (id: string) => seen.get(id)?.limits[0]?.used_percent };
+}
+
+test("Refresh reads the quota of every account, past the ones a page reads by itself", async () => {
+  const list = accounts(WINDOWS_PER_VIEW + 16);
+  const last = `a${list.length - 1}`;
+  let used = 10;
+  const probe = windowsPage(list);
+  const page = await mountPage(() => quota(used), probe.page);
+  await settle();
+  expect(page.calls).toHaveLength(WINDOWS_PER_VIEW);
+  expect(probe.used(last)).toBeUndefined();
+  page.calls.length = 0;
+  used = 60;
+  await page.refresh();
+  while (page.phase() === "running") await settle();
+  expect(new Set(page.calls).size).toBe(list.length);
+  expect(page.calls).toHaveLength(list.length);
+  expect(page.phase()).toBe("done");
+  expect(list.map((a) => probe.used(a.id))).toEqual(list.map(() => 60));
+});
+
+test("Refresh of many accounts goes on while they answer, though all together take longer than one may", async () => {
+  jest.useFakeTimers();
+  let slow = false;
+  const probe = windowsPage(accounts(30));
+  const page = await mountPage(
+    () => (slow ? new Promise((done) => setTimeout(() => done(quota(60)), 4_000)) : quota(10)),
+    probe.page,
+  );
+  slow = true;
+  await page.refresh();
+  for (let waited = 0; waited < 36_000; waited += 4_000) {
+    await act(async () => void jest.advanceTimersByTime(4_000));
+    await settle();
+  }
+  expect(36_000).toBeGreaterThan(REFRESH_WAIT_MS);
+  expect(page.phase()).toBe("running");
+  await act(async () => void jest.advanceTimersByTime(4_000));
+  await settle();
+  expect(page.phase()).toBe("done");
+});
+
+test("Refresh waits for a quota read that was already on its way, and fails when that fails", async () => {
+  const slow = Promise.withResolvers<Reply<unknown>>();
+  const probe = windowsPage(accounts(1));
+  const page = await mountPage(() => slow.promise, probe.page);
+  await page.refresh();
+  expect(page.calls).toHaveLength(1);
+  expect(page.phase()).toBe("running");
+  slow.resolve(down);
+  await settle();
+  expect(page.phase()).toBe("failed");
+});
+
+test("an answer to an earlier read does not count as the Refresh asked for after it", async () => {
+  const first = Promise.withResolvers<Reply<unknown>>();
+  let asked = 0;
+  const Probe = () => {
+    usePageRefresh();
+    const load = useLoad(async (): Promise<Reply<unknown>> => (asked++ === 0 ? first.promise : down));
+    return <p>{load.phase}</p>;
+  };
+  const page = await mountPage(() => down, <Probe />);
+  await act(async () => {
+    first.resolve({ status: 200, body: {} });
+    await page.refresh();
+  });
+  await settle();
+  expect(asked).toBe(2);
+  expect(page.phase()).toBe("failed");
+});
+
+test("a log read on its way does not stand in for the Refresh, whose own read fails", async () => {
+  const first = Promise.withResolvers<Reply<unknown>>();
+  let asked = 0;
+  const page = await mountPage(
+    (path) => {
+      if (!path.startsWith("/logs")) return { status: 200, body: { accounts: [] } };
+      return asked++ === 0 ? first.promise : down;
+    },
+    <LogsPage />,
+  );
+  await page.refresh();
+  expect(page.phase()).toBe("running");
+  await act(async () =>
+    first.resolve({ status: 200, body: { lines: [], "line-count": 0, "latest-timestamp": 1 } }),
+  );
+  await settle();
+  expect(asked).toBe(2);
+  expect(page.phase()).toBe("failed");
+});
+
+const plan = (model: string) => ({
+  model,
+  strategy: "round-robin",
+  order: [{ id: "a0", account: "a0", provider: "pluxy/claude", model, priority: 0, pick: "first" }],
+  left_out: [],
+});
+
+const usedModels = (name: string) =>
+  [{ name, success_count: 1, total_requests: 1 }] as unknown as Parameters<typeof useTurns>[0];
+
+test("the turn order is read by Refresh, and stays when pluxy does not answer", async () => {
+  let route: Reply<unknown> = { status: 200, body: plan("sonnet") };
+  let turns = 0;
+  const models = usedModels("sonnet");
+  const list = accounts(1);
+  const Probe = () => {
+    usePageRefresh();
+    turns = useTurns(models, list).size;
+    return null;
+  };
+  const page = await mountPage(() => route, <Probe />);
+  expect(turns).toBe(1);
+  route = down;
+  await page.refresh();
+  expect(page.phase()).toBe("failed");
+  expect(turns).toBe(1);
+});
+
+test("a model no account serves any more leaves the turn order without failing the Refresh", async () => {
+  let route: Reply<unknown> = { status: 200, body: plan("sonnet") };
+  let turns = 0;
+  const models = usedModels("sonnet");
+  const list = accounts(1);
+  const Probe = () => {
+    usePageRefresh();
+    turns = useTurns(models, list).size;
+    return null;
+  };
+  const page = await mountPage(() => route, <Probe />);
+  expect(turns).toBe(1);
+  route = { status: 404, error: { code: "model_not_found", message: "no such model" } };
+  await page.refresh();
+  expect(page.phase()).toBe("done");
+  expect(turns).toBe(0);
+});
+
+const file = (content: string): Reply<unknown> => ({
+  status: 200,
+  body: { path: "/home/me/config.json", format: "json", content, hash: content },
+});
+const status: Reply<unknown> = {
+  status: 200,
+  body: { desired: { revision: 1 }, active: { revision: 1 }, extensions: [] },
+};
+
+async function configPage(config: () => Reply<unknown> | Promise<Reply<unknown>>, state = () => status) {
+  const page = await mountPage(
+    (path) => {
+      if (path === "/config") return config();
+      if (path === "/status") return state();
+      return { status: 200, body: { entries: [], accounts: [] } };
+    },
+    <ConfigPage />,
+  );
+  const editor = () => all(page.root, "textarea")[0];
+  const type = async (text: string) => {
+    const box = editor();
+    if (!box) throw new Error("no editor");
+    await act(async () => {
+      Object.assign(box, { value: text });
+      box.dispatchEvent(new Event("input"));
+    });
+  };
+  const text = () => (editor() as unknown as { value: string }).value;
+  return { ...page, type, text };
+}
+
+test("edits typed into the config file while Refresh reads it stay", async () => {
+  const slow = Promise.withResolvers<Reply<unknown>>();
+  let reads = 0;
+  const page = await configPage(() => (reads++ === 0 ? file("{}\n") : slow.promise));
+  await page.refresh();
+  expect(page.phase()).toBe("running");
+  await page.type('{ "mine": 1 }\n');
+  slow.resolve(file('{ "theirs": 1 }\n'));
+  await settle();
+  expect(page.text()).toBe('{ "mine": 1 }\n');
+  expect(page.phase()).toBe("failed");
+});
+
+test("Refresh of the config file fails when pluxy does not say whether the file is in use", async () => {
+  let state = status;
+  const page = await configPage(
+    () => file("{}\n"),
+    () => state,
+  );
+  state = down;
+  await page.refresh();
+  expect(page.phase()).toBe("failed");
+});

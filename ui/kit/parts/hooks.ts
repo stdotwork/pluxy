@@ -1,8 +1,8 @@
-import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, problem, type QuotaLimit, type QuotaReply, type QuotaReset } from "../api";
 import type { Reply } from "../host";
 import { usePrivacy } from "../privacy";
-import { oldestOf, useRefreshSource, useSettling } from "../refresh";
+import { oldestOf, useRefreshSource } from "../refresh";
 import { KitContext, useKit } from "../ui";
 import { accountCondition, accountName, resetPassed } from "./account";
 
@@ -53,7 +53,9 @@ export const WINDOWS_PAST_RESET_MS = 3 * 60_000;
 const LOOK_EVERY_MS = 30_000;
 
 const kept = new Map<string, Windows>();
-const reading = new Set<string>();
+type WindowRead = "read" | "failed" | "refused";
+
+const reading = new Map<string, Promise<WindowRead>>();
 const asked = new Set<string>();
 const READING: Windows = { state: "reading", limits: [] };
 
@@ -79,6 +81,26 @@ export function forgetWindow(id: string) {
 export function keepWindow(id: string, r: Reply<QuotaReply>) {
   kept.set(id, windowsOf(r, Date.now()));
   asked.delete(id);
+}
+
+function readWindow(id: string, ask: () => Promise<Reply<QuotaReply>>): Promise<WindowRead> {
+  const already = reading.get(id);
+  if (already) return already;
+  const read = (async (): Promise<WindowRead> => {
+    const r = await ask().catch((): Reply<QuotaReply> => ({ status: 0 }));
+    if (r.status === 401) return "refused";
+    const now = Date.now();
+    const have = kept.get(id);
+    const next = windowsOf(r, now);
+    const failed = next.state === "failed";
+    if (!failed || have?.state !== "read" || !windowsFresh(have, now)) kept.set(id, next);
+    asked.delete(id);
+    return failed ? "failed" : "read";
+  })().finally(() => {
+    if (reading.get(id) === read) reading.delete(id);
+  });
+  reading.set(id, read);
+  return read;
 }
 
 export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
@@ -110,8 +132,6 @@ export function useWindows(
   const { api, unauthorized } = useKit();
   const [now, setNow] = useState(() => Date.now());
   const [, bump] = useState(0);
-  const [asking, setAsking] = useState(0);
-  const { wait, settle } = useSettling();
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -121,12 +141,10 @@ export function useWindows(
       clearInterval(timer);
     };
   }, []);
-  const wanted = (accounts ?? [])
-    .filter((a) => {
-      const group = accountCondition(a, running, now).group;
-      return group === "serving" || group === "waiting";
-    })
-    .slice(0, WINDOWS_PER_VIEW);
+  const wanted = (accounts ?? []).filter((a) => {
+    const group = accountCondition(a, running, now).group;
+    return group === "serving" || group === "waiting";
+  });
   for (const a of wanted) {
     if (a.no_quota && !asked.has(a.id) && !reading.has(a.id)) {
       const have = kept.get(a.id);
@@ -142,60 +160,56 @@ export function useWindows(
   }
   const ids = wanted.map((a) => a.id);
   const key = ids.join("\n");
+  const readEach = useCallback(
+    async (due: string[], wanting: () => boolean, progress?: () => void): Promise<boolean> => {
+      const left = [...due];
+      let ok = true;
+      let refused = false;
+      const work = async () => {
+        while (!refused && wanting()) {
+          const id = left.shift();
+          if (id === undefined) return;
+          const read = await readWindow(id, () => api.quota(id, WINDOWS_MIN_READ_S));
+          ok &&= read === "read";
+          if (read === "refused") {
+            refused = true;
+            return unauthorized();
+          }
+          if (mounted.current) bump((n) => n + 1);
+          progress?.();
+        }
+      };
+      await Promise.all(Array.from({ length: WINDOWS_AT_ONCE }, work));
+      return ok;
+    },
+    [api, unauthorized],
+  );
   const retried = useRef(refreshed);
   useEffect(() => {
     let live = true;
     const again = !Object.is(retried.current, refreshed);
     retried.current = refreshed;
-    const due = (key ? key.split("\n") : []).filter((id) => {
+    const due = (key ? key.split("\n") : []).filter((id, place) => {
       const have = kept.get(id);
-      if (reading.has(id)) return false;
       if (asked.has(id)) return true;
+      if (place >= WINDOWS_PER_VIEW) return false;
       if (again && have?.state === "failed") return true;
       return !(have && windowsFresh(have, Date.now()));
     });
-    let next = 0;
-    let failed = false;
-    const work = async () => {
-      while (live && next < due.length) {
-        const id = due[next++] as string;
-        reading.add(id);
-        let r: Reply<QuotaReply>;
-        try {
-          r = await api.quota(id, WINDOWS_MIN_READ_S);
-        } finally {
-          reading.delete(id);
-        }
-        if (r.status === 401) {
-          live = false;
-          unauthorized();
-          return;
-        }
-        const have = kept.get(id);
-        const read = windowsOf(r, Date.now());
-        failed ||= read.state === "failed";
-        const keepsLast = read.state === "failed" && have?.state === "read" && windowsFresh(have, Date.now());
-        if (!keepsLast) kept.set(id, read);
-        asked.delete(id);
-        if (mounted.current) bump((n) => n + 1);
-      }
-    };
-    const workers = Array.from({ length: WINDOWS_AT_ONCE }, work);
-    void Promise.all(workers).then(() => {
-      if (live) settle(!failed);
-    });
+    void readEach(due, () => live);
     return () => {
       live = false;
     };
-  }, [key, now, refreshed, asking, api, unauthorized, settle]);
+  }, [key, now, refreshed, readEach]);
   const out = new Map<string, Windows>();
   for (const id of ids) out.set(id, kept.get(id) ?? READING);
   useRefreshSource(
-    () => {
-      for (const id of ids) if (!kept.get(id)?.unsupported) asked.add(id);
-      setAsking((n) => n + 1);
-      return wait();
-    },
+    (progress) =>
+      readEach(
+        ids.filter((id) => !kept.get(id)?.unsupported),
+        () => mounted.current,
+        progress,
+      ),
     oldestOf([...out.values()].map((w) => (w.state === "read" ? w.at : undefined))),
   );
   return out;
