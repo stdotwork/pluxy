@@ -12,23 +12,29 @@ import (
 
 func TestSecondServeOfARunningPluxySaysWhereItRunsAndHowToStopIt(t *testing.T) {
 	t.Parallel()
-	pluxy, config := filepath.Join(binDir, "pluxy"), filepath.Join(t.TempDir(), "config.json")
-	base, _, _ := startOnFreePort(t, pluxy, config, func(port int) []byte {
-		return fmt.Appendf(nil, `{"listen": "127.0.0.1:%d", "client_keys": [%q], "management_key": %q, "models": {"catalogue_refresh": false}}`, port, clientKey, managementKeyHash)
-	})
-	holder, err := os.ReadFile(filepath.Join(filepath.Dir(config), "credentials", ".lock"))
-	if err != nil {
-		t.Fatal(err)
+	pluxy := filepath.Join(binDir, "pluxy")
+	content := func(credentials string) func(port int) []byte {
+		return func(port int) []byte {
+			return fmt.Appendf(nil, `{"listen": "127.0.0.1:%d", "credentials_dir": %q, "client_keys": [%q], "management_key": %q, "models": {"catalogue_refresh": false}}`, port, credentials, clientKey, managementKeyHash)
+		}
 	}
-	_, logs, err := startCoreBin(t, pluxy, config)
-	if err == nil {
-		t.Fatal("a second core started on the config of a running one")
-	}
-	want := "pluxy already runs at " + base + " (process " + strings.TrimSpace(string(holder)) + "): pluxy stop --config " + config + " stops it"
-	if !logs.contains(want) {
-		logs.mu.Lock()
-		t.Errorf("second core's log:\n%s\nwant a line with %q", strings.Join(logs.lines, "\n"), want)
-		logs.mu.Unlock()
+	other, config := filepath.Join(t.TempDir(), "config.json"), filepath.Join(t.TempDir(), "config.json")
+	startOnFreePort(t, pluxy, other, content("credentials"), noWatch...)
+	base, port, _ := startOnFreePort(t, pluxy, config, content("credentials"), noWatch...)
+	for held, credentials := range map[string]string{"its own": "credentials", "another pluxy's": filepath.Join(filepath.Dir(other), "credentials")} {
+		if err := os.WriteFile(config, content(credentials)(port), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, logs, err := startCoreBin(t, pluxy, config)
+		if err == nil {
+			t.Fatalf("with %s credentials folder: a second core started on the config of a running one", held)
+		}
+		want := "pluxy already runs at " + base + ": pluxy stop --config " + config + " stops it"
+		if !logs.contains(want) {
+			logs.mu.Lock()
+			t.Errorf("with %s credentials folder: second core's log:\n%s\nwant a line with %q", held, strings.Join(logs.lines, "\n"), want)
+			logs.mu.Unlock()
+		}
 	}
 }
 
