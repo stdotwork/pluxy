@@ -1,13 +1,11 @@
 import { useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
-import { Button, LinkButton, PlanPill, StateChip } from "../base";
-import type { PoolMember } from "../base/meter";
+import { Button, LinkButton, Meter, PlanPill, StateChip } from "../base";
+import type { PoolMember } from "../base/pool";
 import type { PlanLook } from "../base/tiers";
-import { resetText } from "../base/when";
 import { Icon } from "../icons";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { clockText } from "../time";
 import { useKit } from "../ui";
 import { accountHref } from "./account";
 import { keepWindow, type Outcome, useOutcome } from "./hooks";
@@ -15,17 +13,14 @@ import { providerId } from "./providers";
 import { type AccountStatus, type FixRun, type StatusFix, statusTone } from "./status";
 
 const t = strings("parts.accountLine", {
-  resets: "resets",
-  left: "left",
   checked: "Checked just now",
-  resetsTitle: "Resets {when}",
   paidPerUse: "Paid per use",
   fromHome: "From your home",
   moving: "Moving to your home: not refreshed until it confirms",
   movingKey: "Moving to your home: waiting for it to confirm",
   requestsWeek: { one: "{n} request this week", other: "{n} requests this week" },
   noRequestsWeek: "No requests this week",
-  notRead: "Quota not read yet",
+  notReadYet: "Quota not read yet",
   reading: "Reading quota…",
   fixFor: "{fix}: {name}",
 });
@@ -125,36 +120,34 @@ export function FixButton(props: {
   );
 }
 
-export function MiniWindow(props: { label: string; member?: PoolMember; now: number }) {
-  const m = props.member;
-  const left = m?.usedPercent === undefined ? undefined : Math.round(100 - m.usedPercent);
-  const at = m?.resetsAt !== undefined && m.resetsAt > props.now ? m.resetsAt : undefined;
+export function StatusMark(props: { group: AccountStatus["group"] }) {
+  const tone = statusTone(props.group);
   return (
     <span
-      class="al-window"
-      data-part="account-window"
-      data-low={left !== undefined && left <= 20 ? "" : undefined}
+      class="al-mark"
+      data-part="account-state-mark"
+      data-tone={tone}
+      data-group={props.group}
+      aria-hidden="true"
     >
-      <span class="al-window-label">{props.label}</span>
-      <span class="al-window-track" aria-hidden="true">
-        {left !== undefined && left > 0 && <span class="al-window-fill" style={{ width: `${left}%` }} />}
-      </span>
-      <span class="al-window-left num">
-        {left === undefined ? "—" : `${left}%`}
-        {left !== undefined && <span class="sr-only"> {t("left")}</span>}
-      </span>
-      <span
-        class="al-window-reset"
-        title={at !== undefined ? t("resetsTitle", { when: resetText(at, props.now) }) : undefined}
-      >
-        {at !== undefined && (
-          <>
-            <Icon name="refresh" size={11} />
-            <span class="sr-only">{t("resets")} </span>
-            {clockText(at, props.now)}
-          </>
-        )}
-      </span>
+      {props.group === "waiting" ? (
+        <Icon name="clock" size={14} />
+      ) : props.group === "needs" ? (
+        <Icon name="alert" size={14} />
+      ) : (
+        <span class="al-mark-dot" />
+      )}
+    </span>
+  );
+}
+
+export function MiniWindow(props: { label?: string; member?: PoolMember; now: number }) {
+  const m = props.member;
+  const left = m?.usedPercent === undefined ? undefined : 100 - m.usedPercent;
+  const at = m?.resetsAt !== undefined && m.resetsAt > props.now ? m.resetsAt : undefined;
+  return (
+    <span class="al-window" data-part="account-window" data-unread={left === undefined ? "" : undefined}>
+      <Meter label={props.label} left={left} resetsAt={at} now={props.now} />
     </span>
   );
 }
@@ -165,17 +158,16 @@ export interface LineWindow {
   member?: PoolMember;
 }
 
+const SAID = new Set<AccountStatus["group"]>(["needs", "waiting", "unchecked"]);
+
 export function StatusLine(props: { status: AccountStatus; ids: readonly string[]; chip?: boolean }) {
   const p = usePrivacy();
   const s = props.status;
+  const sentence = s.sentence ? p.text(s.sentence, props.ids) : undefined;
   return (
-    <span class="al-status" data-part="account-status">
+    <span class="al-status" data-part="account-status" title={sentence}>
       {props.chip !== false && <StateChip tone={statusTone(s.group)}>{s.word}</StateChip>}
-      {s.sentence && (
-        <span class="al-sentence" title={p.text(s.sentence, props.ids)}>
-          {p.text(s.sentence, props.ids)}
-        </span>
-      )}
+      {sentence && SAID.has(s.group) && <span class="al-sentence">{sentence}</span>}
     </span>
   );
 }
@@ -192,7 +184,7 @@ export function plainLine(input: { requests?: number; key: boolean; windows: Win
         : t("requestsWeek", { count: requests, n: requests.toLocaleString() });
   if (input.key) return [t("paidPerUse"), used].filter(Boolean).join(" · ");
   if (input.windows === "reading") return t("reading");
-  return used ?? t("notRead");
+  return used ?? t("notReadYet");
 }
 
 export interface LineSelect {
@@ -221,15 +213,18 @@ export function AccountLine(props: {
   const ids = [...accountIdentities(a), a.id];
   const quiet = (s.kind === "serving" || s.kind === "kept_aside") && !s.sentence;
   const hasReading = props.windows.some((w) => w.member?.usedPercent !== undefined);
-  const waitingBars = s.group === "waiting" && hasReading;
-  const bars = (quiet || s.kind === "quota_only") && props.windows.length > 0;
-  const plain = quiet && props.windows.length === 0;
+  const waitingBars = s.group === "waiting" && hasReading && props.windows.length > 0;
+  const bars = ((quiet || s.kind === "quota_only") && props.windows.length > 0) || waitingBars;
+  const plain = (quiet || s.kind === "quota_only") && props.windows.length === 0;
+  const noted = !quiet && s.kind !== "quota_only";
   return (
     <li
       class="al-row"
       data-part="account-row"
       data-group={s.group}
       data-status={s.kind}
+      data-bars={bars ? "" : undefined}
+      data-noted={noted ? "" : undefined}
       data-selected={props.select?.checked ? "" : undefined}
       style={{ "--b-colour": providerColour(a.extension) }}
     >
@@ -247,50 +242,54 @@ export function AccountLine(props: {
         </label>
       )}
       <span class="al-who">
-        <span class="al-dot" data-tone={statusTone(s.group)} aria-hidden="true" />
+        <StatusMark group={s.group} />
         <a class="al-name" href={href} title={props.name}>
           {props.name}
         </a>
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
-        {s.kind === "quota_only" && bars && <StateChip tone="muted">{s.word}</StateChip>}
+        {s.kind === "quota_only" && <StateChip tone="muted">{s.word}</StateChip>}
+        {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
       </span>
-      <span class="al-body">
-        {bars ? (
+      {bars ? (
+        <span class="al-body">
           <span class="al-windows">
-            {s.kind !== "quota_only" && <span class="sr-only">{s.word}. </span>}
+            {!noted && s.kind !== "quota_only" && <span class="sr-only">{s.word}. </span>}
             {props.windows.map((w) => (
               <MiniWindow key={w.seconds} label={w.label} member={w.member} now={props.now} />
             ))}
           </span>
-        ) : plain ? (
-          <span class="al-plain">
-            <span class="sr-only">{s.word}. </span>
-            {plainLine({ requests: props.requests, key: a.kind === "api_key", windows: props.windowsState })}
+        </span>
+      ) : (
+        plain && (
+          <span class="al-body">
+            <span class="al-plain">
+              <span class="sr-only">{s.word}. </span>
+              {plainLine({
+                requests: s.kind === "quota_only" ? undefined : props.requests,
+                key: a.kind === "api_key",
+                windows: props.windowsState,
+              })}
+            </span>
           </span>
-        ) : (
-          <>
+        )
+      )}
+      {(noted || a.moving || (s.fix && !noted)) && (
+        <span class="al-note">
+          {noted && (
             <StatusLine status={s} ids={ids} chip={s.kind !== "serving" && s.kind !== "kept_aside"} />
-            {waitingBars && (
-              <span class="al-windows">
-                {props.windows.map((w) => (
-                  <MiniWindow key={w.seconds} label={w.label} member={w.member} now={props.now} />
-                ))}
+          )}
+          <span class="al-act">
+            {a.moving && (
+              <span class="al-moving" data-part="account-moving">
+                {t(a.kind === "api_key" ? "movingKey" : "moving")}
               </span>
             )}
-          </>
-        )}
-      </span>
-      <span class="al-act">
-        {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
-        {a.moving && (
-          <span class="al-moving" data-part="account-moving">
-            {t(a.kind === "api_key" ? "movingKey" : "moving")}
+            {s.fix && (
+              <FixButton account={a} fix={s.fix} name={props.name} quiet={props.quietFix} run={props.run} />
+            )}
           </span>
-        )}
-        {s.fix && (
-          <FixButton account={a} fix={s.fix} name={props.name} quiet={props.quietFix} run={props.run} />
-        )}
-      </span>
+        </span>
+      )}
     </li>
   );
 }

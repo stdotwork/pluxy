@@ -2,8 +2,9 @@ import { type ComponentChildren, Fragment, type VNode } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "./api";
 import type { Command as ExtensionCommand } from "./api/extensions";
-import { AppFrame, FlowFrame, type FrameHead } from "./appFrame";
-import { Tabs, ToastStack, Toasts } from "./base";
+import { AppFrame, FlowFrame, type FrameHead, type PageWidth } from "./appFrame";
+import { useNeedsYou } from "./attention";
+import { Button, Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu, canRefresh } from "./command";
 import { CommandRun } from "./commandRun";
 import { isApple, openKeys, opensMenu, opensShortcuts, pageCommands, shortcutRows } from "./commands";
@@ -39,10 +40,10 @@ import { expireWindows } from "./parts/hooks";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
 import { SettingsModal } from "./settingsModal";
 import { ShortcutsDialog } from "./shortcuts";
-import type { CoreStatus, NavLink } from "./sidebar";
+import type { CoreStatus, NavBadge, NavLink } from "./sidebar";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
-import { type Kit, KitContext, Notice, Button as OldButton } from "./ui";
+import { type Kit, KitContext, Notice } from "./ui";
 import { useMismatch, VersionNotice } from "./versionNotice";
 
 export type { PageDef } from "./destinations";
@@ -51,10 +52,7 @@ export type { CoreStatus } from "./sidebar";
 
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
-  signInHint:
-    "The management key is the password for this page. pluxy shows it once, in the terminal where it first starts.",
-  signInWhere:
-    "If you no longer have it, run {command} on the computer pluxy runs on: it makes a new key and shows it once, and the old one stops working.",
+  signInWhere: "Lost it? Run {command} on the computer pluxy runs on.",
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",
@@ -67,8 +65,7 @@ const t = strings("shell", {
     "Your tools also need a client key. Whoever runs pluxy can make one in pluxy on that computer.",
   viewerManage: "Managing pluxy is done on the computer it runs on.",
   viewerOwner: "I run pluxy on that computer",
-  safeAddress:
-    "If a custom style leaves this page blank or unreadable, add ?safe to the end of the address in your browser's address bar and press Enter.",
+  safeAddress: "Page blank or unreadable? Add ?safe to the end of the address.",
   namesHidden: "Names hidden",
   showNames: "Show names again",
   views: "{place} views",
@@ -81,6 +78,7 @@ const t = strings("shell", {
   settingUp: "You are in the middle of setting up pluxy.",
   backToSetup: "Back to setup",
   fromExtension: "From {name}",
+  needsYou: { one: "{count} account needs you", other: "{count} accounts need you" },
 });
 
 export type LeaveGuard = (go: () => void) => boolean;
@@ -182,23 +180,26 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
       {head}
       <label class="field" data-part="field">
         <span class="label">{t("key")}</span>
-        <input
-          data-slot="input"
-          type="password"
-          autocomplete="current-password"
-          required
-          value={key}
-          onInput={(e) => setKey(e.currentTarget.value)}
-        />
+        <span class="signin-key">
+          <Icon name="key" size={16} />
+          <input
+            data-slot="input"
+            type="password"
+            autocomplete="current-password"
+            required
+            value={key}
+            onInput={(e) => setKey(e.currentTarget.value)}
+          />
+        </span>
       </label>
       <label class="check">
         <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.currentTarget.checked)} />
         <span>{t("remember")}</span>
       </label>
       {error && <Notice tone="danger">{error}</Notice>}
-      <OldButton type="submit" variant="primary" disabled={busy || key === ""}>
+      <Button type="submit" variant="primary" disabled={busy || key === ""}>
         {t("signIn")}
-      </OldButton>
+      </Button>
     </form>
   );
   const safeAddress = props.safeAddress && <p class="hint">{t("safeAddress")}</p>;
@@ -207,6 +208,9 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
     return (
       <Focus part="main" below={safeAddress || undefined}>
         <div class="focus-head" data-part="signin-viewer">
+          <span class="signin-hero" aria-hidden="true">
+            <Icon name="server" size={20} />
+          </span>
           <h1 data-part="page-title">{t("viewerTitle")}</h1>
           <p class="focus-lead">{t("viewerLead")}</p>
         </div>
@@ -244,8 +248,10 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
     >
       {form(
         <div class="focus-head">
+          <span class="signin-hero" aria-hidden="true">
+            <Icon name="lock" size={20} />
+          </span>
           <h1 data-part="page-title">{t("signInTitle")}</h1>
-          <p class="focus-lead">{t("signInHint")}</p>
         </div>,
       )}
     </Focus>
@@ -270,7 +276,7 @@ export function NamesHiddenButton(props: { privacy: PrivacyState }) {
   );
 }
 
-export function placeLinks(nav: Nav, current?: string): NavLink[] {
+export function placeLinks(nav: Nav, current?: string, badges: Record<string, NavBadge> = {}): NavLink[] {
   return nav.places.map((p) => ({
     id: p.place,
     label: p.label,
@@ -278,7 +284,32 @@ export function placeLinks(nav: Nav, current?: string): NavLink[] {
     href: `#/${p.address}`,
     current: p.place === current,
     tip: goHint(p.place),
+    badge: badges[p.place],
   }));
+}
+
+export function needsYouBadge(count: number | undefined): Record<string, NavBadge> {
+  if (!count) return {};
+  return { accounts: { count, tone: "attention", label: t("needsYou", { count }) } };
+}
+
+const READING_PLACES: ReadonlySet<string> = new Set(["tools"]);
+
+export function widthOf(route: Route): PageWidth {
+  switch (route.kind) {
+    case "under":
+    case "flow":
+      return "reading";
+    case "place":
+      return READING_PLACES.has(route.place.place) ? "reading" : "wide";
+    case "extension":
+    case "settings":
+      return "wide";
+    default: {
+      const _exhaustive: never = route;
+      return _exhaustive;
+    }
+  }
 }
 
 function extensionLinks(nav: Nav, current?: string): NavLink[] {
@@ -308,13 +339,14 @@ function SetupAgain(props: { unavailable?: string }) {
     <SettingsColumn>
       <SettingGroup title={t("setupGroup")}>
         <SettingRow name={t("setupAgain")} description={t("setupAgainAbout")} disabled={props.unavailable}>
-          <OldButton
+          <Button
+            size="small"
             onClick={() => {
               location.hash = `#/${SETUP_PAGE}`;
             }}
           >
             {t("setupOpen")}
-          </OldButton>
+          </Button>
         </SettingRow>
       </SettingGroup>
     </SettingsColumn>
@@ -329,6 +361,7 @@ function frameHead(route: Route, privacy: PrivacyState): FrameHead {
       const views = place.views;
       return {
         title: place.label,
+        icon: place.icon,
         fixedTitle: true,
         view: view && view.address !== place.address ? view.label : undefined,
         end,
@@ -346,9 +379,20 @@ function frameHead(route: Route, privacy: PrivacyState): FrameHead {
       };
     }
     case "under":
-      return { title: route.page.title, end };
+      return {
+        title: route.page.title,
+        icon: route.place.icon,
+        crumbs: [
+          {
+            label: route.place.label,
+            href: `#/${route.place.address}`,
+            name: t("back", { place: route.place.label }),
+          },
+        ],
+        end,
+      };
     case "extension":
-      return { title: route.entry.page.title, end };
+      return { title: route.entry.page.title, icon: "extensions", end };
     case "flow":
       return { title: route.page.title, end };
     case "settings":
@@ -450,6 +494,7 @@ export function Shell(props: {
   const [toasts] = useState(() => new Toasts());
   const events = useMemo(() => createEventHub(host), [host]);
   const homeLink = useHomeLink(host, events, signedIn);
+  const management = useMemo(() => api(host), [host]);
 
   const unauthorized = useCallback(() => {
     host.signOut();
@@ -596,6 +641,7 @@ export function Shell(props: {
   const flow = route?.kind === "flow";
   const focusedSetup = flow && gate.first === true;
   const framed = !ground && !flow;
+  const needsYou = useNeedsYou(management, events, signedIn && framed);
   const brand = props.brand ?? "pluxy";
   const shownTitle = route ? titleOf(route) : "";
   const title = route && signedIn ? `${shownTitle} · ${brand}` : brand;
@@ -764,7 +810,7 @@ export function Shell(props: {
         home={`#/${nav.places[0]?.address ?? ""}`}
         switcher={props.switcher}
         search={{ open: setMenu, keys: openKeys(), shortcut: isApple() ? "Meta+K" : "Control+K" }}
-        places={placeLinks(nav, currentPlace)}
+        places={placeLinks(nav, currentPlace, needsYouBadge(needsYou))}
         extensions={extensionLinks(nav, shown?.kind === "extension" ? shown.entry.page.id : undefined)}
         extensionsLabel={extensionPagesLabel()}
         status={props.status}
@@ -793,19 +839,9 @@ export function Shell(props: {
               }
             : undefined
         }
-        head={{
-          ...head,
-          lead:
-            shown?.kind === "under" ? (
-              <span class="frame-crumb">
-                <a href={`#/${shown.place.address}`} aria-label={t("back", { place: shown.place.label })}>
-                  {shown.place.label}
-                </a>
-                <span aria-hidden="true">/</span>
-              </span>
-            ) : undefined,
-        }}
+        head={head}
         page={shownPageDef?.id ?? ""}
+        width={shown ? widthOf(shown) : undefined}
         rootRef={rootRef}
         announced={announced}
         overlay={

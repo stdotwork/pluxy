@@ -3,12 +3,14 @@ import { useState } from "preact/hooks";
 import type { ClientKey } from "../api/config";
 import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
+import { TraceId } from "../base";
 import { Icon } from "../icons";
+import { traceLogAddress } from "../nav";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { formatTime, fullTime, parseTime } from "../time";
-import { Facts, TraceId } from "../ui";
+import { Facts } from "../ui";
 import { accountHref, providerName, requestSource } from "./account";
 import { ProviderMark } from "./providerMark";
 
@@ -50,6 +52,27 @@ export function timeTaken(ms: number): string {
   if (ms < 1000) return t("ms", { count: Math.round(ms) });
   if (ms < 60_000) return t("seconds", { count: (ms / 1000).toFixed(1) });
   return t("minutes", { minutes: Math.floor(ms / 60_000), seconds: Math.round((ms % 60_000) / 1000) });
+}
+
+export function ResultMark(props: { failed: boolean; label?: string; size?: number }) {
+  const size = props.size ?? 16;
+  return (
+    <svg
+      class="result-mark"
+      data-part="result-mark"
+      data-outcome={props.failed ? "failed" : "ok"}
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      role={props.label ? "img" : undefined}
+      aria-label={props.label}
+      aria-hidden={props.label ? undefined : "true"}
+      focusable="false"
+    >
+      <circle cx="8" cy="8" r="7" />
+      <path d={props.failed ? "M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" : "M4.9 8.3l2.1 2.1 4.1-4.5"} />
+    </svg>
+  );
 }
 
 export function RequestResult(props: { event: UsageEvent }) {
@@ -101,6 +124,7 @@ export function RequestRow(props: {
         data-failed={e.failed ? "" : undefined}
         href={requestHref(e.id)}
       >
+        <ResultMark failed={e.failed} label={e.failed ? undefined : t("succeeded")} size={14} />
         <time class="request-time" dateTime={e.timestamp} title={full}>
           {when ? formatTime(when, "clock") : e.timestamp}
         </time>
@@ -121,7 +145,6 @@ export function RequestRow(props: {
               {ordinal(tries)}
             </span>
           ) : null}
-          {!e.failed && <Icon name="check" label={t("succeeded")} />}
         </span>
       </a>
     );
@@ -216,14 +239,7 @@ export function RequestRow(props: {
               [
                 t("trace"),
                 e.id && (
-                  <TraceId
-                    id={e.id}
-                    href={
-                      props.trace === "text"
-                        ? undefined
-                        : `#/settings/logging/log/${encodeURIComponent(e.id)}`
-                    }
-                  />
+                  <TraceId id={e.id} href={props.trace === "text" ? undefined : traceLogAddress(e.id)} />
                 ),
               ],
             ]}

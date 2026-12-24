@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Info } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
 import { strings } from "../../ui/kit/strings";
 import { Button, Choices, Facts, Notice, useAction, useLoad, whenText } from "../../ui/kit/ui";
@@ -8,11 +9,11 @@ import { reply } from "./host";
 import { nativeReply, useShown } from "./toolWords";
 
 const t = strings("backups", {
+  about: "Backups",
   intro: "A backup is a copy of the file as it is on disk now. The app keeps the newest {keep}.",
   create: "Create backup",
   versions: "Saved copies",
-  empty: "No backups yet. Create backup saves a copy of the file as it is now.",
-  select: "Choose a copy to see what restoring it would change.",
+  empty: "No backups yet.",
   loading: "Loading…",
   files: { one: "{count} file", other: "{count} files" },
   present: "Present in backup · {size} B",
@@ -28,7 +29,7 @@ const t = strings("backups", {
   restoreHint:
     "Puts back the files as this copy has them and removes the ones it does not have. It makes no backup first.",
   delete: "Delete",
-  deleteHint: "Deletes only this copy. The files and the other copies stay as they are.",
+  deleteHint: "Deletes only this copy.",
   id: "Copy",
 });
 
@@ -143,14 +144,13 @@ export function Backups(props: {
 
   return (
     <div class="backups">
-      <p class="muted">{fill(t("intro"), { keep: list.data?.keep ?? 10 })}</p>
       {list.phase === "loading" && <p class="muted">{t("loading")}</p>}
       {errors.map((e) => (
         <Notice key={e} tone="danger">
           {e}
         </Notice>
       ))}
-      <div>
+      <div class="backups-actions">
         <Button
           onClick={() =>
             create.run(async () => {
@@ -163,6 +163,7 @@ export function Backups(props: {
         >
           {t("create")}
         </Button>
+        <Info label={t("about")}>{fill(t("intro"), { keep: list.data?.keep ?? 10 })}</Info>
       </div>
       {versions.length === 0 ? (
         list.data && !list.loading && <p class="muted">{t("empty")}</p>
@@ -180,7 +181,6 @@ export function Backups(props: {
           }}
         />
       )}
-      {versions.length > 0 && !version && <p class="muted">{t("select")}</p>}
       {version && (
         <div key={version.id} class="backups-version">
           <Facts rows={[[t("id"), when(version)]]} />

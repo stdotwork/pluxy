@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
 import type { Chain } from "../kit/api/chains";
 import type { RoutePlan } from "../kit/api/route";
@@ -79,6 +79,24 @@ const weightButton = (page: Page, id: string) =>
 const weightInput = (page: Page, id: string) =>
   page.getByRole("spinbutton", { name: `Change ${id}'s weight`, exact: true });
 
+async function choose(combobox: Locator, option: string) {
+  await combobox.click();
+  await combobox.page().getByRole("option", { name: option, exact: true }).click();
+  await expect(combobox).toHaveText(option);
+}
+
+async function expectChain(line: Locator, asked: string, steps: [string, string | undefined][]) {
+  await expect(line.locator(".fallback-ask")).toHaveText(asked);
+  const chips = line.locator(".fallback-chip");
+  await expect(chips).toHaveCount(steps.length);
+  for (const [i, [model, detail]] of steps.entries()) {
+    await expect(chips.nth(i).locator(".fallback-chip-model")).toHaveText(model);
+    const shown = chips.nth(i).locator(".fallback-chip-detail");
+    if (detail === undefined) await expect(shown).toHaveCount(0);
+    else await expect(shown).toHaveText(detail);
+  }
+}
+
 const accountsRead = (page: Page) =>
   page.waitForResponse((r) => r.url().endsWith("/v0/management/accounts") && r.request().method() === "GET");
 
@@ -139,9 +157,10 @@ test("weight shows only under Split by weight, saves on Enter once, and Escape c
   await open(page);
   await expect(page.getByRole("button", { name: /^Change .*'s weight$/ })).toHaveCount(0);
   await settingsModal(page).getByRole("tab", { name: "Rules", exact: true }).click();
-  await page
-    .getByRole("combobox", { name: "How a group shares requests", exact: true })
-    .selectOption("weighted");
+  await choose(
+    page.getByRole("combobox", { name: "How a group shares requests", exact: true }),
+    "Split by weight",
+  );
   await expect.poll(async () => (await settings()).routing.strategy).toBe("weighted");
   await settingsModal(page).getByRole("tab", { name: "Order & fallbacks", exact: true }).click();
   await expect(weightButton(page, "route-edit")).toHaveText("Weight 1");
@@ -211,9 +230,10 @@ test("keyboard focus follows the moved account when the order redrew just before
   await row(page, "route-weight").evaluate(async (el) => {
     const handle = el.querySelector(".order-handle") as HTMLElement;
     const redrawn = () => new Promise<void>((resolve) => queueMicrotask(() => queueMicrotask(resolve)));
-    handle.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: new DataTransfer() }));
+    const pointer = { bubbles: true, button: 0, pointerId: 7, isPrimary: true, pointerType: "mouse" };
+    handle.dispatchEvent(new PointerEvent("pointerdown", pointer));
     await redrawn();
-    handle.dispatchEvent(new DragEvent("dragend", { bubbles: true }));
+    window.dispatchEvent(new PointerEvent("pointerup", pointer));
     await redrawn();
     (document.activeElement as HTMLElement).click();
   });
@@ -240,11 +260,11 @@ test("a fallback is made with its own model first, steps reordered, saved, read 
   await page.getByRole("button", { name: "+ Add a fallback", exact: true }).click();
   await page.getByLabel("When a tool asks for").fill("fake-model");
   await expect(page.getByRole("combobox", { name: "Model, step 1", exact: true })).toHaveValue("fake-model");
-  await expect(page.getByRole("combobox", { name: "Provider, step 1", exact: true })).toHaveValue("");
-  await page.getByRole("combobox", { name: "Model, step 2", exact: true }).fill("server-error");
-  await expect(page.getByRole("combobox", { name: "Provider, step 2", exact: true })).toHaveValue(
-    "test/alpha",
+  await expect(page.getByRole("combobox", { name: "Provider, step 1", exact: true })).toHaveText(
+    "Any provider",
   );
+  await page.getByRole("combobox", { name: "Model, step 2", exact: true }).fill("server-error");
+  await expect(page.getByRole("combobox", { name: "Provider, step 2", exact: true })).toHaveText("Alpha");
   await expect(page.getByText("Only some accounts", { exact: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "Move step 2 up", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Model, step 1", exact: true })).toHaveValue(
@@ -254,7 +274,10 @@ test("a fallback is made with its own model first, steps reordered, saved, read 
   await expect(page.locator('[data-part="fallback-editor"]')).toHaveCount(0);
   const line = page.locator('[data-part="fallback"]');
   await expect(line).toContainText("fake-model");
-  await expect(line).toContainText("server-error (Alpha) → fake-model");
+  await expectChain(line, "fake-model", [
+    ["server-error", "Alpha"],
+    ["fake-model", undefined],
+  ]);
   expect(await chains()).toEqual([
     {
       name: "fake-model",
@@ -262,8 +285,10 @@ test("a fallback is made with its own model first, steps reordered, saved, read 
     },
   ]);
   await page.reload();
-  await expect(page.locator('[data-part="fallback"]')).toContainText("server-error (Alpha) → fake-model");
-  await expect(page.locator('[data-part="fallback"] .fallback-chip')).toHaveCount(2);
+  await expectChain(page.locator('[data-part="fallback"]'), "fake-model", [
+    ["server-error", "Alpha"],
+    ["fake-model", undefined],
+  ]);
   await page.getByRole("button", { name: "Edit the fallback for fake-model", exact: true }).click();
   await expect(page.locator('[data-part="fallback"][data-open] [data-part="fallback-editor"]')).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -363,16 +388,18 @@ test("More is closed at first; a rule saves at once, and a refused one goes back
     "href",
     "#/settings/routing",
   );
-  await page
-    .getByRole("combobox", { name: "How a group shares requests", exact: true })
-    .selectOption("soonest-reset");
+  await choose(
+    page.getByRole("combobox", { name: "How a group shares requests", exact: true }),
+    "Soonest reset first",
+  );
+  await page.getByRole("button", { name: "About How a group shares requests", exact: true }).click();
   await expect(
     page.getByText("Spends the limit that resets soonest first, so less of it goes unused."),
   ).toBeVisible();
   await expect.poll(async () => (await settings()).routing.strategy).toBe("soonest-reset");
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "How a group shares requests", exact: true })).toHaveValue(
-    "soonest-reset",
+  await expect(page.getByRole("combobox", { name: "How a group shares requests", exact: true })).toHaveText(
+    "Soonest reset first",
   );
   const rest = page.getByRole("switch", { name: "Rest an account after it fails" });
   await expect(rest).toBeChecked();
@@ -495,21 +522,23 @@ for (const appearance of ["light", "dark"] as const) {
       });
     });
     await open(page);
-    await expect(settingsModal(page).getByText("50% left")).toBeVisible();
-    await expect(settingsModal(page).getByText("10% left")).toBeVisible();
+    await expect(settingsModal(page).getByRole("meter", { name: /: 50% left$/ })).toBeVisible();
+    await expect(settingsModal(page).getByRole("meter", { name: /: 10% left$/ })).toBeVisible();
     failAccounts = true;
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(page.getByText(/Could not refresh\./)).toBeVisible();
-    await expect(settingsModal(page).getByText("50% left")).toBeVisible();
-    await expect(settingsModal(page).getByText("10% left")).toBeVisible();
+    await expect(settingsModal(page).getByRole("meter", { name: /: 50% left$/ })).toBeVisible();
+    await expect(settingsModal(page).getByRole("meter", { name: /: 10% left$/ })).toBeVisible();
 
     const textParts = page.locator(
       [
-        ".order-intro",
+        ".order-provider-meta",
         ".order-provider-count",
         ".order-tier-priority",
         ".order-row .account-word",
-        ".order-row .limit-left",
+        ".order-row .b-meter-label",
+        ".order-row .b-meter-value",
+        ".order-row .b-meter-reset",
       ].join(", "),
     );
     const measured = await measureContrast(textParts);
@@ -523,7 +552,7 @@ for (const appearance of ["light", "dark"] as const) {
 
     const opacities = await page.evaluate(() => ({
       order: getComputedStyle(document.querySelector(".order") as Element).opacity,
-      meter: getComputedStyle(document.querySelector(".order .meter") as Element).opacity,
+      meter: getComputedStyle(document.querySelector(".order .b-meter-bar") as Element).opacity,
       accountMark: getComputedStyle(document.querySelector(".order .account-mark") as Element).opacity,
       providerMark: getComputedStyle(
         document.querySelector(".order-provider-head > .provider-mark") as Element,
@@ -603,7 +632,7 @@ for (const size of [
     await open(page);
     await page.getByRole("button", { name: "+ Add a fallback", exact: true }).click();
     await page.getByRole("button", { name: "+ Add a step", exact: true }).click();
-    await page.getByRole("combobox", { name: "Provider, step 1", exact: true }).selectOption("test/alpha");
+    await choose(page.getByRole("combobox", { name: "Provider, step 1", exact: true }), "Alpha");
     await expect(page.getByText("Only some accounts", { exact: true }).first()).toBeVisible();
     const overflow = await page.evaluate(() =>
       [
@@ -654,7 +683,7 @@ test("the preview lists the accounts a request would try in core's order, and a 
     `#/accounts/${encodeURIComponent(ids[0] ?? "")}`,
   );
 
-  await routePreview(page).getByRole("combobox", { name: "Account", exact: true }).selectOption("alpha-2");
+  await choose(routePreview(page).getByRole("combobox", { name: "Account", exact: true }), "alpha-2");
   await expect(routeRows(page)).toHaveCount(1);
   await expect(routeRows(page).first()).toHaveAttribute("data-account", "alpha-2");
   await expect(routeRows(page).first()).toContainText("Named by the request");
@@ -662,7 +691,7 @@ test("the preview lists the accounts a request would try in core's order, and a 
     "Not the account you picked",
   );
 
-  await routePreview(page).getByRole("combobox", { name: "Account", exact: true }).selectOption("");
+  await choose(routePreview(page).getByRole("combobox", { name: "Account", exact: true }), "Any account");
   await askRoute(page, "no-such-model");
   await expect(routeAnswer(page)).toHaveText("No account offers no-such-model.");
   await expect(routeRows(page)).toHaveCount(0);
@@ -861,9 +890,7 @@ test.describe("in a pool with accounts out", () => {
     await askRoute(page, "gpt-demo-mini");
     const route = await pool.mgmt<RoutePlan>("GET", "/route?model=gpt-demo-mini");
     expect(route.body.order.length).toBeGreaterThan(0);
-    await routePreview(page)
-      .getByRole("combobox", { name: "Account", exact: true })
-      .selectOption("codex-old");
+    await choose(routePreview(page).getByRole("combobox", { name: "Account", exact: true }), "Old laptop");
     await expect(routeAnswer(page)).toHaveText(
       "Old laptop can't take a request for gpt-demo-mini right now. Why is below.",
     );

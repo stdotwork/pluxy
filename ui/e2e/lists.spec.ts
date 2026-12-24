@@ -88,7 +88,7 @@ for (const [navLayout, shownFrame] of NAV_LAYOUTS) {
   });
 }
 
-test("numbers line up: digits of one width, and a numeric column set against the end edge", async ({
+test("numbers line up: digits of one width, and a numeric column set against the end edge; a page title keeps proportional figures", async ({
   page,
 }) => {
   await errorLogsAre(page, 2);
@@ -110,7 +110,7 @@ test("numbers line up: digits of one width, and a numeric column set against the
   await expect(cell).toContainText("7");
   expect(await cell.evaluate(style)).toEqual(["end", "tabular-nums"]);
   expect((await table.locator("thead th").nth(0).evaluate(style))[0]).toBe("start");
-  expect((await pageTitle(page).evaluate(style))[1]).toBe("tabular-nums");
+  expect((await pageTitle(page).evaluate(style))[1]).toBe("normal");
 });
 
 async function openOwnAccount(page: Page, id: string) {
@@ -367,13 +367,14 @@ test("Logs: a search with no match can be cleared", async ({ page }) => {
   const lines = log.locator('[data-part="log-line"]');
   await expect(lines.first()).toBeVisible();
   await page.getByLabel("Find in log").fill("nothing-like-this");
-  await page.getByLabel("Show", { exact: true }).selectOption("warn");
+  const show = page.getByRole("group", { name: "Show", exact: true });
+  await show.getByRole("radio", { name: "Warnings", exact: true }).check();
   const empty = log.locator('[data-part="empty"]');
   await expect(empty).toHaveAttribute("data-variant", "filter");
   await empty.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(lines.first()).toBeVisible();
   await expect(page.getByLabel("Find in log")).toHaveValue("");
-  await expect(page.getByLabel("Show", { exact: true })).toHaveValue("");
+  await expect(show.getByRole("radio", { name: "All", exact: true })).toBeChecked();
 });
 
 test("Extensions: with none installed, it says so and the list on offer is still there", async ({ page }) => {

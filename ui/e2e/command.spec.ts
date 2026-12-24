@@ -60,14 +60,14 @@ test("the Search field opens it, Escape closes it and focus goes back to the fie
 test("Control K opens it from anywhere, and the same keys close it with focus back where it was", async ({
   page,
 }) => {
-  const refresh = page.locator('[data-part="header-actions"]').getByRole("button", { name: "Refresh" });
-  await refresh.focus();
+  const accounts = nav(page).getByRole("link", { name: "Accounts", exact: true });
+  await accounts.focus();
   await page.keyboard.press("Control+k");
   await expect(menu(page)).toBeVisible();
   await expect(input(page)).toBeFocused();
   await page.keyboard.press("Control+k");
   await expect(menu(page)).toHaveCount(0);
-  await expect(refresh).toBeFocused();
+  await expect(accounts).toBeFocused();
 });
 
 test("a click on a heading or the footer leaves focus in the field, so Escape still closes it", async ({
@@ -385,24 +385,69 @@ test("it does not open over a question that waits for an answer", async ({ page 
   await expect(menu(page)).toHaveCount(0);
 });
 
-for (const width of [800, 540]) {
-  test(`at ${width} pixels wide the Search field is an icon with a name, and it opens the menu`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 800 });
-    await expect(field(page)).toBeVisible();
-    const box = await field(page).boundingBox();
-    expect(box?.width).toBeLessThan(60);
-    await field(page).click();
-    await expect(menu(page)).toBeVisible();
-    const m = await menu(page).boundingBox();
-    expect(m?.x).toBeGreaterThanOrEqual(0);
-    expect((m?.x ?? 0) + (m?.width ?? 0)).toBeLessThanOrEqual(width);
-    await page.keyboard.type("themes");
-    await page.keyboard.press("Enter");
-    await expect(pageTitle(page)).toHaveText("Appearance");
+test("at 800 pixels wide the Search field is an icon with a name, and it opens the menu", async ({
+  page,
+}) => {
+  const width = 800;
+  await page.setViewportSize({ width, height: 800 });
+  await expect(field(page)).toBeVisible();
+  const box = await field(page).boundingBox();
+  expect(box?.width).toBeLessThan(60);
+  await field(page).click();
+  await expect(menu(page)).toBeVisible();
+  const m = await menu(page).boundingBox();
+  expect(m?.x).toBeGreaterThanOrEqual(0);
+  expect((m?.x ?? 0) + (m?.width ?? 0)).toBeLessThanOrEqual(width);
+  await page.keyboard.type("themes");
+  await page.keyboard.press("Enter");
+  await expect(pageTitle(page)).toHaveText("Appearance");
+});
+
+test("at 540 pixels wide the Search field is under More, and it opens the menu in place of the sheet", async ({
+  page,
+}) => {
+  const width = 540;
+  await page.setViewportSize({ width, height: 800 });
+  await expect(field(page)).toHaveCount(0);
+  await nav(page).getByRole("button", { name: "More", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Menu" });
+  await sheet.getByRole("button", { name: "Search" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(input(page)).toBeFocused();
+  const m = await menu(page).boundingBox();
+  expect(m?.x).toBeGreaterThanOrEqual(0);
+  expect((m?.x ?? 0) + (m?.width ?? 0)).toBeLessThanOrEqual(width);
+  await page.keyboard.type("themes");
+  await page.keyboard.press("Enter");
+  await expect(pageTitle(page)).toHaveText("Appearance");
+});
+
+test("the field is a 48 pixel row with no ring of its own, and the list fades out only while more rows lie below", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await open(page);
+  const look = await input(page).evaluate((el) => {
+    const s = getComputedStyle(el);
+    const row = el.closest(".command-field");
+    return {
+      row: row?.getBoundingClientRect().height,
+      size: s.fontSize,
+      ring: s.boxShadow,
+      border: s.borderTopWidth,
+      line: row ? getComputedStyle(row).borderBottomWidth : "",
+    };
   });
-}
+  expect(look).toEqual({ row: 48, size: "15px", ring: "none", border: "0px", line: "1px" });
+  const list = menu(page).locator(".command-list");
+  await expect(list).toHaveAttribute("data-more", "");
+  await list.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(list).not.toHaveAttribute("data-more");
+  await page.keyboard.type("themes");
+  await expect(list).not.toHaveAttribute("data-more");
+});
 
 test("a very long account name stays inside the menu", async ({ page }) => {
   await open(page);

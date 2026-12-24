@@ -15,69 +15,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-test("Home keeps pace markers clear of account percentages", async ({ page }) => {
-  await openPanel(page, core);
-  await signIn(page, core);
-  await page.getByRole("radio", { name: "By provider" }).check();
-  for (const [width, name, percent] of [
-    [1280, /^Side project: 93% left/, "93%"],
-    [390, /^Spare: 12% left/, "12%"],
-  ] as const) {
-    await page.setViewportSize({ width, height: 800 });
-    const segment = page.getByRole("button", { name });
-    const label = await segment.getByText(percent, { exact: true }).boundingBox();
-    const tick = await segment.locator(".b-bar-tick").boundingBox();
-    if (!label || !tick) throw new Error(`Missing percentage or marker at ${width}px`);
-    expect
-      .soft(
-        tick.y + tick.height <= label.y ||
-          tick.y >= label.y + label.height ||
-          tick.x + tick.width <= label.x ||
-          tick.x >= label.x + label.width,
-        `Marker covers ${percent} at ${width}px`,
-      )
-      .toBe(true);
-  }
-});
-
-test("a focused account shows its whole quota card over the narrow sidebar", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await openPanel(page, core);
-  await signIn(page, core);
-  const spare = page.getByRole("button", { name: /^Spare: 12% left/ });
-  await spare.focus();
-  const card = page.getByRole("dialog", { name: "Spare", exact: true });
-  await expect(card).toBeVisible();
-  const uncovered = await card.evaluate((panel) => {
-    const { left, top } = panel.getBoundingClientRect();
-    return panel.contains(document.elementFromPoint(left + 12, top + 12));
-  });
-  expect(uncovered).toBe(true);
-  await page.keyboard.press("Escape");
-  await expect(card).toBeHidden();
-  await expect(spare).toBeFocused();
-});
-
-test("the bar key appears once on Home by provider and on the account, without hovering", async ({
-  page,
-}) => {
-  await openPanel(page, core);
-  await signIn(page, core);
-  const stripes = page.getByText(/Stripes show what comes back at reset/);
-  const pace = page.getByText(/The line shows how much would be left at an even pace/);
-  await expect(stripes).toBeVisible();
-  await expect(pace).toBeVisible();
-  await page.getByRole("radio", { name: "By account" }).check();
-  await expect(stripes).toBeHidden();
-  await expect(pace).toBeHidden();
-  const quota = page.getByRole("region", { name: "Quota", exact: true });
-  await quota.getByRole("link", { name: /^Side project\b/ }).click();
-  await expect(page.locator('[data-part="account-page"][data-status="exhausted"]')).toBeVisible();
-  await expect(stripes).toBeVisible();
-  await expect(pace).toBeVisible();
-  await expect(quota).not.toContainText("Running out fast");
-});
-
 interface Moment {
   now: number;
   timezone: string;
@@ -111,7 +48,7 @@ const MOMENTS = [
   },
 ];
 
-const RESETS = ".al-window-reset, .hq-mini-reset";
+const RESETS = ".b-meter-reset";
 
 interface Fit {
   text: string;
@@ -125,11 +62,11 @@ interface Fit {
 
 function measure(page: Page): Promise<Fit[]> {
   return page.evaluate((selector) => {
-    const heads = [...document.querySelectorAll(".al-head-reset")].filter(
+    const heads = [...document.querySelectorAll(".al-head-window")].filter(
       (h) => h.getBoundingClientRect().width > 0,
     );
     return [...document.querySelectorAll(selector)]
-      .filter((el) => el.querySelector(":scope > svg") !== null && el.getBoundingClientRect().width > 0)
+      .filter((el) => el.getBoundingClientRect().width > 0)
       .map((el) => {
         const box = el.getBoundingClientRect();
         const shown = [...el.childNodes].filter((n) =>
@@ -144,7 +81,7 @@ function measure(page: Page): Promise<Fit[]> {
           left: Math.min(...rects.map((r) => r.left)),
           right: Math.max(...rects.map((r) => r.right)),
         };
-        const cell = el.closest(".al-window, .hq-mini")?.getBoundingClientRect() ?? box;
+        const cell = el.closest(".al-window")?.getBoundingClientRect() ?? box;
         const headed = el.closest(".al-rows[data-headed]") !== null && heads.length > 0;
         const over = heads.some((h) => {
           const r = h.getBoundingClientRect();
@@ -165,7 +102,12 @@ function measure(page: Page): Promise<Fit[]> {
 
 async function expectWhole(page: Page, where: string, shows?: RegExp) {
   const fits = await measure(page);
-  if (shows) expect(fits.map((f) => f.text).join("|"), where).toMatch(shows);
+  if (shows) {
+    const titles = await page
+      .locator(RESETS)
+      .evaluateAll((els) => els.map((el) => el.getAttribute("title") ?? "").join("|"));
+    expect(titles, where).toMatch(shows);
+  }
   expect(fits.length, where).toBeGreaterThan(0);
   for (const f of fits) {
     const at = `${where}: "${f.text}"`;
@@ -178,7 +120,7 @@ async function expectWhole(page: Page, where: string, shows?: RegExp) {
 }
 
 async function expectAligned(page: Page) {
-  const positions = await page.locator(".al-rows[data-headed]").evaluateAll((groups) =>
+  const positions = await page.locator(".accounts-pool:has(> .al-rows[data-headed])").evaluateAll((groups) =>
     groups.map((group) => {
       const edges = (selector: string) =>
         [...group.querySelectorAll(selector)].slice(0, 2).map((el) => {
@@ -187,17 +129,15 @@ async function expectAligned(page: Page) {
         });
       return {
         labels: edges(".al-head-window"),
-        headings: edges(".al-head-reset"),
-        bars: edges(".al-window-track"),
-        left: edges(".al-window-left"),
-        resets: edges(".al-window-reset"),
+        bars: edges(".b-meter-bar"),
+        left: edges(".b-meter-value"),
+        resets: edges(".b-meter-reset"),
       };
     }),
   );
   expect(positions.length).toBeGreaterThan(1);
   for (const group of positions) {
     for (const columns of Object.values(group)) expect(columns).toHaveLength(2);
-    expect(group.headings).toEqual(group.resets);
     expect(group).toEqual(positions[0]);
   }
 }
@@ -227,7 +167,7 @@ test("quota columns align across providers with different actions, including dur
 for (const view of WIDTHS) {
   for (const { name, at } of MOMENTS) {
     for (const locale of ["en-US", "de-DE"]) {
-      test(`reset times show whole in the Accounts list, Cards and Home by account at ${view.width}: ${name}, ${locale}`, async ({
+      test(`reset times show whole in the Accounts list, Cards and Home at ${view.width}: ${name}, ${locale}`, async ({
         browser,
       }) => {
         const moment = at(Date.now() + 2 * HOUR);
@@ -242,19 +182,66 @@ for (const view of WIDTHS) {
           await expect(page.locator('[data-part="account-window"]').first()).toBeVisible();
           await expectWhole(page, "Accounts list", moment.shows);
 
-          await page.getByRole("radio", { name: "Cards", exact: true }).check();
-          await expect(page.locator(".ac-card").first()).toBeVisible();
-          await expectWhole(page, "Accounts cards");
-          await page.getByRole("radio", { name: "List", exact: true }).check();
+          await core.mgmt("PATCH", "/appearance", { layout: { list: "cards" } });
+          try {
+            await page.reload();
+            await expect(page.locator(".ac-card").first()).toBeVisible();
+            await expectWhole(page, "Accounts cards");
+          } finally {
+            await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
+          }
 
           await goTo(page, "Home");
-          await page.getByRole("radio", { name: "By account", exact: true }).check();
-          await expect(page.locator(".hq-mini").first()).toBeVisible();
-          await expectWhole(page, "Home by account");
+          await expect(page.locator('[data-part="home-provider"] .b-meter-reset').first()).toBeVisible();
+          await expectWhole(page, "Home");
         } finally {
           await context.close();
         }
       });
     }
   }
+}
+
+for (const width of [390, 1280]) {
+  test(`sign-in choices and a subscription's end sit inside their cards at ${width}px wide`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openPanel(page, core, "/panel/#/accounts/codex-old/sign-in");
+    await signIn(page, core);
+    const choices = page.getByRole("list", { name: "How to sign in" }).getByRole("listitem");
+    await expect(choices).toHaveCount(3);
+    const look = await choices.evaluateAll((items) =>
+      items.map((item) => {
+        const row = item.querySelector(".method-row");
+        if (!row) throw new Error("no sign-in choice row");
+        const outer = item.getBoundingClientRect();
+        const inner = row.getBoundingClientRect();
+        return {
+          inset: inner.left - outer.left >= 12 && outer.right - inner.right >= 12,
+          divider: getComputedStyle(item).borderTopWidth,
+        };
+      }),
+    );
+    expect(look).toEqual([
+      { inset: true, divider: "0px" },
+      { inset: true, divider: "1px" },
+      { inset: true, divider: "1px" },
+    ]);
+
+    await page.goto(`${core.base}/panel/#/accounts/home-max`);
+    const limits = page.locator('[data-part="limits"]');
+    const ends = limits.getByText("Subscription ends");
+    await expect(ends).toBeVisible();
+    const foot = limits.locator(".account-limits-foot");
+    await expect(foot).toHaveCSS("border-top-width", "1px");
+    const [card, line, label] = await Promise.all([
+      limits.boundingBox(),
+      ends.boundingBox(),
+      limits.getByText("Weekly limit").first().boundingBox(),
+    ]);
+    if (!card || !line || !label) throw new Error("the quota card is not drawn");
+    expect(line.x).toBeCloseTo(label.x, 0);
+    expect(card.y + card.height - (line.y + line.height)).toBeGreaterThanOrEqual(12);
+  });
 }

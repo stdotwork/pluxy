@@ -132,6 +132,18 @@ async function click(node: FakeNode) {
   await settle();
 }
 
+const attr = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
+
+function combobox(root: FakeNode, label: string): FakeNode {
+  const found = all(root, "button").find(
+    (b) => attr(b, "role") === "combobox" && attr(b, "aria-label") === label,
+  );
+  if (!found) throw new Error(`no ${label}`);
+  return found;
+}
+
+const options = (root: FakeNode) => all(root, "div").filter((d) => attr(d, "role") === "option");
+
 const isQuotaRead = (path: string) => /^\/accounts\/[^/]+\/quota(\?|$)/.test(path);
 
 const parts = (root: FakeNode, part: string): FakeNode[] => {
@@ -143,6 +155,18 @@ const parts = (root: FakeNode, part: string): FakeNode[] => {
   walk(root);
   return found;
 };
+
+const classed = (root: FakeNode, name: string): FakeNode | undefined =>
+  root.attributes.some((a) => a.name === "class" && a.value === name)
+    ? root
+    : root.childNodes.map((n) => classed(n, name)).find(Boolean);
+
+const meters = (root: FakeNode) =>
+  parts(root, "meter").map((m) => [
+    classed(m, "b-meter-bar")?.attributes.find((a) => a.name === "aria-label")?.value,
+    classed(m, "b-meter-value")?.textContent,
+    classed(m, "b-meter-reset")?.textContent,
+  ]);
 
 test("the address names the account and the part of its page", () => {
   expect(accountAddress("#/accounts/acc_1a2b3c4d")).toEqual({ id: "acc_1a2b3c4d", part: "" });
@@ -240,13 +264,14 @@ test("Cancel on a sign-in with one way to sign in stops it and leaves the sign-i
 
 test("Send a test request sends the model chosen in Test with", async () => {
   const page = await open(account({ kind: "api_key" }));
-  const select = all(page.root, "select")[0];
-  if (!select) throw new Error("no Test with select");
+  const testWith = combobox(page.root, "Test with");
   expect(page.text()).toContain("Uses one request.");
-  select.value = "m2";
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
+  await click(testWith);
+  expect(options(page.root).map((o) => o.textContent)).toEqual(["The first model it serves", "m1", "m2"]);
+  const m2 = options(page.root).find((o) => o.textContent === "m2");
+  if (!m2) throw new Error("no m2 option");
+  await click(m2);
+  expect(testWith.textContent).toContain("m2");
   await click(button(page.root, "Send a test request"));
   const sent = page.changes().find((c) => c.path === "/accounts/acc-1/test");
   expect(sent?.body).toEqual({ model: "m2" });
@@ -442,8 +467,20 @@ test("privacy mode masks the owner's address in model names: the week's bars, th
   const shown = `${page.text()}\n${titles.map((x) => x.value).join("\n")}`;
   expect(shown).not.toContain("alice.smith");
   expect(shown).toContain("ft:al***@e***.com:custom");
-  const select = all(page.root, "select")[0];
-  expect(all(select as FakeNode, "option").map((o) => o.value)).toContain(model);
+  await click(combobox(page.root, "Test with"));
+  const shownModels = options(page.root).map((o) => o.textContent);
+  expect(shownModels).toContain("ft:al***@e***.com:custom");
+  expect(shownModels.join("\n")).not.toContain("alice.smith");
+  const masked = options(page.root).find((o) => o.textContent === "ft:al***@e***.com:custom");
+  if (!masked) throw new Error("no masked option");
+  await click(masked);
+  await click(button(page.root, "Send a test request"));
+  expect(
+    page
+      .changes()
+      .filter((c) => c.path === "/accounts/acc-1/test")
+      .at(-1)?.body,
+  ).toEqual({ model });
 });
 
 test("saving the Edit settings dialog closes it and says Saved., as Rename does", async () => {
@@ -663,9 +700,10 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
   expect(all(page.root, "h2").map((h) => h.textContent)).toEqual(
     expect.arrayContaining(["How pluxy uses it", "Quota", "This week"]),
   );
-  expect(page.text()).toContain("18%left");
-  expect(page.text()).toContain("80%left");
-  expect(page.text()).toContain("resets in 2h");
+  expect(meters(page.root)).toEqual([
+    ["5-hour limit: 18% left", "18%", "2h"],
+    ["Weekly limit: 80% left", "80%", "3d"],
+  ]);
   expect(page.text()).toContain("At this pace it runs out");
   expect(page.text()).not.toContain("At this pace it lasts until reset.");
   expect(page.text()).toContain("$42.10 left");
@@ -673,11 +711,6 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
     n.attributes.some((a) => a.name === "class" && a.value === "account-limit-pace"),
   );
   expect(paceLines).toHaveLength(1);
-  expect(parts(page.root, "window-meter")).toHaveLength(2);
-  const ticks = all(page.root, "span").filter((n) =>
-    n.attributes.some((a) => a.name === "class" && a.value === "b-bar-tick"),
-  );
-  expect(ticks).toHaveLength(2);
 });
 
 test("an exhausted account keeps both limits and makes no pace predictions", async () => {
@@ -699,8 +732,10 @@ test("an exhausted account keeps both limits and makes no pace predictions", asy
     }),
   );
   expect(page.text()).toContain("Limit used up");
-  expect(page.text()).toContain("0%left");
-  expect(page.text()).toContain("10%left");
+  expect(meters(page.root)).toEqual([
+    ["5-hour limit: 0% left", "0%", "1h"],
+    ["Weekly limit: 10% left", "10%", "3d"],
+  ]);
   expect(page.text()).not.toContain("At this pace it runs out");
   expect(page.text()).not.toContain("Running out fast");
 });
@@ -796,7 +831,6 @@ test("a quota-only account's page shows the chip, and its switch sends quota_onl
   const page = await open(account({ quota_only: true }));
   await painted();
   expect(page.text()).toContain("Quota only");
-  expect(page.text()).toContain("pluxy shows its quota and sends it no requests.");
   const [use] = parts(page.root, "account-use");
   if (!use) throw new Error("no quota switch");
   const [requests, quota] = all(use, "input");

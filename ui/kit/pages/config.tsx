@@ -10,6 +10,7 @@ import { Button, Notice, PageHead, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
 import { ConfigHistory } from "./configHistory";
 import { ConfigSource } from "./configSource";
+import { shownContent } from "./configSource.helpers";
 import { fileError, configText as t } from "./configStrings";
 import { SettingsColumn } from "./settingGroup";
 
@@ -23,9 +24,16 @@ function PaneCard(props: Parameters<typeof StatePane>[0]) {
 
 type FileLoad =
   | { phase: "loading" }
-  | { phase: "ready"; doc: ConfigDocument }
+  | { phase: "ready"; doc: ConfigDocument; reformatted: boolean }
   | { phase: "broken"; error: string }
   | { phase: "failed"; error: string };
+
+function readyFile(doc: ConfigDocument): Extract<FileLoad, { phase: "ready" }> {
+  const shown = shownContent(doc.content, doc.format);
+  return shown === undefined
+    ? { phase: "ready", doc, reformatted: false }
+    : { phase: "ready", doc: { ...doc, content: shown }, reformatted: true };
+}
 
 export function configAccount(query: string): string | undefined {
   const raw = query.replace(/^\?/, "");
@@ -75,8 +83,9 @@ export function ConfigPage() {
     } else if (keepEdits && dirtyRef.current) {
       return;
     } else if (r.status >= 200 && r.status < 300 && r.body) {
-      setFile({ phase: "ready", doc: r.body });
-      setText(r.body.content);
+      const ready = readyFile(r.body);
+      setFile(ready);
+      setText(ready.doc.content);
     } else {
       setFile({ phase: "failed", error: problem(r) ?? "" });
     }
@@ -164,6 +173,7 @@ export function ConfigPage() {
             busy={busy}
             setBusy={setBusy}
             base={file.doc}
+            reformatted={file.reformatted}
             account={account}
             text={text}
             setText={setText}
@@ -173,8 +183,9 @@ export function ConfigPage() {
             }}
             refused={refused}
             saved={(current) => {
-              setFile({ phase: "ready", doc: current });
-              setText(current.content);
+              const ready = readyFile(current);
+              setFile(ready);
+              setText(ready.doc.content);
               setSaves((n) => n + 1);
               void loadStatus();
             }}

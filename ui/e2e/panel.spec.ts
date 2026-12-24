@@ -70,19 +70,13 @@ test("panel shows core, switches layout and theme live, and recovers from custom
     ["Local", ["local-1"]],
     ["Alpha", ["alpha-1", "alpha-2"]],
   ] as const) {
-    await expect(
-      page.locator('[data-part="home-quota"]').getByRole("region", { name: provider, exact: true }),
-    ).toContainText(`${ids.length} of ${ids.length} serving`);
-  }
-  await page
-    .getByRole("group", { name: "Show quota" })
-    .getByRole("radio", { name: "By account", exact: true })
-    .check();
-  for (const id of ["local-1", "alpha-1", "alpha-2"]) {
-    const card = page.locator('[data-part="home-account"]').filter({
-      has: page.locator(`a[href="#/accounts/${id}"]`),
+    const row = page.locator('[data-part="home-quota"] [data-part="home-provider"]').filter({
+      has: page.locator(".hq-name", { hasText: new RegExp(`^${provider}`) }),
     });
-    await expect(card).toHaveAttribute("data-group", "serving");
+    await expect(row).toHaveAttribute("data-state", "ok");
+    await expect(row.locator(".hq-meta")).toHaveText(
+      ids.length === 1 ? "1 account" : `${ids.length} accounts`,
+    );
   }
 
   await goTo(page, "Accounts");
@@ -90,7 +84,7 @@ test("panel shows core, switches layout and theme live, and recovers from custom
 
   await goTo(page, "Extensions");
   await expect(extensionRow(page, "test/alpha")).toBeVisible();
-  await expect(extensionState(extensionRow(page, "test/alpha"))).toHaveText("On");
+  await expect(extensionState(extensionRow(page, "test/alpha"))).toHaveCount(0);
   await expect(extensionState(extensionRow(page, "test/beta"))).toHaveText("Turned off");
 
   await goTo(page, "Appearance");
@@ -206,14 +200,16 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   await goTo(page, "Appearance");
   await expect(picker.getByRole("radio", { name: "Default" })).toBeChecked();
   expect((await listed()).themes).toEqual([
+    { id: "pluxy/atelier", name: "Atelier", bytes: 0, source: "built-in" },
     { id: "pluxy/default", name: "Default", bytes: 0, source: "built-in" },
+    { id: "pluxy/midnight", name: "Midnight", bytes: 0, source: "built-in" },
     { id: "pluxy/paper", name: "Paper", bytes: 0, source: "built-in" },
     { id: "pluxy/terminal", name: "Terminal", bytes: 0, source: "built-in" },
   ]);
   const defaultBg = await variable("--px-color-bg");
   expect(await variable("--app-theme-canvas")).toBe("");
 
-  await page.getByLabel("Theme files", { exact: true }).setInputFiles(nightfall);
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles(nightfall);
   await expect(page.getByText("Added and turned on Nightfall.")).toBeVisible();
   await expect(picker.getByRole("radio", { name: "Nightfall" })).toBeChecked();
   await expect.poll(() => variable("--px-color-bg")).not.toBe(defaultBg);
@@ -274,7 +270,7 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   await picker.getByRole("radio", { name: "Dawn and Dusk" }).check();
   await page.getByRole("button", { name: "Remove Dawn and Dusk" }).click();
   await page.getByRole("button", { name: "Yes, remove Dawn and Dusk", exact: true }).click();
-  await expect(picker.getByRole("radio")).toHaveCount(3);
+  await expect(picker.getByRole("radio")).toHaveCount(5);
   expect((await stored()).themes).toEqual([]);
   expect(problems).toEqual([]);
 });
@@ -315,7 +311,7 @@ test("the Appearance page says what is still true, and what to do about a file i
   );
 
   await page
-    .getByLabel("Theme files", { exact: true })
+    .getByLabel("Choose files", { exact: true })
     .setInputFiles(join(fixtures, "t3-docs-nightfall.json"));
   const added = page.getByText("Added and turned on Nightfall.");
   await expect(added).toBeVisible();
@@ -326,11 +322,11 @@ test("the Appearance page says what is still true, and what to do about a file i
   const nightfallFile = JSON.parse(readFileSync(join(fixtures, "t3-docs-nightfall.json"), "utf8"));
   const changed = JSON.stringify({ ...nightfallFile, description: "A second file with this name" });
   const secondFile = { name: "nightfall.json", mimeType: "application/json", buffer: Buffer.from(changed) };
-  await page.getByLabel("Theme files", { exact: true }).setInputFiles(secondFile);
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles(secondFile);
   await expect(
     page.getByText("Added and turned on Nightfall, replacing the theme of the same name."),
   ).toBeVisible();
-  await page.getByLabel("Theme files", { exact: true }).setInputFiles(secondFile);
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles(secondFile);
   await expect(page.getByText("Added and turned on Nightfall.", { exact: true })).toBeVisible();
 
   await picker.getByRole("radio", { name: "Nightfall" }).check();
@@ -362,35 +358,58 @@ test("the Appearance page says what is still true, and what to do about a file i
   ]);
 });
 
-test("a narrow window shows the sidebar as a rail of icons, whatever the theme says, and every entry keeps its name", async ({
+test("a narrow window shows the sidebar as a rail of icons and a phone a tab bar with the rest under More, whatever the theme says, and every entry keeps its name", async ({
   page,
 }) => {
   await open(page);
   await signIn(page, core);
   const frame = page.locator('[data-part="shell"]');
   await expect(frame).toHaveAttribute("data-frame", "sidebar");
+  const entries = [
+    ["Home", "H"],
+    ["Accounts", "A"],
+    ["Usage", "U"],
+    ["Requests", "R"],
+    ["Tools", "T"],
+    ["Extensions", "E"],
+    ["Settings", "S"],
+  ];
 
-  for (const width of [700, 500]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect(frame).toHaveAttribute("data-frame", "rail");
-    await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
-    const rail = await nav(page).boundingBox();
-    expect(rail && rail.width < 80 && rail.height > 700).toBe(true);
-    for (const [name, key] of [
-      ["Home", "H"],
-      ["Accounts", "A"],
-      ["Usage", "U"],
-      ["Requests", "R"],
-      ["Tools", "T"],
-      ["Extensions", "E"],
-      ["Settings", "S"],
-    ]) {
-      const entry = nav(page).getByRole("link", { name, exact: true });
-      await expect(entry).toBeVisible();
-      await expect(entry).toHaveAttribute("title", `${name} · G then ${key}`);
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect(frame).toHaveAttribute("data-frame", "rail");
+  await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
+  const rail = await nav(page).boundingBox();
+  expect(rail && rail.width < 80 && rail.height > 700).toBe(true);
+  for (const [name, key] of entries) {
+    const entry = nav(page).getByRole("link", { name, exact: true });
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveAttribute("title", `${name} · G then ${key}`);
   }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
+  await page.setViewportSize({ width: 500, height: 800 });
+  await expect(frame).toHaveAttribute("data-frame", "phone");
+  await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
+  const bar = await nav(page).boundingBox();
+  expect(bar && bar.width === 500 && bar.y + bar.height === 800 && bar.height >= 56).toBe(true);
+  await expect(nav(page).getByRole("link")).toHaveText(["Home", "Accounts", "Requests", "Tools"]);
+  const more = nav(page).getByRole("button", { name: "More", exact: true });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  const sheet = page.getByRole("dialog", { name: "Menu" });
+  await expect(sheet).toBeVisible();
+  await expect(more).toHaveCount(0);
+  for (const [name, key] of entries) {
+    const entry = sheet.getByRole("link", { name, exact: true });
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveAttribute("title", `G then ${key}`);
+  }
+  await expect(sheet.getByRole("link", { name: "Home", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(nav(page).getByRole("button", { name: "More", exact: true })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
   await goTo(page, "About");
   await expect(page).toHaveURL(/#\/settings\/about$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
@@ -500,7 +519,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
   expect(box.width).toBeGreaterThan(300);
   expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThan(2);
   await expect(page.locator('main[data-part="main"]')).toContainText(
-    "add ?safe to the end of the address in your browser's address bar and press Enter.",
+    "Page blank or unreadable? Add ?safe to the end of the address.",
   );
 
   await signIn(page, core);
@@ -521,9 +540,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
   expect(Math.abs(again.y + again.height / 2 - 400)).toBeLessThan(2);
 
   await page.setViewportSize({ width: 1280, height: 420 });
-  const safeHint = page.getByText(
-    "add ?safe to the end of the address in your browser's address bar and press Enter.",
-  );
+  const safeHint = page.getByText("Page blank or unreadable? Add ?safe to the end of the address.");
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(safeHint).toBeInViewport({ ratio: 1 });
   const [mainBox, hintBox] = await Promise.all([
@@ -553,7 +570,7 @@ test("what an add came to is brought into view, and a theme from a file leaves n
   await expect(page.getByRole("alert")).toContainText("Not added:");
   await expect(page.getByRole("alert")).toBeInViewport({ ratio: 0.95 });
 
-  await page.getByLabel("Theme files", { exact: true }).setInputFiles(nightfall);
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles(nightfall);
   await expect(page.getByText("Added and turned on Nightfall.")).toBeInViewport({ ratio: 0.95 });
   await expect(paste).toHaveValue("");
   await page.getByRole("button", { name: "Remove Nightfall", exact: true }).click();

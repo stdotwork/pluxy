@@ -14,16 +14,15 @@ import {
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { fullTime, relativeTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice, PageHead, useKit } from "../ui";
 import { Fallbacks } from "./routingFallbacks";
 import { AccountOrder } from "./routingOrder";
 import { RoutePreview } from "./routingPreview";
+import { SettingsColumn } from "./settingGroup";
 
 const t = strings("routing", {
   title: "Order & fallbacks",
   tab: "Order & fallbacks",
-  updated: "Updated {when}",
   loading: "Loading the order…",
   failed: "Could not read the order.",
   orderHeading: "Account order",
@@ -35,26 +34,6 @@ const place = (a: Account, to: { priority?: number; weight?: number | null }): A
   ...(to.priority !== undefined ? { priority: to.priority } : {}),
   ...(to.weight !== undefined ? { weight: to.weight ?? undefined } : {}),
 });
-
-function useNow(every = 15_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
-}
-
-function Freshness(props: { at?: number }) {
-  const now = useNow();
-  if (props.at === undefined) return null;
-  const current = Math.max(now, Date.now(), props.at);
-  return (
-    <span class="routing-fresh" title={fullTime(new Date(props.at))}>
-      {t("updated", { when: relativeTime(new Date(props.at), current) })}
-    </span>
-  );
-}
 
 function RoutingSkeleton() {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
@@ -133,13 +112,7 @@ export function RoutingPage() {
   const [saving, setSaving] = useState(0);
   const read = useRef(accounts.data);
   read.current = accounts.data;
-
   const allLoads = [accounts, settings, chains, models, config, status];
-  const primaryTimes = [accounts, settings, chains]
-    .map((l) => l.at)
-    .filter((at): at is number => at !== undefined);
-  const allTimes = allLoads.map((l) => l.at).filter((at): at is number => at !== undefined);
-  const lastAt = primaryTimes.length > 0 ? Math.min(...allTimes) : undefined;
 
   const list = useMemo(
     () =>
@@ -203,15 +176,7 @@ export function RoutingPage() {
   const weighted = settings.data?.routing.strategy === "weighted";
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={
-          <>
-            <Freshness at={lastAt} />
-            <RefreshButton onClick={reloadAll} />
-          </>
-        }
-      />
+      <PageHead title={t("title")} actions={<RefreshButton onClick={reloadAll} />} />
       {nothingYet ? (
         <>
           <StatePane kind="loading" title={t("loading")} rows={0} />
@@ -225,20 +190,13 @@ export function RoutingPage() {
           primary={{ label: tryAgainWord(), onClick: reloadAll }}
         />
       ) : (
-        <div class="routing-page">
+        <SettingsColumn width="full" class="routing-page">
           {stale && <StaleNotice at={stale.at} error={stale.error} onRetry={reloadAll} />}
           <div class="routing-main">
-            {accounts.data !== undefined && (
-              <RoutePreview
-                accounts={list}
-                windows={windows}
-                models={models.data?.models}
-                chains={chains.data?.chains}
-                version={`${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`}
-              />
-            )}
             <section class="routing-order" aria-labelledby="routing-order-h">
-              <h2 id="routing-order-h">{t("orderHeading")}</h2>
+              <header class="routing-section-head">
+                <h2 id="routing-order-h">{t("orderHeading")}</h2>
+              </header>
               {error && <Notice tone="danger">{p.text(error, list.flatMap(accountIdentities))}</Notice>}
               {accounts.phase === "loading" ? (
                 <StatePane kind="loading" title={t("loadingOrder")} />
@@ -273,8 +231,17 @@ export function RoutingPage() {
               onOpenChange={setEditorOpen}
               onRetry={reloadAll}
             />
+            {accounts.data !== undefined && (
+              <RoutePreview
+                accounts={list}
+                windows={windows}
+                models={models.data?.models}
+                chains={chains.data?.chains}
+                version={`${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`}
+              />
+            )}
           </div>
-        </div>
+        </SettingsColumn>
       )}
     </>
   );

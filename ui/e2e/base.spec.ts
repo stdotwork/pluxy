@@ -61,7 +61,7 @@ async function openSpecimen(page: Page, theme: string, appearance: "light" | "da
   });
   await page.addStyleTag({ url: `${core.base}/panel/base-specimen.css` });
   await page.addScriptTag({ url: `${core.base}/panel/base-specimen.js` });
-  await expect(page.locator('#specimen [data-part="window-meter"]').first()).toBeVisible();
+  await expect(page.locator('#specimen [data-part="meter"]').first()).toBeVisible();
 }
 
 async function lowContrast(page: Page, scope: Locator, least = 10): Promise<string[]> {
@@ -142,16 +142,13 @@ for (const theme of THEMES) {
         await page.setViewportSize({ width: 1280, height: 900 });
       }
 
-      const segment = s.getByRole("button", { name: /^Claude Max: 78% left/ });
-      await segment.hover();
-      const popover = page.getByRole("dialog", { name: "Claude Max", exact: true });
+      await s.getByRole("button", { name: "About Claude Max", exact: true }).hover();
+      const popover = page.getByRole("dialog", { name: "About Claude Max", exact: true });
       await expect(popover).toBeVisible();
       await expect(popover).toHaveAttribute("data-placed", "");
-      await expect(popover.getByText("work@example.com")).toHaveCount(0);
-      await shot(page, `${file}-pool-popover`);
-      await popover.getByRole("button", { name: "Show email" }).click();
-      await expect(popover.getByText("work@example.com")).toBeVisible();
-      expect(await lowContrast(page, popover, 6)).toEqual([]);
+      await expect(popover).toHaveText("Shared by 3 accounts. Resets at 14:20.");
+      await shot(page, `${file}-info-popover`);
+      expect(await lowContrast(page, popover, 1)).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(popover).toHaveCount(0);
 

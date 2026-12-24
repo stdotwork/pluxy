@@ -1,18 +1,26 @@
 import { useState } from "preact/hooks";
 import type { CoreSettings, StaleClient } from "../api/settings";
+import { Button, StateChip } from "../base";
+import { Icon } from "../icons";
 import { isLoopbackHost } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
-import { Button, List, Notice, PageHead, Switch, useKit } from "../ui";
+import { List, Notice, PageHead, Switch, useKit } from "../ui";
 import { accessWarning, movedOrigin, parseListen, type Reach, type Warning } from "./configAccess.rules";
 import { CopyButton } from "./copyButton";
 import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
+import { NetworkReachability } from "./remoteAccess";
 import { SettingGroup } from "./settingGroup";
 import { type Field, FieldRow, FieldRows, ListRow, useWarningDialog } from "./settingRows";
 
 const t = strings("network", {
   title: "Network",
+  listening: "Listening address",
+  nextListen: "After restart",
+  addressUnavailable: "No listening address reported",
+  httpScheme: "HTTP",
+  httpsScheme: "HTTPS",
   whoCanReach: "Who can reach pluxy",
   openToOthers: "Open to other computers",
   openToOthersAbout:
@@ -233,7 +241,7 @@ export function StaleToolsNotice(props: {
               {t("staleTitle", { address: props.address, names: props.stale.map((c) => c.name).join(", ") })}
             </span>
             {connectable.length > 0 && (
-              <Button variant="quiet" disabled={busy} onClick={() => void updateAll()}>
+              <Button size="small" disabled={busy} onClick={() => void updateAll()}>
                 {busy ? t("staleUpdating") : t("staleAction")}
               </Button>
             )}
@@ -266,6 +274,34 @@ function OutsideReadersNotice(props: { address: string }) {
         <CopyButton value={props.address} name={t("copyAddress", { address: props.address })} />
       </div>
     </Notice>
+  );
+}
+
+function ListeningCard(props: { settings: CoreSettings }) {
+  const { listen, listen_after_restart: pending, tls } = props.settings;
+  return (
+    <SettingGroup title={t("listening")}>
+      <div class="setting-piece network-listen">
+        <span class="network-mark">
+          <Icon name="server" size={22} />
+        </span>
+        <div class="network-listen-main">
+          <strong>{listen || t("addressUnavailable")}</strong>
+          {listen && tls && (
+            <StateChip tone={tls.enable ? "good" : "muted"}>
+              {tls.enable ? t("httpsScheme") : t("httpScheme")}
+            </StateChip>
+          )}
+        </div>
+        {listen && <CopyButton value={listen} name={t("copyAddress", { address: listen })} />}
+      </div>
+      {pending && pending !== listen && (
+        <div class="setting-piece network-listen-pending">
+          <span class="setting-description">{t("nextListen")}</span>
+          <span class="network-listen-value">{pending}</span>
+        </div>
+      )}
+    </SettingGroup>
   );
 }
 
@@ -316,6 +352,10 @@ export function NetworkPage() {
               {listenChanged && (
                 <OutsideReadersNotice address={settings.listen_after_restart ?? settings.listen ?? ""} />
               )}
+              <div class="network-overview">
+                <ListeningCard settings={settings} />
+                <NetworkReachability />
+              </div>
               <SettingGroup title={t("whoCanReach")}>
                 <OpenToOtherComputersRow
                   settings={settings}

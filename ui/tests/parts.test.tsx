@@ -6,7 +6,7 @@ import { renderToString } from "preact-render-to-string";
 import type { Account, QuotaLimit, UsageEvent } from "../kit/api";
 import { PlanPill } from "../kit/base/pill";
 import type { Reply } from "../kit/host";
-import { Meter, meterTone } from "../kit/meter";
+import { meterTone } from "../kit/meter";
 import { planOf } from "../kit/pages/home.helpers";
 import {
   AccountRow,
@@ -447,28 +447,29 @@ test("an account's plan takes core's tier, and an API key without a plan is expl
 const limitsOf = (limits: QuotaLimit[], now = NOW) =>
   renderToString(<Limits windows={{ state: "read", limits }} account="alpha" now={now} />);
 
-test("the gauge shows what is left: ok from 70%, warn under 70%, danger under 30% and used up", () => {
+test("each limit is the shared meter: what is left, neutral from 20%, amber under 20% and red under 5%", () => {
   const seven = limitsOf([
     { id: "five", window_seconds: 18000, used_percent: 93, resets_at: (NOW + 85 * 60_000) / 1000 },
   ]);
-  expect(seven).toContain('data-tone="danger"');
-  expect(seven).toContain('data-mode="left"');
+  expect(seven).toContain('class="b-meter"');
+  expect(seven).toContain('data-tone="warn"');
   expect(seven).toContain("width:7%");
-  expect(plain(seven)).toContain("7% left");
-  expect(attr(seven, "title")).toBe("5-hour limit: 7% left, resets in 1h 25m");
+  expect(attr(seven, "aria-label")).toBe("5h: 7% left");
+  expect(attr(seven, "aria-valuetext")).toMatch(/^7% left, Resets in 1h 25m, /);
+  expect(plain(seven)).toBe("5h7%1h 25m");
   const half = limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 42 }]);
-  expect(half).toContain('data-tone="warn"');
+  expect(half).toContain('data-tone="ok"');
   expect(half).toContain("width:58%");
-  expect(plain(half)).toBe("wk58% left");
-  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 30 }])).toContain('data-tone="ok"');
-  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 31 }])).toContain('data-tone="warn"');
-  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 70 }])).toContain('data-tone="warn"');
-  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 71 }])).toContain(
+  expect(plain(half)).toBe("wk58%");
+  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 80 }])).toContain('data-tone="ok"');
+  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 81 }])).toContain('data-tone="warn"');
+  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 95 }])).toContain('data-tone="warn"');
+  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 96 }])).toContain(
     'data-tone="danger"',
   );
   const out = limitsOf([{ id: "five", window_seconds: 18000, used_percent: 100 }]);
   expect(out).toContain('data-tone="danger"');
-  expect(plain(out)).toContain("Used up");
+  expect(attr(out, "aria-label")).toBe("5h: 0% left");
   const two = limitsOf([
     { id: "month", window_seconds: 30 * 86400, used_percent: 1 },
     { id: "review", window_seconds: 3600, used_percent: 1, feature: true },
@@ -476,27 +477,35 @@ test("the gauge shows what is left: ok from 70%, warn under 70%, danger under 30
     { id: "week", window_seconds: 7 * 86400, used_percent: 1 },
     { id: "five", window_seconds: 18000, used_percent: 1 },
   ]);
-  expect([...two.matchAll(/class="limit-name">([^<]+)</g)].map((m) => m[1])).toEqual(["5h", "wk"]);
+  expect([...two.matchAll(/class="b-meter-label">([^<]+)</g)].map((m) => m[1])).toEqual(["5h", "wk"]);
 });
 
-test("a theme moves where the gauge changes colour with meter.mid-below and meter.low-below", () => {
+test("a theme moves where the meter changes colour with meter.mid-below and meter.low-below", () => {
   expect(meterTone(55, { mid: 50, low: 15 })).toBe("ok");
+  expect(meterTone(49, { mid: 50, low: 15 })).toBe("warn");
   expect(meterTone(14, { mid: 50, low: 15 })).toBe("danger");
+  expect(meterTone(19)).toBe("warn");
+  expect(meterTone(20)).toBe("ok");
+  expect(meterTone(4)).toBe("danger");
   const themes = {
     resolved: { tokens: { "meter.mid-below": "50", "meter.low-below": "15" } },
     subscribe: () => () => {},
   };
   const kit = { themes } as unknown as Kit;
-  const gauge = (percent: number) =>
+  const limit = (used: number) =>
     renderToString(
       <KitContext.Provider value={kit}>
-        <Meter label="g" percent={percent} />
+        <Limits
+          windows={{ state: "read", limits: [{ id: "wk", window_seconds: 7 * 86400, used_percent: used }] }}
+          account="a"
+          now={NOW}
+        />
       </KitContext.Provider>,
     );
-  expect(gauge(55)).toContain('data-tone="ok"');
-  expect(gauge(30)).toContain('data-tone="warn"');
-  expect(gauge(14)).toContain('data-tone="danger"');
-  expect(renderToString(<Meter label="g" percent={55} />)).toContain('data-tone="warn"');
+  expect(limit(45)).toContain('data-tone="ok"');
+  expect(limit(70)).toContain('data-tone="warn"');
+  expect(limit(86)).toContain('data-tone="danger"');
+  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 70 }])).toContain('data-tone="ok"');
 });
 
 test("the limits' other states are said in words", () => {
@@ -514,8 +523,8 @@ test("a reset that has passed shows no countdown, and the limits are asked for a
   const past = limitsOf([
     { id: "five", window_seconds: 18000, used_percent: 50, resets_at: (NOW - 60_000) / 1000 },
   ]);
-  expect(past).not.toContain("limit-reset");
-  expect(attr(past, "title")).toBe("5-hour limit: 50% left");
+  expect(past).not.toContain("b-meter-reset");
+  expect(attr(past, "aria-valuetext")).toBe("50% left");
 
   const reply = (resetsAt: number) => ({
     quota: { limits: [{ id: "five", window_seconds: 18000, used_percent: 50, resets_at: resetsAt / 1000 }] },
@@ -787,7 +796,10 @@ test("a pane never says it is empty while it loads or failed", () => {
 
 test("a loading pane shows its placeholder only after 150 ms", async () => {
   const m = await mountIn(<StatePane kind="loading" title="Loading accounts…" />);
-  const bars = () => all(m.root, "i").length;
+  const bars = () =>
+    all(m.root, "span").filter((n) =>
+      n.attributes.some((a) => a.name === "class" && a.value === "b-skeleton-row"),
+    ).length;
   expect(m.text()).toBe("Loading accounts…");
   expect(bars()).toBe(0);
   await Bun.sleep(100);
@@ -1145,9 +1157,9 @@ test("an opened request lists each attempt's account, provider, model and result
 
 test("a request's trace is a link to its log, or copyable text only when the page says so", () => {
   const linked = renderToString(<RequestRow event={event()} open />);
-  expect(linked).toContain('href="#/settings/logging/log/trace-abc"');
+  expect(linked).toContain('href="#/settings/logging/failed/trace-abc"');
   const text = renderToString(<RequestRow event={event()} open trace="text" />);
-  expect(text).not.toContain('href="#/settings/logging/log/');
+  expect(text).not.toContain('href="#/settings/logging/');
   expect(plain(text)).toContain("trace-abc");
   expect(text).toContain('data-part="trace-id"');
 });

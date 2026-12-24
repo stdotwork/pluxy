@@ -1,4 +1,5 @@
 import type { ServedModel } from "../api";
+import { LinkButton } from "../base";
 import { accountHref } from "../parts";
 import { rich, strings } from "../strings";
 import { useKit, useLoad } from "../ui";
@@ -69,12 +70,10 @@ export function NoServeHelp(props: {
               return (
                 <li key={r.account}>
                   <span class="request-server">{account}</span>
-                  <a
-                    class="btn"
-                    data-variant="quiet"
-                    data-size="small"
+                  <LinkButton
+                    size="small"
                     href={editable ? aliasHref(id, props.model) : accountHref(id)}
-                    aria-label={
+                    label={
                       editable
                         ? rows.length > 1
                           ? t("addAliasFor", { account })
@@ -83,7 +82,7 @@ export function NoServeHelp(props: {
                     }
                   >
                     {t(editable ? "addAlias" : "open")}
-                  </a>
+                  </LinkButton>
                   <span class="request-served-list">{models}</span>
                 </li>
               );

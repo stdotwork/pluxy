@@ -4,7 +4,7 @@ import { openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
+const THEMES = ["", "pluxy/terminal", "pluxy/paper", "pluxy/atelier", "pluxy/midnight"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const AA = 4.5;
 const GRAPHIC = 3;
@@ -89,9 +89,8 @@ for (const theme of THEMES) {
           ".account-hero-kind",
           ".account-use-line",
           ".account-limit .b-meter-label",
-          ".account-limit .b-meter-number",
-          ".account-limit .b-meter-left",
-          ".account-limit .b-meter-line",
+          ".account-limit .b-meter-value",
+          ".account-limit .b-meter-reset",
           ".account-limit-pace",
           ".account-read",
           ".account-week-summary strong",
@@ -113,7 +112,7 @@ for (const theme of THEMES) {
       const opacities = await page.evaluate(() => ({
         fade: getComputedStyle(document.querySelector(".account-fade") as Element).opacity,
         mark: getComputedStyle(document.querySelector(".account-hero .provider-mark") as Element).opacity,
-        limitBar: getComputedStyle(document.querySelector(".account-limit .b-bar") as Element).opacity,
+        limitBar: getComputedStyle(document.querySelector(".account-limit .b-meter-bar") as Element).opacity,
         weekBar: getComputedStyle(document.querySelector(".account-bar-track") as Element).opacity,
       }));
       expect(opacities).toEqual({ fade: "1", mark: "0.6", limitBar: "0.6", weekBar: "0.6" });
@@ -152,7 +151,7 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
     });
 
-    test(`pace tick stands out over every meter fill and track: ${name}`, async ({ page }) => {
+    test(`meter fill stands out on its track: ${name}`, async ({ page }) => {
       await core.mgmt("PUT", "/theme", { id: theme });
       await page.emulateMedia({ colorScheme: appearance });
       const quota = sampleQuota();
@@ -166,7 +165,7 @@ for (const theme of THEMES) {
       await page.route("**/v0/management/accounts/alpha-1/quota*", (route) => route.fulfill({ json: quota }));
       await openPanel(page, core, "/panel/#/accounts/alpha-1");
       await signIn(page, core);
-      await expect(page.locator(".account-limit .b-bar-tick")).toHaveCount(3);
+      await expect(page.locator(".account-limit .b-meter-bar")).toHaveCount(3);
       const results = await page.evaluate(() => {
         const ctx = document.createElement("canvas").getContext("2d");
         if (!ctx) throw new Error("no 2d canvas");
@@ -212,21 +211,17 @@ for (const theme of THEMES) {
           return b;
         };
         const out: { what: string; ratio: number }[] = [];
-        for (const tick of document.querySelectorAll(".account-limit .b-bar-tick")) {
-          const ground = bgOf(tick.parentElement);
-          const tickColor = over(rgba(getComputedStyle(tick).backgroundColor), ground);
-          out.push({ what: "tick on the card", ratio: ratio(tickColor, ground) });
-          const clip = tick.parentElement?.querySelector(".b-bar-clip");
-          const fillEl = clip?.querySelector(".b-bar-fill");
-          if (clip && fillEl) {
-            const track = over(rgba(getComputedStyle(clip).backgroundColor), ground);
-            const fill = over(rgba(getComputedStyle(fillEl).backgroundColor), track);
-            out.push({ what: "fill on the track", ratio: ratio(fill, track) });
-          }
+        for (const track of document.querySelectorAll(".account-limit .b-meter-bar")) {
+          const fillEl = track.querySelector("i");
+          if (!fillEl) continue;
+          const ground = bgOf(track.parentElement);
+          const trackColor = over(rgba(getComputedStyle(track).backgroundColor), ground);
+          const fill = over(rgba(getComputedStyle(fillEl).backgroundColor), trackColor);
+          out.push({ what: "fill on the track", ratio: ratio(fill, trackColor) });
         }
         return out;
       });
-      expect(results).toHaveLength(6);
+      expect(results).toHaveLength(3);
       const low = results.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });

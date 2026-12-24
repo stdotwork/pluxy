@@ -1,10 +1,11 @@
 import { useState } from "preact/hooks";
 import { runningExtensions } from "../api";
+import { Button, LinkButton } from "../base";
 import type { Host, Reply } from "../host";
 import { Icon } from "../icons";
 import { tryAgainWord, useShownAfter } from "../parts";
 import { strings } from "../strings";
-import { BUSY_SHOWS_AFTER_MS, Button, useKit, useLoad } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, useKit, useLoad } from "../ui";
 import { connectedTools, type SetupFacts, type StepId, stepDone, stepsFor } from "./setup.helpers";
 
 const t = strings("setupLater", {
@@ -118,14 +119,14 @@ function SetupProgress(props: { onHide: () => void }) {
       )}
       <div class="actions setup-later-actions">
         {!steps && progress.phase !== "loading" && (
-          <Button busy={progress.loading} onClick={progress.reload}>
+          <Button size="small" busy={progress.loading} onClick={progress.reload}>
             {tryAgainWord()}
           </Button>
         )}
-        <a class="btn" data-part="button" data-variant="quiet" href="#/setup">
+        <LinkButton size="small" href="#/setup">
           {t("resume")}
-        </a>
-        <Button variant="ghost" onClick={props.onHide}>
+        </LinkButton>
+        <Button size="small" variant="ghost" onClick={props.onHide}>
           {t("hide")}
         </Button>
       </div>

@@ -1,9 +1,10 @@
 import type { ComponentChildren } from "preact";
 import type { SetupClient } from "../api";
+import { Button } from "../base";
 import { Icon } from "../icons";
 import { ProviderMark, providerName } from "../parts";
 import { strings } from "../strings";
-import { Button, Notice } from "../ui";
+import { Notice } from "../ui";
 import type { SetupOptions } from "./setup";
 import { cpaFound, onComputer } from "./setup.helpers";
 import { addressWords } from "./setupImport";
@@ -12,9 +13,6 @@ import { ToolMark } from "./tools";
 
 const t = strings("setupFound", {
   title: "Here is what pluxy found",
-  lead: "pluxy looked for coding tools and AI sign-ins on this computer, so it can suggest what fits.",
-  leadThere:
-    "pluxy looked for coding tools and AI sign-ins on the computer it runs on, so it can suggest what fits.",
   looking: "Looking at this computer…",
   lookingThere: "Looking at the computer pluxy runs on…",
   tools: "Coding tools",
@@ -38,9 +36,15 @@ const t = strings("setupFound", {
   lookAgain: "Look again",
 });
 
-function Row(props: { mark: ComponentChildren; title: string; detail?: string; state?: ComponentChildren }) {
+function Row(props: {
+  mark: ComponentChildren;
+  title: string;
+  detail?: string;
+  state?: ComponentChildren;
+  on?: boolean;
+}) {
   return (
-    <li class="setup-found-row" data-part="setup-found-row">
+    <li class="setup-found-row" data-part="setup-found-row" data-on={props.on ? "" : undefined}>
       <span class="setup-found-mark">{props.mark}</span>
       <span class="setup-found-text">
         <span class="setup-found-title">{props.title}</span>
@@ -51,10 +55,15 @@ function Row(props: { mark: ComponentChildren; title: string; detail?: string; s
   );
 }
 
-function Group(props: { title: string; children: ComponentChildren }) {
+function Group(props: { title: string; count: number; children: ComponentChildren }) {
   return (
     <section class="setup-found-group">
-      <h3>{props.title}</h3>
+      <h3>
+        {props.title}
+        <span class="setup-found-count" aria-hidden="true">
+          {props.count}
+        </span>
+      </h3>
       <ul>{props.children}</ul>
     </section>
   );
@@ -75,48 +84,65 @@ export function FoundStep(props: { nav: SetupNav; options?: SetupOptions }) {
     <StepScreen
       step="found"
       title={t("title")}
-      lead={remote ? t("leadThere") : t("lead")}
       nav={props.nav}
+      hero={{ busy: scanning }}
       extra={
         <Button
+          size="small"
           onClick={async () => {
             await tools.scan();
             props.options?.onRefresh?.();
           }}
           disabled={scanning}
+          icon="refresh"
         >
-          <Icon name="refresh" size={14} />
           {t("lookAgain")}
         </Button>
       }
     >
       {scanning && (
-        <p class="setup-looking" role="status">
-          <span class="setup-spinner" aria-hidden="true" />
-          {remote ? t("lookingThere") : t("looking")}
-        </p>
+        <div class="setup-looking" role="status">
+          <span class="setup-looking-text">{remote ? t("lookingThere") : t("looking")}</span>
+          <span class="setup-looking-bar" aria-hidden="true">
+            <span />
+          </span>
+          <span class="setup-looking-ghosts" aria-hidden="true">
+            <span />
+            <span />
+          </span>
+        </div>
       )}
       {!scanning && tools.scanError && (
         <Notice tone="danger">{t("failed", { error: tools.scanError.replace(/\.$/, "") })}</Notice>
       )}
-      {nothing && <p class="setup-empty">{remote ? t("nothingThere") : t("nothing")}</p>}
+      {nothing && (
+        <div class="setup-empty">
+          <span class="setup-empty-icon" aria-hidden="true">
+            <Icon name="search" size={18} />
+          </span>
+          <p>{remote ? t("nothingThere") : t("nothing")}</p>
+        </div>
+      )}
       {installed.length > 0 && (
-        <Group title={t("tools")}>
+        <Group title={t("tools")} count={installed.length}>
           {installed.map((client) => {
             const signIn = toolSignIn(client);
             return (
               <Row
                 key={client.id}
-                mark={<ToolMark id={client.id} name={client.name} />}
+                on={client.state === "configured" || !!signIn}
+                mark={<ToolMark id={client.id} name={client.name} size="large" />}
                 title={client.name}
                 detail={client.version ? t("version", { version: client.version }) : undefined}
                 state={
                   client.state === "configured" ? (
                     <span class="setup-chip" data-tone="ok">
+                      <Icon name="check" size={12} />
                       {t("usesPluxy")}
                     </span>
                   ) : signIn ? (
-                    <span class="setup-chip">
+                    <span class="setup-chip" data-tone="ok">
+                      <ProviderMark extension={signIn.provider} size="small" />
                       {t("signedIn", { provider: providerName(signIn.provider) })}
                     </span>
                   ) : undefined
@@ -127,11 +153,16 @@ export function FoundStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </Group>
       )}
       {loose.length > 0 && (
-        <Group title={t("signIns")}>
+        <Group title={t("signIns")} count={loose.length}>
           {loose.map((signIn) => (
             <Row
               key={`${signIn.provider}/${signIn.from}`}
-              mark={<ProviderMark extension={signIn.provider} size="medium" />}
+              on
+              mark={
+                <span class="setup-mark-tile">
+                  <ProviderMark extension={signIn.provider} size="medium" />
+                </span>
+              }
               title={providerName(signIn.provider)}
               detail={onComputer(signIn.label, remote)}
             />
@@ -139,11 +170,12 @@ export function FoundStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </Group>
       )}
       {cpa && (
-        <Group title={t("proxy")}>
+        <Group title={t("proxy")} count={1}>
           <Row
+            on={!!cpa.switched || !!cpa.running}
             mark={
-              <span class="setup-found-glyph" aria-hidden="true">
-                C
+              <span class="setup-mark-tile setup-found-glyph" aria-hidden="true">
+                <Icon name="routing" size={18} />
               </span>
             }
             title={t("cpa")}

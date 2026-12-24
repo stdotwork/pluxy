@@ -89,7 +89,9 @@ test("an account's page: a model cooling down, the models it serves, a test requ
   const about = tools.locator(".account-about");
   await expect(about).toContainText("an API key");
   await expect(
-    about.getByRole("link", { name: /^(First among Alpha accounts|Backup \d+)$/ }),
+    page
+      .getByRole("region", { name: "How pluxy uses it" })
+      .getByRole("link", { name: /^(First among Alpha accounts|Backup \d+)$/ }),
   ).toHaveAttribute("href", "#/settings/routing");
   await expect(about).toContainText(/Known to tools as\s*acc_[0-9a-f]{8}/);
   const models = tools.locator('[data-part="account-models"]');
@@ -106,7 +108,8 @@ test("an account's page: a model cooling down, the models it serves, a test requ
   await expect(hero(page).getByText("Serving", { exact: true })).toBeVisible();
   const r = await core.mgmt<{ accounts: { id: string; cooldowns?: unknown[] }[] }>("GET", "/accounts");
   expect(r.body.accounts.find((a) => a.id === "tools-key")?.cooldowns ?? []).toEqual([]);
-  await tools.getByLabel("Test with").selectOption("server-error");
+  await tools.getByRole("combobox", { name: "Test with", exact: true }).click();
+  await page.getByRole("option", { name: "server-error", exact: true }).click();
   await tools.getByRole("button", { name: "Send a test request", exact: true }).click();
   await expect(result).toContainText("Provider error");
   await expect(result).toContainText("the test provider failed this request");
@@ -123,19 +126,19 @@ test("limits show on an account's row and on its page", async ({ page }) => {
   await row.getByRole("link", { name: "alpha-1", exact: true }).click();
   const limits = page.getByRole("region", { name: "Quota" });
   await expect(limits.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
-  await expect(limits).toContainText(/\d+%\s*left/);
+  await expect(limits.getByRole("meter").first()).toHaveAttribute("aria-label", /\d+% left/);
   await expect(limits.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
 
   await openAccount(page, "limits-oauth");
   const oauth = page.getByRole("region", { name: "Quota" });
   await expect(oauth.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
-  await expect(oauth).toContainText(/Read at \d{1,2}:\d\d/);
+  await expect(oauth.locator(".account-read")).toHaveAttribute("title", /Read at \d{1,2}:\d\d/);
   const read = page.waitForRequest(
     (r) => r.method() === "GET" && new URL(r.url()).pathname.endsWith("/accounts/limits-oauth/quota"),
   );
   await oauth.getByRole("button", { name: "Refresh", exact: true }).click();
   await read;
-  await expect(oauth).toContainText(/Read at \d{1,2}:\d\d/);
+  await expect(oauth.locator(".account-read")).toHaveAttribute("title", /Read at \d{1,2}:\d\d/);
 });
 
 test("an account from the settings file leads to it; a signed-in one renews and signs in again", async ({
@@ -203,11 +206,32 @@ test("Open the settings file opens the Settings file tab with the account's ID s
     editor.evaluate((e: HTMLTextAreaElement) => ({
       start: e.selectionStart,
       end: e.selectionEnd,
-      scrollLeft: e.scrollLeft,
     }));
   await expect.poll(cursor).toMatchObject({ start, end: start + "alpha-2".length });
   await expect(editor).toBeFocused();
-  expect((await cursor()).scrollLeft).toBeGreaterThan(0);
+  const shown = await editor.evaluate((e: HTMLTextAreaElement) => {
+    const style = getComputedStyle(e);
+    const line = Number.parseFloat(style.lineHeight);
+    const before = e.value.slice(0, e.selectionStart);
+    const row = before.split("\n").length - 1;
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) throw new Error("no canvas");
+    ctx.font = style.font;
+    const left = ctx.measureText(before.slice(before.lastIndexOf("\n") + 1)).width;
+    const width = ctx.measureText(e.value.slice(e.selectionStart, e.selectionEnd)).width;
+    return {
+      top: row * line - e.scrollTop,
+      bottom: (row + 1) * line - e.scrollTop,
+      left: left - e.scrollLeft,
+      right: left + width - e.scrollLeft,
+      height: e.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom),
+      width: e.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
+    };
+  });
+  expect(shown.top).toBeGreaterThanOrEqual(0);
+  expect(shown.bottom).toBeLessThanOrEqual(shown.height);
+  expect(shown.left).toBeGreaterThanOrEqual(0);
+  expect(shown.right).toBeLessThanOrEqual(shown.width);
   await expect(page.getByText(/No entry matches/)).toHaveCount(0);
 });
 
@@ -292,14 +316,16 @@ test.describe("with the clock fixed at midday", () => {
     await expect(pill).toHaveAttribute("data-tier", "200");
 
     const limits = page.getByRole("region", { name: "Quota" });
-    await expect(limits).toContainText(/18%\s*left/);
-    await expect(limits).toContainText(/82%\s*left/);
-    await expect(limits).toContainText(/resets in 2h · \d{1,2}:\d\d(?:\s?[AP]M)?/);
+    await expect(limits.getByRole("meter", { name: "5-hour limit: 18% left", exact: true })).toHaveCount(1);
+    await expect(limits.getByRole("meter", { name: "Weekly limit: 82% left", exact: true })).toHaveCount(1);
+    await expect(limits.getByRole("meter", { name: "5-hour limit: 18% left", exact: true })).toHaveAttribute(
+      "aria-valuetext",
+      /Resets in 2h, \d{1,2}:\d\d(?:\s?[AP]M)?/,
+    );
     await expect(limits).toContainText(/At this pace it runs out .* before it resets\./);
     await expect(limits).not.toContainText("At this pace it lasts until reset.");
     await expect(limits.locator(".account-limit-pace")).toHaveCount(1);
     await expect(limits).toContainText("$42.10 left");
-    await expect(limits.locator(".b-bar-tick")).toHaveCount(2);
 
     for (const width of [1440, 820, 560]) {
       await page.setViewportSize({ width, height: 900 });

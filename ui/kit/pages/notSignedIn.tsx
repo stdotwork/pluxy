@@ -6,7 +6,6 @@ import { MAIN_KINDS } from "./setup.helpers";
 
 const t = strings("notSignedIn", {
   title: "Not signed in yet",
-  about: "These AI services are installed, but no account of yours is in pluxy yet.",
   none: "No account yet.",
   signIn: "Sign in",
   signInTo: "Sign in to {provider}",
@@ -34,7 +33,6 @@ export function NotSignedIn(props: { services: readonly string[] }) {
       <h2 class="not-signed-in-title" id="not-signed-in-title">
         {t("title")}
       </h2>
-      <p class="not-signed-in-about">{t("about")}</p>
       <ul class="not-signed-in-list">
         {props.services.map((id) => {
           const name = providerName(id);

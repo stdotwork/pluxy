@@ -76,11 +76,6 @@
     stroke-dasharray: 6 5;
   }
 
-  .dwire[data-state="lend"] {
-    stroke: color-mix(in srgb, var(--dmap-off) 45%, transparent);
-    stroke-width: 1.25;
-  }
-
   .dwire[data-state="ghost"] {
     stroke-dasharray: 4 4;
   }
@@ -108,15 +103,10 @@
     white-space: nowrap;
   }
 
-  .dmap-account[data-quiet],
-  .dmap-account[data-ghost] {
+  .dmap-account[data-quiet] {
     border-style: dashed;
     background: transparent;
     color: var(--px-color-text-muted);
-  }
-
-  .dmap-account[data-ghost] {
-    padding-inline: calc(var(--s) * 2.5);
   }
 
   .dmap-marks {
@@ -228,6 +218,85 @@
     color: var(--dmap-warn);
   }
 
+  .dgraph-surface {
+    display: grid;
+    min-width: 0;
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--px-shape-radius-card);
+    background-color: var(--px-color-bg);
+  }
+
+  .dgraph {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) clamp(2rem, 12%, 5rem) minmax(0, 1.9fr);
+    align-items: center;
+    min-width: 0;
+    padding: clamp(12px, 4cqi, 32px);
+    background-image: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--px-color-text) 14%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 16px 16px;
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+  }
+
+  .dgraph-surface .dmap-legend {
+    padding: calc(var(--s) * 2.5) calc(var(--s) * 3);
+    border-top: var(--px-shape-border) solid var(--px-color-border);
+    border-end-start-radius: inherit;
+    border-end-end-radius: inherit;
+    background: var(--px-color-card);
+  }
+
+  .dgraph-wires {
+    display: block;
+    width: 100%;
+    height: var(--dgraph-h);
+    overflow: visible;
+  }
+
+  .dgraph-ends {
+    display: grid;
+    gap: var(--dgraph-gap);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .dgraph-end {
+    --branch: var(--dmap-line);
+    --branch-style: solid;
+    position: relative;
+    min-width: 0;
+    height: var(--dgraph-node-h);
+  }
+
+  .dgraph-end[data-state="online"] {
+    --branch: var(--dmap-good);
+  }
+
+  .dgraph-end[data-state="never"] {
+    --branch: var(--dmap-warn);
+    --branch-style: dotted;
+  }
+
+  .dgraph-end[data-state="offline"] {
+    --branch: var(--dmap-off);
+    --branch-style: dashed;
+  }
+
+  .dgraph-end[data-state="asking"] {
+    --branch: var(--dmap-info);
+    --branch-style: dotted;
+  }
+
+  .dgraph-end[data-state="ghost"] {
+    --branch-style: dashed;
+  }
+
   .dnode {
     position: relative;
     display: flex;
@@ -235,25 +304,25 @@
     gap: calc(var(--s) * 2.5);
     width: 100%;
     height: 100%;
-    box-sizing: border-box;
     min-width: 0;
-    margin: 0;
-    padding: 0 calc(var(--s) * 3) 0 calc(var(--s) * 2.5);
+    box-sizing: border-box;
+    padding: calc(var(--s) * 2) calc(var(--s) * 2.5);
     border: var(--px-shape-border) solid var(--px-color-border);
-    border-radius: var(--px-shape-radius-card);
+    border-radius: var(--px-shape-radius);
     background: var(--px-color-card);
-    box-shadow: var(--px-shadow-raised);
+    box-shadow: var(--px-shadow-card);
     color: var(--px-color-text);
     font: inherit;
     text-align: start;
     cursor: pointer;
     transition:
       border-color var(--px-motion-duration) var(--px-motion-easing),
-      box-shadow var(--px-motion-duration) var(--px-motion-easing);
+      background-color var(--px-motion-duration) var(--px-motion-easing);
   }
 
-  .dnode:hover {
+  button.dnode:hover {
     border-color: color-mix(in srgb, var(--px-color-text) 28%, var(--px-color-border));
+    background-color: var(--px-color-surface-raised);
   }
 
   .dnode:focus-visible,
@@ -270,181 +339,171 @@
     box-shadow: 0 0 0 3px var(--dmap-ring);
   }
 
-  .dnode[data-state="offline"] {
-    border-style: dashed;
-    box-shadow: none;
-  }
-
-  .dnode[data-state="offline"] .dnode-name {
-    color: var(--px-color-text-muted);
-  }
-
-  .dnode[data-lacking] {
-    border-color: color-mix(in srgb, var(--dmap-warn) 55%, var(--px-color-border));
-  }
-
   .dnode[data-state="ghost"] {
     border-style: dashed;
-    background: transparent;
+    background-color: var(--px-color-bg);
     box-shadow: none;
     color: var(--px-color-text-muted);
     cursor: default;
   }
 
   .dnode-icon {
-    position: relative;
     display: grid;
     flex: none;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     border-radius: var(--px-shape-radius);
     background: var(--px-color-surface-raised);
     color: var(--px-color-text-muted);
   }
 
-  .dnode[data-state="online"] .dnode-icon {
-    background: var(--px-tone-good-surface);
-    color: var(--px-tone-good-text);
-  }
-
-  .dnode-icon > .dmap-dot {
-    position: absolute;
-    right: -3px;
-    bottom: -3px;
-    box-shadow: 0 0 0 2px var(--px-color-card);
-  }
-
   .dnode-text {
     display: grid;
     flex: 1;
-    gap: 1px;
+    gap: 3px;
     min-width: 0;
   }
 
-  .dnode-name {
-    overflow: hidden;
-    min-width: 0;
-    font-weight: var(--px-font-weight-medium);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
+  .dnode-name,
   .dnode-sub {
     overflow: hidden;
     min-width: 0;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-label);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .dnode-name {
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .dnode-sub {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .dnode-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px calc(var(--s) * 2);
+    min-width: 0;
+  }
+
+  .dnode-meta .dnode-sub {
+    flex: 0 1 auto;
   }
 
   .dnode-match {
     font-family: var(--px-font-mono);
   }
 
+  .dnode-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s);
+    padding: 1px var(--s);
+    border-radius: var(--px-shape-radius-chip);
+    background: var(--px-tone-muted-surface);
+    color: var(--px-tone-muted-text);
+    font-size: var(--px-font-size-label);
+    line-height: 16px;
+    white-space: nowrap;
+  }
+
+  .dnode-status[data-state="online"] {
+    background: var(--px-tone-good-surface);
+    color: var(--px-tone-good-text);
+  }
+
+  .dnode-status[data-state="never"] {
+    background: var(--px-tone-warn-surface);
+    color: var(--px-tone-warn-text);
+  }
+
+  .dnode-status[data-state="asking"] {
+    background: var(--px-tone-info-surface);
+    color: var(--px-tone-info-text);
+  }
+
   .dnode-flag {
     display: grid;
     flex: none;
     place-items: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--px-shape-radius-chip);
     background: var(--px-tone-warn-surface);
-    color: var(--dmap-warn);
+    color: var(--px-tone-warn-text);
   }
 
-  .dgraph {
-    display: grid;
-    grid-template-columns:
-      minmax(0, 11rem) minmax(1.5rem, 0.5fr) minmax(9rem, 11rem) minmax(2.5rem, 1fr)
-      minmax(0, 16.5rem);
-    height: var(--dgraph-h);
-    min-width: 0;
-  }
-
-  .dgraph-accounts,
-  .dgraph-ends {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .dgraph-accounts {
-    gap: 8px;
-  }
-
-  .dgraph-ends {
-    gap: 12px;
-  }
-
-  .dgraph-account {
-    display: flex;
+  .dnode > .icon,
+  .dnode-main > .icon {
     flex: none;
-    align-items: center;
-    justify-content: flex-end;
-    height: 30px;
-    min-width: 0;
+    color: var(--px-color-text-muted);
   }
 
-  .dgraph-end {
-    flex: none;
-    height: 52px;
-    min-width: 0;
-  }
-
-  .dgraph-wires {
-    display: block;
-    width: 100%;
-    height: var(--dgraph-h);
-    overflow: visible;
-  }
-
-  .dgraph-home {
-    display: flex;
-    align-items: center;
-    min-width: 0;
+  .dnode[aria-expanded="true"] > .icon,
+  .dnode[aria-expanded="true"] .dnode-main > .icon {
+    rotate: 90deg;
   }
 
   .dnode-home {
-    flex-direction: column;
-    justify-content: center;
-    gap: calc(var(--s) * 1);
-    height: auto;
-    padding: calc(var(--s) * 4) calc(var(--s) * 3);
-    text-align: center;
-  }
-
-  .dnode-home .dnode-text {
-    flex: none;
-    justify-items: center;
-    max-width: 100%;
-  }
-
-  .dnode-home-icon {
     display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    margin-bottom: calc(var(--s) * 1);
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--px-color-accent) 14%, transparent);
-    color: var(--px-color-accent);
+    gap: calc(var(--s) * 3);
+    height: auto;
+    padding: calc(var(--s) * 3);
+    border-color: color-mix(in srgb, var(--px-color-accent) 36%, var(--px-color-border));
+    border-radius: var(--px-shape-radius-card);
+    background: color-mix(in srgb, var(--px-color-accent) 4%, var(--px-color-card));
+  }
+
+  .dnode-home .dnode-icon {
+    background: var(--px-tone-info-surface);
+    color: var(--px-tone-info-text);
+  }
+
+  .dnode-home .dnode-name {
+    font-size: var(--px-font-size-title);
+    font-weight: var(--px-font-weight-strong);
+  }
+
+  .dnode-main {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    min-width: 0;
+  }
+
+  .dnode-role {
+    color: var(--px-tone-info-text);
+    font-size: var(--px-font-size-label);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .dnode-lends {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
+    padding-top: calc(var(--s) * 2);
+    border-top: var(--px-shape-border) solid var(--px-color-border);
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .dnode-lends .dmap-marks:empty {
+    display: none;
   }
 
   .dgraph-end > .dnode::before,
-  .dnode-home::before,
   .dnode-home::after {
     position: absolute;
     top: 50%;
     width: 7px;
     height: 7px;
     box-sizing: border-box;
-    border: 2px solid var(--dmap-line);
+    border: 2px solid var(--branch, var(--dmap-line));
     border-radius: 50%;
     background: var(--px-color-card);
     content: "";
@@ -452,139 +511,76 @@
   }
 
   .dgraph-end > .dnode::before {
-    left: -4px;
-  }
-
-  .dnode-home::before {
-    left: -4px;
+    inset-inline-start: -4px;
   }
 
   .dnode-home::after {
-    right: -2px;
+    inset-inline-end: -2px;
     width: 4px;
-    height: var(--dgraph-ports, 7px);
+    height: var(--dgraph-ports);
     border-radius: 2px;
   }
 
-  .dgraph-end > .dnode[data-state="online"]::before {
-    border-color: var(--dmap-good);
-  }
-
-  .dgraph-end > .dnode[data-state="never"]::before {
-    border-color: var(--dmap-warn);
-  }
-
-  .dgraph-end > .dnode[data-state="asking"]::before {
-    border-color: var(--dmap-info);
-  }
-
-  @container (max-width: 40rem) {
+  @container (max-width: 32rem) {
     .dgraph {
-      display: grid;
       grid-template-columns: minmax(0, 1fr);
-      gap: 0;
-      height: auto;
     }
 
-    .dgraph-wires {
-      display: none;
-    }
-
-    .dgraph-home {
-      order: 1;
-    }
-
-    .dnode-home {
-      flex-direction: row;
-      justify-content: flex-start;
-      gap: calc(var(--s) * 3);
-      text-align: start;
-    }
-
-    .dnode-home::before,
+    .dgraph-wires,
     .dnode-home::after {
       display: none;
     }
 
-    .dnode-home-icon {
-      margin: 0;
-    }
-
-    .dnode-home .dnode-text {
-      flex: 1;
-      justify-items: start;
-    }
-
-    .dgraph-accounts {
-      order: 2;
-      flex-direction: row;
-      flex-wrap: wrap;
-      justify-content: flex-start;
-      gap: calc(var(--s) * 1.5);
-      padding: calc(var(--s) * 2) 0 0 calc(var(--s) * 5);
-    }
-
-    .dgraph-account {
-      height: auto;
-    }
-
     .dgraph-ends {
-      order: 3;
-      position: relative;
-      gap: calc(var(--s) * 2);
-      padding: calc(var(--s) * 4) 0 0 calc(var(--s) * 8);
-    }
-
-    .dgraph-ends::before {
-      position: absolute;
-      top: 0;
-      bottom: 26px;
-      left: calc(var(--s) * 5);
-      border-left: 2px solid var(--dmap-line);
-      content: "";
+      --rail: 18px;
+      --indent: 32px;
+      margin-top: var(--dgraph-gap);
+      padding-inline-start: var(--indent);
     }
 
     .dgraph-end {
-      position: relative;
+      height: auto;
+      min-height: var(--dgraph-node-h);
+      display: grid;
     }
 
     .dgraph-end::before {
       position: absolute;
       top: 50%;
-      left: calc(var(--s) * -3);
-      width: calc(var(--s) * 3);
-      border-top: 2px solid var(--dmap-line);
+      inset-inline-start: calc(var(--rail) - var(--indent));
+      width: calc(var(--indent) - var(--rail));
+      border-top: 1.5px var(--branch-style) var(--branch);
       content: "";
     }
 
-    .dgraph-end[data-state="online"]::before {
-      border-top-color: var(--dmap-good);
+    .dgraph-end::after {
+      position: absolute;
+      top: calc(-1 * var(--dgraph-gap));
+      bottom: 0;
+      inset-inline-start: calc(var(--rail) - var(--indent));
+      border-inline-start: 1.5px solid color-mix(in srgb, var(--px-color-text-muted) 40%, var(--dmap-line));
+      content: "";
     }
 
-    .dgraph-end[data-state="never"]::before {
-      border-top-style: dotted;
-      border-top-color: var(--dmap-warn);
+    .dgraph-end:last-child::after {
+      bottom: 50%;
     }
 
-    .dgraph-end[data-state="asking"]::before {
-      border-top-style: dotted;
-      border-top-color: var(--dmap-info);
-    }
-
-    .dgraph-end[data-state="offline"]::before {
-      border-top-style: dashed;
-      border-top-color: color-mix(in srgb, var(--dmap-off) 60%, transparent);
-    }
-
-    .dgraph-end > .dnode::before {
-      display: none;
+    .dnode-match {
+      overflow: visible;
+      overflow-wrap: anywhere;
+      white-space: normal;
     }
   }
 
   .dtl {
     display: grid;
     min-width: 0;
-    margin: calc(var(--s) * -2) calc(var(--s) * -1) 0;
+    padding: var(--s);
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--px-shape-radius-card);
+    background: var(--px-color-card);
+    box-shadow: var(--px-shadow-card);
   }
 
   .dtl-head,
@@ -640,7 +636,7 @@
   }
 
   .dtl-row:hover {
-    background: color-mix(in srgb, var(--px-color-text) 4%, transparent);
+    background: var(--px-color-surface-raised);
   }
 
   .dtl-row:focus-visible {
@@ -897,7 +893,7 @@
     border: var(--px-shape-border) solid var(--px-color-border);
     border-radius: var(--px-shape-radius-card);
     background: var(--px-color-card);
-    box-shadow: var(--px-shadow-raised);
+    box-shadow: var(--px-shadow-card);
     color: var(--px-color-text);
     font: inherit;
     text-align: start;
@@ -1097,7 +1093,7 @@
     border: var(--px-shape-border) solid var(--px-color-border);
     border-radius: var(--px-shape-radius-card);
     background: var(--px-color-card);
-    box-shadow: var(--px-shadow-raised);
+    box-shadow: var(--px-shadow-card);
     color: var(--px-color-text);
     font: inherit;
     text-align: start;
@@ -1402,10 +1398,6 @@
     .dmap > * {
       animation: dmap-in var(--px-motion-duration-slow) var(--px-motion-easing) both;
     }
-
-    .dmap-dot[data-state="online"] {
-      animation: dmap-breathe 2.8s ease-in-out infinite;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1421,12 +1413,6 @@
     from {
       opacity: 0;
       translate: 0 3px;
-    }
-  }
-
-  @keyframes dmap-breathe {
-    50% {
-      box-shadow: 0 0 0 5px transparent;
     }
   }
 }

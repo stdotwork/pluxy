@@ -1,11 +1,11 @@
 import type { ButtonHTMLAttributes, ComponentChildren } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
 import type { LinkRequest } from "../api/devices";
 import { Icon } from "../icons";
 import { ProviderMark, providerName } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
-import { shortDuration, Time } from "../ui";
+import { shortDuration, Time, usePoll } from "../ui";
 import {
   askedAt,
   type CoreMap,
@@ -80,15 +80,6 @@ const t = strings("devicesMap", {
 const MAX_ACCOUNTS = 5;
 const NOW_EVERY_MS = 30_000;
 
-function useNow() {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), NOW_EVERY_MS);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
 export function rove(keys: readonly string[], current: string, key: string): string | undefined {
   if (keys.length === 0) return undefined;
   const at = Math.max(0, keys.indexOf(current));
@@ -137,7 +128,6 @@ export function DevicesMap(props: {
   const box = useRef<HTMLDivElement>(null);
   const detailsId = useId();
   const keysId = useId();
-  const now = useNow();
   const shown = pickStillThere(map, pick);
   const keys = mapKeys(map);
   const tabStop = keys.includes(focus) ? focus : "home";
@@ -201,14 +191,14 @@ export function DevicesMap(props: {
       </p>
       {props.view === "graph" && (
         <>
-          <Graph map={map} node={node} />
-          <Legend />
+          <div class="dgraph-surface">
+            <Graph map={map} node={node} />
+            <Legend />
+          </div>
           {details}
         </>
       )}
-      {props.view === "timeline" && (
-        <Timeline map={map} node={node} now={now} pick={shown} details={details} />
-      )}
+      {props.view === "timeline" && <Timeline map={map} node={node} pick={shown} details={details} />}
       {props.view === "cards" && (
         <>
           <Cards map={map} node={node} />
@@ -345,7 +335,7 @@ function FactList(props: { title: string; rows: readonly LentRow[]; empty?: stri
   );
 }
 
-const GRAPH = { node: 52, gap: 12, account: 30, accountGap: 8, home: 116 };
+const GRAPH = { node: 72, gap: 12, minHeight: 132 };
 
 type End = { kind: "device"; d: MapDevice } | { kind: "request"; r: LinkRequest };
 
@@ -355,12 +345,6 @@ function ends(map: CoreMap): End[] {
     ...map.asking.map((r): End => ({ kind: "request", r })),
   ];
 }
-
-const centres = (count: number, size: number, gap: number, height: number): number[] => {
-  const block = count * size + Math.max(0, count - 1) * gap;
-  const top = (height - block) / 2;
-  return Array.from({ length: count }, (_, i) => top + i * (size + gap) + size / 2);
-};
 
 const wire = (from: number, to: number) => `M0 ${from} C50 ${from} 50 ${to} 100 ${to}`;
 
@@ -372,103 +356,62 @@ export function ports(count: number, mid: number): number[] {
   return Array.from({ length: count }, (_, i) => mid + (i - (count - 1) / 2) * step);
 }
 
+const endKey = (end: End) => (end.kind === "device" ? `device:${end.d.device.id}` : `request:${end.r.id}`);
+const endState = (end: End) => (end.kind === "device" ? end.d.state : "asking");
+
 function Graph(props: { map: CoreMap; node: NodeProps }) {
   const { map, node } = props;
   const list = ends(map);
-  const accounts = map.home.lent.slice(0, MAX_ACCOUNTS);
-  const more = map.home.lent.length - accounts.length;
-  const accountSlots = Math.max(1, accounts.length + (more > 0 ? 1 : 0));
-  const endSlots = Math.max(1, list.length);
-  const height = Math.max(
-    GRAPH.home,
-    endSlots * GRAPH.node + (endSlots - 1) * GRAPH.gap,
-    accountSlots * GRAPH.account + (accountSlots - 1) * GRAPH.accountGap,
-  );
+  const deviceCount = Math.max(1, list.length);
+  const pitch = GRAPH.node + GRAPH.gap;
+  const height = Math.max(GRAPH.minHeight, deviceCount * pitch - GRAPH.gap);
   const mid = height / 2;
   const outPorts = ports(list.length, mid);
-  const endYs = centres(endSlots, GRAPH.node, GRAPH.gap, height);
-  const accountYs = centres(accountSlots, GRAPH.account, GRAPH.accountGap, height);
+  const name = map.home.name || t("thisPluxy");
   return (
     <div
       class="dgraph"
       style={{
         "--dgraph-h": `${height}px`,
-        "--dgraph-ports": `${(outPorts[outPorts.length - 1] ?? mid) - (outPorts[0] ?? mid) + 7}px`,
+        "--dgraph-node-h": `${GRAPH.node}px`,
+        "--dgraph-gap": `${GRAPH.gap}px`,
+        "--dgraph-ports": `${(outPorts.at(-1) ?? mid) - (outPorts[0] ?? mid) + 7}px`,
       }}
     >
-      <ul class="dgraph-accounts" aria-label={lendsText(map)}>
-        {accounts.length === 0 ? (
-          <li class="dmap-account dgraph-account" data-ghost="">
-            {t("lendsNone")}
-          </li>
-        ) : (
-          accounts.map((r) => (
-            <li key={r.id} class="dgraph-account">
-              <AccountChip row={r} />
-            </li>
-          ))
-        )}
-        {more > 0 && (
-          <li class="dgraph-account dgraph-account-more">
-            <span class="dmap-account" data-quiet="">
-              {t("more", { count: more })}
-            </span>
-          </li>
-        )}
-      </ul>
-      <svg
-        class="dgraph-wires"
-        data-side="in"
-        viewBox={`0 0 100 ${height}`}
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        focusable="false"
-      >
-        {accountYs.map((y) => (
-          <path
-            key={y}
-            class="dwire"
-            data-state={accounts.length === 0 ? "ghost" : "lend"}
-            d={wire(y, mid)}
-            vector-effect="non-scaling-stroke"
-          />
-        ))}
-      </svg>
-      <div class="dgraph-home">
-        <button class="dnode dnode-home" {...node({ kind: "home" })}>
-          <span class="dnode-home-icon">
-            <Icon name="home" size={18} />
+      <button class="dnode dnode-home" {...node({ kind: "home" })}>
+        <span class="dnode-main">
+          <span class="dnode-icon">
+            <Icon name="server" size={18} />
           </span>
           <span class="dnode-text">
-            <span class="dnode-name">{map.home.name || t("thisPluxy")}</span>
-            <span class="dnode-sub">
-              {t("home")} · {lendsText(map)}
+            <span class="dnode-name" title={name}>
+              {name}
             </span>
+            <span class="dnode-role">{t("home")}</span>
           </span>
-        </button>
-      </div>
+          <Icon name="chevron" size={14} />
+        </span>
+        <span class="dnode-lends">
+          <Marks rows={map.home.lent} />
+          <span>{lendsText(map)}</span>
+        </span>
+      </button>
       <svg
         class="dgraph-wires"
-        data-side="out"
         viewBox={`0 0 100 ${height}`}
         preserveAspectRatio="none"
         aria-hidden="true"
         focusable="false"
       >
         {list.length === 0 ? (
-          <path
-            class="dwire"
-            data-state="ghost"
-            d={wire(mid, endYs[0] ?? mid)}
-            vector-effect="non-scaling-stroke"
-          />
+          <path class="dwire" data-state="ghost" d={wire(mid, mid)} vector-effect="non-scaling-stroke" />
         ) : (
-          list.map((e, i) => (
+          list.map((end, i) => (
             <path
-              key={e.kind === "device" ? e.d.device.id : e.r.id}
+              key={endKey(end)}
               class="dwire"
-              data-state={e.kind === "device" ? e.d.state : "asking"}
-              d={wire(outPorts[i] ?? mid, endYs[i] ?? mid)}
+              data-state={endState(end)}
+              d={wire(outPorts[i] ?? mid, mid + (i - (list.length - 1) / 2) * pitch)}
               vector-effect="non-scaling-stroke"
             />
           ))
@@ -476,10 +419,10 @@ function Graph(props: { map: CoreMap; node: NodeProps }) {
       </svg>
       <ul class="dgraph-ends">
         {list.length === 0 ? (
-          <li class="dgraph-end">
+          <li class="dgraph-end" data-state="ghost">
             <div class="dnode" data-state="ghost">
               <span class="dnode-icon">
-                <Icon name="plus" size={14} />
+                <Icon name="plus" />
               </span>
               <span class="dnode-text">
                 <span class="dnode-name">{t("nextDevice")}</span>
@@ -488,20 +431,34 @@ function Graph(props: { map: CoreMap; node: NodeProps }) {
             </div>
           </li>
         ) : (
-          list.map((e) =>
-            e.kind === "device" ? (
-              <li key={e.d.device.id} class="dgraph-end" data-state={e.d.state}>
-                <GraphDevice d={e.d} node={node} />
-              </li>
-            ) : (
-              <li key={e.r.id} class="dgraph-end" data-state="asking">
-                <GraphRequest r={e.r} node={node} />
-              </li>
-            ),
-          )
+          list.map((end) => (
+            <li key={endKey(end)} class="dgraph-end" data-state={endState(end)}>
+              {end.kind === "device" ? (
+                <GraphDevice d={end.d} node={node} />
+              ) : (
+                <GraphRequest r={end.r} node={node} />
+              )}
+            </li>
+          ))
         )}
       </ul>
     </div>
+  );
+}
+
+const STATE_ICONS = {
+  online: "checkCircle",
+  offline: "off",
+  never: "clock",
+  asking: "link",
+} satisfies Record<MapDevice["state"] | "asking", Parameters<typeof Icon>[0]["name"]>;
+
+function GraphState(props: { state: keyof typeof STATE_ICONS }) {
+  return (
+    <span class="dnode-status" data-state={props.state}>
+      <Icon name={STATE_ICONS[props.state]} size={12} />
+      {t(props.state)}
+    </span>
   );
 }
 
@@ -509,25 +466,20 @@ function GraphDevice(props: { d: MapDevice; node: NodeProps }) {
   const { d } = props;
   const lacking = d.missing.length > 0;
   return (
-    <button
-      class="dnode"
-      data-state={d.state}
-      data-lacking={lacking ? "" : undefined}
-      {...props.node({ kind: "device", id: d.device.id })}
-    >
+    <button class="dnode" data-state={d.state} {...props.node({ kind: "device", id: d.device.id })}>
       <span class="dnode-icon">
-        <Icon name="computer" size={16} />
-        <Dot state={d.state} />
+        <Icon name="computer" />
       </span>
       <span class="dnode-text">
-        <span class="dnode-name">{d.device.name}</span>
-        <span class="dnode-sub">
-          {stateLabel(d)}
+        <span class="dnode-name" title={d.device.name}>
+          {d.device.name}
+        </span>
+        <span class="dnode-meta">
+          <GraphState state={d.state} />
           {d.state !== "never" && (
-            <>
-              {" · "}
+            <span class="dnode-sub">
               <Seen d={d} />
-            </>
+            </span>
           )}
         </span>
       </span>
@@ -537,6 +489,7 @@ function GraphDevice(props: { d: MapDevice; node: NodeProps }) {
           <span class="sr-only">{t("lacks", { providers: providerList(d.missing) })}</span>
         </span>
       )}
+      <Icon name="chevron" size={14} />
     </button>
   );
 }
@@ -546,15 +499,20 @@ function GraphRequest(props: { r: LinkRequest; node: NodeProps }) {
   return (
     <button class="dnode" data-state="asking" {...props.node({ kind: "request", id: r.id })}>
       <span class="dnode-icon">
-        <Icon name="computer" size={16} />
-        <Dot state="asking" />
+        <Icon name="computer" />
       </span>
       <span class="dnode-text">
-        <span class="dnode-name">{r.name}</span>
-        <span class="dnode-sub">
-          {t("asking")} · <span class="dnode-match">{r.match}</span>
+        <span class="dnode-name" title={r.name}>
+          {r.name}
+        </span>
+        <span class="dnode-meta">
+          <GraphState state="asking" />
+          <span class="dnode-sub dnode-match" title={t("matchPhrase", { match: r.match })}>
+            {r.match}
+          </span>
         </span>
       </span>
+      <Icon name="chevron" size={14} />
     </button>
   );
 }
@@ -589,11 +547,12 @@ function Legend() {
 function Timeline(props: {
   map: CoreMap;
   node: NodeProps;
-  now: number;
   pick: MapPick | undefined;
   details: ComponentChildren;
 }) {
-  const { map, node, now, pick } = props;
+  const { map, node, pick } = props;
+  const [now, setNow] = useState(Date.now);
+  usePoll(() => setNow(Date.now()), NOW_EVERY_MS);
   const span = timelineSpan(map, now);
   const open = (p: MapPick) => pick !== undefined && pickKey(pick) === pickKey(p);
   return (

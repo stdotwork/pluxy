@@ -4,7 +4,7 @@ import type { CoreSettings } from "../api/settings";
 import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
-import { Button, clockText, Empty, LinkButton, SegmentedControl } from "../base";
+import { Button, Empty, LinkButton } from "../base";
 import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
@@ -14,7 +14,6 @@ import {
   accountReason,
   type Outcome,
   ProviderMark,
-  RefreshButton,
   StaleNotice,
   StatePane,
   tryAgainWord,
@@ -23,17 +22,16 @@ import {
   useShownAfter,
   useWindows,
 } from "../parts";
-import { expireWindows } from "../parts/hooks";
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { formatTime, fullTime, relativeTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll, usePref } from "../ui";
+import { formatTime } from "../time";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll } from "../ui";
 import {
-  countsLine,
   groupAccounts,
   noAccountsTitle,
   providersOf,
+  READ_MS,
   type Read,
   staleOf,
   usageQuery,
@@ -42,10 +40,9 @@ import {
   weekStart,
 } from "./home.helpers";
 import { Activity } from "./homeActivity";
-import { InFlightNow, READ_MS } from "./homeInFlight";
-import { isQuotaView, QuotaGlance, type QuotaView, quotaViewChoices, quotaViewLabel } from "./homeQuota";
+import { QuotaList } from "./homeQuota";
 import { StaleToolsNotice } from "./network";
-import { NotSignedIn, notSignedIn } from "./notSignedIn";
+import { notSignedIn } from "./notSignedIn";
 import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
 
@@ -53,7 +50,6 @@ const HOME_KINDS = 4;
 
 const t = strings("home", {
   title: "Home",
-  updated: "Updated {when}",
   checking: "Checking pluxy…",
   readLate: "pluxy did not answer in time.",
   noReply: "pluxy sent an empty reply.",
@@ -71,8 +67,6 @@ const t = strings("home", {
   moreKinds: "More",
   needsTitle: "Needs you",
   needsMore: { one: "1 more on Accounts", other: "{count} more on Accounts" },
-  quota: "Quota",
-  allAccounts: "Accounts",
   refused: "pluxy refused the last change to its settings: {error}. The settings from {time} still serve.",
   noReason: "no reason given",
   openConfig: "Open the settings file",
@@ -81,8 +75,9 @@ const t = strings("home", {
 });
 
 export const HOME_POLL_MS = 60_000;
+export const HOME_EVENTS = ["account.changed", "core.started"] as const;
+export const EVENT_SETTLE_MS = 250;
 export const FAILED_READ = 200;
-const VIEW_PREF = "home-view";
 const NEEDS_SHOWN = 3;
 
 interface Round {
@@ -90,7 +85,6 @@ interface Round {
   status: Read<Status>;
   week: Read<UsageSummary>;
   failed: Read<UsageEvent[]>;
-  last: Read<UsageEvent[]>;
 }
 
 const LOADING: Round = {
@@ -98,7 +92,6 @@ const LOADING: Round = {
   status: { phase: "loading" },
   week: { phase: "loading" },
   failed: { phase: "loading" },
-  last: { phase: "loading" },
 };
 
 function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T> {
@@ -126,7 +119,6 @@ function useRound() {
       ...prev,
       week: { ...prev.week, phase: "loading" },
       failed: { ...prev.failed, phase: "loading" },
-      last: prev.last.data?.length ? prev.last : { ...prev.last, phase: "loading" },
     }));
     let refused = false;
     const read = async <T,>(
@@ -149,9 +141,6 @@ function useRound() {
         read(api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ), (prev, r) => ({
           failed: settle(prev.failed, r, (b) => b.events ?? []),
         })),
-        read(api.usageEventsBefore({}, 0, 1), (prev, r) => ({
-          last: settle(prev.last, r, (b) => b.events ?? []),
-        })),
       ]);
     })().finally(() => {
       inflight.current = undefined;
@@ -167,6 +156,13 @@ function useRound() {
     void run();
   }, [run]);
   usePoll(run, HOME_POLL_MS);
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(settling.current), []);
+  useCoreEvents(HOME_EVENTS, (signal) => {
+    if (signal.kind !== "event" || document.visibilityState !== "visible") return;
+    clearTimeout(settling.current);
+    settling.current = setTimeout(() => void again(), EVENT_SETTLE_MS);
+  });
   return { round, run, again };
 }
 
@@ -213,16 +209,6 @@ function useNow(every = 15_000) {
   return now;
 }
 
-function Freshness(props: { at?: number }) {
-  const now = useNow();
-  if (props.at === undefined) return null;
-  return (
-    <span class="home-fresh" title={fullTime(new Date(props.at))}>
-      {t("updated", { when: relativeTime(new Date(props.at), Math.max(now, props.at)) })}
-    </span>
-  );
-}
-
 function Skeleton() {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
   if (!shown) return null;
@@ -235,17 +221,16 @@ function Skeleton() {
   );
 }
 
-function StatusLine(props: { verdict: Verdict; facts: string }) {
+function Alert(props: { verdict: Verdict }) {
   const { verdict } = props;
+  if (verdict.tone !== "bad" && verdict.kind !== "most-failed") return null;
   return (
-    <header class="home-status" data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
-      <span class="home-status-dot" aria-hidden="true" />
-      <div class="home-status-text">
-        <h2 class="home-headline">{verdict.headline}</h2>
-        {verdict.note && <p class="home-note">{verdict.note}</p>}
-        <p class="home-facts">{props.facts}</p>
-      </div>
-    </header>
+    <div data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
+      <Notice tone={verdict.tone === "bad" ? "danger" : "warn"}>
+        <strong>{verdict.headline}</strong>
+        {verdict.note && ` ${verdict.note}`}
+      </Notice>
+    </div>
   );
 }
 
@@ -262,14 +247,16 @@ function NeedFix(props: {
   const label = `${fix.label}: ${props.name}`;
   if (fix.href)
     return (
-      <LinkButton
-        href={fix.href}
-        variant={fix.variant === "primary" ? "primary" : "secondary"}
-        size="small"
-        label={label}
-      >
-        {fix.label}
-      </LinkButton>
+      <span class="home-need-fix">
+        <LinkButton
+          href={fix.href}
+          variant={fix.variant === "primary" ? "primary" : "secondary"}
+          size="small"
+          label={label}
+        >
+          {fix.label}
+        </LinkButton>
+      </span>
     );
   if (fix.run !== "turnOn") return null;
   const ids = [...accountIdentities(props.account), props.account.id];
@@ -311,13 +298,14 @@ function NeedsYou(props: {
   const more = props.accounts.length - shown.length;
   return (
     <section class="home-needs" data-part="needs-band" aria-label={t("needsTitle")}>
-      <h2 class="home-section-title">{t("needsTitle")}</h2>
+      <h2 class="sr-only">{t("needsTitle")}</h2>
       <ul class="home-needs-list">
         {shown.map((a) => {
           const c = accountCondition(a, props.running, props.now);
           const fix = accountFix(a, c);
           return (
             <li key={a.id} class="home-need">
+              <Icon name="needsYou" size={14} />
               <ProviderMark extension={a.extension} />
               <span class="home-need-text">
                 <a class="home-need-name" href={`#/accounts/${encodeURIComponent(a.id)}`}>
@@ -384,12 +372,10 @@ export function HomePage() {
   const { api } = useKit();
   const p = usePrivacy();
   const naming = useNaming();
-  const { round, run, again } = useRound();
+  const { round, again } = useRound();
   const { setup, keys, packages, settings, readSettings } = useOnce();
-  const [view, setView] = usePref<QuotaView>(VIEW_PREF, isQuotaView, "provider");
-  const [refreshed, setRefreshed] = useState(0);
   const now = useNow(30_000);
-  const { accounts, status, week, failed, last } = round;
+  const { accounts, status, week, failed } = round;
   const list = accounts.data;
   const running = runningExtensions(status.data);
   const statusFailed = status.phase === "failed" && status.data === undefined;
@@ -404,14 +390,9 @@ export function HomePage() {
       ...grouped.unchecked,
     ],
     running,
-    refreshed,
+    0,
   );
 
-  const refresh = async () => {
-    expireWindows();
-    setRefreshed((n) => n + 1);
-    await run();
-  };
   const turnOn = async (id: string): Promise<Outcome> => {
     const r = await api.setDisabled(id, false);
     if (problem(r) === undefined) await again();
@@ -419,25 +400,7 @@ export function HomePage() {
   };
 
   const hasAccounts = !!list && list.length > 0;
-  const head = (
-    <PageHead
-      title={t("title")}
-      actions={
-        <>
-          <Freshness at={accounts.at} />
-          <RefreshButton onClick={refresh} />
-          {hasAccounts && (
-            <SegmentedControl
-              label={quotaViewLabel()}
-              choices={quotaViewChoices()}
-              value={view}
-              onChange={setView}
-            />
-          )}
-        </>
-      }
-    />
-  );
+  const head = <PageHead title={t("title")} />;
 
   if (accounts.phase === "loading" || (hasAccounts && status.phase === "loading")) {
     return (
@@ -500,32 +463,17 @@ export function HomePage() {
     week: record?.enabled ? { total: record.total_requests, failed: record.failure_count } : undefined,
     now,
   });
-  const lastAt = last.data?.[0]?.timestamp;
-  const facts = countsLine({
-    counts: grouped.counts,
-    last: lastAt
-      ? relativeTime(new Date(lastAt), Math.max(now, Date.parse(lastAt)))
-      : last.phase === "ready" && week.phase === "ready"
-        ? undefined
-        : null,
-    verdict: verdict.kind,
-    back: grouped.firstBack === undefined ? undefined : clockText(grouped.firstBack, now),
-  });
-  const stale = staleOf([accounts, status, week, failed, last]);
+  const stale = staleOf([accounts, status, week, failed]);
   const config = status.data;
   const refusedConfig =
     config && config.desired.revision !== config.active.revision ? config.desired : undefined;
   const ids = list.flatMap(accountIdentities);
-  const requests = record?.enabled
-    ? new Map(record.accounts.map((g) => [g.name, g.total_requests]))
-    : undefined;
 
   return (
     <>
       {head}
       <SetupLaterCard />
       <div class="home" data-stale={stale ? "" : undefined}>
-        <StatusLine verdict={verdict} facts={facts} />
         {stale ? (
           <StaleNotice at={stale.at} error={stale.error} onRetry={again} />
         ) : (
@@ -545,35 +493,18 @@ export function HomePage() {
           address={settings?.listen ?? ""}
           onUpdated={readSettings}
         />
-        <InFlightNow
-          keys={keys}
-          packages={packages}
-          accounts={list}
-          refreshed={refreshed}
-          pollMs={HOME_POLL_MS}
-        />
+        <Alert verdict={verdict} />
         <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
-        <section class="home-quota" data-part="home-quota" data-view={view} aria-label={t("quota")}>
-          <header class="home-section-head">
-            <h2 class="home-section-title">{t("quota")}</h2>
-            <a class="home-section-link" href="#/accounts">
-              {t("allAccounts")}
-              <Icon name="chevron" size={12} />
-            </a>
-          </header>
-          <QuotaGlance view={view} providers={providers} now={now} requests={requests} />
-        </section>
+        <QuotaList providers={providers} unsigned={notSignedIn(packages, list)} now={now} />
         <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
         <Activity
           week={week}
           failed={failed}
-          failedRead={FAILED_READ}
-          accounts={list}
           keys={keys}
           clients={setup?.found.clients}
           onRetry={again}
+          now={now}
         />
-        <NotSignedIn services={notSignedIn(packages, list)} />
       </div>
     </>
   );

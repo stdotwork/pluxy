@@ -47,7 +47,7 @@ test("the Extensions list follows a package being removed, installed, turned off
   await expect(page.getByRole("button", { name: `Install ${title}`, exact: true })).toHaveCount(0);
   await expect.poll(() => count(installedTab)).toBe(installed);
   await installedTab.click();
-  await expect(extensionState(row)).toHaveText("On");
+  await expect(extensionState(row)).toHaveCount(0);
 
   expect((await core.mgmt("POST", "/packages/test/beta/disable")).status).toBe(200);
   await expect(extensionState(row)).toHaveText("Turned off");
