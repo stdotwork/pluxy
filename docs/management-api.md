@@ -1391,12 +1391,17 @@ single-use refresh token sign each other out. In order, core:
 2. adds its account through the login method of an installed extension that takes the file (the
    Codex provider's `codex_cli`), as `POST /codex/import` does, and fails as that route does. When
    pluxy already has an account by that ID, the newer sign-in wins: pluxy's is kept when the account
-   is active and turned on and pluxy got its credential after the file was last written; otherwise the file's replaces it;
+   is active and turned on and pluxy got its credential after the file was last written; otherwise the file's replaces it.
+   On a device, `{"only_here": true}` in the optional JSON body keeps the account here in both cases, and is
+   refused with 409 `conflict` when the home already has the account, or when pluxy's sign-in is kept and is
+   already on its way there;
 3. reads the file again; when the tool renewed it meanwhile, core takes the renewed one too (once);
 4. [connects](#connect-and-disconnect-a-coding-tool) the tool to core, which leaves the file's
    ChatGPT sign-in in it but unused: the tool sends pluxy's key, and a disconnect puts the file back;
-5. on a device, lets a newly added account go to the home, unless the optional JSON body says
-   `{"only_here": true}`. After a step that failed, the account stays on this pluxy.
+5. on a device, lets the account go to the home: a newly added one unless `only_here` is `true`, and one
+   pluxy already had only if it was going there before. No account moves to the home before this step. After a
+   step that failed, a newly added account stays on this pluxy, and one pluxy already had still goes where it
+   was going.
 
 It replies 200 with `{"account", "connected", "problem"}` once the account is in pluxy: `connected` is
 what `connect` replies, and `problem`, when a later step failed, says which and what to do (press

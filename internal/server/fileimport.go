@@ -109,7 +109,7 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 	if le != nil {
 		return nil, fileRefusal(le)
 	}
-	id := fa.ID
+	id, onlyHere := fa.ID, given["only_here"] == "true"
 	if _, ok := m.configured(id); ok {
 		return nil, importError(http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config", id))
 	}
@@ -133,6 +133,11 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 				"extension %s read the file into account %q, then into %q", method.Extension, id, fa.ID))
 		}
 		if !keepIssuedAfter.IsZero() && existing.Usable() && existing.IssuedAt.After(keepIssuedAfter) {
+			if onlyHere {
+				if _, err := m.creds.SetOnlyHere(id, true); err != nil {
+					return nil, credImportError(err)
+				}
+			}
 			return map[string]any{"status": "ok", "account": id, "kept": true}, nil
 		}
 	}
@@ -143,7 +148,7 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 		Input:     input,
 		Label:     fa.Label,
 		Reauth:    existing != nil,
-		OnlyHere:  given["only_here"] == "true",
+		OnlyHere:  onlyHere,
 	}
 	if existing != nil {
 		req.Registration = existing.Registration

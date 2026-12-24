@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/cred"
@@ -168,6 +169,8 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 		return management.SignInMoved{}, &editError{http.StatusInternalServerError, "internal", "core's home folder is not known"}
 	}
 	path := filepath.Join(append([]string{home}, found.path...)...)
+	c.homeBound.moving.Lock()
+	defer c.homeBound.moving.Unlock()
 	file, err := readSignInFile(path)
 	if err != nil {
 		return management.SignInMoved{}, err
@@ -177,13 +180,19 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 			found.client + " already goes through pluxy: its sign-in in " + path + " is kept as it was, and pluxy holds the one that is in use"}
 	}
 	known := c.creds.Records()
-	toolHasIt := map[string]string{"only_here": "true"}
-	reply, ierr := m.ImportFile(ctx, found.importer, file.data, toolHasIt, file.written)
+	options := map[string]string{"only_here": strconv.FormatBool(onlyHere)}
+	reply, ierr := m.ImportFile(ctx, found.importer, file.data, options, file.written)
 	if ierr != nil {
 		return management.SignInMoved{}, ierr
 	}
 	moved := management.SignInMoved{Account: fmt.Sprint(reply["account"])}
+	added := !slices.ContainsFunc(known, func(r cred.Record) bool { return r.ID == moved.Account })
 	left := func(why string) (management.SignInMoved, error) {
+		if added {
+			if _, err := c.creds.SetOnlyHere(moved.Account, true); err != nil && !errors.Is(err, cred.ErrNotFound) {
+				log.Printf("link: account %s was not kept on this pluxy after its setup failed: %v", moved.Account, err)
+			}
+		}
 		moved.Problem = why + "; " + path + " stays, so " + found.client + " and pluxy both renew the sign-in and will sign each other out: press again, or sign out of " + found.client
 		return moved, nil
 	}
@@ -212,7 +221,7 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 		if renewed {
 			return left(found.client + " keeps changing " + path)
 		}
-		if _, ierr := m.ImportFile(ctx, found.importer, file.data, toolHasIt, time.Time{}); ierr != nil {
+		if _, ierr := m.ImportFile(ctx, found.importer, file.data, options, time.Time{}); ierr != nil {
 			return left(found.client + " renewed the sign-in while pluxy took it, and taking the renewed one failed: " + c.scrub(ierr.Error()))
 		}
 	}
@@ -221,11 +230,6 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 		return left("pluxy took the sign-in but could not point " + found.client + " at pluxy: " + c.scrub(err.Error()))
 	}
 	moved.Connected = &conn
-	if !onlyHere && !slices.ContainsFunc(known, func(r cred.Record) bool { return r.ID == moved.Account }) {
-		if _, err := c.creds.SetOnlyHere(moved.Account, false); err != nil && !errors.Is(err, cred.ErrNoHome) {
-			log.Printf("link: account %s stays on this pluxy: %v", moved.Account, err)
-		}
-	}
 	return moved, nil
 }
 

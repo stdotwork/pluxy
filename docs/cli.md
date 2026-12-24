@@ -769,7 +769,9 @@ Claude Code keeps it in the Keychain, the message says to sign in with
 [`pluxy account add pluxy/claude`](#pluxy-account-add-provider) instead. It
 prints the account that now holds the sign-in, the tool it connected, and any step that failed and what to do; see
 [`POST /setup/sign-ins/{from}/use`](management-api.md#use-a-sign-in-found-on-this-computer).
-On a computer linked to a home the account then goes to the home; `--only-here` keeps it here.
+On a computer linked to a home a new account then goes to the home; `--only-here` keeps it here. An account
+pluxy already had goes to the home only if it was going there before, and `--only-here` keeps it here too,
+unless the home already has it (exit 6).
 
 ### `pluxy setup scan`
 
