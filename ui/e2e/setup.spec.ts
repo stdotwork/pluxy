@@ -60,10 +60,38 @@ test("retrying a failed first run puts keyboard focus on the recovered step", as
   await page.keyboard.press("Tab");
   await expect(
     page.locator('[data-part="setup-provider"][data-provider="claude"]').getByRole("button", {
-      name: "Sign in",
+      name: "Add",
       exact: true,
     }),
   ).toBeFocused();
+});
+
+test("the browser's Back goes to the step before, a reload stays, and a computer with accounts elsewhere can link", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  const at = (step: string) =>
+    expect(page.locator(`[data-part="setup-step"][data-step="${step}"]`)).toBeVisible();
+  const open = (step: string) =>
+    page.locator(`[data-part="setup-rail"] li[data-step="${step}"] button`).click();
+  await at("accounts");
+  await open("tools");
+  await at("tools");
+  await expect(page.getByText("Coding tools need an AI account first.")).toBeVisible();
+  await page.reload();
+  await at("tools");
+  await open("done");
+  await at("done");
+  await page.goBack();
+  await at("tools");
+  await page.goBack();
+  await at("accounts");
+  await expect(page).toHaveURL(/#\/setup$/);
+  await page.getByRole("link", { name: "Use its accounts here", exact: true }).click();
+  await expect(page.getByLabel("Join code or address")).toBeFocused();
+  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  await at("accounts");
 });
 
 test("a first run opens Setup, and its steps lead from an account to a tool to Home", async ({ page }) => {
@@ -85,7 +113,7 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   await expect(screen("accounts")).toBeVisible();
   const kind = page.locator('[data-part="setup-provider"][data-provider="claude"]');
   await expect(kind).toContainText("Claude Code is installed on this computer");
-  await kind.getByRole("button", { name: "Sign in", exact: true }).click();
+  await kind.getByRole("button", { name: "Add", exact: true }).click();
   await expect(kind.locator('[data-part="method"]').first()).toBeVisible({ timeout: 20_000 });
   const packages = await core.mgmt<{ packages: { id: string; enabled: boolean }[] }>("GET", "/packages");
   expect(packages.body.packages).toContainEqual(
@@ -105,11 +133,15 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   };
   await addKey("test-good-key");
   await expect(accounts.locator('[data-part="setup-pool"] li')).toHaveCount(1);
+  await expect(accounts.locator('[data-part="account-check"]')).toHaveText(
+    "pluxy checked it with the service, and it works.",
+  );
+  await expect(accounts.getByLabel("Name", { exact: true })).toHaveCount(0);
+  await expect(primary).toBeFocused();
   await expect(accounts).toContainText("Add another Claude account and pluxy pools them");
   await accounts.getByRole("button", { name: "Add another", exact: true }).click();
   await addKey("test-good-key-2");
   await expect(accounts.locator('[data-part="setup-pool"] li')).toHaveCount(2);
-  await accounts.getByRole("button", { name: "Done adding", exact: true }).click();
   await expect(accounts.locator('[data-part="setup-pooled"]')).toBeVisible({ timeout: 15_000 });
   const made = await core.mgmt<{ accounts: { extension: string }[] }>("GET", "/accounts");
   expect(made.body.accounts.map((a) => a.extension)).toEqual(["pluxy/claude", "pluxy/claude"]);
@@ -145,7 +177,7 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
 
   await expect(screen("done")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "pluxy is ready" })).toBeFocused();
-  await expect(screen("done")).toContainText("Claude Code uses pluxy.");
+  await expect(screen("done")).toContainText("If Claude Code is open, start it again so it uses pluxy.");
   await expect(screen("done")).toContainText("Send one short message through pluxy.");
   await screen("done").getByRole("button", { name: "Send a test message", exact: true }).click();
   await expect(page.locator('[data-part="setup-test"][data-state="passed"]')).toContainText("It works:", {

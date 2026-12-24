@@ -4,6 +4,9 @@ import { PageHeader } from "./base";
 import type { Crumb } from "./base/header";
 import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
+import { RefreshContext, type RefreshHub } from "./refresh";
+import { RefreshControl } from "./refreshControl";
+import { RefreshNotice } from "./refreshNotice";
 import { type CoreStatus, type NavLink, type SearchButton, Sidebar, TabBar } from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
@@ -227,7 +230,7 @@ export function useFrameSlot(): { slot: FrameSlot; frame: PageFrame | undefined 
 function HeaderMenu(props: { id: string; phone: boolean; open: boolean; onOpen: (open: boolean) => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const { open, onOpen } = props;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const panel = document.getElementById(props.id);
     tabbables(panel ?? document.body)[0]?.focus();
@@ -350,6 +353,7 @@ export function AppFrame(props: {
   head: FrameHead;
   page: string;
   width?: PageWidth;
+  refresh?: RefreshHub;
   rootRef?: Ref<HTMLDivElement>;
   announced?: string;
   overlay?: ComponentChildren;
@@ -474,6 +478,7 @@ export function AppFrame(props: {
             controls={props.head.controls}
             view={phone ? undefined : pageFrame?.view}
             end={props.head.end}
+            refresh={props.refresh && <RefreshControl hub={props.refresh} short={phone} />}
             action={
               <>
                 <div
@@ -493,13 +498,16 @@ export function AppFrame(props: {
               </>
             }
           />
+          {props.refresh && <RefreshNotice hub={props.refresh} />}
           {props.notice}
           <main class="main" data-part="main" data-pane tabIndex={-1} ref={pane}>
             <HeadContext.Provider value={slot.head}>
               <FrameContext.Provider value={framed.slot}>
-                <div class="content" data-part="content" data-width={pageWidth}>
-                  {props.children}
-                </div>
+                <RefreshContext.Provider value={props.refresh}>
+                  <div class="content" data-part="content" data-width={pageWidth}>
+                    {props.children}
+                  </div>
+                </RefreshContext.Provider>
               </FrameContext.Provider>
             </HeadContext.Provider>
           </main>

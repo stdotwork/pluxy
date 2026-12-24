@@ -74,8 +74,8 @@ test("panel shows core, switches layout and theme live, and recovers from custom
       has: page.locator(".hq-name", { hasText: new RegExp(`^${provider}`) }),
     });
     await expect(row).toHaveAttribute("data-state", "ok");
-    await expect(row.locator(".hq-meta")).toHaveText(
-      ids.length === 1 ? "1 account" : `${ids.length} accounts`,
+    await expect(row.locator(".serving-words")).toHaveText(
+      ids.length === 1 ? "Serving" : `${ids.length} serving`,
     );
   }
 

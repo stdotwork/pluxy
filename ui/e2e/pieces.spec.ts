@@ -112,7 +112,7 @@ test("the test package's good piece shows its stat, the bad one says so, and the
   ).toBeGreaterThanOrEqual(4.5);
 
   await expect(page.locator('[data-part="home-quota"]')).toBeVisible();
-  await expect(page.locator('[data-part="home-activity"]')).toBeVisible();
+  await expect(page.locator('[data-part="home-requests"]')).toBeVisible();
   await expect(guardCard(page)).toHaveAttribute("data-state", "ok");
 
   const source = good.getByRole("link", { name: "Good piece", exact: true });

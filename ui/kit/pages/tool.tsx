@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type ClientTest, problem, type SetupClient } from "../api";
 import { Button, Select, SkeletonRows, StateChip, type Tone } from "../base";
 import { Icon, type IconName } from "../icons";
-import { StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
-import { requestHref } from "../parts/requestRow";
+import { requestHref, StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import { shownPath } from "../save";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
@@ -18,6 +18,7 @@ import {
   NoteLine,
   type RowNote,
   Steps,
+  scannedAt,
   ToolMark,
   useMadeKeys,
   useToolsState,
@@ -299,7 +300,7 @@ function ChangesSection(props: {
   const { api } = useKit();
   const p = usePrivacy();
   const byPluxy = props.client.connected_by_pluxy === true;
-  const paste = useLoad(() => api.clientPaste(props.client.id, undefined, props.model));
+  const paste = useLoad("clientPaste", () => api.clientPaste(props.client.id, undefined, props.model));
   const askedFor = useRef(props.model);
   useEffect(() => {
     if (askedFor.current === props.model) return;
@@ -474,6 +475,15 @@ function ToolView(props: { id: string }) {
   const test = useToolTest(props.id);
   const agentChoice = useAgentToolsChoice();
   const stepsRef = useRef<HTMLElement>(null);
+  usePageRefresh();
+  const answered = useRefreshSource(
+    "setup",
+    async () => (await state.rescan()) !== undefined,
+    scannedAt(state.setup.data),
+  );
+  useEffect(() => {
+    if (!state.scanBusy) answered(state.scanError === undefined && state.setup.phase === "ready");
+  }, [state.scanBusy, state.scanError, state.setup.phase, answered]);
 
   const setup = state.setup;
   const data = setup.data;
@@ -519,8 +529,8 @@ function ToolView(props: { id: string }) {
   const remote = !onThisMachine(host.address);
   const where = remote ? t("placePluxy") : t("placeThis");
   const path = client.config ? shownPath(client.config, p.on) : "";
-  const scannedAt = data?.scanned_at;
-  const stale = scannedAt !== undefined && (setup.phase === "failed" || Boolean(state.scanError));
+  const lookedAt = scannedAt(data);
+  const stale = lookedAt !== undefined && (setup.phase === "failed" || Boolean(state.scanError));
   const noAccount = state.accounts.phase === "ready" && state.accounts.data?.accounts.length === 0;
   const byPluxy = client.connected_by_pluxy === true;
   const canCoreConnect = Boolean(client.can_connect || byPluxy);
@@ -589,7 +599,8 @@ function ToolView(props: { id: string }) {
       )}
       {stale && (
         <StaleNotice
-          at={Date.parse(scannedAt)}
+          of={[{ what: "setup" }]}
+          at={lookedAt}
           error={p.text(state.scanError ?? setup.error)}
           onRetry={state.scan}
         />

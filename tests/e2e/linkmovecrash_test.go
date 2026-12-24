@@ -171,9 +171,7 @@ func (r *crashRig) devicePausedWithoutRefresh(t *testing.T) {
 
 func (r *crashRig) endsOnTheHome(t *testing.T) {
 	t.Helper()
-	within(t, 60*time.Second, "the move finishes and the home lends the account back", func() bool {
-		return r.dev.sources(t)["mine"] == "home"
-	})
+	lendsBack(t, r.home.linkCore, r.dev.linkCore, "mine")
 	if got := r.home.sources(t); len(got) != 1 || got["mine"] != "login" {
 		t.Fatalf("the home has %v, want exactly its own copy of mine", got)
 	}
@@ -273,7 +271,7 @@ func TestAMoveToTheHomeSurvivesACrashAtEachStep(t *testing.T) {
 		r.endsOnTheHome(t)
 	})
 
-	t.Run("device killed after deleting its copy, before asking for the accounts again", func(t *testing.T) {
+	t.Run("device killed after handing its copy over, before asking for the accounts again", func(t *testing.T) {
 		r := newCrashRig(t)
 		r.front.fail.Store("relay")
 		arrived, release := holdFirst(t, &r.front.afterMove)
@@ -281,9 +279,9 @@ func TestAMoveToTheHomeSurvivesACrashAtEachStep(t *testing.T) {
 		waitOn(t, arrived, "the home answers the move")
 		r.front.cutLinks()
 		release()
-		within(t, 10*time.Second, "the device deletes its own copy", func() bool {
-			s, ok := r.dev.stored(t, "mine")
-			return !ok || s.Home != ""
+		within(t, 10*time.Second, "the device hands its own copy over", func() bool {
+			s, _ := r.dev.stored(t, "mine")
+			return s.Home != ""
 		})
 		r.dev.crash(t)
 		waitOn(t, call, "the move call")

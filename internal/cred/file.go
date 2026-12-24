@@ -21,10 +21,11 @@ type FileBackend struct {
 }
 
 const (
-	ext       = ".json"
-	tmpPrefix = ".tmp-"
-	lockName  = ".lock"
-	movesName = ".moves-taken"
+	ext         = ".json"
+	tmpPrefix   = ".tmp-"
+	lockName    = ".lock"
+	movesName   = ".moves-taken"
+	keptIDsName = ".kept-ids"
 )
 
 var beforeRoot = func(dir string) {}
@@ -277,43 +278,57 @@ type movesFile struct {
 }
 
 func (f FileBackend) LoadMoves() ([]TakenMove, error) {
-	moves, err := f.loadMoves()
-	return moves, storeError(err)
-}
-
-func (f FileBackend) loadMoves() ([]TakenMove, error) {
-	root, err := f.open(false)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	path := filepath.Join(f.Dir, movesName)
-	if _, err := root.Lstat(movesName); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	b, err := f.readRecord(root, movesName)
-	if err != nil {
-		return nil, err
-	}
-	if b == nil {
-		return nil, fmt.Errorf("%s cannot be read", path)
-	}
 	var file movesFile
-	if err := json.Unmarshal(b, &file); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return file.Moves, nil
+	err := f.loadBeside(movesName, &file)
+	return file.Moves, storeError(err)
 }
 
 func (f FileBackend) SaveMoves(moves []TakenMove) error {
-	return storeError(f.saveMoves(moves))
+	return storeError(f.saveBeside(movesName, movesFile{Moves: moves}))
 }
 
-func (f FileBackend) saveMoves(moves []TakenMove) error {
-	b, err := json.MarshalIndent(movesFile{Moves: moves}, "", "  ")
+type keptIDsFile struct {
+	Accounts []KeptID `json:"accounts"`
+}
+
+func (f FileBackend) LoadKeptIDs() ([]KeptID, error) {
+	var file keptIDsFile
+	err := f.loadBeside(keptIDsName, &file)
+	return file.Accounts, storeError(err)
+}
+
+func (f FileBackend) SaveKeptIDs(ids []KeptID) error {
+	return storeError(f.saveBeside(keptIDsName, keptIDsFile{Accounts: ids}))
+}
+
+func (f FileBackend) loadBeside(name string, into any) error {
+	root, err := f.open(false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	path := filepath.Join(f.Dir, name)
+	if _, err := root.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	b, err := f.readRecord(root, name)
+	if err != nil {
+		return err
+	}
+	if b == nil {
+		return fmt.Errorf("%s cannot be read", path)
+	}
+	if err := json.Unmarshal(b, into); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+func (f FileBackend) saveBeside(name string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -322,7 +337,7 @@ func (f FileBackend) saveMoves(moves []TakenMove) error {
 		return err
 	}
 	defer root.Close()
-	return private.Write(root, f.Dir, tmpPrefix, movesName, b, private.WriteOptions{})
+	return private.Write(root, f.Dir, tmpPrefix, name, b, private.WriteOptions{})
 }
 
 func CreatePrivate(path string, b []byte) error {

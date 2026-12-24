@@ -1,28 +1,35 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
-import { type Account, api, type UsageGroup } from "../kit/api";
+import { type Account, api } from "../kit/api";
+import type { Package } from "../kit/api/packages";
 import type { SetupClient } from "../kit/api/setup";
 import type { UsageEvent } from "../kit/api/usageEvents";
-import { poolMaths } from "../kit/base";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
-import { EVENT_SETTLE_MS, FAILED_READ, HOME_POLL_MS, HomePage } from "../kit/pages/home";
 import {
-  byTool,
+  COUNTS_AFTER_MS,
+  EVENT_SETTLE_MS,
+  FAILED_READ,
+  HOME_POLL_MS,
+  HomePage,
+  QUOTA_AFTER_MS,
+} from "../kit/pages/home";
+import {
   type Counts,
-  dailyCounts,
   failureGroups,
   glanceOf,
   groupAccounts,
   providersOf,
   READ_MS,
-  toolLine,
+  SEATS_SHOWN,
+  seatsOf,
+  toolToConnect,
   usageQuery,
   verdictOf,
-  windowGlance,
 } from "../kit/pages/home.helpers";
 import type { Windows } from "../kit/parts/hooks";
 import { expireWindows, forgetWindows } from "../kit/parts/hooks";
+import { accountStatus } from "../kit/parts/status";
 import { clockText, formatTime } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -120,7 +127,7 @@ describe("accounts in groups", () => {
 describe("pools by provider and kind of access", () => {
   test("a provider's subscriptions and API keys are separate pools, the kind that serves first", () => {
     const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    const [x, c] = providersOf({ accounts, windows, running, now: NOW });
     expect(c?.name).toBe("Claude");
     expect(c?.pools.map((p) => [p.access, p.serves, p.members.length])).toEqual([
       ["subscription", true, 4],
@@ -131,7 +138,7 @@ describe("pools by provider and kind of access", () => {
 
   test("a turned-off account is counted but has no segment; one that needs a sign-in has one that says so", () => {
     const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    const [x, c] = providersOf({ accounts, windows, running, now: NOW });
     const subs = c?.pools[0];
     expect(subs?.off).toBe(1);
     expect(subs?.windows.map((w) => w.label)).toEqual(["5-hour", "Weekly"]);
@@ -143,7 +150,7 @@ describe("pools by provider and kind of access", () => {
 
   test("plans come from the quota reading, an API key without one reads API", () => {
     const { accounts, windows } = pool();
-    const [c] = providersOf({ accounts, windows, running, now: NOW });
+    const [, c] = providersOf({ accounts, windows, running, now: NOW });
     const plans = c?.pools.flatMap((p) => p.members.map((m) => [m.account.id, m.plan?.name, m.plan?.step]));
     expect(plans).toEqual([
       ["work", "Ultra", "200"],
@@ -171,7 +178,7 @@ describe("pools by provider and kind of access", () => {
 
   test("names come through the mask, in the pool's meters too", () => {
     const { accounts, windows } = pool();
-    const [c] = providersOf({ accounts, windows, running, now: NOW, mask: (_, a) => `#${a.id}` });
+    const [, c] = providersOf({ accounts, windows, running, now: NOW, mask: (_, a) => `#${a.id}` });
     expect(c?.pools.flatMap((p) => p.members.map((m) => m.name))).toContain("#work");
     expect(c?.pools[0]?.windows[0]?.members.map((m) => m.name)).toEqual(["#work", "#home", "#side"]);
   });
@@ -202,76 +209,111 @@ describe("pools by provider and kind of access", () => {
   });
 });
 
-describe("a provider at a glance", () => {
-  test("the serving kind is the main pool, the other kind is kept aside, and the week joins by provider", () => {
-    const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
-    if (!c || !x) throw new Error("no providers");
-    const week = new Map([[claude, { requests: 40, failed: 3 }]]);
-    const g = glanceOf(c, NOW, week);
-    expect(g.main.map((p) => p.access)).toEqual(["subscription"]);
-    expect(g.aside.map((p) => p.access)).toEqual(["key"]);
-    expect([g.serving, g.counted, g.live, g.state]).toEqual([2, 4, true, "ok"]);
-    expect(g.week).toEqual({ requests: 40, failed: 3 });
-    expect(glanceOf(x, NOW, week).week).toBeUndefined();
-  });
+test("providers come in name order, whatever order core lists the accounts in", () => {
+  const accounts = [
+    account("c", { extension: claude, kind: "oauth" }),
+    account("x", { extension: codex, kind: "oauth" }),
+  ];
+  const names = (list: Account[]) =>
+    providersOf({ accounts: list, windows: new Map(), now: NOW }).map((p) => p.name);
+  expect(names(accounts)).toEqual(["ChatGPT (Codex)", "Claude"]);
+  expect(names([...accounts].reverse())).toEqual(["ChatGPT (Codex)", "Claude"]);
+});
 
-  test("a window says what the pool has left, how many accounts reported, and the first refill", () => {
+describe("a provider at a glance", () => {
+  test("it counts the accounts of the kind that serves, without the ones turned off or kept aside", () => {
     const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
-    const five = c?.pools[0]?.windows[0];
-    if (!five) throw new Error("no window");
-    const g = windowGlance(five, NOW);
-    expect(g.left).toBe(poolMaths(five.members, NOW).left);
-    expect([g.read, g.members.length, g.resetsAt]).toEqual([3, 3, NOW + HOUR]);
-    expect(g.refill).toEqual({ at: NOW + HOUR, gain: 33 });
-    const codexFive = x?.pools[0]?.windows[0];
-    if (!codexFive) throw new Error("no window");
-    expect(windowGlance(codexFive, NOW).read).toBe(1);
+    const [, c] = providersOf({ accounts, windows, running, now: NOW });
+    if (!c) throw new Error("no providers");
+    const g = glanceOf(c);
+    expect(g.pools.map((p) => p.access)).toEqual(["subscription"]);
+    expect([g.serving, g.counted, g.state]).toEqual([2, 3, "ok"]);
+    expect(g.members.map((m) => m.account.id).sort()).toEqual(["home", "side", "work"]);
   });
 
   test("an account that is out is marked used up in its window", () => {
     const { accounts, windows } = pool();
-    const [c] = providersOf({ accounts, windows, running, now: NOW });
+    const [, c] = providersOf({ accounts, windows, running, now: NOW });
     if (!c) throw new Error("no providers");
     const side = c.pools[0]?.windows[0]?.members.find((m) => m.id === "side");
     expect([side?.exhausted, side?.note]).toEqual([true, "Limit used up"]);
   });
 
-  test("a provider with a window at a fifth or less left is low, one with every account off is off", () => {
-    const low = providersOf({
-      accounts: [account("a", { extension: claude, kind: "oauth" })],
-      windows: new Map([["a", read("Pro", 85)]]),
-      running,
-      now: NOW,
-    });
-    expect(low[0] && glanceOf(low[0], NOW).state).toBe("low");
+  test("a provider with every account off is off", () => {
     const off = providersOf({
       accounts: [account("t", { extension: claude, kind: "oauth", disabled: true })],
       windows: new Map(),
       running,
       now: NOW,
     });
-    expect(off[0] && glanceOf(off[0], NOW).state).toBe("off");
+    expect(off[0] && glanceOf(off[0]).state).toBe("off");
+  });
+});
+
+describe("a provider's accounts side by side", () => {
+  const seated = (
+    accounts: Account[],
+    turns: Partial<Parameters<typeof seatsOf>[1]> = {},
+    windows: Map<string, Windows> = new Map(),
+  ) => {
+    const [provider] = providersOf({ accounts, windows, running, now: NOW });
+    if (!provider) throw new Error("no provider");
+    return seatsOf(glanceOf(provider), { places: new Map(), inUse: () => false, ...turns });
+  };
+  const sub = (id: string, more: Partial<Account> = {}) =>
+    account(id, { extension: claude, kind: "oauth", ...more });
+  const out = (id: string, hours: number) =>
+    sub(id, { health: { state: "exhausted", until: new Date(NOW + hours * HOUR).toISOString() } });
+  const ids = (seats: ReturnType<typeof seated>) => seats.shown.map((s) => s.member.account.id);
+
+  test("they stand in the order pluxy uses them, then the ones that are out, the first back first", () => {
+    const seats = seated([out("late", 4), sub("b"), out("soon", 1), sub("a")], {
+      places: new Map([
+        ["b", 0],
+        ["a", 1],
+      ]),
+    });
+    expect(ids(seats)).toEqual(["b", "a", "soon", "late"]);
+    expect(seats.shown.map((s) => [s.word, s.back])).toEqual([
+      [undefined, undefined],
+      [undefined, undefined],
+      ["Limit used up", NOW + HOUR],
+      ["Limit used up", NOW + 4 * HOUR],
+    ]);
   });
 
-  test("the week's hourly steps add up by local day, today last", () => {
-    const today = new Date(NOW);
-    const at = (daysBack: number, hour: number) =>
-      new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysBack, hour).toISOString();
-    const bucket = (start: string, requests: number, failed = 0) => ({
-      start,
-      requests,
-      failure_count: failed,
-      total_tokens: 0,
-    });
-    const days = dailyCounts(
-      [bucket(at(0, 1), 4, 1), bucket(at(0, 0), 2), bucket(at(6, 23), 5), bucket(at(9, 3), 9)],
-      NOW,
-    );
-    expect(days).toHaveLength(7);
-    expect(days.map((d) => d.requests)).toEqual([5, 0, 0, 0, 0, 0, 6]);
-    expect(days[6]?.failed).toBe(1);
+  test("the one working is in use and the first one after it is next; a lone account says neither", () => {
+    const turns = { next: "b", inUse: (a: Account) => a.id === "a" };
+    expect(seated([sub("a"), sub("b"), sub("c")], turns).shown.map((s) => s.turn)).toEqual([
+      "now",
+      "next",
+      undefined,
+    ]);
+    expect(seated([sub("a")], turns).shown.map((s) => s.turn)).toEqual([undefined]);
+  });
+
+  test("each shows its tightest window, and says what it is when it has none", () => {
+    const seats = seated([sub("a"), sub("b")], {}, new Map([["a", read("Pro", 12, 40)]]));
+    expect(seats.shown.map((s) => [s.left, s.label, s.resetsAt])).toEqual([
+      [60, "Weekly", NOW + 72 * HOUR],
+      [undefined, undefined, undefined],
+    ]);
+    const key = (id: string, endpoint?: string) =>
+      account(id, { extension: claude, kind: "api_key", endpoint });
+    const keys = seated([key("a"), key("b", "http://127.0.0.1:11434/v1"), key("c", "http://192.168.1.9/v1")]);
+    expect(keys.shown.map((s) => s.access)).toEqual(["paid", "local", "local"]);
+  });
+
+  test("an account that needs the person is not repeated, as the list above names it", () => {
+    expect(ids(seated([sub("a"), sub("gone", { state: "reauth_required" })]))).toEqual(["a"]);
+  });
+
+  test("past six, the rest are counted, and one in use is always among those shown", () => {
+    const many = Array.from({ length: 8 }, (_, i) => sub(`a${i}`));
+    const seats = seated([...many, out("z", 1)], { inUse: (a) => a.id === "a7" });
+    expect(seats.shown).toHaveLength(SEATS_SHOWN);
+    expect(ids(seats)).toContain("a7");
+    expect(seats.rest).toEqual({ count: 3, serving: 2, waiting: 1, unchecked: 0 });
   });
 });
 
@@ -301,7 +343,7 @@ describe("the status line", () => {
 });
 
 describe("quota readings", () => {
-  test("a reset further away than its window is not believed, so it gives no pace or time", () => {
+  test("a reset further away than its window is not believed, so it gives no time", () => {
     const far = read("Pro", 40);
     const limit = far.limits[0];
     if (limit) limit.resets_at = Math.round((NOW + 400 * 86_400_000) / 1000);
@@ -314,7 +356,6 @@ describe("quota readings", () => {
     const member = c?.pools[0]?.windows[0]?.members[0];
     expect(member?.usedPercent).toBe(40);
     expect(member?.resetsAt).toBeUndefined();
-    expect(poolMaths(member ? [member] : [], NOW).pace).toBeUndefined();
   });
 
   test("an account out of quota that reports one window is not made up in the other", () => {
@@ -358,28 +399,6 @@ describe("the last seven days", () => {
     expect(query.get("bucket")).toBe("1h");
   });
 
-  const group = (name: string, requests: number, failed = 0): UsageGroup => ({
-    name,
-    total_requests: requests,
-    success_count: requests - failed,
-    failure_count: failed,
-    success_rate: 1,
-  });
-
-  test("tools are the client keys by their labels, and say nothing until one has a label", () => {
-    const groups = [group("k1", 9), group("k2", 3)];
-    const named = byTool(groups, [
-      { id: "k1", masked: "sk-…a1", label: "Claude Code" },
-      { id: "k2", masked: "sk-…b2" },
-    ]);
-    expect(named.named).toBe(true);
-    expect(named.shares.map((s) => [s.name, s.requests, s.href])).toEqual([
-      ["Claude Code", 9, "#/requests?key=k1"],
-      ["Key sk-…b2", 3, "#/requests?key=k2"],
-    ]);
-    expect(byTool(groups, [{ id: "k1", masked: "sk-…a1" }]).named).toBe(false);
-  });
-
   test("failures are grouped by reason and model, the largest group first", () => {
     const event = (model: string, status: number, code: string, at: string): UsageEvent => ({
       seq: 0,
@@ -415,18 +434,13 @@ describe("the line about coding tools", () => {
     ...more,
   });
 
-  test("says which are connected, then which are only installed, else that none is", () => {
-    expect(toolLine([client("Claude Code", { state: "configured" })]).text).toBe(
-      "Claude Code is connected to pluxy.",
-    );
-    expect(toolLine([client("Claude Code")])).toMatchObject({ state: "installed", link: "connect" });
-    expect(toolLine([client("Claude Code", { installed: false })])).toMatchObject({
-      state: "none",
-      link: "connectTool",
+  test("offers to connect the one tool that is installed, else any tool, and nothing once one is connected", () => {
+    expect(toolToConnect([client("Claude Code"), client("Codex", { installed: false })])).toEqual({
+      name: "Claude Code",
     });
-    expect(toolLine([client("Claude Code", { state: "configured" }), client("Codex")]).text).toBe(
-      "Claude Code is connected to pluxy.",
-    );
+    expect(toolToConnect([client("Claude Code"), client("Codex")])).toEqual({ name: undefined });
+    expect(toolToConnect([client("Claude Code", { installed: false })])).toEqual({ name: undefined });
+    expect(toolToConnect([client("Claude Code", { state: "configured" }), client("Codex")])).toBeUndefined();
   });
 });
 
@@ -637,18 +651,17 @@ const good: Round = {
   events: noEvents,
 };
 const count = (text: string, part: string) => text.split(part).length - 1;
-const weekOf = (root: FakeNode) => parts(root, "home-activity")[0];
-const modelOf = (link: FakeNode) => {
-  const model = all(link, "span").find((span) => attr(span, "class") === "ha-row-model");
-  return model?.textContent.replace(/^ · /, "");
-};
+const requestsOf = (root: FakeNode) => parts(root, "home-requests")[0]?.textContent ?? "";
+const failedOf = (root: FakeNode) => parts(root, "home-failed")[0];
+const modelOf = (link: FakeNode) =>
+  all(link, "span").find((span) => attr(span, "class") === "hr-model")?.textContent;
 const reasons = (root: FakeNode) => {
-  const week = weekOf(root);
-  return week ? all(week, "a").flatMap((a) => modelOf(a) ?? []) : [];
+  const failed = failedOf(root);
+  return failed ? all(failed, "a").flatMap((a) => modelOf(a) ?? []) : [];
 };
 const allFailed = (root: FakeNode) => {
-  const week = weekOf(root);
-  const link = week && all(week, "a").find((a) => attr(a, "data-all") !== undefined);
+  const failed = failedOf(root);
+  const link = failed && all(failed, "a")[0];
   return link && [link.textContent, attr(link, "href")];
 };
 const attr = (n: FakeNode, name: string) => n.attributes.find((a) => a.name === name)?.value;
@@ -659,7 +672,7 @@ function parts(root: FakeNode, name: string, by: "data-part" | "class" = "data-p
 }
 
 describe("the page", () => {
-  test("an installed AI service with no account is a row in the quota list, with a Sign in button", async () => {
+  test("installed AI services with no account are links to sign in, under the accounts", async () => {
     const pkg = (id: string, more: Record<string, unknown> = {}) => ({
       id,
       enabled: true,
@@ -678,18 +691,11 @@ describe("the page", () => {
     const quota = parts(page.root, "home-quota")[0];
     expect(quota).toBeDefined();
     if (!quota) return;
-    const unsigned = parts(quota, "not-signed-in-row");
-    expect(unsigned.map((n) => attr(n, "data-extension"))).toEqual(["pluxy/codex", "pluxy/xai"]);
-    expect(unsigned.map((n) => n.textContent)).toEqual([
-      "ChatGPT (Codex)No accountSign in",
-      "Grok (xAI)No accountSign in",
+    const unsigned = parts(quota, "not-signed-in").flatMap((n) => all(n, "a"));
+    expect(unsigned.map((a) => [a.textContent, attr(a, "aria-label"), attr(a, "href")])).toEqual([
+      ["ChatGPT (Codex)", "Sign in to ChatGPT (Codex)", "#/add-account?provider=pluxy%2Fcodex"],
+      ["Grok (xAI)", "Sign in to Grok (xAI)", "#/add-account?provider=pluxy%2Fxai"],
     ]);
-    expect(unsigned.flatMap((n) => all(n, "a")).map((a) => [attr(a, "aria-label"), attr(a, "href")])).toEqual(
-      [
-        ["Sign in to ChatGPT (Codex)", "#/add-account?provider=pluxy%2Fcodex"],
-        ["Sign in to Grok (xAI)", "#/add-account?provider=pluxy%2Fxai"],
-      ],
-    );
     expect(parts(quota, "home-provider").map((n) => attr(n, "data-provider"))).toEqual([claude]);
   });
 
@@ -717,7 +723,7 @@ describe("the page", () => {
   test("with every installed AI service signed in, Home lists none as not signed in", async () => {
     const page = await mount([good], { packages: [{ id: claude, enabled: true, kinds: ["provider"] }] });
     expect(parts(page.root, "home-provider")).toHaveLength(1);
-    expect(parts(page.root, "not-signed-in-row")).toHaveLength(0);
+    expect(parts(page.root, "not-signed-in")).toHaveLength(0);
   });
 
   test("says it is checking before the first reply, and counts nothing", async () => {
@@ -745,35 +751,31 @@ describe("the page", () => {
     expect(page.text()).not.toContain("no accounts");
   });
 
-  test("a slow usage summary leaves the quota usable until the week arrives", async () => {
+  test("a slow usage summary holds back neither the accounts nor the requests", async () => {
     const usage = Promise.withResolvers<Reply<unknown>>();
-    const page = await mount([{ ...good, usage: usage.promise }]);
-    const week = () => weekOf(page.root)?.textContent ?? "";
-    expect(parts(page.root, "home-provider").map((n) => attr(n, "data-provider"))).toEqual([claude]);
-    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("2 accounts");
-    expect(week()).toContain("Loading…");
-    expect(week()).not.toContain("No requests yet.");
+    const page = await mount([{ ...good, usage: usage.promise, events: failureDetails() }]);
+    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("2 serving");
+    expect(requestsOf(page.root)).toContain("server-error");
+    expect(failedOf(page.root)).toBeUndefined();
     await act(async () => {
       usage.resolve(ok(usageBody(5, { success_count: 1, failure_count: 4 })));
     });
     await settle();
-    expect(week()).not.toContain("Loading…");
-    expect(week()).toContain("Went through20%");
-    expect(allFailed(page.root)).toEqual(["All failed requests4", "#/requests?failed=1"]);
+    expect(allFailed(page.root)).toEqual(["All 4", "#/requests?failed=1"]);
   });
 
-  test("when the failed requests cannot be read, the week still counts and links them, and the next read gives their reasons", async () => {
+  test("when the failed requests cannot be read, they are still counted and linked, and the next read gives their reasons", async () => {
     const usage = ok(usageBody(5, { success_count: 3, failure_count: 2 }));
     const page = await mount([
       { ...good, usage, events: hiccup },
       { ...good, usage, events: failureDetails() },
     ]);
     expect(reasons(page.root)).toEqual([]);
-    expect(allFailed(page.root)).toEqual(["All failed requests2", "#/requests?failed=1"]);
+    expect(allFailed(page.root)).toEqual(["All 2", "#/requests?failed=1"]);
     expect(page.text()).not.toContain("No requests yet.");
     await page.refresh();
     expect(reasons(page.root)).toEqual(["server-error"]);
-    expect(allFailed(page.root)).toEqual(["All failed requests2", "#/requests?failed=1"]);
+    expect(allFailed(page.root)).toEqual(["All 2", "#/requests?failed=1"]);
   });
 
   function failureDetails(model = "server-error", ...more: string[]) {
@@ -801,17 +803,15 @@ describe("the page", () => {
       { ...good, usage: hiccup, events },
       { ...good, usage, events },
     ]);
-    const week = () => weekOf(page.root)?.textContent ?? "";
     expect(reasons(page.root)).toEqual(["server-error"]);
     await page.refresh();
-    expect(week()).toContain("80%");
+    expect(allFailed(page.root)).toEqual(["All 1", "#/requests?failed=1"]);
     expect(reasons(page.root)).not.toContain("first-new-model");
     expect(reasons(page.root)).not.toContain("second-new-model");
     expect(count(page.text(), "Could not refresh.")).toBe(1);
     await page.click(button(page.root, "Try again"));
-    expect(week()).toContain("60%");
     expect(reasons(page.root)).toEqual(["first-new-model", "second-new-model"]);
-    expect(allFailed(page.root)).toEqual(["All failed requests2", "#/requests?failed=1"]);
+    expect(allFailed(page.root)).toEqual(["All 2", "#/requests?failed=1"]);
   });
 
   test("a new week with no failures drops old reasons while details are still pending", async () => {
@@ -820,18 +820,16 @@ describe("the page", () => {
       { ...good, usage: oneFailure, events: failureDetails() },
       { ...good, events: events.promise },
     ]);
-    const week = () => weekOf(page.root)?.textContent ?? "";
     expect(reasons(page.root)).toEqual(["server-error"]);
     await page.refresh();
-    expect(week()).toContain("100%");
     expect(reasons(page.root)).toEqual([]);
     expect(allFailed(page.root)).toBeUndefined();
-    expect(week()).toContain("FailedNone");
+    expect(failedOf(page.root)).toBeUndefined();
     await act(async () => {
       events.resolve(noEvents);
     });
     await settle();
-    expect(week()).toContain("FailedNone");
+    expect(failedOf(page.root)).toBeUndefined();
   });
 
   test("a failed detail refresh cannot restore old reasons when no request failed", async () => {
@@ -843,7 +841,7 @@ describe("the page", () => {
     expect(reasons(page.root)).toEqual(["server-error"]);
     await page.refresh();
     expect(reasons(page.root)).toEqual([]);
-    expect(weekOf(page.root)?.textContent).toContain("FailedNone");
+    expect(failedOf(page.root)).toBeUndefined();
     expect(count(page.text(), "Try again")).toBe(1);
     await page.click(button(page.root, "Try again"));
     expect(reasons(page.root)).toEqual(["retry-model"]);
@@ -858,9 +856,8 @@ describe("the page", () => {
       { ...good, usage, events: events.promise },
     ]);
     await page.refresh();
-    expect(page.text()).toContain("60%");
     expect(reasons(page.root)).toEqual([]);
-    expect(allFailed(page.root)).toEqual(["All failed requests2", "#/requests?failed=1"]);
+    expect(allFailed(page.root)).toEqual(["All 2", "#/requests?failed=1"]);
     await act(async () => {
       events.resolve(failureDetails("latest-model"));
     });
@@ -875,23 +872,22 @@ describe("the page", () => {
       { ...good, usage: usage.promise },
     ]);
     await page.refresh();
-    expect(allFailed(page.root)).toEqual(["All failed requests1", "#/requests?failed=1"]);
+    expect(allFailed(page.root)).toEqual(["All 1", "#/requests?failed=1"]);
     await act(async () => {
       usage.resolve(ok(usageBody(5)));
     });
     await settle();
-    expect(weekOf(page.root)?.textContent).toContain("FailedNone");
+    expect(failedOf(page.root)).toBeUndefined();
   });
 
-  test("the week shows its totals while request details load and keeps the reasons on a failed refresh", async () => {
+  test("failures are counted while their details load, and keep their reasons on a failed refresh", async () => {
     const events = Promise.withResolvers<Reply<unknown>>();
     const page = await mount([
       { ...good, usage: oneFailure, events: events.promise },
       { ...good, usage: oneFailure, events: hiccup },
     ]);
-    expect(page.text()).toContain("80%");
     expect(reasons(page.root)).toEqual([]);
-    expect(allFailed(page.root)).toEqual(["All failed requests1", "#/requests?failed=1"]);
+    expect(allFailed(page.root)).toEqual(["All 1", "#/requests?failed=1"]);
     await act(async () => {
       events.resolve(failureDetails());
     });
@@ -909,7 +905,7 @@ describe("the page", () => {
     const page = await mount([good, { ...good, usage, events: events.promise }]);
     await page.refresh();
     expect(reasons(page.root)).toEqual([]);
-    expect(allFailed(page.root)).toEqual(["All failed requests1", "#/requests?failed=1"]);
+    expect(allFailed(page.root)).toEqual(["All 1", "#/requests?failed=1"]);
     await act(async () => {
       events.resolve(hiccup);
     });
@@ -919,14 +915,14 @@ describe("the page", () => {
     expect(count(page.text(), "Try again")).toBe(1);
   });
 
-  test("a hung summary times out, a retry recovers and a late reply cannot replace it", async () => {
+  test("a hung summary times out, the next read recovers and a late reply cannot replace it", async () => {
     jest.useFakeTimers();
     try {
       const usage = Promise.withResolvers<Reply<unknown>>();
       const page = await mount([
         { ...good, usage: usage.promise },
-        good,
-        { ...good, usage: ok(usageBody(9)) },
+        { ...good, usage: ok(usageBody(9, { failure_count: 5 })) },
+        { ...good, usage: ok(usageBody(9, { failure_count: 9 })) },
       ]);
       const reads = () => page.calls.filter((c) => c.startsWith("GET /usage?"));
       expect(reads()).toHaveLength(1);
@@ -934,21 +930,24 @@ describe("the page", () => {
         jest.advanceTimersByTime(READ_MS);
       });
       await settle();
-      expect(page.text()).toContain("Could not read the last 7 days.");
-      await page.click(button(page.root, "Try again"));
-      expect(reads()).toHaveLength(2);
-      expect(page.text()).toContain("Requests5");
-      await act(async () => {
-        usage.resolve(ok(usageBody(1)));
-      });
-      await settle();
-      expect(page.text()).toContain("Requests5");
+      expect(allFailed(page.root)).toBeUndefined();
       await act(async () => {
         jest.advanceTimersByTime(HOME_POLL_MS - READ_MS);
       });
       await settle();
+      expect(reads()).toHaveLength(2);
+      expect(allFailed(page.root)).toEqual(["All 5", "#/requests?failed=1"]);
+      await act(async () => {
+        usage.resolve(ok(usageBody(1, { failure_count: 1 })));
+      });
+      await settle();
+      expect(allFailed(page.root)).toEqual(["All 5", "#/requests?failed=1"]);
+      await act(async () => {
+        jest.advanceTimersByTime(HOME_POLL_MS);
+      });
+      await settle();
       expect(reads()).toHaveLength(3);
-      expect(page.text()).toContain("Requests9");
+      expect(allFailed(page.root)).toEqual(["All 9", "#/requests?failed=1"]);
     } finally {
       jest.useRealTimers();
     }
@@ -978,10 +977,10 @@ describe("the page", () => {
   test("reads failing in one refresh give one stale notice, and the quota stays", async () => {
     const page = await mount([good, { accounts: hiccup, status: hiccup, usage: hiccup, events: hiccup }]);
     const claudeRow = () => parts(page.root, "home-provider")[0]?.textContent ?? "";
-    expect(claudeRow()).toContain("Claude2 accounts");
+    expect(claudeRow()).toContain("Claude2 serving");
     await page.refresh();
     expect(count(page.text(), "Could not refresh.")).toBe(1);
-    expect(claudeRow()).toContain("Claude2 accounts");
+    expect(claudeRow()).toContain("Claude2 serving");
   });
 
   test("Refresh from the command palette asks for each account's quota with an age core can serve from, and never re-asks an account that has none", async () => {
@@ -1041,21 +1040,19 @@ describe("the page", () => {
     expect(text).not.toContain("Last 7 days");
   });
 
-  test("with accounts it shows quota, then extension cards, then the last 7 days, with no status line or view switch when all is well", async () => {
+  test("with accounts it shows them, then extension cards, then requests, with no status line or view switch when all is well", async () => {
     const page = await mount([good]);
     const text = page.text();
     expect(parts(page.root, "home-status")).toHaveLength(0);
     expect(text).not.toContain("Everything is serving.");
-    const order = ["home-quota", "slot", "home-activity"].map((p) =>
+    const order = ["home-quota", "slot", "home-requests"].map((p) =>
       text.indexOf(parts(page.root, p)[0]?.textContent ?? "missing"),
     );
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(attr(parts(page.root, "home-activity")[0] as FakeNode, "aria-label")).toBe("Last 7 days");
     expect(parts(page.root, "segmented")).toHaveLength(0);
     expect(all(page.root, "input")).toHaveLength(0);
     expect(text).not.toContain("Point a tool at pluxy");
     expect(parts(page.root, "connection-card")).toHaveLength(0);
-    expect(text).not.toContain("Latest requests");
   });
 
   test("a serious state is one notice above the quota: safe mode, nothing serving, most requests failing", async () => {
@@ -1092,7 +1089,7 @@ describe("the page", () => {
     expect(status(needs)).toBeUndefined();
   });
 
-  test("an account that needs the person is listed once with its one fix; Turn on turns it on", async () => {
+  test("an account that needs the person is listed once with its one fix; Turn back on turns it on", async () => {
     const accounts = list(
       account("ok", { extension: claude, kind: "oauth" }),
       account("gone", { label: "Gone", extension: claude, kind: "oauth", state: "reauth_required" }),
@@ -1108,17 +1105,81 @@ describe("the page", () => {
     );
     expect(fixes.map((f) => [f.textContent, attr(f, "href"), attr(f, "aria-label")])).toEqual([
       ["Sign in again", "#/accounts/gone/sign-in", "Sign in again: Gone"],
-      ["Turn on", undefined, "Turn on: Closed"],
+      ["Turn back on", undefined, "Turn back on: Closed"],
     ]);
-    await page.click(button(band, "Turn on"));
+    await page.click(button(band, "Turn back on"));
     expect(page.calls).toContain("PATCH /accounts/closed");
     await page.unmount();
     const refused = await mount([{ ...good, accounts }], {
       patch: { status: 409 },
     });
     const refusedBand = parts(refused.root, "needs-band")[0] as FakeNode;
-    await refused.click(button(refusedBand, "Turn on"));
+    await refused.click(button(refusedBand, "Turn back on"));
     expect(refusedBand.textContent).toContain("pluxy returned HTTP 409");
+  });
+
+  test("Home says what an account needs in the words Accounts uses", async () => {
+    const failures = { count: 3, since: "", last: "", code: "auth", status: 401 };
+    const refusedKey = account("key", {
+      extension: claude,
+      kind: "api_key",
+      health: { state: "needs_login", failures },
+    });
+    const said = async (a: Account, packages: Package[] = [], more: Partial<Round> = {}) => {
+      const page = await mount([{ ...good, accounts: list(a), ...more }], { packages });
+      const band = parts(page.root, "needs-band")[0];
+      if (!band) throw new Error("no needs list");
+      const fix = [...all(band, "a"), ...all(band, "button")].find((n) => attr(n, "data-part") === "button");
+      const text = parts(band, "home-need-why", "class")[0]?.textContent;
+      await page.unmount();
+      return [text, fix?.textContent, fix && attr(fix, "href")];
+    };
+    expect(await said(refusedKey)).toEqual([
+      "Claude no longer accepts its key. It was refused 3 times in a row. pluxy tries it again when a request needs it.",
+      "Enter a new key",
+      "#/accounts/key/sign-in",
+    ]);
+
+    const off: Package = { id: claude, enabled: false } as Package;
+    const stopped = { status: ok({ ...statusBody, extensions: [{ id: codex }] }) };
+    const cases: [Account, Package[]?, Partial<Round>?][] = [
+      [account("file", { extension: claude, source: "config", health: { state: "needs_login" } })],
+      [account("lent", { extension: claude, source: "home", health: { state: "needs_login" } })],
+      [account("gone", { extension: claude, kind: "oauth", state: "reauth_required" })],
+      [account("held", { extension: claude, kind: "oauth", state: "on_hold" })],
+      [account("shut", { extension: claude, kind: "oauth", health: { state: "banned" } })],
+      [account("torn", { extension: claude, kind: "oauth", health: { state: "broken" } })],
+      [account("down", { extension: claude, kind: "oauth" }), [], stopped],
+      [account("down", { extension: claude, kind: "oauth" }), [off], stopped],
+    ];
+    for (const [a, packages, more] of cases) {
+      const s = accountStatus(a, { now: Date.now(), running: more ? new Set([codex]) : running, packages });
+      expect(await said(a, packages, more)).toEqual([
+        s.sentence,
+        s.fix?.label,
+        s.fix?.kind === "link" ? s.fix.href : undefined,
+      ]);
+    }
+  });
+
+  test("Home turns on an AI service that was turned off, then reads whether it runs", async () => {
+    const page = await mount(
+      [
+        {
+          ...good,
+          accounts: list(account("down", { extension: claude, kind: "oauth" })),
+          status: ok({ ...statusBody, extensions: [{ id: codex }] }),
+        },
+        good,
+      ],
+      { packages: [{ id: claude, enabled: false }] },
+    );
+    const packageReads = () => page.calls.filter((c) => c === "GET /packages").length;
+    const before = packageReads();
+    await page.click(button(parts(page.root, "needs-band")[0] as FakeNode, "Turn on Claude"));
+    expect(page.calls).toContain(`POST /packages/${claude}/enable`);
+    expect(packageReads()).toBe(before + 1);
+    expect(parts(page.root, "needs-band")).toHaveLength(0);
   });
 
   test("past three accounts that need the person, Home links to Accounts showing only those", async () => {
@@ -1135,72 +1196,59 @@ describe("the page", () => {
     expect(more && attr(more, "href")).toBe("#/accounts?show=needs");
   });
 
-  test("the week names tools by their keys and links every failed request, by reason and all of them", async () => {
-    const usage = ok(
-      usageBody(10, {
-        success_count: 8,
-        failure_count: 2,
-        keys: [{ name: "k1", total_requests: 10, success_count: 8, failure_count: 2, success_rate: 0.8 }],
-        accounts: [
-          { name: "work-1", total_requests: 10, success_count: 8, failure_count: 2, success_rate: 0.8 },
-        ],
-      }),
-    );
-    const events = ok({
-      events: [
+  const request = (seq: number, more: Partial<UsageEvent> = {}): UsageEvent => ({
+    seq,
+    id: `r${seq}`,
+    timestamp: new Date(Date.now() - (100 - seq) * 1000).toISOString(),
+    model: "opus",
+    key_id: "k1",
+    account: "work-1",
+    provider: claude,
+    failed: false,
+    latency_ms: 1,
+    tokens: {},
+    ...more,
+  });
+  const eventsOf = (...events: UsageEvent[]) =>
+    ok({ enabled: true, events, next: 0, more: false, lost: false });
+  const requestRows = (root: FakeNode) =>
+    parts(root, "home-request").map((r) => [r.textContent, attr(r, "href")]);
+
+  test("requests that repeat are one row with their count, and a failed one says why", async () => {
+    const page = await mount(
+      [
         {
-          seq: 1,
-          timestamp: new Date().toISOString(),
-          model: "m",
-          failed: true,
-          status: 429,
-          error_code: "rate_limit",
-          account: "work-1",
-          latency_ms: 1,
-          tokens: {},
+          ...good,
+          events: eventsOf(
+            request(9),
+            request(8),
+            request(7, { model: "haiku", account: "work-2" }),
+            request(6),
+            request(5, { failed: true, error_code: "rate_limit", status: 429 }),
+          ),
         },
       ],
-      next: 0,
-      more: false,
-      lost: false,
-    });
-    const page = await mount([{ ...good, usage, events }], {
-      keys: [{ id: "k1", masked: "sk-…a1", label: "Claude Code" }],
-    });
-    const week = weekOf(page.root);
-    if (!week) throw new Error("no week");
-    expect(week.textContent).toContain("Claude Code2 failed10");
-    expect(week.textContent).toContain("80%");
-    const tool = all(week, "a").find((a) => a.textContent === "Claude Code2 failed10");
-    expect(tool && attr(tool, "href")).toBe("#/requests?key=k1");
-    const reason = all(week, "a").find((a) => modelOf(a) === "m");
-    expect(reason && attr(reason, "href")).toBe("#/requests?failed=1&reason=rate_limit&model=m");
-    expect(allFailed(page.root)).toEqual(["All failed requests2", "#/requests?failed=1"]);
-    await page.unmount();
-    const gone = await mount([{ ...good, usage, events: noEvents }]);
-    expect(reasons(gone.root)).toEqual([]);
-    expect(allFailed(gone.root)).toEqual(["All failed requests2", "#/requests?failed=1"]);
-    expect(weekOf(gone.root)?.textContent).not.toContain("None");
+      { keys: [{ id: "k1", masked: "sk-…a1", label: "Claude Code" }] },
+    );
+    const at = (seq: number) => clockText(Date.parse(request(seq).timestamp), Date.now());
+    expect(requestRows(page.root)).toEqual([
+      [`Claude Codeopus ×3work-1${at(9)}`, "#/requests?trace=r9"],
+      [`Claude Codehaikuwork-2${at(7)}`, "#/requests?trace=r7"],
+      [`Claude CodeopusRate limited${at(5)}`, "#/requests?trace=r5"],
+    ]);
   });
 
-  test("the week's tools past the first four are one others row with their requests", async () => {
-    const group = (name: string, n: number) => ({
-      name,
-      total_requests: n,
-      success_count: n,
-      failure_count: 0,
-      success_rate: 1,
-    });
-    const usage = ok(
-      usageBody(21, {
-        keys: [group("a", 6), group("b", 5), group("c", 4), group("d", 3), group("e", 2), group("f", 1)],
-      }),
-    );
-    const page = await mount([{ ...good, usage }]);
-    const rows = all(weekOf(page.root) as FakeNode, "a").filter((a) => attr(a, "class") === "ha-row");
-    const others = rows.find((a) => a.textContent === "2 others3");
-    expect(others && attr(others, "href")).toBe("#/usage");
-    expect(rows.map((a) => a.textContent).slice(0, 5)).toEqual(["a6", "b5", "c4", "d3", "2 others3"]);
+  test("a finished request joins the list at once", async () => {
+    const page = await mount([{ ...good, events: eventsOf(request(8)) }]);
+    expect(requestRows(page.root)).toHaveLength(1);
+    await page.emit({ type: "request.finished", data: request(9, { model: "haiku" }) });
+    expect(requestRows(page.root).map(([text]) => text?.startsWith("haiku"))).toEqual([true, false]);
+  });
+
+  test("the account that just answered is in use", async () => {
+    const page = await mount([{ ...good, events: eventsOf(request(99)) }]);
+    expect(parts(page.root, "home-account").map((n) => attr(n, "data-turn"))).toEqual(["now", undefined]);
+    expect(page.text()).toContain("work-1In use");
   });
 
   test("when Home read only its limit of failures, it gives their reasons and links all of them", async () => {
@@ -1223,9 +1271,9 @@ describe("the page", () => {
       lost: false,
     });
     const page = await mount([{ ...good, usage, events }]);
-    const reason = all(weekOf(page.root) as FakeNode, "a").find((a) => modelOf(a) === "m");
+    const reason = all(failedOf(page.root) as FakeNode, "a").find((a) => modelOf(a) === "m");
     expect(reason?.textContent).toMatch(new RegExp(`${FAILED_READ}$`));
-    expect(allFailed(page.root)).toEqual(["All failed requests500", "#/requests?failed=1"]);
+    expect(allFailed(page.root)).toEqual(["All 500", "#/requests?failed=1"]);
   });
 
   test("keys kept aside are left out of a provider's row: it counts and measures the accounts that serve", async () => {
@@ -1238,7 +1286,7 @@ describe("the page", () => {
     const page = await mount([{ ...good, accounts }]);
     const rows = parts(page.root, "home-provider");
     expect(rows.map((r) => attr(r, "data-provider"))).toEqual([claude]);
-    expect(rows[0]?.textContent).toContain("Claude1 account");
+    expect(rows[0]?.textContent).toContain("ClaudeServing");
     expect(page.text()).not.toContain("Kept aside");
   });
 
@@ -1290,14 +1338,79 @@ describe("an account that is out", () => {
     const row = () => parts(page.root, "home-provider")[0] as FakeNode;
     expect(attr(row(), "data-state")).not.toBe("out");
     expect(row().textContent).toContain("1 of 2 serving");
-    expect(page.text()).not.toContain("Side project");
+    expect(page.text()).toContain("Side projectLimit used upback ");
     await page.emit({ type: "account.changed", data: { id: "side-pro", state: "ok" } });
     await act(async () => {
       await new Promise((r) => setTimeout(r, EVENT_SETTLE_MS + 20));
     });
     await settle();
-    expect(row().textContent).toContain("2 accounts");
+    expect(row().textContent).toContain("2 serving");
     expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(2);
+  });
+
+  test("an account shows its tightest window and when that resets", async () => {
+    forgetWindows();
+    const quota = ok({
+      account: "work-1",
+      fetched_at: new Date().toISOString(),
+      quota: {
+        limits: [
+          {
+            id: "5h",
+            used_percent: 80,
+            window_seconds: 5 * 3600,
+            resets_at: Math.floor((Date.now() + 2.5 * HOUR) / 1000),
+          },
+          {
+            id: "weekly",
+            used_percent: 20,
+            window_seconds: 7 * 86_400,
+            resets_at: Math.floor((Date.now() + 3.2 * 24 * HOUR) / 1000),
+          },
+        ],
+      },
+    });
+    const accounts = list(account("work-1", { extension: claude, kind: "oauth" }));
+    const page = await mount([{ ...good, accounts }], { quota });
+    const seat = parts(page.root, "home-account")[0]?.textContent;
+    expect(seat).toBe(`work-120% left5-hour resets ${formatTime(Date.now() + 2.5 * HOUR, "clock")}`);
+  });
+
+  test("a provider's row opens that provider's accounts", async () => {
+    const page = await mount([good]);
+    const row = parts(page.root, "home-provider")[0] as FakeNode;
+    expect(attr(row, "href")).toBe(`#/accounts?provider=${encodeURIComponent(claude)}`);
+  });
+
+  test("a new quota reading reads the accounts again, and a finished request the week's counts, each once a burst", async () => {
+    jest.useFakeTimers();
+    try {
+      const page = await mount([good]);
+      const calls = (part: string) => page.calls.filter((c) => c.startsWith(part)).length;
+      const before = {
+        accounts: calls("GET /accounts"),
+        week: calls("GET /usage?"),
+        status: calls("GET /status"),
+      };
+      for (let i = 0; i < 5; i++) {
+        await page.emit({ type: "quota.updated", data: {} });
+        await page.emit({ type: "request.finished", data: {} });
+      }
+      expect(calls("GET /accounts")).toBe(before.accounts);
+      await act(async () => {
+        jest.advanceTimersByTime(QUOTA_AFTER_MS);
+      });
+      expect(calls("GET /accounts")).toBe(before.accounts + 1);
+      expect(calls("GET /usage?")).toBe(before.week);
+      await act(async () => {
+        jest.advanceTimersByTime(COUNTS_AFTER_MS - QUOTA_AFTER_MS);
+      });
+      expect(calls("GET /usage?")).toBe(before.week + 1);
+      expect(calls("GET /accounts")).toBe(before.accounts + 1);
+      expect(calls("GET /status")).toBe(before.status);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("with nothing serving a provider, its row says it is out and until when", async () => {
@@ -1314,11 +1427,9 @@ describe("an account that is out", () => {
     const page = await mount([{ ...good, accounts }]);
     const claudeRow = parts(page.root, "home-provider").find((r) => attr(r, "data-provider") === claude);
     expect(claudeRow && attr(claudeRow, "data-state")).toBe("out");
-    const meter = claudeRow && parts(claudeRow, "meter")[0];
-    expect(meter && attr(meter, "data-tone")).toBe("danger");
-    expect(meter?.textContent).toContain(`Out until ${clockText(until, Date.now())}`);
+    expect(claudeRow?.textContent).toContain(`ClaudeOut until ${clockText(until, Date.now())}`);
     expect(
       parts(page.root, "home-provider").find((r) => attr(r, "data-provider") === codex)?.textContent,
-    ).toContain("1 account");
+    ).toContain("Serving");
   });
 });

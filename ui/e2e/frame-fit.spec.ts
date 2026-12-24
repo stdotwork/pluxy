@@ -133,6 +133,25 @@ test("the sidebar resizes by drag and by keys, keeps its width, and resets on do
   await expect(handle).toHaveAttribute("aria-valuenow", String(start));
 });
 
+test("Escape closes the phone header's menu from the moment it shows", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openAt(page);
+  await goTo(page, "Accounts");
+  const more = page.getByRole("button", { name: "More actions", exact: true });
+  const shown = await more.evaluate(async (button) => {
+    (button as HTMLButtonElement).click();
+    for (let i = 0; i < 20 && button.getAttribute("aria-expanded") !== "true"; i++) await Promise.resolve();
+    const open = button.getAttribute("aria-expanded");
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    return open;
+  });
+  expect(shown).toBe("true");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(more).toBeFocused();
+});
+
 test("the default frame uses its bundled font and aligns the heading with the page", async ({ page }) => {
   await core.mgmt("PUT", "/theme", { id: "" });
   await page.setViewportSize({ width: 1280, height: 800 });

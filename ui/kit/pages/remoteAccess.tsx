@@ -166,7 +166,7 @@ function NetworkMark(props: { name: "wifi" | "share" | "computer" | "globe" }) {
 
 export function useNetwork(): Loaded<NetworkStatus> {
   const { api } = useKit();
-  const load = useLoad(api.network);
+  const load = useLoad("network", api.network);
   usePoll(load.reload, POLL_MS, !load.loading);
   return load;
 }
@@ -484,7 +484,7 @@ function MethodGroup(props: { method: NetworkMethod }) {
 
 export function RemoteAccessPage(props: { options?: RemoteAccessOptions }) {
   const { api } = useKit();
-  const load = useLoad(api.network);
+  const load = useLoad("network", api.network);
   const [answered, setAnswered] = useState<{ over?: NetworkStatus; status: NetworkStatus }>();
   usePoll(load.reload, POLL_MS, !load.loading);
   const status = answered && answered.over === load.data ? answered.status : load.data;

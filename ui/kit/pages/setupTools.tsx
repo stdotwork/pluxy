@@ -6,7 +6,7 @@ import { strings } from "../strings";
 import { Notice } from "../ui";
 import { AgentToolsLine, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
 import type { SetupOptions } from "./setup";
-import { canServe } from "./setup.helpers";
+import { workingAccounts } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { ConnectButtons, NoteLine, ToolRowItem, toolHref, useRowNote } from "./tools";
 import { isUnchecked } from "./tools.helpers";
@@ -24,8 +24,8 @@ const t = strings("setupTools", {
   other: "Using a tool not listed here?",
   openTools: "Point any tool at pluxy",
   byHand: "Set up on Tools",
-  noAccount: "pluxy has no working account yet, so a tool you connect gets errors until you add one.",
-  toAccounts: "Go to Accounts",
+  noAccount: "Coding tools need an AI account first.",
+  toAccounts: "Add an account",
   localPages: "Set up a tool on this computer:",
 });
 
@@ -36,16 +36,16 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const clients = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
     (c, i, all) => c.installed && all.findIndex((x) => x.id === c.id) === i,
   );
-  const working = s.accounts.some((a) => canServe(a, s.running));
+  const working = workingAccounts(s.accounts, s.running, s.used).length > 0;
   const everyTool = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
     (c, i, all) => all.findIndex((x) => x.id === c.id) === i,
   );
   const hostNotes = props.options?.notes?.(everyTool);
   const localPages = props.options?.localPages ?? [];
   const done = s.connected.length > 0;
-  const scanning = s.setup.scanning || s.tools.scanBusy;
+  const looking = s.tools.checking;
   const lookAgain = async () => {
-    await s.tools.scan();
+    await s.tools.rescan();
     props.options?.onRefresh?.();
   };
   const connectable = (c: SetupClient) =>
@@ -58,14 +58,14 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     void s.tools.scan();
   };
   const action = (client: SetupClient): { node: ComponentChildren; connects: boolean } => {
-    const custom = props.options?.toolAction?.(client, client.id === firstConnectId);
+    const custom = props.options?.toolAction?.(client, working && client.id === firstConnectId);
     if (custom !== undefined && custom !== null && custom !== false && custom !== "")
       return { node: custom, connects: false };
     if (client.can_connect && client.installed) {
       const node = (
         <ConnectButtons
           client={client}
-          primary={client.state !== "configured"}
+          primary={working && client.state !== "configured"}
           agentTools={choiceFor(client, choice)}
           onDone={(note) => setRowNote(client.id, note)}
           onChanged={changed}
@@ -101,10 +101,10 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </Notice>
       )}
       {hostNotes?.above && <div class="tools-card-note">{hostNotes.above}</div>}
-      {!scanning && s.tools.scanError && (
+      {!s.tools.scanBusy && s.tools.scanError && (
         <Notice tone="danger">{t("lookFailed", { error: s.tools.scanError.replace(/\.$/, "") })}</Notice>
       )}
-      {clients.length === 0 && scanning && (
+      {clients.length === 0 && looking && (
         <div class="setup-looking" role="status">
           <span class="setup-looking-text">{s.remote ? t("lookingThere") : t("looking")}</span>
           <span class="setup-looking-bar" aria-hidden="true">
@@ -112,7 +112,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
           </span>
         </div>
       )}
-      {clients.length === 0 && !scanning && (
+      {clients.length === 0 && !looking && (
         <div class="setup-empty">
           <span class="setup-empty-icon" aria-hidden="true">
             <Icon name="terminal" size={20} />

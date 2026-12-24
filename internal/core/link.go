@@ -54,21 +54,28 @@ func (c *Core) openLink() {
 }
 
 func (c *Core) startLink() {
-	c.home.SetIsNode(c.node.Busy)
+	c.home.SetIsNode(c.node.HomeBlocker)
 	c.node.SetIsHome(c.home.LinkBlocker)
 	c.node.SetEncrypts(c.network.Encrypts)
 	c.home.OnLinkedChange(func(linked bool) {
 		c.creds.SetSharing(linked)
 		c.lender.poke()
 	})
-	c.node.OnHomeChange(c.setLeaseHome)
+	c.node.OnHomeChange(func(home string) {
+		c.setLeaseHome(home)
+		if home != "" {
+			c.linkEndsFirstRun()
+		}
+	})
 	c.node.OnLeases(c.borrow)
 	c.creds.OnLeaseRefused(c.node.Ask)
+	c.creds.OnLeaseRanOut(c.node.Nudge)
 	c.node.OnOnline(func() {
 		c.creds.AskAgain()
 		go c.resumeMoves()
 	})
 	c.home.OnMove(c.homeAcceptsMove)
+	c.home.OnOnline(c.pokeAddresses)
 	c.useHomeKeys(c.node.HomeKeys())
 	c.node.OnKeys(c.useHomeKeys)
 	c.node.OnSettings(c.homeSettingsChanged)
@@ -76,31 +83,43 @@ func (c *Core) startLink() {
 	c.home.OnUsage(c.takeDeviceUsage)
 	c.usage.OnAdd(c.shareUsage)
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
+	c.home.OnAsked(func(r management.LinkRequest) { c.publishLinkEvent(management.EventDeviceAsked, r) })
 	c.node.OnChange(func() { c.publishLinkChange(management.EventLinkChanged) })
+	if _, linked := c.linkedHome(); linked {
+		c.linkEndsFirstRun()
+	}
 	c.node.Start()
 	c.bgWG.Add(1)
 	go func() {
 		defer c.bgWG.Done()
 		c.lender.run(c.bgCtx)
 	}()
+	c.reloadWG.Go(func() { c.lentProviders.run(c.bgCtx) })
+	c.reloadWG.Go(func() { c.applyHomeSettings(c.bgCtx) })
 	c.bgWG.Add(1)
 	go func() {
 		defer c.bgWG.Done()
-		c.lentProviders.run(c.bgCtx)
-	}()
-	c.bgWG.Add(1)
-	go func() {
-		defer c.bgWG.Done()
-		c.applyHomeSettings(c.bgCtx)
+		c.tellDevicesAddresses(c.bgCtx)
 	}()
 }
 
-func (c *Core) publishLinkChange(typ string) {
+func (c *Core) publishLinkChange(typ string) { c.publishLinkEvent(typ, struct{}{}) }
+
+func (c *Core) publishLinkEvent(typ string, data any) {
 	if c.events == nil || !c.events.Listening() {
 		return
 	}
-	if err := c.events.Publish(typ, struct{}{}); err != nil {
+	if err := c.events.Publish(typ, data); err != nil {
 		log.Printf("events: %v", err)
+	}
+}
+
+func (c *Core) linkEndsFirstRun() {
+	if !c.setup.isFirstRun() {
+		return
+	}
+	if err := c.setup.markDone(); err != nil {
+		log.Printf("error: setup: recording that a linked pluxy is set up: %v", err)
 	}
 }
 
@@ -159,6 +178,30 @@ func (c *Core) handleLink(m *server.Management) {
 	m.Handle("DELETE /devices/linking", func(w http.ResponseWriter, r *http.Request) {
 		respond.JSON(w, http.StatusOK, c.home.Close())
 	})
+	m.Handle("POST /devices/codes", func(w http.ResponseWriter, r *http.Request) {
+		var req management.MakeJoinCodeRequest
+		if r.ContentLength != 0 && !respond.ReadJSON(w, r, &req) {
+			return
+		}
+		if writeLinkError(w, c.home.NodeBlocker(), "") {
+			return
+		}
+		addresses, err := c.codeAddresses(r.Context(), req.Address)
+		var made management.JoinCodeReply
+		if err == nil {
+			made, err = c.home.NewCode(req.Computers, time.Duration(req.Seconds)*time.Second, addresses)
+		}
+		if writeLinkError(w, err, "") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, made)
+	})
+	m.Handle("DELETE /devices/codes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if writeLinkError(w, c.home.RevokeCode(r.PathValue("id")), "join code") {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	m.Handle("POST /devices/requests/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
 		d, err := c.home.Approve(r.PathValue("id"))
 		if writeLinkError(w, err, "link request") {
@@ -191,7 +234,11 @@ func (c *Core) handleLink(m *server.Management) {
 		if writeLinkError(w, err, "home") {
 			return
 		}
-		respond.JSON(w, http.StatusAccepted, s)
+		code := http.StatusAccepted
+		if s.State == management.LinkLinked {
+			code = http.StatusOK
+		}
+		respond.JSON(w, code, s)
 	})
 	m.Handle("DELETE /link", func(w http.ResponseWriter, r *http.Request) {
 		s, err := c.node.Unlink(r.Context())
@@ -212,7 +259,7 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 	case errors.Is(err, link.ErrNotFound):
 		respond.Error(w, http.StatusNotFound, "not_found", "no such "+what)
 	case errors.Is(err, link.ErrNotPending), errors.Is(err, link.ErrIsHome), errors.Is(err, link.ErrIsNode),
-		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting):
+		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrAsking), errors.Is(err, link.ErrNotLinked), errors.Is(err, link.ErrTooManyCodes):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case errors.As(err, &he):
 		switch he.Code {
@@ -220,6 +267,10 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", he.Message)
 		case "link_closed":
 			respond.Error(w, http.StatusConflict, "link_closed", he.Message)
+		case "code_ended":
+			respond.Error(w, http.StatusConflict, "code_ended", he.Message)
+		case "not_reachable":
+			respond.Error(w, http.StatusConflict, "not_reachable", he.Message)
 		case "conflict":
 			respond.Error(w, http.StatusConflict, "conflict", he.Message)
 		default:

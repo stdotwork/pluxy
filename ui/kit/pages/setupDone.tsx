@@ -21,30 +21,23 @@ import {
   joinNames,
   stepDone,
   stepsFor,
+  workingAccounts,
 } from "./setup.helpers";
-import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { accountsWord, type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { ToolMark } from "./tools";
 
 const t = strings("setupDone", {
   ready: "pluxy is ready",
   notReady: "Almost there",
-  leadReady: "Your coding tools can use your accounts through pluxy now.",
-  leadNotReady:
-    "pluxy cannot take requests until it has a working account. You can finish now and add one from Home.",
   accounts: "Accounts",
   tools: "Coding tools",
-  pool: { one: "{count} account", other: "{count} accounts, pooled" },
   noAccounts: "No working account yet",
-  noTools: "No tool connected yet. Any tool can still use pluxy: the Tools page shows how.",
+  noTools: "No tool connected yet",
   toolsUse: {
-    one: "{tools} uses pluxy. Start it again if it is open, so it reads the new settings; its requests then show on Home.",
-    other:
-      "{tools} use pluxy. Start them again if they are open, so they read the new settings; their requests then show on Home.",
+    one: "If {tools} is open, start it again so it uses pluxy.",
+    other: "If {tools} are open, start them again so they use pluxy.",
   },
-  left: "Not done yet: {steps}. Home shows a reminder on this device until you finish them or hide it.",
-  "step.switch": "the switch from CLIProxyAPI",
-  "step.accounts": "signing in to an account",
-  "step.tools": "connecting a coding tool",
+  left: "Home reminds you of what is left.",
   test: "Send a test message",
   testAgain: "Test again",
   testShort: "Send one short message through pluxy.",
@@ -61,7 +54,6 @@ const t = strings("setupDone", {
   updatesAbout: "pluxy also turns off any extension withdrawn for safety.",
   updatesFailed: "Could not change this: {error}.",
   home: "Go to Home",
-  connected: "Connected",
 });
 
 type Outcome =
@@ -202,24 +194,29 @@ function Updates() {
 
 export function DoneStep(props: { nav: SetupNav }) {
   const s = useSetupState();
-  const facts = { setup: s.setup, accounts: s.accounts, running: s.running, tools: s.connected };
-  const { main, more } = accountKinds(s.setup, s.packages);
+  const facts = {
+    setup: s.setup,
+    accounts: s.accounts,
+    running: s.running,
+    used: s.used,
+    tools: s.connected,
+  };
+  const live = workingAccounts(s.accounts, s.running, s.used);
+  const { main, more } = accountKinds(s.setup, s.packages, s.accounts, s.running);
   const serving = [...main, ...more]
     .map((kind) => ({
       kind,
-      count: s.accounts.filter((a) => a.extension === kind.id && canServe(a, s.running)).length,
+      accounts: s.accounts.filter((a) => a.extension === kind.id && canServe(a, s.running)),
     }))
-    .filter(({ count }) => count > 0);
-  const working = s.accounts.some((a) => canServe(a, s.running));
-  const left = stepsFor(s.setup)
-    .filter(isSkippable)
-    .filter((step) => !stepDone(step, facts));
+    .filter(({ accounts }) => accounts.some((a) => live.includes(a)));
+  const working = live.length > 0;
+  const left = stepsFor(s.setup).some((step) => isSkippable(step) && !stepDone(step, facts));
   const tools = s.connected.map((c) => c.name);
   return (
     <StepScreen
       step="done"
       title={working ? t("ready") : t("notReady")}
-      lead={working ? t("leadReady") : t("leadNotReady")}
+      lead={left ? t("left") : undefined}
       nav={props.nav}
       hero={{ icon: working ? "check" : "alert", tone: working ? "ok" : "warn" }}
       primary={
@@ -239,21 +236,18 @@ export function DoneStep(props: { nav: SetupNav }) {
               <Icon name={serving.length > 0 ? "check" : "key"} size={14} />
             </span>
             {t("accounts")}
-            <span class="setup-result-num" aria-hidden="true">
-              {serving.reduce((sum, kind) => sum + kind.count, 0)}
-            </span>
           </h3>
           {serving.length === 0 ? (
             <p class="setup-quiet">{t("noAccounts")}</p>
           ) : (
             <ul class="setup-summary-list">
-              {serving.map(({ kind, count }) => (
+              {serving.map(({ kind, accounts }) => (
                 <li key={kind.id}>
                   <span class="setup-mark-tile" data-size="small" aria-hidden="true">
                     <ProviderMark extension={kind.id} size="small" />
                   </span>
                   <span class="setup-summary-name">{kind.title ?? providerName(kind.id)}</span>
-                  <span class="setup-quiet">{t("pool", { count })}</span>
+                  <span class="setup-quiet">{accountsWord(kind.id, accounts, s)}</span>
                 </li>
               ))}
             </ul>
@@ -269,9 +263,6 @@ export function DoneStep(props: { nav: SetupNav }) {
               <Icon name={s.connected.length > 0 ? "check" : "plug"} size={14} />
             </span>
             {t("tools")}
-            <span class="setup-result-num" aria-hidden="true">
-              {s.connected.length}
-            </span>
           </h3>
           {s.connected.length > 0 && (
             <ul class="setup-summary-list">
@@ -279,9 +270,6 @@ export function DoneStep(props: { nav: SetupNav }) {
                 <li key={client.id}>
                   <ToolMark id={client.id} name={client.name} />
                   <span class="setup-summary-name">{client.name}</span>
-                  <span class="setup-chip" data-tone="ok">
-                    {t("connected")}
-                  </span>
                 </li>
               ))}
             </ul>
@@ -295,12 +283,6 @@ export function DoneStep(props: { nav: SetupNav }) {
       </div>
       {working && <TryIt />}
       <Updates />
-      {left.length > 0 && (
-        <p class="setup-quiet setup-promise">
-          <Icon name="info" size={14} />
-          {t("left", { steps: joinNames(left.map((step) => t(`step.${step}`))) })}
-        </p>
-      )}
     </StepScreen>
   );
 }

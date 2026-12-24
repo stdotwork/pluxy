@@ -120,7 +120,7 @@ export function StrategyRule(props: RuleProps) {
   const info = useSettingInfo(def.key);
   const { save, saved } = useSave(props.settings, props.reload);
   const { api } = useKit();
-  const listed = useLoad(api.routingStrategies);
+  const listed = useLoad("strategies", api.routingStrategies);
   const selected = String(settingAt(props.settings, def.key));
   const s = useSetting<string>(selected, (value) => save(def.key, value));
   const options = withPackageStrategies(strategies(), listed.data, selected);

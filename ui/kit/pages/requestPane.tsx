@@ -24,7 +24,7 @@ const t = strings("requests.pane", {
   tiles: "The request in figures",
   time: "Took",
   firstTokenAfter: "first words after {time}",
-  firstShort: "first token {time}",
+  firstShort: "first\u00a0token {time}",
   tokens: "Tokens",
   tokensTo: "{input} → {output}",
   tokensCached: "sent → received · {cached} from cache",

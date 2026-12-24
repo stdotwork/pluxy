@@ -6,10 +6,11 @@ import { Icon } from "../icons";
 import { StatePane, tryAgainWord } from "../parts";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { Notice, useKit, useLoad } from "../ui";
+import { Notice, useCoreEvents, useKit, useLoad } from "../ui";
 import {
   connectedTools,
   isSkippable,
+  isStep,
   onThisMachine,
   resumeStep,
   type SetupFacts,
@@ -17,6 +18,7 @@ import {
   stepDone,
   stepSkipped,
   stepsFor,
+  usedAccounts,
 } from "./setup.helpers";
 import { AccountsStep } from "./setupAccounts";
 import { DoneStep } from "./setupDone";
@@ -61,6 +63,15 @@ const STEP_VIEWS: Record<StepId, (props: { nav: SetupNav; options?: SetupOptions
   tools: ToolsStep,
   done: DoneStep,
 };
+
+const STEP_IN_HISTORY = "setupStep";
+
+const ACCOUNT_EVENTS = ["account.changed", "package.changed", "config.changed", "core.started"];
+
+function stepInHistory(): StepId | undefined {
+  const step: unknown = history.state?.[STEP_IN_HISTORY];
+  return isStep(step) ? step : undefined;
+}
 
 function Rail(props: {
   steps: StepId[];
@@ -156,11 +167,13 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const options = props.options;
   const tools = useToolsState();
   const { setup: loaded, accounts } = tools;
-  const packages = useLoad(api.packages);
-  const status = useLoad(api.status);
+  const packages = useLoad("packages", api.packages);
+  const status = useLoad("status", api.status);
+  const models = useLoad("models", api.servedModels);
   const setup = loaded.data;
   const accountList = accounts.data?.accounts;
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
+  const used = useMemo(() => usedAccounts(models.data?.models), [models.data]);
   const [added, setAdded] = useState<string>();
   const [at, setAt] = useState<StepId>();
   const [moved, setMoved] = useState(false);
@@ -169,12 +182,16 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const [problemText, setProblemText] = useState<string>();
   const remote = options?.isRemote ?? !onThisMachine(host.address);
 
+  const readAccounts = () => {
+    accounts.reload();
+    status.reload();
+    packages.reload();
+    models.reload();
+  };
+  useCoreEvents(ACCOUNT_EVENTS, readAccounts);
   useEffect(() => {
     const again = () => {
-      if (document.visibilityState !== "visible") return;
-      accounts.reload();
-      status.reload();
-      packages.reload();
+      if (document.visibilityState === "visible") readAccounts();
     };
     window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);
@@ -182,7 +199,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
       window.removeEventListener("focus", again);
       document.removeEventListener("visibilitychange", again);
     };
-  }, [accounts.reload, status.reload, packages.reload]);
+  }, [accounts.reload, status.reload, packages.reload, models.reload]);
 
   const firstRun = setup?.first_run;
   useEffect(() => {
@@ -191,21 +208,35 @@ export function SetupPage(props: { options?: SetupOptions }) {
 
   const connected = connectedTools(setup, options?.extraTools);
   const facts: SetupFacts | undefined =
-    setup && accountList ? { setup, accounts: accountList, running, tools: connected } : undefined;
-  const ready =
-    facts && (status.data || status.phase === "failed") && (packages.data || packages.phase === "failed");
+    setup && accountList ? { setup, accounts: accountList, running, used, tools: connected } : undefined;
+  const ready = facts && [status, packages, models].every((load) => load.data || load.phase === "failed");
   const started = useRef(false);
   useEffect(() => {
     if (started.current || !ready || !facts) return;
     started.current = true;
-    setAt(resumeStep(facts));
+    const step = stepInHistory() ?? resumeStep(facts);
+    history.replaceState({ [STEP_IN_HISTORY]: step }, "");
+    setAt(step);
   }, [ready]);
+  useEffect(() => {
+    const travelled = () => {
+      const step = stepInHistory();
+      if (!step) return;
+      if (switchBusy) {
+        history.pushState({ [STEP_IN_HISTORY]: at }, "");
+        return;
+      }
+      setProblemText(undefined);
+      setMoved(true);
+      setAt(step);
+    };
+    window.addEventListener("popstate", travelled);
+    return () => window.removeEventListener("popstate", travelled);
+  }, [switchBusy, at]);
 
   const reload = () => {
     loaded.reload();
-    accounts.reload();
-    packages.reload();
-    status.reload();
+    readAccounts();
   };
 
   const finish = async () => {
@@ -258,6 +289,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const go = (step: StepId) => {
     setProblemText(undefined);
     setMoved(true);
+    if (step !== current) history.pushState({ [STEP_IN_HISTORY]: step }, "");
     setAt(step);
   };
   const nav: SetupNav = {
@@ -286,6 +318,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
     accounts: accountList,
     packages: packages.data?.packages,
     running,
+    used,
     remote,
     tools,
     connected,

@@ -49,9 +49,9 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await expect(band.getByRole("listitem").filter({ hasText: "ghost-1" })).toContainText("Open Extensions");
   const quota = page.locator('[data-part="home-quota"]');
   await expect(quota.locator('[data-part="home-provider"]').filter({ hasText: "Alpha" })).toContainText(
-    "2 of 5 serving",
+    "2 of 4 serving",
   );
   await expect(quota.locator('[data-part="home-provider"]').filter({ hasText: "Gone" })).toContainText(
-    "0 of 1 serving",
+    "None serving",
   );
 });
