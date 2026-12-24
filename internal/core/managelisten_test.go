@@ -97,10 +97,13 @@ func TestListenChangeAppliesWithoutARestartWhereCoreOwnsItsListener(t *testing.T
 	if got := e.ln.Addrs(); !slices.Equal(got, []string{next}) {
 		t.Errorf("core answers on %v, want only %s", got, next)
 	}
+	if e.ln.holds(e.addr) {
+		t.Errorf("the old address %s is still held after the change", e.addr)
+	}
 	if b, _ := os.ReadFile(e.path); !strings.Contains(string(b), `"listen":"`+next+`"`) && !strings.Contains(string(b), `"listen": "`+next+`"`) {
 		t.Errorf("the file does not hold the new address:\n%s", b)
 	}
-	resp, err := http.Get("http://" + next)
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://" + next)
 	if err != nil {
 		t.Fatalf("nothing answers on the new address: %v", err)
 	}

@@ -102,9 +102,11 @@ func (l *fakeListeners) Close(bound string) error {
 		return fmt.Errorf("not open: %s", bound)
 	}
 	l.addrs = slices.DeleteFunc(l.addrs, func(a string) bool { return a == bound })
-	if ln, ok := l.open[bound]; ok {
-		delete(l.open, bound)
-		return ln.Close()
+	for _, lns := range []map[string]net.Listener{l.open, l.reserved} {
+		if ln, ok := lns[bound]; ok {
+			delete(lns, bound)
+			return ln.Close()
+		}
 	}
 	return nil
 }
@@ -113,6 +115,12 @@ func (l *fakeListeners) Addrs() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.addrs)
+}
+
+func (l *fakeListeners) holds(addr string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.open[addr] != nil || l.reserved[addr] != nil
 }
 
 func (l *fakeListeners) listened() []string {
