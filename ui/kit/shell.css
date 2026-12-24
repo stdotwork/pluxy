@@ -1483,6 +1483,10 @@
       border-bottom: var(--px-shape-border) solid var(--px-color-nav-border);
     }
 
+    .sm-nav:has(> .page-refresh) {
+      grid-template-columns: minmax(0, auto) minmax(6.5em, 1fr) auto auto;
+    }
+
     .sm-nav h1 {
       display: flex;
       align-items: center;
@@ -1857,7 +1861,7 @@
       gap: calc(var(--s) * 1);
     }
 
-    .b-header-action:not(:has(.frame-actions > :not(.refresh-action, [data-icon-only]))) .frame-more {
+    .b-header-action:not(:has(.frame-actions > :not([data-icon-only]))) .frame-more {
       display: none;
     }
 
@@ -1865,25 +1869,13 @@
       flex-wrap: nowrap;
     }
 
-    .frame-actions:not([data-open]) > :not(.refresh-action, [data-icon-only]) {
+    .frame-actions:not([data-open]) > :not([data-icon-only]) {
       display: none;
     }
 
-    .frame-actions:not([data-open]) .refresh-action .b-button {
-      --b-button-h: 32px;
-      width: 32px;
-      min-height: 32px;
-      padding: 0;
-      justify-content: center;
-    }
-
-    .frame-actions:not([data-open]) .refresh-action .b-button-text {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
+    .frame-more {
+      width: 44px;
+      height: 44px;
     }
 
     .frame-actions[data-open] {
@@ -1910,10 +1902,6 @@
     .frame-actions[data-open] :is(.b-button, .btn, a.b-button) {
       width: 100%;
       justify-content: flex-start;
-    }
-
-    .frame-actions[data-open] .refresh-action {
-      display: block;
     }
 
     .frame-actions[data-open] > .b-button[data-icon-only] {

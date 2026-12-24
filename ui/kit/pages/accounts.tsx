@@ -27,6 +27,14 @@ import {
 } from "../parts";
 import type { AccountStatus } from "../parts/status";
 import { accountIdentities, usePrivacy } from "../privacy";
+import { isReadName, type ReadName } from "../reads";
+import {
+  type RefreshOutcome,
+  type Unread,
+  usePageRefresh,
+  useRefreshSource,
+  useSaidInHeader,
+} from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll, useThemeState } from "../ui";
@@ -48,7 +56,7 @@ import {
 } from "./accounts.helpers";
 import { headsOf, SectionHead } from "./accountsSection";
 import { ConfigDialog } from "./configDialog";
-import { READ_MS, type Read, staleOf, usageQuery } from "./home.helpers";
+import { failedReads, READ_MS, type Read, staleOf, usageQuery } from "./home.helpers";
 import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
 import { useInUse, useLately, useTurns } from "./turns";
 
@@ -120,7 +128,7 @@ function settleRead<T>(prev: Read<T>, r: Reply<T>, at: number): Read<T> {
 
 export type Reads<T> = { [K in keyof T]: Read<T[K]> };
 
-export function useRound<T extends Record<string, unknown>>(
+export function useRound<T extends Partial<Record<ReadName, unknown>>>(
   loads: { [K in keyof T]: () => Promise<Reply<T[K]>> },
   ms: number,
   active = true,
@@ -132,7 +140,7 @@ export function useRound<T extends Record<string, unknown>>(
   );
   const loadsRef = useRef(loads);
   loadsRef.current = loads;
-  const inflight = useRef<Promise<void>>(undefined);
+  const inflight = useRef<Promise<RefreshOutcome>>(undefined);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -141,26 +149,40 @@ export function useRound<T extends Record<string, unknown>>(
     };
   }, []);
   const read = useCallback(
-    (include?: (key: keyof T) => boolean): Promise<void> => {
+    (include?: (key: keyof T) => boolean): Promise<RefreshOutcome> => {
       if (inflight.current) return inflight.current;
       const p = (async () => {
         const now = loadsRef.current;
-        const keys: (keyof T)[] = [];
+        const keys: (keyof T & ReadName)[] = [];
         for (const key in now) {
-          if (Object.hasOwn(now, key) && (!include || include(key))) keys.push(key);
+          if (isReadName(key) && (!include || include(key))) keys.push(key);
         }
-        if (!keys.length) return;
+        if (!keys.length) return true;
         const replies = await Promise.all(
-          keys.map(async (key) => ({ key, reply: await now[key]().catch(unreachable) })),
+          keys.map(async (key) => ({
+            key,
+            reply: await answerWithin(now[key](), READ_MS, t("readLate")).catch(unreachable),
+          })),
         );
-        if (!live.current) return;
-        if (replies.some(({ reply }) => reply.status === 401)) return unauthorized();
+        if (!live.current) return false;
+        if (replies.some(({ reply }) => reply.status === 401)) {
+          unauthorized();
+          return false;
+        }
         const at = Date.now();
         setReads((prev) => {
           const next = { ...prev };
           for (const { key, reply } of replies) next[key] = settleRead(prev[key], reply, at);
           return next;
         });
+        const unread: Unread[] = replies
+          .filter(({ reply }) => problem(reply) !== undefined)
+          .map(({ key }) => ({ what: key }));
+        answered(
+          unread,
+          replies.map(({ key }) => key),
+        );
+        return unread;
       })().finally(() => {
         inflight.current = undefined;
       });
@@ -172,8 +194,13 @@ export function useRound<T extends Record<string, unknown>>(
   const run = useCallback(() => read(), [read]);
   const again = useCallback(async () => {
     await inflight.current;
-    if (live.current) await run();
+    return live.current && (await run());
   }, [run]);
+  const answered = useRefreshSource("accounts", async (progress) => {
+    await inflight.current;
+    progress();
+    return again();
+  });
   useEffect(() => {
     void run();
   }, [run]);
@@ -182,15 +209,17 @@ export function useRound<T extends Record<string, unknown>>(
 }
 
 export function RoundNotice(props: {
-  reads: Read<unknown>[];
+  reads: Partial<Record<ReadName, Read<unknown>>>;
   unread: string[];
   ids: readonly string[];
   onRetry: () => unknown;
 }) {
   const p = usePrivacy();
-  const stale = staleOf(props.reads);
+  const reads = Object.values(props.reads);
+  const said = useSaidInHeader(failedReads(props.reads).map((read) => read.what));
+  const stale = said ? undefined : staleOf(reads);
   if (!stale && props.unread.length === 0) return null;
-  const error = stale?.error ?? props.reads.find((r) => r.phase === "failed")?.error;
+  const error = stale?.error ?? reads.find((r) => r.phase === "failed")?.error;
   const words = [stale && staleWords(stale.at), ...props.unread].filter(Boolean).join(" ");
   return (
     <div class="stale-notice" data-part="round-notice" title={p.text(error, props.ids)}>
@@ -236,6 +265,7 @@ function AccountCard(props: LineProps) {
       data-group={s.group}
       data-status={s.kind}
       data-body={body}
+      data-stale={props.miss ? "" : undefined}
       data-selected={props.select?.checked ? "" : undefined}
       style={{ "--b-colour": providerColour(a.extension) }}
     >
@@ -322,6 +352,7 @@ function SectionBlock(props: {
               plan={line.plan}
               windows={line.windows}
               windowsState={line.windowsState}
+              miss={line.miss}
               requests={props.requests(line.account.id)}
               now={now}
               quietFix={props.quietFix(line.account.id)}
@@ -416,13 +447,12 @@ const LIST_EVENTS = [
 
 function useAccountList(active: boolean) {
   const { api } = useKit();
-  const bounded = <T,>(request: Promise<Reply<T>>) => answerWithin(request, READ_MS, t("readLate"));
   const loads = {
-    accounts: () => bounded(api.accounts()),
-    status: () => bounded(api.status()),
-    week: () => bounded(api.usage(usageQuery())),
-    chains: () => bounded(api.chains()),
-    packages: () => bounded(api.packages()),
+    accounts: api.accounts,
+    status: api.status,
+    week: () => api.usage(usageQuery()),
+    chains: api.chains,
+    packages: api.packages,
   };
   const pending = useRef(new Set<keyof typeof loads>());
   const [visible, setVisible] = useState(true);
@@ -507,6 +537,7 @@ export function AccountsPage() {
   const windows = useWindows(list, running);
   const turns = useTurns(week.data?.models, list);
   const inUse = useInUse(!!list?.length, useLately());
+  usePageRefresh();
   const now = Date.now();
   const sections = sectionsOf({
     accounts: list ?? [],
@@ -651,8 +682,8 @@ export function AccountsPage() {
     );
   }
 
-  const snapshots = [accounts, status, week, chains, packages];
-  const stale = staleOf(snapshots);
+  const snapshots = { accounts, status, week, chains, packages };
+  const stale = staleOf(Object.values(snapshots));
   const unread = [
     statusFailed ? t("statusUnread") : "",
     week.phase === "failed" && week.data === undefined ? t("weekUnread") : "",

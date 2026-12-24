@@ -33,7 +33,8 @@ import {
   providerColour,
   providerId,
   providerName,
-  RefreshButton,
+  QuotaMissed,
+  quotaMiss,
   StatePane,
   StateWord,
   statusTone,
@@ -45,9 +46,10 @@ import {
   type Windows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
-import { clockText, fullTime } from "../time";
+import { fullTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
 import {
   balanceLabel,
@@ -131,7 +133,6 @@ const t = strings("account", {
   noLimit: "No limit",
   gauge: "{account}, {name}",
   subscriptionEnds: "Subscription ends {date}",
-  readAt: "Read at {time}",
   notRead: "pluxy reads its quota while it can take requests.",
   reading: "Reading quota…",
   none: "No quota reported",
@@ -238,6 +239,7 @@ function AccountSkeleton() {
 }
 
 function AccountView(props: { id: string; part: string }) {
+  usePageRefresh({ offered: props.part !== "sign-in" });
   const { reads, run, again } = useAccountRound(props.id);
   const accounts = reads.accounts;
   const list = accounts.data?.accounts;
@@ -388,7 +390,7 @@ function Loaded(props: {
     },
     w?.state === "read" ? w.limits : undefined,
   );
-  const keys = useLoad(api.clientKeys);
+  const keys = useLoad("keys", api.clientKeys);
   const reload = () => void props.again();
   const fix = useFix(props.again);
   const act = useRun(reload);
@@ -402,7 +404,7 @@ function Loaded(props: {
   const reader = !!a.extension && quotaReaders(packages.data?.packages ?? []).has(a.extension);
 
   const inUse = useInUse(true, latest.data?.events);
-  const everyone = useLoad(() => api.usage("since=7d"));
+  const everyone = useLoad("usage", () => api.usage("since=7d"));
   const turns = useTurns(everyone.data?.models, props.all);
   const sections = sectionsOf({
     accounts: siblings,
@@ -496,7 +498,7 @@ function Loaded(props: {
         }
       />
       <RoundNotice
-        reads={[accounts, status, week, latest]}
+        reads={{ accounts, status, week, latest }}
         unread={s.kind === "unchecked" ? [t("statusUnread")] : []}
         ids={ids}
         onRetry={props.run}
@@ -537,16 +539,6 @@ function Loaded(props: {
               <section class="account-section account-limits-card" aria-labelledby="account-limits">
                 <div class="account-section-head">
                   <h2 id="account-limits">{t("limits")}</h2>
-                  {w.at !== undefined && a.kind !== "api_key" && (
-                    <span class="account-read" title={t("readAt", { time: clockText(w.at, now) })}>
-                      <RefreshButton
-                        onClick={() => {
-                          forgetWindow(a.id);
-                          setRefreshed((n) => n + 1);
-                        }}
-                      />
-                    </span>
-                  )}
                 </div>
                 <LimitList
                   w={w}
@@ -795,7 +787,7 @@ function moveWords(a: Account) {
 
 function MoveToHome(props: { account: Account; name: string; reload: () => void; onMoved: () => void }) {
   const { api } = useKit();
-  const link = useLoad(api.linkStatus);
+  const link = useLoad("link", api.linkStatus);
   const act = useRun(props.reload);
   const [asking, setAsking] = useState(false);
   const home = link.data?.home?.name || link.data?.home?.address;
@@ -849,7 +841,7 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void;
 
 function ManagedOnHome() {
   const { api } = useKit();
-  const link = useLoad(api.linkStatus);
+  const link = useLoad("link", api.linkStatus);
   const home = link.data?.home?.name || link.data?.home?.address;
   return (
     <p class="muted account-managed" data-part="account-managed">
@@ -1110,6 +1102,7 @@ function LimitList(props: {
       {w.state === "failed" && (
         <LimitsEmpty icon="alertCircle" text={t("unavailable")} title={p.text(w.error, props.ids)} />
       )}
+      {w.missed && <QuotaMissed miss={quotaMiss(w)} now={props.now} ids={props.ids} />}
       {w.limits.map((l) => (
         <AccountLimit
           key={l.id}
@@ -1169,7 +1162,7 @@ function SignInAgain(props: { account: Account; onDone: (moveCancelled: boolean)
   const { api } = useKit();
   const p = usePrivacy();
   const a = props.account;
-  const methods = useLoad(api.loginMethods);
+  const methods = useLoad("loginMethods", api.loginMethods);
   const [chosen, setChosen] = useState<LoginMethod>();
   const [attempt, setAttempt] = useState(0);
   const proxy = useLoginProxy();

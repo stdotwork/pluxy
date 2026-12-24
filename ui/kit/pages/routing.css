@@ -9,9 +9,7 @@
     gap: calc(var(--s) * 4);
   }
 
-  .routing-page
-    .stale-notice
-    + *
+  .routing-main[data-stale]
     :is(.b-meter-bar, .b-chip-dot, .al-section-head > .provider-mark, .fallback-chip > .provider-mark) {
     opacity: 0.6;
   }

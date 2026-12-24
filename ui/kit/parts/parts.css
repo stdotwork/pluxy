@@ -24,30 +24,128 @@
     transition: visibility 0s 150ms;
   }
 
-  @media (max-width: 540px) {
-    .b-header:has(.refresh-action + .b-segmented) :is(.b-header-right, .b-header-action, .frame-actions) {
-      display: contents;
-    }
+  .page-refresh {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--b-s) * 1.5);
+  }
 
-    .refresh-action + .b-segmented {
-      flex-basis: 100%;
-      flex-wrap: wrap;
-      min-width: 0;
-    }
+  .page-refresh .b-button {
+    --b-button-h: var(--px-size-control);
+    min-height: var(--px-size-control);
+  }
 
-    .refresh-action + .b-segmented .b-segment {
-      flex: 1 0 auto;
-      justify-content: center;
+  .page-refresh[data-phase="done"] .b-button[data-variant="ghost"]:not(:disabled) [data-part="icon"] {
+    color: var(--px-color-success);
+  }
+
+  .page-refresh[data-phase="failed"] .b-button[data-variant="ghost"]:not(:disabled) [data-part="icon"] {
+    color: var(--px-color-warning);
+  }
+
+  .refresh-notice {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--b-s) * 2) calc(var(--b-s) * 3);
+    margin-inline: var(--gutter, calc(var(--b-s) * 5));
+    margin-block-end: calc(var(--b-s) * 2);
+    padding: calc(var(--b-s) * 2) calc(var(--b-s) * 3);
+    border: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-warning) 22%, transparent);
+    border-radius: var(--px-shape-radius-card);
+    background: var(--px-color-warn-surface);
+    color: var(--px-color-text);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .refresh-notice > .icon {
+    flex: none;
+    color: var(--px-color-warning);
+  }
+
+  .refresh-notice-text {
+    flex: 1 1 0;
+    min-width: 0;
+    max-height: 40vh;
+    margin: calc(var(--b-s) * -1);
+    padding: var(--b-s);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .refresh-notice-text a,
+  .refresh-notice-more {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .refresh-notice-more {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .refresh-notice > .b-button {
+    flex: none;
+  }
+
+  @media (max-width: 639.98px) {
+    .refresh-notice-kept {
+      display: none;
     }
   }
 
-  @media (max-width: 384px) {
-    .b-header:has(.refresh-action) {
-      column-gap: var(--b-s);
+  .refresh-time {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 639.98px) {
+    .b-header .page-refresh .b-button {
+      --b-button-h: 44px;
+      width: 44px;
+      min-height: 44px;
+      margin-inline-end: calc(var(--b-s) * -3);
+      padding: 0;
+      justify-content: center;
     }
 
-    .refresh-action + .b-segmented .b-segment {
-      padding-inline: var(--b-s);
+    .b-header[data-crumbs] .refresh-time {
+      display: none;
+    }
+  }
+
+  @media (max-width: 767.98px) {
+    .sm-nav .page-refresh .b-button {
+      --b-button-h: 44px;
+      width: 44px;
+      min-height: 44px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    .sm-nav .refresh-time {
+      display: none;
+    }
+  }
+
+  @media (max-width: 767.98px) {
+    :is(.b-header, .sm-nav) .page-refresh .b-button-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   }
 
@@ -194,7 +292,7 @@
   }
 
   .request-result[data-result="ok"] {
-    color: var(--px-color-ok);
+    color: var(--px-color-success);
   }
 
   .request-result[data-result="failed"],
@@ -611,11 +709,11 @@
   }
 
   .connection-value[data-copied="copied"] {
-    border-color: color-mix(in srgb, var(--px-color-ok) 55%, var(--px-color-input-border));
+    border-color: color-mix(in srgb, var(--px-color-success) 55%, var(--px-color-input-border));
   }
 
   .connection-value[data-copied="copied"] .b-button [data-part="icon"] {
-    color: var(--px-color-ok);
+    color: var(--px-color-success);
   }
 
   .connection-value[data-masked] {
@@ -682,7 +780,7 @@
   }
 
   .tool-chip[data-state="configured"] [data-part="icon"] {
-    color: var(--px-color-ok);
+    color: var(--px-color-success);
   }
 
   .tool-chip[data-state="not-configured"] {

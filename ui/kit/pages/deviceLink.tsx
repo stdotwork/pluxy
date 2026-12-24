@@ -781,7 +781,7 @@ function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: s
   const act = useLinkRun(props.reload);
   const l = props.link;
   const home = homeName(l.home);
-  const accounts = useLoad(api.accounts);
+  const accounts = useLoad("accounts", api.accounts);
   useCoreEvents(ACCOUNT_EVENTS, () => accounts.reload());
   const shared = accounts.data?.accounts.filter((a) => a.source === "home").length ?? 0;
   const connection = l.connection ?? "offline";

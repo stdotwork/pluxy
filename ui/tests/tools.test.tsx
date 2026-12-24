@@ -8,6 +8,7 @@ import { ROW_NOTE_MS, Steps, type ToolsOptions, ToolsPage, useMadeKeys } from ".
 import { agentToolsOf, toolKeyName } from "../kit/pages/tools.helpers";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, fakeWindow, mountIn, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 
 afterEach(() => {
   restoreDom();
@@ -475,13 +476,18 @@ test("a pluxy that never scanned is asked to scan once", async () => {
 test("Refresh scans again, then reads the keys and the week's use again, and tells the host", async () => {
   let told = 0;
   const w = world();
-  const m = await w.mount(<ToolsPage options={{ onRefresh: () => told++ }} />);
+  const m = await w.mount(
+    <RefreshFrame>
+      <ToolsPage options={{ onRefresh: () => told++ }} />
+    </RefreshFrame>,
+  );
   const before = w.calls.length;
   await press(buttonIn(m.root, "Refresh"));
   const after = w.calls.slice(before).map((c) => `${c.method} ${c.path}`);
   expect(after).toContain("POST /setup/scan");
   expect(after).toContain("GET /client-keys");
   expect(after.some((c) => c.startsWith("GET /usage"))).toBe(true);
+  for (let i = 0; i < 100 && told === 0; i++) await Bun.sleep(10);
   expect(told).toBe(1);
 });
 

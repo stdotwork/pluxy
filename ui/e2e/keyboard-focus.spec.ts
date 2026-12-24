@@ -106,6 +106,7 @@ test("Tab goes through the frame in reading order: the places, the extension pag
     "Settings",
     "Sidebar width",
     "Add an account",
+    "Refresh",
   ]);
   expect(await page.evaluate(() => document.activeElement?.closest("main") !== null)).toBe(true);
 });

@@ -24,6 +24,7 @@ import { ExtMark, KindChips, PackageState, ShelfHead, stateOf, TrustBadge } from
 import { Icon } from "../icons";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -411,6 +412,7 @@ function useAddress(): [Address, (a: Address) => void] {
 }
 
 export function ExtensionsPage() {
+  usePageRefresh();
   const { api, extensionsChanged } = useKit();
   const { reads, run, again } = useRound<Round>(
     { packages: api.packages, updates: api.updates },
@@ -418,8 +420,8 @@ export function ExtensionsPage() {
     false,
   );
   const updatesHead = useUpdatesHead(reads.updates.data, again);
-  const registries = useLoad(api.registries);
-  const status = useLoad(api.status);
+  const registries = useLoad("registries", api.registries);
+  const status = useLoad("status", api.status);
   const [address, setAddress] = useAddress();
   const [adding, setAdding] = useState(false);
   const starting = (reads.packages.data?.packages ?? []).some((p) => p.state === "starting");
@@ -492,7 +494,7 @@ export function ExtensionsPage() {
   return (
     <>
       {head}
-      <RoundNotice reads={[reads.packages, reads.updates]} unread={[]} ids={[]} onRetry={run} />
+      <RoundNotice reads={reads} unread={[]} ids={[]} onRetry={run} />
       <div class="ext-page" data-part="ext-page">
         {status.data?.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
         <div class="ext-top">
