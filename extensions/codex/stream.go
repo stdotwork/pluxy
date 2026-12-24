@@ -77,7 +77,12 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 	}
 	b := holdBootstrap(out)
 	dec := &repairingDecoder{StreamDecoder: openairesponses.NewStreamDecoder(), rep: rep}
-	return b.end(sdk.RelayStream(ctx, body, b, dec, sdk.ReportLosses(rep.req.BodyReachesClient(llm.FormatOpenAIResponses, true))))
+	return b.end(sdk.RelayStream(ctx, bufferedBody{body, resp.Body}, b, dec, sdk.ReportLosses(rep.req.BodyReachesClient(llm.FormatOpenAIResponses, true))))
+}
+
+type bufferedBody struct {
+	io.Reader
+	io.Closer
 }
 
 func completeReply(contentType string, body *bufio.Reader) bool {

@@ -131,3 +131,14 @@ func TestRelayReadsAHeaderlessCompleteJSONReply(t *testing.T) {
 		t.Errorf("text %q, want Hello from the complete JSON reply; events %+v", text, evs)
 	}
 }
+
+func TestStreamIsReadToItsEndSoItsConnectionServesTheNextTurn(t *testing.T) {
+	body := strings.NewReader("data: " + createdFrame + "\n\ndata: " + completedFrame + "\n\n" + strings.Repeat(": padding\n\n", 1000))
+	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(body)}
+	if err := relay(context.Background(), resp, &collected{}, newRepairs()); err != nil {
+		t.Fatal(err)
+	}
+	if left := body.Len(); left != 0 {
+		t.Errorf("%d bytes after the reply's end were left unread, so net/http closes the connection", left)
+	}
+}
