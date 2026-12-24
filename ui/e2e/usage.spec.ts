@@ -272,7 +272,7 @@ test("Usage adds the requests up, by range and by name; a name filters, and its 
   await signIn(page, core);
   await goTo(page, "Usage");
   await expect(page.locator(".usage-figures")).toContainText(/\d+ requests · \d+(\.\d)?% succeeded/);
-  const bars = page.locator('[data-part="usage-chart"] svg g[role="img"]');
+  const bars = page.locator('[data-part="usage-chart"] .chart-bar');
   await expect(bars).toHaveCount(8);
   await page.getByRole("radio", { name: "30 days", exact: true }).check();
   await expect(bars).toHaveCount(31);
@@ -349,7 +349,7 @@ test("the Usage tiles are the chart's tabs: the chart shows the figure that is c
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/usage`);
   const tiles = page.locator('[data-part="usage-tiles"]');
-  const bars = page.locator('[data-part="usage-chart"] svg g[role="img"]');
+  const bars = page.locator('[data-part="usage-chart"] .chart-bar');
   await expect(bars).toHaveCount(8);
   await expect(tiles.getByRole("radio", { name: /^Requests/ })).toBeChecked();
   await expect(bars.last()).toHaveAttribute("aria-label", /: \d+ requests?, \d+ failed$/);
@@ -516,8 +516,8 @@ test("the Usage chart keeps one bar in the tab order after switching to a shorte
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/usage`);
-  const bars = page.locator('[data-part="usage-chart"] svg g[role="img"]');
-  const tabbable = page.locator('[data-part="usage-chart"] svg g[role="img"][tabindex="0"]');
+  const bars = page.locator('[data-part="usage-chart"] .chart-bar');
+  const tabbable = page.locator('[data-part="usage-chart"] .chart-bar[tabindex="0"]');
   await page.getByRole("radio", { name: "30 days", exact: true }).check();
   await expect(bars).toHaveCount(31);
   await expect(tabbable).toHaveCount(1);

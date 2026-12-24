@@ -9,9 +9,13 @@ import { exactMoney, money } from "../parts/cost";
 import { useNewestRead, usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
+import { daysFrom, formatTime } from "../time";
 import { type Loaded, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import {
   type Bar,
+  dayFrom,
+  daySpan,
+  dayValue,
   figuresOf,
   hotspotOf,
   hourBars,
@@ -44,7 +48,14 @@ const t = strings("usage", {
   d30: "30 days",
   loading: "Adding up requests…",
   failed: "Could not add up the requests.",
-  none: "No requests in the last {range}.",
+  inLast: "in the last {range}",
+  day: "Day",
+  today: "Today",
+  yesterday: "Yesterday",
+  onToday: "today",
+  onYesterday: "yesterday",
+  onDay: "on {day}",
+  none: "No requests {when}.",
   noneText: "Send a request through pluxy to see token counts and costs here.",
   connect: "Connect a tool",
   by: "By",
@@ -124,6 +135,15 @@ const sharePercent = (part: number, total: number) => {
 };
 
 const rangeWord = (range: Range) => (range === "24h" ? t("h24") : range === "7d" ? t("d7") : t("d30"));
+
+function dayWords(day: Date): { name: string; when: string } {
+  const ago = daysFrom(day, Date.now());
+  if (ago === 0) return { name: t("today"), when: t("onToday") };
+  if (ago === -1) return { name: t("yesterday"), when: t("onYesterday") };
+  const name = formatTime(day, "day");
+  return { name, when: t("onDay", { day: name }) };
+}
+
 const kindWord = (filter: Picked) =>
   filter === "provider"
     ? t("provider")
@@ -519,7 +539,7 @@ export function UsagePage() {
   usePageRefresh();
   const [address, setAddress] = useAddressQuery("usage");
   const [range, setRange] = useState<Range>("7d");
-  const [chosenBy, setBy] = useState<By>("keys");
+  const [chosenBy, setBy] = useState<By>();
   const [all, setAll] = useState(false);
   const [metric, setMetric] = useState<Metric>("requests");
   const accounts = useLoad("accounts", api.accounts);
@@ -528,12 +548,25 @@ export function UsagePage() {
   const picked = PICKED.find((k) => address.get(k));
   const value = picked ? (address.get(picked) ?? "") : "";
   const filterQuery = picked ? `&${picked}=${encodeURIComponent(value)}` : "";
-  const summary = useSummary(`since=${encodeURIComponent(usageSince(range))}&bucket=1h${filterQuery}`);
+  const day = dayFrom(address.get("day"));
+  const span = day ? daySpan(day) : { since: usageSince(range) };
+  const summary = useSummary(`${new URLSearchParams(span)}&bucket=1h${filterQuery}`);
+  const words = day ? dayWords(day) : undefined;
+  const when = words?.when ?? t("inLast", { range: rangeWord(range) });
+  const dayChip = useRef<HTMLSpanElement>(null);
+  const shownDay = day?.getTime();
+  const dayBefore = useRef(shownDay);
+  useEffect(() => {
+    if (shownDay !== undefined && shownDay !== dayBefore.current)
+      dayChip.current?.querySelector("button")?.focus({ preventScroll: true });
+    dayBefore.current = shownDay;
+  }, [shownDay]);
   const historyShown = useRef(false);
   if (summary.phase !== "loading") historyShown.current = true;
   const u = summary.data;
   const devices = u?.devices ?? [];
-  const by = breakdowns(devices).some((b) => b.value === chosenBy) ? chosenBy : "keys";
+  const by =
+    breakdowns(devices).find((b) => b.value === chosenBy)?.value ?? (picked === "key" ? "accounts" : "keys");
 
   const nameOf = (filter: Picked, name: string, label?: string) =>
     filter === "provider"
@@ -550,9 +583,17 @@ export function UsagePage() {
     accounts.reload();
     keys.reload();
   };
-  const filterTo = (filter: Picked, name: string) => setAddress(queryOf({ ...NO_FILTERS, [filter]: name }));
+  const addressOf = (filter: string, shown = day) =>
+    [filter, shown && `day=${dayValue(shown)}`].filter(Boolean).join("&");
+  const picking = picked ? queryOf({ ...NO_FILTERS, [picked]: value }) : "";
+  const filterTo = (filter: Picked, name: string) => {
+    setAddress(addressOf(queryOf({ ...NO_FILTERS, [filter]: name })));
+    setBy(undefined);
+  };
+  const clearFilter = () => setAddress(addressOf(""));
 
-  const bars: Bar[] = u ? (range === "24h" ? hourBars(u.series) : localDays(u.series, rangeDays(range))) : [];
+  const hourly = day !== undefined || range === "24h";
+  const bars: Bar[] = u ? (hourly ? hourBars(u.series) : localDays(u.series, rangeDays(range))) : [];
   const figures = u?.enabled ? figuresOf(u, timeTaken) : "";
   const oldest = u?.oldest ? new Date(u.oldest) : undefined;
   const hotspot = u ? hotspotOf(u) : undefined;
@@ -569,7 +610,10 @@ export function UsagePage() {
             { value: "7d", label: t("d7") },
             { value: "30d", label: t("d30") },
           ]}
-          onChange={setRange}
+          onChange={(next) => {
+            setRange(next);
+            setAddress(picking);
+          }}
         />
       </div>
     ),
@@ -586,28 +630,35 @@ export function UsagePage() {
   return (
     <div class="activity usage" data-part="activity">
       {head}
-      {picked && (
+      {(picked || words) && (
         <div class="usage-filter">
+          {words && (
+            <span ref={dayChip}>
+              <FilterChip
+                part="usage-chip"
+                kind={t("day")}
+                name={words.name}
+                onRemove={() => setAddress(picking)}
+              />
+            </span>
+          )}
           {picked && (
             <>
               {picked === "device" && u && devices.length === 0 ? (
-                <EmptyDeviceFilter id={value} onRemove={() => setAddress("")} />
+                <EmptyDeviceFilter id={value} onRemove={clearFilter} />
               ) : (
                 <FilterChip
                   part="usage-chip"
                   kind={kindWord(picked)}
                   name={nameOf(picked, value)}
-                  onRemove={() => setAddress("")}
+                  onRemove={clearFilter}
                 />
               )}
-              <LinkButton
-                size="small"
-                variant="ghost"
-                icon="arrowUpRight"
-                href={`#/requests?${queryOf({ ...NO_FILTERS, [picked]: value })}`}
-              >
-                {t("seeThese")}
-              </LinkButton>
+              {!day && (
+                <LinkButton size="small" variant="ghost" icon="arrowUpRight" href={`#/requests?${picking}`}>
+                  {t("seeThese")}
+                </LinkButton>
+              )}
             </>
           )}
         </div>
@@ -629,7 +680,7 @@ export function UsagePage() {
           empty={
             <Empty
               icon="usage"
-              question={t("none", { range: rangeWord(range) })}
+              question={t("none", { when })}
               sentence={t("noneText")}
               actions={
                 <LinkButton icon="plug" href="#/tools" size="small">
@@ -645,8 +696,9 @@ export function UsagePage() {
                 <UsageTiles bars={bars} oldest={oldest} u={data} metric={metric} onMetric={setMetric} />
                 <UsageChart
                   bars={bars}
-                  unit={range === "24h" ? "hour" : "day"}
-                  range={rangeWord(range)}
+                  unit={hourly ? "hour" : "day"}
+                  when={when}
+                  dayHref={hourly ? undefined : (to) => `#/usage?${addressOf(picking, to)}`}
                   metric={metric}
                   noPrice={unpricedOnly(data)}
                 />
@@ -657,14 +709,16 @@ export function UsagePage() {
                 <div class="usage-hotspot">
                   <Icon name="alertCircle" size={16} />
                   <p>{hotspot.text}</p>
-                  <LinkButton
-                    size="small"
-                    variant="ghost"
-                    icon="arrowUpRight"
-                    href={`#/requests?${queryOf({ ...NO_FILTERS, failed: true, model: hotspot.model })}`}
-                  >
-                    {t("seeThem")}
-                  </LinkButton>
+                  {!day && (
+                    <LinkButton
+                      size="small"
+                      variant="ghost"
+                      icon="arrowUpRight"
+                      href={`#/requests?${queryOf({ ...NO_FILTERS, failed: true, model: hotspot.model })}`}
+                    >
+                      {t("seeThem")}
+                    </LinkButton>
+                  )}
                 </div>
               )}
               <Breakdown

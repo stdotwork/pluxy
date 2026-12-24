@@ -505,6 +505,26 @@ export function rangeStart(range: Range, now = new Date()): Date {
   return new Date(now.getTime() - hours * 3_600_000);
 }
 
+const two = (n: number) => String(n).padStart(2, "0");
+
+export const dayValue = (day: Date): string =>
+  `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+
+export function dayFrom(value: string | null, now = new Date()): Date | undefined {
+  const [year, month, date] = (value ?? "").split("-").map(Number);
+  if (!year || !month || !date) return undefined;
+  const day = new Date(year, month - 1, date);
+  return dayValue(day) === value && day <= now ? day : undefined;
+}
+
+const HOUR_MS = 3_600_000;
+const wholeHour = (at: Date) => new Date(Math.ceil(at.getTime() / HOUR_MS) * HOUR_MS).toISOString();
+
+export const daySpan = (day: Date): { since: string; until: string } => ({
+  since: wholeHour(day),
+  until: wholeHour(new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)),
+});
+
 export interface Bar {
   start: Date;
   requests: number;
