@@ -95,6 +95,12 @@ export interface CodeProgress {
   arrived: Device[];
 }
 
+const newSince = (before: readonly Device[]) => (d: Device) =>
+  !before.some((was) => was.id === d.id && was.linked_at === d.linked_at);
+
+export const approvedSince = (devices: readonly Device[], before: readonly Device[]): Device[] =>
+  devices.filter((d) => !d.code && newSince(before)(d));
+
 export function codeProgress(
   code: JoinCode,
   reply: Pick<DevicesReply, "devices" | "codes">,
@@ -106,9 +112,7 @@ export function codeProgress(
   return {
     live: listed !== undefined || (!wasListed && joined < code.computers),
     joined,
-    arrived: reply.devices.filter((d) =>
-      d.code ? d.code === code.id : !before.some((was) => was.id === d.id && was.linked_at === d.linked_at),
-    ),
+    arrived: reply.devices.filter((d) => (d.code ? d.code === code.id : newSince(before)(d))),
   };
 }
 

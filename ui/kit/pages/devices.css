@@ -63,6 +63,12 @@
     text-align: center;
   }
 
+  .devices-pair:focus-visible {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+    outline-offset: -2px;
+  }
+
   .devices-pair > div {
     display: grid;
     justify-items: center;
@@ -518,6 +524,7 @@
 
   .devices-link-state {
     margin: 0;
+    scroll-margin-block: calc(var(--s) * 4);
   }
 
   .devices-link-state:not(:empty) {

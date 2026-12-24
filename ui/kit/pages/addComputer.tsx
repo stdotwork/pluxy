@@ -15,6 +15,7 @@ import { ConfirmButton, Notice, Time, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
 import { CopyButton } from "./copyButton";
 import {
+  approvedSince,
   codeProgress,
   joinCommand,
   type LinkAddress,
@@ -98,6 +99,7 @@ const LASTS = [
 type Lasts = (typeof LASTS)[number][0];
 
 const FIRST_CONTROL = {
+  making: "input, .actions button",
   several: "input",
   command: '[data-part="copy-button"]',
   linked: ".actions button",
@@ -117,8 +119,16 @@ type Step =
   | { kind: "linked"; devices: Device[] }
   | { kind: "ended"; computers: number; joined: number };
 
-function stepOf(made: Made | undefined, devices: DevicesReply, listed: boolean): Step {
-  if (!made) return { kind: "making" };
+function stepOf(
+  made: Made | undefined,
+  devices: DevicesReply,
+  listed: boolean,
+  before: readonly Device[],
+): Step {
+  if (!made) {
+    const approved = approvedSince(devices.devices, before);
+    return approved.length > 0 ? { kind: "linked", devices: approved } : { kind: "making" };
+  }
   const { live, joined, arrived } = codeProgress(made.code, devices, made.before, listed);
   const { computers } = made.code;
   if (computers === 1 && arrived.length > 0) return { kind: "linked", devices: arrived };
@@ -135,6 +145,7 @@ export function AddComputer(props: {
   const { devices, reload, close } = props;
   const address = linkAddress(host.address, devices);
   const [made, setMade] = useState<Made>();
+  const [before, setBefore] = useState(devices.devices);
   const [several, setSeveral] = useState(false);
   const [own, setOwn] = useState("");
   const [busy, setBusy] = useState(false);
@@ -176,20 +187,24 @@ export function AddComputer(props: {
   );
 
   if (devices.codes?.some((c) => c.id === made?.code.id)) listed.current = true;
-  const step: Step = several ? { kind: "several" } : stepOf(made, devices, listed.current);
+  const step: Step = several ? { kind: "several" } : stepOf(made, devices, listed.current, before);
   const spare = (devices.codes ?? []).filter(
     (c) =>
       madeHere.current.has(c.id) &&
       (c.id !== made?.code.id || (step.kind !== "command" && step.kind !== "several")),
   );
-  const addAnother = () =>
-    made && spare.some((c) => c.id === made.code.id) ? setMade({ ...made, before: devices.devices }) : make();
+  const addAnother = () => {
+    if (made && spare.some((c) => c.id === made.code.id))
+      return setMade({ ...made, before: devices.devices });
+    if (!made && address.kind === "closed") return setBefore(devices.devices);
+    return make();
+  };
 
   useEffect(() => {
     const at = box.current;
-    if (!at || step.kind === "making" || at.contains(document.activeElement)) return;
+    if (!at || at.contains(document.activeElement)) return;
     at.querySelector<HTMLElement>(FIRST_CONTROL[step.kind])?.focus();
-  }, [step.kind, made?.code.id, spare.length]);
+  }, [step.kind, made?.code.id, spare.length, devices.requests.length]);
 
   const body = () => {
     switch (step.kind) {
