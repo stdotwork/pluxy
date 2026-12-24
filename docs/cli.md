@@ -1006,7 +1006,7 @@ on this computer and may be kept in the shell's history.
 
 ### `pluxy account login <id>`
 
-Sign in to an account again, following the sign-in as account add does. On an account with a move to the home pending, the new sign-in cancels the move and says so: the account stays this pluxy's own and refreshes here.
+Sign in to an account again, following the sign-in as account add does. On an account with a move to the home pending, the new sign-in cancels that move and says so. It does not take back a copy the home already took, and a later move sends the new sign-in there too.
 
 | Flag | What it does |
 | --- | --- |
