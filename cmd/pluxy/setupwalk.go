@@ -545,6 +545,10 @@ func (w *setupWalk) linkStep() error {
 		if err == nil || w.stops(err) {
 			return err
 		}
+		if errors.As(err, new(afterLinkError)) {
+			printCLIError(w.x.stderr, false, nil, nil, w.x.target, err)
+			return nil
+		}
 		printError(w.x.stderr, false, err)
 	}
 }

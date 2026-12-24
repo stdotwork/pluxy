@@ -95,7 +95,7 @@ func deviceCommands() []command {
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.linkName, "name", "", "the name the home shows for this computer (default: its host name)")
 				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on the home; pluxy link status shows the result")
-				fs.StringVar(&o.moveAccounts, "move-accounts", "", "which accounts already here go to the home: all, none or IDs (id,id); without it you are asked on a terminal, and elsewhere they stay here")
+				fs.StringVar(&o.moveAccounts, "move-accounts", "", "which accounts already here go to the home: all, none or IDs (id,id), also on a pluxy linked already; without it you are asked on a terminal as you link, and elsewhere they stay here")
 			},
 			run: runLink},
 		{words: "link status", routes: []string{"GET /link"}, summary: "whether this pluxy is linked to a home, and its connection to it",
@@ -476,6 +476,9 @@ func runLink(x *invocation) error {
 		return linkTo(x, x.args[0])
 	}
 	if !x.prompts() {
+		if x.opts.moveAccounts != "" {
+			return usageError{"--move-accounts needs your home's address or a join code: without a terminal to ask on, pluxy link alone only lists the homes it finds"}
+		}
 		return listHomes(x)
 	}
 	address, err := chooseHome(x, x.asker())
@@ -696,11 +699,13 @@ func linkTo(x *invocation, address string) error {
 		return err
 	}
 	if s.State == management.LinkLinked && !strings.HasPrefix(strings.TrimSpace(address), management.JoinCodePrefix) {
-		if x.json {
-			return x.writeBody(body)
+		if !x.json {
+			x.printf("still linked to your home, %s, which this pluxy now knows at %s\n", x.cell(s.Home.Name), address)
 		}
-		x.printf("still linked to your home, %s, which this pluxy now knows at %s\n", x.cell(s.Home.Name), address)
-		return nil
+		if x.opts.moveAccounts == "" {
+			return x.showLink(body)
+		}
+		return x.settleAccounts(s, body)
 	}
 	if s.State == management.LinkWaiting {
 		home := "the home"
@@ -742,126 +747,10 @@ func linkTo(x *invocation, address string) error {
 		}
 		return errors.New(msg)
 	}
-	return x.linked(s, body)
-}
-
-func (x *invocation) linked(s management.LinkStatus, body []byte) error {
 	if !x.json {
 		x.printf("linked to your home, %s\n", x.cell(s.Home.Name))
 	}
-	give, err := x.accountsToGive(s.AccountsHere)
-	if err != nil {
-		return err
-	}
-	for _, a := range give {
-		only := false
-		if _, err := x.client.Call(x.ctx, http.MethodPatch, accountPath(a.ID), nil, management.AccountPatch{OnlyHere: &only}, nil); err != nil {
-			return fmt.Errorf("this pluxy is linked, but account %s stays here: %w", x.errCell(accountShown(a.ID, a.Name)), err)
-		}
-	}
-	if x.json {
-		if len(give) > 0 {
-			if body, err = x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, nil); err != nil {
-				return err
-			}
-		}
-		return x.writeBody(body)
-	}
-	if len(give) > 0 {
-		x.printf("%s to your home now: pluxy link status shows any that could not\n", countOf(len(give), "account goes", "accounts go"))
-	}
-	return nil
-}
-
-func checkMoveAccounts(x *invocation) error {
-	want := x.opts.moveAccounts
-	if want == "" || want == "none" {
-		return nil
-	}
-	if x.opts.noWait {
-		return usageError{"--move-accounts needs the link to be answered, which --no-wait does not wait for: once linked, run pluxy account set <id> only_here=false for each account to give to the home"}
-	}
-	if want == "all" {
-		return nil
-	}
-	var r management.AccountsReply
-	if _, err := x.client.Call(x.ctx, http.MethodGet, "/accounts", nil, nil, &r); err != nil {
-		return err
-	}
-	for _, id := range strings.Split(want, ",") {
-		if !slices.ContainsFunc(r.Accounts, func(a management.Account) bool { return a.ID == id && a.Source == "login" }) {
-			return usageError{fmt.Sprintf("--move-accounts names %q, which is not an account signed in on this computer: give all, none or IDs pluxy account list shows, as in id,id", id)}
-		}
-	}
-	return nil
-}
-
-func (x *invocation) accountsToGive(here []management.AccountHere) ([]management.AccountHere, error) {
-	here = slices.DeleteFunc(slices.Clone(here), func(a management.AccountHere) bool { return !a.OnlyHere })
-	want := x.opts.moveAccounts
-	switch {
-	case len(here) == 0 || want == "none":
-		return nil, nil
-	case want == "all":
-		return here, nil
-	case want != "":
-		ids := strings.Split(want, ",")
-		return slices.DeleteFunc(here, func(a management.AccountHere) bool { return !slices.Contains(ids, a.ID) }), nil
-	case !x.prompts():
-		x.eprintf("%s only: %s. To give one to your home, which lends it to your other computers, run: pluxy account set <id> only_here=false\n",
-			countOf(len(here), "account stays on this computer", "accounts stay on this computer"), joinNames(accountsNamed(x.errCell, here)))
-		return nil, nil
-	}
-	x.eprintf("this computer already has accounts of its own:\n")
-	for i, name := range accountsNamed(x.errCell, here) {
-		x.eprintf("  %d. %s\n", i+1, name)
-	}
-	x.eprintf("your home can take them: it then renews them and lends them to this computer and your others\n")
-	for {
-		a, err := x.asker()("Which ones? [all, none, or numbers such as 1,3] (none): ")
-		if x.ctx.Err() != nil {
-			return nil, errors.New("stopped: this pluxy is linked, and its accounts stay on this computer: pluxy account set <id> only_here=false gives one to your home")
-		}
-		if err != nil {
-			return nil, nil
-		}
-		if picked, ok := pickAccounts(a, here); ok {
-			return picked, nil
-		}
-		x.eprintf("Answer all, none, or numbers from 1 to %d.\n", len(here))
-	}
-}
-
-func pickAccounts(answer string, from []management.AccountHere) ([]management.AccountHere, bool) {
-	switch strings.ToLower(answer) {
-	case "", "none", "no", "n":
-		return nil, true
-	case "all", "yes", "y":
-		return from, true
-	}
-	picked := map[int]bool{}
-	for _, word := range strings.FieldsFunc(answer, func(r rune) bool { return r == ',' || r == ' ' }) {
-		n, err := strconv.Atoi(word)
-		if err != nil || n < 1 || n > len(from) {
-			return nil, false
-		}
-		picked[n-1] = true
-	}
-	var out []management.AccountHere
-	for i, a := range from {
-		if picked[i] {
-			out = append(out, a)
-		}
-	}
-	return out, true
-}
-
-func accountsNamed(show func(string) string, list []management.AccountHere) []string {
-	var out []string
-	for _, a := range list {
-		out = append(out, show(accountShown(a.ID, a.Name)))
-	}
-	return out
+	return x.settleAccounts(s, body)
 }
 
 func printAccountsHere(x *invocation, here []management.AccountHere) {

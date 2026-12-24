@@ -5,6 +5,8 @@ package e2e
 import (
 	"net"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +63,7 @@ func TestLinkAsksWhichAccountsTheHomeGets(t *testing.T) {
 	r.send("3\n")
 	r.expect(`Answer all, none, or numbers from 1 to 2`)
 	r.send("2\n")
-	r.expect(`1 account goes to your home now`)
+	r.expect(`your home has this account now: .*b-given`)
 	r.exitsWith(0)
 	lendsBack(t, home, dev, "b-given")
 	if got := dev.sources(t)["a-kept"]; got != "login" {
@@ -79,9 +81,8 @@ func TestLinkTakesTheFirstChoiceTypedAfterTheHomeWasReadFromTheTerminal(t *testi
 	r.expect(whichOnes)
 	r.send("2\n")
 	r.exitsWith(0)
-	lendsBack(t, home, dev, "b-given")
-	if got := dev.sources(t)["a-kept"]; got != "login" {
-		t.Fatalf("the account the person kept is %q, want this computer's own", got)
+	if got := dev.sources(t); got["b-given"] != "home" || got["a-kept"] != "login" {
+		t.Fatalf("the device's accounts once pluxy link ended: %v, want b-given lent by the home and a-kept its own", got)
 	}
 }
 
@@ -140,7 +141,10 @@ func lanHomeAndDevice(t *testing.T) (home, dev linkCore, fake *tailscaletest.Fak
 func TestAnAccountTheTransportKeepsHereSaysTheWholeFixAndGoesWhenAskedAgain(t *testing.T) {
 	t.Parallel()
 	home, dev, fake, ip := lanHomeAndDevice(t)
-	linkDeviceAt(t, home, dev, home.base, "--move-accounts", "mine")
+	linkDeviceAt(t, home, dev, home.base)
+	if r := dev.cli(t, "account", "set", "mine", "only_here=false"); r.code != 0 {
+		t.Fatalf("pluxy account set only_here=false: %+v", r)
+	}
 	within(t, 30*time.Second, "pluxy link status says all of what would fix it", func() bool {
 		return strings.Contains(dev.cli(t, "link", "status").stdout, "elsewhere, link to the home's https:// address")
 	})
@@ -156,4 +160,63 @@ func TestAnAccountTheTransportKeepsHereSaysTheWholeFixAndGoesWhenAskedAgain(t *t
 		return dev.sources(t)["mine"] == "home"
 	})
 	lendsBack(t, home, dev, "mine")
+}
+
+func TestLinkOverPlainHTTPSaysWhyAChosenAccountStaysAndTakesItOnARetry(t *testing.T) {
+	t.Parallel()
+	home, dev, fake, ip := lanHomeAndDevice(t)
+	r := onTerminal(t, append(os.Environ(), dev.env...), "link", home.base)
+	approveShown(t, home, r)
+	r.expect(whichOnes)
+	r.send("all\n")
+	r.expect(`(?s)account [^\n]*mine[^\n]* stays on this computer: .*link to the home's https:// address`)
+	r.exitsWith(6)
+	if strings.Contains(r.text(), "your home has") || strings.Contains(r.text(), "goes to your home now") {
+		t.Errorf("pluxy link claims a move its transport refused:\n%s", r.text())
+	}
+	if got := home.sources(t); len(got) != 0 {
+		t.Fatalf("the home holds %v after a move plain http must refuse", got)
+	}
+	if a := dev.account(t, "mine"); a.Source != "login" || !a.Refreshable || a.Moving != nil {
+		t.Fatalf("the refused account is %+v, want this device's own, renewed here", a)
+	}
+	if s := dev.cli(t, "link", "status"); !strings.Contains(s.stdout, "elsewhere, link to the home's https:// address") {
+		t.Errorf("pluxy link status cuts off what would fix it:\n%s", s.stdout)
+	}
+
+	again := dev.cli(t, "link", home.base, "--move-accounts", "all")
+	if again.code != 6 || !strings.Contains(again.stdout, "still linked to your home") || !strings.Contains(again.stderr, "https:// address") {
+		t.Fatalf("a retry over the same address: %+v, want exit 6, the link kept and why", again)
+	}
+	asJSON := dev.cli(t, "link", home.base, "--move-accounts", "all", "--json")
+	if asJSON.code != 6 || !strings.Contains(asJSON.stdout, `"accounts_here"`) || !strings.Contains(asJSON.stderr, `"code":"conflict"`) {
+		t.Fatalf("the same with --json: %+v, want exit 6, the link's status and an error object", asJSON)
+	}
+
+	fake.Set(tailscaletest.State{Status: tailscaletest.Running("desk", "tail.example", false).WithPeer("homebox", "linux", true, ip)})
+	within(t, 60*time.Second, "a retry gives the account once Tailscale encrypts the home's address", func() bool {
+		return dev.cli(t, "link", home.base, "--move-accounts", "mine").code == 0
+	})
+	lendsBack(t, home, dev, "mine")
+	if done := dev.cli(t, "link", home.base, "--move-accounts", "mine"); done.code != 0 || !strings.Contains(done.stdout, "your home has this account now") {
+		t.Fatalf("a retry after the account went: %+v, want exit 0 saying the home has it", done)
+	}
+}
+
+func TestLinkingAgainGivesTheAccountsTheCommandNames(t *testing.T) {
+	t.Parallel()
+	home, dev := homeAndDeviceWithAccounts(t, "given", "kept")
+	linkDeviceAt(t, home, dev, home.base)
+	plain := dev.cli(t, "link", home.base)
+	if plain.code != 0 || !strings.Contains(plain.stdout, "still linked to your home") || dev.sources(t)["given"] != "login" {
+		t.Fatalf("linking again with no choice: %+v, want the link and the accounts as they were", plain)
+	}
+	r := dev.cli(t, "link", home.base, "--move-accounts", "given")
+	if r.code != 0 || !regexp.MustCompile(`your home has this account now: .*given`).MatchString(r.stdout) {
+		t.Fatalf("linking again with --move-accounts given: %+v, want exit 0 and the account given", r)
+	}
+	lendsBack(t, home, dev, "given")
+	if here := dev.linkStatus(t).AccountsHere; len(here) != 1 || !slices.ContainsFunc(here, func(a mgmt.AccountHere) bool { return a.ID == "kept" && a.OnlyHere }) {
+		t.Fatalf("accounts this computer holds itself: %+v, want only kept", here)
+	}
 }

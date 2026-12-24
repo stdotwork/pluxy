@@ -131,8 +131,8 @@ command exits 5 and says to start core or to give a key with `--key` or `PLUXY_M
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
 | 5 | Not found: a 404 (an ID, name or package core does not have; a coding tool it does not know), `route` for a model no account serves, `pluxy ext run` of a command its package does not have, or a command with no key to send: no config file to read, a config whose key the command does not send to that address (not on this computer), or a config that holds only a hash of the key and no local key beside it that the command may use. |
-| 6 | Core refused a change (409, 412 or 422) from a command that changes something (a command that only reads exits 1 for the same refusal), `pluxy init` found the config file already there, or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
-| 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
+| 6 | Core refused a change (409, 412 or 422) from a command that changes something (a command that only reads exits 1 for the same refusal), `pluxy init` found the config file already there, or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. Also `pluxy link` when an account it was to give to the home stays here: the link itself is made. |
+| 7 | Waiting: a sign-in needs a browser or a code and `--no-wait` was given, `pluxy link --no-wait` asked the home, or `pluxy link` made the link and the home has not confirmed an account it was given yet. |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended the command. It prints nothing more, except a note on what to do next where there is one (a sign-in cancelled, `pluxy setup` to carry on), and with `--json` nothing at all. |
 
 An extension command's own exit code (0 to 255) is the code pluxy exits with, so it can be any of the
@@ -154,7 +154,7 @@ With `--json` the `code` of an error is one of:
 | `conflict`, `in_config`, `refused`, `unserved`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change, or `pluxy init` found its file already there (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
 | `logging_off` | File logging is off (`pluxy log show`, `pluxy log clear`) |
 | `unreachable` | No core answered (exit 3) |
-| `waiting` | A sign-in waits for a person (exit 7) |
+| `waiting` | A sign-in or a link request waits for a person, or an account is still on its way to the home (exit 7) |
 | `failed` | Anything else pluxy ran into (exit 1), and a reply that is not core's error object, such as a proxy's HTML page (the exit code then follows its HTTP status) |
 
 Any other code is core's own, as [the management API](management-api.md#rules-every-call-follows)
@@ -1216,13 +1216,22 @@ the home does not know it. On a pluxy linked to that home already, the code is n
 
 On a pluxy linked already, the address is its home's new one: when the pluxy there is that home, the
 link stays and nothing is approved again, and the command exits 0. Another pluxy's address changes
-nothing and exits 6; `pluxy unlink` comes first to link to another home. `--name` does nothing then.
+nothing and exits 6; `pluxy unlink` comes first to link to another home. `--name` does nothing then,
+and nothing is asked about accounts, but `--move-accounts` gives the ones it names, so the same
+command can be run again for an account that could not go the first time.
 
 Accounts that were on this computer already stay its own unless you say so. On a terminal the command
 lists them once linked and asks which to give to the home, none by default; without one, or with
 `--json`, `--move-accounts` says it, and without the flag they stay and the command names them on
 standard error. The home then renews the ones it was given and lends them to this computer and your
 others ([link.md](link.md#moving-a-sign-in-to-the-home)). An account added later goes by itself.
+
+The command waits, at most 30 seconds, to see what becomes of the accounts it gives, and says which
+the home has now. It exits 6 when one stays on this computer, with why and what would fix it: over
+plain `http` on a home network, for example, the link works but no account goes, as a move sends the
+account's secret. It exits 7 when the home has not confirmed one in that time. The link stays either
+way, and `pluxy link status` shows the accounts still here. With `--json` it prints the link's status
+on standard output in both cases, and the error object on standard error.
 
 Without an address it looks for homes on the other machines the [network methods](#pluxy-network)
 see, such as your tailnet ([`GET /link/homes`](management-api.md#devices-and-home-link); it can
@@ -1238,7 +1247,7 @@ and exits 0. On a home, or a pluxy linked or waiting already, it exits 6, as `GE
 
 | Flag | What it does |
 | --- | --- |
-| `--move-accounts <all, none or id,id>` | what happens to the accounts already on this computer once it is linked: `all` gives them to the home, `none` keeps them here, and account IDs give those. An ID that is not an account signed in here exits 2 before anything is asked of the home, and so does `--no-wait` with it |
+| `--move-accounts <all, none or id,id>` | what happens to the accounts already on this computer once it is linked: `all` gives them to the home, `none` keeps them here, and account IDs give those (one the home has already counts as given). An ID that is not an account here exits 2 before anything is asked of the home, and so do `--no-wait` with it and, without a terminal, no home's address or join code |
 | `--name <name>` | the name the home shows for this computer (default: its host name) |
 | `--no-wait` | print the match phrase and stop (exit 7), leaving the request to be answered on the home; `pluxy link status` shows the result |
 

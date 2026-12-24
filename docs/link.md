@@ -363,7 +363,7 @@ and every 10 minutes (every minute when the home was not reached). A turned-off 
 it is turned on.
 
 These stay the device's own until someone sends them: an account that was there before the device was
-linked (`pluxy link` asks which to give to the home, or takes `--move-accounts`), one brought by the CLIProxyAPI setup import, and, once the link ends, one that had not gone
+linked (`pluxy link` asks which to give to the home, or takes `--move-accounts`, and says which the home then has and why another stays), one brought by the CLIProxyAPI setup import, and, once the link ends, one that had not gone
 yet. Send one with `only_here=false`, or with `pluxy account move-to-home <account>` (or Move to home
 on the account's page in the panel), which moves it now and says how that went. `pluxy link status`
 lists them. When the home lends the same account too, `not_moved` says so: sending the device's leaves
