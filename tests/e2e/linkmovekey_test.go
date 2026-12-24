@@ -150,3 +150,50 @@ func TestSigningInWithANewKeyCancelsThePendingMoveAndSendsNothing(t *testing.T) 
 		})
 	}
 }
+
+func TestAKeyOfAMoveLeftPendingByUnlinkIsReplacedBySigningInAgain(t *testing.T) {
+	t.Parallel()
+	for name, c := range unconfirmedMoves {
+		t.Run(name, func(t *testing.T) {
+			k := pendingKeyMove(t, c.mode)
+			k.unlinkAndRefuseTheKey(t)
+			if r := runCLIStdin(t, k.dev.env, k.new+"\n", "account", "login", "mine", "--method", "api_key"); r.code != 0 {
+				t.Fatalf("signing in with the new key: %+v", r)
+			}
+			if m, _ := k.dev.moving(t, "mine"); m != nil || k.dev.storedKey(t, "mine") != k.new {
+				t.Errorf("after the new sign-in: moving %+v, holding the new key %v; want no move and the new key", m, k.dev.storedKey(t, "mine") == k.new)
+			}
+		})
+	}
+}
+
+func TestAKeyOfAMoveToAnOldHomeIsReplacedOnceLinkedToAnother(t *testing.T) {
+	t.Parallel()
+	k := pendingKeyMove(t, "cut")
+	k.unlinkAndRefuseTheKey(t)
+	other := startStoppableHome(t)
+	linkDevice(t, other.linkCore, k.dev.linkCore)
+	within(t, 10*time.Second, "the device is online with its new home", func() bool {
+		return k.dev.linkStatus(t).Connection == mgmt.ConnectionOnline
+	})
+	if r := runCLIStdin(t, k.dev.env, k.new+"\n", "account", "set", "mine", "api_key=-"); r.code != 0 {
+		t.Errorf("replacing the key once the old move is cancelled: %+v", r)
+	}
+	if k.dev.storedKey(t, "mine") != k.new || k.dev.sources(t)["mine"] != "login" || other.holds(t, k.old) || other.holds(t, k.new) {
+		t.Error("the new key is not on the device alone")
+	}
+}
+
+func (k keyMove) unlinkAndRefuseTheKey(t *testing.T) {
+	t.Helper()
+	if r := k.dev.cli(t, "unlink"); r.code != 0 {
+		t.Fatalf("pluxy unlink: %+v", r)
+	}
+	r := runCLIStdin(t, k.dev.env, k.new+"\n", "account", "set", "mine", "api_key=-")
+	if r.code == 0 || !strings.Contains(r.stderr, "no longer linked to that home") || !strings.Contains(r.stderr, "Sign in to the account again") || strings.Contains(r.stderr, "on the home") {
+		t.Errorf("replacing the key after unlinking: %+v; want it refused, saying to sign in again", r)
+	}
+	if k.dev.storedKey(t, "mine") != k.old {
+		t.Error("the refusal replaced the key")
+	}
+}

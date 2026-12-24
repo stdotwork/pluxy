@@ -15,6 +15,9 @@ const oldKey, newKey = "fake-old-key", "fake-new-key"
 func keyManager(t *testing.T) *Manager {
 	t.Helper()
 	m, _ := emptyManager(t, &fakeProvider{}, Options{})
+	if err := m.SetLeaseHome("home-1"); err != nil {
+		t.Fatal(err)
+	}
 	r := ownSignIn("mine", "")
 	r.Credential = protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: oldKey}
 	if _, err := m.Create(r); err != nil {

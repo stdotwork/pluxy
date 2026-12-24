@@ -486,6 +486,8 @@ the new key or send it. The call answers 409 `conflict` and changes nothing, not
 sent with the key. Wait until the home confirms the move, then replace the key on the home. A new sign-in
 to the account cancels the move, but is no way to keep a new key off the home: it does not take back
 a key the home already has, and any later move of the account sends the new key there too.
+After `pluxy unlink` that home cannot confirm the move: sign in to the account again here to use the new
+key, or link to another home, which ends the move so the key can be replaced here.
 
 Edits that leave the key as it is still go through, but those made while the move is pending can be lost.
 When the home took the account and its reply was lost, the home holds the account as it was first sent:

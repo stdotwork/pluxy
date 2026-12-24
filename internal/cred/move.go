@@ -71,8 +71,14 @@ func moveEnded(id string) error {
 	return fmt.Errorf("%w: account %q is no longer moving to the home: %w, by a new sign-in or credential, or this pluxy linking to another home or becoming one", ErrConflict, id, ErrMoveEnded)
 }
 
-func keyMovingError(id string) error {
-	return fmt.Errorf("%w: account %q is moving to the home, so its key cannot be replaced yet. Nothing was changed. Once this pluxy has connected to the home and the move is done, replace the key on the home. If you sign in again here instead, the new key may still go to the home", ErrConflict, id)
+func (m *Manager) keyMovingError(r Record) error {
+	m.leaseMu.Lock()
+	linked := r.Moving.Home == m.leaseHome
+	m.leaseMu.Unlock()
+	if !linked {
+		return fmt.Errorf("%w: account %q is still moving to a home, so its key cannot be replaced. Nothing was changed. This pluxy is no longer linked to that home. Sign in to the account again here to use the new key", ErrConflict, r.ID)
+	}
+	return fmt.Errorf("%w: account %q is moving to the home, so its key cannot be replaced yet. Nothing was changed. Once this pluxy has connected to the home and the move is done, replace the key on the home. If you sign in again here instead, the new key may still go to the home", ErrConflict, r.ID)
 }
 
 func (m *Manager) InMove(id, home, move string) (Record, error) {
