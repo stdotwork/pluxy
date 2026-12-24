@@ -55,6 +55,7 @@ type block struct {
 	exhausted bool
 	check     time.Time
 	pass      bool
+	yields    bool
 	why       string
 	since     time.Time
 	rest      rest
@@ -62,12 +63,13 @@ type block struct {
 
 func (b *block) running(now time.Time) bool { return TimeLeft(b.until, now) > 0 }
 
-func (b *block) live(now time.Time) bool { return b.running(now) && !b.pass }
+func (b *block) live(now time.Time) bool { return b.running(now) && !b.pass && !b.yields }
 
 type scopeState struct {
-	blocks [numBlockKinds]block
-	won    uint64
-	born   *list.Element
+	blocks   [numBlockKinds]block
+	won      uint64
+	answered uint64
+	born     *list.Element
 }
 
 func (st *scopeState) limitReset(now time.Time) time.Time {
@@ -193,7 +195,7 @@ func (s *State) needed(st *scopeState, cutoff time.Time) bool {
 }
 
 func (st *scopeState) guards(running uint64) bool {
-	return st.won != 0 && running != 0 && running < st.won
+	return running != 0 && running < max(st.won, st.answered)
 }
 
 type lastFailure struct {
@@ -790,8 +792,8 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 	if accepted(e) {
 		s.streakOK(a.ID, seq)
 	}
-	st := s.scopes[key]
-	if st != nil && st.won > seq {
+	st, yields := s.scopes[key], requestsOwn404(e)
+	if st != nil && (st.won > seq || yields && st.blocks[kindIndex(kind)].live(now)) {
 		return
 	}
 	s.maybeSweep(now)
@@ -807,6 +809,9 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		}
 	}
 	b := &st.blocks[kindIndex(kind)]
+	if b.yields && !yields {
+		*b = block{}
+	}
 	var until time.Time
 	source, why, word := SourceBackoff, "", false
 	switch {
@@ -835,13 +840,13 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		}
 		d = d/2 + time.Duration(s.rand()*float64(d/2))
 		until = now.Add(d)
-		if unanswered(e) && key.kind == scopeEndpoint {
+		if unanswered(e) && key.kind == scopeEndpoint && seq >= st.answered {
 			b.rest.begin(seq, now)
 		}
 	}
 	if word && seq >= b.mark || TimeLeft(until, now) > TimeLeft(b.until, now) {
 		s.set(b, key, kind, until, source, why, now)
-		b.window = e.QuotaWindowMinutes
+		b.window, b.yields = e.QuotaWindowMinutes, yields
 	}
 	if seq >= b.mark {
 		b.mark, b.reason = seq, e

@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,6 +92,20 @@ func TestAfterSleepTheTimeLeftIsWhatTheWallClockSays(t *testing.T) {
 	h.sleepComputer(time.Hour)
 	if got := h.r.state.Health(Account{ID: "a"}, h.now, Hold{}); got.State != HealthOK {
 		t.Errorf("after the reset health = %+v, want ok", got)
+	}
+}
+
+func TestAfterSleepAClientOfASignedOutAccountIsToldTheTimeLeft(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a")...)
+	h.now = time.Now()
+	h.on("a", keyRefused())
+	h.takeOut("m")
+	h.sleepComputer(20 * time.Minute)
+	for _, left := range []string{"10m0s", "1m0s"} {
+		if e := lastEvent(h.run(h.req("m"))).Error; e == nil || !strings.Contains(e.Message, "(pluxy tries again in "+left+")") {
+			t.Errorf("client told %+v, want pluxy to try again in %s", e, left)
+		}
+		h.now = h.now.Add(9 * time.Minute)
 	}
 }
 

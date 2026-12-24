@@ -825,7 +825,7 @@ func (c *call) attempts() llm.Event {
 			if st.banned || timedOut[key]+failing >= maxTimeoutsPerUpstream || rounded && limit(u.a) < rounds {
 				continue
 			}
-			prefer := c.req.Prefer != "" && c.prefers(u.a) && !used[u.a.ID]
+			prefer := c.req.Prefer != "" && c.prefers(u.a) && !used[u.a.ID] && !r.state.yields(u.a, u.model, now)
 			if st.busy {
 				preferBusy = preferBusy || prefer && st.until.IsZero()
 				continue
@@ -866,7 +866,7 @@ func (c *call) attempts() llm.Event {
 					until = floor
 				}
 			}
-			prefer := c.req.Prefer != "" && c.prefers(a) && !used[a.ID]
+			prefer := c.req.Prefer != "" && c.prefers(a) && !used[a.ID] && !r.state.yields(a, t.model, now)
 			switch {
 			case full:
 				busy = true
@@ -903,6 +903,7 @@ func (c *call) attempts() llm.Event {
 		case preferBusy:
 			cands, next, nextReason = nil, time.Time{}, nil
 		}
+		cands = r.state.yieldingLast(cands, now)
 		if r.cfg.MaxAttempts > 0 && attempts >= r.cfg.MaxAttempts {
 			return errorEvent(last)
 		}
@@ -1652,8 +1653,8 @@ func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
 		msg = fmt.Sprintf("account %q cannot serve model %q: its provider refused its sign-in or key", pin, model)
 	}
 	msg += "; sign in again or enter a new key"
-	if retry.After(now) {
-		msg += fmt.Sprintf(" (pluxy tries again in %s)", llm.WholeSeconds(retry.Sub(now)))
+	if left := TimeLeft(retry, now); left > 0 {
+		msg += fmt.Sprintf(" (pluxy tries again in %s)", llm.WholeSeconds(left))
 	}
 	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, ProviderCode: "account_signed_out", Message: msg}
 }

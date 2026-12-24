@@ -301,11 +301,14 @@ minutes) is left to run out, and so is a rate limit, except that the check of a 
 than the interval reads usage too.
 
 An account whose upstream takes a request and sends nothing back until the request times out goes
-last for a minute: pluxy uses it only for requests no other account can take, so an only account, or
-one a request pins, is still tried. When the minute is over, one request at a time goes to it while
-the others go elsewhere. Any answer ends this; another timeout makes it last twice as long, up to 5
-minutes. `pluxy account list` says until when, and `pluxy account clear <id>` ends it. It does not
-apply when `transient_error_cooldown_ms` is set to something other than `0`.
+last for a minute, unless it has begun to answer a request sent after that one: pluxy uses it only
+for requests no other account can take, so an only account, or one a request pins, is still tried.
+This goes before `priority` and the order of a fallback chain: for about a minute requests can go to
+an account of lower priority, or to the chain's next step, which may be another model, so that they
+do not each wait for an account that does not answer. When the minute is over, one request at a time
+goes to it while the others go elsewhere. Any answer ends this; another timeout makes it last twice
+as long, up to 5 minutes. `pluxy account list` says until when, and `pluxy account clear <id>` ends
+it. It does not apply when `transient_error_cooldown_ms` is set to something other than `0`.
 
 When one provider's upstream fails `pause_provider_after` times in a row, counting every account
 that sends to it, pluxy stops sending it requests for a minute. An account that fails several times
@@ -326,9 +329,9 @@ Clearing an account's cooldown (`pluxy account clear`) ends its provider's pause
 When an upstream answers 404 because the account does not have the model, pluxy sends that model
 elsewhere for 12 hours, and the account keeps serving its other models. `pluxy account list` names
 the model and the time; `pluxy account test <id> --model <model>` asks again and, when it works,
-ends the wait. Any other 404, such as for an earlier reply or a file the request names, holds back
-the model on that account only while another account can take it, from 1 second to 1 minute,
-doubling.
+ends the wait. After any other 404, such as for an earlier reply or a file the request names, the
+account goes last for that model for 1 second to 1 minute, doubling: it gets the model's requests
+only when no other account can take them.
 
 One refusal of an account's sign-in or key (a 401), or of the account itself (a 402 or 403, or the
 provider saying it closed or suspended the account), leaves the account serving: the request moves

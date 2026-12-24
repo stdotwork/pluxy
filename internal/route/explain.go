@@ -478,12 +478,13 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 			emit(t, cmp.Or(pinPick(req.Pin), WhySession), r.standing(t, now, false).probe)
 		}
 	}
-	for n := range 2 * len(steps) {
-		i, resting := n%len(steps), n >= len(steps)
+	for n := range 4 * len(steps) {
+		i, pass := n%len(steps), n/len(steps)
+		yielding, resting := pass%2 == 1, pass >= 2
 		var cands []target
 		checks := map[targetKey]bool{}
 		for _, t := range stepTargetsOf(capable, i) {
-			if ordered[t.key()] {
+			if ordered[t.key()] || !yielding && r.state.yields(t.a, t.model, now) {
 				continue
 			}
 			if st := r.standing(t, now, false); st.free() {
@@ -571,7 +572,7 @@ func (r *Router) planBound(known []*Account, b binding) *PlanBound {
 func (r *Router) boundMembers(capable []target, b binding, now time.Time) []target {
 	free := slices.DeleteFunc(r.state.awake(capable, now), func(t target) bool { return !r.standing(t, now, false).free() })
 	t, ok := matchCandidate(free, b)
-	if !ok {
+	if !ok || !slices.Contains(r.state.yieldingLast(free, now), t) {
 		return nil
 	}
 	members := membersOf(capable, t.step, t.a)

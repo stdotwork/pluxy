@@ -71,7 +71,7 @@ func (s *State) Saved(now time.Time) []SavedBlock {
 		last := s.last[k.id]
 		for i := range st.blocks {
 			b := &st.blocks[i]
-			if TimeLeft(b.until, now) <= minSaved {
+			if b.yields || TimeLeft(b.until, now) <= minSaved {
 				continue
 			}
 			sb := SavedBlock{Account: k.id, Scope: k.kind, Model: k.model, Kind: blockKinds[i], Until: b.until.UTC(),
