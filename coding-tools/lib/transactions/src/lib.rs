@@ -40,6 +40,14 @@ const LABEL: &str = "tx ";
 
 const RESTORE_BACKUP: &str = "restore-backup";
 
+const TAKE_OUT: &str = "take-out";
+
+const CONFLICT: &str = "conflict";
+
+const TAKEN_OUT: &str = "; that change was kept and what pluxy had just written was taken out";
+const CONNECT_AGAIN: &str = " and is left as it is; to keep that change and take out what pluxy wrote, connect again and then disconnect";
+const TRY_AGAIN: &str = " and is left as it is; try again";
+
 const KEEP: usize = 32;
 
 pub type Image<'a> = dyn Fn(usize, &Pin, Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> + 'a;
@@ -92,6 +100,34 @@ pub struct Part<'a> {
 type Bytes = Option<Vec<u8>>;
 
 type Imaged = (Bytes, Option<Mode>, Change);
+
+struct Failure {
+    error: Error,
+    kept_at: Vec<String>,
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Failure {
+        Failure {
+            error,
+            kept_at: Vec::new(),
+        }
+    }
+}
+
+impl Failure {
+    fn told(self, then: &str) -> Error {
+        if self.kept_at.is_empty() {
+            return self.error;
+        }
+        let msg = format!(
+            "{}, except {}, which another program changed meanwhile{then}",
+            self.error.message,
+            self.kept_at.join(", ")
+        );
+        Error::new(&self.error.code, msg)
+    }
+}
 
 struct Change {
     set: String,
@@ -434,7 +470,12 @@ impl<'a> Transactions<'a> {
             records.push((set, Some(json!({"targets": targets}))));
         }
         let changed = match records.first() {
-            Some((set, _)) => self.run("apply", set, changes, &settled, &records, written)?,
+            Some((set, _)) => self
+                .run("apply", set, changes, &settled, &records, written)
+                .map_err(|f| {
+                    let taken_out = !f.kept_at.is_empty() && self.take_out(parts).is_ok();
+                    f.told(if taken_out { TAKEN_OUT } else { CONNECT_AGAIN })
+                })?,
             None => Vec::new(),
         };
         let outcome = if changed.is_empty() {
@@ -443,6 +484,27 @@ impl<'a> Transactions<'a> {
             "applied"
         };
         Ok(json!({"outcome": outcome, "changed": changed}))
+    }
+
+    fn take_out(&self, parts: &[Part<'_>]) -> Result<(), Error> {
+        let state = self.load()?;
+        for part in parts {
+            let mut changes = Vec::new();
+            for (i, pin) in part.pins.iter().enumerate() {
+                if !kept_at(&state, part.set, pin).any(|k| k["why"] == CONFLICT) {
+                    continue;
+                }
+                let now = Target::place(pin)?.pin;
+                for mut c in self.open(part.set, &[now])? {
+                    (c.after, c.after_mode) =
+                        self.without_kept_writes(&state, part.merge, i, &c)?;
+                    changes.push(c);
+                }
+            }
+            self.run(TAKE_OUT, part.set, changes, &[], &[], &mut |_| {})
+                .map_err(|f| f.error)?;
+        }
+        Ok(())
     }
 
     fn without_kept_writes(
@@ -645,7 +707,9 @@ impl<'a> Transactions<'a> {
                     None => original,
                 };
             }
-            return self.run(op, set, changes, &[], &[(set, None)], written);
+            return self
+                .run(op, set, changes, &[], &[(set, None)], written)
+                .map_err(|f| f.told(TRY_AGAIN));
         }
         if !leaves_writes(&state, set, pins) {
             return Err(Error::invalid_request(format!(
@@ -665,6 +729,7 @@ impl<'a> Transactions<'a> {
             };
         }
         self.run(op, set, changes, &[], &[], written)
+            .map_err(|f| f.told(TRY_AGAIN))
     }
 
     fn open(&self, set: &str, pins: &[Pin]) -> Result<Vec<Change>, Error> {
@@ -695,7 +760,7 @@ impl<'a> Transactions<'a> {
         settled: &[Change],
         records: &[(&str, Option<Value>)],
         written: &mut dyn FnMut(usize),
-    ) -> Result<Vec<Value>, Error> {
+    ) -> Result<Vec<Value>, Failure> {
         let covered: Vec<Value> = changes.iter().map(|c| json!(c.target.pin.target)).collect();
         let changes: Vec<Change> = changes
             .into_iter()
@@ -719,7 +784,7 @@ impl<'a> Transactions<'a> {
             Ok(b) => b,
             Err(e) => {
                 self.sweep(&state);
-                return Err(e);
+                return Err(e.into());
             }
         };
         let mut done: Vec<(usize, Option<Id>)> = Vec::new();
@@ -733,7 +798,7 @@ impl<'a> Transactions<'a> {
                 c.after_mode.as_ref(),
                 match op {
                     "apply" => WriteMode::OwnerOnly,
-                    "clear" | "restore" => WriteMode::Restore,
+                    "clear" | "restore" | TAKE_OUT => WriteMode::Restore,
                     _ => WriteMode::Keep,
                 },
             ) {
@@ -842,7 +907,7 @@ impl<'a> Transactions<'a> {
         done: &[(usize, Option<Id>)],
         at: &Path,
         e: Error,
-    ) -> Error {
+    ) -> Failure {
         let (mut kept_at, mut failed) = (Vec::new(), Vec::new());
         let mut state = self.load().ok();
         for (i, id) in done.iter().rev() {
@@ -862,7 +927,7 @@ impl<'a> Transactions<'a> {
                         &f["backup"],
                         &f["mode"],
                         &f["intended"],
-                        "conflict",
+                        CONFLICT,
                     );
                     remember_kept(state, k);
                 }
@@ -905,27 +970,20 @@ impl<'a> Transactions<'a> {
                 fields(json!({"journal": journal, "outcome": "rolled_back"})),
             );
             msg.push_str("this change was rolled back");
-            if !kept_at.is_empty() {
-                msg.push_str(&format!(
-                    ", except {}, which another program changed meanwhile and is left as it is; to keep that change and take out what pluxy wrote, {}",
-                    kept_at.join(", "),
-                    if intent["op"] == "apply" {
-                        "connect again and then disconnect"
-                    } else {
-                        "try again"
-                    }
-                ));
-            }
         } else {
             msg.push_str(&format!(
                 "putting back what was written failed too ({}); the tool's next start reconciles it",
                 failed.join("; ")
             ));
+            kept_at.clear();
         }
         if let Some(state) = &state {
             self.sweep(state);
         }
-        Error::new(&e.code, msg)
+        Failure {
+            error: Error::new(&e.code, msg),
+            kept_at,
+        }
     }
 
     pub fn reconcile(&self, journals: &[Value]) -> Result<Vec<Value>, Error> {
@@ -994,7 +1052,7 @@ impl<'a> Transactions<'a> {
                             &f["backup"],
                             &f["mode"],
                             &f["intended"],
-                            "conflict",
+                            CONFLICT,
                         );
                         remember_kept(&mut state, k);
                         conflicts.push(at.clone());
@@ -1129,7 +1187,7 @@ fn finish(state: &mut Value, intent: &Value, journal: &Value) {
             record_set(state, set, (!rec.is_null()).then(|| rec.clone()));
         }
     }
-    if intent["op"] != RESTORE_BACKUP {
+    if intent["op"] != RESTORE_BACKUP && intent["op"] != TAKE_OUT {
         for f in intent["files"].as_array().into_iter().flatten() {
             let target = f["pin"]["target"].clone();
             drop_kept(state, set_of(f, intent), &[target]);

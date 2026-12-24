@@ -1097,10 +1097,19 @@ fn an_edit_kept_by_a_rolled_back_connect_is_all_that_is_left_after_the_next_disc
             let e =
                 failed_connect_with_an_edit(&vault, &data, &h, &folder, "http://127.0.0.1:42000");
             assert!(
-                e.contains("except") && e.contains("connect again and then disconnect"),
+                e.contains("except") && e.ends_with("what pluxy had just written was taken out"),
                 "{e}"
             );
-            assert_eq!(files_in(&folder)[2], Some(other_account()));
+            let [config, catalog, sign] = files_in(&folder);
+            assert_eq!(sign, Some(other_account()));
+            if connected_before {
+                assert!(config.unwrap().contains("127.0.0.1:41999") && catalog.is_some());
+            } else {
+                assert_eq!(
+                    (config, catalog),
+                    (Some(format!("{MY_CONFIG}{MY_EDIT}")), None)
+                );
+            }
 
             let tx = Transactions::new(&vault, data.clone());
             if restores {

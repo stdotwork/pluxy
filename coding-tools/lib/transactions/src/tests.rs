@@ -837,7 +837,8 @@ fn a_conflicts_original_survives_and_restore_returns_it() {
         .unwrap_err();
     chmod(&t.at("two"), 0o755);
     assert!(
-        e.message.contains("connect again and then disconnect"),
+        e.message
+            .ends_with("what pluxy had just written was taken out"),
         "{e}"
     );
     let j = crash(
@@ -3248,15 +3249,20 @@ enum Then {
 }
 
 #[test]
-fn what_a_rolled_back_apply_leaves_in_an_edited_file_never_becomes_its_original() {
+fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original() {
     use Then::*;
-    for (files, applied_before, then) in [1, 2].into_iter().flat_map(|files| {
+    let cases = [1, 2].into_iter().flat_map(|files| {
         [false, true].into_iter().flat_map(move |before| {
-            [ApplyOther, ApplySame, ApplyAfterAnotherConflict, Nothing]
-                .map(|then| (files, before, then))
+            [false, true].into_iter().flat_map(move |stops| {
+                [ApplyOther, ApplySame, ApplyAfterAnotherConflict, Nothing]
+                    .map(|then| (files, before, stops, then))
+            })
         })
-    }) {
-        let case = format!("{files} files, applied before: {applied_before}, then {then:?}");
+    });
+    for (files, applied_before, stops, then) in cases {
+        let case = format!(
+            "{files} files, applied before: {applied_before}, stops: {stops}, then {then:?}"
+        );
         let t = Tmp::new();
         let a = t.put("one/a.json", "{\"theme\": \"light\", \"mine\": 1}\n");
         let b = t.put("two/b.json", "{}\n");
@@ -3265,31 +3271,49 @@ fn what_a_rolled_back_apply_leaves_in_an_edited_file_never_becomes_its_original(
         let tx = Transactions::new(&mem, &data);
         let all = [Selection::File(a.clone()), Selection::File(b.clone())];
         let sel = &all[..files];
-        let ours = |n: u64| values(json!({"theme": "ours", "n": n}));
+        let written = |n: u64| json!({"theme": "ours", "n": n});
+        let ours = |n: u64| values(written(n));
         let conflict = |n: u64, key: &str| {
+            let edits = || {
+                edit(&a, key);
+                if files == 2 {
+                    edit(&b, "theirs");
+                }
+            };
+            if stops {
+                let j = crash(&tx, &mem, "s", sel, files - 1, written(n));
+                edits();
+                let r = tx.reconcile(&[j]).unwrap();
+                assert_eq!(r[0]["conflicts"][0], json!(a));
+                return;
+            }
             let p = pins(&tx, "s", sel);
             let e = tx
                 .apply("s", &p, &ours(n), &Json, &mut |i| {
                     if i == 0 {
-                        edit(&a, key);
-                        if files == 2 {
-                            edit(&b, "theirs");
-                        }
+                        edits()
                     }
                 })
                 .unwrap_err();
             assert!(e.message.contains("except") && e.message.contains("a.json"));
+            assert!(e
+                .message
+                .ends_with("what pluxy had just written was taken out"));
         };
         if applied_before {
             let p = pins(&tx, "s", sel);
             tx.apply("s", &p, &ours(1), &Json, &mut none).unwrap();
         }
         conflict(2, "edit");
-        assert_eq!(
-            settings_at(&a),
-            json!({"theme": "ours", "mine": 1, "n": 2, "edit": true}),
-            "{case}"
-        );
+        let left = match (stops, applied_before) {
+            (true, _) => json!({"theme": "ours", "mine": 1, "n": 2, "edit": true}),
+            (false, true) => json!({"theme": "ours", "mine": 1, "n": 1, "edit": true}),
+            (false, false) => json!({"theme": "light", "mine": 1, "edit": true}),
+        };
+        assert_eq!(settings_at(&a), left, "{case}");
+        if !stops && !applied_before {
+            assert_eq!(mode_of(&a), 0o640, "{case}");
+        }
         if then == ApplyAfterAnotherConflict {
             conflict(3, "edit2");
         }
@@ -3309,9 +3333,7 @@ fn what_a_rolled_back_apply_leaves_in_an_edited_file_never_becomes_its_original(
             want["edit2"] = json!(true);
         }
         assert_eq!(settings_at(&a), want, "{case}");
-        if then != Nothing {
-            assert_eq!(mode_of(&a), 0o640, "{case}");
-        }
+        assert_eq!(mode_of(&a), 0o640, "{case}");
         if files == 2 {
             assert_eq!(settings_at(&b), json!({"theirs": true}), "{case}");
         }
@@ -3344,6 +3366,33 @@ fn a_file_replaced_during_a_rolled_back_apply_keeps_its_exact_bytes() {
     let p = pins(&tx, "s", &sel);
     tx.clear("s", &p, &Json, &mut none).unwrap();
     assert_eq!(read(&a).unwrap(), compact);
+}
+
+#[test]
+fn an_edited_file_pluxy_cannot_take_its_write_out_of_is_left_and_the_error_says_what_to_do() {
+    let t = Tmp::new();
+    let (a, _, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone())];
+    let p = pins(&tx, "s", &sel);
+    let e = tx
+        .apply("s", &p, &values(json!({"x": 1})), &Json, &mut |_| {
+            edit(&a, "edit");
+            mem.puts_left.set(Some(0));
+        })
+        .unwrap_err();
+    assert!(
+        e.message.ends_with("connect again and then disconnect"),
+        "{e}"
+    );
+    assert_eq!(settings_at(&a), json!({"x": 1, "edit": true}));
+    mem.puts_left.set(None);
+    let p = pins(&tx, "s", &sel);
+    tx.apply("s", &p, &values(json!({"x": 2})), &Json, &mut none)
+        .unwrap();
+    let p = pins(&tx, "s", &sel);
+    tx.clear("s", &p, &Json, &mut none).unwrap();
+    assert_eq!(settings_at(&a), json!({"edit": true}));
 }
 
 #[test]
