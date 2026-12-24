@@ -187,16 +187,9 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 		return management.SignInMoved{}, ierr
 	}
 	moved := management.SignInMoved{Account: fmt.Sprint(reply["account"])}
-	stays := func() {
-		if r, ok := c.creds.Record(moved.Account); ok && !onlyHere && r.Home == "" && r.Moving == nil {
-			if only, _ := c.homeBound.staysHere(r); only != nil && *only {
-				moved.Note = fmt.Sprintf("account %s stays on this computer; to give it to your home, which lends it to your other computers, run pluxy account set %s only_here=false", r.ID, r.ID)
-			}
-		}
-	}
 	left := func(why string) (management.SignInMoved, error) {
-		stays()
-		moved.Problem = why + "; " + path + " stays, so " + found.client + " and pluxy both renew the sign-in and will sign each other out: press again, or sign out of " + found.client
+		moved.Note = c.signInNote(moved.Account, found.client, onlyHere, false)
+		moved.Problem = why + "; " + path + " stays, so " + found.client + " and pluxy both renew the sign-in and will sign each other out: run pluxy setup use-sign-in " + found.from + " again, or sign out of " + found.client
 		return moved, nil
 	}
 	unchanged := func() (bool, error) {
@@ -224,9 +217,11 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 		if renewed {
 			return left(found.client + " keeps changing " + path)
 		}
-		if _, ierr := m.ImportFile(ctx, found.importer, file.data, options, &server.SetupImport{}); ierr != nil {
+		reply, ierr := m.ImportFile(ctx, found.importer, file.data, options, &server.SetupImport{})
+		if ierr != nil {
 			return left(found.client + " renewed the sign-in while pluxy took it, and taking the renewed one failed: " + c.scrub(ierr.Error()))
 		}
+		moved.Account = fmt.Sprint(reply["account"])
 	}
 	conn, err := c.ConnectClient(ctx, found.client, "", "", nil)
 	if err != nil {
@@ -236,8 +231,28 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 	if err := c.creds.LetGo(moved.Account); err != nil {
 		log.Printf("link: account %s stays on this pluxy: %v", moved.Account, err)
 	}
-	stays()
+	moved.Note = c.signInNote(moved.Account, found.client, onlyHere, true)
 	return moved, nil
+}
+
+func (c *Core) signInNote(id, client string, onlyHere, connected bool) string {
+	r, ok := c.creds.Record(id)
+	if !ok || r.Home != "" {
+		return ""
+	}
+	only, notMoved := c.homeBound.staysHere(r)
+	switch {
+	case only == nil, connected && (r.Moving != nil || !*only):
+		return ""
+	case r.Moving != nil:
+		return fmt.Sprintf("account %s was sent to your home, which has not confirmed it yet; once it has, connect %s with pluxy tool connect %s", id, client, client)
+	case !*only:
+		return fmt.Sprintf("account %s is still set to go to your home, though %s is not connected: %s. Once the home has it, connect %s with pluxy tool connect %s; to keep the account on this computer instead, run pluxy account set %s only_here=true before it goes",
+			id, client, notMoved, client, client, id)
+	case onlyHere:
+		return ""
+	}
+	return fmt.Sprintf("account %s stays on this computer; to give it to your home, which lends it to your other computers, run pluxy account set %s only_here=false", id, id)
 }
 
 func isNotFound(err error) bool {

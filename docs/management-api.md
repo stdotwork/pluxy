@@ -1406,9 +1406,11 @@ single-use refresh token sign each other out. In order, core:
    already had still goes where it was going.
 
 It replies 200 with `{"account", "connected", "problem", "note"}` once the account is in pluxy: `connected` is
-what `connect` replies, `problem`, when a later step failed, says which and what to do (press
-again), and `note`, on a device when the account stays there though `only_here` was not asked for, says how to
-send it to the home. 404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for
+what `connect` replies, `problem`, when a later step failed, says which and what to do (take the
+sign-in again), and `note`, on a device, says where the account is when that may not be what was meant: it stays
+there though `only_here` was not asked for, with how to send it to the home; or a step failed and it still goes
+to the home, or was sent already, with how to connect the tool then and, before it was sent, how to keep the
+account there. 404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for
 `claude-code` (on macOS its message says Claude Code keeps the sign-in in the Keychain, which pluxy does
 not read, and to sign in to the Claude account in pluxy with `pluxy account add pluxy/claude` or the
 panel's Accounts page), and 500 `internal` when core's home folder is not known.
