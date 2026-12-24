@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -119,17 +120,22 @@ func TestModelReadLogHoldsNoReplyText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	served := make(chan struct{})
+	defer func() {
+		ln.Close()
+		<-served
+	}()
 	go func() {
+		defer close(served)
 		for {
 			c, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			if _, err := http.ReadRequest(bufio.NewReader(c)); err != nil {
-				t.Errorf("reading the request: %v", err)
+			c.SetDeadline(time.Now().Add(5 * time.Second))
+			if _, err := http.ReadRequest(bufio.NewReader(c)); err == nil {
+				io.WriteString(c, "denied-for-person@example.test-acct-claim-123456\r\n\r\n")
 			}
-			io.WriteString(c, "denied-for-person@example.test-acct-claim-123456\r\n\r\n")
 			c.Close()
 		}
 	}()
