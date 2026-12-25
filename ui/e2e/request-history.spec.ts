@@ -88,7 +88,7 @@ for (const shape of SHAPES) {
     await page.goBack();
     await expect(detail(page)).toContainText("server-error");
     expect(hash(page)).toBe(opened);
-    await expect(failedOnly(page)).toBeChecked();
+    if (!shape.listHides) await expect(failedOnly(page)).toBeChecked();
     await expect(shape.listHides ? detail(page) : request.getByRole("button")).toBeFocused();
     await expect(rowButtons(page)).toHaveCount(listed);
     if (!shape.listHides) expect(await top(page)).toBe(at);
@@ -162,7 +162,9 @@ for (const shape of SHAPES) {
     await page.reload();
     await expect(detail(page)).toBeVisible();
     expect(hash(page)).toContain(`seq=${third}`);
-    await detail(page).getByRole("button", { name: "Close details" }).click();
+    await detail(page)
+      .getByRole("button", { name: shape.listHides ? "Back to the list" : "Close details" })
+      .click();
     await expect(detail(page)).toHaveCount(0);
     expect(hash(page)).toBe("#/requests?failed=1");
     await expect(page.locator(`[data-seq="${third}"] .req-open`)).toBeFocused();

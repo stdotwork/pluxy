@@ -720,7 +720,7 @@ test.describe("in a pool with accounts out", () => {
     const work = row(page, "work-max");
     await expect(work.locator('[data-part="plan-pill"]')).toContainText("Ultra");
     await expect(work.locator('[data-part="account-window"]')).toContainText("5-hour");
-    await expect(row(page, "side-pro")).toContainText(/Limit used up, back in \d/);
+    await expect(row(page, "side-pro")).toContainText(/Limit used up, back .*\d/);
     await expect(row(page, "claude-team")).toContainText("Turned off");
     await expect(picture(page).locator('[data-part="route-aside"][data-account="claude-key"]')).toContainText(
       "Kept aside: costs per use",

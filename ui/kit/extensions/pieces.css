@@ -16,7 +16,7 @@
   .slot-title {
     margin: 0;
     margin-inline-end: auto;
-    font-size: var(--px-font-size);
+    font-size: var(--px-font-size-heading);
     font-weight: var(--px-font-weight-strong);
   }
 
