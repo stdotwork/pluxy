@@ -121,6 +121,9 @@ models, whose router picks a real model for each request; `pluxy model list` mar
 - **Server errors and timeouts**: the account rests for a moment, from 1 second to 1 minute,
   doubling. After 5 failures in a row at one provider's server (`routing.pause_provider_after`),
   pluxy pauses that provider for a minute, then lets one request through to test it.
+- **No connection**, such as when your network drops: when a connection fails at once, the account
+  rests for 2 seconds at a time and the provider is not paused, so requests work again soon after
+  your network is back.
 - **A refused sign-in or key**: after three refusals in a row, the account is taken out and tried
   again after 30 minutes, then less and less often. A new sign-in or key brings it back at once.
 

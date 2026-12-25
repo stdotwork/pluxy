@@ -82,6 +82,12 @@ requests time out one after another, and a shorter one splits a drop that connec
 several seconds. The cost is that a provider that fails most requests, but not all, is paused late or
 never, because any answer resets the count.
 
+A connection that fails within 300 ms (`neverConnected` in `pause.go`) is usually the user's own
+network being down, not the provider failing. It blocks the account for 2 seconds each time and is
+left out of the pause count, so requests work again within about 2 seconds of the network returning. A
+connection that takes longer to fail counts like any other failure: trying it every 2 seconds would
+keep delaying requests that another account can answer.
+
 ## Blocks and bans
 
 Cooldowns and blocks are per account, per model or per endpoint. Blocks with more than 30 seconds
