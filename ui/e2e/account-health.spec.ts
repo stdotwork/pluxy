@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
-import { accountRow, goTo, openAccount, openPanel, signIn, useCore } from "./support";
+import { accountPanel, accountRow, goTo, openAccount, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -170,6 +170,10 @@ test("All accounts fits a narrow window without scrolling sideways", async ({ pa
   await expect(page.locator('[data-part="account-row"]').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
   await page.getByRole("link", { name: "local-1", exact: true }).click();
+  const settings = accountPanel(page).getByRole("link", { name: "All settings", exact: true });
+  await expect(settings).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  await settings.click();
   await expect(page.getByRole("region", { name: "How pluxy uses it" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 });

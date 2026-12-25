@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { accountRow, goTo, openPanel, signIn, useCore } from "./support";
+import { accountRow, goTo, openAccount, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -50,7 +50,7 @@ test("a state shows in plain words, and core's own word for it nowhere", async (
 test("a time reads by its distance, keeps the exact time as its title and stays current", async ({
   page,
 }) => {
-  await accountRow(page, "relogin-1").getByRole("link", { name: "relogin-1", exact: true }).click();
+  await openAccount(page, "relogin-1");
   await page.locator('[data-part="account-more"] summary').click();
   const added = page.locator('[data-part="account-more"] time[datetime="2026-11-24T15:24:30Z"]');
   await expect(added).toHaveText("5m ago");
@@ -67,7 +67,7 @@ test("an account that gets no requests says why on its page, with the control th
   page,
 }) => {
   const callout = page.locator('[data-part="account-callout"]');
-  await accountRow(page, "relogin-1").getByRole("link", { name: "relogin-1", exact: true }).click();
+  await openAccount(page, "relogin-1");
   await expect(callout).toContainText("Alpha ended its sign-in.");
   await expect(page.getByRole("region", { name: "Sign in again", exact: true })).toHaveCount(0);
   await callout.getByRole("link", { name: "Sign in again: relogin-1", exact: true }).click();
