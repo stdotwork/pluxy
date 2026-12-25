@@ -19,17 +19,18 @@ if (!result.success) {
   for (const log of result.logs) console.error(log);
   process.exit(1);
 }
+const contentHash = (data: string | Uint8Array) => Bun.hash(data).toString(36).padStart(8, "0").slice(-8);
 const EMBEDDED_FONT = /url\("?data:font\/woff2;base64,([A-Za-z0-9+/=]+)"?\)/g;
 for (const name of readdirSync(out).filter((file) => file.endsWith(".css"))) {
   const path = join(out, name);
   const css = readFileSync(path, "utf8").replace(EMBEDDED_FONT, (_, data: string) => {
     const font = Buffer.from(data, "base64");
-    const file = `font-${Bun.hash(font).toString(36).padStart(8, "0").slice(-8)}.woff2`;
+    const file = `font-${contentHash(font)}.woff2`;
     writeFileSync(join(out, file), font);
     console.log(`${file}  ${font.length} bytes`);
     return `url("/panel/${file}")`;
   });
-  const hashed = `index-${Bun.hash(css).toString(36).padStart(8, "0").slice(-8)}.css`;
+  const hashed = `index-${contentHash(css)}.css`;
   writeFileSync(join(out, hashed), css);
   rmSync(path);
   const page = join(out, "index.html");
