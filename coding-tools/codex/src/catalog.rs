@@ -5,6 +5,8 @@ use std::sync::OnceLock;
 
 pub const FILE: &str = "pluxy-model-catalog.json";
 
+pub const NO_MODELS: &[u8] = br#"{"models": []}"#;
+
 const TEMPLATES: &str = include_str!("../../../extensions/codex/client_models.json");
 
 const FROM_TEMPLATE: [&str; 24] = [

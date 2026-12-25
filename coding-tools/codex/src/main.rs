@@ -7,7 +7,8 @@ use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::{check_base_url, check_key, pinned_read, targets, Base};
 use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, Json, Merge, Pin, Selection, Target, Transactions, Vault,
+    backup_call, data_dir, json_leaves, Json, Merge, Part, Pin, Selection, Target, Transactions,
+    Vault,
 };
 use serde_json::{json, Map, Value};
 use std::io::ErrorKind;
@@ -149,7 +150,12 @@ impl Merge for Checked {
         };
         if catalog {
             catalog::parse(current)?;
-            Json.merge(target, original, applied, current)
+            match Json.merge(target, original, applied, current)? {
+                Some(_) if original.is_none() => {
+                    Json.merge(target, Some(catalog::NO_MODELS), applied, current)
+                }
+                left => Ok(left),
+            }
         } else {
             config::merge(original, applied, cur)
         }
@@ -279,11 +285,6 @@ fn settings(input: &Value, key: &str, sels: &[Selection; 3]) -> Result<Connectio
     })
 }
 
-fn applied_in(tx: &Transactions, set: &str, pins: &[Pin]) -> Result<bool, Error> {
-    let sels: Vec<Selection> = pins.iter().map(|p| p.selection.clone()).collect();
-    Ok(tx.preview(set, &sels)?["applied"].as_bool() == Some(true))
-}
-
 fn joined(first: Value, second: Value, field: &str) -> Value {
     let mut all = first[field].as_array().cloned().unwrap_or_default();
     all.extend(second[field].as_array().cloned().unwrap_or_default());
@@ -356,7 +357,7 @@ fn apply(
             pins[2].selection.clone(),
         ];
         let c = settings(input, key, &sels)?;
-        return write(vault, data, &pins, &c);
+        return write(vault, data, &pins, &c, &mut |_| {});
     };
     let (folder, files) = default_files(&base.into())?;
     let sels = files.clone().map(Selection::File);
@@ -381,7 +382,7 @@ fn apply(
             pins.push(p);
         }
         let pins: [Pin; 3] = pins.try_into().expect("three files");
-        write(vault, data, &pins, &c)
+        write(vault, data, &pins, &c, &mut |_| {})
     })();
     if r.is_err() && made {
         let _ = std::fs::remove_dir(&folder);
@@ -394,34 +395,25 @@ fn write(
     data: PathBuf,
     pins: &[Pin; 3],
     c: &Connection,
+    written: &mut dyn FnMut(usize),
 ) -> Result<Value, Error> {
-    let tx = Transactions::new(vault, data);
-    let files = tx.apply(
-        SET,
-        &pins[..AUTH],
-        &|i, _, before| match i {
+    let files = Part {
+        set: SET,
+        pins: &pins[..AUTH],
+        image: &|i, _, before| match i {
             0 => config::apply(before, &c.settings).map(Some),
             _ if c.models.is_empty() => Ok(before.map(<[u8]>::to_vec)),
             _ => catalog::apply(before, &c.models, &c.approval).map(Some),
         },
-        &Checked,
-        &mut |_| {},
-    )?;
-    let sign = tx.apply(
-        AUTH_SET,
-        &pins[AUTH..],
-        &|_, _, before| auth::apply(before, &c.key).map(Some),
-        &auth::Checked,
-        &mut |_| {},
-    )?;
-    Ok(json!({
-        "outcome": if files["outcome"] == "applied" || sign["outcome"] == "applied" {
-            "applied"
-        } else {
-            "unchanged"
-        },
-        "changed": joined(files, sign, "changed"),
-    }))
+        merge: &Checked,
+    };
+    let sign = Part {
+        set: AUTH_SET,
+        pins: &pins[AUTH..],
+        image: &|_, _, before| auth::apply(before, &c.key).map(Some),
+        merge: &auth::Checked,
+    };
+    Transactions::new(vault, data).apply_all(&[files, sign], written)
 }
 
 fn undo(
@@ -430,8 +422,8 @@ fn undo(
     check_sign: impl Fn(&Pin) -> Result<(), Error>,
     run: impl Fn(&str, &[Pin], &dyn Merge) -> Result<Value, Error>,
 ) -> Result<Value, Error> {
-    let sign = applied_in(tx, AUTH_SET, &pins[AUTH..])?;
-    let files = applied_in(tx, SET, &pins[..AUTH])?;
+    let sign = tx.can_undo(AUTH_SET, &pins[AUTH..])?;
+    let files = tx.can_undo(SET, &pins[..AUTH])?;
     if sign {
         check_sign(&pins[AUTH])?;
     }
