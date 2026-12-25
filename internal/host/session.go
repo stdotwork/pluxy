@@ -406,6 +406,9 @@ func (t *SessionStream) Next() llm.Event {
 			t.fail(s.ext.timedOut(t.account, t.watch, t.started))
 			return *t.final
 		}
+		if f.reply.Type != protocol.TypeDiagnostic {
+			reportProgress(t.ctx, f.reply.Type)
+		}
 		if f.reply.Type == protocol.TypeAlive {
 			t.alives.Add(1)
 			continue

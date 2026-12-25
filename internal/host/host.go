@@ -825,6 +825,18 @@ type Stream struct {
 	contextEdits json.RawMessage
 }
 
+type progressKey struct{}
+
+func WithProgress(ctx context.Context, progress func(replying bool)) context.Context {
+	return context.WithValue(ctx, progressKey{}, progress)
+}
+
+func reportProgress(ctx context.Context, event string) {
+	if progress, ok := ctx.Value(progressKey{}).(func(bool)); ok {
+		progress(event != protocol.TypeAlive)
+	}
+}
+
 func (s *Stream) Alives() int { return int(s.alives.Load()) }
 
 func failed(code, msg string) *Stream {
@@ -855,6 +867,7 @@ func (s *Stream) Next() llm.Event {
 		}
 		if reply.Type != protocol.TypeDiagnostic {
 			s.live = true
+			reportProgress(s.ctx, reply.Type)
 		}
 		if reply.Type == protocol.TypeAlive {
 			s.alives.Add(1)

@@ -1217,6 +1217,10 @@ type RunningRequest struct {
 	Provider      string    `json:"provider,omitempty"`
 	UpstreamModel string    `json:"upstream_model,omitempty"`
 	Attempts      int       `json:"attempts,omitempty"`
+	// ProgressAt is when the current attempt last uploaded something or heard from the upstream, to
+	// within 10 seconds. Replying is true once the upstream's reply has started.
+	ProgressAt *time.Time `json:"progress_at,omitempty"`
+	Replying   bool       `json:"replying,omitempty"`
 }
 
 type RequestsReply struct {
