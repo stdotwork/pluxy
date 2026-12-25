@@ -197,7 +197,10 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 		return accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
-			if e := keys.refused(g.Config, r, f.googleKeys); e != nil && !(f.uploadChunks && openUploadChunk(uploads, r)) {
+			if f.uploadChunks {
+				r = uploads.withStartersKey(r)
+			}
+			if e := keys.refused(g.Config, r, f.googleKeys); e != nil {
 				f.writeError(w, e)
 				return
 			}
