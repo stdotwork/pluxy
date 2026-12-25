@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -159,6 +160,7 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 	case overloaded(ce):
 		e.Code, e.Scope, e.Status = llm.CodeUnavailable, llm.ScopeEndpoint, http.StatusServiceUnavailable
 	case rateLimited(ce):
+		e.RetryAfterMS = resetMS(ce, llm.CodeRateLimit, nil)
 		e.Code, e.Scope, e.Status = llm.CodeRateLimit, llm.ScopeModel, http.StatusTooManyRequests
 	case refused:
 		e.Code, e.Scope, e.Retryable = refusal.Code, refusal.Scope, refusal.Retryable
@@ -264,7 +266,26 @@ func resetMS(ce codexError, code string, h http.Header) int64 {
 	if ce.ResetsInSeconds > 0 {
 		return ce.ResetsInSeconds * 1000
 	}
-	return sdk.RateLimitRetryAfter(code, h, time.Now())
+	if ms := sdk.RateLimitRetryAfter(code, h, time.Now()); ms > 0 || code != llm.CodeRateLimit {
+		return ms
+	}
+	return waitInText(ce.Message)
+}
+
+var waitText = regexp.MustCompile(`(?i)\btry again in\s*((?:\d+(?:\.\d+)?(?:h|ms|m|s))+|\d+(?:\.\d+)?\s*(?:ms|s|seconds?))\b`)
+
+var durationUnits = strings.NewReplacer(" ", "", "seconds", "s", "second", "s")
+
+func waitInText(message string) int64 {
+	m := waitText.FindStringSubmatch(message)
+	if m == nil {
+		return 0
+	}
+	d, err := time.ParseDuration(durationUnits.Replace(strings.ToLower(m[1])))
+	if err != nil || d <= 0 || d > sdk.MaxRetryAfter {
+		return 0
+	}
+	return (d + time.Millisecond - 1).Milliseconds()
 }
 
 func exhaustedWindow(h http.Header, family string, now time.Time) (minutes, resetMS int64) {
