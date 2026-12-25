@@ -1,5 +1,15 @@
 import { expect, type Page, test } from "@playwright/test";
-import { accountRow, callsInFlight, goTo, openPanel, pageTitle, settled, signIn, useCore } from "./support";
+import {
+  accountPanel,
+  accountRow,
+  callsInFlight,
+  goTo,
+  openPanel,
+  pageTitle,
+  settled,
+  signIn,
+  useCore,
+} from "./support";
 
 const core = useCore();
 const MIN = 24;
@@ -114,6 +124,9 @@ for (const name of PAGES) {
       await expect(accountRow(page, "target-a")).toBeVisible();
       await expectLargeEnough(page);
       await accountRow(page, "target-a").locator("a.al-name").click();
+      await expect(accountPanel(page)).toBeVisible();
+      await expectLargeEnough(page);
+      await accountPanel(page).getByRole("link", { name: "All settings", exact: true }).click();
       await page.locator('[data-part="account-more"] summary').click();
       await expect(page.getByRole("button", { name: "Send a test request", exact: true })).toBeVisible();
     }

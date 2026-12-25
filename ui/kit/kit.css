@@ -28,6 +28,7 @@
 @import "./pages/about.css";
 @import "./pages/models.css";
 @import "./pages/network.css";
+@import "./pages/detailPane.css";
 @import "./pages/devices.css";
 @import "./pages/devicesMap.css";
 @import "./pages/accountTools.css";
