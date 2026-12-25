@@ -1,8 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { ClientKey, Package } from "../api";
-import type { LinkRequest } from "../api/devices";
 import { LinkButton } from "../base";
-import { DEVICES_ADDRESS } from "../homeLink";
 import { Icon } from "../icons";
 import { FixButton, ProviderMark, type RunFix, requestHref, requestSource, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -24,9 +22,6 @@ const t = strings("home.band", {
   others: { one: "{names} and 1 more", other: "{names} and {count} more" },
   more: { one: "1 more on Accounts", other: "{count} more on Accounts" },
   seeAccounts: "See the accounts",
-  wantsLink: "{name} wants to link to this pluxy",
-  sameWords: "Approve it only if it shows the same words: {match}",
-  look: "Look at it",
 });
 
 const SHOWN = 4;
@@ -64,7 +59,6 @@ export function HomeProblemsBand(props: {
   accounts: AccountsProblem[];
   out: OutProblem[];
   tools: ToolsProblem[];
-  asking: readonly LinkRequest[];
   keys?: ClientKey[];
   packages?: Package[];
   run: RunFix;
@@ -72,31 +66,13 @@ export function HomeProblemsBand(props: {
 }) {
   const p = usePrivacy();
   const naming = useNaming();
-  const { accounts, out, tools, asking } = props;
-  if (accounts.length + out.length + tools.length + asking.length === 0) return null;
+  const { accounts, out, tools } = props;
+  if (accounts.length + out.length + tools.length === 0) return null;
   const more = accounts.slice(SHOWN).reduce((sum, x) => sum + x.accounts.length, 0);
   return (
     <section class="home-needs" data-part="needs-band" aria-label={t("title")}>
       <h2 class="sr-only">{t("title")}</h2>
       <ul class="home-needs-list">
-        {asking.map((x) => (
-          <Line
-            key={x.id}
-            part="home-asking"
-            mark={
-              <span class="req-mark" aria-hidden="true">
-                <Icon name="devices" size={14} />
-              </span>
-            }
-            name={<span class="home-need-name">{t("wantsLink", { name: p.id(x.name) })}</span>}
-            why={t("sameWords", { match: x.match })}
-            fix={
-              <LinkButton size="small" variant="primary" href={DEVICES_ADDRESS}>
-                {t("look")}
-              </LinkButton>
-            }
-          />
-        ))}
         {tools.slice(0, SHOWN).map(({ key, tools: failing }) => {
           const [first] = failing;
           if (!first) return null;

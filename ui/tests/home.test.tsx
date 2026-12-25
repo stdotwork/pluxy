@@ -448,6 +448,16 @@ const usageBody = (requests: number, more: Record<string, unknown> = {}) => ({
   series: [],
   ...more,
 });
+const desk = { id: "d1", name: "desk", online: true, os: "linux", linked_at: "", version: "1.4.0" };
+const asked = {
+  id: "req1",
+  core_id: "d1",
+  name: "desk",
+  os: "linux",
+  version: "1.4.0",
+  match: "prairie-dune-quill",
+  expires_at: "2099-01-01T00:00:00Z",
+};
 const noEvents = ok({ events: [], next: 0, more: false, lost: false });
 
 interface Round {
@@ -469,6 +479,7 @@ async function mount(
     packages?: unknown[];
     unauthorized?: () => void;
     settings?: () => Reply<unknown>;
+    devices?: (calls: readonly string[]) => unknown;
   } = {},
 ) {
   let round = -1;
@@ -506,6 +517,8 @@ async function mount(
             registries_read: 1,
           })
         );
+      if (method === "GET" && path === "/devices" && once.devices) return ok(once.devices(calls));
+      if (path === "/devices/requests/req1/approve") return ok({ device: desk });
       if (method === "PATCH") return once.patch ?? ok({});
       if (method === "POST" && path === "/setup/clients/claude-code/connect")
         return ok({ files: [], client: { id: "claude-code", name: "Claude Code" } });
@@ -663,6 +676,37 @@ describe("the page", () => {
     expect(page.calls.filter((c) => c === "GET /settings")).toHaveLength(2);
     expect(page.text()).toContain("Updated Claude Code. Start each tool again if it is open.");
     expect(page.text()).toContain("These tools are not set up for 127.0.0.1:39139: OpenCode.");
+  });
+
+  test("a computer that wants to link is approved from Home, which then says what it can use", async () => {
+    const page = await mount([good], {
+      devices: (calls) => {
+        const linked = calls.includes("POST /devices/requests/req1/approve");
+        const accounts = [{ id: "work-1", lent: true }];
+        return {
+          linking: { open: true },
+          devices: linked ? [desk] : [],
+          requests: linked ? [] : [asked],
+          accounts,
+        };
+      },
+    });
+    const card = () => parts(page.root, "link-requests")[0]?.textContent ?? "";
+    const press = async (name: string) => {
+      const [requests] = parts(page.root, "link-requests");
+      const button = requests && all(requests, "button").find((b) => b.textContent === name);
+      if (!button) throw new Error(`no ${name}`);
+      await page.click(button);
+    };
+    expect(card()).toContain("desk wants to link to this pluxy");
+    expect(card()).toContain("prairie-dune-quill");
+    await press("Approve");
+    expect(page.calls).toContain("POST /devices/requests/req1/approve");
+    expect(card()).not.toContain("prairie-dune-quill");
+    expect(card()).toContain("desk is linked.");
+    expect(card()).toContain("It can use one account of this pluxy:");
+    await press("Done");
+    expect(card()).toBe("");
   });
 
   test("with every installed AI service signed in, Home lists none as not signed in", async () => {

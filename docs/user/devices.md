@@ -153,7 +153,8 @@ one uses, and the requests running now. The thicker a line, the more requests in
   to run on the device, and says when that computer has joined, which accounts it can use and what is
   left to do. Until then, **It does not work** covers a firewall, two different networks and a code that
   ran out.
-- The page lists valid join codes and waiting requests with their match phrases, to approve or decline.
+- A computer that asks to link shows on **Home** and **Devices** with its match phrase, to approve or
+  decline there, and marks **Devices** in the sidebar. The page also lists the join codes still valid.
 - Select a computer to rename it, choose the accounts it may use, see its requests by tool, see what is
   wrong and how to fix it, or unlink it. Select a provider to see which computers use it, and which of
   its accounts cannot be lent.

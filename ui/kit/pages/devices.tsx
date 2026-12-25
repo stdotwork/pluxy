@@ -1,6 +1,5 @@
-import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { DeviceRemoved, DevicesReply, JoinCode, LinkRequest, LinkStatus } from "../api/devices";
+import type { DeviceRemoved, DevicesReply, JoinCode, LinkStatus } from "../api/devices";
 import { Button, StateChip } from "../base";
 import { Info } from "../base/info";
 import { forgetLinkForm, linkFormAsked } from "../homeLink";
@@ -24,8 +23,7 @@ import {
   networkOf,
   pickedProvider,
 } from "./computers";
-import { Section } from "./detailPane";
-import { AccountChoice, accessSummary, accessTitle } from "./deviceAccess";
+import { accessSummary } from "./deviceAccess";
 import {
   EndedNotice,
   HomePanel,
@@ -36,10 +34,12 @@ import {
   Waiting,
 } from "./deviceLink";
 import { ComputerPanel, ProviderPanel } from "./devicePanel";
+import { Meta, useRun } from "./deviceParts";
 import { MissingProviders } from "./deviceProviders";
-import { type LentRow, linkAddress, linkingNow, osName } from "./devices.helpers";
+import { type LentRow, linkAddress, linkingNow } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
+import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
 import { type DevicesView, useDevices, useTraffic } from "./useComputers";
 
@@ -73,15 +73,6 @@ const t = strings("devices", {
   ends: "Ends {time}",
   revoke: "Revoke",
   revokeQuestion: "Revoke this join code? It links no more computers. Those it linked stay linked.",
-  waiting: "Waiting for you",
-  sameWords: "Approve only if {name} shows the same three words:",
-  request: "Link request from {name}",
-  from: "from {address}",
-  expires: "Expires {time}",
-  replaces: "Approving it unlinks {name}, which linked from the same pluxy before.",
-  approve: "Approve",
-  decline: "Decline",
-  pluxyVersion: "pluxy {version}",
   removed: "{name} is unlinked.",
   replaceKeys:
     "{name} was lent keys that keep working after it is gone. Replace them where they were made, so only you hold them:",
@@ -203,7 +194,9 @@ export function DevicesPage() {
         ) : (
           <>
             {view.link.ended && view.link.state === "none" && <EndedNotice ended={view.link.ended} />}
-            {!adding && <RequestList devices={view.devices} rows={accountRows} reload={state.reload} />}
+            {!adding && (
+              <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} follow />
+            )}
             <LinkingGroup devices={view.devices} reload={state.reload} />
             {waiting && <Waiting link={view.link} reload={state.reload} />}
             {linked && <HomeTrouble link={view.link} reload={state.reload} notTold={setNotTold} />}
@@ -275,7 +268,7 @@ export function DevicesPage() {
             reload={state.reload}
             close={() => setAdding(false)}
           >
-            <RequestList devices={view.devices} rows={accountRows} reload={state.reload} />
+            <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} />
           </AddComputer>
         )}
       </div>
@@ -383,19 +376,6 @@ function Alone(props: {
   );
 }
 
-function useRun(reload: () => void) {
-  const { unauthorized } = useKit();
-  const [error, setError] = useState<string>();
-  const run = async (call: () => Promise<{ status: number; error?: { message: string } }>) => {
-    setError(undefined);
-    const r = await call();
-    if (r.status === 401) return unauthorized();
-    if (r.status >= 300 || r.status === 0) setError(r.error?.message ?? `HTTP ${r.status}`);
-    reload();
-  };
-  return { error, run };
-}
-
 function LinkingGroup(props: { devices: DevicesReply; reload: () => void }) {
   const { api, host } = useKit();
   const { error, run } = useRun(props.reload);
@@ -460,88 +440,6 @@ function JoinCodeRow(props: { code: JoinCode; reload: () => void }) {
         </ConfirmButton>
       </div>
     </div>
-  );
-}
-
-type MetaPart = [key: string, value: ComponentChildren];
-
-function Meta(props: { parts: MetaPart[] }) {
-  const shown = props.parts.filter(([, v]) => v !== undefined && v !== "" && v !== false && v !== null);
-  return (
-    <span class="devices-meta">
-      {shown.map(([key, value]) => (
-        <span key={key}>{value}</span>
-      ))}
-    </span>
-  );
-}
-
-function RequestList(props: { devices: DevicesReply; rows: readonly LentRow[]; reload: () => void }) {
-  const { devices, requests } = props.devices;
-  if (requests.length === 0) return null;
-  return (
-    <SettingGroup title={t("waiting")}>
-      {requests.map((r) => (
-        <RequestRow
-          key={r.id}
-          request={r}
-          limit={devices.find((d) => d.id === r.core_id)?.limited_to}
-          rows={props.rows}
-          reload={props.reload}
-        />
-      ))}
-    </SettingGroup>
-  );
-}
-
-function RequestRow(props: {
-  request: LinkRequest;
-  limit?: string[];
-  rows: readonly LentRow[];
-  reload: () => void;
-}) {
-  const { api } = useKit();
-  const p = usePrivacy();
-  const { request: r, rows } = props;
-  const [picked, setPicked] = useState<string[] | null>();
-  const known = new Set([...rows.map((row) => row.id), ...(props.limit ?? [])]);
-  const chosen = picked?.filter((id) => known.has(id)) ?? picked;
-  const name = p.id(r.name);
-  const { error, run } = useRun(props.reload);
-  return (
-    <article class="setting-piece devices-request" aria-label={t("request", { name })}>
-      <div class="devices-request-main">
-        <span class="devices-name">{name}</span>
-        <Meta
-          parts={[
-            ["os", osName(r.os)],
-            ["version", r.version && t("pluxyVersion", { version: r.version })],
-            ["address", r.address && t("from", { address: p.text(r.address, [r.name]) })],
-            ["expires", rich(t("expires"), { time: <Time value={r.expires_at} /> })],
-          ]}
-        />
-        <span>{t("sameWords", { name })}</span>
-        <span class="devices-match">{r.match}</span>
-        {r.replaces && <Notice tone="warn">{t("replaces", { name: p.id(r.replaces) })}</Notice>}
-        {rows.length > 0 && (
-          <Section title={accessTitle()}>
-            <AccountChoice
-              rows={rows}
-              limit={chosen === undefined ? props.limit : (chosen ?? undefined)}
-              busy={false}
-              onChange={setPicked}
-            />
-          </Section>
-        )}
-        {error && <Notice tone="danger">{error}</Notice>}
-      </div>
-      <div class="devices-actions">
-        <Button variant="primary" onClick={() => run(() => api.approveRequest(r.id, chosen))}>
-          {t("approve")}
-        </Button>
-        <Button onClick={() => run(() => api.declineRequest(r.id))}>{t("decline")}</Button>
-      </div>
-    </article>
   );
 }
 
