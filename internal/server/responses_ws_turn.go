@@ -173,7 +173,7 @@ func (t *socketTurn) run(arrived time.Time) bool {
 	}
 	rr.AttemptFailed = m.attemptFailed
 	if s.codexClient {
-		go s.keepAlive(ctx)
+		go s.keepAlive(ctx, keepAliveAfter)
 	}
 	stream := meterStream(g.Router.Generate(host.WithPayloadClient(ctx, askedModel(t.asSent), r.Header), rr), m)
 	if g.Contributions != nil {
