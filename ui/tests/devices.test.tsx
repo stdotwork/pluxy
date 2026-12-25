@@ -160,6 +160,7 @@ function world(opts: {
   accounts?: Account[];
   linkError?: { status: number; code: string; message: string };
   homeAnswers?: Promise<void>;
+  olderCodes?: boolean;
   codeError?: { status: number; code: string; message: string };
   homeTold?: boolean;
   nearby?: HomesNearby | (() => Promise<Reply<HomesNearby>>);
@@ -239,7 +240,8 @@ function world(opts: {
           return { status: e.status, error: { code: e.code, message: e.message } } as Reply<T>;
         }
         const id = `made${++made}`;
-        const code = codeOf({ id, computers: (body as JoinCodeAsk).computers ?? 1 });
+        const { computers = 1, limited_to } = body as JoinCodeAsk;
+        const code = codeOf({ id, computers, ...(limited_to && !opts.olderCodes && { limited_to }) });
         state.devices = { ...state.devices, codes: [...(state.devices.codes ?? []), code] };
         return reply<T>(200, { code, join: `${JOIN}${made}` });
       }
@@ -547,6 +549,33 @@ test("a code for several computers takes how many and how long, and counts who j
   await w.emit("devices.changed");
   expect(inDialog(m.root)).toContain("This join code has ended.");
   expect(m.text()).not.toContain(JOIN);
+});
+
+test("a join code for chosen accounts says how many it gives, and lists it", async () => {
+  const w = world({ devices: standalone(), accounts: [codexAccount, { ...codexAccount, id: "acc-2" }] });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  await w.click(button(m.root, "Only some accounts"));
+  const dialog = () => parts(m.root, "dialog")[0] as FakeNode;
+  expect(ticks(dialog()).length).toBe(2);
+  await change(ticks(dialog())[1] as FakeNode, false);
+  await w.submit(all(dialog(), "form")[0] as FakeNode);
+  expect(posts(w, "/devices/codes")[1]).toMatchObject({ computers: 1, limited_to: ["acc-1"] });
+  expect(inDialog(m.root)).toContain("It gives one account only.");
+  expect(w.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/devices/codes/made1"]);
+  await w.click(button(dialog(), "Close"));
+  expect(m.text()).toContain("Only one account");
+});
+
+test("a pluxy that ignores the chosen accounts has its join code ended, and it is never shown", async () => {
+  const w = world({ devices: standalone(), accounts: [codexAccount], olderCodes: true });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  await w.click(button(m.root, "Only some accounts"));
+  await w.submit(all(parts(m.root, "dialog")[0] as FakeNode, "form")[0] as FakeNode);
+  expect(inDialog(m.root)).toContain("This pluxy is too old to make a join code for chosen accounts.");
+  expect(m.text()).not.toContain(`${JOIN}2`);
+  expect(w.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/devices/codes/made2"]);
 });
 
 test("a code that ends unused while the dialog is open is said so, with a way to make another", async () => {
@@ -1073,6 +1102,63 @@ test("a waiting request shows its phrase and where it comes from, and Approve li
   expect(w.calls.some((c) => c.method === "POST" && c.path === "/devices/requests/req1/approve")).toBe(true);
   expect(m.text()).not.toContain("prairie-dune-quill");
   expect(m.text()).toContain("2 of 2 computers online");
+});
+
+const radio = (root: FakeNode, value: string) => all(root, "input").find((i) => i.value === value);
+const ticks = (root: FakeNode) => all(root, "input").filter((i) => attr(i, "type") === "checkbox");
+const change = async (input: FakeNode | undefined, checked = true) => {
+  if (!input) throw new Error("nothing to change");
+  Object.assign(input, { checked });
+  await act(async () => void input.dispatchEvent(new Event("change")));
+  await settle();
+};
+
+const asking = (devices: Partial<DevicesReply> = {}) => ({
+  devices: {
+    ...standalone(),
+    linking: { open: true, until: LATER },
+    requests: [request],
+    ...devices,
+  },
+  accounts: [
+    codexAccount,
+    { ...codexAccount, id: "acc-2", label: "Spare" },
+    { ...codexAccount, id: "acc-3", label: "In the config", source: "config" as const },
+  ],
+});
+const approvals = (w: ReturnType<typeof world>) =>
+  w.calls.filter((c) => c.path === "/devices/requests/req1/approve").map((c) => c.body);
+
+test("a computer that asks gets every account, unless some are chosen before Approve", async () => {
+  const plain = world(asking());
+  const m = await plain.mount();
+  expect(m.text()).toContain("Uses every account this home lends");
+  await plain.click(button(m.root, "Approve"));
+  expect(approvals(plain)).toEqual([undefined]);
+
+  const w = world(asking());
+  const chosen = await w.mount();
+  await change(radio(chosen.root, "chosen"));
+  expect(ticks(chosen.root).length).toBe(2);
+  await change(ticks(chosen.root)[1], false);
+  expect(approvals(w)).toEqual([]);
+  await w.click(button(chosen.root, "Approve"));
+  expect(approvals(w)).toEqual([{ limited_to: ["acc-1"] }]);
+});
+
+test("a computer that asks again shows the accounts it was given before, and keeps them", async () => {
+  const back = { ...laptop, id: request.core_id, name: "desk", limited_to: ["acc-2"] };
+  const w = world(asking({ devices: [back] }));
+  const m = await w.mount();
+  expect(ticks(m.root).map((i) => i.checked)).toEqual([false, true]);
+  await w.click(button(m.root, "Approve"));
+  expect(approvals(w)).toEqual([undefined]);
+
+  const freed = world(asking({ devices: [back] }));
+  const all = await freed.mount();
+  await change(radio(all.root, "all"));
+  await freed.click(button(all.root, "Approve"));
+  expect(approvals(freed)).toEqual([{ limited_to: null }]);
 });
 
 test("Decline turns a request down", async () => {
@@ -1805,19 +1891,13 @@ test("a computer uses every account until only some are chosen, one tick at a ti
     limitKeys: [{ id: "acc-2", name: "Spare" }],
   });
   const m = await w.mount();
-  const boxes = () => all(pane(m.root), "input").filter((i) => attr(i, "type") === "checkbox");
-  const change = async (input: FakeNode | undefined, checked = true) => {
-    if (!input) throw new Error("nothing to change");
-    Object.assign(input, { checked });
-    await act(async () => void input.dispatchEvent(new Event("change")));
-    await settle();
-  };
+  const boxes = () => ticks(pane(m.root));
   expect(boxes()).toEqual([]);
-  await change(all(pane(m.root), "input").find((i) => i.value === "chosen"));
+  await change(radio(pane(m.root), "chosen"));
   expect(boxes().length).toBe(2);
   await change(boxes()[1], false);
   expect(pane(m.root).textContent).toContain("had keys that keep working there");
-  await change(all(pane(m.root), "input").find((i) => i.value === "all"));
+  await change(radio(pane(m.root), "all"));
   expect(w.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
     { limited_to: ["acc-1", "acc-2"] },
     { limited_to: ["acc-1"] },

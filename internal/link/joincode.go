@@ -197,12 +197,13 @@ type storedCode struct {
 	Computers int       `json:"computers"`
 	Joined    int       `json:"joined,omitempty"`
 	Ended     string    `json:"ended,omitempty"`
+	LimitedTo *[]string `json:"limited_to,omitempty"`
 }
 
 func (c storedCode) good() bool { return c.Ended == "" }
 
 func (c storedCode) view() management.JoinCode {
-	return management.JoinCode{ID: c.ID, CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt, Computers: c.Computers, Joined: c.Joined}
+	return management.JoinCode{ID: c.ID, CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt, Computers: c.Computers, Joined: c.Joined, LimitedTo: c.LimitedTo}
 }
 
 type codeEndedError struct{ why string }
@@ -250,7 +251,7 @@ func (h *Home) endCodes(why string, which func(storedCode) bool) (ended int) {
 	return ended
 }
 
-func (h *Home) NewCode(computers int, lasts time.Duration, addresses []string) (management.JoinCodeReply, error) {
+func (h *Home) NewCode(computers int, lasts time.Duration, addresses []string, accounts *[]string) (management.JoinCodeReply, error) {
 	switch {
 	case computers < 0 || computers > management.JoinCodeMostComputers:
 		return management.JoinCodeReply{}, &HomeError{Code: "invalid_request", Message: fmt.Sprintf("a join code links 1 to %d computers", management.JoinCodeMostComputers)}
@@ -291,7 +292,7 @@ func (h *Home) NewCode(computers int, lasts time.Duration, addresses []string) (
 		}
 		codes = slices.Delete(codes, oldest, oldest+1)
 	}
-	c := storedCode{ID: h.codeID(), SHA256: hashOf(secret), CreatedAt: now, ExpiresAt: now.Add(lasts), Computers: computers}
+	c := storedCode{ID: h.codeID(), SHA256: hashOf(secret), CreatedAt: now, ExpiresAt: now.Add(lasts), Computers: computers, LimitedTo: accounts}
 	if err := h.devices.keep(devicesFile{Devices: h.devices.list, OpenUntil: h.devices.openUntil, Codes: append(codes, c)}); err != nil {
 		return management.JoinCodeReply{}, err
 	}
@@ -370,6 +371,9 @@ func (h *Home) join(secret string, b askBody, address string) (answer, error) {
 	d := storedDevice{ID: b.CoreID, Name: b.Name, OS: b.OS, Version: b.Version, TokenSHA256: hashOf(token), Code: code.ID, LinkedAt: h.stamp(), Address: address}
 	d.Name, d.Renamed = h.nameFor(d.ID, d.Name)
 	d.LimitedTo = h.devices.limitOf(d.ID)
+	if joinedBefore := was != nil && was.Code == code.ID; code.LimitedTo != nil && !joinedBefore {
+		d.LimitedTo = code.LimitedTo
+	}
 	codes := slices.Clone(h.devices.codes)
 	codes[slices.IndexFunc(codes, func(c storedCode) bool { return c.ID == code.ID })] = code
 	if err := h.saveDevices(devicesFile{Devices: append(h.devices.without(d.ID), d), OpenUntil: h.devices.openUntil, Codes: codes}); err != nil {

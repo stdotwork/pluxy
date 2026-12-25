@@ -110,6 +110,7 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 500 | `internal` | Core's own error |
 | 502 | `fetch_failed`, `check_failed` | A registry, an archive or pluxy's release site could not be read |
 | 502 | `home_unreachable`, `home_refused` | Nothing answered at the home's address, or the home refused |
+| 502 | `home_not_running`, `home_blocked`, `home_off`, `home_elsewhere` | Why nothing answered, where core can tell: the computer is there and its port is closed, something such as a firewall keeps it from answering, it does not answer on this network, or its addresses are on networks this computer is not on |
 | 502 | `move_pending` | A sign-in was sent to the home, which did not confirm; the move finishes on the next connect |
 | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `permission`, `quota`, `upstream` | An account call ended with this error from the extension or the provider. `invalid_request`, `not_found`, `rate_limit`, `unavailable` and `unsupported` come this way too |
 | 503, 504 | `unavailable`, `extension_unavailable` | Try again: core or the extension that would answer is not ready, or did not answer in time |
@@ -359,7 +360,7 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 
 | Route | What it does |
 | --- | --- |
-| `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `name` in a patch renames the device, `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all |
+| `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `name` in a patch renames the device, `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all. In a new join code it applies to each computer that joins, and leaving it out keeps the choice made for a computer that was linked before |
 | `POST /devices/{id}/providers` | On a home: ask a connected device to install the providers it lacks now. 202 with the device; `providers` in `GET /devices` says how it gets on |
 | `GET /devices/traffic` | What this core and each device sent in the last 24 hours, by tool, account and provider, hour by hour, and the requests running on each now |
 | `GET`, `POST`, `DELETE /link`; `DELETE /link/requests/{match}`; `GET /link/homes` | On a device: its link, one waiting link request by its match phrase, and homes the network shows |
