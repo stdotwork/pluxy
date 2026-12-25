@@ -305,7 +305,7 @@ impl<'a> Transactions<'a> {
         let bytes = serde_json::to_vec(state).map_err(|e| Error::internal(e.to_string()))?;
         let r = (|| -> std::io::Result<()> {
             let f = target::write_private_temp(&d, Path::new(&tmp), &bytes)?;
-            target::rename_temp(f, &d, Path::new(&tmp), Path::new(STATE))?;
+            target::rename_temp(&f, &d, Path::new(&tmp), Path::new(STATE))?;
             target::sync_dir(&d)
         })();
         r.map_err(|e| {

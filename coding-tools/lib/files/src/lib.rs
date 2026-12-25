@@ -89,6 +89,16 @@ pub fn rename_open(file: &File, folder: &File, name: &std::ffi::OsStr) -> io::Re
     imp::rename_open(file, folder, name)
 }
 
+pub fn may_be_in_use(e: &io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        let _ = e;
+        false
+    }
+    #[cfg(windows)]
+    imp::may_be_in_use(e)
+}
+
 // https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file
 pub fn windows_device_name(name: &str) -> bool {
     let stem = name
@@ -637,6 +647,12 @@ mod imp {
         Ok(Lock { _file: file })
     }
 
+    pub fn may_be_in_use(e: &io::Error) -> bool {
+        [ERROR_SHARING_VIOLATION, ERROR_ACCESS_DENIED]
+            .iter()
+            .any(|code| e.raw_os_error() == Some(*code as i32))
+    }
+
     pub fn take_lock(path: &Path) -> io::Result<Option<Lock>> {
         let name = wide(path)?;
         let opened = created(unsafe {
@@ -652,12 +668,7 @@ mod imp {
         });
         match opened {
             Ok(file) => Ok(Some(Lock { _file: file })),
-            Err(e)
-                if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32)
-                    || e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) =>
-            {
-                Ok(None)
-            }
+            Err(e) if may_be_in_use(&e) => Ok(None),
             Err(e) => Err(e),
         }
     }

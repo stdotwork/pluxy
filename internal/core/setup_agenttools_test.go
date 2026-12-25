@@ -427,12 +427,12 @@ func startAgentToolsCoreAt(t *testing.T, path, program string) *Core {
 	return c
 }
 
-func waitForFile(t *testing.T, path, want string) {
+func waitForFile(t *testing.T, logs *logLines, path, want string) {
 	t.Helper()
 	deadline := time.Now().Add(60 * time.Second)
 	for !strings.Contains(readFileOr(path), want) {
 		if time.Now().After(deadline) {
-			t.Fatalf("%s never held %q:\n%s", path, want, readFileOr(path))
+			t.Fatalf("%s never held %q:\n%s\nthe log:\n%s", path, want, readFileOr(path), logs)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -461,8 +461,8 @@ func TestAgentToolsFollowTheProgramCoreRunsFromAndLeaveAMatchingEntryAlone(t *te
 	logs := captureLog(t)
 
 	second := startAgentToolsCoreAt(t, path, moved)
-	waitForFile(t, user, moved)
-	waitForFile(t, codex, moved)
+	waitForFile(t, logs, user, moved)
+	waitForFile(t, logs, codex, moved)
 	for _, f := range []string{user, codex} {
 		if got := readFileOr(f); strings.Contains(got, old) {
 			t.Errorf("%s still names %s:\n%s", f, old, got)
@@ -561,13 +561,14 @@ func TestAgentToolsOfAPortZeroCoreFollowOnceItsAddressIsKnown(t *testing.T) {
 		t.Fatalf("connect did not name core's address:\n%s", got)
 	}
 
+	logs := captureLog(t)
 	second := startAgentToolsCoreAt(t, path, programAt("/opt/pluxy/versions/1.1.0/pluxy"))
 	time.Sleep(500 * time.Millisecond)
 	if got := readFileOr(user); !strings.Contains(got, "versions/1.0.0") {
 		t.Errorf("the entry moved before core knew its address:\n%s", got)
 	}
 	second.SetListenAddr("127.0.0.1:42000")
-	waitForFile(t, user, "http://127.0.0.1:42000")
+	waitForFile(t, logs, user, "http://127.0.0.1:42000")
 	if got := readFileOr(user); !strings.Contains(got, "versions/1.1.0") || strings.Contains(got, "41999") {
 		t.Errorf("the entry after the address was known:\n%s", got)
 	}

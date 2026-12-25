@@ -485,6 +485,41 @@ fn rename_open_replaces_a_file_through_the_handles() {
 
 #[cfg(windows)]
 #[test]
+fn rename_open_is_refused_while_the_target_is_open_without_delete_sharing() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let dir = temp("rename-held");
+    let target = dir.join("target");
+    fs::write(&target, b"old").unwrap();
+    let folder = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(&dir)
+        .unwrap();
+    let f = create_private_in(&folder, "tmp".as_ref()).unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .open(&target)
+        .unwrap();
+    let code = rename_open(&f, &folder, "target".as_ref())
+        .unwrap_err()
+        .raw_os_error()
+        .unwrap() as u32;
+    println!("the rename was refused with error {code}");
+    assert!([ERROR_SHARING_VIOLATION, ERROR_ACCESS_DENIED].contains(&code));
+    assert_eq!(fs::read(&target).unwrap(), b"old");
+    drop(held);
+    rename_open(&f, &folder, "target".as_ref()).unwrap();
+    drop((f, folder));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
 fn make_private_open_refuses_what_is_not_on_a_disk() {
     let nul = fs::OpenOptions::new().write(true).open(r"\\.\NUL").unwrap();
     assert!(make_private_open(&nul).is_err());
