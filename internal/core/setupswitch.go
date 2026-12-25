@@ -41,6 +41,7 @@ const (
 type Listeners interface {
 	Listen(addr string) (bound string, err error)
 	Close(bound string) error
+	Swap(bound, addr string) (now string, err error)
 	Addrs() []string
 }
 

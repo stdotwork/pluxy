@@ -282,6 +282,15 @@ func TestSessionRefusalBeforeAnyEvent(t *testing.T) {
 			assertSentStart(t, out)
 		})
 	}
+	t.Run("an error frame with only a detail", func(t *testing.T) {
+		const words = "The 'x' model is not supported when using Codex with a ChatGPT account."
+		_, err := sessionRelay(t, `{"type":"error","status":400,"detail":"`+words+`"}`)
+		assertRefusal(t, err, refusal{code: llm.CodePermission, scope: llm.ScopeModel, status: 400, retryable: true})
+		var e *llm.Error
+		if errors.As(err, &e) && e.Message != words {
+			t.Errorf("message %q, want %q", e.Message, words)
+		}
+	})
 	t.Run("a rate limit after content", func(t *testing.T) {
 		out, err := sessionRelay(t, createdFrame, itemAddedFrame, textDeltaFrame,
 			`{"type":"error","status":429,"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"limited"}}`)

@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, toChildArray } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   type Account,
@@ -7,6 +7,8 @@ import {
   problem,
   type Setup,
   type SetupClient,
+  type UsageEvent,
+  type UsageSummary,
 } from "../api";
 import { Button, LinkButton, Select, type SelectOption, StateChip } from "../base";
 import { useColourBook } from "../charts";
@@ -18,14 +20,17 @@ import {
   Phases,
   ProviderMark,
   providerName,
+  requestHref,
   StaleNotice,
   StatePane,
+  timeTaken,
   toolState,
   tryAgainWord,
   useShownAfter,
 } from "../parts";
 import { usePrivacy } from "../privacy";
 import { REFRESH_WAIT_MS, usePageRefresh, useRefreshSource } from "../refresh";
+import { shownPath } from "../save";
 import type { PageDef } from "../shell";
 import { stateText, stateTone } from "../states";
 import { rich, strings } from "../strings";
@@ -46,6 +51,9 @@ import { READ_MS } from "./home.helpers";
 import { OutsideTools } from "./outsideTools";
 import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
+import { ACTIVITY_QUERY, activityOf, type ToolActivity, useToolRequests } from "./toolActivity";
+import { RECONNECT_CODES, refusedTest, testFix } from "./toolFix";
+import { LastAnswer, startsWithText, ToolActivityChart } from "./toolRowParts";
 import {
   groupTools,
   hasPasteText,
@@ -53,6 +61,7 @@ import {
   listsAppTools,
   MODEL_PLACEHOLDER,
   requestsByKey,
+  settingsLeft,
   type ToolGroups,
   toolKeyName,
   toolMarkKind,
@@ -86,9 +95,16 @@ const t = strings("tools", {
   connect: "Connect",
   connectAgain: "Connect again",
   disconnect: "Disconnect",
+  removeSettings: "Remove pluxy's settings",
   connected: "Connected. Start {tool} again so it reads the new settings.",
   replaced: "Its {what} model was {from}, which pluxy does not serve, so it is now {to}.",
-  testIt: "Test it",
+  test: "Test",
+  testName: "Test {tool}",
+  worked: "{tool} works. {account} answered in {time}, using {model}.",
+  testFailed: "No answer for {tool}. {reason}",
+  seeRequest: "See the request",
+  undo: "Undo",
+  willChange: "Connect changes {path}, and Undo or Disconnect puts it back.",
   disconnectedRestored: "Disconnected. {path} is back as it was.",
   disconnectedMerged: "Disconnected. pluxy took its settings out of {path} and kept the changes made since.",
   disconnectedRemoved: "Disconnected. pluxy removed {path}, which it had made.",
@@ -124,7 +140,10 @@ const t = strings("tools", {
   copyFailed: "Could not copy. Select the text and copy it yourself.",
 
   keys: "Keys",
-  keysCount: "Keys ({count})",
+  otherKeys: "Other keys",
+  otherKeysWhy: "For programs you point at pluxy yourself. Each connected tool has a key of its own.",
+  noOtherKeys: "None. The connected tools have their own keys.",
+  toolKeys: "Keys of connected tools ({count})",
   newKey: "New key",
   name: "Name",
   namePlaceholder: "e.g. Script on my laptop",
@@ -593,10 +612,14 @@ export function ToolRowItem(props: {
   extra?: ComponentChildren;
   extraInline?: boolean;
   link?: boolean;
+  says?: string;
+  below?: ComponentChildren;
+  activity?: ComponentChildren;
 }) {
   const statusId = useId();
   const c = props.client;
   const state = props.checking ? "checking" : toolState(c, props.unchecked);
+  const more = toChildArray(props.children).length > 0;
   const content = (
     <>
       <ToolMark id={c.id} name={c.name} />
@@ -608,6 +631,7 @@ export function ToolRowItem(props: {
         <div id={statusId} class="tools-row-status" data-state={state}>
           <span class="tools-status-dot" data-tone={stateTone(state, "tool")} aria-hidden="true" />
           <span>{stateText(state, "tool")}</span>
+          {props.says && <span class="tools-row-says">{props.says}</span>}
         </div>
       </div>
     </>
@@ -618,8 +642,9 @@ export function ToolRowItem(props: {
       class="tool-row"
       data-part="tool-row"
       data-state={state}
-      data-open={props.children ? "" : undefined}
+      data-open={more ? "" : undefined}
       data-extra={props.extra ? (inline ? "inline" : "below") : undefined}
+      data-active={props.activity ? "" : undefined}
     >
       <div class="tools-row-line">
         {props.link !== false ? (
@@ -631,11 +656,13 @@ export function ToolRowItem(props: {
             {content}
           </div>
         )}
+        {props.below && <div class="tools-row-below">{props.below}</div>}
+        {props.activity}
         {props.extra && inline && <span class="tools-row-extra">{props.extra}</span>}
         <span class="tool-action">{props.action}</span>
       </div>
       {props.extra && !inline && <div class="tools-row-extra">{props.extra}</div>}
-      {props.children && <div class="tool-more">{props.children}</div>}
+      {more && <div class="tool-more">{props.children}</div>}
     </div>
   );
 }
@@ -645,6 +672,9 @@ export interface RowNote {
   text: string;
   reason?: string;
   verb?: "connect" | "disconnect";
+  model?: string;
+  request?: string;
+  reconnect?: boolean;
 }
 
 function connectedText(tool: string, reply?: ClientConnection): string {
@@ -654,9 +684,9 @@ function connectedText(tool: string, reply?: ClientConnection): string {
   return [t("connected", { tool }), ...replaced].join(" ");
 }
 
-function disconnectedText(reply: ClientConnection): string {
-  const file = reply.files[0];
-  const path = file?.path ?? reply.client.config;
+function disconnectedText(reply?: ClientConnection): string {
+  const file = reply?.files[0];
+  const path = file?.path ?? reply?.client.config ?? "";
   switch (file?.change) {
     case "restored":
       return t("disconnectedRestored", { path });
@@ -667,6 +697,8 @@ function disconnectedText(reply: ClientConnection): string {
   }
   return t("disconnected");
 }
+
+export const removeSettingsWord = () => t("removeSettings");
 
 export function ConnectButtons(props: {
   client: SetupClient;
@@ -702,6 +734,7 @@ export function ConnectButtons(props: {
               ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem), "disconnect")] : []),
             ].join(" "),
       verb: verb.current,
+      model: props.client.model,
     });
     props.onChanged();
   });
@@ -759,14 +792,14 @@ export function ConnectButtons(props: {
           busy={busy("disconnect")}
           onClick={() => run("disconnect")}
         >
-          {t("disconnect")}
+          {settingsLeft(props.client) ? t("removeSettings") : t("disconnect")}
         </Button>
       )}
     </>
   );
 }
 
-export const ROW_NOTE_MS = 8_000;
+export const ROW_NOTE_MS = 15_000;
 
 export function useRowNote() {
   const [shown, setShown] = useState<{ id: string; note: RowNote }>();
@@ -781,17 +814,33 @@ export function useRowNote() {
   };
 }
 
-export function NoteLine(props: { note: RowNote; testHref?: string }) {
+export function NoteLine(props: { note: RowNote; onUndo?: () => void; onReconnect?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.note]);
   return (
     <div ref={ref} tabIndex={-1} class="tool-note" data-part="tool-note">
       <Notice tone={props.note.tone}>
         {props.note.text}
-        {props.testHref && props.note.tone !== "danger" && props.note.verb === "connect" && (
+        {props.note.request && (
           <>
             {" "}
-            <a href={props.testHref}>{t("testIt")}</a>
+            <a href={requestHref(props.note.request)}>{t("seeRequest")}</a>
+          </>
+        )}
+        {props.onReconnect && props.note.reconnect && (
+          <>
+            {" "}
+            <button type="button" class="setup-link" onClick={props.onReconnect}>
+              {t("connectAgain")}
+            </button>
+          </>
+        )}
+        {props.onUndo && props.note.verb && props.note.tone !== "danger" && (
+          <>
+            {" "}
+            <button type="button" class="setup-link" onClick={props.onUndo}>
+              {t("undo")}
+            </button>
           </>
         )}
       </Notice>
@@ -920,6 +969,8 @@ export function ToolListView(
     address?: string;
     keys?: ClientKey[];
     owners?: ReadonlyMap<string, string>;
+    usage?: UsageSummary;
+    onUsed?: () => void;
   },
 ) {
   const { host } = useKit();
@@ -927,7 +978,10 @@ export function ToolListView(
   const setup = state.setup;
   const { noteOf, setRowNote } = useRowNote();
   const remote = props.remote ?? !onThisMachine(host.address);
+  const requests = useToolRequests(setup.data?.found.clients ?? [], () => props.onUsed?.());
   const rows = {
+    usage: props.usage,
+    requests,
     toolAction: props.toolAction,
     toolConnectable: props.toolConnectable,
     extraTools: props.extraTools,
@@ -1024,6 +1078,150 @@ export function ToolListView(
   );
 }
 
+function ToolListRow(props: {
+  client: SetupClient;
+  custom?: ComponentChildren;
+  connect: boolean;
+  own: boolean;
+  fallback: string;
+  checking?: boolean;
+  primary: boolean;
+  agentTools?: boolean;
+  note?: RowNote;
+  onNote: (note?: RowNote) => void;
+  onChanged: () => void;
+  activity?: ToolActivity;
+  events?: readonly UsageEvent[];
+}) {
+  const { client } = props;
+  const { api, unauthorized } = useKit();
+  const p = usePrivacy();
+  const [testing, setTesting] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const tool = client.name;
+  const connected = client.state === "configured";
+  const testable = connected && !props.own && client.installed;
+  const test = async () => {
+    setTesting(true);
+    props.onNote(undefined);
+    const reply = await api.testClient(client.id);
+    setTesting(false);
+    if (reply.status === 401) return unauthorized();
+    const r = reply.body?.result;
+    if (r?.ok) {
+      const account = r.account_name ?? r.account;
+      return props.onNote({
+        tone: "ok",
+        text: t("worked", {
+          tool,
+          account: account ? p.id(account) : providerName(r.provider),
+          time: timeTaken(r.latency_ms),
+          model: r.served_model ?? r.model,
+        }),
+        request: r.request_id,
+      });
+    }
+    const refused = refusedTest(reply.error?.code, tool);
+    if (refused) {
+      const reconnect = RECONNECT_CODES.has(reply.error?.code) && props.connect;
+      return props.onNote({ tone: "danger", text: refused, reconnect });
+    }
+    const why = p.text(r?.error ?? problem(reply) ?? "").replace(/[.\s]+$/, "");
+    const fix = r && testFix(r, tool);
+    props.onNote({
+      tone: "danger",
+      text: [t("testFailed", { tool, reason: why ? `${why}.` : "" }).trim(), fix].filter(Boolean).join(" "),
+      request: r?.request_id,
+    });
+  };
+  const change = async (verb: "connect" | "disconnect", model?: string) => {
+    if (changing) return;
+    setChanging(true);
+    const reply =
+      verb === "disconnect"
+        ? await api.disconnectClient(client.id)
+        : await api.connectClient(client.id, { label: tool, model, agentTools: props.agentTools });
+    setChanging(false);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    props.onNote(
+      why !== undefined
+        ? { tone: "danger", text: p.text(why) }
+        : {
+            tone: "ok",
+            text: verb === "disconnect" ? disconnectedText(reply.body) : connectedText(tool, reply.body),
+          },
+    );
+    props.onChanged();
+  };
+  const undo = () =>
+    props.note?.verb === "connect" ? change("disconnect") : change("connect", props.note?.model);
+  const action =
+    props.custom !== undefined ? (
+      props.custom
+    ) : props.connect ? (
+      <ConnectButtons
+        client={client}
+        primary={props.primary}
+        single
+        agentTools={props.agentTools}
+        onDone={props.onNote}
+        onChanged={props.onChanged}
+      />
+    ) : !client.installed ? null : hasPasteText(client) ? (
+      <LinkButton size="small" href={toolHref(client.id)}>
+        {t("setUp")}
+      </LinkButton>
+    ) : (
+      <span class="muted tools-action-note">{props.fallback}</span>
+    );
+  const offers = props.connect && !connected && client.connected_by_pluxy !== true && client.config;
+  return (
+    <ToolRowItem
+      client={client}
+      unchecked={isUnchecked(client) && client.installed}
+      checking={props.checking}
+      says={connected && !props.checking && client.model ? startsWithText(client.model) : undefined}
+      below={
+        connected && client.key_id ? (
+          <LastAnswer tool={tool} events={props.events} />
+        ) : offers ? (
+          <p class="tool-last">{t("willChange", { path: shownPath(client.config, p.on) })}</p>
+        ) : undefined
+      }
+      activity={
+        connected && client.key_id ? (
+          <ToolActivityChart tool={tool} keyId={client.key_id} activity={props.activity} />
+        ) : undefined
+      }
+      action={
+        <>
+          {testable && (
+            <Button
+              size="small"
+              icon="zap"
+              busy={testing}
+              label={t("testName", { tool })}
+              onClick={() => void test()}
+            >
+              {t("test")}
+            </Button>
+          )}
+          {action}
+        </>
+      }
+    >
+      {props.note && (
+        <NoteLine
+          note={props.note}
+          onUndo={props.own ? undefined : () => void undo()}
+          onReconnect={() => void change("connect")}
+        />
+      )}
+    </ToolRowItem>
+  );
+}
+
 function ToolRows(props: {
   groups: ToolGroups;
   toolAction?: ToolsOptions["toolAction"];
@@ -1037,6 +1235,8 @@ function ToolRows(props: {
   checking?: boolean;
   appTools?: boolean;
   primaryConnect: boolean;
+  usage?: UsageSummary;
+  requests?: ReadonlyMap<string, UsageEvent[]>;
 }) {
   const { groups } = props;
   const choice = useAgentToolsChoice();
@@ -1056,36 +1256,24 @@ function ToolRows(props: {
   };
   const row = (client: SetupClient) => {
     const { custom, hasCustom, connect } = rowParts(client);
-    const note = props.noteOf(client.id);
-    const action = hasCustom ? (
-      custom
-    ) : connect ? (
-      <ConnectButtons
-        client={client}
-        primary={client.id === firstConnectId}
-        single
-        agentTools={choiceFor(client, choice)}
-        onDone={(n) => props.setRowNote(client.id, n)}
-        onChanged={props.onConnected}
-      />
-    ) : !client.installed ? null : hasPasteText(client) ? (
-      <LinkButton size="small" href={toolHref(client.id)}>
-        {t("setUp")}
-      </LinkButton>
-    ) : (
-      <span class="muted tools-action-note">{props.extraTools ? t("needsAddOn") : t("fromApp")}</span>
-    );
+    const own = props.extraTools?.includes(client) === true;
     return (
-      <ToolRowItem
+      <ToolListRow
         key={client.id}
         client={client}
-        unchecked={isUnchecked(client) && client.installed}
-        checking={props.checking && !props.extraTools?.includes(client)}
-        action={action}
-        extraInline
-      >
-        {note && <NoteLine note={note} testHref={toolHref(client.id)} />}
-      </ToolRowItem>
+        custom={hasCustom ? custom : undefined}
+        connect={connect}
+        own={own}
+        fallback={props.extraTools ? t("needsAddOn") : t("fromApp")}
+        checking={props.checking && !own}
+        primary={client.id === firstConnectId}
+        agentTools={choiceFor(client, choice)}
+        note={props.noteOf(client.id)}
+        onNote={(note) => props.setRowNote(client.id, note)}
+        onChanged={props.onConnected}
+        activity={activityOf(props.usage, client.key_id, Date.now())}
+        events={client.key_id ? props.requests?.get(client.key_id) : undefined}
+      />
     );
   };
   const foot =
@@ -1607,7 +1795,7 @@ function KeyRow(props: {
         </p>
       )}
       {renameError && <Notice tone="danger">{renameError}</Notice>}
-      {deleteError && <Notice tone="danger">{deleteError}</Notice>}
+      {deleteError && <Notice tone="danger">{p.text(deleteError)}</Notice>}
       {showError && <Notice tone="danger">{showError}</Notice>}
     </li>
   );
@@ -1620,7 +1808,7 @@ function KeysSection(props: {
   owners?: ReadonlyMap<string, string>;
   adding: boolean;
   setAdding: (v: boolean) => void;
-  primaryAction: boolean;
+  ofTools: ReadonlySet<string>;
   onChanged: () => void;
 }) {
   const [noRename, setNoRename] = useState(false);
@@ -1628,13 +1816,7 @@ function KeysSection(props: {
   const list = props.keys.data?.keys;
   const top = props.week ? Math.max(0, ...props.week.values()) : undefined;
   const newKey = (
-    <Button
-      size="small"
-      variant={props.primaryAction && !props.adding ? "primary" : "secondary"}
-      onClick={() => props.setAdding(true)}
-      disabled={props.adding}
-      icon="plus"
-    >
+    <Button size="small" onClick={() => props.setAdding(true)} disabled={props.adding} icon="plus">
       {t("newKey")}
     </Button>
   );
@@ -1643,8 +1825,9 @@ function KeysSection(props: {
       <header class="tools-card-head">
         <div class="tools-card-title">
           <h2 id="tools-keys" class="tools-heading">
-            {list ? t("keysCount", { count: list.length }) : t("keys")}
+            {t(props.ofTools.size > 0 ? "otherKeys" : "keys")}
           </h2>
+          <p class="tools-card-why">{t("otherKeysWhy")}</p>
         </div>
         {list && list.length > 0 && newKey}
       </header>
@@ -1693,42 +1876,59 @@ function KeysSection(props: {
           </div>
         }
       >
-        {(data) => (
-          <>
-            <ul class="tool-keys">
-              {data.keys.map((item) =>
-                item.source === "home" ? (
-                  <HomeKeyRow
-                    key={item.id}
-                    item={item}
-                    owners={props.owners}
-                    used={props.week && (props.week.get(item.id) ?? 0)}
-                    top={top}
-                  />
-                ) : (
-                  <KeyRow
-                    key={item.id}
-                    item={item}
-                    etag={data.etag}
-                    owners={props.owners}
-                    used={props.week && (props.week.get(item.id) ?? 0)}
-                    top={top}
-                    only={data.keys.filter((k) => k.source !== "home").length === 1}
-                    canRename={!noRename}
-                    onRenamed={props.onChanged}
-                    onNoRename={() => setNoRename(true)}
-                    onDeleted={(id) => {
-                      props.made.close(id);
-                      props.onChanged();
-                    }}
-                    onStale={props.onChanged}
-                    onShown={props.made.add}
-                  />
-                ),
+        {(data) => {
+          const row = (item: ClientKey) =>
+            item.source === "home" ? (
+              <HomeKeyRow
+                key={item.id}
+                item={item}
+                owners={props.owners}
+                used={props.week && (props.week.get(item.id) ?? 0)}
+                top={top}
+              />
+            ) : (
+              <KeyRow
+                key={item.id}
+                item={item}
+                etag={data.etag}
+                owners={props.owners}
+                used={props.week && (props.week.get(item.id) ?? 0)}
+                top={top}
+                only={data.keys.filter((k) => k.source !== "home").length === 1}
+                canRename={!noRename}
+                onRenamed={props.onChanged}
+                onNoRename={() => setNoRename(true)}
+                onDeleted={(id) => {
+                  props.made.close(id);
+                  props.onChanged();
+                }}
+                onStale={props.onChanged}
+                onShown={props.made.add}
+              />
+            );
+          const ofTools = data.keys.filter((k) => props.ofTools.has(k.id));
+          const others = data.keys.filter((k) => !props.ofTools.has(k.id));
+          return (
+            <>
+              {others.length > 0 ? (
+                <ul class="tool-keys">{others.map(row)}</ul>
+              ) : (
+                <p class="tools-none">{t("noOtherKeys")}</p>
               )}
-            </ul>
-          </>
-        )}
+              {ofTools.length > 0 && (
+                <details class="tools-other" data-part="tool-keys-connected">
+                  <summary>
+                    <span class="tools-other-mark" aria-hidden="true">
+                      <Icon name="chevron" size={14} />
+                    </span>
+                    <span class="tools-other-text">{t("toolKeys", { count: ofTools.length })}</span>
+                  </summary>
+                  <ul class="tool-keys">{ofTools.map(row)}</ul>
+                </details>
+              )}
+            </>
+          );
+        }}
       </Phases>
     </section>
   );
@@ -1760,7 +1960,7 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
   const options = props.options;
   const state = useToolsState();
   const keys = useLoad("keys", api.clientKeys);
-  const usage = useLoad("usage", () => api.usage("since=7d"));
+  const usage = useLoad("usage", () => api.usage(ACTIVITY_QUERY));
   const made = useMadeKeys();
   const owners = useOwners(options?.keyOwners, keys.data);
   const [addingKey, setAddingKey] = useState(false);
@@ -1785,12 +1985,6 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
   const clients = state.setup.data?.scanned_at
     ? groupTools(state.setup.data.found.clients, options?.extraTools)
     : undefined;
-  const hasConnectPrimary = Boolean(
-    clients &&
-      [...clients.connected, ...clients.installed].some((c) =>
-        isRowConnectable(c, options?.toolAction, options?.toolConnectable),
-      ),
-  );
   return (
     <>
       <PageHead title={t("title")} />
@@ -1808,6 +2002,8 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
           address={toolsAddress(host.address, state.setup.data)}
           keys={keys.data?.keys}
           owners={owners}
+          usage={usage.data}
+          onUsed={usage.reload}
         />
         <KeysSection
           keys={keys}
@@ -1816,7 +2012,7 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
           owners={owners}
           adding={addingKey}
           setAdding={setAddingKey}
-          primaryAction={!hasConnectPrimary}
+          ofTools={new Set(clients?.connected.flatMap((c) => (c.key_id ? [c.key_id] : [])))}
           onChanged={changed}
         />
         <OutsideTools />

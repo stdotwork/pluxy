@@ -34,6 +34,7 @@ import {
   hasFilters,
   isWanted,
   matchesSearch,
+  NO_WINDOW,
   type Picked,
   queryOf,
   readDownTo,
@@ -42,11 +43,13 @@ import {
   searchOf,
   traceMode,
   wantedOf,
+  windowName,
   withRequest,
   withSearch,
 } from "./activity";
 import { FilterChip, type FilterChoice, FilterMenu } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
+import { groupNames } from "./computers";
 import { RequestPane } from "./requestPane";
 import type { Run } from "./requestRuns";
 import {
@@ -91,7 +94,7 @@ const t = strings("requests", {
   noRecent: "No recent requests.",
   noRecentText: "Requests from your coding tools show here once a tool uses pluxy.",
   connect: "Connect a tool",
-  olderCounted: "pluxy keeps the details of recent requests only. {usage} counts older ones.",
+  olderCounted: "pluxy no longer keeps the details of its older requests. {usage} still counts them.",
   usage: "Usage",
   noMatch: "No requests match.",
   noMatchText: "No request pluxy keeps fits these filters.",
@@ -119,7 +122,8 @@ const t = strings("requests", {
   account: "Account",
   model: "Model",
   keyKind: "Tool or key",
-  device: "Device",
+  device: "Computer",
+  when: "When",
 });
 
 const reasonLabel = (group: FailureGroup) => (group === "auth" ? t("auth") : failureGroupWord(group));
@@ -137,6 +141,7 @@ export function reasonCounts(events: UsageEvent[]): { group: FailureGroup; count
 }
 
 const SHOW = 50;
+const DAY_MS = 86_400_000;
 const PANE_ALONE = 760;
 const PANE_MOTION_MS = 160;
 
@@ -630,8 +635,9 @@ export function RequestsPage() {
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
+  const deviceNames = groupNames(summary.data?.devices, p);
   const deviceOptions = (summary.data?.devices ?? [])
-    .map((d) => ({ value: d.name, label: d.label || d.name }))
+    .map((d) => ({ value: d.name, label: deviceNames.get(d.name) ?? d.name }))
     .sort((a, b) => a.label.localeCompare(b.label));
   const selects: Omit<FilterChoice<Picked>, "value">[] = [
     { filter: "provider", kind: t("provider"), icon: "layers", options: providers },
@@ -651,6 +657,7 @@ export function RequestsPage() {
       return { ...s, options, value };
     });
   const applied = offered.filter((s) => s.value !== "");
+  const span = windowName(filters);
   const optionOf = (s: FilterChoice<Picked>) => s.options.find((o) => o.value === s.value);
   const nameOf = (s: FilterChoice<Picked>) =>
     optionOf(s)?.label ?? (s.filter === "provider" ? providerName(s.value) : s.value);
@@ -673,8 +680,9 @@ export function RequestsPage() {
     return t("accountProvider", { account: name, provider: providerName(account.extension) });
   };
   const last = shown?.rows[shown.rows.length - 1];
-  const oldest = summary.data?.oldest ? Date.parse(summary.data.oldest) : Number.NaN;
-  const usageOlder = !!last && !Number.isNaN(oldest) && oldest < Date.parse(last.timestamp);
+  const oldest = summary.data?.kept_since ? Date.parse(summary.data.kept_since) : Number.NaN;
+  const usageOlder =
+    !!last && !hasFilters(filters) && !Number.isNaN(oldest) && oldest + DAY_MS < Date.parse(last.timestamp);
   usePageFrame({ width: opened ? "full" : undefined });
   const seen = failedSeen && failedSeen.key === everyFailed ? failedSeen.events : undefined;
   const reasons = seen ? reasonCounts(seen) : [];
@@ -980,7 +988,15 @@ export function RequestsPage() {
                 onRemove={() => setFilters({ ...filters, [s.filter]: "" })}
               />
             ))}
-            {applied.length > 0 && !(shown && shown.rows.length === 0) && (
+            {span && (
+              <FilterChip
+                kind={t("when")}
+                name={span}
+                icon="clock"
+                onRemove={() => setFilters({ ...filters, ...NO_WINDOW })}
+              />
+            )}
+            {(applied.length > 0 || span) && !(shown && shown.rows.length === 0) && (
               <Button size="small" variant="ghost" onClick={() => setQuery(withSearch("", search))}>
                 {t("clearFilters")}
               </Button>

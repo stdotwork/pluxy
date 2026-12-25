@@ -174,6 +174,7 @@ type homeConn struct {
 	mu      sync.Mutex
 	last    time.Time
 	once    sync.Once
+	home    context.Context
 	cancel  context.CancelFunc
 	wake    chan struct{}
 	again   chan struct{}
@@ -248,12 +249,14 @@ func (c *homeConn) touch(t time.Time) {
 
 func (c *homeConn) end(why string) {
 	c.once.Do(func() {
-		if why == EndedByHome || why == idChanged {
-			_ = c.send(context.Background(), message{Type: msgUnlinked, Reason: why})
-			_ = c.ws.Close(websocket.StatusNormalClosure, "unlinked")
-		} else {
-			_ = c.ws.Close(websocket.StatusGoingAway, why)
-		}
+		waitUntilDone(c.home, func() {
+			if why == EndedByHome || why == idChanged {
+				_ = c.send(context.Background(), message{Type: msgUnlinked, Reason: why})
+				_ = c.ws.Close(websocket.StatusNormalClosure, "unlinked")
+			} else {
+				_ = c.ws.Close(websocket.StatusGoingAway, why)
+			}
+		})
 		c.cancel()
 	})
 }
@@ -277,13 +280,13 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	now := h.stamp()
-	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), proxied: server.ThroughLocalProxy(r), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1)}
+	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), proxied: server.ThroughLocalProxy(r), since: now, last: now, home: base, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1)}
 	hctx, hcancel := context.WithTimeout(ctx, helloWithin)
 	var hello message
 	err = wsjson.Read(hctx, ws, &hello)
 	hcancel()
 	if err != nil || hello.Type != msgHello {
-		_ = ws.Close(websocket.StatusPolicyViolation, "the link starts with hello")
+		waitUntilDone(base, func() { _ = ws.Close(websocket.StatusPolicyViolation, "the link starts with hello") })
 		return
 	}
 	if hello.CoreID != d.ID {
@@ -307,7 +310,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		}
 	}()
 	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
-	if seq, _ := h.usageSeq(d.ID); c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
+	if seq, _, _ := h.usageSeq(d.ID); c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
 		return
 	}
 	c.poke()

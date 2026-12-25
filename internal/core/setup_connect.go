@@ -56,6 +56,15 @@ var clientPackages = map[string]string{
 	"kilo":           "pluxy/kilo-setup",
 }
 
+func isToolAddon(pkg string) bool {
+	for _, addon := range clientPackages {
+		if addon == pkg {
+			return true
+		}
+	}
+	return false
+}
+
 func connectToolID(tool string) (string, bool) {
 	id, ok := clientSnippetID(tool)
 	return id, ok && connectable(id)
@@ -147,7 +156,8 @@ func (m *setupManager) refreshClient(ctx context.Context, tool, home, coreURL st
 		return
 	}
 	m.found.Clients = slices.Clone(m.found.Clients)
-	m.found.Clients[i].Config, m.found.Clients[i].State = m.inspectClient(ctx, spec, home, coreURL)
+	found := &m.found.Clients[i]
+	m.inspectClient(ctx, spec, home, coreURL).writeTo(found)
 	if err := m.saveLocked(); err != nil {
 		log.Printf("error: setup: saving %s: %v", m.statePath, err)
 	}
@@ -228,10 +238,17 @@ func (c *Core) clientNow(ctx context.Context, tool, home, coreURL string) manage
 	if i := slices.IndexFunc(found.Clients, func(x management.SetupClient) bool { return x.ID == tool }); i >= 0 {
 		client = found.Clients[i]
 	}
-	client.Config, client.State = c.setup.inspectClient(ctx, spec, home, coreURL)
+	c.setup.inspectClient(ctx, spec, home, coreURL).writeTo(&client)
 	list := []management.SetupClient{client}
 	c.setup.markConnect(list)
 	return list[0]
+}
+
+func (c *Core) showClientNow(ctx context.Context, tool, home, coreURL string) management.SetupClient {
+	c.setup.refreshClient(ctx, tool, home, coreURL)
+	client := c.clientNow(ctx, tool, home, coreURL)
+	c.publishClientChanged(client)
+	return client
 }
 
 type addonUse int
@@ -351,6 +368,7 @@ func (c *Core) addonProgram(ctx context.Context, tool, name, home string, instal
 type toolPreview struct {
 	Applied      bool            `json:"applied"`
 	CanUndo      bool            `json:"can_undo"`
+	SettingsLeft bool            `json:"settings_left"`
 	Targets      []toolTarget    `json:"targets"`
 	Edited       []bool          `json:"edited"`
 	Settings     json.RawMessage `json:"settings"`
@@ -529,15 +547,11 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 	served := c.ServedModels(ctx)
 	switch id {
 	case "codex":
-		suggest := func(slugs, own []string) string { return SuggestClientModel("codex", slugs, own) }
-		models := make([]connectModel, 0, len(served))
-		for _, m := range served {
-			if !m.AnswersChat() {
-				continue
-			}
-			models = append(models, codexConnectModel(m))
-		}
-		raw, err := tool.Call(ctx, "import", codexImportInput(models), nil)
+		entries := c.codexEntries(ctx)
+		models := codexConnectModels(served, entries)
+		asked := codexImportInput(models)
+		withCodexEntries(asked["models"], entries)
+		raw, err := tool.Call(ctx, "import", asked, nil)
 		if err != nil {
 			return nil, "", nil, err
 		}
@@ -547,10 +561,18 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		if err := json.Unmarshal(raw, &found); err != nil {
 			return nil, "", nil, fmt.Errorf("%s gave models pluxy cannot read: %v", tool.ID, err)
 		}
-		input, err := codexConnectInput(p.Settings, p.CreateFolder, models, found.Models, model, suggest)
+		settings, err := renewCodexModels(p.Settings, found.Models)
 		if err != nil {
 			return nil, "", nil, err
 		}
+		suggest := func(slugs, own []string) string {
+			return cmp.Or(firstListedCodexModel(found.Models, own), SuggestClientModel("codex", slugs, own))
+		}
+		input, err := codexConnectInput(settings, p.CreateFolder, models, found.Models, model, suggest)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		withCodexEntries(input["models"], entries)
 		chosen, _ := input["model"].(string)
 		return input, chosen, nil, nil
 	case "claude-code":
@@ -558,6 +580,10 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		input, changes, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, own, model)
 		if err != nil {
 			return nil, "", nil, err
+		}
+		var before claudeReadBack
+		if json.Unmarshal(p.Settings, &before) == nil && before.MaxContextTokens == nil {
+			input["max_context_tokens"] = claudeCodeWindow(input, served)
 		}
 		s := c.cur.Load()
 		input["picker"] = claudeCodePicker(served, func(ext string) string { return c.providerTitle(s, ext) })
@@ -720,6 +746,7 @@ func (c *Core) connectClientIf(ctx context.Context, tool, label, model string, a
 			undo()
 			return management.ClientConnection{}, fileError(err)
 		}
+		c.showClientNow(context.WithoutCancel(ctx), id, home, coreAddress(listen, tlsEnable))
 		var te *host.AppToolError
 		if errors.As(err, &te) {
 			return management.ClientConnection{}, fileError(err)
@@ -753,12 +780,9 @@ func (c *Core) connectClientIf(ctx context.Context, tool, label, model string, a
 	}
 	reply.Files = mergeFiles(reply.Files, toolFiles)
 	log.Printf("setup: connected %s with %s: %s; its add-on keeps the files as they were, for disconnect", client.Name, prog.ID, joinPaths(reply.Files))
-	coreURL := coreAddress(listen, tlsEnable)
-	c.setup.refreshClient(ctx, id, home, coreURL)
 	v := c.keyView(key)
 	reply.Key = &v
-	reply.Client = c.clientNow(ctx, id, home, coreURL)
-	c.publishClientChanged(reply.Client)
+	reply.Client = c.showClientNow(ctx, id, home, coreAddress(listen, tlsEnable))
 	return reply, nil
 }
 
@@ -893,10 +917,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		c.removeAddon(id)
 	}
 	log.Printf("setup: disconnected %s with %s: %s", client.Name, prog.ID, joinPaths(reply.Files))
-	coreURL := coreAddress(listen, tlsEnable)
-	c.setup.refreshClient(ctx, id, home, coreURL)
-	reply.Client = c.clientNow(ctx, id, home, coreURL)
-	c.publishClientChanged(reply.Client)
+	reply.Client = c.showClientNow(ctx, id, home, coreAddress(listen, tlsEnable))
 	return reply, nil
 }
 
@@ -904,7 +925,7 @@ func (c *Core) nothingToUndo(ctx context.Context, id, name string) error {
 	why := fmt.Sprintf("pluxy has nothing to undo for %s: it never connected it, so %s stays as it is", name, c.toolFilePath(id))
 	listen, tlsEnable := c.setupCoreTarget()
 	if spec, ok := clientSpecByID(id); ok {
-		if _, state := c.setup.inspectClient(ctx, spec, userHomeDir(), coreAddress(listen, tlsEnable)); state == stateConfigured {
+		if c.setup.inspectClient(ctx, spec, userHomeDir(), coreAddress(listen, tlsEnable)).state == stateConfigured {
 			why = fmt.Sprintf("pluxy has nothing to undo for %s: it never connected it. %s points at pluxy through settings made outside pluxy; to stop that, change %s by hand",
 				name, name, c.toolFilePath(id))
 		}

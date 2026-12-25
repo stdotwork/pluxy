@@ -87,7 +87,7 @@ test("Sort, an account and a reload keep the provider, and Search reaches past i
   await expect(sections(page)).toHaveText(["Claude"]);
 
   await page.locator('[data-part="account-row"]').getByRole("link", { name: "Work", exact: true }).click();
-  await expect(page).toHaveURL(/#\/accounts\/work-max$/);
+  await expect(page).toHaveURL(/#\/accounts\?provider=demo%2Fclaude&sort=name&pick=work-max$/);
   await page.goBack();
   await expect(sections(page)).toHaveText(["Claude"]);
 

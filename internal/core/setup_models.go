@@ -35,7 +35,7 @@ func checkClientModel(model string) (string, error) {
 
 var clientModelPreferences = map[string][]string{
 	"claude-code":    {"claude-opus", "claude-sonnet", "claude"},
-	"codex":          {"codex", "gpt-"},
+	"codex":          {"gpt-", "codex"},
 	"claude-desktop": {"claude-opus", "claude-sonnet", "claude"},
 	"grok-build":     {"grok-code", "grok"},
 	"gemini-cli":     {"gemini"},

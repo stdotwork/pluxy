@@ -183,7 +183,7 @@ for (const list of ["table", "cards"] as const)
 
       await action(page, "Done").click();
       await page.locator(".al-sections").getByRole("link", { name: "Work", exact: true }).click();
-      await expect(page).toHaveURL(/#\/accounts\/work-max$/);
+      await expect(page).toHaveURL(/#\/accounts\?pick=work-max$/);
     } finally {
       await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
     }

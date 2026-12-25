@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { accountRow, goTo, openPanel, settingsModal, signIn, useCore } from "./support";
+import { accountRow, goTo, mainLink, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -103,6 +103,52 @@ test("R refreshes the page shown, not while typing, and not as part of G then R"
   const status = page.waitForRequest((r) => new URL(r.url()).pathname === "/v0/management/status");
   await page.keyboard.press("r");
   await status;
+});
+
+test("G then D opens Devices, also when the extensions' pages arrive between the two", async ({ page }) => {
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route(/\/v0\/management\/ui$/, async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  const asked = page.waitForRequest(/\/v0\/management\/ui$/);
+  await openPanel(page, core);
+  await signIn(page, core);
+  await asked;
+  const fromExtension = page.getByRole("link", { name: "Alpha usage", exact: true });
+  await expect(fromExtension).toHaveCount(0);
+  await page.keyboard.press("g");
+  arrive();
+  await fromExtension.waitFor();
+  await page.evaluate(
+    () => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(drawn)))),
+  );
+  await page.keyboard.press("d");
+  await expect(page).toHaveURL(/#\/devices$/);
+});
+
+test("opening and closing Settings with the mouse drops a waiting G", async ({ page }) => {
+  await page.addInitScript(() => {
+    performance.now = () => 0;
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Usage");
+  await page.keyboard.press("g");
+  await (await mainLink(page, "Settings")).click();
+  await expect(settingsModal(page)).toBeVisible();
+  await settingsModal(page).getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(settingsModal(page)).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement?.matches("input, textarea, select"))).toBe(false);
+  await page.keyboard.press("d");
+  expect(await page.evaluate(() => location.hash)).toBe("#/usage");
+  await page.keyboard.press("g");
+  await page.keyboard.press("d");
+  await expect(page).toHaveURL(/#\/devices$/);
 });
 
 test("a Refresh that fails says so in the header and leaves the page as it was", async ({ page }) => {

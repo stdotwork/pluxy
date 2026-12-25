@@ -762,6 +762,7 @@ type LogsCleared struct {
 type UsageReply struct {
 	Enabled bool `json:"enabled"`
 	usage.Summary
+	KeptSince *time.Time `json:"kept_since,omitempty"`
 }
 
 type UsageImport struct {
@@ -823,6 +824,9 @@ type SetupClient struct {
 	State            string `json:"state"`
 	CanConnect       bool   `json:"can_connect,omitempty"`
 	ConnectedByPluxy bool   `json:"connected_by_pluxy,omitempty"`
+	SettingsLeft     bool   `json:"settings_left,omitempty"`
+	KeyID            string `json:"key_id,omitempty"`
+	Model            string `json:"model,omitempty"`
 	AgentTools       string `json:"agent_tools,omitempty"`
 }
 
@@ -1345,8 +1349,10 @@ const MaxCommandOutput = 1 << 20
 
 // GlanceReply is the one-glance summary returned by GET /glance.
 type GlanceReply struct {
-	NeedsYou int          `json:"needs_you"`
-	Pools    []GlancePool `json:"pools"`
+	NeedsYou int `json:"needs_you"`
+	// Notices say what is wrong with pluxy itself, such as a folder it cannot save in.
+	Notices []string     `json:"notices,omitempty"`
+	Pools   []GlancePool `json:"pools"`
 
 	LinkRequests []LinkRequest `json:"link_requests,omitempty"`
 }

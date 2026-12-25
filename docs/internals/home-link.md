@@ -22,6 +22,7 @@ A link token opens the link routes and nothing else. The management API answers 
 | File | Side | Holds |
 | --- | --- | --- |
 | `state/devices.json` | Home | Each device (core id, name, OS, version, match phrase or join code ID, linked and last-seen times, last address, missing providers, long-lived credentials it was lent, highest usage record stored, the accounts it is limited to), link token hashes, join code hashes, until when linking is open |
+| `state/devices-copy.json` | Home | The account limits, given names and join codes again, for the way back from an older pluxy (see Chosen accounts) |
 | `credentials/.moves-taken` | Home | Moves taken for accounts later removed on the home, newest 1024 |
 | `state/home-link.json` | Device | Home's core id, name and known addresses; the link token |
 | `state/home-keys.json` | Device | Hashes, IDs, labels and masked forms of the home's client and quota keys |
@@ -197,7 +198,16 @@ lose their labels (`internal/core/devicelimit.go`). It refuses the device's move
 `lease.ask` for other accounts, since an account from a less trusted computer could pose as one it was
 not given, or send other devices' requests to an address of its choosing. Removing an account from the
 home removes it from every list, so a later account with that ID is not lent by accident. An older
-pluxy ignores the list, so a home that is downgraded lends everything again.
+pluxy ignores the list, so a home that is downgraded lends everything while it runs that version, and
+drops from `state/devices.json` what it does not know: these lists, given names and join codes, and the
+`whole` mark. A home that finds the mark missing takes them back from `state/devices-copy.json`, and
+answers 503 `unavailable` when it cannot read that copy.
+
+A join code can hold a `limited_to` too (`POST /devices/codes`), stored with the code's hash. A computer
+that joins gets that list, also in place of an earlier one, but joining again with the same code keeps
+the list the device has now, since the owner may have changed it. An older home makes such a code
+without the list and says so by leaving `limited_to` out of its reply; the CLI and the panel then revoke
+the code without showing it.
 
 **Waiting for the home.** When a provider refuses a lent token, the device sends `lease.ask` and
 waits up to 5 seconds. Without a new token the account is `waiting_for_home`: requests go to other
@@ -251,7 +261,8 @@ home. It installs the home's version (newer or older) from the source it install
 first registry that offers it. When none does, it keeps its version, logs why once, and retries
 every 10 minutes and when the home's version changes. A pin on the device holds its version. A
 version rolled back after crashing is not installed again until the home runs another one. When the
-home removes an extension, the device turns it off and keeps it as its own. The device never removes
+home removes an extension, the device turns it off and keeps it as its own; a coding-tool add-on
+stays on, since the home removes its own when it disconnects that tool. The device never removes
 an extension because of the home.
 
 ## Moves

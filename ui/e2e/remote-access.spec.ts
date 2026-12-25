@@ -32,7 +32,9 @@ test("Network shows and copies the listening address, then opens Remote access",
   await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Remote access");
 });
 
-test("Remote access shows how other computers reach pluxy, and Devices points to it", async ({ page }) => {
+test("Remote access shows how other computers reach pluxy, and Add a computer opens it to the home network", async ({
+  page,
+}) => {
   const network = await core.mgmt<{ methods: { id: string; detail?: { listen?: string } }[] }>(
     "GET",
     "/network",
@@ -52,8 +54,10 @@ test("Remote access shows how other computers reach pluxy, and Devices points to
   await goTo(page, "Devices");
   await page.getByRole("button", { name: "Add a computer" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a computer" });
-  await expect(dialog.getByText(/only listens on this computer/)).toBeVisible();
-  await dialog.getByRole("link", { name: "Remote access", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Remote access");
+  await dialog.getByRole("button", { name: "Use the home network" }).click();
+  await expect(dialog.getByText(/pluxy link pxj_/)).toBeVisible();
+  const moved = await core.mgmt<{ listen: string; listen_after_restart?: string }>("GET", "/settings");
+  expect(moved.body.listen).toMatch(/^0\.0\.0\.0:\d+$/);
+  expect(moved.body.listen_after_restart).toBeUndefined();
+  await core.mgmt("PATCH", "/settings", { listen });
 });

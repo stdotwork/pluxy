@@ -36,8 +36,19 @@ export function startedRequest(event: CoreEvent): ActiveRequest | undefined {
   return isText(data.id) && isText(data.started_at) ? (data as unknown as ActiveRequest) : undefined;
 }
 
+function inWindow(e: UsageEvent, f: UsageFilters): boolean {
+  const at = new Date(e.timestamp);
+  return (
+    (!f.since || at.getTime() >= Date.parse(f.since)) &&
+    (!f.until || at.getTime() < Date.parse(f.until)) &&
+    (!f.weekday || at.getDay() === Number(f.weekday)) &&
+    (!f.hour || at.getHours() === Number(f.hour))
+  );
+}
+
 export function matchesFilters(e: UsageEvent, f: UsageFilters): boolean {
   return (
+    inWindow(e, f) &&
     (!f.model || e.model === f.model) &&
     (!f.provider || e.provider === f.provider) &&
     (!f.account || e.account === f.account) &&

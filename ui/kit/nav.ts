@@ -32,7 +32,6 @@ const t = strings("nav", {
   "view.extensions": "On pluxy",
   "view.device": "On this computer",
   "view.routing": "Order & fallbacks",
-  "view.routing-rules": "Rules",
   "view.logs": "pluxy's log",
   "view.failed-requests": "Failed requests",
   "view.updates": "Checks",
@@ -56,7 +55,7 @@ export const PLACE_ICONS: Record<Place, IconName> = {
 };
 
 const PLACE_VIEWS: Partial<Record<Place, string[]>> = {
-  accounts: ["routing", "routing-rules"],
+  accounts: ["routing"],
   requests: ["failed-requests", "logs"],
   tools: ["models", "launcher"],
   extensions: ["device"],
@@ -169,7 +168,6 @@ const VIEW_PAGES = [
   "extensions",
   "device",
   "routing",
-  "routing-rules",
   "logs",
   "failed-requests",
   "updates",

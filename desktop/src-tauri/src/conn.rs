@@ -367,7 +367,22 @@ pub struct CoreView {
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repair: Option<&'static str>,
     pub background: bool,
+}
+
+fn repair_for(config: &Path, detail: &str) -> Option<&'static str> {
+    let kept = config.with_file_name("state").join("config-last-good.json");
+    let damaged = std::fs::read(config)
+        .is_ok_and(|b| serde_json::from_slice::<serde_json::Value>(&b).is_err());
+    if kept.is_file() && (damaged || detail.contains("the last settings that worked")) {
+        Some("settings")
+    } else if detail.contains(crate::managed::PORT_TAKEN) {
+        Some("address")
+    } else {
+        None
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -812,9 +827,16 @@ pub(crate) struct KeyTarget {
     link: Option<Link>,
     tailscale_shaped: bool,
     home: Option<HomeTarget>,
+    names_hidden: bool,
 }
 
 impl KeyTarget {
+    pub(crate) fn route_with_names_hidden(self) -> Result<KeyTarget, String> {
+        let mut target = self.route()?;
+        target.names_hidden = true;
+        Ok(target)
+    }
+
     pub(crate) fn route(self) -> Result<KeyTarget, String> {
         let base = self.base().to_owned();
         if crate::client::proxied(&base) {
@@ -876,9 +898,14 @@ impl KeyTarget {
             _ => {}
         }
         if let Some(home) = &self.home {
+            let name = if self.names_hidden {
+                crate::privacy::mask(&home.name)
+            } else {
+                home.name.clone()
+            };
             summary.push_str(&format!(
                 "\nShows Home · {} in this app. This device's pluxy keeps running.",
-                shown_path(&home.name)
+                shown_path(&name)
             ));
         } else if self.previous.as_deref() != Some(base) {
             summary.push_str(&match &self.previous {
@@ -2372,6 +2399,31 @@ impl Connection {
         Ok(())
     }
 
+    pub fn repair_core(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
+        self.require_managed()?;
+        let store = self.store()?;
+        let Some(id) = store.state()?.selected else {
+            return self.resume_core();
+        };
+        let name = store.folder(&id).join(cores::PROGRAM);
+        let config = self.config_path();
+        let done = background::repair(&self.service, &store.program(&id)?, &name, &config)
+            .map_err(|e| {
+                self.error = Some(e.clone());
+                e
+            })?;
+        self.resume_core()?;
+        if done.listen_from.is_some() {
+            if let Err(e) =
+                background::point_tools_here(&self.service, &store.program(&id)?, &name, &config)
+            {
+                eprintln!("pluxy-app: pointing the coding tools at the new address: {e}");
+            }
+        }
+        Ok(())
+    }
+
     pub fn core_exited(&mut self) -> Option<(u64, Instant)> {
         if self.working {
             self.exit_during_work = true;
@@ -2508,6 +2560,7 @@ impl Connection {
             previous,
             tailscale_shaped: false,
             home: None,
+            names_hidden: false,
             settings: Settings {
                 mode: Some(mode),
                 url: Some(base),
@@ -2539,6 +2592,7 @@ impl Connection {
                 id,
                 name: name.to_owned(),
             }),
+            names_hidden: false,
             settings: Settings {
                 mode: Some(mode),
                 url: Some(base),
@@ -3385,6 +3439,10 @@ impl Connection {
         self.dirs.settings()
     }
 
+    fn first_start_failed(&self) -> bool {
+        self.bundled.is_some() && self.bundled_refusal.is_none() && self.error.is_some()
+    }
+
     pub fn mode(&self) -> Option<Mode> {
         self.settings.mode
     }
@@ -3404,13 +3462,14 @@ impl Connection {
         if let Some(home) = self.shown_home().cloned() {
             return self.home_view(home);
         }
-        let core = if self.settings.mode == Some(Mode::Managed) && self.working {
+        let mut core = if self.settings.mode == Some(Mode::Managed) && self.working {
             Some(CoreView {
                 state: "recovering",
                 pid: None,
                 version: self.running.clone(),
                 adopt: self.settings.core_path.clone(),
                 detail: Some(BUSY.into()),
+                repair: None,
                 stop_reason: None,
                 background: self.background,
             })
@@ -3426,6 +3485,7 @@ impl Connection {
                     version: self.running.clone().or(selected),
                     adopt,
                     detail: Some(detail),
+                    repair: None,
                     stop_reason: None,
                     background: self.background,
                 }
@@ -3438,6 +3498,7 @@ impl Connection {
                             version: self.running.clone(),
                             adopt,
                             detail: None,
+                            repair: None,
                             stop_reason: None,
                             background: false,
                         },
@@ -3447,6 +3508,7 @@ impl Connection {
                             version: self.running.clone(),
                             adopt,
                             detail: Some(why),
+                            repair: None,
                             stop_reason: None,
                             background: false,
                         },
@@ -3457,15 +3519,17 @@ impl Connection {
                         version: self.running.clone(),
                         adopt,
                         detail: None,
+                        repair: None,
                         stop_reason: None,
                         background: true,
                     },
-                    None if selected.is_none() => CoreView {
+                    None if selected.is_none() && !self.first_start_failed() => CoreView {
                         state: "missing",
                         pid: None,
                         version: None,
                         adopt,
                         detail: Some(self.error.clone().unwrap_or_else(|| MISSING.into())),
+                        repair: None,
                         stop_reason: None,
                         background: self.background,
                     },
@@ -3475,6 +3539,7 @@ impl Connection {
                         version: selected,
                         adopt,
                         detail: self.error.clone(),
+                        repair: None,
                         stop_reason: self.error.is_none().then_some(if self.stopped_by_user {
                             "stopped_by_user"
                         } else {
@@ -3487,6 +3552,12 @@ impl Connection {
         } else {
             None
         };
+        if let Some(core) = core
+            .as_mut()
+            .filter(|c| c.state != "running" && !self.working)
+        {
+            core.repair = repair_for(&self.config_path(), core.detail.as_deref().unwrap_or(""));
+        }
         View {
             mode: self.settings.mode,
             target: self.client.as_ref().map(|c| c.base().to_string()),
@@ -4146,6 +4217,30 @@ mod tests {
             stream.write_all(reply.as_bytes()).unwrap();
         });
         base
+    }
+
+    #[test]
+    fn a_stopped_core_offers_the_repair_its_reason_calls_for() {
+        let dir = std::env::temp_dir().join(format!("pluxy-repair-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("state")).unwrap();
+        let config = dir.join("config.json");
+        let taken = "127.0.0.1:7589 is in use by another program, so pluxy could not listen there";
+        std::fs::write(&config, "{}").unwrap();
+        assert_eq!(repair_for(&config, "exit status 1"), None);
+        assert_eq!(repair_for(&config, taken), Some("address"));
+        std::fs::write(&config, "{ \"listen\": \"127").unwrap();
+        assert_eq!(repair_for(&config, "is not JSON"), None);
+        std::fs::write(dir.join("state/config-last-good.json"), "{}").unwrap();
+        assert_eq!(repair_for(&config, "is not JSON"), Some("settings"));
+        std::fs::write(&config, "{}").unwrap();
+        assert_eq!(
+            repair_for(
+                &config,
+                "bad timeout. To put back the last settings that worked: pluxy repair"
+            ),
+            Some("settings")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -8323,6 +8418,21 @@ mod tests {
         );
         assert_eq!(c.home.as_ref().map(|h| h.key.current()), Some(new));
         assert_eq!(c.view().home.as_deref(), Some("server"));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_key_window_masks_the_homes_name_while_names_are_hidden() {
+        let (dir, conn) = unchosen();
+        let mut target = conn
+            .grab()
+            .prepare_home_key("http://127.0.0.1:7589", HOME_ID, "server")
+            .unwrap();
+        assert!(target
+            .summary()
+            .contains("Shows Home · server in this app."));
+        target = target.route_with_names_hidden().unwrap();
+        assert!(target.summary().contains("Shows Home · s***r in this app."));
         fs::remove_dir_all(dir).ok();
     }
 

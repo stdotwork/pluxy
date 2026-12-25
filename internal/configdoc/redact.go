@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -55,9 +56,25 @@ func NewRedactor() *Redactor {
 
 func LoadKeyID(path string) (*Redactor, error) {
 	dir, name := filepath.Dir(path), filepath.Base(path)
-	if key, err := readKeyID(dir, name); err == nil {
+	second := strings.TrimSuffix(name, ".key") + "-copy.key"
+	key, err := readKeyID(dir, name)
+	switch {
+	case err == nil:
+		if kept, err := readKeyID(dir, second); !bytes.Equal(key, kept) && (err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, errDamagedKey)) {
+			writeKeyCopy(dir, second, key)
+		}
 		return &Redactor{key: key}, nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	case errors.Is(err, errDamagedKey):
+		kept, copyErr := readKeyID(dir, second)
+		if copyErr != nil {
+			return nil, fmt.Errorf("%w; without this file pluxy makes a new one, and the usage of each API key starts over", err)
+		}
+		if werr := private.WritePath(path, kept, private.WriteOptions{}); werr != nil {
+			log.Printf("error: %v", werr)
+		}
+		log.Printf("%v; it is taken from its copy, %s", err, filepath.Join(dir, second))
+		return &Redactor{key: kept}, nil
+	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
 
@@ -67,7 +84,7 @@ func LoadKeyID(path string) (*Redactor, error) {
 	}
 	defer root.Close()
 
-	key := make([]byte, KeyIDSize)
+	key = make([]byte, KeyIDSize)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
@@ -85,7 +102,16 @@ func LoadKeyID(path string) (*Redactor, error) {
 			return nil, err
 		}
 	}
+	writeKeyCopy(dir, second, key)
 	return &Redactor{key: key}, nil
+}
+
+var errDamagedKey = errors.New("the key file is damaged")
+
+func writeKeyCopy(dir, name string, key []byte) {
+	if err := private.WritePath(filepath.Join(dir, name), key, private.WriteOptions{}); err != nil {
+		log.Printf("error: the copy of the key file is not written: %v", err)
+	}
 }
 
 func openKeyRoot(dir string, create bool) (*os.Root, error) {
@@ -161,7 +187,10 @@ func readKeyIDIn(root *os.Root, dir, name string) ([]byte, error) {
 		return nil, err
 	}
 	if len(key) != KeyIDSize {
-		return nil, fmt.Errorf("%s: expected %d-byte key, got %d bytes", path, KeyIDSize, len(key))
+		return nil, fmt.Errorf("%s: %w: expected %d-byte key, got %d bytes", path, errDamagedKey, KeyIDSize, len(key))
+	}
+	if slices.Max(key) == 0 {
+		return nil, fmt.Errorf("%s: %w: it holds only zeros", path, errDamagedKey)
 	}
 	if !filePrivate || runtime.GOOS != "windows" && st.Mode().Perm() != private.FileMode {
 		if err := private.Write(root, dir, "."+name+".tmp-", name, key, private.WriteOptions{}); err != nil {

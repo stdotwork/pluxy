@@ -155,12 +155,11 @@ func (c *Core) requireModel(ctx context.Context, id, name, asked string, connect
 	if len(usableModels(id, c.ServedModels(ctx))) > 0 {
 		return nil
 	}
-	why := "pluxy serves no model yet, and %s needs one to start with: add an account first"
+	code, why := "no_model", "pluxy serves no model yet, and %s needs one to start with: add an account first"
 	if id == "claude-desktop" {
-		why = "pluxy serves no Claude model yet, and %s takes only Claude model names: add an account that serves one, or give a model a Claude name " +
-			"(an alias on its account: Accounts, the account, More options, Edit settings in the panel) and name it with --model"
+		code, why = "no_claude_model", "%s works only with Claude models, and none of your accounts has one. Add a Claude account first, or give another model a Claude name in its account's settings"
 	}
-	return &editError{http.StatusUnprocessableEntity, "refused", fmt.Sprintf(why, name)}
+	return &editError{http.StatusUnprocessableEntity, code, fmt.Sprintf(why, name)}
 }
 
 func (c *Core) toolConnectInput(id, model string, p toolPreview, served []route.ServedModel) (map[string]any, string, error) {

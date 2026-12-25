@@ -797,6 +797,11 @@ async fn core_start(webview: Webview) -> Result<View, String> {
 }
 
 #[tauri::command]
+async fn core_repair(webview: Webview) -> Result<View, String> {
+    with_conn(&webview, |c| c.repair_core()).await
+}
+
+#[tauri::command]
 async fn core_restart(webview: Webview) -> Result<View, String> {
     with_conn(&webview, |c| c.restart_core()).await
 }
@@ -885,8 +890,12 @@ async fn native_key_entry(
             }
             Ok(input.map(|i| (i.key.as_str().to_owned(), i.remember)))
         };
-        let (entry, mut connection, plan) =
-            enter(&st.conn, &st.held_key, conn::KeyTarget::route, &mut ask);
+        let route = if privacy_file(&app).map_or(true, |f| privacy::load(&f)) {
+            conn::KeyTarget::route_with_names_hidden
+        } else {
+            conn::KeyTarget::route
+        };
+        let (entry, mut connection, plan) = enter(&st.conn, &st.held_key, route, &mut ask);
         recovery::schedule(app.clone(), plan);
         let status = match entry {
             conn::Entry::SignedIn => "signed_in",
@@ -3211,6 +3220,7 @@ pub fn run() {
             connection_get,
             connection_set,
             core_start,
+            core_repair,
             core_stop,
             core_restart,
             core_call,

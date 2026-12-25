@@ -426,11 +426,11 @@ func TestWhyANameCannotBeReachedIsSaidWithoutTheUnderlyingText(t *testing.T) {
 		syscall.EHOSTUNREACH.Error(): &net.OpError{Op: "dial", Err: syscall.EHOSTUNREACH},
 		"did not answer":             errors.New(typedName),
 	} {
-		err := withoutName("https://"+typedName, &unreachableError{&url.Error{Op: "Get", URL: "https://" + typedName, Err: cause}})
+		err := withoutName("https://"+typedName, &unreachableError{cause: &url.Error{Op: "Get", URL: "https://" + typedName, Err: cause}})
 		if !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), says) || repeats(err.Error(), typedName) {
 			t.Errorf("%v: %v, want %q", cause, err, says)
 		}
-		same := &unreachableError{cause}
+		same := &unreachableError{cause: cause}
 		if got := withoutName("http://192.168.1.20:7589", same); got != error(same) {
 			t.Errorf("an IP address: %v, want the error as it was", got)
 		}

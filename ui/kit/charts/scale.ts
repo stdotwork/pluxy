@@ -45,6 +45,16 @@ export function curve(from: { x: number; y: number }, to: { x: number; y: number
   return `M${n(from.x)},${n(from.y)}C${n(mid)},${n(from.y)} ${n(mid)},${n(to.y)} ${n(to.x)},${n(to.y)}`;
 }
 
+const OUT = 9;
+
+export function bracket(from: Box, to: Box): string {
+  const start = from.y + from.height / 2;
+  const end = to.y + to.height / 2;
+  const r = Math.min(OUT, Math.abs(end - start) / 2) * Math.sign(end - start);
+  const x = from.x - OUT;
+  return `M${from.x},${start}Q${x},${start} ${x},${start + r}V${end - r}Q${x},${end} ${to.x},${end}`;
+}
+
 export function columnPath(x: number, width: number, top: number, bottom: number, radius: number): string {
   const r = Math.max(0, Math.min(radius, width / 2, bottom - top));
   return `M${x},${bottom}V${top + r}q0,-${r} ${r},-${r}h${width - 2 * r}q${r},0 ${r},${r}V${bottom}Z`;

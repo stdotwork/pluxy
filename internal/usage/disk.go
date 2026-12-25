@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
@@ -26,6 +27,8 @@ const (
 	seqMarkVersion      = 1
 	defaultCloseTimeout = 5 * time.Second
 	defaultFlushTimeout = 2 * time.Second
+	heldRetry           = 5 * time.Second
+	maxHeldEvents       = 20_000
 	dayLayout           = "2006-01-02"
 	daySuffix           = ".jsonl"
 	summarySubdir       = "summary"
@@ -348,7 +351,9 @@ func (s *Store) refillSeqFromOlderDays(beforeDay string) error {
 	return nil
 }
 
-func readDayFile(path string, fn func(Event)) error {
+func readDayFile(path string, fn func(Event)) error { return readDayFileLines(path, nil, fn) }
+
+func readDayFileLines(path string, keep func([]byte) bool, fn func(Event)) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -368,15 +373,17 @@ func readDayFile(path string, fn func(Event)) error {
 	}
 	defer f.Close()
 
-	return readDayRecords(f, fn)
+	return readDayRecords(f, keep, fn)
 }
 
-func readDayRecords(f io.Reader, fn func(Event)) error {
+func readDayRecords(f io.Reader, keep func([]byte) bool, fn func(Event)) error {
 	r := bufio.NewReaderSize(f, 64<<10)
 	for {
 		line, err := r.ReadBytes('\n')
-		if e, ok := decodeRecord(line); ok {
-			fn(e)
+		if keep == nil || keep(line) {
+			if e, ok := decodeRecord(line); ok {
+				fn(e)
+			}
 		}
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -405,6 +412,10 @@ func (s *Store) writerLoop(initialDay string) {
 
 	w := &dayWriter{dir: s.dir, lastPrunedDay: initialDay, writeLine: s.writeLine, prune: s.prune}
 	defer w.close()
+	held := &heldEvents{s: s, w: w, most: maxHeldEvents}
+	defer held.giveUp()
+	retry := time.NewTicker(heldRetry)
+	defer retry.Stop()
 
 	for {
 		select {
@@ -412,7 +423,7 @@ func (s *Store) writerLoop(initialDay string) {
 			if !ok {
 				return
 			}
-			s.countWriteError(*ev, s.writeEvent(w, *ev))
+			held.add(*ev)
 		case done := <-s.flushCh:
 			for draining := true; draining; {
 				select {
@@ -421,14 +432,18 @@ func (s *Store) writerLoop(initialDay string) {
 						close(done)
 						return
 					}
-					s.countWriteError(*ev, s.writeEvent(w, *ev))
+					held.add(*ev)
 				default:
 					draining = false
 				}
 			}
+			held.write()
 			close(done)
 		case job := <-s.importCh:
+			held.write()
 			s.writeImport(w, job)
+		case <-retry.C:
+			held.write()
 		case <-s.pruneCh:
 			w.close()
 			s.prune()
@@ -444,11 +459,52 @@ func (s *Store) countWriteError(ev Event, err error) {
 		return
 	}
 	s.writeErrs.Add(1)
-	day := ev.Timestamp
-	if day.IsZero() {
-		day = ev.recorded
+	log.Printf("error: usage: writing event %d failed: %v", ev.Seq, err)
+}
+
+type heldEvents struct {
+	s      *Store
+	w      *dayWriter
+	events []Event
+	most   int
+}
+
+func (h *heldEvents) add(ev Event) {
+	h.events = append(h.events, ev)
+	h.write()
+	if len(h.events) > h.most {
+		h.events = h.events[1:]
+		h.s.writeErrs.Add(1)
 	}
-	log.Printf("error: usage: writing event %d to %s failed: %v", ev.Seq, day.UTC().Format(dayLayout), err)
+	h.s.unwritten.Store(uint64(len(h.events)))
+}
+
+func (h *heldEvents) write() {
+	waited := h.s.unwritten.Load()
+	for len(h.events) > 0 {
+		err := h.s.writeEvent(h.w, h.events[0])
+		var unwritable *json.UnsupportedValueError
+		if errors.As(err, &unwritable) {
+			h.s.countWriteError(h.events[0], err)
+		} else if err != nil {
+			if waited == 0 {
+				log.Printf("error: usage: event %d is not saved; core keeps it and what follows in memory and tries again: %v", h.events[0].Seq, err)
+			}
+			break
+		}
+		h.events = h.events[1:]
+	}
+	if waited > 0 && len(h.events) == 0 {
+		log.Printf("usage: the events that waited to be saved are saved")
+	}
+	h.s.unwritten.Store(uint64(len(h.events)))
+}
+
+func (h *heldEvents) giveUp() {
+	h.write()
+	if n := len(h.events); n > 0 {
+		log.Printf("error: usage: %d events could not be saved and are lost", n)
+	}
 }
 
 func (s *Store) writeEvent(w *dayWriter, e Event) error {
@@ -515,6 +571,9 @@ func (w *dayWriter) append(day string, line []byte) error {
 	}
 	n, err := w.file.Write(line)
 	if err != nil || n != len(line) {
+		if st, serr := w.file.Stat(); serr == nil && n > 0 {
+			_ = w.file.Truncate(st.Size() - int64(n))
+		}
 		w.close()
 		if err != nil {
 			return err
@@ -739,6 +798,7 @@ func (s *Store) summaryDays(f Filter, todayDay string, incompleteToday bool) []*
 		s.writtenSeq.Load() < s.closedQueuedSeq.Load() ||
 		s.needsClosedFlush(days) {
 		s.Flush()
+		days = s.listClosedDays(f, todayDay)
 	}
 	if len(days) == 0 {
 		return nil
@@ -766,29 +826,39 @@ func (s *Store) needsClosedFlush(days []string) bool {
 func (s *Store) loadDaySummaries(days []string) []*daySummaryFile {
 	s.sumMu.Lock()
 	defer s.sumMu.Unlock()
-	out := make([]*daySummaryFile, 0, len(days))
-	for _, day := range days {
-		if ds := s.loadOrBuildDaySummaryLocked(day); ds != nil {
-			out = append(out, ds)
+	found := make([]*daySummaryFile, len(days))
+	var wg sync.WaitGroup
+	turns := make(chan struct{}, min(8, runtime.GOMAXPROCS(0)))
+	for i, day := range days {
+		rawPath := filepath.Join(s.dir, day+daySuffix)
+		if found[i] = s.summaries[day]; found[i] != nil && summaryFitsDayFile(found[i], rawPath) {
+			continue
 		}
+		wg.Go(func() {
+			turns <- struct{}{}
+			defer func() { <-turns }()
+			found[i] = s.readDaySummary(day, rawPath)
+		})
+	}
+	wg.Wait()
+	out := make([]*daySummaryFile, 0, len(days))
+	for i, ds := range found {
+		if ds == nil {
+			delete(s.summaries, days[i])
+			continue
+		}
+		s.summaries[days[i]] = ds
+		out = append(out, ds)
 	}
 	return out
 }
 
-func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
-	rawPath := filepath.Join(s.dir, day+daySuffix)
-	if ds := s.summaries[day]; ds != nil {
-		if summaryFitsDayFile(ds, rawPath) {
-			return ds
-		}
-		delete(s.summaries, day)
-	}
+func (s *Store) readDaySummary(day, rawPath string) *daySummaryFile {
 	sumPath := filepath.Join(s.dir, summarySubdir, day+summarySuffix)
 	if raw, err := private.ReadFile(sumPath); err == nil {
 		var ds daySummaryFile
 		if uerr := json.Unmarshal(raw, &ds); uerr == nil && ds.V == summaryVersion && ds.Day == day && ds.Rows != nil &&
 			summaryFitsDayFile(&ds, rawPath) {
-			s.summaries[day] = &ds
 			return &ds
 		}
 	}
@@ -798,7 +868,9 @@ func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
 	}
 	rawBytes := rawFile.Size()
 	if s.onReadRaw != nil {
+		s.rawReadMu.Lock()
 		s.onReadRaw(day)
+		s.rawReadMu.Unlock()
 	}
 	var hours hourRows
 	if err := readDayFile(rawPath, func(e Event) { hours.add(&e, e.Timestamp.UTC().Hour()) }); err != nil {
@@ -821,7 +893,6 @@ func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
 	if err := writeSummaryFileAtomic(filepath.Join(s.dir, summarySubdir), sumPath, ds); err != nil {
 		log.Printf("error: usage: writing the summary of %s failed: %v", day, err)
 	}
-	s.summaries[day] = ds
 	return ds
 }
 

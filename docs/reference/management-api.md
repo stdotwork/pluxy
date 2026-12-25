@@ -103,13 +103,16 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 413 | `invalid_request`, `log_too_large` | The body, or a log asked for as JSON, is too large |
 | 422 | `invalid_config` | Settings fail their schema, or the config file does not parse |
 | 422 | `refused` | Core checked the change and will not apply it; nothing changed |
+| 422 | `no_model`, `no_claude_model` | No account serves a model the coding tool can start with; Claude Desktop needs one with a Claude name |
 | 422 | `invalid_request` | An account or coding-tool test finds no key or model to use |
-| 422 | `unserved` | A fallback chain step names a model or account nothing can serve |
+| 422 | `unserved` | A fallback chain step, or the model a coding tool starts with, names something nothing can serve |
+| 422 | `needs_connect` | A coding tool's saved key, model or address is not one this pluxy made; connecting it again fixes that |
 | 422 | `unsupported` | The extension or network method cannot do this |
 | 429 | `rate_limit` | Too many commands or package uploads are running |
 | 500 | `internal` | Core's own error |
 | 502 | `fetch_failed`, `check_failed` | A registry, an archive or pluxy's release site could not be read |
 | 502 | `home_unreachable`, `home_refused` | Nothing answered at the home's address, or the home refused |
+| 502 | `home_not_running`, `home_blocked`, `home_off`, `home_elsewhere` | Why nothing answered, where core can tell: the computer is there and its port is closed, something such as a firewall keeps it from answering, it does not answer on this network, or its addresses are on networks this computer is not on |
 | 502 | `move_pending` | A sign-in was sent to the home, which did not confirm; the move finishes on the next connect |
 | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `permission`, `quota`, `upstream` | An account call ended with this error from the extension or the provider. `invalid_request`, `not_found`, `rate_limit`, `unavailable` and `unsupported` come this way too |
 | 503, 504 | `unavailable`, `extension_unavailable` | Try again: core or the extension that would answer is not ready, or did not answer in time |
@@ -318,6 +321,8 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 | `GET /requests`, `POST /requests/{trace}/cancel` | Requests being served now. `progress_at` is when the current attempt last uploaded something or heard from the upstream, to within 10 seconds, and `replying` says whether its reply has started |
 | `GET /usage`, `/usage/events`, `/usage/export`; `POST /usage/import` | Totals, single requests, and moving usage between cores |
 | `GET /usage?split=<dimension>&flows=true` | The totals with two details for charts. `split` (`model`, `account`, `key`, `provider` or `device`) adds the series of each of the 24 busiest names, leaving out buckets without requests. `flows` adds the requests of every device, key and provider that worked together; no `device` means this pluxy, no `key` an extension |
+| `GET /usage?zone=<IANA name>&clock=true` | `zone` (such as `Europe/Berlin`) makes the days of `bucket=24h` with `since` or `until` start at that place's midnight. `clock` adds requests, failures, tokens and costs by day of the week (0 is Sunday) and hour, in `zone` or UTC, leaving out hours without requests. `oldest` in the reply is the first request the read counted, `kept_since` the first day core has any record of. Core counts past days by whole UTC hours, so a zone half an hour off can move a request to the next hour |
+| `GET /usage/events?before=<seq>` | Single requests, newest first, from memory and then from the day files, back to `usage.keep_days`. `before=0` starts at the newest; `next` is the `before` of the next page while `more` is true. Requests brought in by an import are counted in `/usage` and left out here. `weekday` (0 is Sunday) and `hour`, in `zone` or UTC, keep the requests of that hour of the week. An attempt in `tried` has `start_ms`, how long after the request arrived it began, and `took_ms` |
 | `GET`, `DELETE /logs`; `GET /request-error-logs`, `/request-error-logs/{name}`, `/request-log-by-id/{id}` | Core's log, and the logs of requests that [failed at an account](../user/usage.md#find-a-request) |
 
 ### Packages
@@ -345,7 +350,7 @@ Served by the files named `setup*.go`. How a tool's files are changed is in
 | Route | What it does |
 | --- | --- |
 | `GET /setup`, `POST /setup/scan`, `/setup/apply`, `/setup/skip`, `/setup/done` | What core found on its computer, and first-run setup, which linking to a home also ends |
-| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste` | Point a coding tool at core and back, or get the text to paste. `agent_tools_problem` in the reply says why the agent tools could not be added or taken out when the rest was done |
+| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste` | Point a coding tool at core and back, or get the text to paste. `agent_tools_problem` in the reply says why the agent tools could not be added or taken out when the rest was done. In `found.clients` of `GET /setup`, a connected tool has the `key_id` it uses and the `model` it starts with. `settings_left` marks a tool that still holds settings from a connect that stopped partway: it reads `not-configured`, and disconnecting takes them out |
 | `POST /setup/sign-ins/{from}/use` | Move a sign-in found on this computer into pluxy |
 | `GET /setup/quota-source`; `POST /setup/quota-source/{tool}/connect`, `…/disconnect`, `…/agent-tools` | Outside tools that show quota |
 | `POST /setup/import`, `/setup/switch`, `/setup/switch/back` | Bring over a CLIProxyAPI setup. With `"dry_run": true` they only report |
@@ -357,7 +362,7 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 
 | Route | What it does |
 | --- | --- |
-| `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `name` in a patch renames the device, `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all |
+| `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `name` in a patch renames the device, `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all. In a new join code it applies to each computer that joins, and leaving it out keeps the choice made for a computer that was linked before |
 | `POST /devices/{id}/providers` | On a home: ask a connected device to install the providers it lacks now. 202 with the device; `providers` in `GET /devices` says how it gets on |
 | `GET /devices/traffic` | What this core and each device sent in the last 24 hours, by tool, account and provider, hour by hour, and the requests running on each now |
 | `GET`, `POST`, `DELETE /link`; `DELETE /link/requests/{match}`; `GET /link/homes` | On a device: its link, one waiting link request by its match phrase, and homes the network shows |

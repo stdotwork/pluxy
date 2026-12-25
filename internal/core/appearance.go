@@ -116,27 +116,32 @@ func (s *appearanceStore) view(theme string) management.Appearance {
 	}
 }
 
-func (s *appearanceStore) apply(p appearancePatch) {
+func (s *appearanceStore) apply(p appearancePatch) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	next := s.doc
+	next.Layout = maps.Clone(s.doc.Layout)
 	if p.Mode != nil {
-		s.doc.Mode = *p.Mode
+		next.Mode = *p.Mode
 	}
 	if p.Plans != nil {
-		s.doc.Plans = *p.Plans
+		next.Plans = *p.Plans
 	}
 	if p.Density != nil {
-		s.doc.Density = *p.Density
+		next.Density = *p.Density
 	}
 	for name, v := range p.Layout {
 		if v == nil || *v == "" {
-			delete(s.doc.Layout, name)
+			delete(next.Layout, name)
 		} else {
-			s.doc.Layout[name] = *v
+			next.Layout[name] = *v
 		}
 	}
-	s.saved = true
-	s.file.save(s.doc)
+	if err := s.file.write(next); err != nil {
+		return err
+	}
+	s.doc, s.saved = next, true
+	return nil
 }
 
 func (c *Core) currentTheme() string {
@@ -175,7 +180,10 @@ func (c *Core) handleAppearance(m *server.Management) {
 				return
 			}
 		}
-		c.appearance.apply(p)
+		if err := c.appearance.apply(p); err != nil {
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
+			return
+		}
 		respond.JSON(w, http.StatusOK, c.appearance.view(c.currentTheme()))
 	})
 }
@@ -234,7 +242,9 @@ func (c *Core) restoreAppearance(r *http.Request, f historyFile) (management.Con
 			return out, err
 		}
 	}
-	c.appearance.apply(p)
+	if err := c.appearance.apply(p); err != nil {
+		return out, err
+	}
 	after := c.keptAppearance()
 	out.Changed = !bytes.Equal(before, after)
 	if out.Changed {

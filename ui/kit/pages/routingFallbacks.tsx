@@ -1,4 +1,4 @@
-import { useId, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { type Account, type Chain, problem, type ServedModel } from "../api";
 import { Select } from "../base";
 import type { Tagged } from "../host";
@@ -33,7 +33,7 @@ import { same, sendOnVersion } from "./settingsWrite.rules";
 const t = strings("routing.fallbacks", {
   heading: "Fallbacks",
   intro:
-    "When no account can serve a model, pluxy can try another model, or the same model on accounts you pick, such as your API keys once your subscriptions are out.",
+    "What pluxy tries when every account for a model is out: another model, or the same one on accounts you pick.",
   add: "+ Add a fallback",
   none: "No fallbacks yet. When every account for a model is out, its requests wait or fail until one is back.",
   loading: "Loading fallbacks…",
@@ -286,17 +286,14 @@ export function Fallbacks(props: {
   running?: ReadonlySet<string>;
   yaml: boolean;
   onYaml: () => void;
-  onOpenChange?: (open: boolean) => void;
+  wanted?: { model: string };
   onRetry?: () => void;
 }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const naming = useNaming(props.accounts);
-  const [draft, setDraftState] = useState<FallbackDraft>();
-  const setDraft = (next: FallbackDraft | undefined) => {
-    setDraftState(next);
-    props.onOpenChange?.(next !== undefined);
-  };
+  const [draft, setDraft] = useState<FallbackDraft>();
+  const section = useRef<HTMLElement>(null);
   const [why, setWhy] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [removeError, setRemoveError] = useState<string>();
@@ -317,6 +314,17 @@ export function Fallbacks(props: {
     });
     setDraft(next);
   };
+  const { wanted } = props;
+  useEffect(() => {
+    if (!wanted) return;
+    const steps = stepsNow(props.chains.data?.chains, wanted.model);
+    open(steps ? draftOf(wanted.model, steps) : withName(newDraft(), wanted.model));
+    requestAnimationFrame(() => {
+      const editor = section.current?.querySelector<HTMLElement>(".fallback-editor");
+      editor?.scrollIntoView({ block: "nearest" });
+      editor?.querySelector<HTMLInputElement>('.fallback-step:last-child input[type="text"]')?.focus();
+    });
+  }, [wanted]);
   const reread = async (name: string, was: Chain["steps"] | undefined, goneIsFine = false) => {
     const r = await api.chains();
     if (!r.body) return undefined;
@@ -398,7 +406,7 @@ export function Fallbacks(props: {
     ) : null;
 
   return (
-    <section class="routing-fallbacks" aria-labelledby="routing-fallbacks-h">
+    <section ref={section} class="routing-fallbacks" aria-labelledby="routing-fallbacks-h">
       <div class="routing-section-head">
         <h2 id="routing-fallbacks-h">{t("heading")}</h2>
         {!props.yaml && !home && (
@@ -409,7 +417,7 @@ export function Fallbacks(props: {
       </div>
       <p class="routing-section-intro">{t("intro")}</p>
       {props.yaml && <Notice tone="warn">{t("yaml")}</Notice>}
-      {home && <Notice tone="info">{t("managedOnHome", { home })}</Notice>}
+      {home && <Notice tone="info">{t("managedOnHome", { home: p.id(home) })}</Notice>}
       {removeError && <Notice tone="danger">{p.text(removeError, identities)}</Notice>}
       {props.chains.phase === "loading" ? (
         <StatePane kind="loading" title={t("loading")} />

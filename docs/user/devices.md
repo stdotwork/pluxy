@@ -119,6 +119,18 @@ the device, with the reason, and 7 when the home has not confirmed one yet. The 
 To give accounts later, run it again with the home's address, or see
 [Accounts you add on a device](#accounts-you-add-on-a-device).
 
+### When linking fails
+
+`pluxy link` and **Devices** say what keeps the computers apart, as far as the device can tell:
+
+| It says | Do this |
+| --- | --- |
+| The home's computer answers, but pluxy does not | Start pluxy on the home, and check the port |
+| A firewall most likely blocks pluxy | Wake the home if it sleeps. Then let pluxy's port through: `sudo ufw allow 7589/tcp`, or allow pluxy in the firewall of macOS or Windows |
+| The home's computer is not on this network now | Turn it on. If it is on, the network keeps its computers apart: use Tailscale |
+| The computers are on different networks | Join the same network, not a guest Wi-Fi, or share the home [through Tailscale](remote-access.md#through-tailscale) |
+| The join code ran out or is used up | Make another with `pluxy device add` |
+
 ## Find your home without an address
 
 `pluxy link` with no address looks for homes on the machines of your tailnet. It lists each home with its name, machine, address and whether it takes
@@ -136,8 +148,13 @@ nothing there. Run Tailscale with its own network interface, or give the home's 
 **Devices** shows your home and its computers as one live map: which are online, which providers each
 one uses, and the requests running now. The thicker a line, the more requests in the last 24 hours.
 
-- On the home, **Add a computer** makes a join code and shows the command to run on the device. The
-  page lists valid join codes and waiting requests with their match phrases, to approve or decline.
+- On the home, **Add a computer** goes from start to finish. If no other computer can reach this pluxy
+  yet, it offers your home network or Tailscale and sets up the one you pick. It then shows the command
+  to run on the device, and says when that computer has joined, which accounts it can use and what is
+  left to do. Until then, **It does not work** covers a firewall, two different networks and a code that
+  ran out.
+- A computer that asks to link shows on **Home** and **Devices** with its match phrase, to approve or
+  decline there, and marks **Devices** in the sidebar. The page also lists the join codes still valid.
 - Select a computer to rename it, choose the accounts it may use, see its requests by tool, see what is
   wrong and how to fix it, or unlink it. Select a provider to see which computers use it, and which of
   its accounts cannot be lent.
@@ -197,10 +214,13 @@ sign-in that needs signing in again. `pluxy device list` on the home lists them 
 ### Choose what a device gets
 
 For a computer you trust less, or to keep work and personal accounts apart, choose its accounts on the
-home:
+home before it links, so it never holds the others. On the Devices page, pick **Only some accounts**
+as you add a computer, or **Only chosen** before you approve one. A linked computer's details have the
+same choice. Or run:
 
 ```bash
-pluxy device approve amber-otter-maple --accounts work-claude   # from the start
+pluxy device add --accounts work-claude                         # for each computer that joins with the code
+pluxy device approve amber-otter-maple --accounts work-claude   # for a computer that asks
 pluxy device accounts laptop work-claude,work-codex             # later: only these
 pluxy device accounts laptop none
 pluxy device accounts laptop all                                # every account again
@@ -209,7 +229,7 @@ pluxy device accounts laptop all                                # every account 
 An account the device loses is removed there at once, or when it next connects. The command lists the
 keys it had that keep working until you replace them at the provider. An account you add to the home
 later is not among the chosen ones until you name it. The choice stays when the device links again,
-unless you removed the device in between.
+unless you removed the device in between or it joins with another code that has its own list.
 
 Such a device also gets no trace of the other accounts: only the fallback chain steps, model names and
 provider extensions that go with its accounts, and the home's keys without their labels. The home takes
@@ -247,7 +267,8 @@ The device runs the version of each extension the home runs. If it cannot get th
 example, a bundled extension while the two run different pluxy versions), it keeps its own and retries
 every 10 minutes; update pluxy on one side so both match. `pluxy ext pin` stays the device's own
 choice. When the home removes an extension, the device turns it off but keeps it installed. It stays on
-while an account of the device's own uses it.
+while an account of the device's own uses it, and so does the add-on of a coding tool: disconnecting
+Claude Code on the home leaves it connected on the device.
 
 ### Usage
 
@@ -373,8 +394,11 @@ in the backup. The new home keeps its own, and lends every device every account 
   whole code. A host name with capitals that looks like a code (such as `Adams-MacBook-Pro-14-inch`)
   works when typed in lower case.
 - **The home cannot read `state/devices.json`.** The home answers every link call with 503 and
-  refuses device commands, so it never overwrites the file. Its devices keep trying. Fix the file and
-  restart the home. Deleting the file instead unlinks every device.
+  refuses device commands, so it never overwrites the file. `pluxy status` and `pluxy glance` on the
+  home say so. Its devices keep trying. Fix the file and restart the home. Deleting the file instead unlinks every device.
+- **You went back to an older pluxy on the home.** A version that cannot limit a device to chosen
+  accounts lends it every account for as long as it runs. The limits, names and join codes return
+  when you update again.
 - **Devices through the Tailscale share show `127.0.0.1`.** The share is a proxy on the home, and
   the home cannot tell the devices behind it apart. Their wrong keys also share one count, except
   where Tailscale runs as root.

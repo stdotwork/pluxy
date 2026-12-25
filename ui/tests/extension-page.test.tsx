@@ -677,7 +677,7 @@ test("a failure managed on the home respects privacy and offers no local recover
       <ExtensionPage />
     </PrivacyContext.Provider>,
   );
-  expect(m.text()).toContain("Managed on your home Desk home");
+  expect(m.text()).toContain("Managed on your home D***e.");
   expect(m.text()).toContain("It stopped after a crash");
   expect(m.text()).not.toContain("Turn it off and on again");
   expect(m.text()).not.toContain("reader@example.invalid");
@@ -917,7 +917,7 @@ test("what it adds is told for each kind: routing choices, commands, models, car
   ]) {
     expect(text, line).toContain(line);
   }
-  expect(attribute(linkNamed(adds, "Choose it in Order & fallbacks"), "href")).toBe("#/routing-rules");
+  expect(attribute(linkNamed(adds, "Choose it in Order & fallbacks"), "href")).toBe("#/routing");
   expect(attribute(linkNamed(adds, "Pick it in Appearance"), "href")).toBe("#/settings/themes");
 });
 

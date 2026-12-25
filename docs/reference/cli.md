@@ -94,6 +94,8 @@ An extension's command exits with a code of its own.
 | Commands | What they do | Guide |
 | --- | --- | --- |
 | `pluxy setup` | Start pluxy, sign in and connect tools, step by step | [Install](../user/install.md#set-up-pluxy) |
+| `pluxy panel` | Open the web panel in your browser, signed in | [Install](../user/install.md#open-the-web-panel) |
+| `pluxy repair` | Put right settings or a taken port that keep pluxy from starting | [Background service](../user/background-service.md#when-pluxy-does-not-start) |
 | `pluxy init`, `pluxy serve` | Write a first config; run core in the foreground | [Configuration](config.md#a-first-config) |
 | `pluxy service`, `pluxy stop`, `pluxy restart` | Keep core running, stop it, restart it | [Background service](../user/background-service.md) |
 | `pluxy status`, `pluxy glance` | Core's state; what needs you, and the quota left | [Accounts](../user/accounts.md#check-your-accounts) |

@@ -28,11 +28,9 @@ func (h *Home) Limit(device string, accounts *[]string) (management.DeviceLimite
 	if i < 0 {
 		return management.DeviceLimited{}, ErrNotFound
 	}
-	if err := h.setLimits(func(d *storedDevice) {
-		if d.ID == device {
-			d.LimitedTo = accounts
-		}
-	}); err != nil {
+	devices := slices.Clone(h.devices.list)
+	devices[i].LimitedTo = accounts
+	if err := h.saveLimits(devices, h.devices.codes); err != nil {
 		return management.DeviceLimited{}, err
 	}
 	d := h.devices.list[i]
@@ -45,12 +43,8 @@ func (h *Home) Limit(device string, accounts *[]string) (management.DeviceLimite
 	return management.DeviceLimited{Device: h.view(d), Keys: stillWorking(taken, h.keys, h.now())}, nil
 }
 
-func (h *Home) setLimits(change func(*storedDevice)) error {
-	devices := slices.Clone(h.devices.list)
-	for i := range devices {
-		change(&devices[i])
-	}
-	if err := h.putDevices(devices); err != nil {
+func (h *Home) saveLimits(devices []storedDevice, codes []storedCode) error {
+	if err := h.saveDevices(devicesFile{Devices: devices, OpenUntil: h.devices.openUntil, Codes: codes}); err != nil {
 		return err
 	}
 	for _, c := range h.conns {
@@ -63,16 +57,24 @@ func (h *Home) setLimits(change func(*storedDevice)) error {
 func (h *Home) ForgetAccount(id string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !slices.ContainsFunc(h.devices.list, func(d storedDevice) bool { return d.LimitedTo != nil && gets(d.LimitedTo, id) }) {
+	devices, codes, named := slices.Clone(h.devices.list), slices.Clone(h.devices.codes), false
+	forget := func(limit **[]string) {
+		if *limit != nil && gets(*limit, id) {
+			left := slices.DeleteFunc(slices.Clone(**limit), func(o string) bool { return o == id })
+			*limit, named = &left, true
+		}
+	}
+	for i := range devices {
+		forget(&devices[i].LimitedTo)
+	}
+	for i := range codes {
+		forget(&codes[i].LimitedTo)
+	}
+	if !named {
 		return
 	}
-	if err := h.setLimits(func(d *storedDevice) {
-		if d.LimitedTo != nil && gets(d.LimitedTo, id) {
-			left := slices.DeleteFunc(slices.Clone(*d.LimitedTo), func(o string) bool { return o == id })
-			d.LimitedTo = &left
-		}
-	}); err != nil {
-		log.Printf("error: link: account %s was removed, but devices limited to chosen accounts still name it: %v", id, err)
+	if err := h.saveLimits(devices, codes); err != nil {
+		log.Printf("error: link: account %s was removed, but devices or join codes limited to chosen accounts still name it: %v", id, err)
 	}
 }
 

@@ -24,12 +24,13 @@ import { useInstaller } from "../extensions/consent";
 import { ExtMark, memoryText, PurposeHead, runOf, TrustBadge } from "../extensions/look";
 import { Icon } from "../icons";
 import { StatePane } from "../parts";
+import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import { RoundNotice, useRound } from "./accounts";
-import { Panel } from "./devicePanel";
+import { Panel } from "./detailPane";
 import { copyOf, ExtensionPanel } from "./extension";
 
 const t = strings("extensions", {
@@ -238,6 +239,7 @@ function Places(props: { entry: Entry; accounts?: number; pages: UIExtension["pa
 function InstalledRow(props: RowProps & { accounts?: number; status?: Status; views?: UIExtension }) {
   const e = props.entry;
   const p = e.installed;
+  const priv = usePrivacy();
   const actions = useExtensionActions(e, props.reload);
   if (!p) return null;
   const run = runOf(e, copyOf(e, props.status));
@@ -298,7 +300,7 @@ function InstalledRow(props: RowProps & { accounts?: number; status?: Status; vi
       </span>
       {actions.error && (
         <p class="ext-row-error" role="alert">
-          {t("failed", { reason: actions.error })}
+          {t("failed", { reason: priv.text(actions.error) })}
         </p>
       )}
       {actions.dialog}
@@ -308,6 +310,7 @@ function InstalledRow(props: RowProps & { accounts?: number; status?: Status; vi
 
 function OfferedRow(props: RowProps) {
   const e = props.entry;
+  const priv = usePrivacy();
   const actions = useExtensionActions(e, props.reload);
   return (
     <li
@@ -340,7 +343,7 @@ function OfferedRow(props: RowProps) {
       </span>
       {actions.error && (
         <p class="ext-row-error" role="alert">
-          {t("failed", { reason: actions.error })}
+          {t("failed", { reason: priv.text(actions.error) })}
         </p>
       )}
       {actions.dialog}

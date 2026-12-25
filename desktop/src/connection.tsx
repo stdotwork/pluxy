@@ -8,7 +8,6 @@ import { ConnectForm } from "./connectForm";
 import {
   ACTIONS,
   type Act,
-  FIRST,
   leaves,
   needsSeparateProgram,
   paneOf,
@@ -258,7 +257,7 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
             />
             <span class="where-choice-text">
               <span class="where-choice-name">
-                <b>{FIRST.here.title}</b>
+                <b>{WHERE.hereTitle}</b>
                 {currentHere && (
                   <span class="where-current" aria-hidden="true">
                     {t("current")}

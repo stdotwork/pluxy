@@ -36,7 +36,7 @@ impl Handler for Writer {
         let input = &call.input;
         let set = input["set"].as_str().unwrap_or_default();
         match call.op.as_str() {
-            "preview" => tx.preview(set, &targets(input, Selection::from_json)?),
+            "preview" => tx.preview(set, &targets(input, Selection::from_json)?, &Json),
             "apply" => {
                 let values = input["values"]
                     .as_object()

@@ -1,11 +1,9 @@
 import { expect, test } from "bun:test";
 import type { UsageGroup, UsageSummary } from "../kit/api/usage";
 import type { UsageEvent } from "../kit/api/usageEvents";
-import { localDays } from "../kit/pages/activity";
 import { costTile } from "../kit/pages/requestPane";
 import { reasonCounts } from "../kit/pages/requests";
-import { remainderOf } from "../kit/pages/usage";
-import { barFigures } from "../kit/pages/usageChart";
+import { remainderOf } from "../kit/pages/usageBreakdown";
 import { exactMoney, money, priceLine, priceText, requestCost } from "../kit/parts/cost";
 import { failureGroupCodes, failureGroupOf, failureReason, failureWord } from "../kit/states";
 
@@ -148,29 +146,6 @@ test("a request with tokens but no recorded cost does not say no tokens were use
   expect(costTile(old).sub).toBe("pluxy did not record a cost for this request");
   const empty = { account: "a", cost_missing: "no_tokens", tokens: {} } as UsageEvent;
   expect(costTile(empty).sub).toBe("no tokens were used");
-});
-
-test("a spend bar in a range with no known price says so instead of $0.00", () => {
-  const bar = { start: new Date(2026, 11, 3), requests: 4, failed: 0, tokens: 400, cost: 0, subscription: 0 };
-  expect(barFigures(bar, "day", "spend", true)).toMatch(/: no price$/);
-  expect(barFigures(bar, "day", "spend")).toMatch(/: \$0\.00 paid on API keys/);
-});
-
-test("an hourly bucket that starts before the first local day counts in that day", () => {
-  const now = new Date(2026, 11, 3, 12);
-  const firstDay = new Date(2026, 10, 26);
-  const bucket = {
-    start: new Date(firstDay.getTime() - 30 * 60_000).toISOString(),
-    requests: 2,
-    failure_count: 0,
-    total_tokens: 10,
-    cost_usd: 5,
-    subscription_cost_usd: 1,
-  };
-  const bars = localDays([bucket], 7, now);
-  expect(bars[0]?.start.getTime()).toBe(firstDay.getTime());
-  expect(bars[0]?.cost).toBe(5);
-  expect(bars[0]?.requests).toBe(2);
 });
 
 test("a request costed by the upstream's own figure says so where a price would be", () => {

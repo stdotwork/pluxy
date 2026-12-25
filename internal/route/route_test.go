@@ -1573,6 +1573,7 @@ func TestErrorSummary(t *testing.T) {
 		{llm.Error{ProviderCode: "x", Raw: json.RawMessage(`{"error":{},"type":"overloaded","message":"Try later"}`)}, "overloaded: Try later"},
 		{llm.Error{ProviderCode: "RESOURCE_EXHAUSTED", Message: "m", Raw: json.RawMessage(`{"error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}`)},
 			"429: Resource has been exhausted"},
+		{llm.Error{Raw: json.RawMessage(`{"type":"response.failed","response":{"error":{"code":"server_is_overloaded","message":"Busy"}}}`)}, "server_is_overloaded: Busy"},
 		{llm.Error{ProviderCode: "x", Message: "kept", Raw: json.RawMessage(`[1]`)}, "x: kept"},
 	} {
 		if got := errorSummary(&tc.e); got != tc.want {

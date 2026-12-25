@@ -84,6 +84,7 @@ func buildClientModels(body []byte) ([]byte, error) {
 			}
 			delete(m, "cpa_capabilities")
 		}
+		addBaseInstructionsForOlderCodex(m)
 		m["slug"], _ = json.Marshal(n.Name)
 		renameUpgrade(m, publicNames)
 		if n.DisplayName != "" {
@@ -123,6 +124,19 @@ func buildClientModels(body []byte) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimSpace(buf.Bytes()), nil
+}
+
+func addBaseInstructionsForOlderCodex(m map[string]json.RawMessage) {
+	if _, ok := m["base_instructions"]; ok {
+		return
+	}
+	var messages map[string]json.RawMessage
+	if json.Unmarshal(m["model_messages"], &messages) != nil {
+		return
+	}
+	if template := messages["instructions_template"]; len(template) > 0 && template[0] == '"' {
+		m["base_instructions"] = template
+	}
 }
 
 func renameUpgrade(m map[string]json.RawMessage, publicNames map[string]string) {

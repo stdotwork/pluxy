@@ -38,6 +38,7 @@ type fakeListeners struct {
 	health   int
 	listen   []string
 	closed   []string
+	noSwap   error
 }
 
 func newFakeListeners(t *testing.T, original string) *fakeListeners {
@@ -109,6 +110,22 @@ func (l *fakeListeners) Close(bound string) error {
 		}
 	}
 	return nil
+}
+
+func (l *fakeListeners) Swap(bound, addr string) (string, error) {
+	if l.noSwap != nil {
+		return "", l.noSwap
+	}
+	if err := l.Close(bound); err != nil {
+		return "", err
+	}
+	now, err := l.Listen(addr)
+	if err != nil {
+		l.mu.Lock()
+		l.addrs = append(l.addrs, bound)
+		l.mu.Unlock()
+	}
+	return now, err
 }
 
 func (l *fakeListeners) Addrs() []string {

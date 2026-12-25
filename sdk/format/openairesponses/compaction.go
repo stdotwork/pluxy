@@ -31,7 +31,7 @@ func CompactionTurn(req llm.Request) (llm.Request, bool) {
 		}
 	}
 	var list []json.RawMessage
-	if json.Unmarshal(input, &list) != nil || len(list) == 0 || itemOf(list[len(list)-1]).Type != compactionTrigger {
+	if jsonscan.Unmarshal(input, &list) != nil || len(list) == 0 || itemOf(list[len(list)-1]).Type != compactionTrigger {
 		return req, false
 	}
 	body, err := withInput(req.Native.Body, list[:len(list)-1])
@@ -52,7 +52,7 @@ func CompactionTurnEvents(reply []byte, stream bool) ([]llm.Event, error) {
 		Output    []json.RawMessage `json:"output"`
 		Usage     json.RawMessage   `json:"usage"`
 	}
-	if err := json.Unmarshal(reply, &r); err != nil {
+	if err := jsonscan.Unmarshal(reply, &r); err != nil {
 		return nil, malformed("upstream sent a malformed compaction reply", reply)
 	}
 	item, err := compactionItem(r.Output)
@@ -70,7 +70,7 @@ func CompactionTurnEvents(reply []byte, stream bool) ([]llm.Event, error) {
 		return o
 	}
 	if !stream {
-		body, err := json.Marshal(response("completed", []json.RawMessage{item}))
+		body, err := jsonscan.Marshal(response("completed", []json.RawMessage{item}))
 		if err != nil {
 			return nil, err
 		}
@@ -83,7 +83,7 @@ func CompactionTurnEvents(reply []byte, stream bool) ([]llm.Event, error) {
 		{"type": "response.output_item.done", "output_index": 0, "item": item},
 		{"type": "response.completed", "response": response("completed", []json.RawMessage{item})},
 	} {
-		data, err := json.Marshal(frame)
+		data, err := jsonscan.Marshal(frame)
 		if err != nil {
 			return nil, err
 		}
@@ -109,7 +109,7 @@ func compactionItem(output []json.RawMessage) (json.RawMessage, error) {
 	if strings.TrimSpace(summary.String()) == "" {
 		return nil, &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeRequest, Message: "the compaction reply holds no summary"}
 	}
-	return json.Marshal(obj{
+	return jsonscan.Marshal(obj{
 		"id":                randID(ownCompactionPrefix),
 		"type":              "compaction",
 		"encrypted_content": compactionTokenPrefix + base64.StdEncoding.EncodeToString([]byte(summary.String())),
@@ -123,7 +123,7 @@ func messageText(raw json.RawMessage) string {
 			Text string `json:"text"`
 		} `json:"content"`
 	}
-	_ = json.Unmarshal(raw, &m)
+	_ = jsonscan.Unmarshal(raw, &m)
 	var b strings.Builder
 	for _, c := range m.Content {
 		if c.Type == "input_text" || c.Type == "output_text" {
@@ -142,14 +142,14 @@ func replayCompaction(raw json.RawMessage) (json.RawMessage, bool) {
 		Type    string `json:"type"`
 		Content string `json:"encrypted_content"`
 	}
-	if json.Unmarshal(raw, &item) != nil || !isCompaction(item.Type) || !strings.HasPrefix(item.Content, compactionTokenPrefix) {
+	if jsonscan.Unmarshal(raw, &item) != nil || !isCompaction(item.Type) || !strings.HasPrefix(item.Content, compactionTokenPrefix) {
 		return nil, false
 	}
 	text, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(item.Content, compactionTokenPrefix))
 	if err != nil {
 		return nil, false
 	}
-	msg, err := json.Marshal(obj{"type": "message", "role": llm.RoleUser,
+	msg, err := jsonscan.Marshal(obj{"type": "message", "role": llm.RoleUser,
 		"content": []obj{{"type": "input_text", "text": string(text)}}})
 	if err != nil {
 		return nil, false

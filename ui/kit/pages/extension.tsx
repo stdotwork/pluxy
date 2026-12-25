@@ -27,7 +27,7 @@ import { Icon, type IconName } from "../icons";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, useKit, useLoad, when } from "../ui";
-import { Panel, Section } from "./devicePanel";
+import { Panel, Section } from "./detailPane";
 
 const t = strings("extension", {
   back: "All extensions",
@@ -222,14 +222,14 @@ function useAdded(e: Entry, accounts: readonly Account[], views?: UIExtension): 
           line: t("addStrategy", { title: s.title }),
           detail: s.summary,
           tag: reply?.in_use === s.id ? t("inUse") : undefined,
-          link: { label: t("useIt"), href: "#/routing-rules" },
+          link: { label: t("useIt"), href: "#/routing" },
         });
       }
     } else
       out.push({
         icon: "routing",
         line: t("kindStrategy"),
-        link: p ? { label: t("useIt"), href: "#/routing-rules" } : undefined,
+        link: p ? { label: t("useIt"), href: "#/routing" } : undefined,
       });
   }
   if (has("virtual_model"))
@@ -555,7 +555,7 @@ function Trouble(props: { entry: Entry; copy?: ExtensionStatus; safeMode: boolea
   if (props.safeMode || p.state === "stopped")
     return <Callout tone="warn" title={t("safeMode")} line={t("safeModeLine")} />;
   if (p.home)
-    return <Callout tone="info" title={t("fromHome")} line={t("managedOnHome", { home: p.home })} />;
+    return <Callout tone="info" title={t("fromHome")} line={t("managedOnHome", { home: priv.id(p.home) })} />;
   if (p.trial) return <Callout tone="info" title={t("trialTitle")} line={t("trialLine")} />;
   if (p.update && !p.pinned)
     return (
@@ -580,6 +580,7 @@ export function ExtensionPanel(props: {
   const p = e.installed;
   const copy = copyOf(e, props.status);
   const actions = useExtensionActions(e, props.reload);
+  const priv = usePrivacy();
   const run = runOf(e, copy);
   const version = p?.version ?? e.offer?.newest?.version;
   return (
@@ -623,7 +624,7 @@ export function ExtensionPanel(props: {
           <TrustBadge trust={e.trust} />
         </p>
         <Actions entry={e} actions={actions} close={props.close} />
-        {actions.error && <Notice tone="danger">{actions.error}</Notice>}
+        {actions.error && <Notice tone="danger">{priv.text(actions.error)}</Notice>}
       </div>
       <Trouble entry={e} copy={copy} safeMode={p !== undefined && props.status?.safe_mode === true} />
       <Adds entry={e} accounts={props.accounts} views={props.views} />

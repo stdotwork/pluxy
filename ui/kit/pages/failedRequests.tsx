@@ -3,7 +3,7 @@ import { type ErrorLogFile, type LogContent, problem } from "../api";
 import { Button, Empty as EmptyState, LinkButton } from "../base";
 import { TRACE_LOG_ADDRESS, traceLogAddress } from "../nav";
 import { Phases } from "../parts";
-import { useAccountLabels, usePrivacy } from "../privacy";
+import { useKnownNames, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
@@ -59,7 +59,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
   const [field, setField] = useState(props.open?.trace ?? "");
   const [refused, setRefused] = useState(false);
   const [view, setView] = useState<View>();
-  const labels = useAccountLabels(view?.content);
+  const labels = useKnownNames(view?.content);
   const mask = useMemo(() => privacy.masker(labels), [privacy, labels]);
   const mounted = useRef(true);
   const asked = useRef(0);

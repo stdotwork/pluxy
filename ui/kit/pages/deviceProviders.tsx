@@ -6,7 +6,7 @@ import type { Reply } from "../host";
 import { ProviderMark, providerName } from "../parts";
 import { rich, strings } from "../strings";
 import { Notice, Time, useKit } from "../ui";
-import { CommandLine } from "./addComputer";
+import { CommandLine } from "./commandLine";
 import type { ComputerProblem } from "./computers";
 
 const t = strings("deviceProviders", {

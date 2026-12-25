@@ -5,7 +5,7 @@ export default async function (j: Journey) {
   const id = process.env.PV_ACCOUNT ?? "work-max";
   await setHeight(page, 1100);
   const chip = page.locator('[data-part="state-chip"]', { hasText: "Quota only" });
-  const row = page.locator('[data-part="account-row"]').filter({ has: page.locator(`a.al-name[href="#/accounts/${encodeURIComponent(id)}"]`) });
+  const row = page.locator('[data-part="account-row"]').filter({ has: page.locator(`a.al-name[href$="pick=${encodeURIComponent(id)}"]`) });
   const quotaGroup = page.locator('[data-part="account-pool"][data-pool="quota"]').filter({ has: row });
   const listed = async () =>
     ((await core.mgmt("GET", "/accounts")).body.accounts as { id: string; quota_only?: boolean }[]).find((a) => a.id === id);

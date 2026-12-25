@@ -1,8 +1,10 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 )
 
@@ -12,6 +14,7 @@ type listenMove struct {
 	oldBound  string
 	oldListen string
 	opened    bool
+	swapped   bool
 	hadTaken  bool
 }
 
@@ -32,14 +35,22 @@ func (c *Core) prepareListen(want string) (*listenMove, error) {
 	}
 	mv.oldBound = c.boundFor(running)
 	if bound == "" {
-		if c.boundOnPort(want) != "" {
+		listen := c.listeners.Listen
+		switch {
+		case mv.oldBound != "" && overlaps(mv.oldBound, want):
+			mv.swapped = true
+			listen = func(addr string) (string, error) { return c.listeners.Swap(mv.oldBound, addr) }
+		case c.boundOnPort(want) != "":
 			return nil, nil
+		default:
+			mv.opened = true
 		}
 		var err error
-		if bound, err = c.listeners.Listen(want); err != nil {
+		if bound, err = listen(want); errors.Is(err, errors.ErrUnsupported) {
+			return nil, nil
+		} else if err != nil {
 			return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("cannot listen on %s: %v", want, err)}
 		}
-		mv.opened = true
 	}
 	mv.bound = bound
 	c.setTaken(want, bound)
@@ -56,6 +67,11 @@ func (c *Core) abandonListen(mv *listenMove) {
 	if mv.opened {
 		_ = c.listeners.Close(mv.bound)
 	}
+	if mv.swapped {
+		if _, err := c.listeners.Swap(mv.bound, mv.oldBound); err != nil {
+			log.Printf("still listening on %s, not %s again: %v", mv.bound, mv.oldBound, err)
+		}
+	}
 }
 
 func (c *Core) finishListen(mv *listenMove) {
@@ -67,8 +83,14 @@ func (c *Core) finishListen(mv *listenMove) {
 	}
 	c.SetListenAddr(mv.bound)
 	c.SetListenWanted(mv.want)
-	if mv.oldBound != "" {
+	if mv.oldBound != "" && !mv.swapped {
 		_ = c.listeners.Close(mv.oldBound)
 	}
 	log.Printf("listening on %s (was %s)", mv.bound, mv.oldBound)
+}
+
+func overlaps(a, b string) bool {
+	ha, _, errA := net.SplitHostPort(a)
+	hb, _, errB := net.SplitHostPort(b)
+	return errA == nil && errB == nil && samePort(a, b) && (everyHost(ha) || everyHost(hb))
 }

@@ -381,6 +381,11 @@
     background: color-mix(in srgb, var(--px-color-text) 2.5%, var(--px-color-card));
   }
 
+  .method[data-alone] .login-flow {
+    padding-inline-start: var(--aa-inset);
+    border-top: 0;
+  }
+
   .method[data-open] .way-icon {
     border-color: color-mix(in srgb, var(--px-color-accent) 28%, transparent);
     background: color-mix(in srgb, var(--px-color-accent) 10%, var(--px-color-card));

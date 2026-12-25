@@ -111,7 +111,7 @@ for (const shape of SHAPES) {
     expect(await top(page)).toBe(at);
   });
 
-  test(`on ${shape.name}, closing a request's log returns to the request, its filters and the link pressed`, async ({
+  test(`on ${shape.name}, Back from a request's log returns to the request and its filters, with focus where Back from an account puts it`, async ({
     page,
   }) => {
     await page.setViewportSize(shape);
@@ -119,7 +119,8 @@ for (const shape of SHAPES) {
     await failedOnly(page).check({ force: true });
     await providerError(page).click();
     await openProviderErrorRun(page);
-    await inRun(page).nth(1).getByRole("button").click();
+    const request = inRun(page).nth(1).getByRole("button");
+    await request.click();
     const opened = hash(page);
     const log = detail(page).locator('.facts a[href^="#/failed-requests/"]');
     await paneStill(page);

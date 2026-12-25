@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
+import { PrivacyContext, privacyMasks } from "../../ui/kit/privacy";
 import type { CoreStatus } from "../../ui/kit/sidebar";
 import { quitStops } from "../src/connectionCopy";
 import { CoreSwitcher } from "../src/coreSwitcher";
@@ -108,6 +110,31 @@ test("while the home is shown, the switcher names it and This device goes back w
   expect(m.commands("view_device")).toEqual([{}]);
   expect(m.commands("key_entry")).toEqual([]);
   expect(got).toEqual([device]);
+});
+
+const hidden = (tree: ComponentChildren) => (
+  <PrivacyContext.Provider value={privacyMasks(true)}>{tree}</PrivacyContext.Provider>
+);
+
+test("while names are hidden the switcher masks the home, and still asks the app for the real one", async () => {
+  const m = await mount(hidden(switcher(device, linked, () => {})), {
+    view_home: { status: "cancelled", connection: device },
+  });
+  await m.fire(part(m.root, "core-switcher") as FakeNode, "click");
+  expect(shownRows(m.root, m.attr)[1]).toEqual(["Home · s***r", ""]);
+  await m.fire(rows(m.root)[1] as FakeNode, "click");
+  expect(m.commands("view_home")).toMatchObject([{ name: "server" }]);
+});
+
+test("while names are hidden and the home is shown, neither the button nor its address names it", async () => {
+  const at = "http://server.tail.lab:7589";
+  const m = await mount(hidden(switcher({ ...home, target: at, url: at }, undefined, () => {})));
+  const button = part(m.root, "core-switcher") as FakeNode;
+  expect(m.attr(button, "aria-label")).toBe("Showing Home · s***r. Change");
+  expect(m.attr(button, "title")).toBe("Home · s***r");
+  await m.fire(button, "click");
+  expect(m.text()).toContain("http://s***r.tail.lab:7589");
+  expect(m.text()).not.toContain("server");
 });
 
 test("a cancelled key entry leaves the device shown, and a refused key says so in the menu", async () => {
