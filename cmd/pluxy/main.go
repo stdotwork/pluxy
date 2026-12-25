@@ -31,6 +31,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/pages"
 	"github.com/stdotwork/pluxy/internal/panel"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/internal/service"
 	"github.com/stdotwork/pluxy/internal/thismachine"
 )
 
@@ -637,7 +638,7 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 		bundled = abs
 	}
 	logs := logfile.New(core.LogsDir(configPath))
-	logOut := eachWriter{os.Stderr, logs}
+	logOut := eachWriter{service.ProcessOutput(os.Stderr, configPath), logs}
 	log.SetOutput(logOut)
 	fmt.Fprintln(logOut, buildinfo.Line())
 	var ln net.Listener
