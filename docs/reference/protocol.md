@@ -495,7 +495,7 @@ The reply is a stream of [events](#events).
   reads slowly, core stops reading the connection; the blocked write SHOULD reach the upstream read,
   so a slow client slows the upstream instead of filling memory.
 - Never retry on your own: report what happened with a structured [error](#errors) and let core
-  decide. Reasoning encrypted for another account is an exception (see [Sessions](#sessions)).
+  decide.
 
 ### `count_tokens`
 
