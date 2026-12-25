@@ -27,6 +27,7 @@ var (
 type storedDevice struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
+	Renamed     bool       `json:"renamed,omitempty"`
 	OS          string     `json:"os,omitempty"`
 	Version     string     `json:"version,omitempty"`
 	TokenSHA256 string     `json:"token_sha256"`
@@ -56,16 +57,17 @@ type request struct {
 }
 
 type Home struct {
-	self     Self
-	now      func() time.Time
-	isNode   func() error
-	onLinked func(bool)
-	onAsk    func(device, account string)
-	onChange func()
-	onUsage  func(device, name string, records []json.RawMessage) (int, error)
-	onMove   func(device, move string, account json.RawMessage) (string, error)
-	onOnline func()
-	onAsked  func(management.LinkRequest)
+	self      Self
+	now       func() time.Time
+	isNode    func() error
+	onLinked  func(bool)
+	onAsk     func(device, account string)
+	onChange  func()
+	onUsage   func(device, name string, records []json.RawMessage) (int, error)
+	onMove    func(device, move string, account json.RawMessage) (string, error)
+	onOnline  func()
+	onAsked   func(management.LinkRequest)
+	onRunning func(device string, requests []management.ComputerRequest)
 
 	onLimited func(s HomeSettings, accounts []string) HomeSettings
 
@@ -79,6 +81,7 @@ type Home struct {
 	requests       map[string]*request
 	conns          map[string]*homeConn
 	statuses       map[string]management.DeviceStatus
+	running        map[string][]management.ComputerRequest
 	storing        map[string]*sync.Mutex
 	lent           []json.RawMessage
 	lentRev        uint64
@@ -93,9 +96,10 @@ type Home struct {
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, storing: map[string]*sync.Mutex{},
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, storing: map[string]*sync.Mutex{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}, sharedAddresses: sharedCopy[[]management.HomeAddress]{equal: slices.Equal[[]management.HomeAddress]}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
+	h.separateNames()
 	h.resumeLinking()
 	return h
 }
@@ -557,6 +561,7 @@ func (h *Home) approve(id string, limit func(before *[]string) *[]string) (manag
 	token := "pxd_" + randomText(32)
 	d := storedDevice{ID: r.view.CoreID, Name: r.view.Name, OS: r.view.OS, Version: r.view.Version, TokenSHA256: hashOf(token),
 		Match: r.view.Match, LinkedAt: h.stamp(), Address: r.view.Address}
+	d.Name, d.Renamed = h.nameFor(d.ID, d.Name)
 	d.LimitedTo = limit(h.devices.limitOf(d.ID))
 	if err := h.putDevices(append(h.devices.without(d.ID), d)); err != nil {
 		return management.Device{}, err
@@ -713,6 +718,7 @@ func (h *Home) dropLocked(id string, c *homeConn) {
 		return
 	}
 	delete(h.conns, id)
+	delete(h.running, id)
 	i := h.devices.index(id)
 	if i < 0 {
 		return

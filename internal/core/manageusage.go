@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,6 +68,10 @@ func (c *Core) handleUsage(m *server.Management) {
 		for i, g := range sum.Keys {
 			sum.Keys[i].Label = keyLabels[g.Name]
 		}
+		computers := c.home.Names()
+		for i, g := range sum.Devices {
+			sum.Devices[i].Label = cmp.Or(computers[g.Name], g.Label)
+		}
 		switch by {
 		case "model":
 			sum.By, sum.Breakdown = by, sum.Models
@@ -120,8 +125,9 @@ func (c *Core) handleUsage(m *server.Management) {
 		} else {
 			page = c.usage.Events(f, after, limit)
 		}
-		names := c.accountNames()
+		names, computers := c.accountNames(), c.home.Names()
 		for i, e := range page.Events {
+			page.Events[i].DeviceName = cmp.Or(computers[e.Device], e.DeviceName)
 			if e.AccountName == "" {
 				page.Events[i].AccountName = names[e.Account]
 			}

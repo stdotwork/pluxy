@@ -368,6 +368,7 @@ func (h *Home) join(secret string, b askBody, address string) (answer, error) {
 	}
 	token := "pxd_" + randomText(32)
 	d := storedDevice{ID: b.CoreID, Name: b.Name, OS: b.OS, Version: b.Version, TokenSHA256: hashOf(token), Code: code.ID, LinkedAt: h.stamp(), Address: address}
+	d.Name, d.Renamed = h.nameFor(d.ID, d.Name)
 	d.LimitedTo = h.devices.limitOf(d.ID)
 	codes := slices.Clone(h.devices.codes)
 	codes[slices.IndexFunc(codes, func(c storedCode) bool { return c.ID == code.ID })] = code

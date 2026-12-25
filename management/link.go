@@ -82,6 +82,50 @@ type DeviceRequests struct {
 	Today    int64 `json:"today"`
 }
 
+// ComputerRequest is a request a computer is serving now.
+type ComputerRequest struct {
+	ID        string    `json:"id"`
+	StartedAt time.Time `json:"started_at"`
+	Model     string    `json:"model,omitempty"`
+	Provider  string    `json:"provider,omitempty"`
+	Account   string    `json:"account,omitempty"`
+	KeyID     string    `json:"key_id,omitempty"`
+	Label     string    `json:"label,omitempty"`
+}
+
+// ComputersRunning is the data of an EventComputersRunning event: every request Computer serves
+// now. Computer is empty for the pluxy that sends the event.
+type ComputersRunning struct {
+	Computer string            `json:"computer"`
+	Running  []ComputerRequest `json:"running"`
+}
+
+// ComputersTraffic is what GET /devices/traffic answers: the requests of the last Hours hours, in
+// whole hours from Since, of this pluxy and of each device linked to it.
+type ComputersTraffic struct {
+	Since     time.Time         `json:"since"`
+	Hours     int               `json:"hours"`
+	Computers []ComputerTraffic `json:"computers"`
+}
+
+type ComputerTraffic struct {
+	Computer string            `json:"computer"`
+	Requests int64             `json:"requests"`
+	Hourly   []int64           `json:"hourly"`
+	Uses     []ComputerUse     `json:"uses"`
+	Running  []ComputerRequest `json:"running"`
+}
+
+// ComputerUse counts the requests one client key sent to one account from a computer.
+type ComputerUse struct {
+	Provider string `json:"provider,omitempty"`
+	Account  string `json:"account,omitempty"`
+	KeyID    string `json:"key_id,omitempty"`
+	Label    string `json:"label,omitempty"`
+	Requests int64  `json:"requests"`
+	Failed   int64  `json:"failed,omitempty"`
+}
+
 // LinkRequest is a device asking to link, waiting for a person on the home.
 type LinkRequest struct {
 	ID        string    `json:"id"`
@@ -202,6 +246,11 @@ type LentKey struct {
 type DeviceRemoved struct {
 	Device Device    `json:"device"`
 	Keys   []LentKey `json:"keys"`
+}
+
+// RenameDevice is the body of PATCH /devices/{id} that gives a device another name.
+type RenameDevice struct {
+	Name string `json:"name"`
 }
 
 type DeviceLimit struct {

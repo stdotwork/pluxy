@@ -133,6 +133,8 @@ type Node struct {
 	statusEvery    time.Duration
 	statusAccounts []management.DeviceAccount
 	statusPackages []management.DevicePackage
+	running        []management.ComputerRequest
+	runningOut     chan struct{}
 	onOnline       func()
 	onChange       func()
 	encrypts       func(ctx context.Context, addr netip.Addr) bool
@@ -145,7 +147,7 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
 		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
-		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery,
+		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), runningOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery,
 		pong: pongWithin, settle: settleFor, nudges: nudgeEvery, nudge: make(chan struct{}, 1)}
 	started := time.Now()
 	n.awake = func() time.Duration { return time.Since(started) }
@@ -887,6 +889,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	n.mu.Unlock()
 	go n.sendMissing(sctx, p)
 	go n.sendStatus(sctx, p)
+	go n.sendRunning(sctx, p)
 	if online != nil {
 		online()
 	}
@@ -986,6 +989,10 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
 			return nil
 		},
+		msgName: on(func(_ context.Context, m message) error {
+			n.named(l, m.Name)
+			return nil
+		}),
 		msgUsageAck: on(func(_ context.Context, m usageAck) error {
 			n.keep(l, func() { n.usage.ack(m.Seq) })
 			return nil
