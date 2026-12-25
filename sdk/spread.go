@@ -42,7 +42,8 @@ type originLoad struct {
 	uploading   [maxOriginConns]int
 	runs        map[*spreadRun]struct{}
 	open        [maxOriginConns]bool
-	lastUse     [maxOriginConns]time.Time
+	picks       uint64
+	lastPick    [maxOriginConns]uint64
 	inUse       int
 	lastBusy    time.Time
 	handshake   time.Duration
@@ -287,7 +288,8 @@ func (l *originLoad) pick() int {
 		}
 	}
 	l.inUse = inUse
-	l.lastUse[conn] = now
+	l.picks++
+	l.lastPick[conn] = l.picks
 	return conn
 }
 
@@ -313,7 +315,7 @@ func (l *originLoad) leastUploading(inUse int) (least int, opening bool) {
 			opening = true
 			continue
 		}
-		if least < 0 || n < l.uploading[least] || n == l.uploading[least] && l.lastUse[i].Before(l.lastUse[least]) {
+		if least < 0 || n < l.uploading[least] || n == l.uploading[least] && l.lastPick[i] < l.lastPick[least] {
 			least = i
 		}
 	}
