@@ -3,7 +3,6 @@ package link
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -122,8 +121,12 @@ func (s *deviceStore) startFromCopy(f devicesFile, damage error) *deviceStore {
 
 func (s *deviceStore) startAnew(damage error) *deviceStore {
 	aside := damagedPath(s.file.path)
-	if err := os.Rename(s.file.path, aside); err != nil {
-		return s.cannotRead(s.file.path, fmt.Errorf("%w, and it cannot be moved aside: %v", damage, err), "removing it unlinks every device")
+	b, err := private.ReadFile(s.file.path)
+	if err == nil {
+		err = private.WritePath(aside, b, private.WriteOptions{})
+	}
+	if err != nil {
+		return s.cannotRead(s.file.path, fmt.Errorf("%w, and it cannot be kept aside: %v", damage, err), "removing it unlinks every device")
 	}
 	s.lostAt = time.Now().UTC().Truncate(time.Second)
 	if err := s.write(devicesFile{}); err != nil {
@@ -156,7 +159,7 @@ func loadDevices(file jsonFile[devicesFile]) (devicesFile, bool, error) {
 		return devicesFile{}, false, fmt.Errorf("%w: it holds no list of devices", errDamaged)
 	}
 	for _, d := range f.Devices {
-		if !ValidCoreID(d.ID) || len(d.TokenSHA256) != sha256.Size*2 {
+		if d.ID == "" || d.TokenSHA256 == "" {
 			return devicesFile{}, false, fmt.Errorf("%w: a device in it has no ID or token", errDamaged)
 		}
 	}

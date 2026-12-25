@@ -41,7 +41,7 @@ The home serves these on its main listener, to callers on any machine, whatever
 `management_allow_remote` says. Errors use the management API's shape. An unknown path under
 `/v0/link/` is 404 `not_found`; a wrong method is 405 with `Allow`. While the home cannot
 open `state/devices.json`, every link route answers 503 `unavailable`. When the file and its copy are
-both damaged, the home moves the file to `state/devices-damaged.json` and starts a new list with `lost_at`:
+both damaged, the home copies the file to `state/devices-damaged.json` and starts a new list with `lost_at`:
 for two weeks a link token it does not know gets 503 instead of 401, so devices keep their link, and
 new requests and join codes work.
 
