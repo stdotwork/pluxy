@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"path"
@@ -51,57 +53,65 @@ func Built(assets fs.FS) bool {
 }
 
 type file struct {
-	body  []byte
-	etag  string
-	kind  string
-	cache string
-	gzip  *gzipCopy
+	assets fs.FS
+	name   string
+	kind   string
+	cache  string
+
+	once       sync.Once
+	etag       string
+	zipped     []byte
+	zippedETag string
+	err        error
 }
 
-type gzipCopy struct {
-	once sync.Once
-	body []byte
-	etag string
-}
-
-func (f file) gzipped() ([]byte, string) {
-	if f.gzip == nil {
-		return nil, ""
+func (f *file) open() (io.ReadSeekCloser, error) {
+	opened, err := f.assets.Open(f.name)
+	if err != nil {
+		return nil, err
 	}
-	f.gzip.once.Do(func() {
-		if z, ok := gzipped.Compress(f.body); ok {
-			f.gzip.body, f.gzip.etag = z, strings.TrimSuffix(f.etag, `"`)+`-gzip"`
+	body, ok := opened.(io.ReadSeekCloser)
+	if !ok {
+		opened.Close()
+		return nil, errors.ErrUnsupported
+	}
+	return body, nil
+}
+
+func (f *file) prepare() error {
+	f.once.Do(func() {
+		body, err := fs.ReadFile(f.assets, f.name)
+		if err != nil {
+			f.err = err
+			return
+		}
+		sum := sha256.Sum256(body)
+		tag := hex.EncodeToString(sum[:12])
+		f.etag = `"` + tag + `"`
+		if z, ok := gzipped.Compress(body); ok {
+			f.zipped, f.zippedETag = bytes.Clone(z), `"`+tag+`-gzip"`
 		}
 	})
-	return f.gzip.body, f.gzip.etag
+	return f.err
 }
 
 var contentHashed = regexp.MustCompile(`-[0-9a-z]{8}\.[0-9a-z]+$`)
 
 func Handler(assets fs.FS, pagesOrigin func(*http.Request) string) http.Handler {
-	files := map[string]file{}
+	files := map[string]*file{}
 	_ = fs.WalkDir(assets, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || strings.HasPrefix(path.Base(name), ".") {
-			return nil
-		}
-		body, err := fs.ReadFile(assets, name)
-		if err != nil {
 			return nil
 		}
 		kind, ok := mediatype.Of(name)
 		if !ok {
 			kind = "application/octet-stream"
 		}
-		sum := sha256.Sum256(body)
 		cache := "no-cache"
 		if contentHashed.MatchString(path.Base(name)) {
 			cache = "public, max-age=31536000, immutable"
 		}
-		f := file{body: body, etag: `"` + hex.EncodeToString(sum[:12]) + `"`, kind: kind, cache: cache}
-		if len(body) >= gzipped.MinSize {
-			f.gzip = &gzipCopy{}
-		}
-		files[name] = f
+		files[name] = &file{assets: assets, name: name, kind: kind, cache: cache}
 		return nil
 	})
 	_, built := files["index.html"]
@@ -143,17 +153,30 @@ func Handler(assets fs.FS, pagesOrigin func(*http.Request) string) http.Handler 
 			http.NotFound(w, r)
 			return
 		}
-		body, etag := f.body, f.etag
-		if zipped, zippedETag := f.gzipped(); zipped != nil {
+		if err := f.prepare(); err != nil {
+			http.Error(w, "the panel file could not be read", http.StatusInternalServerError)
+			return
+		}
+		etag := f.etag
+		var body io.ReadSeeker
+		if f.zipped != nil {
 			h.Add("Vary", "Accept-Encoding")
-			if gzipped.Accepted(r.Header) {
-				body, etag = zipped, zippedETag
-				h.Set("Content-Encoding", "gzip")
+		}
+		if f.zipped != nil && gzipped.Accepted(r.Header) {
+			body, etag = bytes.NewReader(f.zipped), f.zippedETag
+			h.Set("Content-Encoding", "gzip")
+		} else {
+			opened, err := f.open()
+			if err != nil {
+				http.Error(w, "the panel file could not be read", http.StatusInternalServerError)
+				return
 			}
+			defer opened.Close()
+			body = opened
 		}
 		h.Set("Content-Type", f.kind)
 		h.Set("ETag", etag)
 		h.Set("Cache-Control", f.cache)
-		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+		http.ServeContent(w, r, "", time.Time{}, body)
 	})
 }
