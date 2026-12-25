@@ -73,7 +73,9 @@ pluxy account finish login-1 --input redirect_url='<the address your browser end
 pluxy account finish login-1 --cancel
 ```
 
-The ports each browser sign-in listens on are in [config.md](../reference/config.md#browser-sign-ins).
+A browser sign-in listens on port 1455 or 1457 for Codex, 54545 for Claude and 51121 for Antigravity.
+For Claude and Antigravity it takes another free port when that one is in use, or the one
+`--input callback_port=<port>` names.
 
 ### Sign in through a proxy
 

@@ -590,7 +590,7 @@ It changes nothing. 422 when the add-on's state is `refused`.
 ### Agent tools
 
 A connect of `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` or `kilo` also adds
-[`pluxy mcp`](cli.md#pluxy-mcp) as the tool's MCP server `pluxy`.
+[`pluxy mcp`](../user/coding-tools.md#give-an-agent-pluxys-tools) as the tool's MCP server `pluxy`.
 
 `POST /setup/clients/{tool}/agent-tools` with `{"on": true}` or `{"on": false}` adds or removes it,
 leaving the connection as it is, and replies as connect. `on` also works for a tool core did not

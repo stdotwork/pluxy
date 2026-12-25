@@ -58,8 +58,17 @@ install it again.
 
 An extension is not sandboxed. Its program runs as you and can read your files, including every
 account's sign-in and the key that manages pluxy. So before installing an unverified package, pluxy
-shows what it is and what it asks for, and asks you to agree. Without a terminal, agree by its digest
-([cli.md](../reference/cli.md#installing-an-unverified-package-without-a-terminal)).
+shows what it is and what it asks for, and asks you to agree.
+
+A script or agent without a terminal agrees in two runs. The first installs nothing, exits 6 and shows
+the package with its digest. If it is the package you meant, the second names that digest:
+
+```bash
+pluxy ext install ./my-package
+pluxy ext install --sha256 <digest> ./my-package
+```
+
+If the package changed in between, its digest no longer matches and nothing is installed.
 
 `pluxy ext keys add <name> <key>` trusts a publisher's key, so the packages it signs show as verified.
 pluxy never starts a package whose files changed after you installed it.
@@ -89,6 +98,23 @@ pluxy ext settings pluxy/quota-alerts low_percent=10
 ```
 
 The panel shows a form for the same settings on the extension's page.
+
+## Commands packages add
+
+`pluxy ext commands` lists the commands that enabled packages add. Run one as `pluxy <name>`. It runs
+on core's computer and cannot read standard input. Everything after the name goes to the command, so
+put pluxy's own flags before it. When two packages add the same name, or pluxy has a command of that
+name, use `pluxy ext run <package> <command>`.
+
+## Turn off or remove
+
+```bash
+pluxy ext disable acme/themes   # pluxy ext enable turns it on again
+pluxy ext remove acme/themes
+```
+
+Removing a package deletes its files, settings and data. A provider's accounts stay, and work again
+once you install it again. Before you remove a coding tool's add-on, disconnect the tool.
 
 ## Keep the prompt cache warm
 

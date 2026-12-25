@@ -123,8 +123,7 @@ On a Responses WebSocket, a turn that fails gets a `response.failed` event (`rat
 retry comes as an `error` message with `X-Should-Retry` in its `headers`.
 
 A request that is not streamed may get its status 200 before the answer
-([keep-alive](config.md#keep-alive-for-replies-that-are-not-streamed)); a later error then arrives as
-an error body.
+([`nonstream_keepalive_ms`](config.md#routing)); a later error then arrives as an error body.
 
 ## Quota for outside tools
 
@@ -158,9 +157,9 @@ asking a provider, in T3 Code's
 
 ## Agent tools over HTTP
 
-`POST /mcp` serves the read-only tools of [`pluxy mcp`](cli.md#pluxy-mcp) over MCP's Streamable HTTP
-transport. It takes only an agent key (`pluxy key agent add`), which opens nothing else; there is no
-OAuth server.
+`POST /mcp` serves the read-only tools of
+[`pluxy mcp`](../user/coding-tools.md#give-an-agent-pluxys-tools) over MCP's Streamable HTTP transport.
+It takes only an agent key (`pluxy key agent add`), which opens nothing else; there is no OAuth server.
 
 - `clients`, `set_client_model`, `pin_session` and `unpin_session` are not offered.
 - `request_detail` gives each body's size instead of the body, and leaves out the client's address and

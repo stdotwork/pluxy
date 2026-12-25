@@ -20,7 +20,7 @@ New to pluxy? Start with the [quick start](../README.md#quick-start).
 
 ## Reference
 
-- [Command line](reference/cli.md): every command, flag and exit code
+- [Command line](reference/cli.md): getting help, shared flags, exit codes and an index of commands
 - [Configuration](reference/config.md): the config file and environment variables
 - [Client API](reference/client-api.md): the endpoints coding tools call, reply headers and errors
 - [Management API](reference/management-api.md): the HTTP API the CLI, panel and app use

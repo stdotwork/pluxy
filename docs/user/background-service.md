@@ -37,6 +37,9 @@ pluxy service restart
 A stopped service starts again at the next boot or sign-in. `pluxy stop` stops pluxy whether it runs
 as a service or not, and `pluxy restart` restarts core in place without the service manager.
 
+For scripts, `pluxy service status` exits 0 when core answers, 3 when it does not and 5 when no service
+is installed.
+
 ## Things that stop an install
 
 `pluxy service install` refuses, and changes nothing, when:

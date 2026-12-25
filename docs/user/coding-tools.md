@@ -105,8 +105,7 @@ If you run OpenCode or Kilo CLI from a VS Code terminal, check that the `CONFIG`
 
 `pluxy mcp` is an MCP server that lets a coding agent ask pluxy how much quota is left, why a
 request failed, which model to use and which account a request would go to. It can also change the
-tool's starting model and pin the conversation to one account. The
-[reference](../reference/cli.md#pluxy-mcp) lists its tools.
+tool's starting model and pin the conversation to one account.
 
 `pluxy tool connect` adds it to Claude Code, Codex, OpenCode, Pi, Gemini CLI and Kilo CLI, with the
 read-only tools allowed to run without asking (Pi has no such setting, so it runs every tool). The

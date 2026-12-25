@@ -105,8 +105,9 @@ once. Keep the key: it signs you in to the panel. If you missed it, run
 
 For scripts and coding agents, `pluxy setup --yes` takes every step that needs no person and lists
 the commands for the rest, such as the `pluxy account add` command for each sign-in. Run them, then
-`pluxy setup --yes` again. The [CLI reference](../reference/cli.md#pluxy-setup) lists its flags and
-JSON report.
+`pluxy setup --yes` again. It exits 7 while a step waits for a person. `--pick`, `--tool` and `--cpa`
+choose the providers, the tools and what to do with a CLIProxyAPI setup, and `--json` prints a report
+of each step and the commands to run next.
 
 To try one request without setting up a coding tool, see
 [Send a first request](first-request.md).

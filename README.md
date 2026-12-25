@@ -44,7 +44,7 @@ port, start it the first time with `./pluxy serve -port <n>`.
 
 Open the panel address printed in the terminal and sign in with the **management key** shown
 there. It is shown only once: the [config file](docs/reference/config.md#a-first-config) keeps
-only its hash. If you lose it, [make a new one](docs/reference/cli.md#pluxy-key-rotate-management).
+only its hash. If you lose it, `./pluxy key rotate-management --show-key` makes a new one.
 
 ### Connect a coding tool
 

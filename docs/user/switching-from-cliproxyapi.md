@@ -134,8 +134,8 @@ What stays as pluxy has it:
 The report puts every config key and every auth file in exactly one list: brought, changed (with why
 and how to keep CLIProxyAPI's value), or not brought (with why). Nothing is dropped silently.
 
-How each `config.yaml` key maps to pluxy, and which are not supported yet, is in
-[config.md](../reference/config.md) under config.yaml with CLIProxyAPI key names.
+[config.md](../reference/config.md#configyaml-with-cliproxyapi-key-names) says which `config.yaml` keys
+work differently, and where the list of unsupported ones is.
 
 ## Run pluxy on CLIProxyAPI's config.yaml
 
