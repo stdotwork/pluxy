@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/rules"
 	"github.com/stdotwork/pluxy/internal/server"
@@ -29,6 +30,8 @@ const (
 	checksLog     = "checks.log"
 	optionsLog    = "options.log"
 	noQuotaFile   = "no-quota"
+	renewalsLog   = "renewals.log"
+	holdRenewals  = "hold-renewals"
 	rulesManifest = `{"manifest_version": 2, "id": "acme/rules", "version": "1.0.0", "title": "Acme rules", "summary": "Hides keys.",
 	"contributes": {"rules": [
 		{"id": "mask-request", "phase": "request", "match": "sk-planted-[0-9]{10}", "replace": "[removed]", "on_error": "pass"},
@@ -38,8 +41,12 @@ const (
 func serveEchoFake() {
 	ext := sdk.Extension{ID: echoFakeID, Version: "0.0.0",
 		Lease: func(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+			if call.Account.Credential.Kind == protocol.CredentialOAuth {
+				return sdk.CallOnly(call.Account.Credential, nil)
+			}
 			return sdk.LeaseKey(call.Account.Credential)
 		},
+		Refresh: refreshOnce,
 		Check: func(_ context.Context, call sdk.CheckCall) (*protocol.CheckResult, error) {
 			if err := appendLine(checksLog, []byte(call.Account.ID)); err != nil {
 				return nil, err
@@ -98,6 +105,25 @@ func serveEchoFake() {
 		os.Exit(1)
 	}
 	os.Exit(0)
+}
+
+func refreshOnce(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, error) {
+	c := *call.Account.Credential
+	if err := appendLine(renewalsLog, []byte("started "+c.RefreshToken)); err != nil {
+		return nil, err
+	}
+	for {
+		if _, err := os.Stat(holdRenewals); err != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Millisecond):
+		}
+	}
+	c.AccessToken, c.RefreshToken = "after "+c.AccessToken, "after "+c.RefreshToken
+	return &c, appendLine(renewalsLog, []byte("ended"))
 }
 
 type modelOptions struct {
