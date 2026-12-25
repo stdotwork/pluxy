@@ -21,6 +21,27 @@ func (m *Manager) OnLeaseRefused(ask func(id string) bool) {
 	m.askHome = ask
 }
 
+func (m *Manager) OnLeaseRanOut(nudge func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nudgeHome = nudge
+}
+
+func (m *Manager) LeaseWanted(id string) {
+	if rec, ok := m.store.Get(id); ok && rec.LeaseRanOut(m.now()) {
+		m.nudge()
+	}
+}
+
+func (m *Manager) nudge() {
+	m.mu.Lock()
+	f := m.nudgeHome
+	m.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
 func (m *Manager) WaitingForHome(r Record, now time.Time) (bool, time.Time) {
 	if r.Home == "" {
 		return false, time.Time{}
@@ -55,7 +76,7 @@ func (m *Manager) askForLease(ctx context.Context, rec Record, version uint64) b
 	ask, arrived := m.askHome, m.leaseCh
 	m.mu.Unlock()
 	m.changed()
-	if ask == nil || !ask(rec.ID) {
+	if ask == nil || !ask(rec.idAtHome()) {
 		return false
 	}
 	t := time.NewTimer(askWait)
@@ -93,7 +114,7 @@ func (m *Manager) AskAgain() {
 	}
 	for _, id := range ids {
 		if rec, ok := m.store.Get(id); ok && rec.Home != "" {
-			ask(id)
+			ask(rec.idAtHome())
 		}
 	}
 }

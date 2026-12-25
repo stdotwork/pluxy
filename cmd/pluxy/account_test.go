@@ -60,7 +60,7 @@ type fakeAccountLogin struct {
 	late                   func()
 	onPoll                 func(*fakeAccountLogin)
 	onInput                func(*fakeAccountLogin, map[string]string) bool
-	sameAs                 string
+	sameAs, code           string
 	updated                int
 	moveCancelled          bool
 }
@@ -71,7 +71,7 @@ func (l *fakeAccountLogin) view(id string) map[string]any {
 		view["prompt"] = l.prompt
 	}
 	if l.reason != "" {
-		view["error"] = map[string]any{"code": "auth", "message": l.reason}
+		view["error"] = map[string]any{"code": cmp.Or(l.code, "auth"), "message": l.reason}
 	}
 	if l.sameAs != "" {
 		view["same_as"] = l.sameAs
@@ -305,8 +305,11 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 			if method == "api_key" && fakeInput(body)["api_key"] == "same-key" {
 				l.state, l.reason, l.sameAs = "failed", `this sign-in is for account "Work", which pluxy already has`, "work"
 			}
+			if method == "api_key" && fakeInput(body)["api_key"] == "home-key" {
+				l.state, l.code, l.reason = "failed", "same_account", `this sign-in is for account "Work", which your home already lends to this pluxy`
+			}
 			f.logins[login] = l
-			if l.sameAs != "" {
+			if l.sameAs != "" || l.code != "" {
 				write(l.view(login))
 				return
 			}
@@ -566,6 +569,14 @@ func TestCLIAccountAddReadsSecretFromStdin(t *testing.T) {
 	if out, errOut, code := f.runIn(key+"\n", false, "account", "add", "test/ext", "--method", "api_key", "--id", "work-10", "--no-wait"); code != 0 ||
 		!strings.Contains(out, "account work-10 added") {
 		t.Errorf("account add --no-wait of a sign-in that ended at once: code=%d out=%q err=%q", code, out, errOut)
+	}
+}
+
+func TestCLIAccountAddOfAnAccountTheHomeLendsOffersNoUpdate(t *testing.T) {
+	f := newFakeAccountCore(t)
+	out, errOut, code := f.runIn("home-key\n", false, "account", "add", "test/ext", "--method", "api_key", "--id", "again", "--update-existing")
+	if code != 6 || strings.Contains(out, "added") || !strings.Contains(errOut, "your home already lends") || strings.Contains(errOut, "--update-existing") {
+		t.Fatalf("adding an account the home lends: code=%d out=%q err=%q, want 6 and that the home lends it", code, out, errOut)
 	}
 }
 

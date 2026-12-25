@@ -1,0 +1,162 @@
+import { expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
+import { renderToString } from "preact-render-to-string";
+import type { ActiveRequest, UsageEvent } from "../kit/api";
+import { RequestLines } from "../kit/pages/requestLines";
+import { RequestPane } from "../kit/pages/requestPane";
+import { PrivacyContext, privacyMasks } from "../kit/privacy";
+import { type Kit, KitContext } from "../kit/ui";
+
+const NOW = Date.parse("2026-11-27T12:00:00Z");
+const NAMES: Record<string, string> = { acc_a: "Alpha", acc_b: "Beta" };
+const nameOf = (id: string) => NAMES[id] ?? id;
+
+const KIT = { api: {}, host: { prefs: { get: () => null, set: () => {} } } } as unknown as Kit;
+
+const event = (fields: Partial<UsageEvent> = {}): UsageEvent => ({
+  seq: 1,
+  id: "trace-abc",
+  timestamp: new Date(NOW).toISOString(),
+  endpoint: "/v1/messages",
+  model: "opus-5",
+  provider: "pluxy/claude",
+  account: "acc_b",
+  failed: false,
+  status: 200,
+  latency_ms: 2200,
+  tokens: { input_tokens: 1200, output_tokens: 300, cached_tokens: 1000, total_tokens: 1500 },
+  ...fields,
+});
+
+const plain = (html: string) => html.replace(/<[^>]+>/g, "").replaceAll("&amp;", "&");
+const shown = (html: string) =>
+  [plain(html), ...[...html.matchAll(/(?:title|aria-label)="([^"]*)"/g)].map((m) => m[1])].join("\n");
+const hidden = (tree: ComponentChildren) =>
+  renderToString(<PrivacyContext.Provider value={privacyMasks(true)}>{tree}</PrivacyContext.Provider>);
+
+function Pane(props: { e: UsageEvent; trace?: "link" | "text" }) {
+  return (
+    <KitContext.Provider value={KIT}>
+      <RequestPane
+        event={props.e}
+        name={nameOf}
+        choiceName={nameOf}
+        idOf={(id) => id}
+        editable={() => true}
+        trace={props.trace ?? "link"}
+        onClose={() => {}}
+      />
+    </KitContext.Provider>
+  );
+}
+
+function Lines(props: {
+  events?: UsageEvent[];
+  running?: ActiveRequest[];
+  rows?: number;
+  ofAccount?: boolean;
+  keys?: { id: string; masked: string }[];
+}) {
+  return (
+    <RequestLines
+      events={props.events ?? []}
+      running={props.running ?? []}
+      names={{ account: nameOf, keys: props.keys }}
+      now={NOW}
+      rows={props.rows}
+      ofAccount={props.ofAccount}
+    />
+  );
+}
+
+const rows = (html: string) => html.split("<li").slice(1);
+
+test("a request line opens its request, says a failure once, and names its account unless the page is that account's", () => {
+  const ok = renderToString(<Lines events={[event()]} />);
+  expect(ok).toContain('href="#/requests?trace=trace-abc"');
+  expect(plain(ok)).toContain("Beta");
+  const own = renderToString(<Lines events={[event()]} ofAccount />);
+  expect(plain(own)).toContain("opus-5");
+  expect(plain(own)).not.toContain("Beta");
+  const failed = hidden(
+    <Lines events={[event({ failed: true, error_code: "rate_limit", status: 429 })]} ofAccount />,
+  );
+  expect(shown(failed).split("Rate limited").length - 1).toBe(1);
+});
+
+test("requests under way come first, repeats are one line, and the list stops at its number of rows", () => {
+  const running = [{ id: "r1", started_at: new Date(NOW).toISOString(), model: "opus-5", account: "acc_b" }];
+  const events = [
+    event({ seq: 9, model: "haiku" }),
+    event({ seq: 8, model: "haiku" }),
+    event({ seq: 7, model: "sonnet" }),
+    event({ seq: 6, model: "opus-5" }),
+  ];
+  const html = renderToString(<Lines running={running as ActiveRequest[]} events={events} rows={3} />);
+  expect(rows(html)).toHaveLength(3);
+  expect(rows(html)[0]).toContain('aria-label="Running"');
+  expect(plain(`<li${rows(html)[1]}`)).toContain("haiku ×2");
+  expect(plain(`<li${rows(html)[2]}`)).toContain("sonnet");
+});
+
+test("privacy mode masks an address in a request's model names, on its line and opened", () => {
+  const model = "ft:alice.smith@example.com:custom";
+  const e = event({
+    model,
+    served_model: `${model}-2026`,
+    tried: [
+      { account: "acc_a", provider: "pluxy/claude", model, result: "upstream" },
+      { account: "acc_b", provider: "pluxy/claude", model, result: "ok" },
+    ],
+  });
+  for (const html of [hidden(<Lines events={[e]} />), hidden(<Pane e={e} />)]) {
+    expect(shown(html)).not.toContain("alice.smith");
+    expect(shown(html)).toContain("ft:al***@e***.com:custom");
+  }
+  expect(plain(renderToString(<Lines events={[e]} />))).toContain(model);
+});
+
+test("in privacy mode an opened request masks its key's label, and a key without one shows its masked value", () => {
+  const html = hidden(<Pane e={event({ key_id: "k1", label: "Alice laptop key" })} />);
+  expect(shown(html)).not.toContain("Alice laptop key");
+  expect(plain(html)).toContain("Al***ey");
+  const unnamed = hidden(
+    <Lines events={[event({ key_id: "k1" })]} keys={[{ id: "k1", masked: "sk-****48" }]} />,
+  );
+  expect(plain(unnamed)).toContain("Key sk-…48");
+});
+
+test("an opened request says the model used only when it is another, its path and its tokens", () => {
+  const html = plain(renderToString(<Pane e={event({ served_model: "opus-5-20261101" })} />));
+  expect(html).toContain("opus-5-20261101");
+  expect(html).toContain("/v1/messages");
+  expect(html).toContain("1,200");
+  const same = plain(renderToString(<Pane e={event({ served_model: "opus-5" })} />));
+  expect(same).not.toContain("Model used");
+});
+
+test("an opened request lists each attempt's account, provider, model and result", () => {
+  const html = renderToString(
+    <Pane
+      e={event({
+        tried: [
+          { account: "acc_a", provider: "pluxy/codex", model: "gpt-5", result: "rate_limit" },
+          { account: "acc_b", provider: "pluxy/claude", model: "opus-5", result: "ok" },
+        ],
+      })}
+    />,
+  );
+  const items = html.slice(html.indexOf('class="request-attempts"')).split("</ol>")[0]?.split("<li").slice(1);
+  expect(items).toHaveLength(2);
+  expect(items?.[0]).toContain('href="#/accounts/acc_a"');
+  expect(plain(`<li${items?.[0]}`)).toMatch(/^Alpha\W*ChatGPT \(Codex\)\W*gpt-5\W*Rate limited$/);
+  expect(items?.[1]).toContain('href="#/accounts/acc_b"');
+  expect(plain(`<li${items?.[1]}`)).toMatch(/^Beta\W*Claude\W*opus-5\W*Succeeded$/);
+});
+
+test("an opened request's trace is a link to its log, or copyable text only when the page says so", () => {
+  expect(renderToString(<Pane e={event()} />)).toContain('href="#/settings/logging/failed/trace-abc"');
+  const text = renderToString(<Pane e={event()} trace="text" />);
+  expect(text).not.toContain('href="#/settings/logging/');
+  expect(text).toContain('data-part="trace-id"');
+});

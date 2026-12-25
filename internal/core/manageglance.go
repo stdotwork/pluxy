@@ -27,7 +27,9 @@ func (c *Core) glance(views []management.Account, now time.Time) management.Glan
 	title := func(ext string) string {
 		return c.providerTitle(s, ext)
 	}
-	return buildGlance(views, installed, title, now)
+	r := buildGlance(views, installed, title, now)
+	r.LinkRequests = c.home.Waiting()
+	return r
 }
 
 func (c *Core) installedExtensions() map[string]bool {

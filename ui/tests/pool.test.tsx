@@ -1,11 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToString } from "preact-render-to-string";
 import type { QuotaLimit } from "../kit/api/quota";
-import type { UsageEvent } from "../kit/api/usageEvents";
-import { baseUrlFor, Limits, ProviderMark, RequestRow, rowWindows, seriesOf, windowName } from "../kit/parts";
-import type { Windows } from "../kit/parts/hooks";
-
-const NOW = Date.parse("2026-11-27T12:00:00Z");
+import { baseUrlFor, ProviderMark, rowWindows, seriesOf, windowName } from "../kit/parts";
 
 test("a known provider has its mark, any other its initial in a colour that stays with its ID", () => {
   const claude = renderToString(<ProviderMark extension="pluxy/claude" />);
@@ -81,43 +77,6 @@ test("limits that are not tied to models keep winning over model groups", () => 
     { id: "opus", used_percent: 99, window_seconds: 604800, models: ["claude-opus"] },
   ];
   expect(rowWindows(limits).map((l) => l.id)).toEqual(["five_hour"]);
-});
-
-test("a provider that reports no limits says so by name", () => {
-  const none: Windows = { state: "none", limits: [] };
-  expect(renderToString(<Limits windows={none} account="a" provider="xAI" />)).toContain(
-    "Not reported by xAI",
-  );
-});
-
-test("the compact request row says on which try a backup answered, and a failure as a word", () => {
-  const event = (extra: Partial<UsageEvent>): UsageEvent =>
-    ({
-      seq: 1,
-      id: "t1",
-      timestamp: new Date(NOW).toISOString(),
-      model: "opus-5",
-      provider: "pluxy/claude",
-      account: "acc",
-      failed: false,
-      latency_ms: 900,
-      ...extra,
-    }) as UsageEvent;
-  const second = renderToString(
-    <RequestRow
-      compact
-      event={event({
-        tried: [
-          { account: "a", provider: "pluxy/claude", result: "rate_limited" },
-          { account: "b", provider: "pluxy/claude", result: "ok" },
-        ],
-      } as Partial<UsageEvent>)}
-    />,
-  );
-  expect(second).toContain(">2nd<");
-  expect(second).toContain('data-provider="claude"');
-  const plain = renderToString(<RequestRow compact event={event({})} />);
-  expect(plain).not.toContain("request-chip");
 });
 
 test("each API a tool speaks takes its base URL from pluxy's address", () => {

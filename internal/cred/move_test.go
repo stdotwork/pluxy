@@ -51,6 +51,88 @@ func TestStartMoveStopsRefreshUntilTheMoveFinishes(t *testing.T) {
 	}
 }
 
+func lent(id string) Record {
+	return Record{ID: id, Extension: provID, Account: route.Account{ID: id, Extension: provID},
+		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "lease-" + id, ExpiresAt: time.Now().Add(time.Hour).Unix()}}
+}
+
+func handOver(t *testing.T, m *Manager, id string) {
+	t.Helper()
+	if err := m.SetLeaseHome("home-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Create(ownSignIn(id, "refresh-"+id)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.StartMove(id, "home-1", "move-a"); err != nil {
+		t.Fatal(err)
+	}
+	lease := lent(id).Credential
+	if _, err := m.HandOver(id, "move-a", id, &lease); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnAccountHandedOverServesWithItsLeaseAndNoRefreshToken(t *testing.T) {
+	m, _ := emptyManager(t, &fakeProvider{}, Options{})
+	handOver(t, m, "mine")
+	rec, ok := m.Record("mine")
+	if !ok || rec.Home != "home-1" || rec.Moving != nil || rec.Credential.RefreshToken != "" || rec.Credential.AccessToken != "lease-mine" {
+		t.Fatalf("the handed over account: %+v, kept %v; want it as its home's lease", rec, ok)
+	}
+	if m.Refreshable(rec) || !m.Serves(rec) {
+		t.Fatalf("refreshable %v, serves %v; want it served and never renewed here", m.Refreshable(rec), m.Serves(rec))
+	}
+}
+
+func TestAnAccountHandedOverOutlastsASetTheHomeMadeBeforeItLentIt(t *testing.T) {
+	m, _ := emptyManager(t, &fakeProvider{}, Options{})
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	handOver(t, m, "mine")
+	if errs := m.SetLeased("home-1", nil, nil); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if _, ok := m.Record("mine"); !ok {
+		t.Fatal("a set the home made before it lent the account removed it")
+	}
+	if errs := m.SetLeased("home-1", []Record{lent("mine")}, nil); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if errs := m.SetLeased("home-1", nil, nil); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if _, ok := m.Record("mine"); ok {
+		t.Fatal("the account stayed after the home lent it and then stopped")
+	}
+
+	handOver(t, m, "never-lent")
+	now = now.Add(HandoverWait)
+	if errs := m.SetLeased("home-1", nil, nil); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if _, ok := m.Record("never-lent"); ok {
+		t.Fatal("an account the home never lent stayed on the device for good")
+	}
+}
+
+func TestHandingOverAnAccountOfAHomeNoLongerLinkedRemovesIt(t *testing.T) {
+	m, _ := emptyManager(t, &fakeProvider{}, Options{})
+	if _, err := m.Create(ownSignIn("mine", "refresh-1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.StartMove("mine", "home-1", "move-a"); err != nil {
+		t.Fatal(err)
+	}
+	lease := lent("mine").Credential
+	if _, err := m.HandOver("mine", "move-a", "mine", &lease); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Record("mine"); ok {
+		t.Fatal("the account the old home took stayed here as that home's")
+	}
+}
+
 func TestAbortMoveRestoresRefresh(t *testing.T) {
 	p := &fakeProvider{}
 	m, _ := emptyManager(t, p, Options{})
