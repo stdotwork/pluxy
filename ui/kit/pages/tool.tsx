@@ -12,6 +12,7 @@ import { rich, strings } from "../strings";
 import { Notice, PageHead, useKit, useLoad } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
+import { testFix } from "./toolFix";
 import {
   ConnectButtons,
   modelOptions,
@@ -75,10 +76,6 @@ const t = strings("tool", {
   testFailedTitle: "The test request failed",
   testAnswered: "pluxy answered {status}",
   testStatus: "HTTP {status}",
-  testFixAuth: "{tool}'s key is not one pluxy accepts. Connect it again to give it a new one.",
-  testFixModel: "No account serves {model}. Pick another model and connect again.",
-  testFixModelShort: "Pick another model and connect again.",
-  testFixBusy: "Every account that serves {model} is busy or out of quota right now. Try again later.",
   testMissing: "pluxy sent back no result. Try again.",
   byHandHeading: "Set it up by hand",
   byHandInstead: "Set it up by hand instead",
@@ -135,20 +132,6 @@ export function toolStateChip(state: string): { word: string; tone: Tone } {
 }
 
 type TestOutcome = { kind: "result"; result: ClientTest } | { kind: "error"; message: string };
-
-export function testFix(
-  result: Pick<ClientTest, "status" | "model" | "error">,
-  tool: string,
-): string | undefined {
-  if (result.status === 401 || result.status === 403) return t("testFixAuth", { tool });
-  if (result.status === 404) {
-    return result.error?.includes(result.model)
-      ? t("testFixModelShort")
-      : t("testFixModel", { model: result.model });
-  }
-  if (result.status === 429 || result.status === 503) return t("testFixBusy", { model: result.model });
-  return undefined;
-}
 
 export function useToolTest(id: string, body?: () => { key_id?: string; model?: string } | undefined) {
   const { api, unauthorized } = useKit();

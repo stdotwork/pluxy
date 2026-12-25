@@ -15,7 +15,7 @@ test.beforeEach(async ({ page, context }) => {
 });
 
 const row = (page: Page, tool: string) => page.locator('[data-part="tool-row"]').filter({ hasText: tool });
-const keys = (page: Page) => page.getByRole("region", { name: /^Keys/ });
+const keys = (page: Page) => page.getByRole("region", { name: /^(Other keys|Keys)$/ });
 const keyRow = (page: Page, name: string) => page.locator('[data-part="tool-key"]').filter({ hasText: name });
 const openKeyMenu = async (item: Locator) => {
   await item.locator('button[aria-haspopup="menu"]').click();
@@ -34,7 +34,7 @@ test("lists the tools pluxy found, with their state, and warns that there is no 
   const claude = row(page, "Claude Code");
   await expect(claude).toContainText("2.4.1");
   await expect(claude).toContainText("Not connected");
-  await expect(claude).not.toContainText("~/.claude/settings.json");
+  await expect(claude).toContainText("Connect changes ~/.claude/settings.json");
   await expect(claude.getByRole("link", { name: "Claude Code", exact: true })).toHaveAttribute(
     "href",
     "#/tools/claude-code",
@@ -91,11 +91,8 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
     const claude = row(page, "Claude Code");
     await claude.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(claude).toContainText("Connected. Start Claude Code again so it reads the new settings.");
-    await expect(claude.getByRole("link", { name: "Test it", exact: true })).toHaveAttribute(
-      "href",
-      "#/tools/claude-code",
-    );
-    await expect(claude.locator(".tools-row-status")).toHaveText("Connected");
+    await expect(claude.getByRole("button", { name: "Test Claude Code", exact: true })).toBeVisible();
+    await expect(claude.locator(".tools-row-status")).toContainText("Connected");
     await expect(claude.locator('[data-part="tool-note"]')).toBeFocused();
     await expect(claude.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
     const written = readFileSync(join(dirname(core.config), "home", ".claude", "settings.json"), "utf8");
@@ -109,7 +106,7 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
       state: "configured",
       connected_by_pluxy: true,
     });
-    await expect(keys(page)).toContainText("Keys (2)");
+    await keys(page).getByText("Keys of connected tools (1)").click();
     await expect(keyRow(page, "Claude Code")).toBeVisible();
     await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
 
@@ -117,10 +114,10 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
     await expect(claude).toContainText(
       "Disconnected. pluxy removed ~/.claude/settings.json, which it had made.",
     );
-    await expect(claude.getByRole("link", { name: "Test it", exact: true })).toHaveCount(0);
+    await expect(claude.getByRole("button", { name: "Test Claude Code", exact: true })).toHaveCount(0);
     await expect(claude).toContainText("Not connected");
     await expect(claude.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
-    await expect(keys(page)).toContainText("Keys (1)");
+    await expect(keys(page).locator('[data-part="tool-key"]')).toHaveCount(1);
     const after = await core.mgmt<{
       found: { clients: { id: string; state: string; connected_by_pluxy?: boolean }[] };
     }>("GET", "/setup");
@@ -184,7 +181,7 @@ test("a refused Connect says why under the row and changes nothing", async ({ pa
     expect(readFileSync(settings, "utf8")).toBe('{"env": ');
     await expect(claude.locator('[data-part="tool-note"]')).toBeFocused();
     await expect(claude.locator(".tools-row-status")).toHaveText("Not connected");
-    await expect(keys(page)).toContainText("Keys (1)");
+    await expect(keys(page).locator('[data-part="tool-key"]')).toHaveCount(1);
     await claude.getByRole("link", { name: "Claude Code", exact: true }).click();
     await page.locator('[data-part="tool-by-hand"] summary').click();
     await expect(page.locator('[data-part="tool-steps"]')).toBeVisible();
@@ -239,7 +236,7 @@ test("Make key on the tool page puts a real key in the text and names it in Keys
   );
 
   await goTo(page, "Tools");
-  await expect(keys(page)).toContainText("Keys (2)");
+  await expect(keys(page).locator('[data-part="tool-key"]')).toHaveCount(2);
   const shown = keyRow(page, "Claude Code");
   await expect(shown).toBeVisible();
   await openKeyMenu(shown);

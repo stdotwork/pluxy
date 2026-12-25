@@ -20,7 +20,7 @@ import type { SetupOptions } from "./setup";
 import { defaultTestAccount, isSkippable, stepDone, stepsFor, workingAccounts } from "./setup.helpers";
 import { afterRequest, needsOwnRequest, type Proof, type ProofSum, proofOfTest, sumOf } from "./setupProof";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
-import { testFix } from "./tool";
+import { testFix } from "./toolFix";
 import { ToolMark, toolHref } from "./tools";
 
 const t = strings("setupDone", {
