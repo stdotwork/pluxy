@@ -79,6 +79,27 @@ test("an account's page keeps it for chosen tools, and changes nothing until one
   await expect.poll(() => rulesOf("home-max")).toEqual({ only: undefined, not: undefined });
 });
 
+test("an account kept from a key that is gone says so on Home, and one press chooses again", async ({
+  page,
+}) => {
+  await core.mgmt("POST", "/client-keys", { label: "old friend" });
+  const gone = (await keysOf()).find((k) => k.label === "old friend")?.id;
+  expect((await core.mgmt("PATCH", "/accounts/home-max", { not_for: [gone] })).status).toBe(200);
+  await core.mgmt("DELETE", `/client-keys/${gone}`);
+  await openPanel(page, core, "/panel/#/");
+  await signIn(page, core);
+  await page.getByRole("link", { name: /^Choose again for/ }).click();
+  const who = page.locator('[data-part="who-may-use"]');
+  await expect(who).toContainText("kept from a key that no longer exists here");
+  await who.getByRole("button", { name: "Choose again", exact: true }).click();
+  await expect(who).toContainText("nothing changes until then");
+  await who.getByRole("checkbox", { name: /OpenCode.*key/ }).check();
+  const id = (await keysOf()).find((k) => k.label === "OpenCode")?.id ?? "";
+  await expect.poll(() => rulesOf("home-max")).toEqual({ only: undefined, not: [id] });
+  await expect(who).not.toContainText("no longer exists");
+  await core.mgmt("PATCH", "/accounts/home-max", { not_for: null });
+});
+
 test("a key for a friend stops working in a day, uses one account, and can be given more time", async ({
   page,
 }) => {

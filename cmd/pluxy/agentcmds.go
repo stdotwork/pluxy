@@ -41,6 +41,9 @@ func runAccountShow(x *invocation) error {
 			{"PRIORITY", strconv.Itoa(a.Priority)},
 			{"ACTIVE REQUESTS", strconv.Itoa(a.ActiveRequests)},
 		}
+		if len(a.GoneKeys) > 0 {
+			rows = append(rows, []string{"WHO MAY USE IT", accountview.GoneKeys(a)})
+		}
 		if a.NotMoved != "" {
 			rows = append(rows, []string{"NOT AT HOME YET", a.NotMoved})
 		}

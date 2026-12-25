@@ -464,6 +464,9 @@ func (m *Management) view(r cred.Record) AccountView {
 		hold.NoProvider, hold.Why, hold.Action = true, gapWhy, action
 	}
 	setFields(&v, a, m.state, hold, m.Redactor)
+	if r.Home == "" {
+		v.GoneKeys = m.goneKeys(a)
+	}
 	if lasts && v.Health.State == route.HealthNeedsLogin && v.Health.Failures == nil {
 		v.ServesUntil = &until
 	}
@@ -581,6 +584,7 @@ func (m *Management) configView(a route.Account) AccountView {
 	}
 	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(a.Extension)
 	setFields(&v, a, m.state, hold, m.Redactor)
+	v.GoneKeys = m.goneKeys(a)
 	v.Settings, v.SettingsInexact = m.shownSettings(a)
 	v.EditInFile = m.configFileOnly()
 	v.Check = m.check(a.ID)
@@ -841,6 +845,19 @@ func (m *Management) stored(w http.ResponseWriter, id string) bool {
 		return false
 	}
 	return true
+}
+
+func (m *Management) goneKeys(a route.Account) []string {
+	if m.CheckCallerNames == nil || a.QuotaOnly {
+		return nil
+	}
+	var gone []string
+	for _, name := range a.NotFor {
+		if m.CheckCallerNames([]string{name}) != nil {
+			gone = append(gone, name)
+		}
+	}
+	return gone
 }
 
 func (m *Management) checkedNames(set func(a *route.Account, raw json.RawMessage) error) func(a *route.Account, raw json.RawMessage) error {

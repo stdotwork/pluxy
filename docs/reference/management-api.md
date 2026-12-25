@@ -167,6 +167,9 @@ home's core ID.
 `only_for` and `not_for` in `PATCH /accounts/{id}` each take a list of tool IDs (`codex`) and client key
 IDs, or `null`. An account has one or the other, so a patch that changes one for the other sends `null`
 for the first. An empty list, or a name that is neither a connectable tool nor a client key, is a 400.
+`gone_keys` lists the names in an account's `not_for` that are no tool or client key of this pluxy, such as
+a key you removed, or any key ID in a config that came from another computer. They keep nobody out, so
+`GET /glance` has a notice for the account until its `not_for` no longer names them.
 
 ### Limits on a client key
 

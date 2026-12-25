@@ -5,7 +5,7 @@ import { Icon } from "../icons";
 import { accountHref } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Notice, useKit, useLoad } from "../ui";
+import { Button, Notice, useKit, useLoad } from "../ui";
 import { slug } from "./requestsRunning";
 import { ToolMark } from "./tools";
 import {
@@ -13,9 +13,11 @@ import {
   callersOf,
   canRule,
   changeOf,
+  isGone,
   isOnly,
   keepOut,
   letIn,
+  livingRule,
   mayUse,
   ruleOf,
   type UseRule,
@@ -31,6 +33,8 @@ const t = strings("whoMayUse", {
   notAbout: "The ones you tick never use it, even when it is the only account with room left.",
   pick: "Tick at least one: nothing changes until then.",
   gone: "A removed key",
+  keptFromGone: "This account is kept from a key that no longer exists here. Check who may use it.",
+  chooseAgain: "Choose again",
   key: "key",
   failed: "Could not change who may use it. {reason}",
   onlyThese: "Only {names}",
@@ -77,7 +81,7 @@ export function RuleMenu(props: {
 }) {
   const { account: a, caller, change } = props;
   const p = usePrivacy();
-  const rule = ruleOf(a);
+  const rule = livingRule(a);
   const tool = p.id(caller.label);
   const item = (label: string, next: UseRule): MenuItem => ({ label, onSelect: () => change(next) });
   const items: MenuItem[] = [
@@ -87,7 +91,7 @@ export function RuleMenu(props: {
       : mayUse(rule, caller)
         ? [item(t("keepOut", { tool }), keepOut(rule, caller))]
         : [item(t("letIn", { tool }), letIn(rule, caller))]),
-    ...(rule.kind === "every" ? [] : [item(t("everyAgain"), { kind: "every" })]),
+    ...(ruleOf(a).kind === "every" ? [] : [item(t("everyAgain"), { kind: "every" })]),
     {
       label: t("choose"),
       onSelect: () => {
@@ -95,7 +99,7 @@ export function RuleMenu(props: {
       },
     },
   ];
-  const said = ruleSentence(rule, props.callers, p.id);
+  const said = ruleSentence(ruleOf(a), props.callers, p.id);
   return (
     <span class="rp-rule">
       <MenuButton
@@ -129,7 +133,11 @@ export function WhoMayUse(props: { account: Account; onChanged: () => void }) {
       .filter((n) => !known.has(n))
       .map((n) => ({ name: n, label: t("gone"), keys: [n], isTool: false })),
   ];
-  const send = async (next: UseRule) => {
+  const send = async (chosen: UseRule) => {
+    const next: UseRule =
+      chosen.kind === "every"
+        ? chosen
+        : { ...chosen, names: chosen.names.filter((n) => !a.gone_keys?.includes(n)) };
     setDraft(next);
     if (next.kind !== "every" && next.names.length === 0) return;
     setBusy(true);
@@ -146,11 +154,21 @@ export function WhoMayUse(props: { account: Account; onChanged: () => void }) {
   };
   if (!canRule(a)) {
     const said = ruleSentence(rule, callers, p.id);
-    return said ? <p class="dpane-quiet">{said}</p> : null;
+    return said ? (
+      <>
+        {isGone(a) && <Notice tone="warn">{t("keptFromGone")}</Notice>}
+        <p class="dpane-quiet">{said}</p>
+      </>
+    ) : null;
   }
   const kind = rule.kind;
   return (
     <div class="who-may-use" data-part="who-may-use" data-rule={kind}>
+      {isGone(a) && draft === undefined && (
+        <Notice tone="warn">
+          {t("keptFromGone")} <Button onClick={() => void send(saved)}>{t("chooseAgain")}</Button>
+        </Notice>
+      )}
       <SegmentedControl
         label={t("title")}
         choices={(["every", "only", "not"] as const).map((value) => ({ value, label: t(value) }))}

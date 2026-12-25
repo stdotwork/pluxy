@@ -17,6 +17,15 @@ export const ruleOf = (a: Pick<Account, "only_for" | "not_for">): UseRule =>
       ? { kind: "not", names: a.not_for }
       : { kind: "every" };
 
+export const isGone = (a: Pick<Account, "gone_keys">): boolean => (a.gone_keys?.length ?? 0) > 0;
+
+export function livingRule(a: Pick<Account, "only_for" | "not_for" | "gone_keys">): UseRule {
+  const rule = ruleOf(a);
+  if (rule.kind !== "not") return rule;
+  const names = rule.names.filter((n) => !a.gone_keys?.includes(n));
+  return names.length > 0 ? { kind: "not", names } : { kind: "every" };
+}
+
 export const changeOf = (rule: UseRule): { only_for: string[] | null; not_for: string[] | null } => ({
   only_for: rule.kind === "only" ? rule.names : null,
   not_for: rule.kind === "not" ? rule.names : null,

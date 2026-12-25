@@ -189,3 +189,41 @@ func TestAKeyKeepsItsLimitsInAConfigCopiedToAnotherPluxy(t *testing.T) {
 		t.Errorf("a key whose limits were taken off still has %v", got)
 	}
 }
+
+func TestAnAccountKeptFromAKeyThatIsGoneSaysSo(t *testing.T) {
+	c, path := startCoreWith(t, twoAccountsConfig)
+	k := sendKey(t, c, http.MethodPost, "/client-keys", `{"label":"sam"}`, http.StatusCreated)
+	patch := func(c *Core, body string) {
+		t.Helper()
+		if rec := manageCall(t, c.Management(), http.MethodPatch, "/accounts/work", body); rec.Code != http.StatusOK {
+			t.Fatalf("PATCH %s = %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	says := func(c *Core, want ...string) {
+		t.Helper()
+		var r management.AccountReply
+		rec := manageCall(t, c.Management(), http.MethodGet, "/accounts/work", "")
+		if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil || !slices.Equal(r.Account.GoneKeys, want) {
+			t.Fatalf("gone_keys = %q, %v, want %q", r.Account.GoneKeys, err, want)
+		}
+		notices := strings.Join(readGlanceReply(t, c).Notices, "\n")
+		if said := strings.Contains(notices, "work is kept from a key that no longer exists here"); said != (len(want) > 0) {
+			t.Fatalf("notices = %q with gone keys %q", notices, want)
+		}
+	}
+	patch(c, `{"not_for":["codex","`+k.ID+`"]}`)
+	says(c)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, _ := startCoreWith(t, string(b))
+	says(moved, k.ID)
+	patch(moved, `{"not_for":["codex"]}`)
+	says(moved)
+
+	if rec := manageCall(t, c.Management(), http.MethodDelete, "/client-keys/"+k.ID, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE the key = %d %s", rec.Code, rec.Body)
+	}
+	says(c, k.ID)
+}

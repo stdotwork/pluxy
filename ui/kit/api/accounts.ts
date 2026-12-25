@@ -34,6 +34,7 @@ export interface Account {
   quota_only?: boolean;
   only_for?: string[];
   not_for?: string[];
+  gone_keys?: string[];
   disable_cooling?: boolean;
   spend_paid_usage?: boolean;
   max_concurrency?: number;
