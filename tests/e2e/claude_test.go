@@ -519,6 +519,7 @@ func TestClaudeSubscriptionAccountCheck(t *testing.T) {
 	srv := claudetest.New(t)
 	base := startClaudeCore(t)
 	subscriptionLogin(t, base, srv, "max")
+	waitChecks(t, base, func(states map[string]string) bool { return states["max"] != "" && states["max"] != "checking" })
 	for range 2 {
 		before := len(srv.OAuthRequests())
 		r := runCLI(t, nil, "account", "test", "max", "--url", base, "--key", managementKey)
