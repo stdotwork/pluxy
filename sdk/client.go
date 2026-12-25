@@ -43,8 +43,8 @@ func TuneTransport(tune func(*http.Transport)) ClientOption {
 
 // NewClient returns the HTTP client an extension makes every upstream request with, including
 // login, refresh and WebSocket handshakes. Its transport is the standard one (30 second dial and
-// TLS handshake limits, 30 second keep-alive, HTTP/2, at most 100 idle connections kept for 90
-// seconds, no proxy from the environment) wrapped by Upstream, so the account's proxy, headers,
+// TLS handshake limits, 30 second keep-alive, HTTP/2, at most 100 idle connections kept for 10
+// minutes, no proxy from the environment) wrapped by Upstream, so the account's proxy, headers,
 // payload rules and capture apply.
 //
 // It follows a redirect only to the same origin as the first request: same scheme, host (compared
@@ -63,7 +63,7 @@ func NewClient(opts ...ClientOption) *http.Client {
 		TLSHandshakeTimeout: 30 * time.Second,
 		ForceAttemptHTTP2:   true,
 		MaxIdleConns:        100,
-		IdleConnTimeout:     90 * time.Second,
+		IdleConnTimeout:     10 * time.Minute,
 	}
 	for _, tune := range cfg.tune {
 		tune(t)
