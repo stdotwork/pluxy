@@ -33,7 +33,6 @@ func TestBodyBetas(t *testing.T) {
 		{"betas as one string", `{"betas":"b1","messages":[]}`, false, []string{"b1"}},
 		{"betas of mixed items", `{"betas":["b1",7,null,"",{"x":1},["b9"],true," b2 ","bad\nbeta"]}`, false, []string{"b1", "7", "true", "b2"}},
 		{"not an object", `["advisor_"]`, false, nil},
-		{"not JSON", `{"tools":[{"type":"advisor_x"`, false, nil},
 		{"odd shapes", `{"tools":"advisor_x","system":"s \"1h\"","messages":[{"role":"user","content":"\"1h\""},{"role":"user","content":"tool_addition"}],"thinking":"block_binding"}`, false, nil},
 		{"top-level 1h needs no beta", `{"cache_control":{"type":"ephemeral","ttl":"1h"},"messages":[{"role":"user","content":"hi"}]}`, false, nil},
 		{"tool_addition by ref", `{"messages":[{"role":"user","content":"hi"},{"role":"system","content":[{"type":"tool_addition","name":"foo"}]}]}`, false, []string{midConversationToolChangesBeta}},

@@ -1,3 +1,6 @@
+// Package anthropicmessages converts between the Anthropic Messages format and pluxy's own, and fits
+// a Messages body to what a model takes. The functions that fit a body need it to be valid JSON, as
+// the native body of a request always is, and do not check it again.
 package anthropicmessages
 
 import (
