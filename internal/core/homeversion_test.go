@@ -2,6 +2,7 @@ package core
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,11 +41,13 @@ func settle(c *Core) {
 
 func TestTheHomeSharesTheVersionOfEachPackageExceptATrial(t *testing.T) {
 	got := sharedPackages(packages.State{
-		"acme/one":   {ID: "acme/one", Version: "1.2.0", Enabled: true},
+		"acme/one":   {ID: "acme/one", Version: "1.2.0", Enabled: true, Registry: "acme"},
+		"acme/mine":  {ID: "acme/mine", Version: "1.0.0", Source: packages.Source{Kind: packages.SourceFolder, Path: "/home/me/mine"}},
 		"acme/tried": {ID: "acme/tried", Version: "0.9.0", Trial: true},
 	})
-	want := []link.HomePackage{{ID: "acme/one", Enabled: true, Version: "1.2.0"}, {ID: "acme/tried"}}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+	want := []link.HomePackage{{ID: "acme/mine", Version: "1.0.0"},
+		{ID: "acme/one", Enabled: true, Version: "1.2.0", Source: packages.Source{Kind: packages.SourceRegistry, ID: "acme/one", Registry: "acme"}}, {ID: "acme/tried"}}
+	if !slices.Equal(got, want) {
 		t.Errorf("the home shares %+v, want %+v", got, want)
 	}
 }

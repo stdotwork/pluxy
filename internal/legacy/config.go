@@ -1035,7 +1035,7 @@ func (x *translator) routing() error {
 			r["strategy"] = "round-robin"
 			break
 		}
-		x.mark(Changed, "routing.strategy", Row{From: s, To: route.DefaultStrategy, Why: "pluxy's default spends the account whose usage window resets soonest first; set routing.strategy to round-robin in pluxy to take turns as CLIProxyAPI does"})
+		x.mark(Changed, "routing.strategy", Row{From: s, To: route.DefaultStrategy, Why: "pluxy's default spends first the quota that would otherwise reset unused; set routing.strategy to round-robin in pluxy to take turns as CLIProxyAPI does"})
 	case "weighted-round-robin", "weightedroundrobin", "wrr", "weighted":
 		r["strategy"] = "weighted"
 	case "fill-first", "fillfirst", "ff":

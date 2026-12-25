@@ -780,7 +780,7 @@ func TestUnacknowledgedRequestIsSentOnceMoreOnlyWhenNoByteWasAcknowledged(t *tes
 			s.StartTLS()
 			base := s.Client().Transport.(*http.Transport).Clone()
 			base.ForceAttemptHTTP2 = c.http2
-			first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, c.dead})}}
+			first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, c.dead})}, dieAfter: 100 * time.Millisecond}
 			var dials atomic.Int32
 			base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)

@@ -165,12 +165,6 @@ func NeedsNativeMinor(decls []Decl) bool {
 	})
 }
 
-func ReadsRequests(decls []Decl) bool {
-	return slices.ContainsFunc(decls, func(d Decl) bool {
-		return len(d.Fields) > 0 || d.Phase == protocol.HookPhaseReply || (d.Phase == protocol.HookPhaseRequest && d.Mode == protocol.HookTransform)
-	})
-}
-
 type Failure int
 
 const (
