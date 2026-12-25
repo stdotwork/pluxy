@@ -236,6 +236,8 @@ fn settle(app: &AppHandle) -> bool {
             Err(e) => eprintln!("pluxy-app: connecting to pluxy waits: {e}"),
         }
     };
+    #[cfg(feature = "native-test")]
+    native_test::hold_for_early_exit();
     recovery::schedule(app.clone(), plan);
     if let Some(pid) = st.conn.grab().core_pid() {
         eprintln!("pluxy-app: core started, pid {pid}");
@@ -3572,8 +3574,6 @@ pub fn run() {
                 background::runner(),
                 kept_key::system_keyring(&app.config().identifier),
             );
-            #[cfg(feature = "native-test")]
-            native_test::hold_for_early_exit();
             #[cfg(native_stack)]
             let vault = std::sync::Arc::new(vault::Vault::open(vault::folder(app)?));
             #[cfg(native_stack)]
