@@ -177,6 +177,10 @@ upstream that refuses the access token, still renews.
 
 - A field one format cannot carry is reported as an `llm.Loss`, never dropped silently. The
   `drop_policy` setting decides whether a loss refuses the request.
+- The one exception is the billing line Claude Code puts first in its system prompt. A provider that
+  translates for an upstream other than Anthropic removes it with
+  `anthropicmessages.WithoutBillingLine` and reports no loss, because with `drop_policy` set to
+  `reject` a loss would refuse every Claude Code request.
 - When the parser's output changes for an existing body, raise `ParserVersion` in
   `sdk/format/format.go`; `TestParserVersion` fails until you do. An extension that parses the
   client's body itself declares the version it was built with, and core sends it the raw body only

@@ -133,6 +133,25 @@ func TestBillingBlockRemoved(t *testing.T) {
 	}
 }
 
+func TestBillingLineRemovedFromAJoinedPrompt(t *testing.T) {
+	const line = "x-anthropic-billing-header: cc_version=2.1.0;"
+	for name, c := range map[string]struct{ system, want any }{
+		"string":      {line + "\n\nBe kind.", "Be kind."},
+		"only string": {line, nil},
+		"no line":     {"Be kind.", "Be kind."},
+		"block": {[]any{map[string]any{"type": "text", "text": line + "\nBe kind."}},
+			[]any{map[string]any{"type": "text", "text": "Be kind."}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := map[string]any{"system": c.system}
+			stripBillingBlock(m)
+			if !reflect.DeepEqual(m["system"], c.want) {
+				t.Errorf("system = %v, want %v", m["system"], c.want)
+			}
+		})
+	}
+}
+
 func TestUpstreamFor(t *testing.T) {
 	for f, want := range map[string]upstream{llm.FormatOpenAIChat: upChat, llm.FormatGeminiGenerate: upChat,
 		llm.FormatOpenAIResponses: upResponses, llm.FormatAnthropicMessages: upMessages} {
