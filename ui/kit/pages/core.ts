@@ -7,7 +7,6 @@ import { addAccountPage } from "./addAccount";
 import { anotherToolPage } from "./anotherTool";
 import { configPage } from "./config";
 import { devicesPage } from "./devices";
-import { extensionPage } from "./extension";
 import { extensionsPage } from "./extensions";
 import { failedRequestsPage } from "./failedRequests";
 import { type GeneralOptions, generalPage } from "./general";
@@ -60,7 +59,6 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   aboutPage(options?.about),
   configPage(),
   extensionsPage(),
-  extensionPage(),
   logsPage(),
   failedRequestsPage(),
   setupPage(options?.setup),

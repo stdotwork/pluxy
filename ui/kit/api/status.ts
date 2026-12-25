@@ -19,6 +19,7 @@ export interface ExtensionStatus {
   retry_at?: string;
   active_requests: number;
   current: boolean;
+  memory_bytes?: number;
 }
 
 export interface Status {
@@ -35,6 +36,7 @@ export interface Status {
   can_restart?: boolean;
   starts_with_computer?: boolean;
   service_command?: string;
+  memory_bytes?: number;
 }
 
 export interface RestartReply {

@@ -82,14 +82,14 @@ const t = strings("devicePanel", {
 export function Panel(props: {
   name: string;
   close: () => void;
+  back?: string;
   head: ComponentChildren;
   children: ComponentChildren;
 }) {
   const pane = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const at = pane.current;
-    const map = at?.parentElement?.querySelector<HTMLElement>(".devices-overview");
-    if (at && map && map.getClientRects().length === 0) {
+    if (at?.previousElementSibling?.getClientRects().length === 0) {
       at.focus({ preventScroll: true });
       at.scrollIntoView?.({ block: "start" });
     }
@@ -110,7 +110,7 @@ export function Panel(props: {
     >
       <div class="dpane-back">
         <Button variant="ghost" icon="arrowLeft" onClick={props.close}>
-          {t("back")}
+          {props.back ?? t("back")}
         </Button>
       </div>
       <header class="dpane-head">

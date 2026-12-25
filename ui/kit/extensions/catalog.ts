@@ -2,7 +2,7 @@ import type { Gate, Package, Registry, RegistryPackage, RegistryRelease, Source 
 import { strings } from "../strings";
 
 const t = strings("extensions.catalog", {
-  "kind.provider": "AI service",
+  "kind.provider": "Provider",
   "kind.quota_reader": "Quota reader",
   "kind.strategy": "Routing",
   "kind.virtual_model": "Model",
@@ -13,15 +13,23 @@ const t = strings("extensions.catalog", {
   "kind.command": "Command",
   "kind.theme": "Themes",
   "kind.client": "Coding-tool add-on",
-  "group.services": "AI services",
-  "group.routing": "Routing",
-  "group.checks": "Request checks",
-  "group.cards": "Cards",
-  "group.background": "Background",
-  "group.commands": "Commands",
-  "group.themes": "Themes",
-  "group.tools": "Coding tools",
-  "group.other": "Other",
+  "purpose.providers": "Use a provider",
+  "purpose.quota": "Watch quota and usage",
+  "purpose.choose": "Choose accounts and models",
+  "purpose.requests": "Check and change requests",
+  "purpose.jobs": "Do things for you",
+  "purpose.look": "Change how pluxy looks",
+  "purpose.tools": "Set up coding tools",
+  "purpose.other": "Other",
+  "purposeAbout.providers": "Each one connects pluxy to a provider, so you can add accounts from it.",
+  "purposeAbout.quota": "See what each account has left, how it changed, and when it runs low.",
+  "purposeAbout.choose": "Decide which account goes first, or which model answers.",
+  "purposeAbout.requests": "Work on every request before it leaves this computer.",
+  "purposeAbout.jobs": "Work in the background, or add a command you can run.",
+  "purposeAbout.look": "Themes you can pick in Appearance.",
+  "purposeAbout.tools":
+    "Tools installs one of these when you connect a coding tool, so you rarely need to do it here.",
+  "purposeAbout.other": "pluxy can't tell what these do until they are installed.",
   "slot.home.card": "Home",
   "slot.account.detail": "Account pages",
   "slot.account.glance": "Accounts",
@@ -30,10 +38,16 @@ const t = strings("extensions.catalog", {
   "slot.routing.strategy": "Routing settings",
   "slot.settings.section": "Settings",
   "slot.tools.connection": "Tools",
-  "slot.extension.detail": "Its own page",
+  "slot.extension.detail": "Its details",
   "slot.palette": "Command palette",
   "slot.nav": "Sidebar",
   "slot.tray": "Tray menu",
+  "place.order": "Order & fallbacks",
+  "place.models": "Models",
+  "place.appearance": "Appearance",
+  "place.everyRequest": "Works on every request",
+  "place.palette": "Run it from the command palette",
+  "place.background": "Works in the background",
   "tier.bundled": "Comes with pluxy",
   "tier.verified": "Verified",
   "tier.verifiedBy": "Verified by {signer}",
@@ -51,7 +65,7 @@ const t = strings("extensions.catalog", {
   "can.programUnverified":
     "Runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in.",
   "can.provider":
-    "Connects pluxy to an AI service. It gets its own accounts' sign-ins and the requests sent to them.",
+    "Connects pluxy to a provider. It gets its own accounts' sign-ins and the requests sent to them.",
   "can.quota_reader": "Reads quota for its own accounts. It gets those accounts' sign-ins.",
   "can.strategy":
     "Chooses which of your accounts goes first. It sees your accounts' plans and quota, not your prompts.",
@@ -113,38 +127,24 @@ const KINDS: readonly Kind[] = [
 
 export const isKind = (k: string): k is Kind => (KINDS as readonly string[]).includes(k);
 
-export const KIND_GROUPS = [
-  "services",
-  "routing",
-  "checks",
-  "cards",
-  "background",
-  "commands",
-  "themes",
+export const PURPOSES = [
+  "providers",
+  "quota",
+  "choose",
+  "requests",
+  "jobs",
+  "look",
   "tools",
+  "other",
 ] as const;
-export type KindGroup = (typeof KIND_GROUPS)[number];
+export type Purpose = (typeof PURPOSES)[number];
 
-export const isKindGroup = (g: string): g is KindGroup => (KIND_GROUPS as readonly string[]).includes(g);
-
-const GROUP_OF: Record<Kind, KindGroup> = {
-  provider: "services",
-  quota_reader: "services",
-  strategy: "routing",
-  virtual_model: "routing",
-  rules: "checks",
-  hook: "checks",
-  piece: "cards",
-  listener: "background",
-  command: "commands",
-  theme: "themes",
-  client: "tools",
-};
+export const purposeLabel = (p: Purpose): string => t(`purpose.${p}`);
+export const purposeAbout = (p: Purpose): string => t(`purposeAbout.${p}`);
 
 const RUNS_NOTHING: readonly string[] = ["theme", "rules"];
 
 export const kindLabel = (k: string): string => (isKind(k) ? t(`kind.${k}`) : k.replace(/[_-]+/g, " "));
-export const groupLabel = (g: KindGroup): string => t(`group.${g}`);
 
 export function slotLabel(slot: string): string {
   const key = `slot.${slot}`;
@@ -466,83 +466,118 @@ export function nameOfSource(s: Source): string {
   }
 }
 
-export const groupsOf = (kinds: readonly string[]): KindGroup[] => [
-  ...new Set(kinds.filter(isKind).map((k) => GROUP_OF[k])),
-];
+const QUOTA_ONLY: ReadonlySet<string> = new Set(["pluxy/ollama-quota", "pluxy/zai-quota"]);
+
+const watchesQuota = (e: Entry) =>
+  e.permissions.some((p) => p === "quota.read" || p === "usage.read") ||
+  e.categories.includes("quota") ||
+  e.slots.some((s) => s.startsWith("account.") || s === "usage.chart");
+
+export function purposeOf(e: Entry): Purpose {
+  const has = (k: Kind) => e.kinds.includes(k);
+  if (has("client")) return "tools";
+  if (has("provider")) return QUOTA_ONLY.has(e.id) ? "quota" : "providers";
+  if (has("strategy") || has("virtual_model")) return "choose";
+  if (e.permissions.includes("generate")) return "jobs";
+  if (has("rules") || has("hook")) return "requests";
+  if (has("quota_reader") || watchesQuota(e)) return "quota";
+  if (has("listener") || has("command")) return "jobs";
+  if (has("theme")) return "look";
+  return "other";
+}
 
 export interface Filter {
   query: string;
-  group?: KindGroup;
   slot?: string;
+  purpose?: Purpose;
 }
 
 const searchText = (s: string) => s.normalize("NFC").toLowerCase();
 
 export function matches(e: Entry, f: Filter): boolean {
-  if (f.group && !groupsOf(e.kinds).includes(f.group)) return false;
+  if (f.purpose && purposeOf(e) !== f.purpose) return false;
   if (f.slot && !e.slots.includes(f.slot)) return false;
   const want = searchText(f.query).split(/\s+/).filter(Boolean);
   if (want.length === 0) return true;
   const hay = searchText(
-    [e.title, e.summary, e.publisher, e.id, ...e.kinds.map(kindLabel), ...e.categories].join(" "),
+    [
+      e.title,
+      e.summary,
+      e.publisher,
+      e.id,
+      purposeLabel(purposeOf(e)),
+      ...e.kinds.map(kindLabel),
+      ...e.categories,
+    ].join(" "),
   );
   return want.every((w) => hay.includes(w));
-}
-
-export interface Sections {
-  updates: Entry[];
-  installed: Entry[];
-  available: Entry[];
 }
 
 const byTitle = (a: Entry, b: Entry) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 const byTrustThenTitle = (a: Entry, b: Entry) =>
   TRUST_RANK[a.trust.tier] - TRUST_RANK[b.trust.tier] || byTitle(a, b);
 
-export function sections(entries: readonly Entry[]): Sections {
-  const installed = entries.filter((e) => e.installed);
-  return {
-    updates: installed.filter((e) => e.installed?.update && !e.installed.home).sort(byTitle),
-    installed: installed.sort(byTitle),
-    available: entries.filter((e) => !e.installed).sort(byTrustThenTitle),
-  };
+export const updatesOf = (entries: readonly Entry[]): Entry[] =>
+  entries.filter((e) => e.installed?.update && !e.installed.home && !e.installed.pinned).sort(byTitle);
+
+export interface PurposeGroup {
+  purpose: Purpose;
+  installed: Entry[];
+  available: Entry[];
 }
 
-export type ShelfId = KindGroup | "other";
-
-export interface Shelf {
-  id: ShelfId;
-  entries: Entry[];
-}
-
-export const shelfLabel = (id: ShelfId): string => (id === "other" ? t("group.other") : groupLabel(id));
-
-export function shelves(entries: readonly Entry[]): Shelf[] {
-  const byShelf = new Map<ShelfId, Entry[]>();
-  for (const e of entries) {
-    const id: ShelfId = groupsOf(e.kinds)[0] ?? "other";
-    byShelf.set(id, [...(byShelf.get(id) ?? []), e]);
-  }
-  const order: ShelfId[] = [...KIND_GROUPS, "other"];
-  return order.flatMap((id) => {
-    const found = byShelf.get(id);
-    return found ? [{ id, entries: found }] : [];
+export function purposeGroups(entries: readonly Entry[]): PurposeGroup[] {
+  return PURPOSES.flatMap((purpose) => {
+    const own = entries.filter((e) => purposeOf(e) === purpose);
+    if (own.length === 0) return [];
+    return [
+      {
+        purpose,
+        installed: own.filter((e) => e.installed).sort(byTitle),
+        available: own.filter((e) => !e.installed).sort(byTrustThenTitle),
+      },
+    ];
   });
 }
 
-export function presentGroups(entries: readonly Entry[]): KindGroup[] {
-  const seen = new Set(entries.flatMap((e) => groupsOf(e.kinds)));
-  return KIND_GROUPS.filter((g) => seen.has(g));
+export interface Shown {
+  how: "on" | "pick" | "works";
+  label: string;
+  href?: string;
 }
 
-export function presentSlots(entries: readonly Entry[]): string[] {
-  return [...new Set(entries.flatMap((e) => e.slots))].sort((a, b) =>
-    slotLabel(a).localeCompare(slotLabel(b)),
-  );
-}
+const SLOT_PLACE: Partial<Record<SlotKey, { label: SlotKey | "place.order"; href?: string }>> = {
+  "slot.home.card": { label: "slot.home.card", href: "#/" },
+  "slot.account.detail": { label: "slot.account.glance", href: "#/accounts" },
+  "slot.account.glance": { label: "slot.account.glance", href: "#/accounts" },
+  "slot.usage.chart": { label: "slot.usage.chart", href: "#/usage" },
+  "slot.request.detail": { label: "slot.request.detail", href: "#/requests" },
+  "slot.routing.strategy": { label: "place.order", href: "#/routing-rules" },
+  "slot.settings.section": { label: "slot.settings.section", href: "#/settings" },
+  "slot.tools.connection": { label: "slot.tools.connection", href: "#/tools" },
+  "slot.palette": { label: "slot.palette" },
+  "slot.nav": { label: "slot.nav" },
+  "slot.tray": { label: "slot.tray" },
+};
 
-export function primaryKinds(kinds: readonly string[], most = 2): string[] {
-  const known = KINDS.filter((k) => kinds.includes(k));
-  const other = kinds.filter((k) => !isKind(k));
-  return [...known, ...other].slice(0, most);
+export function shownOn(e: Entry): Shown[] {
+  const has = (k: Kind) => e.kinds.includes(k);
+  const out: Shown[] = [];
+  const add = (how: Shown["how"], label: string, href?: string) => {
+    if (!out.some((s) => s.label === label)) out.push({ how, label, href });
+  };
+  if (has("rules") || has("hook")) add("works", t("place.everyRequest"), "#/requests");
+  if (has("strategy")) add("pick", t("place.order"), "#/routing-rules");
+  if (has("virtual_model")) add("pick", t("place.models"), "#/models");
+  if (has("theme")) add("pick", t("place.appearance"), "#/settings/themes");
+  if (has("client")) add("pick", t("slot.tools.connection"), "#/tools");
+  if (has("command")) add("works", t("place.palette"));
+  for (const slot of e.slots) {
+    const key = `slot.${slot}`;
+    const place = isSlotKey(key) ? SLOT_PLACE[key] : undefined;
+    if (place) add("on", t(place.label), place.href);
+  }
+  if (has("quota_reader")) add("on", t("slot.account.glance"), "#/accounts");
+  if (has("listener") && out.length === 0) add("works", t("place.background"));
+  return out;
 }
