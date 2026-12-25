@@ -81,6 +81,7 @@ test("requests keep object-like model names and nanosecond timestamps", async ({
   await expect(constructorRow.locator("time")).toHaveAttribute("title", /4\/15\/2026,\s10:05:38\sAM/);
   await expect(protoRow.locator("time")).toHaveText("12:00:00 AM");
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+    "Running now",
     "Thursday, April 16",
     "Wednesday, April 15",
   ]);

@@ -67,16 +67,20 @@ test("a request that succeeded says why pluxy chose its account, linking the ord
     order: true,
   });
   expect(why("only-free")?.text).toBe(
-    "aurora was the only account in the first group that could take it then.",
+    "No other account that goes first could take it then, so pluxy used aurora.",
   );
-  expect(why("round-robin")?.text).toBe("It was aurora's turn: the accounts in the first group take turns.");
-  expect(why("weighted")?.text).toBe("aurora was next by weight: the first group splits requests by weight.");
+  expect(why("round-robin")?.text).toBe("The accounts that go first take turns, and aurora was next.");
+  expect(why("weighted")?.text).toBe(
+    "The accounts that go first share requests by weight, and aurora was next.",
+  );
   expect(why("fill-first")?.text).toBe(
-    "aurora is the first account in the first group that could take it: the group fills one first.",
+    "pluxy uses one account until it runs out, then the next, and aurora was the first that could take it.",
   );
-  expect(why("least-active")?.text).toBe("aurora had the fewest requests running in the first group.");
+  expect(why("least-active")?.text).toBe(
+    "Of the accounts that go first, aurora had the fewest requests running.",
+  );
   expect(why("soonest-reset")?.text).toBe(
-    "aurora's limit resets soonest in the first group, so pluxy spends it first.",
+    "Of the accounts that go first, pluxy picks the one with the most to spare before its limit resets, and aurora was next.",
   );
   expect(
     why("only", { chain_step: 2, tried: [{ account: "a", provider: "p", model: "m2", result: "ok" }] })?.text,

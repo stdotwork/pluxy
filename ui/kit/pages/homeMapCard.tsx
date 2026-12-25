@@ -35,7 +35,7 @@ import { ToolMark, toolHref } from "./tools";
 const t = strings("home.map", {
   title: "Right now",
   running: { one: "1 request running", other: "{count} requests running" },
-  idle: "No request running",
+  idle: "Nothing is running",
   tools: "Your tools",
   computers: "Computers",
   providers: "Your AI services",

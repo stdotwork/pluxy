@@ -35,7 +35,6 @@ const t = strings("requests.pane", {
   cost: "Cost",
   costCharged: "charged to the API key",
   costSubscription: "at API prices, covered by your subscription",
-  noPrice: "No price",
   noPriceWhy: "pluxy knows no price for this model",
   noCost: "—",
   noCostWhy: "no tokens were used",
@@ -45,6 +44,7 @@ const t = strings("requests.pane", {
   noPriceShort: "price unknown",
   noCostShort: "no tokens",
   notRecordedShort: "not recorded",
+  back: "Back to the list",
   when: "Time",
   from: "From",
   fromPackage: "{name}, an extension",
@@ -83,7 +83,7 @@ export function costTile(e: UsageEvent): { value: string; sub: string; short: st
         kind: cost.kind,
       };
     case "unpriced":
-      return { value: t("noPrice"), sub: t("noPriceWhy"), short: t("noPriceShort"), kind: cost.kind };
+      return { value: t("noCost"), sub: t("noPriceWhy"), short: t("noPriceShort"), kind: cost.kind };
     case "none": {
       const unrecorded =
         e.cost_missing !== "no_tokens" && !!(e.tokens?.input_tokens || e.tokens?.output_tokens);
@@ -188,6 +188,11 @@ export function RequestPane(props: {
         props.onClose();
       }}
     >
+      <div class="dpane-back">
+        <Button variant="ghost" icon="arrowLeft" onClick={props.onClose}>
+          {t("back")}
+        </Button>
+      </div>
       <header class="req-pane-head">
         <p class="req-pane-status">
           <ResultMark failed={e.failed} />

@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const out = join(import.meta.dir, "..", "internal", "panel", "dist");
@@ -19,7 +19,24 @@ if (!result.success) {
   for (const log of result.logs) console.error(log);
   process.exit(1);
 }
-for (const o of result.outputs) {
+const EMBEDDED_FONT = /url\("?data:font\/woff2;base64,([A-Za-z0-9+/=]+)"?\)/g;
+for (const name of readdirSync(out).filter((file) => file.endsWith(".css"))) {
+  const path = join(out, name);
+  const css = readFileSync(path, "utf8").replace(EMBEDDED_FONT, (_, data: string) => {
+    const font = Buffer.from(data, "base64");
+    const file = `font-${Bun.hash(font).toString(36)}.woff2`;
+    writeFileSync(join(out, file), font);
+    console.log(`${file}  ${font.length} bytes`);
+    return `url("/panel/${file}")`;
+  });
+  const hashed = `index-${Bun.hash(css).toString(36)}.css`;
+  writeFileSync(join(out, hashed), css);
+  rmSync(path);
+  const page = join(out, "index.html");
+  writeFileSync(page, readFileSync(page, "utf8").replaceAll(name, hashed));
+  console.log(`${hashed}  ${css.length} bytes, ${Bun.gzipSync(css).length} gzipped`);
+}
+for (const o of result.outputs.filter((output) => !output.path.endsWith(".css"))) {
   const size = o.size;
   const gz = Bun.gzipSync(new Uint8Array(await o.arrayBuffer())).length;
   console.log(`${o.path.slice(out.length + 1)}  ${size} bytes, ${gz} gzipped`);

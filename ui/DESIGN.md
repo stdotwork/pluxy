@@ -95,13 +95,18 @@ pages use the names.
 - **Details of a row:** the address names the row that is open. Opening it adds one step back, moving
   between rows adds none, and Back closes it onto the same filters, rows, scroll and focus at any
   width. Coming back from another page or from Settings finds it still open.
+- **Details panel:** one frame for every kind (`kit/pages/detailPane`): what it is, its state in a dot and a word,
+  its actions, then small headed sections. On a phone it takes the page's place, filters and charts included,
+  with “Back to …” at the top instead of a close button.
+- **Finding rows:** the search comes first, then the filters, then sorting and actions at the right end.
 - **Account in use:** “In use” and “Next” come only from requests core reports and its own route answer. When
   core's answer leaves it open, or a service has one account, say neither.
 - **Meter:** a 6 px bar filled with what is left, and under it “19% left” and “resets Mon”. The number never
-  stands without “left”, nor the time without “resets”. The limit's name is beside the bar on an account's page,
-  in the column heading in a table, and otherwise before “resets”: “Weekly resets Mon”. Fill is neutral; amber
+  stands without “left”, nor the time without “resets”. The limit's name is beside the bar on an account's page, above it in a details
+  panel, in the column heading in a table, and otherwise before “resets”: “Weekly resets Mon”. Fill is neutral; amber
   under 20 %, red under 5 % (theme tokens `meter.mid-below`, `meter.low-below`); “Not read” over a hatched bar
   when unread. An empty bar only means none left. No pace ticks, segments or legends.
+  In a row, a reset or a return is a clock time or a day, “resets Mon”, “back 04:34”, not a countdown.
   Quota shows what the provider reports: never an estimate of when it will run out.
 - **Account row:** Refresh and Turn off stand on the row, the rest is in its "⋯" menu, on phones all of
   it. The one repair a state calls for is a button with words, before them.
@@ -123,7 +128,8 @@ Charts come from `kit/charts` (`StackedBars`, `Spark`, `Ring`, `Heatmap`, `Flow`
   numbers as text: “Show the numbers” opens a table, and a flow lists its links for a screen reader.
 - Text is never in a series colour. A swatch beside it carries the colour.
 - The previous period is a dashed grey line, never a second colour.
-- Moving dots mean requests running now. With reduced motion they stand still.
+- On a map, a line in colour carried requests, a thin grey one is only a connection, and
+  a round moving dot is a request running now. With reduced motion the dots stand still.
 
 ## Motion
 

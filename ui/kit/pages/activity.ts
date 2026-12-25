@@ -55,13 +55,14 @@ const t = strings("activity", {
   whyFirst: "{account} comes first in its provider's account order.",
   whyBackup:
     "{account} is a backup in its provider's account order: no account above it could take the request then.",
-  whyOnlyFree: "{account} was the only account in the first group that could take it then.",
-  whyRoundRobin: "It was {account}'s turn: the accounts in the first group take turns.",
-  whyWeighted: "{account} was next by weight: the first group splits requests by weight.",
+  whyOnlyFree: "No other account that goes first could take it then, so pluxy used {account}.",
+  whyRoundRobin: "The accounts that go first take turns, and {account} was next.",
+  whyWeighted: "The accounts that go first share requests by weight, and {account} was next.",
   whyFillFirst:
-    "{account} is the first account in the first group that could take it: the group fills one first.",
-  whyLeastActive: "{account} had the fewest requests running in the first group.",
-  whySoonestReset: "{account}'s limit resets soonest in the first group, so pluxy spends it first.",
+    "pluxy uses one account until it runs out, then the next, and {account} was the first that could take it.",
+  whyLeastActive: "Of the accounts that go first, {account} had the fewest requests running.",
+  whySoonestReset:
+    "Of the accounts that go first, pluxy picks the one with the most to spare before its limit resets, and {account} was next.",
   decisionTry: "{account}: {word}",
   decisionNone: "Tried {tried}. No account answered.",
   decisionThen: "Tried {tried}. Then {account} answered in {time}.",

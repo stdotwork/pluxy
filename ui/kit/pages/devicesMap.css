@@ -17,7 +17,7 @@
   }
 
   .dnet-branch {
-    stroke: color-mix(in srgb, var(--px-color-text) 26%, var(--px-color-card));
+    stroke: var(--px-color-control-border);
     stroke-width: 1.5px;
   }
 
@@ -52,11 +52,11 @@
     position: absolute;
     top: 0;
     left: 0;
-    width: 14px;
-    height: 5px;
-    border-radius: 3px;
-    box-shadow: 0 0 0 1.5px var(--px-color-card);
-    offset-rotate: auto;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--px-color-card);
+    border-radius: 999px;
+    offset-rotate: 0deg;
     animation: dnet-travel 2.1s linear infinite;
   }
 
