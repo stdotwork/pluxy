@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -560,6 +561,20 @@ func TestSocketOverTLSKeepsItsTimeout(t *testing.T) {
 	_ = c.keeper.keep(timedOutIn("write"))
 	if err := c.timeoutOr(net.ErrClosed); !errors.Is(err, syscall.ETIMEDOUT) {
 		t.Errorf("a timeout of the connection was reported as %v", err)
+	}
+}
+
+func TestTimeoutIsKeptUnderEveryLayerOfTLS(t *testing.T) {
+	keeper := &timeoutKeeper{}
+	c := net.Conn(keeper)
+	for layers := range 3 {
+		if got := keeperOf(c); got != keeper {
+			t.Errorf("under %d layers of TLS the keeper was not found; an https:// proxy adds one", layers)
+		}
+		c = tls.Client(c, nil)
+	}
+	if got := keeperOf(tls.Client(&net.TCPConn{}, nil)); got != nil {
+		t.Errorf("a connection without a keeper gave %v", got)
 	}
 }
 

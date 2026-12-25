@@ -73,11 +73,14 @@ func (k *timeoutKeeper) keep(err error) error {
 }
 
 func keeperOf(c net.Conn) *timeoutKeeper {
-	if t, ok := c.(*tls.Conn); ok {
+	for {
+		t, ok := c.(*tls.Conn)
+		if !ok {
+			k, _ := c.(*timeoutKeeper)
+			return k
+		}
 		c = t.NetConn()
 	}
-	k, _ := c.(*timeoutKeeper)
-	return k
 }
 
 func openSession(ctx context.Context, call sdk.SessionCall) (sdk.Session, error) {
