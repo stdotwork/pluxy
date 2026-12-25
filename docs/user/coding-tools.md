@@ -57,6 +57,12 @@ Desktop takes only Claude model names; for another model, give it a Claude name 
 [model alias](routing.md#model-names). Connecting Claude Code again replaces any model your accounts
 no longer serve, and any alias set as the model of one of its tiers.
 
+Codex reads its models from `pluxy-model-catalog.json` in its folder, which pluxy fills with what
+ChatGPT says about each model your account has. When OpenAI adds a model, run
+`pluxy tool connect codex` again to list it. That renews the other models too and keeps what you
+changed in the desktop app. Codex offers image generation in its newest models only when it is signed
+in to ChatGPT itself.
+
 Claude Code compacts a conversation when its context window fills up. The first connect sets that window
 to 1M tokens, or to the shortest window among the other providers' models it uses, and never below 200K.
 Claude Code itself stops at a Claude model's own window. Connecting again keeps the window you have:

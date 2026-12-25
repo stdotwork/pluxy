@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
@@ -112,8 +113,21 @@ func TestClientModelTemplates(t *testing.T) {
 	if err := json.Unmarshal(clientModelsJSON, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if len(payload.Models) != 12 || len(clientTemplates()) != 12 {
-		t.Fatalf("templates = %d, want 12", len(payload.Models))
+	templates := clientTemplates()
+	if len(payload.Models) != len(templates) {
+		t.Fatalf("%d templates for %d models", len(templates), len(payload.Models))
+	}
+	for _, slug := range []string{"gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-5.5"} {
+		var m struct {
+			DisplayName string `json:"display_name"`
+			Messages    struct {
+				Instructions string `json:"instructions_template"`
+			} `json:"model_messages"`
+		}
+		raw, _ := json.Marshal(templates[slug])
+		if err := json.Unmarshal(raw, &m); err != nil || !strings.EqualFold(m.DisplayName, slug) || m.Messages.Instructions == "" {
+			t.Errorf("%s: %q with %d characters of instructions: %v", slug, m.DisplayName, len(m.Messages.Instructions), err)
+		}
 	}
 }
 

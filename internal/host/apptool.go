@@ -32,7 +32,7 @@ const (
 	appToolMaxSecret       = 4096
 	appToolMaxQueued       = 64
 	appToolMaxFrame        = 1 << 20
-	appToolMaxInput        = 64 << 10
+	appToolMaxInput        = 16 << 20
 	appToolMaxOutbound     = 64 << 20
 	appToolMaxTicket       = 64
 	appToolStartupTimeout  = 10 * time.Second
