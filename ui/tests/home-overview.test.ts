@@ -120,6 +120,28 @@ describe("the map", () => {
     ]);
   });
 
+  test("a computer that is online reaches every service lent to it, quietly until it sends something", () => {
+    const { strands } = map({
+      flows: [flow("k1", claude, 5, "lap")],
+      devices: [
+        { id: "lap", name: "laptop", online: true },
+        { id: "box", name: "server", online: true },
+        { id: "off", name: "old", online: false },
+      ],
+      lent: [claude, codex],
+    });
+    const of = (id: string) => strands.filter((s) => s.computer === id).map((s) => [s.provider, s.requests]);
+    expect(of("lap")).toEqual([
+      [claude, 5],
+      [codex, 0],
+    ]);
+    expect(of("box")).toEqual([
+      [claude, 0],
+      [codex, 0],
+    ]);
+    expect(of("off")).toEqual([]);
+  });
+
   test("requests with no known key stand together, and a running one counts before its account is chosen", () => {
     const { tools, strands } = map({
       flows: [flow(undefined, claude, 1), flow("gone", claude, 2)],

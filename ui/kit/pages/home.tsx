@@ -40,7 +40,7 @@ import {
 import { HomeAccountGrid } from "./homeAccountGrid";
 import { accountTiles } from "./homeAccounts";
 import { HomeFigures } from "./homeFigures";
-import { homeMap } from "./homeMap";
+import { homeMap, lentServices } from "./homeMap";
 import { HomeMapCard, HomeStartMap, useJustFinished } from "./homeMapCard";
 import { accountProblems, outProblems, toolProblems } from "./homeProblems";
 import { HomeProblemsBand } from "./homeProblemsBand";
@@ -438,6 +438,7 @@ export function HomePage() {
     keys,
     clients: setup?.found.clients ?? [],
     devices: devices.data?.devices ?? [],
+    lent: lentServices(devices.data?.accounts ?? [], list),
     glances: providers.map(glanceOf),
     running: [...using.running, ...justFinished],
   });

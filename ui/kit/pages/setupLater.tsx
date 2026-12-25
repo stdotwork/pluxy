@@ -5,7 +5,7 @@ import type { Host, Reply } from "../host";
 import { Icon } from "../icons";
 import { tryAgainWord, useShownAfter } from "../parts";
 import { strings } from "../strings";
-import { BUSY_SHOWS_AFTER_MS, useKit, useLoad } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, type Kit, useKit, useLoad } from "../ui";
 import {
   connectedTools,
   isSkippable,
@@ -56,6 +56,29 @@ export function stepsLeft(facts: SetupFacts): { step: SkippableStep; done: boole
 
 const unreachable = (): Reply<never> => ({ status: 0 });
 
+export async function readSetupFacts(api: Kit["api"]): Promise<Reply<SetupFacts>> {
+  const [setup, accounts, status, models] = await Promise.all([
+    api.setup().catch(unreachable),
+    api.accounts().catch(unreachable),
+    api.status().catch(unreachable),
+    api.servedModels().catch(unreachable),
+  ]);
+  if ([setup, accounts, status, models].some((r) => r.status === 401)) return { status: 401 };
+  if (!setup.body) return { ...setup, body: undefined };
+  if (!accounts.body) return { ...accounts, body: undefined };
+  if (!status.body) return { ...status, body: undefined };
+  return {
+    status: 200,
+    body: {
+      setup: setup.body,
+      accounts: accounts.body.accounts,
+      running: runningExtensions(status.body),
+      used: usedAccounts(models.body?.models),
+      tools: connectedTools(setup.body),
+    },
+  };
+}
+
 export function SetupLaterCard() {
   const { host } = useKit();
   const [pending, setPending] = useState(() => laterPending(host));
@@ -71,28 +94,9 @@ function SetupProgress(props: { onHide: () => void }) {
   const { api } = useKit();
   const showLoading = useShownAfter(BUSY_SHOWS_AFTER_MS);
   const progress = useLoad("setup", async () => {
-    const [setup, accounts, status, models] = await Promise.all([
-      api.setup().catch(unreachable),
-      api.accounts().catch(unreachable),
-      api.status().catch(unreachable),
-      api.servedModels().catch(unreachable),
-    ]);
-    const replies = [setup, accounts, status, models];
-    if (replies.some((r) => r.status === 401)) return { status: 401 };
-    if (setup.status === 404) return { status: 200, body: [] };
-    if (!setup.body) return { ...setup, body: undefined };
-    if (!accounts.body) return { ...accounts, body: undefined };
-    if (!status.body) return { ...status, body: undefined };
-    return {
-      status: 200,
-      body: stepsLeft({
-        setup: setup.body,
-        accounts: accounts.body.accounts,
-        running: runningExtensions(status.body),
-        used: usedAccounts(models.body?.models),
-        tools: connectedTools(setup.body),
-      }),
-    };
+    const facts = await readSetupFacts(api);
+    if (facts.status === 404) return { status: 200, body: [] };
+    return { ...facts, body: facts.body && stepsLeft(facts.body) };
   });
   if (progress.phase === "loading" && !showLoading) return null;
   const steps = progress.data;
