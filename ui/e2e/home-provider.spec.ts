@@ -48,7 +48,9 @@ for (const [size, viewport] of [
       await page.goBack();
       await expect(row).toBeFocused();
       await expect(row).toBeInViewport();
-      expect(Math.abs(((await row.boundingBox())?.y ?? Number.NaN) - top)).toBeLessThan(24);
+      await expect
+        .poll(async () => Math.abs(((await row.boundingBox())?.y ?? Number.NaN) - top))
+        .toBeLessThan(24);
     }
   });
 
@@ -133,12 +135,12 @@ test("a provider picked among accounts that all serve goes too, and one with non
   await expect(sections(page)).toHaveText(["Claude", "Gemini"]);
 });
 
-test("Back returns to the same place on Home while the requests below are still being read", async ({
+test("Back returns to the same place on Home while the figures below are still being read", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openHome(page);
-  await expect(page.locator('[data-part="home-failed"]')).toBeVisible();
+  await expect(page.locator('[data-part="home-figure"]').first()).toBeVisible();
   const row = homeRow(page, "xai");
   await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const top = (await row.boundingBox())?.y ?? Number.NaN;
@@ -152,9 +154,9 @@ test("Back returns to the same place on Home while the requests below are still 
   });
   await page.goBack();
   await expect(row).toBeFocused();
-  await expect(page.locator('[data-part="home-failed"]')).toHaveCount(0);
+  await expect(page.locator('[data-part="home-figure"]')).toHaveCount(0);
   held.resolve();
-  await expect(page.locator('[data-part="home-failed"]')).toBeVisible();
+  await expect(page.locator('[data-part="home-figure"]').first()).toBeVisible();
   await expect.poll(async () => Math.abs(((await row.boundingBox())?.y ?? Number.NaN) - top)).toBeLessThan(2);
 });
 

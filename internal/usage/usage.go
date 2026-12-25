@@ -518,32 +518,73 @@ type Bucket struct {
 	SubscriptionCostUSD float64   `json:"subscription_cost_usd"`
 }
 
+type Dimension string
+
+const (
+	ByModel    Dimension = "model"
+	ByProvider Dimension = "provider"
+	ByAccount  Dimension = "account"
+	ByKey      Dimension = "key"
+	ByDevice   Dimension = "device"
+)
+
+var dimensions = [5]Dimension{ByModel, ByProvider, ByAccount, ByKey, ByDevice}
+
+type Detail struct {
+	Split Dimension
+	Flows bool
+}
+
+const maxSplit = 24
+
+type SplitSeries struct {
+	Name     string   `json:"name"`
+	Label    string   `json:"label,omitempty"`
+	Provider string   `json:"provider,omitempty"`
+	Series   []Bucket `json:"series"`
+}
+
+type Flow struct {
+	Device   string `json:"device,omitempty"`
+	Key      string `json:"key,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Requests int64  `json:"requests"`
+	Failure  int64  `json:"failure_count"`
+	Tokens   int64  `json:"total_tokens"`
+}
+
 type Summary struct {
 	Totals
-	By            string     `json:"by,omitempty"`
-	Breakdown     []Group    `json:"breakdown,omitzero"`
-	Models        []Group    `json:"models"`
-	Providers     []Group    `json:"providers"`
-	Accounts      []Group    `json:"accounts"`
-	Keys          []Group    `json:"keys"`
-	Devices       []Group    `json:"devices"`
-	BucketSeconds int64      `json:"bucket_seconds"`
-	Series        []Bucket   `json:"series"`
-	Oldest        *time.Time `json:"oldest,omitempty"`
-	Evicted       uint64     `json:"evicted"`
-	Dropped       uint64     `json:"dropped"`
-	WriteErrors   uint64     `json:"write_errors"`
+	By            string        `json:"by,omitempty"`
+	Breakdown     []Group       `json:"breakdown,omitzero"`
+	Models        []Group       `json:"models"`
+	Providers     []Group       `json:"providers"`
+	Accounts      []Group       `json:"accounts"`
+	Keys          []Group       `json:"keys"`
+	Devices       []Group       `json:"devices"`
+	BucketSeconds int64         `json:"bucket_seconds"`
+	Series        []Bucket      `json:"series"`
+	Split         []SplitSeries `json:"split,omitzero"`
+	Flows         []Flow        `json:"flows,omitzero"`
+	Oldest        *time.Time    `json:"oldest,omitempty"`
+	Evicted       uint64        `json:"evicted"`
+	Dropped       uint64        `json:"dropped"`
+	WriteErrors   uint64        `json:"write_errors"`
 }
 
 func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
+	return s.SummarizeDetail(f, bucket, buckets, Detail{})
+}
+
+func (s *Store) SummarizeDetail(f Filter, bucket time.Duration, buckets int, detail Detail) Summary {
 	for mark := s.summarizedToday(); ; mark = (todayMark{}) {
-		if sum, ok := s.summarize(f, bucket, buckets, mark); ok {
+		if sum, ok := s.summarize(f, bucket, buckets, detail, mark); ok {
 			return sum
 		}
 	}
 }
 
-func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, mark todayMark) (Summary, bool) {
+func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail Detail, mark todayMark) (Summary, bool) {
 	s.mu.Lock()
 	s.expire()
 	now := s.now()
@@ -606,7 +647,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, mark toda
 	}
 
 	bucket, buckets, first := resolveSeriesWindow(f, nowUTC, oldest, bucket, buckets)
-	state := summaryState{Series: make([]Bucket, buckets), groups: [5]map[string]*Group{{}, {}, {}, {}, {}}}
+	state := summaryState{Series: make([]Bucket, buckets), groups: [5]map[string]*Group{{}, {}, {}, {}, {}}, detail: newDetailState(detail)}
 	for i := range state.Series {
 		state.Series[i].Start = first.Add(time.Duration(i) * bucket).UTC()
 	}
@@ -624,12 +665,15 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, mark toda
 				continue
 			}
 			state.Totals.addRow(r)
-			for g, name := range [5]string{r.Model, r.Provider, r.Account, r.KeyID, r.Device} {
+			names := [5]string{r.Model, r.Provider, r.Account, r.KeyID, r.Device}
+			for g, name := range names {
 				if name == "" {
 					continue
 				}
 				state.groupFor(g, name, r.Provider, r.DeviceName).addRow(r)
 			}
+			part := r.bucket()
+			state.detail.addFlow(names, part)
 			b := -1
 			switch {
 			case !hourStart.Before(first):
@@ -638,13 +682,8 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, mark toda
 				b = 0
 			}
 			if b >= 0 && b < buckets {
-				state.Series[b].Requests += r.Requests
-				if r.Failed {
-					state.Series[b].Failure += r.Requests
-				}
-				state.Series[b].Tokens += r.Total
-				state.Series[b].CostUSD += r.CostUSD
-				state.Series[b].SubscriptionCostUSD += r.SubscriptionCostUSD
+				state.Series[b].add(part)
+				state.detail.addSplit(names, b, part)
 			}
 		}
 	}
@@ -685,6 +724,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, mark toda
 		})
 	}
 	sum.Models, sum.Providers, sum.Accounts, sum.Keys, sum.Devices = out[0], out[1], out[2], out[3], out[4]
+	sum.Split, sum.Flows = state.detail.split(out, sum.Series), state.detail.flowList()
 	return sum, true
 }
 
@@ -692,6 +732,7 @@ type summaryState struct {
 	Totals
 	Series []Bucket
 	groups [5]map[string]*Group
+	detail detailState
 }
 
 func (state *summaryState) groupFor(g int, name, provider, device string) *Group {
@@ -711,26 +752,19 @@ func (state *summaryState) groupFor(g int, name, provider, device string) *Group
 
 func (state *summaryState) addEvent(e *Event, first time.Time, bucket time.Duration) {
 	state.Totals.add(e)
-	for g, name := range [5]string{e.Model, e.Provider, e.Account, e.KeyID, e.Device} {
+	names := [5]string{e.Model, e.Provider, e.Account, e.KeyID, e.Device}
+	for g, name := range names {
 		if name == "" {
 			continue
 		}
 		state.groupFor(g, name, e.Provider, e.DeviceName).add(e)
 	}
+	part := e.bucket()
+	state.detail.addFlow(names, part)
 	if !e.Timestamp.Before(first) {
 		if b := int(e.Timestamp.Sub(first) / bucket); b >= 0 && b < len(state.Series) {
-			state.Series[b].Requests++
-			if e.Failed {
-				state.Series[b].Failure++
-			}
-			state.Series[b].Tokens += deref(e.Tokens.Total)
-			if e.CostUSD != nil {
-				if e.Subscription() {
-					state.Series[b].SubscriptionCostUSD += *e.CostUSD
-				} else {
-					state.Series[b].CostUSD += *e.CostUSD
-				}
-			}
+			state.Series[b].add(part)
+			state.detail.addSplit(names, b, part)
 		}
 	}
 }

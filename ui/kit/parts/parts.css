@@ -263,6 +263,14 @@
     --series: var(--px-color-chart-6);
   }
 
+  .provider-mark[data-series="7"] {
+    --series: var(--px-color-chart-7);
+  }
+
+  .provider-mark[data-series="8"] {
+    --series: var(--px-color-chart-8);
+  }
+
   .result-mark {
     flex: none;
     display: block;
