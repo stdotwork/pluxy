@@ -62,6 +62,7 @@ type settings struct {
 	AuthBaseURL                     string   `json:"auth_base_url"`
 	CallbackListen                  *bool    `json:"callback_listen"`
 	Websockets                      *bool    `json:"websockets"`
+	SendOnlyNewInput                bool     `json:"send_only_new_input"`
 	AlphaSearch                     bool     `json:"alpha_search"`
 	Images                          *bool    `json:"images"`
 	SIWCIdentifier                  string   `json:"signin_with_chatgpt_identifier"`

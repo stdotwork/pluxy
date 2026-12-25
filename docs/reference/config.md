@@ -236,6 +236,7 @@ DeepSeek, Mistral, Moonshot and OpenRouter; a value you give wins.
 | --- | --- |
 | `base_url` | Where requests go |
 | `websockets` | Send turns over a WebSocket. On for OpenAI's own addresses |
+| `send_only_new_input` | `true` sends only a conversation's new messages after its first turn (below). Off by default |
 | `codex_identity` | `false` sends the client's own `Originator` instead of the Codex CLI's |
 | `codex_client_version` | The Codex CLI version to send |
 | `model_level_cooling` | `true` makes a used-up limit block only its model |
@@ -246,6 +247,13 @@ DeepSeek, Mistral, Moonshot and OpenRouter; a value you give wins.
 | `prompt_cache_retention_passthrough` | `true` sends a client's `prompt_cache_retention` upstream |
 | `callback_listen` | `false` stops browser sign-ins listening for the browser, which leaves pasting the address |
 | `signin_with_chatgpt_identifier` | The name the `siwc` sign-in gives OpenAI |
+
+`send_only_new_input` is for coding tools that speak HTTP to pluxy, such as Claude Code and OpenCode,
+which otherwise upload the whole conversation on every turn. It is off because nobody has measured it
+on a real account yet. It keeps a WebSocket open to OpenAI for each active conversation, at most 64,
+until 5 minutes pass without a turn: about 0.5 MB of memory each, and a slower first turn. A turn that
+changed anything earlier is sent whole. It needs `websockets` on, and does nothing for an account with
+a `proxy_url`.
 
 `pluxy/claude` and `pluxy/antigravity` accounts take `callback_listen` too.
 

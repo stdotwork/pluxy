@@ -520,6 +520,14 @@ The reply is a stream of [events](#events).
 - Never retry on your own: report what happened with a structured [error](#errors) and let core
   decide.
 
+The Codex extension is an exception: it resends a turn the upstream refused before its reply. With
+or without `send_only_new_input`, it leaves out encrypted reasoning the account cannot read (a 400),
+unless `drop_policy` is `reject`. With it on, it also sends the whole conversation once more, on a
+new WebSocket, when the state the turn needed is gone: a turn that sent only new input on
+`previous_response_not_found`, and any turn on `websocket_connection_limit_reached`. It goes over HTTP
+when that limit is reached again, or when the upstream closes the WebSocket because the message is too
+big (1009). It reports every other refusal, and never resends a turn whose connection was lost.
+
 ### `count_tokens`
 
 Counts the input tokens a request would use, without generating. The reply is `response.start`, then
