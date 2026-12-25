@@ -10,7 +10,8 @@ Guide: [usage and logs](../../../../docs/user/usage.md).
 | `pluxy log show`, `pluxy log errors`, `pluxy log request <trace>` | Core's log; a file per failed request; one request's log |
 | Panel: Requests | Each request, with a detail pane that tells how it was routed |
 | Panel: Usage | Totals, charts, a breakdown, and saving or adding history |
-| Panel: Settings > Logs & history | The log and the failed requests |
+| Panel: Requests > pluxy's log, Failed requests | The log and the failed requests |
+| Panel: Settings > History & logs | What is kept, and for how long |
 
 ## Journeys
 

@@ -279,11 +279,11 @@ test("Logging: Keep history for (days) keeps the typed text on refusal and updat
 test("Updates: extension switches and model catalogue switch read, save, disable until check is on, and handle yaml / 409", async () => {
   const w = world();
   const { root } = await w.updates();
-  const autoRow = row(root, "Install verified updates by themselves");
+  const autoRow = row(root, "Install verified extension updates by themselves");
   expect(isDisabled(fieldsetOf(autoRow))).toBe(true);
-  expect(autoRow.textContent).toContain("Turn on Check for updates every day first.");
+  expect(autoRow.textContent).toContain("Turn on Check for extension updates every day first.");
 
-  const checkBox = inputOf(root, "Check for updates every day");
+  const checkBox = inputOf(root, "Check for extension updates every day");
   expect(checkBox.checked).toBe(false);
   await flip(checkBox, true);
   expect(w.patches()).toEqual([{ packages: { update_check: true } }]);
@@ -295,8 +295,8 @@ test("Updates: extension switches and model catalogue switch read, save, disable
 
   const wOn = world({ settings: { packages: { update_check: true, auto_update: false } } });
   const { root: onRoot } = await wOn.updates();
-  const autoBox = inputOf(onRoot, "Install verified updates by themselves");
-  expect(isDisabled(fieldsetOf(row(onRoot, "Install verified updates by themselves")))).toBe(false);
+  const autoBox = inputOf(onRoot, "Install verified extension updates by themselves");
+  expect(isDisabled(fieldsetOf(row(onRoot, "Install verified extension updates by themselves")))).toBe(false);
   await flip(autoBox, true);
   expect(wOn.patches()).toEqual([{ packages: { auto_update: true } }]);
 
@@ -515,7 +515,6 @@ test("Restart button appears only when host.restartCore is set, shows Restarting
   expect(row(noRoot, "Address and port").textContent).toContain(
     "Saved. Until pluxy restarts, it answers at 127.0.0.1:8317.",
   );
-  expect(row(noRoot, "Open to other computers").textContent).not.toContain("Saved. pluxy uses it");
   expect(buttonIn(noRoot, "Restart pluxy now")).toBeUndefined();
 
   let finish: (() => void) | undefined;
@@ -564,16 +563,14 @@ test("Restart button also appears when core advertises can_restart and calls POS
   expect(apiRestart.calls.some((c) => c.method === "POST" && c.path === "/restart")).toBe(true);
 });
 
-test("once pluxy has moved, Addresses for other programs lists where it answers now, not the page's old address", async () => {
+test("once pluxy has moved, the page says where it answers now", async () => {
   const w = world({ address: "http://127.0.0.1:22275", settings: { listen: "127.0.0.1:39139" } });
   const { root } = await w.network();
   expect(root.textContent).toContain("pluxy now answers at http://127.0.0.1:39139.");
-  const addresses = all(root, "section").find((n) =>
-    n.attributes.some((a) => a.name === "aria-label" && a.value === "Addresses for other programs"),
+  const link = all(root, "a").find((a) => a.textContent.includes("http://127.0.0.1:39139"));
+  expect(link?.attributes.find((a) => a.name === "href")?.value).toBe(
+    "http://127.0.0.1:39139/panel/#/settings/network",
   );
-  expect(addresses?.textContent).toContain("http://127.0.0.1:39139/v1");
-  expect(addresses?.textContent).toContain("http://127.0.0.1:39139/backend-api/codex");
-  expect(addresses?.textContent).not.toContain("22275");
 });
 
 test("Network page warns about stale coding tools and updates connectable ones on click", async () => {

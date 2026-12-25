@@ -226,7 +226,7 @@ test("#/tools/other routes to another-tool under Tools, and #/tools/claude-code 
   }
 });
 
-test("shows address per API, local vs network reach line, and link to Settings â€º Network", async () => {
+test("shows address per API, local vs network reach line", async () => {
   const local = await open(world({ address: "http://127.0.0.1:8317/", reachableFromNetwork: false }));
   const card = byPart(local.root, "connection-card")[0] as FakeNode;
   expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317/v1");
@@ -239,8 +239,6 @@ test("shows address per API, local vs network reach line, and link to Settings â
   await pickRadio(card, "gemini");
   expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317");
 
-  const systemLink = all(local.root, "a").find((a) => a.textContent.includes("Addresses for other programs"));
-  expect(systemLink && attribute(systemLink, "href")).toBe("#/settings/network");
   const toolsLink = all(local.root, "a").find((a) => a.textContent.trim() === "Back to Tools");
   expect(toolsLink && attribute(toolsLink, "href")).toBe("#/tools");
 
@@ -248,9 +246,9 @@ test("shows address per API, local vs network reach line, and link to Settings â
     world({ listen: "0.0.0.0:7589", address: "http://127.0.0.1:7589", reachableFromNetwork: true }),
   );
   expect(net.root.textContent).not.toContain("Other computers on your network can reach it too.");
-  expect(net.root.textContent).toContain("Check Remote access for an address to try from another computer.");
-  const remoteLink = all(net.root, "a").find((a) => a.textContent === "Remote access");
-  expect(remoteLink && attribute(remoteLink, "href")).toBe("#/settings/remote");
+  expect(net.root.textContent).toContain("Check Access for an address to try from another computer.");
+  const remoteLink = all(net.root, "a").find((a) => a.textContent === "Access");
+  expect(remoteLink && attribute(remoteLink, "href")).toBe("#/settings/access");
   expect(net.root.textContent).toContain("A firewall or your network settings may block the connection.");
 
   const remote = await open(
@@ -258,7 +256,7 @@ test("shows address per API, local vs network reach line, and link to Settings â
   );
   expect(remote.root.textContent).not.toContain("Only programs on this computer can reach it.");
   expect(remote.root.textContent).not.toContain("Other computers on your network can reach it too.");
-  expect(remote.root.textContent).not.toContain("Remote access");
+  expect(remote.root.textContent).not.toContain("Check Access");
   expect(remote.root.textContent).not.toContain("firewall");
 });
 

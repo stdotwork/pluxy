@@ -132,27 +132,6 @@ export function modelNamesCounts(entry: ModelNamesEntry | undefined): ModelNames
   };
 }
 
-export function modelNamesSummary(
-  entry: ModelNamesEntry | undefined,
-  labels: {
-    renamed: (count: number) => string;
-    inReplies: (count: number) => string;
-    hidden: (count: number) => string;
-    hiddenAll: string;
-    none: string;
-  },
-): string {
-  const c = modelNamesCounts(entry);
-  if (c.renamed === 0 && c.hidden === 0) return labels.none;
-  return [
-    c.renamed > 0 ? labels.renamed(c.renamed) : "",
-    c.inReplies > 0 ? labels.inReplies(c.inReplies) : "",
-    c.hidesAll ? labels.hiddenAll : c.hidden > 0 ? labels.hidden(c.hidden) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 export function modelNamesDraft(entry: ModelNamesEntry | undefined): {
   aliases: RenameDraft[];
   excluded: string[];

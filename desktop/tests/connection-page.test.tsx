@@ -1033,7 +1033,6 @@ test("for a pluxy the app only connects to, Starting pluxy is not drawn, and its
   expect(local.text()).not.toContain("Starting pluxy");
   const generalRemote = await mount(appRows(remote), settings());
   expect(rows(generalRemote).map((r) => r.name)).toEqual(["Open at sign-in", "When you close the window"]);
-  await openInfo(row(generalRemote, "When you close the window").node);
   expect(generalRemote.text()).toContain(
     "pluxy keeps running either way; this only decides whether the app stays in the tray.",
   );
@@ -1153,7 +1152,6 @@ test("Start in the tray is off until Open at sign-in is on, and the row says why
   const m = await mount(appRows(running), settings());
   const tray = row(m, "Start in the tray");
   expect(tray.node.textContent).toContain("Turn on Open at sign-in first.");
-  await openInfo(tray.node, "About Start in the tray");
   expect(tray.node.textContent).toContain("At sign-in, starts in the tray instead of opening this window.");
   expect(all(tray.node, "fieldset").some((f) => f.disabled)).toBe(true);
   const on = await mount(appRows(running), settings({ startup_get: startup({ autostart_enabled: true }) }));
@@ -1310,7 +1308,6 @@ test("Keep pluxy running asks the native side to turn the service on or off, and
     }),
   );
   const keep = () => row(m, "Keep pluxy running when the app is closed");
-  await openInfo(keep().node);
   expect(keep().node.textContent).toContain(
     "Runs pluxy as a background service of your user, so your coding tools keep working with the app closed. It starts when the computer starts and comes back if it stops.",
   );
@@ -1350,7 +1347,6 @@ test("Keep pluxy running names another pluxy's background service and offers a b
   await m.click("Remove it");
   expect(m.commands("background_remove_taken").length).toBe(1);
   expect(keep().node.textContent).not.toContain("Another pluxy already runs in the background");
-  await openInfo(keep().node);
   expect(keep().node.textContent).toContain("Runs pluxy as a background service of your user");
   expect(all(keep().node, "input").length).toBe(1);
 });
@@ -1520,7 +1516,6 @@ test("while pluxy runs in the background, the page says quitting leaves it runni
   );
   expect(m.text()).toContain("pluxy runs in the background and keeps running when you quit the app.");
   expect(m.text()).not.toContain("This app runs pluxy and stops it when you quit the app.");
-  await openInfo(row(m, "When you close the window").node);
   expect(row(m, "When you close the window").node.textContent).toContain(
     "pluxy keeps running either way; this only decides whether the app stays in the tray.",
   );

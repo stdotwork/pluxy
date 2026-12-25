@@ -1,22 +1,4 @@
 @layer kit {
-  .setting-group-card > .table-frame {
-    margin: calc(var(--s) * 2) calc(var(--s) * 3);
-  }
-
-  .network-overview {
-    display: grid;
-    gap: calc(var(--s) * 5);
-    min-width: 0;
-  }
-
-  .settings-groups[data-searching] > .network-overview {
-    display: none;
-  }
-
-  .network-overview .setting-group-head {
-    flex-wrap: wrap;
-  }
-
   .network-mark {
     display: inline-grid;
     place-items: center;
@@ -29,58 +11,6 @@
     color: var(--px-color-text-muted);
   }
 
-  .setting-group-card > .network-listen {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: calc(var(--s) * 3);
-    padding-block: calc(var(--s) * 4);
-    border-radius: var(--r-card) var(--r-card) 0 0;
-  }
-
-  .network-listen:last-child {
-    border-radius: var(--r-card);
-  }
-
-  .network-listen .network-mark {
-    width: calc(var(--s) * 11);
-    height: calc(var(--s) * 11);
-    background: var(--px-color-card);
-    color: var(--px-color-info-foreground);
-  }
-
-  .network-listen-main,
-  .network-listen-pending {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: calc(var(--s) * 2);
-    min-width: 0;
-  }
-
-  .network-listen-main strong {
-    font-size: var(--px-font-size-display);
-    font-weight: var(--px-font-weight-strong);
-    letter-spacing: -0.02em;
-    line-height: 1.2;
-    overflow-wrap: anywhere;
-  }
-
-  .network-listen-value {
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
-
-  .network-url {
-    display: inline-block;
-    max-width: min(24em, 100%);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    vertical-align: bottom;
-  }
-
-  .network-url,
   .remote-address {
     font-variant-numeric: tabular-nums;
   }
@@ -101,26 +31,6 @@
     margin-top: calc(var(--s) * 0.5);
   }
 
-  .setting-group-card > .remote-share {
-    display: grid;
-    gap: calc(var(--s) * 2);
-    background: var(--px-color-info-surface);
-  }
-
-  .remote-share:first-child {
-    border-radius: var(--r-card) var(--r-card) 0 0;
-  }
-
-  .remote-share:last-child {
-    border-radius: 0 0 var(--r-card) var(--r-card);
-  }
-
-  .remote-share:only-child {
-    border-radius: var(--r-card);
-  }
-
-  .remote-share-head,
-  .remote-share-detail,
   .remote-peers summary,
   .remote-peers-empty {
     display: flex;
@@ -130,28 +40,11 @@
     gap: calc(var(--s) * 2);
   }
 
-  .remote-share-head fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .remote-share-head .switch {
+  .setting-control fieldset:has(> .b-copy + .switch) {
+    display: flex;
     align-items: center;
+    gap: calc(var(--s) * 2);
   }
-
-  .remote-share-detail .setting-description {
-    flex: 1 1 14rem;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .remote-share-blocked {
-    display: block;
-    margin-top: var(--s);
-  }
-
   .remote-problems {
     display: grid;
     gap: calc(var(--s) * 2);
@@ -269,11 +162,5 @@
   }
   .network-stale-manual {
     margin: calc(var(--s) * 1.5) 0 0;
-  }
-
-  @container (max-width: 26rem) {
-    .network-listen-main strong {
-      font-size: var(--px-font-size-title);
-    }
   }
 }

@@ -11,17 +11,16 @@ const t = strings("nav", {
   "place.tools": "Tools",
   "place.extensions": "Extensions",
   settings: "Settings",
-  "group.top": "General",
-  "group.core": "Proxy",
-  "group.connections": "Connections",
+  "group.top": "Basics",
+  "group.core": "This pluxy",
   "group.bottom": "Advanced",
   "section.general": "General",
   "section.themes": "Appearance",
-  "section.logging": "Logs & history",
+  "section.logging": "History & logs",
   "section.updates": "Updates",
   "section.network": "Network",
-  "section.remote": "Remote access",
-  "section.access": "Keys & access",
+  "section.access": "Access",
+  "section.changed": "What you changed",
   "section.config-file": "Config file",
   "section.about": "About",
   "view.accounts": "All accounts",
@@ -65,7 +64,7 @@ export const placeLabel = (place: Place): string => t(`place.${place}`);
 export const settingsLabel = (): string => t("settings");
 export const extensionPagesLabel = (): string => t("extensionPages");
 
-export const SETTINGS_GROUPS = ["top", "core", "connections", "bottom"] as const;
+export const SETTINGS_GROUPS = ["top", "core", "bottom"] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
 export const groupLabel = (group: SettingsGroup): string => t(`group.${group}`);
@@ -73,14 +72,14 @@ export const groupLabel = (group: SettingsGroup): string => t(`group.${group}`);
 const SECTION_IDS = [
   "general",
   "themes",
-  "logging",
   "updates",
-  "network",
-  "remote",
-  "access",
-  "connection",
-  "config-file",
   "about",
+  "connection",
+  "access",
+  "logging",
+  "changed",
+  "network",
+  "config-file",
 ] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
@@ -94,27 +93,22 @@ interface SectionDef {
 const SECTIONS: SectionDef[] = [
   { id: "general", group: "top", icon: "settings", views: [{ id: "", page: "settings" }] },
   { id: "themes", group: "top", icon: "appearance", views: [{ id: "", page: "themes" }] },
-  { id: "logging", group: "core", icon: "log", views: [{ id: "", page: "logging" }] },
   {
     id: "updates",
-    group: "core",
+    group: "top",
     icon: "download",
     views: [
       { id: "", page: "updates" },
       { id: "app", page: "versions" },
     ],
   },
-  {
-    id: "network",
-    group: "connections",
-    icon: "globe",
-    views: [{ id: "", page: "network" }],
-  },
-  { id: "remote", group: "connections", icon: "share", views: [{ id: "", page: "remote-access" }] },
-  { id: "access", group: "connections", icon: "key", views: [{ id: "", page: "access" }] },
-  { id: "connection", group: "connections", icon: "computer", views: [{ id: "", page: "connection" }] },
+  { id: "about", group: "top", icon: "info", views: [{ id: "", page: "about" }] },
+  { id: "connection", group: "core", icon: "computer", views: [{ id: "", page: "connection" }] },
+  { id: "access", group: "core", icon: "key", views: [{ id: "", page: "access" }] },
+  { id: "logging", group: "core", icon: "log", views: [{ id: "", page: "logging" }] },
+  { id: "changed", group: "core", icon: "pencil", views: [{ id: "", page: "changed-settings" }] },
+  { id: "network", group: "bottom", icon: "globe", views: [{ id: "", page: "network" }] },
   { id: "config-file", group: "bottom", icon: "file", views: [{ id: "", page: "config" }] },
-  { id: "about", group: "bottom", icon: "info", views: [{ id: "", page: "about" }] },
 ];
 
 export const SETUP_PAGE = "setup";
@@ -194,6 +188,7 @@ const MOVED: readonly [from: string, to: string][] = [
   ["settings/routing", "routing"],
   ["settings/models", "models"],
   ["settings/devices", "devices"],
+  ["settings/remote", "settings/access"],
   ["settings/logging/log/", "failed-requests/"],
   ["logs/", "failed-requests/"],
   ["settings/logging/log", "logs"],

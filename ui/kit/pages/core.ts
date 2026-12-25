@@ -5,6 +5,7 @@ import { accountPage } from "./account";
 import { accountsPage } from "./accounts";
 import { addAccountPage } from "./addAccount";
 import { anotherToolPage } from "./anotherTool";
+import { changedSettingsPage } from "./changedSettings";
 import { configPage } from "./config";
 import { devicesPage } from "./devices";
 import { extensionPage } from "./extension";
@@ -16,7 +17,7 @@ import { loggingPage } from "./logging";
 import { logsPage } from "./logs";
 import { modelsPage } from "./models";
 import { networkPage } from "./network";
-import { type RemoteAccessOptions, remoteAccessPage } from "./remoteAccess";
+import type { AccessOptions } from "./remoteAccess";
 import { requestsPage } from "./requests";
 import { routingPage } from "./routing";
 import { routingRulesPage } from "./routingRulesPage";
@@ -33,7 +34,7 @@ export interface CorePageOptions {
   setup?: SetupOptions;
   tools?: ToolsOptions;
   tool?: ToolPageOptions;
-  remoteAccess?: RemoteAccessOptions;
+  access?: AccessOptions;
 }
 
 export const corePages = (options?: CorePageOptions): PageDef[] => [
@@ -51,14 +52,14 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   generalPage(options?.general),
   themesPage(),
   networkPage(),
-  remoteAccessPage(options?.remoteAccess),
-  accessPage(),
+  accessPage(options?.access),
   devicesPage(),
   loggingPage(),
   updatesPage(),
   modelsPage(),
-  aboutPage(options?.about),
+  changedSettingsPage(),
   configPage(),
+  aboutPage(options?.about),
   extensionsPage(),
   extensionPage(),
   logsPage(),

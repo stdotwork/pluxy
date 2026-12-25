@@ -68,7 +68,7 @@ const t = strings("routing.rules", {
   tooFine: "Enter 0, or {least} or more.",
 });
 
-export type RuleKind = "switch" | "text" | "number";
+export type RuleKind = "switch" | "number";
 
 export interface RuleDef {
   key: string;
@@ -78,7 +78,6 @@ export interface RuleDef {
   whole?: boolean;
   nullable?: boolean;
   perShown?: number;
-  defaultValue?: number;
 }
 
 const MONTH_SECONDS = 2_592_000;
@@ -98,30 +97,9 @@ export const RULES: readonly RuleDef[] = [
   { key: "routing.quota_refresh_ms", kind: "number", min: 0, max: 43_200, perShown: 60_000 },
   { key: "routing.explain", kind: "switch" },
   { key: "routing.nonstream_keepalive_ms", kind: "number", min: 0, max: MONTH_SECONDS, perShown: 1000 },
-  {
-    key: "routing.timeouts.header_ms",
-    kind: "number",
-    min: 0,
-    max: MONTH_SECONDS,
-    perShown: 1000,
-    defaultValue: 60_000,
-  },
-  {
-    key: "routing.timeouts.idle_ms",
-    kind: "number",
-    min: 0,
-    max: MONTH_SECONDS,
-    perShown: 1000,
-    defaultValue: 300_000,
-  },
-  {
-    key: "routing.timeouts.total_ms",
-    kind: "number",
-    min: 0,
-    max: MONTH_SECONDS,
-    perShown: 1000,
-    defaultValue: 600_000,
-  },
+  { key: "routing.timeouts.header_ms", kind: "number", min: 0, max: MONTH_SECONDS, perShown: 1000 },
+  { key: "routing.timeouts.idle_ms", kind: "number", min: 0, max: MONTH_SECONDS, perShown: 1000 },
+  { key: "routing.timeouts.total_ms", kind: "number", min: 0, max: MONTH_SECONDS, perShown: 1000 },
 ];
 
 const BY_KEY = new Map<string, RuleDef>(RULES.map((def) => [def.key, def]));
@@ -222,18 +200,6 @@ export function nest(key: string, value: unknown): SettingsChange {
   }
   at[last] = value;
   return out as SettingsChange;
-}
-
-export function switchOn(key: string, value: unknown): boolean {
-  if (key === "routing.disable_cooling") return value !== true;
-  if (key === "routing.quota_response_mode") return value === "usage-limit";
-  return value === true;
-}
-
-export function switchValue(key: string, on: boolean): boolean | string {
-  if (key === "routing.disable_cooling") return !on;
-  if (key === "routing.quota_response_mode") return on ? "usage-limit" : "retryable";
-  return on;
 }
 
 export const numberText = (value: unknown, perShown = 1) =>

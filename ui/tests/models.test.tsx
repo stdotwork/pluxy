@@ -13,7 +13,6 @@ import {
   flattenPayloadRules,
   formatPayloadValue,
   matchesPattern,
-  modelNamesSummary,
   parsePayloadValue,
   payloadRuleSummary,
   removePayloadRule,
@@ -266,29 +265,7 @@ test("helpers: channelOf mirrors host Channel", () => {
   expect(channelOf("gemini")).toBe("gemini");
 });
 
-test("helpers: summaries for model names and payload rules", () => {
-  const labels = {
-    renamed: (n: number) => `${n} renamed`,
-    inReplies: (n: number) => `${n} renamed in replies`,
-    hidden: (n: number) => `${n} hidden`,
-    hiddenAll: "Every model hidden",
-    none: "Nothing changed",
-  };
-  expect(modelNamesSummary(undefined, labels)).toBe("Nothing changed");
-  expect(modelNamesSummary({ model_alias: [], excluded_models: [] }, labels)).toBe("Nothing changed");
-  expect(
-    modelNamesSummary(
-      {
-        model_alias: [
-          { name: "a", alias: "b" },
-          { name: "c", alias: "d" },
-        ],
-        excluded_models: ["*-preview"],
-      },
-      labels,
-    ),
-  ).toBe("2 renamed · 1 hidden");
-
+test("helpers: a payload rule in one line", () => {
   const flat = flattenPayloadRules({
     default: [
       {
@@ -1780,29 +1757,6 @@ test("helpers: a hidden pattern matches as core matches it", () => {
   expect(matchesPattern("*", "anything")).toBe(true);
   expect(matchesPattern("", "anything")).toBe(false);
   expect(matchesPattern("  ", "anything")).toBe(false);
-});
-
-test("helpers: the summary counts names shown in replies and says when every model is hidden", () => {
-  const labels = {
-    renamed: (n: number) => `${n} renamed`,
-    inReplies: (n: number) => `${n} renamed in replies`,
-    hidden: (n: number) => `${n} hidden`,
-    hiddenAll: "Every model hidden",
-    none: "Nothing changed",
-  };
-  expect(
-    modelNamesSummary(
-      {
-        model_alias: [
-          { name: "a", alias: "b", force_mapping: true },
-          { name: "c", alias: "d" },
-        ],
-        excluded_models: ["x-*", " * "],
-      },
-      labels,
-    ),
-  ).toBe("2 renamed · 1 renamed in replies · Every model hidden");
-  expect(modelNamesSummary({ excluded_models: ["x-*"] }, labels)).toBe("1 hidden");
 });
 
 test("Model names: a rename's display name and Show the new name in replies are edited and saved", async () => {

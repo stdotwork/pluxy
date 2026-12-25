@@ -417,7 +417,6 @@
 
   .setting-why {
     flex-basis: 100%;
-    text-align: end;
   }
 
   .setting-error {
@@ -449,10 +448,6 @@
 
     .setting-control {
       justify-content: flex-start;
-    }
-
-    .setting-why {
-      text-align: start;
     }
   }
 
