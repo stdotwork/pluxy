@@ -42,9 +42,10 @@ const t = strings("setupDone", {
   addAccount: "Add an account",
   more: "and {count} more",
   waiting: "Open {tool} and send it a message, such as “hi”.",
-  open: "If {tool} was already open, close it and open it again first.",
+  reopen: "If a tool was already open, close it and open it again so it starts using pluxy.",
   sending: "Sending a short message as {tool}…",
   answered: "{account} answered in {time}, using {model}.",
+  toolAnswered: "{tool} works. {account} answered in {time}, using {model}.",
   asked: "{tool} sent its first message. {account} answered in {time}, using {model}.",
   failed: "No answer for {tool}. {message}",
   noReason: "pluxy did not say why.",
@@ -154,7 +155,6 @@ function ToolProof(props: { client: SetupClient; proof?: Proof; onTest: () => vo
         }
       >
         <p>{t("waiting", { tool })}</p>
-        <p class="setup-quiet">{t("open", { tool })}</p>
       </Line>
     );
   if (proof.phase === "sending")
@@ -196,14 +196,13 @@ function ToolProof(props: { client: SetupClient; proof?: Proof; onTest: () => vo
       action={proof.request && <a href={requestHref(proof.request)}>{t("see")}</a>}
     >
       <p>
-        {t(proof.own ? "asked" : "answered", {
+        {t(proof.own ? "asked" : "toolAnswered", {
           tool,
           account,
           time: timeTaken(proof.ms),
           model: proof.model ?? "",
         })}
       </p>
-      {!proof.own && <p class="setup-quiet">{t("open", { tool })}</p>}
     </Line>
   );
 }
@@ -478,6 +477,7 @@ export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
           ))}
         </div>
       )}
+      {tools.length > 0 && sum !== "sending" && <p class="setup-quiet">{t("reopen")}</p>}
       {single && (
         <div class="proof-lines">
           <AccountLine account={single} onTest={() => void testSingle()} />

@@ -103,6 +103,7 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 413 | `invalid_request`, `log_too_large` | The body, or a log asked for as JSON, is too large |
 | 422 | `invalid_config` | Settings fail their schema, or the config file does not parse |
 | 422 | `refused` | Core checked the change and will not apply it; nothing changed |
+| 422 | `no_model`, `no_claude_model` | No account serves a model the coding tool can start with; Claude Desktop needs one with a Claude name |
 | 422 | `invalid_request` | An account or coding-tool test finds no key or model to use |
 | 422 | `unserved` | A fallback chain step names a model or account nothing can serve |
 | 422 | `unsupported` | The extension or network method cannot do this |

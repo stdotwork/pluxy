@@ -619,7 +619,7 @@ function Added(props: {
         </span>
         <div class="added-text">
           <strong>{heading}</strong>
-          {!plan && (
+          {!plan && !props.embedded && (
             <span class="added-provider">
               <ProviderMark extension={props.group.extension} />
               <span class="muted">{provider}</span>
@@ -938,6 +938,7 @@ export function AddAccountPage(
                                 data-part="method"
                                 data-method={row.id}
                                 data-open={chosen === row.id ? "" : undefined}
+                                data-alone={lone?.id === row.id ? "" : undefined}
                                 data-primary={filled === row.method.method ? "" : undefined}
                               >
                                 {lone?.id !== row.id && (

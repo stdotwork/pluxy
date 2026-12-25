@@ -171,7 +171,7 @@ func TestConnectWithNoServedModelTouchesNothing(t *testing.T) {
 	installClientTools(t, h, "opencode", "claude-desktop")
 	for _, tool := range []string{"opencode", "claude-desktop"} {
 		rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tool+"/connect", "")
-		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "add an account") {
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "account first") {
 			t.Errorf("connect %s with no served model = %d %s, want a refusal asking for an account", tool, rec.Code, rec.Body)
 		}
 	}

@@ -63,7 +63,8 @@ export type { CoreStatus } from "./sidebar";
 
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
-  signInWhere: "On the computer pluxy runs on, {open} opens this page signed in. From another computer, {command} there makes a new key.",
+  signInWhere:
+    "On the computer pluxy runs on, {open} opens this page signed in. From another computer, {command} there makes a new key.",
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",

@@ -641,6 +641,12 @@
     line-height: 1.5;
   }
 
+  .setup-agent-tools {
+    align-items: flex-start;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
   .setup-promise {
     display: flex;
     align-items: flex-start;

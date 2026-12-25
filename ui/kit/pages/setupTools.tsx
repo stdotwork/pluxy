@@ -6,7 +6,7 @@ import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
-import { AgentToolsLine, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
+import { choiceFor, useAgentToolsChoice } from "./agentTools";
 import type { SetupOptions } from "./setup";
 import { workingAccounts } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
@@ -29,6 +29,7 @@ const t = strings("setupTools", {
   other: "Using a tool not listed here?",
   openTools: "Point any tool at pluxy",
   byHand: "Set up on Tools",
+  agentTools: "Let these tools ask pluxy about quota, models, routes and failed requests",
   noAccount: "Coding tools need an AI account first.",
   toAccounts: "Add an account",
   localPages: "Set up a tool on this computer:",
@@ -43,7 +44,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const p = usePrivacy();
   const { noteOf, setRowNote } = useRowNote();
   const [connectingNow, setConnectingNow] = useState<string>();
-  const [failures, setFailures] = useState<Record<string, string>>({});
+  const [failures, setFailures] = useState<Record<string, { text: string; later: boolean }>>({});
   const choice = useAgentToolsChoice();
   const clients = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
     (c, i, all) => c.installed && all.findIndex((x) => x.id === c.id) === i,
@@ -70,6 +71,9 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     c.installed &&
     c.state !== "configured" &&
     !given(props.options?.toolAction?.(c));
+  const choosing = clients.filter(
+    (c) => coreConnects(c) && !c.connected_by_pluxy && choiceFor(c, choice) !== undefined,
+  );
   const together = clients.filter(coreConnects);
   const showAll = working && together.length > 1;
   const connectAll = async () => {
@@ -83,7 +87,11 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       });
       if (r.status === 401) return unauthorized();
       const why = problem(r);
-      if (why !== undefined) setFailures((now) => ({ ...now, [client.id]: p.text(why) }));
+      if (why !== undefined)
+        setFailures((now) => ({
+          ...now,
+          [client.id]: { text: p.text(why), later: r.error?.code === "no_claude_model" },
+        }));
       s.reload();
     }
     setConnectingNow(undefined);
@@ -93,11 +101,11 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     s.reload();
     void s.tools.scan();
   };
-  const action = (client: SetupClient): { node: ComponentChildren; connects: boolean } => {
+  const action = (client: SetupClient): ComponentChildren => {
     const custom = props.options?.toolAction?.(client, working && client.id === firstConnectId);
-    if (given(custom)) return { node: custom, connects: false };
+    if (given(custom)) return custom;
     if (client.can_connect && client.installed) {
-      const node = connectingNow ? null : (
+      return connectingNow ? null : (
         <ConnectButtons
           client={client}
           primary={working && !showAll && !connectingNow && client.state !== "configured"}
@@ -109,23 +117,21 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
           onChanged={changed}
         />
       );
-      return { node, connects: true };
     }
-    if (client.state === "configured") return { node: null, connects: false };
-    return {
-      node: (
-        <LinkButton size="small" href={toolHref(client.id)}>
-          {t("byHand")}
-        </LinkButton>
-      ),
-      connects: false,
-    };
+    if (client.state === "configured") return null;
+    return (
+      <LinkButton size="small" href={toolHref(client.id)}>
+        {t("byHand")}
+      </LinkButton>
+    );
   };
   return (
     <StepScreen
       step="tools"
       title={t("title")}
-      lead={clients.some((c) => connectable(c) || c.connected_by_pluxy) ? t("lead") : undefined}
+      lead={
+        clients.some((c) => connectable(c) || coreConnects(c) || c.connected_by_pluxy) ? t("lead") : undefined
+      }
       nav={props.nav}
       skip={!done}
       primary={done ? undefined : null}
@@ -174,35 +180,39 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         <div class="tool-rows setup-tools">
           {clients.map((client) => {
             const note = noteOf(client.id);
-            const row = action(client);
+            const failure = failures[client.id];
             return (
               <ToolRowItem
                 key={client.id}
                 client={client}
                 unchecked={isUnchecked(client)}
-                action={row.node}
-                extra={
-                  showsAgentTools(client, row.connects) && (
-                    <AgentToolsLine
-                      client={client}
-                      choice={row.connects ? choice : undefined}
-                      onDone={(note) => setRowNote(client.id, note)}
-                      onChanged={changed}
-                    />
-                  )
-                }
+                action={action(client)}
                 link={false}
               >
                 {note && <NoteLine note={note} />}
-                {failures[client.id] && (
-                  <Notice tone="danger">
-                    {t("connectFailed", { tool: client.name, reason: failures[client.id] ?? "" })}
+                {failure && (
+                  <Notice tone={failure.later ? "muted" : "danger"}>
+                    {failure.later
+                      ? failure.text
+                      : t("connectFailed", { tool: client.name, reason: failure.text })}
                   </Notice>
                 )}
               </ToolRowItem>
             );
           })}
         </div>
+      )}
+      {choosing.length > 0 && (
+        <label class="check setup-agent-tools" data-part="tool-agent">
+          <input
+            type="checkbox"
+            checked={choosing.every((c) => choice.wanted(c.id))}
+            onChange={(e) => {
+              for (const c of choosing) choice.set(c.id, e.currentTarget.checked);
+            }}
+          />
+          <span>{t("agentTools")}</span>
+        </label>
       )}
       {localPages.length > 0 && (
         <p class="setup-quiet">

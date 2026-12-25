@@ -781,31 +781,28 @@ test("Tools says what connecting changes and that Disconnect puts it back, only 
   expect(text(host.m.root)).toContain(says);
 });
 
-test("Tools offers agent tools ticked beside Connect, sends the choice, and then shows them as a switch", async () => {
+test("Tools asks about agent tools once for every tool, and sends the choice with each connection", async () => {
   const { w, m } = await mount({
     accounts: [WORK],
     picks: [CLAUDE_RUNS],
-    clients: [client("claude-code", "Claude Code", { can_connect: true, agent_tools: "off" })],
+    clients: [
+      client("claude-code", "Claude Code", { can_connect: true, agent_tools: "off" }),
+      client("codex", "Codex", { can_connect: true, agent_tools: "off" }),
+    ],
     skipped: ["tools"],
   });
   await goRail(m.root, "tools");
-  const row = must(rows(m.root, "tool-row")[0]);
-  const line = must(withPart(row, "tool-agent")[0]);
-  expect(attribute(line, "data-state")).toBe("choice");
-  expect(line.textContent).toContain("Agent tools");
-  const ticked = must(all(line, "input")[0]);
+  const lines = withPart(screen(m.root), "tool-agent");
+  expect(lines).toHaveLength(1);
+  const ticked = must(all(must(lines[0]), "input")[0]);
   expect(ticked.checked).toBe(true);
   ticked.checked = false;
   ticked.dispatchEvent(new Event("change"));
   await flush();
-  await press(buttonIn(row, "Connect"));
-  expect(w.sent("POST", "/setup/clients/claude-code/connect")[0]?.body).toEqual({
-    label: "Claude Code",
-    agent_tools: false,
-  });
-  const after = must(withPart(must(rows(m.root, "tool-row")[0]), "tool-agent")[0]);
-  expect(attribute(after, "data-state")).toBe("off");
-  expect(attribute(must(all(after, "input")[0]), "role")).toBe("switch");
+  await press(buttonIn(screen(m.root), "Connect all 2"));
+  for (const id of ["claude-code", "codex"])
+    expect(w.sent("POST", `/setup/clients/${id}/connect`)[0]?.body).toMatchObject({ agent_tools: false });
+  expect(withPart(screen(m.root), "tool-agent")).toHaveLength(0);
 });
 
 test("a tool core cannot connect points to its page on Tools, and the host's toolAction replaces the Connect button", async () => {
