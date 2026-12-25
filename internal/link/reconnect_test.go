@@ -3,8 +3,11 @@ package link
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -343,6 +346,158 @@ func TestDeviceStopDoesNotWaitForAHomeThatNeverAnswersTheClose(t *testing.T) {
 	}
 	time.Sleep(200 * time.Millisecond)
 	stopsWithin(t, 2*time.Second, n.Stop)
+}
+
+func TestStopWaitsUntilNothingIsSharedWithADeviceAnymore(t *testing.T) {
+	p := newPair(t)
+	token := approvedToken(t, p)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	ws := connectWith(t, ctx, p, token)
+	readHelloAck(t, ctx, ws)
+	go func() { _, _, _ = ws.Read(ctx) }()
+	conn := p.home.connOf(nodeID)
+	conn.writeMu.Lock()
+	lendWorkAndPlay(p.home)
+	eventually(t, "the home records the keys it is about to send", func() bool {
+		p.home.mu.Lock()
+		defer p.home.mu.Unlock()
+		return len(p.home.devices.list[0].Keys) == 2
+	})
+	stopped := make(chan struct{})
+	go func() {
+		p.home.Stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+		t.Error("Stop returned while the home was still sharing its accounts with a device")
+	case <-time.After(time.Second):
+	}
+	conn.writeMu.Unlock()
+	<-stopped
+}
+
+func TestStopDoesNotWaitForADeviceThatStoppedReading(t *testing.T) {
+	p := newPair(t)
+	token := approvedToken(t, p)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	ws := connectWith(t, ctx, p, token)
+	readHelloAck(t, ctx, ws)
+	conn := p.home.connOf(nodeID)
+	filled := make(chan struct{})
+	go func() {
+		defer close(filled)
+		for chunk := make([]byte, 4<<20); conn.ws.Write(ctx, websocket.MessageText, chunk) == nil; {
+		}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	go conn.end(EndedByHome)
+	eventually(t, "the home is telling the device that it is unlinked", func() bool {
+		if conn.writeMu.TryLock() {
+			conn.writeMu.Unlock()
+			return false
+		}
+		return true
+	})
+	lendWorkAndPlay(p.home)
+	if err := wsjson.Write(ctx, ws, map[string]any{"type": msgUsage, "seq": "not a number"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the home stopped reading from the device", func() bool { return p.home.connOf(nodeID) == nil })
+	stopsWithin(t, 2*time.Second, p.home.Stop)
+	cancel()
+	<-filled
+}
+
+func TestADeviceThatMissedUnlinkedBecauseTheHomeStoppedDropsTheHomeWhenItConnectsAgain(t *testing.T) {
+	for name, others := range map[string]bool{"the only device": false, "one of two devices": true} {
+		t.Run(name, func(t *testing.T) {
+			p := newPair(t)
+			p.approve(t, p.link(t).Match)
+			if others {
+				other := newNodeIn(t.TempDir(), Self{CoreID: strings.Repeat("3", 32), Name: "other"})
+				if _, err := other.Link(t.Context(), madeCode(t, p, 1).Join, ""); err != nil {
+					t.Fatal(err)
+				}
+				other.Stop()
+			}
+			conn := p.home.connOf(nodeID)
+			conn.writeMu.Lock()
+			if _, err := p.home.Remove(nodeID); err != nil {
+				t.Fatal(err)
+			}
+			down := http.NewServeMux()
+			down.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+			p.serving.Store(down)
+			stopsWithin(t, 2*time.Second, p.home.Stop)
+			conn.writeMu.Unlock()
+			eventually(t, "the device lost its home", func() bool { return p.node.Status().Connection == management.ConnectionOffline })
+			if s := p.node.Status(); s.State != management.LinkLinked {
+				t.Fatalf("the device is %s, want it linked: it was not told", s.State)
+			}
+
+			restartHome(p)
+			if lost := p.home.Restored(); lost != "" {
+				t.Fatalf("the restarted home says %q, want its list of devices as it left it", lost)
+			}
+			eventually(t, "the device learns that its home unlinked it", func() bool {
+				s := p.node.Status()
+				return s.State == management.LinkNone && s.Ended != nil && s.Ended.Why == management.EndedUnlinkedByHome
+			})
+			if _, err := os.Stat(filepath.Join(p.nodeDir, "home-link.json")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the device keeps its link to the home: %v", err)
+			}
+		})
+	}
+}
+
+func TestADeviceWritesNothingAfterStop(t *testing.T) {
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	o := p.node.usage
+	eventually(t, "the device knows what the home has", func() bool {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		return !o.awaiting
+	})
+	sending := make(chan struct{})
+	var once sync.Once
+	o.mu.Lock()
+	o.now = func() time.Time {
+		once.Do(func() {
+			close(sending)
+			time.Sleep(300 * time.Millisecond)
+		})
+		return time.Now()
+	}
+	o.mu.Unlock()
+	p.node.SendUsage(record(1))
+	<-sending
+	p.node.Stop()
+	before := filesIn(t, p.nodeDir)
+	time.Sleep(600 * time.Millisecond)
+	if after := filesIn(t, p.nodeDir); !maps.Equal(before, after) {
+		t.Errorf("the device changed its files after Stop:\n%v\nthen\n%v", before, after)
+	}
+}
+
+func filesIn(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[e.Name()] = string(b)
+	}
+	return files
 }
 
 func stopsWithin(t *testing.T, most time.Duration, stop func()) {

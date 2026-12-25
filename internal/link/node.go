@@ -925,6 +925,8 @@ func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Con
 }
 
 func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Conn, hello message) error {
+	var sending sync.WaitGroup
+	defer sending.Wait()
 	defer waitUntilDone(ctx, func() { _ = ws.CloseNow() })
 	n.arrived(l, r)
 	n.mu.Lock()
@@ -950,7 +952,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 		online()
 	}
 	n.usage.online()
-	go n.sendUsage(sctx, p)
+	sending.Go(func() { n.sendUsage(sctx, p) })
 	defer func() {
 		n.mu.Lock()
 		if n.online == p {
