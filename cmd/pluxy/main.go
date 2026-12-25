@@ -313,13 +313,13 @@ func initListen(getenv func(string) string) (host string, port int, err error) {
 	return host, port, nil
 }
 
-func firstStart(configPath string, inHome, inherited bool, want listenFlag) (string, error) {
+func firstStart(configPath string, inHome, inherited bool, want listenFlag) (key string, wrote bool, err error) {
 	if _, err := os.Stat(configPath); !errors.Is(err, fs.ErrNotExist) {
-		return "", nil
+		return "", false, nil
 	}
 	if inHome {
 		if app, err := home.AppCoreConfig(os.Getenv); err == nil && exists(app) {
-			return "", fmt.Errorf("there is no config in pluxy's home, %s, and the desktop app keeps a pluxy of its own, with its own keys and accounts, at %s. "+
+			return "", false, fmt.Errorf("there is no config in pluxy's home, %s, and the desktop app keeps a pluxy of its own, with its own keys and accounts, at %s. "+
 				"A first start here would make a second pluxy beside it, so none was written. "+
 				"To run the app's core while the app is not running it: pluxy serve -config %s. To make a new, separate pluxy in pluxy's home: pluxy init",
 				configPath, app, quoteArg(app))
@@ -327,7 +327,7 @@ func firstStart(configPath string, inHome, inherited bool, want listenFlag) (str
 	}
 	host, port, err := initListen(os.Getenv)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if want.host != "" {
 		host = want.host
@@ -337,26 +337,26 @@ func firstStart(configPath string, inHome, inherited bool, want listenFlag) (str
 	}
 	pagesListen, err := initPagesListen(os.Getenv)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	fc, err := core.WriteFirstConfigOn(configPath, host, port, pagesListen)
 	if errors.Is(err, fs.ErrExist) {
-		return "", nil
+		return "", false, nil
 	}
 	show := stderrShows(os.Stderr)
 	var refused *home.Refusal
 	if errors.As(err, &refused) {
-		return "", errors.New(refused.Text(show))
+		return "", false, errors.New(refused.Text(show))
 	}
 	if err != nil {
-		return "", fmt.Errorf("no config at %s, and a first one could not be written: %s", show(configPath), show(err.Error()))
+		return "", false, fmt.Errorf("no config at %s, and a first one could not be written: %s", show(configPath), show(err.Error()))
 	}
 	if inherited {
 		log.Printf("first start: wrote a new config, %s, serving on the inherited socket; its client key is in that file, and its management key only as a hash (pluxy key rotate-management --show-key --config %s makes a management key and shows it once)", fc.Path, quoteArg(fc.Path))
-		return "", nil
+		return "", true, nil
 	}
 	log.Printf("first start: wrote a new config, %s, listening on %s; its client key is in that file, and its management key only as a hash (pluxy key rotate-management --show-key --config %s makes a management key and shows it once)", fc.Path, fc.Listen, quoteArg(fc.Path))
-	return fc.ManagementKey, nil
+	return fc.ManagementKey, true, nil
 }
 
 func listeningLine(scheme, configured, bound string) string {
@@ -661,12 +661,15 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 			log.Printf("config: %s, in this folder, was not used: pluxy serve -config config.json serves it", ignored)
 		}
 	}
-	firstKey, err := firstStart(configPath, byRule, ln != nil, o.listen)
+	firstKey, wroteConfig, err := firstStart(configPath, byRule, ln != nil, o.listen)
 	if err != nil {
 		if ln != nil {
 			ln.Close()
 		}
 		return false, err
+	}
+	if wroteConfig {
+		o.listen = listenFlag{}
 	}
 	program, _ := os.Executable()
 	c, err := core.Start(core.Options{ConfigPath: configPath, SafeMode: safeMode, Bundled: bundled, BundledDigest: buildinfo.BundledIndex, Logs: logs, Program: program})

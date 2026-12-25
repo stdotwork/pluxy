@@ -41,9 +41,6 @@ pluxy ext install ./acme-themes                                      # a folder
 pluxy ext install ./acme-themes-1.0.0.tar.gz                         # a package file
 ```
 
-A GitHub release with a signed index, or with archives beside the index, cannot be installed yet
-([#218](https://github.com/stdotwork/pluxy/issues/218)). Use the registry's own URL.
-
 To add a registry for good, list it under [`packages.registries`](../reference/config.md#packages).
 `pluxy ext try <source>` installs a package only until pluxy stops, and `pluxy ext keep <id>` keeps it.
 

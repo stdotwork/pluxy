@@ -19,7 +19,7 @@ func (r *rest) begin(seq uint64, now time.Time) {
 	if seq != 0 && seq == r.probe {
 		r.level++
 	}
-	r.until = now.Add(pauseLength(r.level))
+	r.until = now.Add(doubled(restFor, r.level))
 }
 
 func unanswered(e *llm.Error) bool { return e.IsTimeout() && e.Retryable }

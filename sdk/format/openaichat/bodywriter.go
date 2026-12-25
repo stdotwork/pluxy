@@ -2,6 +2,7 @@ package openaichat
 
 import (
 	"encoding/json"
+	"math/bits"
 	"unicode/utf8"
 )
 
@@ -25,15 +26,38 @@ var escapeClass = func() (t [256]uint8) {
 	return t
 }()
 
+const (
+	ones  = 0x0101010101010101
+	highs = 0x8080808080808080
+)
+
+func plainEnd(s string, i int) int {
+	for ; i+8 <= len(s); i += 8 {
+		w := s[i : i+8]
+		x := uint64(w[0]) | uint64(w[1])<<8 | uint64(w[2])<<16 | uint64(w[3])<<24 |
+			uint64(w[4])<<32 | uint64(w[5])<<40 | uint64(w[6])<<48 | uint64(w[7])<<56
+		control := x - ' '*ones
+		quote, backslash, ampersand := (x^'"'*ones)-ones, (x^'\\'*ones)-ones, (x^'&'*ones)-ones
+		angle := (x | ('<'^'>')*ones ^ '>'*ones) - ones
+		if t := (x | control | quote | backslash | ampersand | angle) & highs; t != 0 {
+			return i + bits.TrailingZeros64(t)/8
+		}
+	}
+	for i < len(s) && escapeClass[s[i]] == 0 {
+		i++
+	}
+	return i
+}
+
 func appendString(dst []byte, s string) []byte {
 	dst = append(dst, '"')
 	start := 0
 	for i := 0; i < len(s); {
+		if i = plainEnd(s, i); i == len(s) {
+			break
+		}
 		b := s[i]
 		switch escapeClass[b] {
-		case 0:
-			i++
-			continue
 		case 1:
 			dst = append(dst, s[start:i]...)
 			switch b {

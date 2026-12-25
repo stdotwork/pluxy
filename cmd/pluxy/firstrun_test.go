@@ -69,7 +69,7 @@ func TestListenAddress(t *testing.T) {
 func TestFirstStartReturnsTheManagementKeyOnlyForANewConfig(t *testing.T) {
 	t.Setenv("PLUXY_INIT_PORT", "0")
 	path := filepath.Join(t.TempDir(), "config.json")
-	key, err := firstStart(path, false, false, listenFlag{})
+	key, _, err := firstStart(path, false, false, listenFlag{})
 	if err != nil || len(key) < 20 {
 		t.Fatalf("first start: key %q, err %v", key, err)
 	}
@@ -77,14 +77,14 @@ func TestFirstStartReturnsTheManagementKeyOnlyForANewConfig(t *testing.T) {
 	if err != nil || strings.Contains(string(b), key) {
 		t.Errorf("the config holds the key, or cannot be read: %v", err)
 	}
-	if again, err := firstStart(path, false, false, listenFlag{}); err != nil || again != "" {
+	if again, _, err := firstStart(path, false, false, listenFlag{}); err != nil || again != "" {
 		t.Errorf("a start with a config: key %q, err %v, want none", again, err)
 	}
 }
 
 func TestFirstStartWritesTheListenFlagIntoTheNewConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	if _, err := firstStart(path, false, false, listenFlag{port: 7611, portSet: true}); err != nil {
+	if _, _, err := firstStart(path, false, false, listenFlag{port: 7611, portSet: true}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(path)
@@ -92,7 +92,7 @@ func TestFirstStartWritesTheListenFlagIntoTheNewConfig(t *testing.T) {
 		t.Errorf("config %s, err %v, want listen 127.0.0.1:7611", b, err)
 	}
 	other := filepath.Join(t.TempDir(), "config.json")
-	if _, err := firstStart(other, false, false, listenFlag{host: "127.0.0.2", port: 7612, portSet: true}); err != nil {
+	if _, _, err := firstStart(other, false, false, listenFlag{host: "127.0.0.2", port: 7612, portSet: true}); err != nil {
 		t.Fatal(err)
 	}
 	b, err = os.ReadFile(other)

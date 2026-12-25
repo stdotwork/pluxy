@@ -71,7 +71,10 @@ pluxy request list
 
 `pluxy events` prints each event as it happens (requests starting and finishing, accounts changing
 state, quota readings, config changes) until Ctrl-C. `pluxy request list` shows the requests core is
-serving now, and `pluxy request cancel <trace>` stops one.
+serving now, and `pluxy request cancel <trace>` stops one. `waiting` means the provider has not started
+its reply, and `quiet 40s` that nothing has come from it for that long. A provider that stays quiet for
+a minute before its reply (`routing.timeouts.header_ms`) is given up, and the request goes to another
+account.
 
 ## Core's log
 

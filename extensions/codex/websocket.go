@@ -155,15 +155,22 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 		replied, err = s.exchange(ctx, call, ur, body, continues, set, a, out)
 		return err
 	}
-	err = send(ur.body)
-	if replied || continues || !readsForeignReasoning(err) || call.Request.DropPolicy == llm.DropReject {
-		return err
+	var refused []reasoningKey
+	for {
+		err = send(ur.body)
+		if replied || continues || !readsForeignReasoning(err) || call.Request.DropPolicy == llm.DropReject {
+			break
+		}
+		dropped, ok := ur.dropRefusedReasoning()
+		if !ok {
+			return err
+		}
+		refused = append(refused, dropped...)
 	}
-	kept, ok := ur.dropForeignReasoning()
-	if !ok {
-		return err
+	if replied {
+		seenReasoning.remember(reasoningRefused, refused...)
 	}
-	return send(kept)
+	return err
 }
 
 func (s *wsSession) exchange(ctx context.Context, call sdk.Call, ur *upstreamRequest, body []byte, continues bool, set settings, a account, out *sdk.Stream) (replied bool, err error) {
@@ -200,7 +207,7 @@ func (s *wsSession) exchange(ctx context.Context, call sdk.Call, ur *upstreamReq
 		rep.turnState = c.turnState
 	}
 	rep.followQuota(out, a)
-	to := &tellsSent{eventSender: renamer{&reporting{Stream: out, tr: ur.tr}, ur.names}}
+	to := &tellsSent{eventSender: renamer{&reporting{Stream: out, tr: ur.tr, owner: ur.owner}, ur.names}}
 	err = s.relay(ctx, c, to, rep)
 	var e *llm.Error
 	if errors.As(err, &e) && e.ProviderCode != openairesponses.CodePreviousResponseNotFound {
