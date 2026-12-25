@@ -2,8 +2,8 @@
 
 An extension is a package that adds something to pluxy: a provider, themes, rules, hooks, a listener,
 a routing strategy or virtual model, UI pieces or commands. This guide shows how to build, test and
-publish each kind. The wire contract and every limit are in
-[protocol.md](../reference/protocol.md).
+publish each kind. What a manifest may declare is in [packages.md](../reference/packages.md), and what
+a program must answer in [protocol.md](../reference/protocol.md).
 
 ## Quick start
 
@@ -78,7 +78,7 @@ listen on a Unix socket and write length-prefixed JSON works.
   and do through core ([Listeners](#listeners)).
 
 Core checks the manifest before it installs anything, and refuses a key under `contributes` it does
-not know. Every field is in [protocol.md](../reference/protocol.md#package-manifest).
+not know. Every field is in [packages.md](../reference/packages.md#manifest).
 
 ## Settings
 
@@ -199,7 +199,7 @@ A rule's pattern must:
   made so far, `refuse` refuses it.
 
 Core refuses a package whose rule breaks a limit, at install, with the reason. Phases, limits and
-matching are in [protocol.md](../reference/protocol.md#rules).
+matching are in [packages.md](../reference/packages.md#rules).
 
 ## Hooks
 
@@ -552,7 +552,7 @@ Core asks when a page shows the piece, waits up to 10 seconds, and keeps the ans
 `refresh_seconds` (60 by default, at least 5). Data that does not fit the shape is never drawn: the
 page shows "This piece sent bad data" with the reason, and the rest of the page works. A page of your
 package reads its own pieces' data through the page channel with `data.get` (`{"piece": "<id>"}`).
-Slots, sources, shapes and their limits are in [protocol.md](../reference/protocol.md#ui-pieces).
+Slots, sources, shapes and their limits are in [packages.md](../reference/packages.md#ui-pieces).
 
 ## Commands
 
@@ -624,7 +624,7 @@ err := sdk.Serve(sdk.Extension{
 
 People run commands as `pluxy <name>`, or `pluxy ext run <package> <command>` when the name is one of
 pluxy's own; `pluxy ext commands` lists them. Clients run them through the management API
-([management-api.md](../reference/management-api.md)).
+([management-api.md](../reference/management-api.md#packages)).
 
 ## Providers
 
@@ -780,7 +780,7 @@ from a registry, a registry URL or a GitHub release are checked for updates.
 
 List the release under `revoked` in the index, with a reason, and sign it again. Core disables an
 installed copy of a revoked release the next time it reads that index, and `pluxy ext list` says why
-([protocol.md](../reference/protocol.md#revocation)).
+([packages.md](../reference/packages.md#revocation)).
 
 ## What people see when they install it
 

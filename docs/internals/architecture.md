@@ -121,6 +121,18 @@ comes with, the daily update check when it is on, and the models.dev catalogue r
 A package with only data contributions, such as themes, has no program: core reads its
 contributions and starts nothing.
 
+### A package cannot hold up a request
+
+Rules, hooks and routers run in the path of every request, so each has a time budget and says what
+happens when it fails. One that fails 5 times within a minute is left out for 30 seconds, then tried
+once (`internal/breaker`, shared by all three). Core never waits for an observe hook or a listener:
+it queues a bounded number of calls and events and drops the rest.
+
+Core runs rules itself, on every byte of every body, so a rule's pattern must start with fixed
+characters. Core searches for those first, and a rule then costs by how often they appear, not by
+the size of the body. Install times each rule on text made of its fixed start and refuses a slow one
+(`internal/rules`).
+
 ### Rules every provider follows
 
 - Every upstream HTTP client, including login, token renewal and WebSocket handshakes, is built

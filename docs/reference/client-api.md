@@ -99,7 +99,7 @@ A request that fails before a reply starts gets the error its own format uses, w
 ```
 
 `result` is one of core's error codes, or `error`. `state` is the account's
-[health](management-api.md#health), or `paused`, `busy`, `skipped` (cut off by `max_attempts` or
+[health](management-api.md#account-health), or `paused`, `busy`, `skipped` (cut off by `max_attempts` or
 `max_accounts`), `quota_only`, `paid_usage` or `other_pool`. It never holds an upstream's words.
 
 `routing.explain=false` leaves out the `X-Pluxy-*` headers and the `pluxy` member.

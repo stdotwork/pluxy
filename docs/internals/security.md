@@ -116,6 +116,19 @@ plain `http://` through Tailscale. Plain `http://` counts as Tailscale only to a
 (`desktop/src-tauri/src/tailnet.rs`). Any other address in Tailscale's ranges is treated as a plain
 network's.
 
+### Opening the panel signed in
+
+The app opens the panel of the core it runs without asking for a key. It gets a code from
+`POST /panel/codes`, opens `/panel/#sign-in=<code>`, and the panel trades the code for core's local key,
+which it keeps for that tab only. The code is after `#`, so the browser never sends it in a request, and
+it works once, within a minute.
+
+- Core gives a code only to a call that uses its local key. The local key outlives a rotation of the
+  management key, so a management key must not be able to turn into it.
+- `POST /panel/sign-in` takes no key, so core checks the caller instead: it comes from a loopback
+  address, names a loopback `Host`, has core's own address as `Origin`, and its connection belongs to
+  the user core runs as (`panelSignInRefusal` in `internal/server/manage.go`).
+
 ## Who counts as this computer
 
 Some calls, and core's local key, work only from core's own computer. A call counts as local when it

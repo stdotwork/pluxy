@@ -166,4 +166,4 @@ To move to pluxy's own format later, start pluxy on its own config and run `plux
 | `state/setup.json` | When each setup was last imported, and how many rows each list had |
 
 The management API calls behind these commands are in
-[management-api.md](../reference/management-api.md#cliproxyapi-import-and-switch).
+[management-api.md](../reference/management-api.md#setup).

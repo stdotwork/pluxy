@@ -2,7 +2,7 @@
 
 How a home and its devices link, connect and keep in step. The user guide is
 [user/devices.md](../user/devices.md); the management API calls that drive linking are in
-[reference/management-api.md](../reference/management-api.md#devices-and-home-link). The code is in
+[reference/management-api.md](../reference/management-api.md#devices-and-network). The code is in
 `internal/link/` and `internal/core/link*.go`.
 
 ## Identities and secrets
@@ -105,7 +105,8 @@ IP addresses are shown as given.
 
 ### Finding homes
 
-`GET /link/homes` asks the [network methods](../reference/management-api.md#network) for online
+`GET /link/homes` asks the
+[network methods](../reference/management-api.md#devices-and-network) for online
 peers (at most 100), then at each one tries, at its name while the method says names resolve:
 `https` on 443 and 8443, plain `http` on 80 and 8080, then plain `http` on 7589 at its first address
 (IPv4 first). Each try dials the address the method gave, never through a proxy, follows no
@@ -154,7 +155,7 @@ while it has other devices or takes requests), so each unlinks at its next conne
 ## Leases
 
 While a device is linked, the home lends every sign-in it holds that is turned on and whose extension
-has the [`lease` operation](../reference/protocol.md). A lease carries the account's ID, public ID,
+has the [`lease` operation](../reference/protocol.md#lease). A lease carries the account's ID, public ID,
 labels, settings and routing fields, and a credential that makes calls only: an API key, or an
 access token without its refresh token. The home sends the whole set on connect and again whenever
 an account is added, changed, renewed, turned off or removed. It asks for a new lease 15 minutes

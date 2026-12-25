@@ -298,4 +298,4 @@ Settings, client keys and usage are not in the backup; the new home keeps its ow
 
 How linking works on the wire, and every file each side keeps, is in
 [internals/home-link.md](../internals/home-link.md). The management API calls behind these commands
-are in [management-api.md](../reference/management-api.md#devices-and-home-link).
+are in [management-api.md](../reference/management-api.md#devices-and-network).

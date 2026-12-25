@@ -24,6 +24,7 @@ New to pluxy? Start with the [quick start](../README.md#quick-start).
 - [Configuration](reference/config.md): the config file and environment variables
 - [Client API](reference/client-api.md): the endpoints coding tools call, reply headers and errors
 - [Management API](reference/management-api.md): the HTTP API the CLI, panel and app use
+- [Package format](reference/packages.md): the manifest, themes, rules, UI pieces and registries
 - [Extension protocol](reference/protocol.md): the wire protocol between core and extensions
 
 ## Building extensions
