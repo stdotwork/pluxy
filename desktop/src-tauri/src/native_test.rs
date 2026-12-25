@@ -853,7 +853,7 @@ fn run(app: &AppHandle) -> Result<(), String> {
     }
     log("main", probe(&main, &window_calls())?);
     main.eval(
-        "window.__TAURI_INTERNALS__.invoke('core_call', {method: 'GET', path: '/status', body: null})\
+        "window.__TAURI_INTERNALS__.invoke('connection_get').then((c) => window.__TAURI_INTERNALS__.invoke('core_call', {method: 'GET', path: '/status', body: null, core: c.connection}))\
          .then((r) => { window.__pluxyStatus = {status: r.status}; }, (e) => { window.__pluxyStatus = {error: String(e)}; })",
     )
     .map_err(|e| e.to_string())?;

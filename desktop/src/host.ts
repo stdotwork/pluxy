@@ -9,6 +9,8 @@ export type Mode = "managed" | "local" | "remote";
 export interface Connection {
   mode?: Mode;
   target?: string;
+  connection?: string;
+  other_core?: boolean;
   signed_in: boolean;
   local_key?: boolean;
   remembered: boolean;
@@ -98,6 +100,10 @@ export const canChooseFiles = () =>
   typeof navigator !== "undefined" &&
   /\bLinux\b/.test(navigator.userAgent) &&
   !/Android/.test(navigator.userAgent);
+export const coreAskAgain = async (c: Connection): Promise<Connection> => {
+  await invoke("core_call", { method: "GET", path: "/status", body: null, core: c.connection ?? null });
+  return connectionGet();
+};
 export const coreRestart = () => invoke<Connection>("core_restart");
 export const coreVersions = () => invoke<Versions>("core_versions");
 export const coreInstall = (version: string) => invoke<void>("core_install", { version });
@@ -112,6 +118,8 @@ export function sameCore(a: Connection, b: Connection): boolean {
   return (
     a.mode === b.mode &&
     a.target === b.target &&
+    a.connection === b.connection &&
+    Boolean(a.other_core) === Boolean(b.other_core) &&
     a.signed_in === b.signed_in &&
     Boolean(a.keyring_pending) === Boolean(b.keyring_pending)
   );
@@ -126,7 +134,10 @@ export function refreshKind(prev: Connection, next: Connection): RefreshKind {
 
 type EventMessage = { kind: "event"; event: unknown } | { kind: "ended"; why: string | null };
 
+export const usable = (c: Connection) => Boolean(c.target && c.signed_in && !c.other_core);
+
 export function coreEvents(
+  core: string | null,
   types: readonly string[],
   on: (event: CoreEvent) => void,
   ended: (why?: string) => void,
@@ -144,7 +155,7 @@ export function coreEvents(
     ended(message.why ?? undefined);
   };
   const close = (opened: number) => invoke<void>("core_events_close", { id: opened }).catch(() => {});
-  invoke<number>("core_events_open", { types: [...types], on: channel }).then(
+  invoke<number>("core_events_open", { types: [...types], core, on: channel }).then(
     (opened) => {
       id = opened;
       if (finished) close(opened);
@@ -197,7 +208,7 @@ export function appHost(
   current: () => boolean = () => true,
 ): Host {
   let signed = conn.signed_in;
-  const core = conn.target ?? null;
+  const core = conn.connection ?? null;
   const features = new Set<Feature>(["rotateManagementKey", "confirmsKeyReplacement"]);
   if (conn.mode === "local" || conn.mode === "remote") features.add("signOut");
   if (conn.mode === "managed") {
@@ -276,7 +287,7 @@ export function appHost(
           }
         : undefined,
     saveFile: (name, text) => invoke<string>("file_save", { name, text }),
-    events: coreEvents,
+    events: (types, on, ended) => coreEvents(core, types, on, ended),
   };
 }
 

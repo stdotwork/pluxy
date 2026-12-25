@@ -28,10 +28,12 @@ import {
   type Connection,
   connectionSet,
   coreAdopt,
+  coreAskAgain,
   coreRepair,
   coreRestart,
   coreStart,
   keyEntry,
+  viewDevice,
 } from "./host";
 
 function Option(props: {
@@ -223,11 +225,15 @@ export function NotRunningPane(props: {
           setProblem(plainReason("This management key was not accepted."));
         else if (result.status === "error") setProblem(plainError(result.connection.error, c.ca_file));
       } else {
-        const next = await (act === "restart"
-          ? coreRestart()
-          : act.startsWith("repair")
-            ? coreRepair()
-            : coreStart());
+        const next = await (act === "ask-again"
+          ? coreAskAgain(c)
+          : act === "device"
+            ? viewDevice()
+            : act === "restart"
+              ? coreRestart()
+              : act.startsWith("repair")
+                ? coreRepair()
+                : coreStart());
         if (next.error) setProblem(plainError(next.error, c.ca_file));
         props.onChange(next);
       }

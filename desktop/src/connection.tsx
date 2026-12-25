@@ -20,6 +20,7 @@ import {
   type Connection,
   connectionSet,
   coreAdopt,
+  coreAskAgain,
   coreInstall,
   coreRestart,
   coreRollback,
@@ -28,6 +29,7 @@ import {
   keyEntry,
   panelOpen,
   type Versions,
+  viewDevice,
 } from "./host";
 import { CoreStartRows } from "./startup";
 import { AppRows } from "./window";
@@ -135,7 +137,13 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
           setProblem(plainError("This management key was not accepted."));
         else if (result.status === "error") setProblem(plainError(result.connection.error, c.ca_file));
       } else {
-        const next = await (what === "restart" ? coreRestart() : coreStart());
+        const next = await (what === "ask-again"
+          ? coreAskAgain(c)
+          : what === "device"
+            ? viewDevice()
+            : what === "restart"
+              ? coreRestart()
+              : coreStart());
         if (next.error) setProblem(plainError(next.error, c.ca_file));
         props.onChange(next);
       }

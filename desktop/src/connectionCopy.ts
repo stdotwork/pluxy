@@ -1,5 +1,5 @@
 import { isLoopbackHost } from "../../ui/kit/loopback";
-import type { Connection, Mode } from "./host";
+import { type Connection, type Mode, usable } from "./host";
 
 export const FIRST = {
   heading: "Welcome to pluxy",
@@ -185,6 +185,11 @@ export const PANE = {
   cannotHere: "Cannot connect to pluxy on this computer",
   cannot: "Cannot connect to pluxy at {host}",
   managedSilent: "pluxy is not answering",
+  otherHere: "A different pluxy is running on this computer",
+  other: "A different pluxy answers at {host}",
+  otherAbout: "It is not the one this app was signed in to, so the app did not send it your management key.",
+  otherNext: "If you set pluxy up again there, sign in to the new one with its own key.",
+  otherHome: "Check your home's address on this computer's Devices page.",
   keyring: "Waiting for this computer's keyring…",
   keyringAbout:
     "The app keeps management keys there. If the keyring asks you to unlock it, answer it: the app goes on by itself.",
@@ -199,6 +204,8 @@ export type Act =
   | "start"
   | "start-now"
   | "restart"
+  | "ask-again"
+  | "device"
   | "adopt"
   | "key"
   | "connect"
@@ -210,6 +217,8 @@ export const ACTIONS: Record<Act, { label: string; busy?: string }> = {
   start: { label: "Start pluxy", busy: "Starting…" },
   "start-now": { label: "Start now", busy: "Starting…" },
   restart: { label: "Restart pluxy", busy: "Restarting…" },
+  "ask-again": { label: "Try again", busy: "Checking…" },
+  device: { label: "Show this computer", busy: "Switching…" },
   adopt: { label: "Use this program", busy: "Answer the confirmation window…" },
   key: { label: "Enter management key", busy: "Waiting for the key…" },
   connect: { label: "Connect to a pluxy that is already running" },
@@ -231,6 +240,7 @@ export interface Pane {
     | "signed-out"
     | "not-answering"
     | "cannot-connect"
+    | "other-core"
     | "keyring";
   tone: Tone;
   heading: string;
@@ -279,9 +289,25 @@ export function paneOf(c: Connection): Pane | undefined {
       lines: [PANE.keyringAbout],
       working: true,
     };
-  if (c.target && c.signed_in) return undefined;
+  if (usable(c)) return undefined;
+  if (c.other_core) return otherPane(c);
   if (c.mode === "managed") return managedPane(c);
   return connectedPane(c);
+}
+
+function otherPane(c: Connection): Pane {
+  const address = c.target ?? c.url;
+  const host = hostOf(address);
+  const home = c.home !== undefined;
+  return {
+    key: "other-core",
+    tone: "danger",
+    heading: c.mode === "local" || !host ? PANE.otherHere : fill(PANE.other, { host }),
+    lines: [PANE.otherAbout, home ? PANE.otherHome : PANE.otherNext],
+    mono: address,
+    primary: home ? "device" : c.mode === "managed" ? "restart" : "key",
+    secondary: "ask-again",
+  };
 }
 
 function repairPane(repair?: "settings" | "address"): Pane | undefined {

@@ -57,7 +57,7 @@ fn core(app: &AppHandle, method: &str, path: &str) -> Value {
     let _ = main_eval(
         app,
         &format!(
-            "(window.__pluxySetup = null, window.__TAURI_INTERNALS__.invoke('core_call', {{ method: {}, path: {}, body: null }}).then((r) => {{ window.__pluxySetup = r; }}, (e) => {{ window.__pluxySetup = {{ error: String(e) }}; }}), true)",
+            "(window.__pluxySetup = null, window.__TAURI_INTERNALS__.invoke('connection_get').then((c) => window.__TAURI_INTERNALS__.invoke('core_call', {{ method: {}, path: {}, body: null, core: c.connection }})).then((r) => {{ window.__pluxySetup = r; }}, (e) => {{ window.__pluxySetup = {{ error: String(e) }}; }}), true)",
             json!(method),
             json!(path)
         ),

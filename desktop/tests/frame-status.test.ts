@@ -153,3 +153,14 @@ test("not running: each reason has its own word, and a click opens Where pluxy r
     open,
   ]);
 });
+
+test("a different pluxy at the address is said in the status, not Connected", () => {
+  const s = connectionStatus({
+    ...base,
+    mode: "remote",
+    target: "https://box.example:8317",
+    signed_in: true,
+    other_core: true,
+  });
+  expect([s.state, s.word]).toEqual(["down", "Different pluxy"]);
+});

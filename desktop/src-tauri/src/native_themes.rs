@@ -176,7 +176,7 @@ fn paste(c: &mut Checks, app: &AppHandle) -> bool {
 fn stored(app: &AppHandle) -> Option<Value> {
     let _ = main_eval(
         app,
-        "(window.__pluxyThemes = null, window.__TAURI_INTERNALS__.invoke('core_call', { method: 'GET', path: '/themes', body: null }).then((r) => { window.__pluxyThemes = r; }, (e) => { window.__pluxyThemes = { error: String(e) }; }), true)",
+        "(window.__pluxyThemes = null, window.__TAURI_INTERNALS__.invoke('connection_get').then((c) => window.__TAURI_INTERNALS__.invoke('core_call', { method: 'GET', path: '/themes', body: null, core: c.connection })).then((r) => { window.__pluxyThemes = r; }, (e) => { window.__pluxyThemes = { error: String(e) }; }), true)",
     );
     within(10, || {
         main_eval(app, "window.__pluxyThemes").filter(|v| !v.is_null())

@@ -24,6 +24,7 @@ pub mod conn;
 #[cfg(native_stack)]
 mod core_aliases;
 mod core_events;
+mod core_identity;
 mod core_updates;
 pub mod cores;
 pub mod device;
@@ -122,6 +123,7 @@ pub const MAIN: &str = "main";
 struct App {
     startup: Mutex<(startup::Store, startup::Preferences)>,
     conn: Shared,
+    other_core: AtomicBool,
     core_change: Mutex<Option<core_updates::Pending>>,
     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     confirmations: Mutex<confirmation::Confirmations>,
@@ -228,6 +230,15 @@ fn settle_kept_key_after_window(app: &AppHandle) {
         show_keyring_notices(&app);
         let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
     });
+}
+
+fn follow_other_core(app: &AppHandle) {
+    let st = app.state::<App>();
+    let view = st.conn.read();
+    if st.other_core.swap(view.other_core, Ordering::SeqCst) != view.other_core {
+        show_status(app, &view);
+        let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+    }
 }
 
 fn background_waits(config: Option<&str>) -> String {
@@ -977,7 +988,7 @@ async fn core_call(
             "the management key is rotated only by the app itself: use Replace key in Settings › Access",
         ));
     }
-    let caller = match state.conn.grab().caller().for_core(core.as_deref()) {
+    let caller = match state.conn.grab().caller().for_page(core.as_deref()) {
         Ok(caller) => caller,
         Err(refused) => return Ok(refused),
     };
@@ -988,6 +999,9 @@ async fn core_call(
             caller.call_if_or_retry(&method, &path, body.as_ref(), if_match.as_deref(), || {
                 app.state::<App>().conn.grab().caller()
             });
+        if reply.status == 0 || reply.status == 401 {
+            follow_other_core(&app);
+        }
         if reply.status == 200 && method.eq_ignore_ascii_case("PATCH") && path == "/settings" {
             if let Some(body) = reply.body.as_ref() {
                 let pending = body
@@ -1078,10 +1092,10 @@ async fn core_upload(
     let core = request
         .headers()
         .get("x-pluxy-core")
-        .map(|v| v.to_str().map_err(|_| "the core's address is not text"))
+        .map(|v| v.to_str().map_err(|_| "the connection's ID is not text"))
         .transpose()?;
     let data = data.clone();
-    let caller = match state.conn.grab().caller().for_core(core) {
+    let caller = match state.conn.grab().caller().for_page(core) {
         Ok(caller) => caller,
         Err(refused) => return Ok(refused),
     };
@@ -1098,11 +1112,17 @@ fn core_events_open(
     webview: Webview,
     state: tauri::State<'_, App>,
     types: Vec<String>,
+    core: Option<String>,
     on: tauri::ipc::Channel<core_events::EventMessage>,
 ) -> Result<u64, String> {
     trusted(&webview)?;
     let path = core_events::event_path(&types)?;
-    let caller = state.conn.grab().caller();
+    let caller = state
+        .conn
+        .grab()
+        .caller()
+        .for_page(core.as_deref())
+        .map_err(|_| conn::CORE_CHANGED.to_string())?;
     let (id, stop) = core_events::register_event_stream();
     let app = webview.app_handle().clone();
     let spawned = std::thread::Builder::new()
@@ -1122,6 +1142,7 @@ fn core_events_open(
                     return;
                 }
                 (Err(reply), _) => {
+                    follow_other_core(&app);
                     let why = Some(core_events::ended_by_status(reply.status));
                     if !stop.load(Ordering::SeqCst) {
                         let _ = on.send(core_events::EventMessage::Ended { why });
@@ -3466,6 +3487,7 @@ pub fn run() {
             app.manage(App {
                 startup: Mutex::new((startup_store, preferences)),
                 conn: Shared::new(conn),
+                other_core: AtomicBool::new(false),
                 core_change: Mutex::new(None),
                 #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
                 confirmations: Mutex::new(confirmations),

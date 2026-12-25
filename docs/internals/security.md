@@ -125,6 +125,26 @@ plain `http://` through Tailscale. Plain `http://` counts as Tailscale only to a
 (`desktop/src-tauri/src/tailnet.rs`). Any other address in Tailscale's ranges is treated as a plain
 network's.
 
+### Which pluxy gets the key
+
+An address can pass to another pluxy: the server was set up again, or the address moved. So every new
+connection the app opens to a core first asks it `GET /.well-known/pluxy`, on that same connection and
+without a key (`desktop/src-tauri/src/core_identity.rs`). When the core ID is not the one that accepted
+the key, the app closes the connection, sends nothing and says that a different pluxy answers there.
+Calls, uploads, event streams, key rotation and the home's pages all go through this check. The app
+keeps the core ID in `connection.json`. For a key kept by an older app, it notes the ID of the core
+that accepts it next.
+
+- The core ID is public. The check catches a different pluxy, not one built to pass for yours. Against
+  that, use `https://` or Tailscale.
+- A proxy that closes the connection after each reply leaves nothing to check on, so the app asks and
+  then opens a second connection at once.
+- A pluxy too old to name its core ID is used without the check.
+
+A page names the connection it was made for on every call, upload and event stream. The connection's ID
+(`connection` in the app's connection view) changes when the app signs in to another core, also at the
+same address. The Rust side answers 409 `core_changed` to a call made for any other connection.
+
 ### Opening the panel signed in
 
 The app and `pluxy panel` open the panel of the core on this computer without asking for a key. They get

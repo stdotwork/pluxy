@@ -309,7 +309,7 @@ impl Drop for ReadOnly {
 
 const REFUSALS: &str = r#"(async () => {
   const inv = window.__TAURI_INTERNALS__.invoke;
-  const call = (method, path) => inv('core_call', {method, path, body: null}).catch((e) => ({ipc_error: String(e)}));
+  const call = (method, path) => inv('connection_get').then((c) => inv('core_call', {method, path, body: null, core: c.connection})).catch((e) => ({ipc_error: String(e)}));
   const out = {variants: {}};
   out.plain = await call('POST', '/management-key/rotate');
   for (const path of ['/management-key/%72otate', '/%6Danagement-key/rotate', '/Management-Key/rotate/', '/management-key/rotate?x=1', '//management-key/rotate'])
