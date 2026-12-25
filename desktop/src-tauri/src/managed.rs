@@ -441,7 +441,6 @@ pub fn listen_addr(path: &Path) -> Result<SocketAddr, String> {
     }
 }
 
-#[cfg(unix)]
 pub(crate) const PORT_TAKEN: &str = "in use by another program";
 
 fn bind(addr: SocketAddr) -> Result<TcpListener, String> {
