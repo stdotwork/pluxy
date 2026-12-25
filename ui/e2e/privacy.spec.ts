@@ -137,6 +137,10 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await expectMasked(page);
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await accountRow(page, EMAIL_ID).getByRole("link", { name: EMAIL_MASKED, exact: true }).click();
+  const beside = page.getByRole("complementary", { name: `Details: ${EMAIL_MASKED}` });
+  await expect(beside).toBeVisible();
+  await expectMasked(page);
+  await beside.getByRole("link", { name: "All settings", exact: true }).click();
   await expect(pageTitle(page)).toHaveText(EMAIL_MASKED);
   await expectMasked(page);
   await page.locator('[data-part="account-more"] summary').click();

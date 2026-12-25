@@ -11,6 +11,7 @@ import { clockText } from "../time";
 import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
 import { CommandLine } from "./addComputer";
 import { type Computer, flowsOf, isOwnRow, type Network, type ProviderNode, toolsOf } from "./computers";
+import { Panel, Section } from "./detailPane";
 import { MissingProviders } from "./deviceProviders";
 import type { LentRow } from "./devices.helpers";
 import { count, HereTag, Hours, providerAccounts, StateLine } from "./devicesMap";
@@ -18,8 +19,6 @@ import { runningFor, slug, useSeconds } from "./requestsRunning";
 import { ToolMark } from "./tools";
 
 const t = strings("devicePanel", {
-  details: "Details: {name}",
-  close: "Close details",
   back: "Back to the map",
   home: "Home",
   online: "Online",
@@ -78,61 +77,6 @@ const t = strings("devicePanel", {
   notLent: "Stays here",
   notLentWhy: "Stays here: {why}",
 });
-
-export function Panel(props: {
-  name: string;
-  close: () => void;
-  head: ComponentChildren;
-  children: ComponentChildren;
-}) {
-  const pane = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const at = pane.current;
-    const map = at?.parentElement?.querySelector<HTMLElement>(".devices-overview");
-    if (at && map && map.getClientRects().length === 0) {
-      at.focus({ preventScroll: true });
-      at.scrollIntoView?.({ block: "start" });
-    }
-  }, []);
-  return (
-    <aside
-      class="dpane"
-      data-part="detail"
-      aria-label={t("details", { name: props.name })}
-      tabIndex={-1}
-      ref={pane}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.defaultPrevented) return;
-        if (e.target instanceof Element && e.target.closest("dialog")) return;
-        e.preventDefault();
-        props.close();
-      }}
-    >
-      <div class="dpane-back">
-        <Button variant="ghost" icon="arrowLeft" onClick={props.close}>
-          {t("back")}
-        </Button>
-      </div>
-      <header class="dpane-head">
-        <div class="dpane-title">{props.head}</div>
-        <Button variant="ghost" size="small" icon="close" label={t("close")} onClick={props.close} />
-      </header>
-      {props.children}
-    </aside>
-  );
-}
-
-export function Section(props: { title: string; end?: ComponentChildren; children: ComponentChildren }) {
-  return (
-    <section class="dpane-section" aria-label={props.title}>
-      <header>
-        <h3>{props.title}</h3>
-        {props.end}
-      </header>
-      {props.children}
-    </section>
-  );
-}
 
 function useAct(reload: () => void) {
   const { unauthorized } = useKit();
@@ -471,6 +415,7 @@ export function ComputerPanel(props: {
   }
   return (
     <Panel
+      back={t("back")}
       name={c.shown}
       close={props.close}
       head={
@@ -530,6 +475,7 @@ export function ProviderPanel(props: {
   const most = Math.max(1, ...users.map((u) => u.flow.requests));
   return (
     <Panel
+      back={t("back")}
       name={providerName(node.id)}
       close={props.close}
       head={

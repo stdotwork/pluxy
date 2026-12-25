@@ -205,8 +205,8 @@ export function DevicesPage() {
             {waiting && <Waiting link={view.link} reload={state.reload} />}
             {linked && <HomeTrouble link={view.link} reload={state.reload} notTold={setNotTold} />}
             {linked && address.pick !== HERE && <LacksHere network={network} reload={state.reload} />}
-            <div class="devices-split" data-open={address.pick !== undefined ? "" : undefined}>
-              <div class="devices-overview" ref={map}>
+            <div class="devices-split dsplit" data-open={address.pick !== undefined ? "" : undefined}>
+              <div class="devices-overview dsplit-main" ref={map}>
                 <Overview network={network} linked={linked} />
                 <DevicesMap
                   network={network}
