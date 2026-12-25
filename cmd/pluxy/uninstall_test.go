@@ -34,6 +34,7 @@ type fakeCore struct {
 	calls     []string
 	packages  []string
 	refuse    map[string]string
+	filesGone bool
 	stoppable bool
 	addons    map[string]string
 }
@@ -93,9 +94,13 @@ func (f *fakeCore) handler() http.Handler {
 			f.mu.Lock()
 			f.packages = slices.DeleteFunc(f.packages, func(id string) bool { return id == f.addons[tool] })
 			f.mu.Unlock()
+			files := []management.ClientConnectionFile{{Path: "~/." + tool + "/settings.json", Change: management.ClientFileRestored}}
+			if f.filesGone {
+				files = nil
+			}
 			json.NewEncoder(w).Encode(management.ClientConnection{
 				Client: management.SetupClient{ID: tool, Name: tool},
-				Files:  []management.ClientConnectionFile{{Path: "~/." + tool + "/settings.json", Change: management.ClientFileRestored}},
+				Files:  files,
 			})
 		case r.Method == http.MethodPost && path == "/stop":
 			w.WriteHeader(http.StatusAccepted)
@@ -248,6 +253,16 @@ func TestUninstallTakesEverythingOut(t *testing.T) {
 			t.Fatalf("core calls not in order, %q missing or early:\n%s", c, calls)
 		}
 		last = i
+	}
+}
+
+func TestUninstallSaysWhenAToolsFilesWereGone(t *testing.T) {
+	noService(t)
+	f, config := runningCore(t, "")
+	f.filesGone = true
+	code, out, errOut := runUninstallCLI(t, "", false, "--config", config, "--yes")
+	if code != exitOK || !strings.Contains(out, "Disconnected Claude Code: the files pluxy changed are gone, so there was nothing to put back") {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
 	}
 }
 

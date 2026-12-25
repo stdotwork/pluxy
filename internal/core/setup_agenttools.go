@@ -25,6 +25,7 @@ import (
 const (
 	opAgentToolsApply = "agent-tools-apply"
 	opAgentToolsClear = "agent-tools-clear"
+	agentToolsSet     = "agent-tools"
 )
 
 var agentToolClients = []string{"claude-code", "codex", "opencode", "pi", "gemini-cli", "kilo"}
@@ -152,6 +153,9 @@ func (c *Core) clearAgentTools(ctx context.Context, prog *host.AppTool, name str
 	}
 	out, err := callAgentTools(ctx, prog, opAgentToolsClear, map[string]any{})
 	if err != nil {
+		if files, statusErr := filesChangedBy(ctx, prog); statusErr == nil && !anyLeft(files.agentTools) {
+			return nil, nil
+		}
 		return nil, fileError(err)
 	}
 	home := userHomeDir()

@@ -388,6 +388,53 @@ func previewMaking(ctx context.Context, tool *host.AppTool, input map[string]any
 	return previewTool(ctx, tool, input)
 }
 
+type changedFiles struct{ settings, agentTools []string }
+
+func filesChangedBy(ctx context.Context, tool *host.AppTool) (changedFiles, error) {
+	raw, err := tool.Call(ctx, "status", map[string]any{}, nil)
+	if err != nil {
+		return changedFiles{}, err
+	}
+	var status struct {
+		Sets map[string]struct {
+			Targets []toolTarget `json:"targets"`
+		} `json:"sets"`
+	}
+	if err := json.Unmarshal(raw, &status); err != nil {
+		return changedFiles{}, fmt.Errorf("%s gave a status pluxy cannot read: %v", tool.ID, err)
+	}
+	var files changedFiles
+	for set, s := range status.Sets {
+		for _, t := range s.Targets {
+			if set == agentToolsSet {
+				files.agentTools = append(files.agentTools, t.Target)
+			} else {
+				files.settings = append(files.settings, t.Target)
+			}
+		}
+	}
+	return files, nil
+}
+
+func anyLeft(files []string) bool {
+	return slices.ContainsFunc(files, func(f string) bool {
+		_, err := os.Lstat(f)
+		return !errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+func settingsGone(ctx context.Context, tool *host.AppTool, p toolPreview, previewErr error) bool {
+	var now toolSettings
+	if previewErr == nil && (json.Unmarshal(p.readBack(), &now) != nil || now.State != stateNotConfigured) {
+		return false
+	}
+	files, err := filesChangedBy(ctx, tool)
+	if err != nil || anyLeft(files.settings) {
+		return false
+	}
+	return len(files.settings) > 0 || foldersMissing(tool, previewErr) || p.CreateFolder != nil
+}
+
 type toolTarget struct {
 	Target string  `json:"target"`
 	SHA256 *string `json:"sha256"`
@@ -783,20 +830,28 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 			return management.ClientConnection{}, err
 		}
 	}
-	p, err := previewTool(ctx, prog, map[string]any{"base_url": baseURL})
-	if err != nil {
-		return management.ClientConnection{}, fileError(err)
+	var out toolOutcome
+	input := map[string]any{"base_url": baseURL}
+	p, err := previewTool(ctx, prog, input)
+	gone := (err != nil || !p.Applied) && settingsGone(ctx, prog, p, err)
+	if err != nil && !gone {
+		p, err = previewMaking(ctx, prog, input)
 	}
-	if !p.Applied && !p.CanUndo {
+	switch {
+	case gone:
+		p = toolPreview{}
+	case err != nil:
+		return management.ClientConnection{}, fileError(err)
+	case !p.Applied && !p.CanUndo:
 		err := c.forgetConnect(id, client.Name)
 		c.publishClientChanged(c.clientNow(ctx, id, home, coreAddress(listen, tlsEnable)))
 		return management.ClientConnection{}, err
+	default:
+		if out, err = callTool(ctx, prog, "clear", map[string]any{"targets": p.Targets}, nil); err != nil {
+			return management.ClientConnection{}, fileError(err)
+		}
 	}
-	out, err := callTool(ctx, prog, "clear", map[string]any{"targets": p.Targets}, nil)
-	if err != nil {
-		return management.ClientConnection{}, fileError(err)
-	}
-	reply := management.ClientConnection{}
+	reply := management.ClientConnection{Files: []management.ClientConnectionFile{}}
 	for i, t := range p.Targets {
 		change := management.ClientFileUnchanged
 		if slices.Contains(out.Changed, t.Target) {

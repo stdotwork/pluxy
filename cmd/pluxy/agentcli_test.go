@@ -277,7 +277,7 @@ func TestAgentToolsReachCoreOnlyWhenAsked(t *testing.T) {
 	mustContain(t, "tool disconnect of agent tools alone", out, "~/.claude.json: removed", "agent tools are out of Claude Code", "still point at pluxy")
 	reply = `{"client":{"id":"claude-code","name":"Claude Code","state":"not-configured","agent_tools":"off"},"files":[]}`
 	out, _, _, _ = runRecording(t, reply, "tool", "disconnect", "claude-code")
-	mustContain(t, "tool disconnect", out, "Disconnected Claude Code.")
+	mustContain(t, "tool disconnect", out, "Disconnected Claude Code.", "are gone, so there was nothing to put back")
 	_, errOut, code, got = runRecording(t, `{}`, "tool", "agent-tools", "codex", "maybe")
 	if code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "on or off") {
 		t.Errorf("tool agent-tools maybe: exit %d, stderr %q, calls %+v", code, errOut, got)

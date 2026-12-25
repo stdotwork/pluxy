@@ -157,6 +157,22 @@ fn a_missing_folder_is_made_private_with_the_folders_above_it_and_left_alone_onc
 }
 
 #[test]
+fn a_folder_made_for_a_call_goes_with_it_and_one_that_was_there_stays() {
+    let base = std::env::temp_dir().join(format!("setup-with-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let folder = base.join("tool");
+    assert!(with_folder(&folder, || Ok(folder.is_dir())).unwrap());
+    assert!(!folder.exists());
+    with_folder(&folder, || Err::<(), _>(Error::internal("failed"))).unwrap_err();
+    assert!(!folder.exists());
+    std::fs::create_dir(&folder).unwrap();
+    with_folder(&folder, || Ok(())).unwrap();
+    assert!(folder.exists());
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
 fn a_missing_folder_is_not_found_and_a_present_one_is_not() {
     let base = std::env::temp_dir().join(format!("setup-require-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);

@@ -1018,6 +1018,27 @@ fn a_retargeted_link_leaves_a_way_back() {
 }
 
 #[test]
+fn a_set_whose_file_is_gone_does_not_keep_the_next_apply_from_another_file() {
+    let t = Tmp::new();
+    let old = t.put("one/old.json", "{}\n");
+    let new = t.at("one/new.json");
+    let (mem, data) = (Mem::default(), t.at("data"));
+    std::fs::create_dir(&data).unwrap();
+    let tx = Transactions::new(&mem, &data);
+    let v = values(json!({"m": 1}));
+    let p = pins(&tx, "s", &[Selection::File(old.clone())]);
+    tx.apply("s", &p, &v, &Json, &mut none).unwrap();
+    std::fs::remove_file(&old).unwrap();
+    let sel = [Selection::File(new.clone())];
+    let p = pins(&tx, "s", &sel);
+    tx.apply("s", &p, &v, &Json, &mut none).unwrap();
+    assert_eq!(read(&new).unwrap(), "{\n  \"m\": 1\n}\n");
+    tx.clear("s", &pins(&tx, "s", &sel), &Json, &mut none)
+        .unwrap();
+    assert_eq!((read(&old), read(&new)), (None, None));
+}
+
+#[test]
 fn temporary_files_are_private_and_reconcile_removes_them() {
     let t = Tmp::new();
     let (a, _, mem, data) = two(&t);

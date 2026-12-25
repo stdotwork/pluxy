@@ -379,6 +379,10 @@ func (u *uninstaller) disconnect(tools []management.SetupClient) error {
 			failed = append(failed, name)
 			continue
 		}
+		if len(r.Files) == 0 {
+			u.did("Disconnected %s: the files pluxy changed are gone, so there was nothing to put back", name)
+			continue
+		}
 		var files []string
 		for _, f := range r.Files {
 			files = append(files, f.Path+" "+f.Change)

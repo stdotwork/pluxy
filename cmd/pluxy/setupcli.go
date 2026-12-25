@@ -528,6 +528,9 @@ func runClientConnect(x *invocation, verb string) error {
 			return
 		}
 		x.printf("Disconnected %s.\n", name)
+		if len(r.Files) == 0 {
+			x.printf("The files pluxy changed are gone, so there was nothing to put back.\n")
+		}
 		if includesCodex(r.Client) {
 			x.printf("%s\n", codexServerNote)
 		}

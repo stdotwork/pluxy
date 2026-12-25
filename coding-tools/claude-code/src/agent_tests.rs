@@ -133,6 +133,24 @@ fn a_user_file_apply_made_goes_again_and_a_server_of_the_same_name_comes_back() 
 }
 
 #[test]
+fn clear_with_claude_codes_folder_gone_puts_the_user_file_back_and_leaves_no_folder() {
+    let (home, data) = home("folder-gone");
+    let (folder, user) = (home.join(".claude"), home.join(".claude.json"));
+    std::fs::write(folder.join("settings.json"), SETTINGS).unwrap();
+    std::fs::write(&user, USER).unwrap();
+    let vault = Mem::default();
+    apply(&vault, data.clone(), &input(), base(&home)).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    let out = clear(&vault, data.clone(), base(&home)).unwrap();
+    assert_eq!(out["outcome"], "cleared", "{out}");
+    assert_eq!(read(&user).as_deref(), Some(USER));
+    assert!(!folder.exists());
+    let out = clear(&vault, data, base(&home)).unwrap();
+    assert_eq!(out["outcome"], "unchanged", "{out}");
+    assert!(!folder.exists());
+}
+
+#[test]
 fn the_user_file_is_where_claude_code_reads_it() {
     let (home, _) = home("where");
     let [settings, user] = files(&base(&home)).unwrap();

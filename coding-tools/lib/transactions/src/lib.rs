@@ -198,7 +198,9 @@ fn stale(rec: &Value) -> bool {
         let Some(selection) = backups::selection_of(t) else {
             return true;
         };
-        Target::resolve(&selection).map_or(true, |now| json!(now.pin.target) != t["target"])
+        Target::resolve(&selection).map_or(true, |now| {
+            now.pin.sha256.is_none() || json!(now.pin.target) != t["target"]
+        })
     })
 }
 
