@@ -21,6 +21,7 @@ const t = strings("extensions.catalog", {
   "group.commands": "Commands",
   "group.themes": "Themes",
   "group.tools": "Coding tools",
+  "group.other": "Other",
   "slot.home.card": "Home",
   "slot.account.detail": "Account pages",
   "slot.account.glance": "Accounts",
@@ -505,6 +506,28 @@ export function sections(entries: readonly Entry[]): Sections {
     installed: installed.sort(byTitle),
     available: entries.filter((e) => !e.installed).sort(byTrustThenTitle),
   };
+}
+
+export type ShelfId = KindGroup | "other";
+
+export interface Shelf {
+  id: ShelfId;
+  entries: Entry[];
+}
+
+export const shelfLabel = (id: ShelfId): string => (id === "other" ? t("group.other") : groupLabel(id));
+
+export function shelves(entries: readonly Entry[]): Shelf[] {
+  const byShelf = new Map<ShelfId, Entry[]>();
+  for (const e of entries) {
+    const id: ShelfId = groupsOf(e.kinds)[0] ?? "other";
+    byShelf.set(id, [...(byShelf.get(id) ?? []), e]);
+  }
+  const order: ShelfId[] = [...KIND_GROUPS, "other"];
+  return order.flatMap((id) => {
+    const found = byShelf.get(id);
+    return found ? [{ id, entries: found }] : [];
+  });
 }
 
 export function presentGroups(entries: readonly Entry[]): KindGroup[] {

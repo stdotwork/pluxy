@@ -1,0 +1,104 @@
+# Designing pluxy's UI
+
+The rules every page in the kit follows, in the web panel and the desktop app, so the product reads
+as one thing. Each rule has its reason; when a case is not covered, follow the reason. When a page
+breaks a rule, change the page. When a rule is wrong, change it here first, in the same change.
+
+The aim is calm and precise, like T3 Code and Linear, for people who do not know what most of the
+terms mean, with themes controlling as much of the look as possible.
+
+## Say less
+
+1. **No taglines, helper sentences or secondary labels.** If a screen needs a sentence to make sense,
+   change the layout, the label or the order until it doesn't. A sentence nobody reads twice is noise
+   on every later visit.
+2. **One short line where words are needed.** Errors, empty states, and a choice whose effect a label
+   cannot say. Put rarely needed explanations behind a `(?)` tooltip or in the docs, not on the page.
+3. **Say a fact once per screen.** No summary line that repeats the list under it, no banner that
+   repeats a row, no count beside a list that shows its own length.
+4. **Labels are nouns or verbs a person uses.** "Sign in again", not "Re-authenticate the
+   credential". Terms follow `tests/terms.md`.
+
+## Show less
+
+5. **One way to show each kind of thing.** Quota is always the kit `Meter`; an account is always the
+   kit account row; a status is always a dot and a word. A page never draws its own version.
+6. **At most one badge per row.** The plan pill is the badge. Status is a dot and a word in the row,
+   not a chip. "Comes with pluxy", "AI service", "On" and similar chips are cut; group or filter by
+   them instead.
+7. **No alternative layouts or view switches** unless people really use both. A switch moves a
+   decision we should make onto every person.
+8. **One Refresh, always in the same place.** Every page that shows what core holds has it at the right
+   end of the header (left of Close in Settings), and `R` and the command palette do the same thing. It
+   reads everything on the page again where it stands: scroll, search, filters and open details stay,
+   and a read that fails keeps the last data. What could not be read is named under the header, in
+   view however far the page is scrolled, with Try again, until it is read or the page is left. An
+   account whose quota could not be read says so in its row, with the time of the numbers shown.
+   The notice names three of each kind and opens to the rest, the first line and Try again always in
+   reach; it closes again when a new Refresh starts, and keyboard focus stays in it, or goes to
+   Refresh when it goes. It is the only warning about what it names. Accounts that never answer do not
+   keep the others from being read: a provider with several in a row that never answer is left for
+   that Refresh, and all reading stops once pluxy itself does not answer. A page never draws its own
+   Refresh button. Pages still poll and follow core's events, so the age of the data shows only once
+   its oldest part is over two minutes old. Pages that only change settings have no Refresh.
+9. **Colour is for information.** The page is neutral; the one accent marks the main action; green,
+   amber and red appear only on something that needs the person. Provider colour lives in the
+   provider mark only.
+
+## Scales
+
+Use these values only. They live as tokens in `kit/theme/contract.ts`; themes change the values,
+pages use the names.
+
+- **Type:** 12 (meta: times, counts, captions), 13 (secondary text, table cells, nav), 14 (body, row
+  titles), 15 semibold (page and section titles), 24 semibold tabular (key figures). Weights 400, 500
+  for row titles and labels, 600 for titles and figures. Numbers are always `tabular-nums`; mono only
+  for model IDs, keys, paths and code.
+- **Space:** 4, 8, 12, 16, 24, 32, 48. Inside a row 8–12; between rows a hairline, no gap; between
+  sections 24 (32 on wide pages); page padding 24 (16 on phones).
+- **Colour roles a page uses:** text, muted text, hairline, surface, accent. Plus status (ok, warn,
+  danger) only on a status. No gradients, glows or sheens outside the brand mark and plan tiers.
+- **Shape:** controls 8, cards 12, dialogs 16; hairline borders, no shadows on cards.
+- **Widths:** wide pages 1200, reading pages 720. Lists use the full card width; text never runs wider
+  than 65ch.
+
+## Components
+
+- **Page:** a header (icon, title, actions on the right, Refresh last) and sections. A section is a 15 px title and
+  its content; a trailing link if the full view lives elsewhere.
+- **List:** one card, rows split by hairlines, 44–52 px rows, hover tint, the whole row is the link.
+  Identity first (mark, name, plan), facts in fixed columns, actions last. A list that grows by itself
+  holds still while it is scrolled: new rows wait behind one “3 new” button. The same thing repeated
+  is one row with “×3”, which opens into the single ones.
+- **Details of a row:** the address names the row that is open. Opening it adds one step back, moving
+  between rows adds none, and Back closes it onto the same filters, rows, scroll and focus at any
+  width. Coming back from another page or from Settings finds it still open.
+- **Account in use:** “In use” and “Next” come only from requests core reports and its own route answer. When
+  core's answer leaves it open, or a service has one account, say neither.
+- **Meter:** a 6 px bar filled with what is left, and under it “19% left” and “resets Mon”. The number never
+  stands without “left”, nor the time without “resets”. The limit's name is beside the bar on an account's page,
+  in the column heading in a table, and otherwise before “resets”: “Weekly resets Mon”. Fill is neutral; amber
+  under 20 %, red under 5 % (theme tokens `meter.mid-below`, `meter.low-below`); “Not read” over a hatched bar
+  when unread. An empty bar only means none left. No pace ticks, segments or legends.
+  Quota shows what the provider reports: never an estimate of when it will run out.
+- **Settings:** grouped rows; the label on the left, the control on the right, no description unless
+  the label cannot say what the control does.
+- **Empty and error states:** one line and one action.
+
+## Motion
+
+Motion follows Emil Kowalski's rules ([emilkowalski/skills](https://github.com/emilkowalski/skills)):
+
+- No animation on keyboard-started actions or anything seen many times a day (palette, navigation,
+  list updates, tab switches).
+- Overlays enter with `ease-out` under 200 ms from `scale(0.97)` and opacity, origin at the trigger;
+  dialogs stay centred. Exits are faster than entrances.
+- Buttons press to `scale(0.97)`. Hover effects only under `(hover: hover) and (pointer: fine)`.
+- `prefers-reduced-motion` keeps opacity, drops movement.
+
+## Checking a page
+
+Before calling a page done: look at it at 1440 and 390 wide, light and dark, with the demo, pool and
+first-run cores (`ui/README.md`, "A core to look at"); feed it worst-case data (long names, zero, one,
+hundreds); tab through it with the keyboard only; and read it top to bottom asking what each element
+tells the person that nothing else on the screen already does. Remove what doesn't answer.

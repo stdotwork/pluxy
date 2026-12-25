@@ -135,7 +135,7 @@ class BodyTest(unittest.TestCase):
 
 class DocsOnlyTest(unittest.TestCase):
     def test_docs_only(self):
-        self.assertTrue(pc.docs_only(["docs/ci.md", "docs/design/product.md", "README.md", "ui/README.md", "AGENTS.md"]))
+        self.assertTrue(pc.docs_only(["docs/operations/ci.md", "docs/internals/architecture.md", "README.md", "ui/README.md", "AGENTS.md"]))
 
     def test_nested_product_readmes_are_docs(self):
         self.assertTrue(pc.docs_only(["coding-tools/agent-usage/README.md", "sdk/protocol/testdata/app-manifests/README.md"]))
@@ -147,10 +147,10 @@ class DocsOnlyTest(unittest.TestCase):
         self.assertFalse(pc.docs_only([".github/scripts/README.md"]))
 
     def test_code_is_not_docs(self):
-        self.assertFalse(pc.docs_only(["docs/ci.md", "internal/cred/store.go"]))
+        self.assertFalse(pc.docs_only(["docs/operations/ci.md", "internal/cred/store.go"]))
 
     def test_workflow_is_not_docs(self):
-        self.assertFalse(pc.docs_only(["docs/ci.md", ".github/workflows/ci.yml"]))
+        self.assertFalse(pc.docs_only(["docs/operations/ci.md", ".github/workflows/ci.yml"]))
 
     def test_markdown_that_tests_read_is_not_docs(self):
         self.assertFalse(pc.docs_only(["ui/tests/terms.md"]))
@@ -187,7 +187,7 @@ class ReviewTest(unittest.TestCase):
         self.assertNotEqual(pc.review_problems(["sdk/protocol/frame.go"], ["full-ci", "bug"], RISKY_LIST), [])
 
     def test_no_risky_file_passes(self):
-        self.assertEqual(pc.review_problems(["internal/usage/usage.go", "docs/ci.md"], [], RISKY_LIST), [])
+        self.assertEqual(pc.review_problems(["internal/usage/usage.go", "docs/operations/ci.md"], [], RISKY_LIST), [])
 
     def test_test_files_are_excluded(self):
         self.assertEqual(pc.review_problems(["sdk/protocol/frame_test.go", "internal/server/server_test.go"], [], RISKY_LIST), [])
@@ -240,7 +240,7 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(self.run_command("body", ["internal/cred/store.go"], PR_BODY=GOOD).returncode, 0)
 
     def test_body_command_skips_docs_only_changes(self):
-        done = self.run_command("body", ["docs/ci.md"], PR_BODY="no headings at all")
+        done = self.run_command("body", ["docs/operations/ci.md"], PR_BODY="no headings at all")
         self.assertEqual(done.returncode, 0)
 
     def test_body_command_fails_on_a_missing_body(self):
@@ -271,7 +271,7 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(self.run_command("review", files, PR_LABELS=json.dumps(["review-passed"])).returncode, 0)
 
     def test_review_command_passes_when_nothing_is_risky(self):
-        self.assertEqual(self.run_command("review", ["docs/ci.md"], PR_LABELS="[]").returncode, 0)
+        self.assertEqual(self.run_command("review", ["docs/operations/ci.md"], PR_LABELS="[]").returncode, 0)
 
 
 if __name__ == "__main__":

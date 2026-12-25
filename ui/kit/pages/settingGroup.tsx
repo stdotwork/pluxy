@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
+import { Info } from "../base/info";
 import { Icon } from "../icons";
 import { SettingsSearchContext } from "../parts";
 import { strings } from "../strings";
@@ -9,11 +10,17 @@ const t = strings("settingGroup", {
   none: "No setting matches that.",
 });
 
-export function SettingsColumn(props: { children: ComponentChildren; class?: string; search?: boolean }) {
+export function SettingsColumn(props: {
+  children: ComponentChildren;
+  class?: string;
+  search?: boolean;
+  width?: "reading" | "full";
+}) {
   return (
     <div
       class={props.class ? `settings-column ${props.class}` : "settings-column"}
       data-part="settings-column"
+      data-width={props.width ?? "reading"}
     >
       {props.search ? <SettingsSearchScope>{props.children}</SettingsSearchScope> : props.children}
     </div>
@@ -56,11 +63,16 @@ export function SettingGroup(props: {
     <section class="setting-group" data-part="settings-section" id={props.id} aria-label={props.title}>
       {(props.title || props.actions) && (
         <header class="setting-group-head">
-          {props.title && <h2>{props.title}</h2>}
+          {props.title && (
+            <h2>
+              {props.title}
+              {props.about && <Info label={props.title}>{props.about}</Info>}
+            </h2>
+          )}
           {props.actions && <div class="actions">{props.actions}</div>}
         </header>
       )}
-      {props.about && <p class="setting-group-about">{props.about}</p>}
+      {props.about && !props.title && <p class="setting-group-about">{props.about}</p>}
       {props.card === false ? (
         <div class="setting-group-body">{props.children}</div>
       ) : (

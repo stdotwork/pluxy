@@ -19,6 +19,7 @@ const (
 	EventPiecesChanged   = protocol.EventPiecesChanged
 	EventPackageLog      = "package.log"
 	EventDevicesChanged  = "devices.changed"
+	EventDeviceAsked     = "device.asked"
 	EventLinkChanged     = "link.changed"
 	EventClientChanged   = "client.changed"
 )

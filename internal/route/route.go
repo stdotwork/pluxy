@@ -646,6 +646,18 @@ func (c *call) setTargets(accounts []*Account, served map[string][]string) {
 	c.capable, c.held = split(all)
 }
 
+func (c *call) wantLeases() {
+	creds, ok := c.creds.(interface{ LeaseWanted(accountID string) })
+	if !ok {
+		return
+	}
+	for _, t := range c.held {
+		if t.a.Held == HealthWaitingForHome {
+			creds.LeaseWanted(t.a.ID)
+		}
+	}
+}
+
 func (c *call) attempts() llm.Event {
 	r, model := c.r, c.req.LLM.Model
 	accounts, creds := r.knownSnapshot()
@@ -718,6 +730,7 @@ func (c *call) attempts() llm.Event {
 		c.name = modelKey(routedName(model, thinking, spelled || anySpelled(c.capable, c.held)))
 		c.quotaOnly = r.quotaOnlyTargets(c.steps, quotaOnly(accounts), nil, true)
 	}
+	c.wantLeases()
 	capable := c.capable
 	if len(capable) == 0 {
 		var msg string

@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+usage: app-desktop <command>, with APP_RUN set to a folder of this session's own (mktemp -d)
+
+  up <local build> [start args]   start the app from a make app-local build on a private X server
+                                  (1280x800) and session bus, and list its windows
+  windows                         list the visible windows: id, title, geometry
+  shot <label>                    save a screenshot of the screen as evidence/NN-<label>.png
+  x <xdotool args>                run one xdotool command on the session and log it
+  down                            stop the app, the bus and the X server
+
+Needs Xvfb, dbus-daemon, ImageMagick's import, and xdotool, or uv to run the bundled xdotool-xlib.
+USAGE
+}
+
+here="$(cd -P "$(dirname "$(readlink -f "$0")")" && pwd)"
+die() { echo "app-desktop: $*" >&2; exit 1; }
+start_time() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20 || true; }
+alive() { [[ -n "${1:-}" && -n "${2:-}" && "$(start_time "$1")" == "$2" ]]; }
+
+need_session() {
+  [[ -f "$session" ]] || die "no session: app-desktop up first"
+  set -a
+  # shellcheck disable=SC1090
+  . "$session"
+  set +a
+}
+
+need_x_server() {
+  need_session
+  alive "$XVFB_PID" "$XVFB_STARTED" ||
+    die "refusing to use $DISPLAY: this session's X server (pid $XVFB_PID) is gone; app-desktop down, then up"
+}
+
+xdo() { if command -v xdotool >/dev/null; then xdotool "$@"; else "$here/xdotool-xlib" "$@"; fi; }
+
+start_x_server_on_unused_display() {
+  local number
+  for ((i = 0; i < 50; i++)); do
+    number=$((1000 + RANDOM % 30000))
+    [[ -e "/tmp/.X11-unix/X$number" || -e "/tmp/.X$number-lock" ]] || break
+  done
+  display=":$number"
+  setsid Xvfb "$display" -screen 0 1280x800x24 -nolisten tcp </dev/null >"$APP_RUN/xvfb.log" 2>&1 &
+  xvfb=$!
+  xvfb_started="$(start_time "$xvfb")"
+  for ((i = 0; i < 100; i++)); do
+    [[ ! -S "/tmp/.X11-unix/X$number" ]] || return 0
+    alive "$xvfb" "$xvfb_started" || break
+    sleep 0.1
+  done
+  die "Xvfb did not start on $display (log $APP_RUN/xvfb.log)"
+}
+
+give_core_a_free_port() {
+  local config="$1/home/.local/share/dev.pluxy.desktop.local/core/config.json"
+  [[ ! -f "$config" ]] || return 0
+  (umask 077 && mkdir -p "$(dirname "$config")")
+  env -i HOME="$1/home" "$1/bin/pluxy" init -config "$config" -port 0 >"$APP_RUN/init.log" 2>&1 ||
+    die "pluxy init failed (log $APP_RUN/init.log)"
+}
+
+cmd_up() {
+  local build="${1:-}" xvfb xvfb_started display bus bus_pid bus_started app app_started
+  [[ -x "$build/start" ]] || die "usage: app-desktop up <folder of a make app-local build>"
+  [[ ! -f "$session" ]] || die "a session is running: app-desktop down first"
+  build="$(cd "$build" && pwd)"
+  shift
+  [[ " $* " != *" --real-home "* ]] || die "--real-home would use your own settings"
+  give_core_a_free_port "$build"
+  start_x_server_on_unused_display
+  bus="$(dbus-daemon --session --fork --print-address=1 --print-pid=2 2>"$APP_RUN/bus.pid" | head -1)"
+  bus_pid="$(tr -dc 0-9 <"$APP_RUN/bus.pid")"
+  bus_started="$(start_time "$bus_pid")"
+  env -i HOME="$HOME" PATH="$PATH" USER="${USER:-$(id -un)}" LANG="${LANG:-C.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" \
+    DISPLAY="$display" DBUS_SESSION_BUS_ADDRESS="$bus" \
+    setsid "$build/start" "$@" </dev/null >"$APP_RUN/app.log" 2>&1 &
+  app=$!
+  app_started="$(start_time "$app")"
+  cat >"$session" <<ENV
+DISPLAY=$display
+DBUS_SESSION_BUS_ADDRESS=$bus
+APP_PID=$app
+APP_STARTED=$app_started
+BUS_PID=$bus_pid
+BUS_STARTED=$bus_started
+XVFB_PID=$xvfb
+XVFB_STARTED=$xvfb_started
+ENV
+  need_session
+  for ((i = 0; i < 60; i++)); do
+    alive "$xvfb" "$xvfb_started" || { cmd_down >&2; die "the X server exited (log $APP_RUN/xvfb.log)"; }
+    [[ -z "$(xdo search --onlyvisible --name . 2>/dev/null)" ]] || break
+    alive "$app" "$app_started" || { tail -30 "$APP_RUN/app.log" >&2; cmd_down >&2; die "the app exited (log $APP_RUN/app.log)"; }
+    sleep 1
+  done
+  sleep 3
+  echo "app-desktop: app pid $app on display $display; windows:"
+  cmd_windows
+}
+
+cmd_windows() {
+  need_x_server
+  local window
+  for window in $(xdo search --onlyvisible --name . 2>/dev/null); do
+    echo "  $window $(xdo getwindowname "$window") $(xdo getwindowgeometry "$window" | tr '\n' ' ')"
+  done
+}
+
+cmd_shot() {
+  need_x_server
+  local taken file
+  taken="$(find "$APP_RUN/evidence" -maxdepth 1 -name '*.png' | wc -l)"
+  file="$APP_RUN/evidence/$(printf '%02d' $((taken + 1)))-${1:-shot}.png"
+  import -display "$DISPLAY" -window root "png:$file"
+  echo "$file"
+}
+
+cmd_x() {
+  need_x_server
+  echo "$(date -u +%FT%TZ) xdotool $*" >>"$APP_RUN/evidence/actions.log"
+  xdo "$@"
+}
+
+stop_process() {
+  local name="$1" pid="$2" started="$3"
+  if ! alive "$pid" "$started"; then echo "app-desktop: $name (pid $pid) had already exited"; return 0; fi
+  kill -TERM "$pid" 2>/dev/null || true
+  for ((i = 0; i < 100; i++)); do
+    alive "$pid" "$started" || break
+    sleep 0.1
+  done
+  ! alive "$pid" "$started" || kill -KILL "$pid" 2>/dev/null || true
+  echo "app-desktop: stopped $name (pid $pid)"
+}
+
+cmd_down() {
+  need_session
+  stop_process app "$APP_PID" "$APP_STARTED"
+  stop_process bus "$BUS_PID" "$BUS_STARTED"
+  stop_process Xvfb "$XVFB_PID" "$XVFB_STARTED"
+  cp "$APP_RUN/app.log" "$APP_RUN/evidence/app.log"
+  rm -f "${APP_RUN:?}/session.env"
+  echo "app-desktop: evidence in $APP_RUN/evidence"
+}
+
+command="${1:-help}"
+shift || true
+case "$command" in
+  up | windows | shot | x | down)
+    [[ -n "${APP_RUN:-}" ]] || die "APP_RUN is not set: export APP_RUN=\"\$(mktemp -d)\""
+    mkdir -p "$APP_RUN/evidence"
+    session="$APP_RUN/session.env"
+    "cmd_$command" "$@"
+    ;;
+  help | -h | --help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

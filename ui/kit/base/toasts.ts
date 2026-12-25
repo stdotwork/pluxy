@@ -7,7 +7,7 @@ export const MAX_TOASTS = 5;
 export type ToastTone = "good" | "warn" | "bad" | "info";
 
 export type ToastInput =
-  | { kind: "note"; tone: ToastTone; title: string; body?: string; source?: string }
+  | { kind: "note"; tone: ToastTone; title: string; body?: string; source?: string; select?: string }
   | { kind: "undo"; title: string; body?: string; undo: () => void };
 
 export type Toast = ToastInput & { id: number };
