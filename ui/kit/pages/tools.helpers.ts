@@ -6,6 +6,9 @@ const PASTE_TOOLS: ReadonlySet<string> = new Set(["claude-code", "codex", "openc
 
 export const hasPasteText = (client: Pick<SetupClient, "id">) => PASTE_TOOLS.has(client.id);
 
+export const settingsLeft = (client: Pick<SetupClient, "settings_left" | "state">): boolean =>
+  client.settings_left === true && client.state !== "configured";
+
 export type ToolMarkKind =
   | { kind: "provider"; extension: string }
   | { kind: "opencode" }

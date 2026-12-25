@@ -15,6 +15,7 @@ export interface SetupClient {
   state: SetupClientState;
   can_connect?: boolean;
   connected_by_pluxy?: boolean;
+  settings_left?: boolean;
   agent_tools?: AgentToolsState;
 }
 

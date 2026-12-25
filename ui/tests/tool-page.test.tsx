@@ -664,6 +664,26 @@ test("needs-update callout offers Set it up again for by-hand tools and Connect 
   expect(buttons(c2).map((b) => b.textContent.trim())).toContain("Connect");
 });
 
+test("a connect that did not finish says its settings are still in the file and offers to take them out", async () => {
+  const w = world({
+    clients: [{ ...CLAUDE, state: "not-configured", connected_by_pluxy: true, settings_left: true }],
+  });
+  const m = await open("#/tools/claude-code", w);
+  expect(byPart(m.root, "state-chip")[0]?.textContent).toBe("Not connected");
+  const callout = byPart(m.root, "tool-callout")[0] as FakeNode;
+  expect(callout.textContent).toContain(
+    "Connecting did not finish, and pluxy's settings are still in Claude Code's file.",
+  );
+  const labels = buttons(m.root).map((b) => b.textContent.trim());
+  expect(labels.filter((l) => l === "Remove pluxy's settings").length).toBe(1);
+  expect(labels).not.toContain("Disconnect");
+  await m.unmount();
+
+  const by = world({ clients: [{ ...CLAUDE, state: "not-configured", settings_left: true }] });
+  const other = await open("#/tools/claude-code", by);
+  expect(buttons(other.root).map((b) => b.textContent.trim())).not.toContain("Remove pluxy's settings");
+});
+
 test("app-only tool shows the desktop app line and no actions", async () => {
   const w = world({ clients: [DESKTOP] });
   const m = await open("#/tools/claude-desktop", w);

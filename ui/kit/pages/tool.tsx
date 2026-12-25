@@ -23,7 +23,7 @@ import {
   useMadeKeys,
   useToolsState,
 } from "./tools";
-import { hasPasteText, isUnchecked } from "./tools.helpers";
+import { hasPasteText, isUnchecked, settingsLeft } from "./tools.helpers";
 
 const t = strings("tool", {
   title: "Tool",
@@ -48,6 +48,7 @@ const t = strings("tool", {
   configuredOutside:
     "{tool} already sends its requests to pluxy. It was set up outside this page, so pluxy has no copy to put back; Disconnect is not offered.",
   needsUpdate: "{tool}'s settings point at another address, not at this pluxy.",
+  settingsLeft: "Connecting did not finish, and pluxy's settings are still in {tool}'s file.",
   setUpAgain: "Set it up again",
   refused: "pluxy won't change {path}.",
   refusedDefault:
@@ -173,6 +174,8 @@ export function useToolTest(id: string, body?: () => { key_id?: string; model?: 
 }
 
 export const sendTestWord = () => t("sendTest");
+
+export const settingsLeftLine = (tool: string) => t("settingsLeft", { tool });
 
 function TestCard(props: {
   outcome: TestOutcome;
@@ -404,7 +407,15 @@ function ToolCallout(props: {
   connectActions?: ComponentChildren;
 }) {
   const { client, tool, state, tone, path, where } = props;
-  if (state === "checking" || state === "not-configured") return null;
+  if (state === "checking") return null;
+  if (settingsLeft(client)) {
+    return (
+      <Callout tone="warn" actions={props.canConnect && props.connectActions}>
+        <p class="tool-callout-sentence">{settingsLeftLine(tool)}</p>
+      </Callout>
+    );
+  }
+  if (state === "not-configured") return null;
   if (state === "configured" && client.connected_by_pluxy) return null;
   if (state === "configured") {
     return (
@@ -540,7 +551,7 @@ function ToolView(props: { id: string }) {
   const hasSteps = hasPasteText(client);
   const appOnly = !hasSteps && !canCoreConnect;
   const chosenModel = pickedModel ?? pasteModel;
-  const connectInCallout = status === "needs-update" && canConnect;
+  const connectInCallout = (status === "needs-update" || settingsLeft(client)) && canConnect;
 
   const onConnectDone = (next: RowNote) => {
     setNote(next);

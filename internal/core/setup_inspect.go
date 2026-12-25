@@ -26,6 +26,8 @@ type toolSettings struct {
 	Fable        string `json:"fable"`
 
 	Models []json.RawMessage `json:"models"`
+
+	settingsLeft bool
 }
 
 func (c *Core) readTool(ctx context.Context, id, name, home string) (string, toolSettings, error) {
@@ -44,10 +46,11 @@ func (c *Core) readTool(ctx context.Context, id, name, home string) (string, too
 	if err := json.Unmarshal(p.readBack(), &s); err != nil {
 		return "", toolSettings{}, err
 	}
+	s.settingsLeft = p.SettingsLeft
 	return homePath(home, p.Targets[0].Target), s, nil
 }
 
-func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string) {
+func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
 	cfg, s, err := c.readTool(ctx, spec.id, spec.name, home)
@@ -55,23 +58,24 @@ func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, cor
 	cfg = cmp.Or(cfg, shown)
 	switch {
 	case errors.Is(err, errAddonNotInstalled):
-		return shown, stateNotConfigured
+		return shown, stateNotConfigured, false
 	case refusesTheFile(err):
-		return shown, stateRefused
+		return shown, stateRefused, false
 	case err != nil:
 		log.Printf("setup: reading %s through its add-on: %v", spec.name, err)
-		return shown, stateUnchecked
+		return shown, stateUnchecked, false
 	}
-	switch s.State {
-	case stateConfigured:
-		if !pointsAtCore(spec.id, s.BaseURL, coreURL) {
-			return cfg, stateNeedsUpdate
-		}
-		return cfg, stateConfigured
-	case stateNotConfigured, stateNeedsUpdate:
-		return cfg, s.State
+	state := s.State
+	switch {
+	case state == stateConfigured && !pointsAtCore(spec.id, s.BaseURL, coreURL):
+		state = stateNeedsUpdate
+	case state != stateConfigured && state != stateNotConfigured && state != stateNeedsUpdate:
+		return cfg, stateRefused, false
 	}
-	return cfg, stateRefused
+	if s.settingsLeft && state == stateNeedsUpdate {
+		state = stateNotConfigured
+	}
+	return cfg, state, s.settingsLeft
 }
 
 func pointsAtCore(tool, address, coreURL string) bool {
