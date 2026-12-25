@@ -93,12 +93,18 @@ func (c *Core) handleUsage(m *server.Management) {
 		for i, g := range sum.Keys {
 			sum.Keys[i].Label = keyLabels[g.Name]
 		}
+		computers := c.home.Names()
+		for i, g := range sum.Devices {
+			sum.Devices[i].Label = cmp.Or(computers[g.Name], g.Label)
+		}
 		for i, g := range sum.Split {
 			switch split {
 			case usage.ByAccount:
 				sum.Split[i].Label = names[g.Name]
 			case usage.ByKey:
 				sum.Split[i].Label = keyLabels[g.Name]
+			case usage.ByDevice:
+				sum.Split[i].Label = cmp.Or(computers[g.Name], g.Label)
 			}
 		}
 		switch by {
@@ -154,8 +160,9 @@ func (c *Core) handleUsage(m *server.Management) {
 		} else {
 			page = c.usage.Events(f, after, limit)
 		}
-		names := c.accountNames()
+		names, computers := c.accountNames(), c.home.Names()
 		for i, e := range page.Events {
+			page.Events[i].DeviceName = cmp.Or(computers[e.Device], e.DeviceName)
 			if e.AccountName == "" {
 				page.Events[i].AccountName = names[e.Account]
 			}
@@ -304,22 +311,11 @@ func (c *Core) usageFilter(q url.Values) (usage.Filter, error) {
 		return f, err
 	}
 	if l, err := c.home.List(); err == nil {
-		var named []string
 		for _, d := range l.Devices {
-			if d.ID == v {
+			if d.ID == v || strings.EqualFold(d.Name, v) {
 				f.Device = d.ID
 				return f, nil
 			}
-			if strings.EqualFold(d.Name, v) {
-				named = append(named, d.ID)
-			}
-		}
-		if len(named) > 1 {
-			return f, fmt.Errorf("%d devices are named %q: pass one of their core IDs with device: %s", len(named), v, strings.Join(named, ", "))
-		}
-		if len(named) == 1 {
-			f.Device = named[0]
-			return f, nil
 		}
 	}
 	if v == c.coreID || strings.EqualFold(v, c.node.Status().Name) {

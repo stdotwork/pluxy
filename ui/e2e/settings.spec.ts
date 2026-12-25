@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, nav, openPanel, settingsModal, signIn, useCore } from "./support";
+import { goTo, nav, openPanel, settingsModal, signIn, useCore, viewTabs } from "./support";
 
 const core = useCore();
 
@@ -50,8 +50,8 @@ test("Settings opens as a modal on General, with its sections in four groups, an
   );
   expect(groups).toEqual([
     { label: "General", links: ["General", "Appearance"] },
-    { label: "Proxy", links: ["Routing", "Models", "Logs & history", "Updates"] },
-    { label: "Connections", links: ["Network", "Remote access", "Keys & access", "Devices"] },
+    { label: "Proxy", links: ["Logs & history", "Updates"] },
+    { label: "Connections", links: ["Network", "Remote access", "Keys & access"] },
     { label: "Advanced", links: ["Config file", "About"] },
   ]);
   for (const group of ["General", "Proxy", "Connections", "Advanced"])
@@ -105,13 +105,11 @@ test("Settings search finds a row by a word a CLIProxyAPI user knows, opens its 
   const results = settingsModal(page).getByRole("listbox", { name: "Settings found" });
   await expect(results.getByRole("option").first()).toContainText("Keep a conversation on one account");
   await search.press("Enter");
-  await expect(page).toHaveURL(/#\/settings\/routing\/rules$/);
-  await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Routing");
-  await expect(settingsModal(page).locator("[data-pulse]")).toContainText(
-    "Keep a conversation on one account",
-  );
-  await expect(search).toHaveValue("");
+  await expect(page).toHaveURL(/#\/routing-rules$/);
+  await expect(settingsModal(page)).toHaveCount(0);
+  await expect(page.locator("[data-pulse]")).toContainText("Keep a conversation on one account");
 
+  await goTo(page, "General");
   await search.fill("nothing like this");
   await expect(settingsModal(page).getByText("No setting matches that.")).toBeVisible();
   await search.press("Escape");
@@ -303,12 +301,10 @@ test("in a small window Settings keeps the section, search and close together ab
   await expect(search).toBeFocused();
   await search.fill("session affinity");
   await search.press("Enter");
-  await expect(page).toHaveURL(/#\/settings\/routing\/rules$/);
-  await expect(picker).toHaveText("Routing");
-  await expect(modal.getByRole("tab", { name: "Rules" })).toHaveAttribute("aria-selected", "true");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-  await close.click();
+  await expect(page).toHaveURL(/#\/routing-rules$/);
   await expect(modal).toHaveCount(0);
+  await expect(viewTabs(page).getByRole("tab", { name: "Rules" })).toHaveAttribute("aria-selected", "true");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 });
 
 test("Settings keeps the current section visible and keyboard focus inside when changing width", async ({

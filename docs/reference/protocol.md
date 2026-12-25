@@ -1,6 +1,6 @@
 # Extension protocol
 
-Version 0.73. This page is the contract between pluxy core and the programs that packages bring:
+Version 0.74. This page is the contract between pluxy core and the programs that packages bring:
 every frame core sends, and what a program must answer. pluxy has no release yet, so the page
 describes the current version only ([Versioning](#versioning)).
 
@@ -175,6 +175,7 @@ A provider also declares what core would otherwise have to know about it by its 
 | `endpoint_formats` | The `native.format` names of the [endpoint](#endpoint) calls the provider serves. A provider that lists none is sent every endpoint call |
 | `model_lists` | The formats of client model lists the provider writes, such as [`codex.models`](#codexmodels) |
 | `keeps_lite_output` | A Codex client in Responses-lite mode gets the output of a turn's final event as the provider sent it. Otherwise core fills an empty `output` from the finished items |
+| `headers_with_reply` | The upstream may send its response headers only with the first part of a streamed reply, after the model has thought. Core then waits longer for them before it tries another account ([Timeouts](#timeouts)) |
 | `credential` | What is not secret about the provider's credentials (below). Without it, every value is secret |
 
 | `credential` field | Meaning |
@@ -251,6 +252,17 @@ provider. The extension MUST send them on every upstream request `proxy_url` cov
 | `idle_ms` | 300000 | On a streamed request: the gap between body bytes, or between WebSocket messages |
 | `total_ms` | 600000 | On a request that is not streamed: the whole request, with its upload |
 
+The defaults are what an extension uses when a call names no limit. For a `header_ms` the user has not
+set, core sends one that fits the call:
+
+| Call | `header_ms` |
+| --- | --- |
+| Streamed, and another account could take it | 60 seconds, or 180 from a provider with [`headers_with_reply`](#describe) |
+| Streamed, and no other account can | 300 seconds: giving up sooner helps nobody |
+| `generate` that is not streamed, and another account could take it | 180 seconds |
+
+Each gets a second more for every 32 KiB of the request's body, which the model reads first.
+
 `0` turns a limit off. An upstream request that is not streamed sends its headers only with the
 whole answer. So for one, core leaves the default `header_ms` out of every `endpoint` and
 `count_tokens` call, and of a `generate` call on the last attempt it has; the request may then take up
@@ -285,13 +297,14 @@ that times out) within 45, and in both cases before any reply byte.
 - **An answer from the server is not a dropped connection**: a reset HTTP/2 stream or a GOAWAY that
   covers the request is not sent again. The SDK cannot see one that is followed by silence, or that
   is lost because the server refused a large body early.
-- **A request the upstream never received is different.** On Linux the SDK knows when nothing it wrote
-  after a quiet spell was acknowledged (`sdk.NewClient`), as after a change of network. It sends such
-  a request once more too, and because the first send cannot have run, a failure of the second is
-  reported as it would be for a first send. A request on the same connection that the upstream had
-  already taken is not sent again.
+- **On Linux the SDK also sends a request once more when the upstream acknowledged no byte of it**
+  (`sdk.NewClient`), as after a change of network, whether or not the connection was idle. It can
+  tell only for data sent after about 2 quiet seconds on the connection; otherwise only the rule at
+  the top of this section applies. The upstream may have run it all the same, when only its replies
+  were lost. Such a failure is `retryable` only until the second send has a connection.
 - The second send has 5 seconds to connect and 10 more for the TLS handshake. It shares the call's
-  `timeouts`, and upstream capture shows the two as one exchange.
+  `timeouts`, except that after missing acknowledgements `header_ms` starts anew once the second
+  send has a connection. Upstream capture shows the two as one exchange.
 - The request needs a `GetBody` that returns a new reader of the whole body each time.
 
 ## The request
@@ -1068,7 +1081,7 @@ extension that makes upstream requests another way sends them itself.
 | `code` | Required. One of the codes below |
 | `message` | For people, and safe to show the client. Never include credentials |
 | `status`, `provider_code` | The upstream's HTTP status and error code. Set `status` whenever the upstream answered: core takes a retryable `unavailable` of scope `endpoint` with neither `status` nor `retry_after_ms` as a connection that was never made |
-| `retryable` | True only when the upstream certainly did not run the request, as when it never got a connection, so trying again on another account is safe |
+| `retryable` | True only when the upstream certainly did not run the request, as when it never got a connection, so trying again on another account is safe. One exception: a timeout before the first response byte ([Timeouts](#timeouts)) |
 | `scope` | What the failure is about |
 | `retry_after_ms` | When the upstream said to try again, from now |
 | `limit_resets_at` | When a used-up limit resets, in Unix seconds, if it may open sooner, such as with credit the person adds. Core shows the time and keeps trying; it waits only for `retry_after_ms`, so do not put the reset there |
@@ -1422,7 +1435,7 @@ its own:
 
 ## Versioning
 
-The version is `major.minor`, now 0.73. The major version is in the handshake, and core and the
+The version is `major.minor`, now 0.74. The major version is in the handshake, and core and the
 program MUST share it: core refuses a program that speaks none of its own. Changes that keep every
 program working (new optional fields, operations, frames, event types and enum values) raise the
 minor version, so skip what you do not know.

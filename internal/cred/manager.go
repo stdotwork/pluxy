@@ -93,6 +93,7 @@ type Manager struct {
 	shareWake          chan struct{}
 	askHome            func(id string) bool
 	nudgeHome          func()
+	homeMayAnswer      func() bool
 	refused            map[string]refusal
 	leaseCh            chan struct{}
 	lapsing            map[string]chan struct{}

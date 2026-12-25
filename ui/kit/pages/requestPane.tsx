@@ -317,7 +317,7 @@ export function RequestPane(props: {
               {story.reason.order && (
                 <>
                   {" "}
-                  <a href="#/settings/routing">{t("order")}</a>
+                  <a href="#/routing">{t("order")}</a>
                 </>
               )}
             </>

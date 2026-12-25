@@ -8,6 +8,9 @@ import (
 var (
 	askWait    = 5 * time.Second
 	refusedFor = 5 * time.Minute
+
+	leaseWait    = 9 * time.Second
+	homeAskedFor = 250 * time.Millisecond
 )
 
 type refusal struct {
@@ -31,6 +34,45 @@ func (m *Manager) LeaseWanted(id string) {
 	if rec, ok := m.store.Get(id); ok && rec.LeaseRanOut(m.now()) {
 		m.nudge()
 	}
+}
+
+func (m *Manager) OnLeaseAwaited(homeMayAnswer func() bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.homeMayAnswer = homeMayAnswer
+}
+
+func (m *Manager) AwaitLease(ctx context.Context, ids []string) bool {
+	m.mu.Lock()
+	mayAnswer := m.homeMayAnswer
+	m.mu.Unlock()
+	if mayAnswer == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, leaseWait)
+	defer cancel()
+	look := time.NewTicker(homeAskedFor)
+	defer look.Stop()
+	for mayAnswer() {
+		m.mu.Lock()
+		arrived := m.leaseCh
+		m.mu.Unlock()
+		for _, id := range ids {
+			if rec, ok := m.store.Get(id); ok && rec.Usable() {
+				if waiting, _ := m.WaitingForHome(rec, m.now()); !waiting {
+					m.changed()
+					return true
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-arrived:
+		case <-look.C:
+		}
+	}
+	return false
 }
 
 func (m *Manager) nudge() {

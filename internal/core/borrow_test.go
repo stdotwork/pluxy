@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -35,5 +36,17 @@ func TestADeviceChecksEachLentAccountAtTheLink(t *testing.T) {
 	}
 	if _, err := lentRecord(json.RawMessage(`[1]`)); err == nil {
 		t.Error("a lent account that is not an object was accepted")
+	}
+}
+
+func TestAWrongClockOnlyEverLengthensALease(t *testing.T) {
+	for _, tc := range []struct {
+		at    int64
+		ahead time.Duration
+		want  int64
+	}{{1000, time.Hour, 4600}, {1000, -time.Hour, 1000}, {1000, 0, 1000}, {0, time.Hour, 0}} {
+		if got := expiryHere(tc.at, tc.ahead); got != tc.want {
+			t.Errorf("a lease that ends at %d, the clock %s ahead, ends here at %d, want %d", tc.at, tc.ahead, got, tc.want)
+		}
 	}
 }

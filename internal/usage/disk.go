@@ -150,7 +150,7 @@ func openStore(opts Options, now func() time.Time, writeLine func(day string, li
 		s.prune()
 		s.writeSeqMark()
 		s.summaries = map[string]*daySummaryFile{}
-		s.writeCh = make(chan Event, queueSize)
+		s.writeCh = make(chan *Event, queueSize)
 		s.flushCh = make(chan chan struct{}, 16)
 		s.importCh = make(chan importJob)
 		s.pruneCh = make(chan struct{}, 1)
@@ -248,6 +248,7 @@ func (s *Store) refill() error {
 				return
 			}
 			e.recorded = rec
+			e.share()
 			s.appendRing(e, false)
 		})
 		if err != nil {
@@ -416,7 +417,7 @@ func (s *Store) writerLoop(initialDay string) {
 			if !ok {
 				return
 			}
-			s.countWriteError(ev, s.writeEvent(w, ev))
+			s.countWriteError(*ev, s.writeEvent(w, *ev))
 		case done := <-s.flushCh:
 			for draining := true; draining; {
 				select {
@@ -425,7 +426,7 @@ func (s *Store) writerLoop(initialDay string) {
 						close(done)
 						return
 					}
-					s.countWriteError(ev, s.writeEvent(w, ev))
+					s.countWriteError(*ev, s.writeEvent(w, *ev))
 				default:
 					draining = false
 				}

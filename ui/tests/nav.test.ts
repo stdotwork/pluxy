@@ -6,6 +6,7 @@ import {
   goAddress,
   goStep,
   type KeyPress,
+  movedAddress,
   type Route,
   routeOf,
   routePage,
@@ -54,10 +55,11 @@ const where = (route: Route | undefined): string => {
 };
 
 describe("the places", () => {
-  test("six places, in the order a person meets them, each on today's page for it", () => {
+  test("seven places, in the order a person meets them, each on today's page for it", () => {
     expect(panel.places.map((p) => [p.label, p.address, p.page.id])).toEqual([
       ["Home", "home", "home"],
       ["Accounts", "accounts", "accounts"],
+      ["Devices", "devices", "devices"],
       ["Usage", "usage", "usage"],
       ["Requests", "requests", "requests"],
       ["Tools", "tools", "tools"],
@@ -65,14 +67,29 @@ describe("the places", () => {
     ]);
   });
 
-  test("in the panel a place has one view; in the app Tools adds the Launcher and Extensions this computer's add-ons", () => {
-    expect(panel.places.every((p) => p.views.length === 0)).toBe(true);
+  test("Accounts holds the order, the fallbacks and the rules; Requests the logs; Tools the models", () => {
     const views = (nav: typeof app, place: string) =>
       nav.places.find((p) => p.place === place)?.views.map((v) => [v.label, v.address]);
+    expect(views(panel, "accounts")).toEqual([
+      ["All accounts", "accounts"],
+      ["Order & fallbacks", "routing"],
+      ["Rules", "routing-rules"],
+    ]);
+    expect(views(panel, "requests")).toEqual([
+      ["All requests", "requests"],
+      ["Failed requests", "failed-requests"],
+      ["pluxy's log", "logs"],
+    ]);
+    expect(views(panel, "tools")).toEqual([
+      ["Coding tools", "tools"],
+      ["Models", "models"],
+    ]);
     expect(views(app, "tools")).toEqual([
       ["Coding tools", "tools"],
+      ["Models", "models"],
       ["Launcher", "launcher"],
     ]);
+    expect(views(panel, "extensions")).toEqual([]);
     expect(views(app, "extensions")).toEqual([
       ["On pluxy", "extensions"],
       ["On this computer", "device"],
@@ -102,7 +119,7 @@ describe("the extension group", () => {
       ["Probe page", "Probe", "ext/test/probe/probe"],
       ["Usage chart", "Aurora tools", "ext/demo/aurora-tools/usage"],
     ]);
-    expect(nav.places).toHaveLength(6);
+    expect(nav.places).toHaveLength(7);
     expect(where(routeOf(nav, "#/ext/test/probe/probe"))).toBe("extension ext/test/probe/probe");
   });
 
@@ -116,14 +133,11 @@ describe("Settings", () => {
     expect(panel.sections.map((s) => [s.group, s.label])).toEqual([
       ["top", "General"],
       ["top", "Appearance"],
-      ["core", "Routing"],
-      ["core", "Models"],
       ["core", "Logs & history"],
       ["core", "Updates"],
       ["connections", "Network"],
       ["connections", "Remote access"],
       ["connections", "Keys & access"],
-      ["connections", "Devices"],
       ["bottom", "Config file"],
       ["bottom", "About"],
     ]);
@@ -134,45 +148,30 @@ describe("Settings", () => {
     expect(app.sections.map((s) => s.label)).toEqual([
       "General",
       "Appearance",
-      "Routing",
-      "Models",
       "Logs & history",
       "Updates",
       "Network",
       "Remote access",
       "Keys & access",
-      "Devices",
       "Where pluxy runs",
       "Config file",
       "About",
     ]);
   });
 
-  test("each section hosts its own page, and multi-view sections name their views, Logs in one row of three", () => {
+  test("each section hosts its own page, and multi-view sections name their views", () => {
     const hosts = Object.fromEntries(panel.sections.map((s) => [s.id, s.views.map((v) => v.page.id)]));
     expect(hosts).toEqual({
       general: ["settings"],
       themes: ["themes"],
-      routing: ["routing", "routing-rules"],
-      models: ["models"],
-      logging: ["logging", "logs", "failed-requests"],
+      logging: ["logging"],
       updates: ["updates"],
       network: ["network"],
       remote: ["remote-access"],
       access: ["access"],
-      devices: ["devices"],
       "config-file": ["config"],
       about: ["about"],
     });
-    expect(panel.sections.find((s) => s.id === "routing")?.views.map((v) => [v.id, v.label])).toEqual([
-      ["", "Order & fallbacks"],
-      ["rules", "Rules"],
-    ]);
-    expect(panel.sections.find((s) => s.id === "logging")?.views.map((v) => [v.id, v.label])).toEqual([
-      ["", "Settings"],
-      ["log", "Log"],
-      ["failed", "Failed requests"],
-    ]);
     expect(panel.sections.find((s) => s.id === "updates")?.views.map((v) => [v.id, v.label])).toEqual([
       ["", "Checks"],
     ]);
@@ -234,17 +233,29 @@ describe("addresses", () => {
     expect(at("#/extensions?view=add&q=clock")).toBe("place extensions");
     expect(at("#/extensions/acme/sunset-themes")).toBe("under extensions: extension");
     expect(at("#/settings")).toBe("settings general");
-    expect(at("#/settings/routing")).toBe("settings routing");
-    expect(at("#/settings/routing/rules")).toBe("settings routing/rules");
-    expect(at("#/settings/logging/log")).toBe("settings logging/log");
-    expect(at("#/settings/logging/log/trace-1")).toBe("settings logging/log +trace-1");
-    expect(at("#/settings/logging/failed")).toBe("settings logging/failed");
-    expect(at("#/settings/logging/failed/trace-1")).toBe("settings logging/failed +trace-1");
+    expect(at("#/routing")).toBe("place accounts view routing");
+    expect(at("#/routing-rules")).toBe("place accounts view routing-rules");
+    expect(at("#/models")).toBe("place tools view models");
+    expect(at("#/logs")).toBe("place requests view logs");
+    expect(at("#/failed-requests/trace-1")).toBe("place requests view failed-requests");
     expect(at("#/settings/updates")).toBe("settings updates");
     expect(at("#/settings/updates/app")).toBe("settings updates/app");
     expect(at("#/settings/nowhere")).toBe("settings general");
     expect(at("#/device/pluxy/notes/notes")).toBe("extension device/pluxy/notes/notes");
     expect(at("#/nowhere")).toBe("place home");
+  });
+
+  test("what left Settings keeps its old addresses, with what followed them", () => {
+    expect(movedAddress("#/settings/routing")).toBe("#/routing");
+    expect(movedAddress("#/settings/routing/")).toBe("#/routing");
+    expect(movedAddress("#/settings/routing/rules")).toBe("#/routing-rules");
+    expect(movedAddress("#/settings/models?q=gpt")).toBe("#/models?q=gpt");
+    expect(movedAddress("#/settings/logging/log")).toBe("#/logs");
+    expect(movedAddress("#/settings/logging/log/trace%2F1")).toBe("#/failed-requests/trace%2F1");
+    expect(movedAddress("#/logs/trace-1")).toBe("#/failed-requests/trace-1");
+    expect(movedAddress("#/settings/logging/failed/trace-1")).toBe("#/failed-requests/trace-1");
+    for (const stays of ["", "#/settings", "#/settings/logging", "#/settings/modelsets", "#/routing"])
+      expect(movedAddress(stays)).toBeUndefined();
   });
 
   test("a settings address keeps what follows its question mark for the hosted page", () => {
@@ -316,22 +327,21 @@ describe("settings search", () => {
       "cooldown",
       "paid credits",
     ])
-      expect(firstHref(query)).toBe("#/settings/routing/rules");
-    expect(firstHref("routing strategy")).toBe("#/settings/routing");
-    expect(firstHref("round-robin")).toBe("#/settings/routing");
+      expect(firstHref(query)).toBe("#/routing-rules");
+    expect(firstHref("routing strategy")).toBe("#/routing-rules");
+    expect(firstHref("round-robin")).toBe("#/routing-rules");
     expect(firstHref("client api keys")).toBe("#/settings/access");
-    expect(firstHref("logs viewer")).toBe("#/settings/logging");
     expect(firstHref("config panel")).toBe("#/settings/config-file");
     expect(firstHref("remote management")).toBe("#/settings/access");
     expect(firstHref("allow lan")).toBe("#/settings/network");
-    expect(firstHref("model list")).toBe("#/settings/models");
+    expect(firstHref("model list")).toBe("#/models");
     expect(firstHref("start at boot")).toBe("#/settings/about");
   });
 
   test("a row that matches as well as its section comes first", () => {
     expect(findSettings("session affinity", settings)[0]).toMatchObject({
       label: "Keep a conversation on one account",
-      href: "#/settings/routing/rules",
+      href: "#/routing-rules",
     });
   });
 

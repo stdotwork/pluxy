@@ -94,24 +94,26 @@ func (a *attempt) refusal() error {
 }
 
 type Node struct {
-	file    jsonFile[homeLink]
-	ends    jsonFile[management.LinkEnded]
-	self    Self
-	now     func() time.Time
-	isHome  func() error
-	ctx     context.Context
-	stop    context.CancelFunc
-	wg      sync.WaitGroup
-	plain   *http.Client
-	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
-	dialIP  func(ctx context.Context, network, address string) (net.Conn, error)
-	ping    time.Duration
-	pong    time.Duration
-	settle  time.Duration
-	nudges  time.Duration
-	awake   func() time.Duration
-	nudged  atomic.Pointer[nudgeTime]
-	nudge   chan struct{}
+	file     jsonFile[homeLink]
+	ends     jsonFile[management.LinkEnded]
+	self     Self
+	now      func() time.Time
+	isHome   func() error
+	ctx      context.Context
+	stop     context.CancelFunc
+	wg       sync.WaitGroup
+	plain    *http.Client
+	resolve  func(ctx context.Context, host string) ([]netip.Addr, error)
+	dialIP   func(ctx context.Context, network, address string) (net.Conn, error)
+	ping     time.Duration
+	pong     time.Duration
+	answered time.Duration
+	settle   time.Duration
+	nudges   time.Duration
+	awake    func() time.Duration
+	nudged   atomic.Pointer[nudgeTime]
+	nudge    chan struct{}
+	woke     atomic.Bool
 
 	mu             sync.Mutex
 	link           *homeLink
@@ -122,6 +124,7 @@ type Node struct {
 	lastErr        string
 	trouble        map[string]string
 	homeVer        string
+	clockAhead     time.Duration
 	ended          *management.LinkEnded
 	cancelConn     context.CancelFunc
 	onHome         func(home string)
@@ -133,6 +136,8 @@ type Node struct {
 	statusEvery    time.Duration
 	statusAccounts []management.DeviceAccount
 	statusPackages []management.DevicePackage
+	running        []management.ComputerRequest
+	runningOut     chan struct{}
 	onOnline       func()
 	onChange       func()
 	encrypts       func(ctx context.Context, addr netip.Addr) bool
@@ -145,8 +150,8 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
 		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
-		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery,
-		pong: pongWithin, settle: settleFor, nudges: nudgeEvery, nudge: make(chan struct{}, 1)}
+		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), runningOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery,
+		pong: pongWithin, answered: pingAnswered, settle: settleFor, nudges: nudgeEvery, nudge: make(chan struct{}, 1)}
 	started := time.Now()
 	n.awake = func() time.Duration { return time.Since(started) }
 	n.resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
@@ -315,6 +320,38 @@ func (n *Node) Nudge() {
 	select {
 	case n.nudge <- struct{}{}:
 	default:
+	}
+}
+
+func (n *Node) Woke() {
+	n.woke.Store(true)
+	n.Nudge()
+	n.LeasesAgain()
+}
+
+func (n *Node) HomeMayAnswer() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.link != nil && (n.connection == management.ConnectionOnline || n.now().Sub(n.since) < homeMissedFor)
+}
+
+func (n *Node) ClockAheadOfHome() time.Duration {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.clockAhead
+}
+
+func (n *Node) homeSays(now int64) {
+	ahead := time.Duration(0)
+	if now != 0 {
+		ahead = n.now().Sub(time.Unix(now, 0)).Round(clocksAgree)
+	}
+	n.mu.Lock()
+	was := n.clockAhead
+	n.clockAhead = ahead
+	n.mu.Unlock()
+	if ahead != was && ahead != 0 {
+		log.Printf("link: this computer's clock and its home's differ by %s, so the times the home sends are read by the home's clock. Set both clocks right", ahead.Abs())
 	}
 }
 
@@ -799,7 +836,10 @@ func (n *Node) run(ctx context.Context, l *homeLink) {
 		case <-n.nudge:
 		case <-time.After(backoff/2 + rand.N(backoff/2)):
 		}
-		backoff = min(backoff*2, 60*time.Second)
+		backoff = min(backoff*2, reconnectWithin)
+		if n.woke.Swap(false) {
+			backoff = time.Second
+		}
 		n.setConnection(l, management.ConnectionConnecting, "")
 	}
 }
@@ -887,6 +927,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	n.mu.Unlock()
 	go n.sendMissing(sctx, p)
 	go n.sendStatus(sctx, p)
+	go n.sendRunning(sctx, p)
 	if online != nil {
 		online()
 	}
@@ -906,6 +947,11 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 		}
 	}
 	defer heard()
+	expect := func(within time.Duration) {
+		if t := check.Swap(time.AfterFunc(within, func() { scancel(errHomeSilent) })); t != nil {
+			t.Stop()
+		}
+	}
 	go func() {
 		t := time.NewTicker(n.ping)
 		defer t.Stop()
@@ -915,10 +961,10 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 			case <-sctx.Done():
 				return
 			case <-n.nudge:
-				if check.Load() != nil || time.Since(connected) < n.settle {
+				if time.Since(connected) < n.settle {
 					continue
 				}
-				check.Store(time.AfterFunc(n.pong, func() { scancel(errHomeSilent) }))
+				expect(n.pong)
 				if err := p.send(sctx, message{Type: msgPing}); err != nil {
 					scancel(nil)
 					return
@@ -927,6 +973,9 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 				if !r.allowedStill(sctx) {
 					scancel(r.refused)
 					return
+				}
+				if check.Load() == nil {
+					expect(n.answered)
 				}
 				if err := p.send(sctx, message{Type: msgPing}); err != nil {
 					scancel(nil)
@@ -961,6 +1010,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 				log.Printf("error: link: the home's accounts message cannot be read, so the accounts it lends stay as they were: %v", err)
 				return nil
 			}
+			n.homeSays(m.Now)
 			n.mu.Lock()
 			f, current := n.onLeases, n.link == l
 			n.mu.Unlock()
@@ -986,6 +1036,10 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
 			return nil
 		},
+		msgName: on(func(_ context.Context, m message) error {
+			n.named(l, m.Name)
+			return nil
+		}),
 		msgUsageAck: on(func(_ context.Context, m usageAck) error {
 			n.keep(l, func() { n.usage.ack(m.Seq) })
 			return nil

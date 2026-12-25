@@ -181,7 +181,8 @@ when one model's own limit is used up, or when a request to it timed out and oth
 
 `why` is for people, and `action` is the one thing that fixes it: `sign_in`, `new_key`,
 `edit_config`, `check_provider`, `wait`, `turn_on`, `check_home`, `install_extension`,
-`enable_extension`, `check_extension` or `allow_paid_usage`. `source` is `unverified` when the
+`enable_extension`, `check_extension` or `allow_paid_usage`. `wait` on `no_provider` means core is
+installing the extension by itself. `source` is `unverified` when the
 provider gave a reset time too far away to believe; core then looks again sooner.
 
 ### Sign-ins
@@ -250,6 +251,7 @@ data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id
 | `pieces.changed` | The pieces in the listed `slots` changed |
 | `client.changed` | A coding tool was connected or disconnected, or its agent tools changed |
 | `device.asked`, `devices.changed` | On a home: a device asked to link, or what `GET /devices` shows changed |
+| `computers.running` | The requests running on this core, or on one of its devices, changed. Holds them whole |
 | `link.changed` | On a device: what `GET /link` shows changed |
 
 The data of each is a type in `management/events.go`. For the `.changed` types, read the thing again
@@ -357,7 +359,8 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 
 | Route | What it does |
 | --- | --- |
-| `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all |
+| `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `name` in a patch renames the device, `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all |
+| `GET /devices/traffic` | What this core and each device sent in the last 24 hours, by tool, account and provider, hour by hour, and the requests running on each now |
 | `GET`, `POST`, `DELETE /link`; `DELETE /link/requests/{match}`; `GET /link/homes` | On a device: its link, one waiting link request by its match phrase, and homes the network shows |
 | `POST /home/take-over` | Make this pluxy the home, with the old home's sign-ins |
 | `GET /network`; `POST`, `DELETE /network/{method}/share` | How other computers reach core, and sharing it over Tailscale |

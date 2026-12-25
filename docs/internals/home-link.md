@@ -90,7 +90,7 @@ or the code. `pluxy unlink`, another `pluxy link` and `pluxy device add` are ref
 
 ### A part of a join code
 
-Where an address is typed (`pluxy link`, `pluxy device add --address`, Settings, Devices), pluxy
+Where an address is typed (`pluxy link`, `pluxy device add --address`, Devices in the panel), pluxy
 refuses text built like a join code before any name lookup, without repeating it:
 
 - text containing `pxj_` in any case, anywhere in a URL;
@@ -129,27 +129,34 @@ home's address now belongs to another computer never sends that computer its tok
 | Message | From | Meaning |
 | --- | --- | --- |
 | `{"type": "hello", "core_id", "name", "version", "os"}` | Device first, then home | Who is at each end. The home keeps the name the device linked with |
-| `{"type": "ping"}`, `{"type": "pong"}` | Either | Every 30 seconds; 90 seconds of silence means the connection is down |
+| `{"type": "ping"}`, `{"type": "pong"}` | Either | Every 30 seconds. The device ends a connection whose ping has no answer within 15 seconds; the home ends one after 90 seconds of silence |
 | `{"type": "unlinked", "reason"}` | Home | The device was removed, or its core id is not the one it linked with. It deletes its link files |
-| `{"type": "leases", "accounts", "keep"}` | Home | Every account lent to the device, whole. The device keeps exactly these and the ones `keep` names |
+| `{"type": "name", "name"}` | Home | The name this device has on its home, sent when it is not the one the device said in `hello` |
+| `{"type": "leases", "accounts", "keep", "now"}` | Home | Every account lent to the device, whole. The device keeps exactly these and the ones `keep` names |
 | `{"type": "keys", "client", "quota"}` | Home | The home's client and quota keys, whole, each `{"id", "sha256", "masked", "label"}`. The example config's public keys are left out |
 | `{"type": "settings", "format", "config", "packages"}` | Home | The managed settings, whole. `format` is `1`; an unknown format is ignored. `config` (at most 1 MiB) holds `routing` and each extension's `model_alias` and `excluded_models`. `packages` (at most 256) lists `{"id", "enabled", "version"}`; `version` is left out for a trial |
 | `{"type": "addresses", "addresses"}` | Home | The home's addresses, whole, each `{"url", "kind"}` |
 | `{"type": "usage.ack", "seq"}` | Home | The home stored every record up to `seq`. Sent after each `usage` message and right after `hello` |
 | `{"type": "providers.missing", "extensions"}` | Device | Extensions of lent accounts the device does not run, whole, at most 64 |
 | `{"type": "status", "accounts", "more_accounts", "packages", "more_packages"}` | Device | Its accounts and packages with their state, at most every 5 seconds: at most 200 accounts and 100 packages in 60 KiB, texts cut to 128 characters (300 for `reason` and `error`). The home keeps the last report in memory |
+| `{"type": "running", "requests"}` | Device | The requests running on it now, whole, at most 50 and at most once a second: when each started, its model, provider, account, client key ID and tool name. The home keeps them in memory while the device is connected |
 | `{"type": "lease.ask", "id"}` | Device | The provider refused the lease of account `id`; the home renews it if it can (at most every 30 seconds per account) and sends its accounts again |
 | `{"type": "usage", "seq", "records"}` | Device | Unacknowledged usage records, oldest first, at most 200 in 48 KiB, numbered from `seq` |
 | `{"type": "leases.again"}` | Device | Send every lease again, as on connect (after a move) |
 
 Each side sends every message whole, so a lost message is fixed by the next one.
 
-**Reconnecting.** After a connection ends, the device waits 1 second, doubling up to 60 seconds, less a
+**Reconnecting.** After a connection ends, the device waits 1 second, doubling up to 30 seconds, less a
 random part of up to half. Each try looks at every address it knows. The `since` it shows while not
 online is when it lost the home, however often it has tried since. A request that meets an expired lent
 token makes the device check its link at once, at most every 5 seconds: it reconnects now if it was
 waiting, or pings and reconnects if no message comes within 3 seconds (a connection younger than 10
-seconds is left alone). Requests never wait for this.
+seconds is left alone).
+
+**Waking up.** Every 5 seconds core compares the wall clock with the time that passed. A jump of more
+than 5 seconds means the computer slept, core stood still or the clock was set. A device then checks
+its link at once, starts the waits between tries from 1 second, and asks for its leases again. A home
+renews what ran out, which it also does whenever a device connects (`internal/core/clock.go`).
 
 When the home answers 401 or 404 to the token, the device reads `/.well-known/pluxy` again: the
 same home means the home forgot the device, which then unlinks; another pluxy means the address
@@ -194,8 +201,15 @@ pluxy ignores the list, so a home that is downgraded lends everything again.
 **Waiting for the home.** When a provider refuses a lent token, the device sends `lease.ask` and
 waits up to 5 seconds. Without a new token the account is `waiting_for_home`: requests go to other
 accounts, it never counts toward being taken out, and it is tried again when a token arrives (after
-a refusal, also after 5 minutes). A request no other account can take is 503 `waiting_for_home` with
-`Retry-After: 10`, whenever at least one held account is waiting for the home.
+a refusal, also after 5 minutes). A request no other account can take waits up to 9 seconds for the
+lease and then runs on it, while the link is online or went down less than a minute ago. Otherwise,
+or when no lease comes, it is 503 `waiting_for_home` with `Retry-After: 10`, whenever at least one held
+account is waiting for the home.
+
+**Clocks.** A `leases` message carries the home's clock as `now` (Unix seconds). A device whose clock is
+ahead by a minute or more moves each `expires_at` by the difference, or it would take every lease for
+one that ran out. A device whose clock is behind changes nothing: a token it uses too long is refused,
+and it asks for a new one.
 
 **Installing providers.** For each lent account whose extension the device lacks, the device
 installs it at the home's version, one install at a time, and only when its [trust

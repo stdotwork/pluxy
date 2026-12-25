@@ -148,6 +148,11 @@ pluxy account enable <id>
 pluxy account remove <id>
 ```
 
+In the panel, Accounts has these on every row: Refresh and Turn off as buttons, and Test it, Use first,
+Rename and Remove under "⋯". Turning off, putting first and renaming can be undone. "Test all" tests
+every account that can serve and shows the result on its row. The order accounts are used in, and what
+pluxy tries when they run out, are under Accounts › Order & fallbacks.
+
 `pluxy account set` changes the account's name, priority, weight, models, proxy, headers, timeouts
 and provider settings; [config.md](../reference/config.md#accounts) describes each key.
 `pluxy account set <id> api_key=-` reads a new API key from standard input. An account you turn off

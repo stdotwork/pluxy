@@ -379,9 +379,7 @@ test("Other service says what it is for, without standing out", async () => {
 
 test("someone with pluxy on another computer is led to linking until there is an account", async () => {
   const none = await mount({ picks: [CLAUDE_PICK] });
-  expect(attribute(linkIn(screen(none.m.root), "Use its accounts here"), "href")).toBe(
-    "#/settings/devices?link",
-  );
+  expect(attribute(linkIn(screen(none.m.root), "Use its accounts here"), "href")).toBe("#/devices?link");
   restoreDom();
   const some = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["accounts"] });
   await goRail(some.m.root, "accounts");
@@ -419,7 +417,7 @@ test("someone back from linking is told where the link to the home stands", asyn
     const line = must(withPart(m.root, "setup-link")[0]);
     expect(line.textContent).toContain(says);
     expect(line.textContent).not.toContain("Already have pluxy");
-    expect(attribute(linkIn(line, "Open the link"), "href")).toBe("#/settings/devices");
+    expect(attribute(linkIn(line, "Open the link"), "href")).toBe("#/devices");
   }
 });
 
@@ -688,7 +686,7 @@ test("a second pool of API keys is shown kept aside from the subscriptions", asy
     "Paid keyKept aside",
   ]);
   expect(claude.textContent).toContain(
-    "Claude requests use your subscriptions. A fallback in Routing can use this when they run out.",
+    "Claude requests use your subscriptions. A fallback in Accounts › Order & fallbacks can use this when they run out.",
   );
   expect(withPart(claude, "setup-pooled")).toHaveLength(0);
 });

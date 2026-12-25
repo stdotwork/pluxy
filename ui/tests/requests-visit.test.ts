@@ -55,7 +55,7 @@ test("a new entry at the address already shown keeps its view, as when Settings 
 });
 
 test("another page's address, and another page's mark, are not a visit to Requests", () => {
-  for (const address of ["#/settings/logging/failed/t1", "#/accounts/a?failed=1", "#/requests-old", ""]) {
+  for (const address of ["#/failed-requests/t1", "#/accounts/a?failed=1", "#/requests-old", ""]) {
     at(address);
     expect(visitHere()).toBeUndefined();
     expect(entry.state).toBeNull();

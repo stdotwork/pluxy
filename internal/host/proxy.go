@@ -86,11 +86,34 @@ func outboundSecrets(c *protocol.Credential) map[string]string {
 
 const HeaderLeftOutMinor = 70
 
-func headerBound(op string, req llm.Request) bool {
-	return req.Stream || op == protocol.OpGenerate && req.MayMoveOn
+const (
+	thinkingWaitMS     int64 = 180_000
+	nowhereElseWaitMS  int64 = 300_000
+	bodyBytesPerWaitMS       = 32 << 10 / 1000
+)
+
+func (e *Extension) headerWaitMS(op string, req llm.Request) (ms int64, bound bool) {
+	if !req.Stream && (op != protocol.OpGenerate || !req.MayMoveOn) {
+		return 0, false
+	}
+	ms = defaultHeaderTimeoutMS
+	switch {
+	case !req.MayMoveOn:
+		ms = nowhereElseWaitMS
+	case !req.Stream || e.info.HeadersWithReply:
+		ms = thinkingWaitMS
+	}
+	return ms + promptWaitMS(req), true
 }
 
-func (e *Extension) resolveTimeouts(account *protocol.Account, stream bool) (watch *protocol.Timeouts) {
+func promptWaitMS(req llm.Request) int64 {
+	if req.Native == nil {
+		return 0
+	}
+	return int64(len(req.Native.Body)) / bodyBytesPerWaitMS
+}
+
+func (e *Extension) resolveTimeouts(account *protocol.Account, headerWaitMS int64, headerBound bool) (watch *protocol.Timeouts) {
 	if e.info.ProtocolMinor < timeoutsMinor {
 		account.Timeouts = nil
 		return nil
@@ -117,11 +140,11 @@ func (e *Extension) resolveTimeouts(account *protocol.Account, stream bool) (wat
 		return &v
 	}
 	account.Timeouts = &protocol.Timeouts{
-		HeaderMS: pick(own.HeaderMS, global.HeaderMS, defaultHeaderTimeoutMS),
+		HeaderMS: pick(own.HeaderMS, global.HeaderMS, headerWaitMS),
 		IdleMS:   pick(own.IdleMS, global.IdleMS, defaultIdleTimeoutMS),
 		TotalMS:  pick(own.TotalMS, global.TotalMS, defaultTotalTimeoutMS),
 	}
-	if stream || own.HeaderMS != nil || global.HeaderMS != nil {
+	if headerBound || own.HeaderMS != nil || global.HeaderMS != nil {
 		return account.Timeouts
 	}
 	total := *account.Timeouts.TotalMS

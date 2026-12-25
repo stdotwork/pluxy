@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
+import { goTo, nav, openPanel, signIn, useCore, viewTabs } from "./support";
 
 const core = useCore();
 
@@ -58,8 +58,11 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Logs");
-  await expect(tab(page, "Log")).toHaveAttribute("aria-selected", "true");
-  await expect(settingsModal(page).getByRole("tab")).toHaveText(["Settings", "Log", "Failed requests"]);
+  await expect(viewTabs(page).getByRole("tab")).toHaveText([
+    "All requests",
+    "Failed requests",
+    "pluxy's log",
+  ]);
   const log = pluxyLog(page);
   await expect(log.locator('[data-part="log-line"]').first()).toBeVisible();
   await expect(log).toHaveAttribute("tabindex", "0");
@@ -207,7 +210,7 @@ test("failed requests: the list, a request's log, and the log of a trace ID", as
 
 test("a trace ID in the address opens that request's log, with file logging off", async ({ page }) => {
   expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: false } })).status).toBe(200);
-  await openPanel(page, core, `/panel/#/settings/logging/failed/${trace}`);
+  await openPanel(page, core, `/panel/#/failed-requests/${trace}`);
   await signIn(page, core);
   await expect(tab(page, "Failed requests")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Trace ID", { exact: true })).toHaveValue(trace);
@@ -216,20 +219,20 @@ test("a trace ID in the address opens that request's log, with file logging off"
   );
   await goTo(page, "Home");
   await page.evaluate((id) => {
-    location.hash = `#/settings/logging/log/${id}`;
+    location.hash = `#/logs/${id}`;
   }, trace);
-  await expect(page).toHaveURL(new RegExp(`#/settings/logging/failed/${trace}$`));
+  await expect(page).toHaveURL(new RegExp(`#/failed-requests/${trace}$`));
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     `Trace ID: ${trace}`,
   );
-  await expect(page.locator('[data-part="settings-link"][href="#/settings/logging"]')).toHaveAttribute(
+  await expect(nav(page).getByRole("link", { name: "Requests", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
 });
 
 test("a trace with no log says what pluxy keeps and where to switch more on", async ({ page }) => {
-  await openPanel(page, core, `/panel/#/settings/logging/failed/${UNKNOWN_TRACE}`);
+  await openPanel(page, core, `/panel/#/failed-requests/${UNKNOWN_TRACE}`);
   await signIn(page, core);
   const detail = page.getByRole("complementary", { name: `Details: ${UNKNOWN_TRACE}` });
   await expect(detail).toContainText(
@@ -252,7 +255,7 @@ test("a request log with long lines scrolls inside its frame", async ({ page }) 
   expect(answered.status).toBe(200);
   const id = answered.headers.get("X-CPA-TRACE-ID") as string;
   await answered.text();
-  await openPanel(page, core, `/panel/#/settings/logging/failed/${id}`);
+  await openPanel(page, core, `/panel/#/failed-requests/${id}`);
   await signIn(page, core);
   await expect(page.getByRole("complementary", { name: `Details: ${id}` })).toContainText(
     "=== REQUEST INFO ===",

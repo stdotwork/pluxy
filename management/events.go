@@ -7,21 +7,22 @@ import (
 )
 
 const (
-	EventReady           = "ready"
-	EventPackageChanged  = protocol.EventPackageChanged
-	EventRequestStarted  = "request.started"
-	EventRequestFinished = protocol.EventRequestFinished
-	EventAccountChanged  = protocol.EventAccountChanged
-	EventQuotaUpdated    = protocol.EventQuotaUpdated
-	EventConfigChanged   = protocol.EventConfigChanged
-	EventCoreStarted     = protocol.EventCoreStarted
-	EventNotification    = protocol.EventNotification
-	EventPiecesChanged   = protocol.EventPiecesChanged
-	EventPackageLog      = "package.log"
-	EventDevicesChanged  = "devices.changed"
-	EventDeviceAsked     = "device.asked"
-	EventLinkChanged     = "link.changed"
-	EventClientChanged   = "client.changed"
+	EventReady            = "ready"
+	EventPackageChanged   = protocol.EventPackageChanged
+	EventRequestStarted   = "request.started"
+	EventRequestFinished  = protocol.EventRequestFinished
+	EventAccountChanged   = protocol.EventAccountChanged
+	EventQuotaUpdated     = protocol.EventQuotaUpdated
+	EventConfigChanged    = protocol.EventConfigChanged
+	EventCoreStarted      = protocol.EventCoreStarted
+	EventNotification     = protocol.EventNotification
+	EventPiecesChanged    = protocol.EventPiecesChanged
+	EventPackageLog       = "package.log"
+	EventDevicesChanged   = "devices.changed"
+	EventDeviceAsked      = "device.asked"
+	EventComputersRunning = "computers.running"
+	EventLinkChanged      = "link.changed"
+	EventClientChanged    = "client.changed"
 )
 
 const (

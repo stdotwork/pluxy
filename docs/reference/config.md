@@ -126,7 +126,7 @@ On a device linked to a home, the home's `routing` and model names replace the d
 | `max_provider_attempts` | Failed tries at one provider before a request moves on |
 | `request_retry` | Extra rounds over every account when all of them fail |
 | `max_wait_ms` | How long a request waits for an account that is resting |
-| `timeouts` | `header_ms` without progress while the request uploads, then until the reply starts; `idle_ms` between two pieces of a streamed reply; `total_ms` for a whole request that is not streamed, upload included |
+| `timeouts` | `header_ms` without progress while the request uploads, then until the reply starts (unset, it [fits the request](protocol.md#timeouts)); `idle_ms` between two pieces of a streamed reply; `total_ms` for a whole request that is not streamed, upload included |
 | `disable_cooling` | `true` gives a failed account no rest |
 | `transient_error_cooldown_ms` | How long an account rests after a server error or timeout. Unset, a connection that fails at once rests it 2 seconds |
 | `pause_provider_after` | Failures in a row at one provider before pluxy pauses it. Requests cut together count like one |

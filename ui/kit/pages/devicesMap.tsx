@@ -1,787 +1,504 @@
-import type { ButtonHTMLAttributes, ComponentChildren } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
-import type { LinkRequest } from "../api/devices";
-import { StateChip } from "../base";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../icons";
-import { ProviderMark, providerName } from "../parts";
-import { accountIdentities, usePrivacy } from "../privacy";
+import { ProviderMark, providerColour, providerName } from "../parts";
+import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
-import { shortDuration, Time, useKit, usePoll } from "../ui";
+import { Time, useKit } from "../ui";
 import {
-  askedAt,
-  type CoreMap,
-  type DevicesLook,
-  type Lane,
-  type LentRow,
-  laneOf,
-  type MapDevice,
-  type MapPick,
-  mapCounts,
-  onThisComputer,
-  osName,
-  pickKey,
-  pickStillThere,
-  STATE_TONES,
-  timelineSpan,
-} from "./devices.helpers";
+  busiest,
+  type Computer,
+  flowsOf,
+  groupTraffic,
+  isOwnRow,
+  type MapFlow,
+  type MapShape,
+  mapShape,
+  mapSize,
+  type Network,
+  type ProviderNode,
+  pickedProvider,
+  providerPick,
+  toolsOf,
+} from "./computers";
+import { onThisComputer } from "./devices.helpers";
+import { slug } from "./requestsRunning";
+import { ToolMark } from "./tools";
 
 const t = strings("devicesMap", {
-  map: "Your home and its devices",
-  summary: "{home} is the home. {devices}",
-  summaryDevices: {
-    one: "{count} device: {states}.",
-    other: "{count} devices: {states}.",
-  },
-  summaryNone: "No device is linked yet.",
-  onlineCount: "{count} online",
-  offlineCount: "{count} offline",
-  neverCount: "{count} not connected yet",
-  askingCount: { one: "{count} asks to link", other: "{count} ask to link" },
-  lackingCount: { one: "{count} lacks a provider", other: "{count} lack a provider" },
+  map: "Your computers and the providers they use",
   keys: "Arrow keys move between them; Enter opens one.",
   home: "Home",
   thisComputer: "This computer",
   thisPluxy: "This pluxy",
   online: "Online",
   offline: "Offline",
+  offlineSince: "Offline, seen {time}",
   never: "Not connected yet",
-  asking: "Asks to link",
-  connected: "Connected {time}",
-  lastSeen: "Last seen {time}",
-  linked: "Linked {time}",
-  asked: "Asked {time}",
-  lends: { one: "Lends {count} account", other: "Lends {count} accounts" },
-  lendsNone: "Lends no account yet",
-  more: "+{count} more",
-  uses: { one: "Uses {count} account", other: "Uses {count} accounts" },
-  usesSome: "Uses {usable} of {lent} accounts",
-  usesNone: "No account to use yet",
-  none: "None",
-  lacks: "Lacks {providers}",
-  cannotUseShort: "Cannot use {providers}",
-  lacksLong: "Cannot use {providers} accounts yet: the provider is missing there",
-  requests: "Requests, last hour",
-  requestsNone: "Request counts unavailable",
-  requestsCount: { one: "{count} request", other: "{count} requests" },
-  noDevices: "No device is linked yet. Add a computer above.",
-  nextDevice: "Your next device",
-  nextDeviceAbout: "Add a computer above",
-  details: "Details: {name}",
-  canUse: "Accounts it can use",
-  cannotUse: "Accounts it cannot use yet",
-  lent: "Accounts it lends",
-  notLent: "Not lent",
-  device: "Device",
-  state: "State",
-  lastHour: "Last hour",
-  now: "Now",
-  ago: "{span} ago",
-  matchPhrase: "Match phrase {match}",
-  joinedWith: "Joined with",
-  joinCode: "Join code {id}",
+  connecting: "Connecting…",
+  noRequests: "No requests in 24 h",
+  requests: "requests in the last 24 hours",
+  day: "in 24 h",
+  running: "{count} running",
+  missing: "Cannot use {providers}",
+  missingMany: "Cannot use {count} providers",
+  noAccounts: "Gets no accounts",
+  outdated: "Older pluxy",
+  keepsSignIns: "Keeps the sign-ins",
+  accounts: { one: "{count} account", other: "{count} accounts" },
+  noAccount: "No account here",
+  notLent: { one: "{count} account, {held} not lent", other: "{count} accounts, {held} not lent" },
+  more: { one: "{count} more computer", other: "{count} more computers" },
+  moreIn: "All of them are in the list below",
+  add: "Add a computer",
+  addFirst: "Add another computer",
+  addAbout: "Uses your accounts, no sign-in there",
+  about: "{name}, {state}. {requests}, {running}.",
+  aboutRequests: {
+    one: "{count} request in the last 24 hours",
+    other: "{count} requests in the last 24 hours",
+  },
+  aboutRunning: "{count} running now",
+  provider: "{name}: {accounts}",
 });
 
-const MAX_ACCOUNTS = 5;
-const NOW_EVERY_MS = 30_000;
+const DOTS_MOST = 3;
+const TOOLS_MOST = 5;
 
-export function rove(keys: readonly string[], current: string, key: string): string | undefined {
-  if (keys.length === 0) return undefined;
-  const at = Math.max(0, keys.indexOf(current));
-  switch (key) {
-    case "ArrowDown":
-    case "ArrowRight":
-      return keys[Math.min(keys.length - 1, at + 1)];
-    case "ArrowUp":
-    case "ArrowLeft":
-      return keys[Math.max(0, at - 1)];
-    case "Home":
-      return keys[0];
-    case "End":
-      return keys[keys.length - 1];
-    default:
-      return undefined;
-  }
+export const count = (n: number) => n.toLocaleString("en");
+
+export function useWidth<T extends HTMLElement>(first: number) {
+  const box = useRef<T>(null);
+  const [width, setWidth] = useState(first);
+  useLayoutEffect(() => {
+    const at = box.current;
+    if (!at) return;
+    const read = () => at.clientWidth > 0 && setWidth(at.clientWidth);
+    read();
+    if (typeof ResizeObserver !== "function") return;
+    const watch = new ResizeObserver(read);
+    watch.observe(at);
+    return () => watch.disconnect();
+  }, []);
+  return { box, width };
 }
 
-function mapKeys(map: CoreMap): string[] {
-  return [
-    "home",
-    ...map.devices.map((d) => pickKey({ kind: "device", id: d.device.id })),
-    ...map.asking.map((r) => pickKey({ kind: "request", id: r.id })),
-  ];
+export function StateLine(props: { computer: Computer }) {
+  const c = props.computer;
+  if (c.state === "offline" && c.since)
+    return <>{rich(t("offlineSince"), { time: <Time value={c.since} /> })}</>;
+  return <>{t(c.state)}</>;
 }
 
-function pickName(map: CoreMap, pick: MapPick): string {
-  if (pick.kind === "home") return map.home.name || t("thisPluxy");
-  if (pick.kind === "device") return map.devices.find((d) => d.device.id === pick.id)?.device.name ?? "";
-  return map.asking.find((r) => r.id === pick.id)?.name ?? "";
-}
-
-type NodeProps = (pick: MapPick) => ButtonHTMLAttributes<HTMLButtonElement>;
-
-export type MapLook = Exclude<DevicesLook, "list">;
-
-export function DevicesMap(props: {
-  map: CoreMap;
-  view: MapLook;
-  details: (pick: MapPick) => ComponentChildren;
-}) {
-  const { map } = props;
-  const [pick, setPick] = useState<MapPick>();
-  const [focus, setFocus] = useState("home");
-  const box = useRef<HTMLDivElement>(null);
-  const detailsId = useId();
-  const keysId = useId();
-  const shown = pickStillThere(map, pick);
-  const shownKey = shown && pickKey(shown);
-  useEffect(() => {
-    if (shownKey) document.getElementById(detailsId)?.scrollIntoView?.({ block: "nearest" });
-  }, [shownKey, detailsId]);
-  const keys = mapKeys(map);
-  const tabStop = keys.includes(focus) ? focus : "home";
-
-  const node: NodeProps = (p) => {
-    const key = pickKey(p);
-    const open = shown !== undefined && pickKey(shown) === key;
-    return {
-      type: "button",
-      "data-node": key,
-      "aria-expanded": open,
-      "aria-controls": open ? detailsId : undefined,
-      tabIndex: key === tabStop ? 0 : -1,
-      onFocus: () => setFocus(key),
-      onClick: () => {
-        setFocus(key);
-        setPick(open ? undefined : p);
-      },
-    };
-  };
-
-  const focusNode = (key: string) => {
-    const at = box.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(key)}"]`);
-    at?.focus();
-    at?.scrollIntoView?.({ block: "nearest" });
-  };
-
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && shown) {
-      const noteOpen = box.current?.querySelector('[data-part="info"][aria-expanded="true"]');
-      if (noteOpen) return;
-      e.preventDefault();
-      setPick(undefined);
-      focusNode(pickKey(shown));
-      return;
-    }
-    const onNode = e.target instanceof HTMLElement && e.target.dataset.node !== undefined;
-    const next = onNode ? rove(keys, tabStop, e.key) : undefined;
-    if (next === undefined) return;
-    e.preventDefault();
-    setFocus(next);
-    focusNode(next);
-  };
-
-  const details = shown && (
-    <section class="dmap-details" id={detailsId} aria-label={t("details", { name: pickName(map, shown) })}>
-      {props.details(shown)}
-      <MapFacts map={map} pick={shown} />
-    </section>
-  );
-
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset groups a form's fields; this groups the map's buttons
-    <div
-      ref={box}
-      class="dmap"
-      data-part="devices-map"
-      data-view={props.view}
-      role="group"
-      aria-label={t("map")}
-      aria-describedby={keysId}
-      onKeyDown={onKeyDown}
-    >
-      <p class="sr-only" id={keysId}>
-        {summaryText(map)} {t("keys")}
-      </p>
-      {props.view === "graph" && (
-        <>
-          <div class="dgraph-surface">
-            <Graph map={map} node={node} />
-          </div>
-          {details}
-        </>
-      )}
-      {props.view === "timeline" && <Timeline map={map} node={node} pick={shown} details={details} />}
-      {props.view === "cards" && (
-        <>
-          <Cards map={map} node={node} />
-          {details}
-        </>
-      )}
-    </div>
-  );
-}
-
-export function summaryText(map: CoreMap): string {
-  const c = mapCounts(map);
-  const states = [
-    c.online > 0 && t("onlineCount", { count: c.online }),
-    c.offline > 0 && t("offlineCount", { count: c.offline }),
-    c.never > 0 && t("neverCount", { count: c.never }),
-    c.lacking > 0 && t("lackingCount", { count: c.lacking }),
-  ].filter((s): s is string => typeof s === "string");
-  const devices =
-    map.devices.length === 0
-      ? t("summaryNone")
-      : t("summaryDevices", { count: map.devices.length, states: states.join(", ") });
-  const asking = map.asking.length > 0 ? ` ${t("askingCount", { count: map.asking.length })}.` : "";
-  return t("summary", { home: map.home.name || t("thisPluxy"), devices }) + asking;
-}
-
-const stateLabel = (d: MapDevice) => t(d.state);
-
-function Seen(props: { d: MapDevice }) {
-  const { device, state } = props.d;
-  if (state === "online")
-    return device.since ? rich(t("connected"), { time: <Time value={device.since} /> }) : null;
-  if (state === "offline" && device.last_seen)
-    return rich(t("lastSeen"), { time: <Time value={device.last_seen} /> });
-  return rich(t("linked"), { time: <Time value={device.linked_at} /> });
-}
-
-const providerList = (ids: readonly string[]) => ids.map((id) => providerName(id)).join(", ");
-
-function usesText(d: MapDevice): string {
-  const lent = d.usable.length + d.blocked.length;
-  if (lent === 0) return t("usesNone");
-  if (d.blocked.length === 0) return t("uses", { count: lent });
-  return t("usesSome", { usable: d.usable.length, lent });
-}
-
-function Usage(props: { count?: number }) {
-  if (props.count === undefined)
-    return (
-      <span class="dmap-usage" data-part="device-usage" data-empty="" title={t("requestsNone")}>
-        <span aria-hidden="true">–</span>
-        <span class="sr-only">{t("requestsNone")}</span>
-      </span>
-    );
-  return (
-    <span class="dmap-usage" data-part="device-usage">
-      {t("requestsCount", { count: props.count })}
-    </span>
-  );
-}
-
-function HomeRole() {
-  const { host } = useKit();
-  return (
-    <>
-      {t("home")} · {t(onThisComputer(host.address) ? "thisComputer" : "thisPluxy")}
-    </>
-  );
-}
-
-function Dot(props: { state: MapDevice["state"] | "asking" | "home" }) {
-  return <span class="dmap-dot" data-state={props.state} aria-hidden="true" />;
-}
-
-function AccountChip(props: { row: LentRow; quiet?: boolean }) {
-  const p = usePrivacy();
-  const ids = props.row.account ? accountIdentities(props.row.account) : [];
-  return (
-    <span class="dmap-account" data-quiet={props.quiet ? "" : undefined}>
-      <ProviderMark extension={props.row.extension} size="small" />
-      <span class="dmap-account-name">{p.text(props.row.name, ids)}</span>
-    </span>
-  );
-}
-
-function Marks(props: { rows: readonly LentRow[] }) {
-  const shown = props.rows.slice(0, MAX_ACCOUNTS);
-  const more = props.rows.length - shown.length;
-  return (
-    <span class="dmap-marks" aria-hidden="true">
-      {shown.map((r) => (
-        <ProviderMark key={r.id} extension={r.extension} size="small" />
-      ))}
-      {more > 0 && <span class="dmap-marks-more">{t("more", { count: more })}</span>}
-    </span>
-  );
-}
-
-const lendsText = (map: CoreMap) =>
-  map.home.lent.length === 0 ? t("lendsNone") : t("lends", { count: map.home.lent.length });
-
-function MapFacts(props: { map: CoreMap; pick: MapPick }) {
-  const { map, pick } = props;
-  if (pick.kind === "home") {
-    return (
-      <div class="dmap-facts">
-        <FactList title={t("lent")} rows={map.home.lent} empty={t("lendsNone")} />
-        {map.home.notLent.length > 0 && <FactList title={t("notLent")} rows={map.home.notLent} quiet />}
-      </div>
-    );
-  }
-  if (pick.kind === "request") return null;
-  const d = map.devices.find((x) => x.device.id === pick.id);
-  if (!d) return null;
-  return (
-    <div class="dmap-facts">
-      <FactList title={t("canUse")} rows={d.usable} empty={t("none")} />
-      {d.blocked.length > 0 && <FactList title={t("cannotUse")} rows={d.blocked} quiet />}
-      {d.device.code && (
-        <div class="dmap-fact">
-          <span class="dmap-fact-title">{t("joinedWith")}</span>
-          <span class="dmap-fact-value">{t("joinCode", { id: d.device.code })}</span>
-        </div>
-      )}
-      {d.requests === undefined && (
-        <div class="dmap-fact">
-          <span class="dmap-fact-title">{t("requests")}</span>
-          <span class="dmap-fact-value">{t("requestsNone")}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function FactList(props: { title: string; rows: readonly LentRow[]; empty?: string; quiet?: boolean }) {
-  return (
-    <div class="dmap-fact">
-      <span class="dmap-fact-title">{props.title}</span>
-      {props.rows.length === 0 ? (
-        <span class="dmap-fact-value">{props.empty}</span>
-      ) : (
-        <span class="dmap-fact-value dmap-fact-accounts">
-          {props.rows.map((r) => (
-            <AccountChip key={r.id} row={r} quiet={props.quiet} />
-          ))}
-        </span>
-      )}
-    </div>
-  );
-}
-
-const GRAPH = { node: 72, gap: 12, minHeight: 132 };
-
-type End = { kind: "device"; d: MapDevice } | { kind: "request"; r: LinkRequest };
-
-function ends(map: CoreMap): End[] {
-  return [
-    ...map.devices.map((d): End => ({ kind: "device", d })),
-    ...map.asking.map((r): End => ({ kind: "request", r })),
-  ];
-}
-
-const wire = (from: number, to: number) => `M0 ${from} C50 ${from} 50 ${to} 100 ${to}`;
-
-const PORT_GAP = 5;
-const PORT_SPAN = 56;
-
-export function ports(count: number, mid: number): number[] {
-  const step = count > 1 ? Math.min(PORT_GAP, PORT_SPAN / (count - 1)) : 0;
-  return Array.from({ length: count }, (_, i) => mid + (i - (count - 1) / 2) * step);
-}
-
-const endKey = (end: End) => (end.kind === "device" ? `device:${end.d.device.id}` : `request:${end.r.id}`);
-const endState = (end: End) => (end.kind === "device" ? end.d.state : "asking");
-
-function Graph(props: { map: CoreMap; node: NodeProps }) {
-  const { map, node } = props;
-  const list = ends(map);
-  const deviceCount = Math.max(1, list.length);
-  const pitch = GRAPH.node + GRAPH.gap;
-  const height = Math.max(GRAPH.minHeight, deviceCount * pitch - GRAPH.gap);
-  const mid = height / 2;
-  const outPorts = ports(list.length, mid);
-  const name = map.home.name || t("thisPluxy");
-  return (
-    <div
-      class="dgraph"
-      style={{
-        "--dgraph-h": `${height}px`,
-        "--dgraph-node-h": `${GRAPH.node}px`,
-        "--dgraph-gap": `${GRAPH.gap}px`,
-        "--dgraph-ports": `${(outPorts.at(-1) ?? mid) - (outPorts[0] ?? mid) + 7}px`,
-      }}
-    >
-      <button class="dnode dnode-home" {...node({ kind: "home" })}>
-        <span class="dnode-main">
-          <span class="dnode-icon">
-            <Icon name="server" size={18} />
-          </span>
-          <span class="dnode-text">
-            <span class="dnode-name" title={name}>
-              {name}
-            </span>
-            <span class="dnode-role">
-              <HomeRole />
-            </span>
-          </span>
-          <Icon name="chevron" size={14} />
-        </span>
-        <span class="dnode-lends">
-          <Marks rows={map.home.lent} />
-          <span>{lendsText(map)}</span>
-        </span>
-      </button>
-      <svg
-        class="dgraph-wires"
-        viewBox={`0 0 100 ${height}`}
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        focusable="false"
-      >
-        {list.length === 0 ? (
-          <path class="dwire" data-state="ghost" d={wire(mid, mid)} vector-effect="non-scaling-stroke" />
-        ) : (
-          list.map((end, i) => (
-            <path
-              key={endKey(end)}
-              class="dwire"
-              data-state={endState(end)}
-              d={wire(outPorts[i] ?? mid, mid + (i - (list.length - 1) / 2) * pitch)}
-              vector-effect="non-scaling-stroke"
-            />
-          ))
-        )}
-      </svg>
-      <ul class="dgraph-ends">
-        {list.length === 0 ? (
-          <li class="dgraph-end" data-state="ghost">
-            <div class="dnode" data-state="ghost">
-              <span class="dnode-icon">
-                <Icon name="plus" />
-              </span>
-              <span class="dnode-text">
-                <span class="dnode-name">{t("nextDevice")}</span>
-                <span class="dnode-sub">{t("nextDeviceAbout")}</span>
-              </span>
-            </div>
-          </li>
-        ) : (
-          list.map((end) => (
-            <li key={endKey(end)} class="dgraph-end" data-state={endState(end)}>
-              {end.kind === "device" ? (
-                <GraphDevice d={end.d} node={node} />
-              ) : (
-                <GraphRequest r={end.r} node={node} />
-              )}
-            </li>
-          ))
-        )}
-      </ul>
-    </div>
-  );
-}
-
-function GraphDevice(props: { d: MapDevice; node: NodeProps }) {
-  const { d } = props;
-  const lacks =
-    d.missing.length > 0 ? t("cannotUseShort", { providers: providerList(d.missing) }) : undefined;
-  return (
-    <button class="dnode" data-state={d.state} {...props.node({ kind: "device", id: d.device.id })}>
-      <span class="dnode-icon">
-        <Icon name="computer" />
-      </span>
-      <span class="dnode-text">
-        <span class="dnode-name" title={d.device.name}>
-          {d.device.name}
-        </span>
-        <span class="dnode-meta">
-          <StateChip tone={STATE_TONES[d.state]}>{stateLabel(d)}</StateChip>
-          {lacks ? (
-            <span class="dnode-sub dnode-lacks" title={lacks}>
-              {lacks}
-            </span>
-          ) : (
-            d.state !== "never" && (
-              <span class="dnode-sub">
-                <Seen d={d} />
-              </span>
-            )
-          )}
-        </span>
-      </span>
-      <Icon name="chevron" size={14} />
-    </button>
-  );
-}
-
-function GraphRequest(props: { r: LinkRequest; node: NodeProps }) {
-  const { r } = props;
-  return (
-    <button class="dnode" data-state="asking" {...props.node({ kind: "request", id: r.id })}>
-      <span class="dnode-icon">
-        <Icon name="computer" />
-      </span>
-      <span class="dnode-text">
-        <span class="dnode-name" title={r.name}>
-          {r.name}
-        </span>
-        <span class="dnode-meta">
-          <StateChip tone={STATE_TONES.asking}>{t("asking")}</StateChip>
-          <span class="dnode-sub dnode-match" title={t("matchPhrase", { match: r.match })}>
-            {r.match}
-          </span>
-        </span>
-      </span>
-      <Icon name="chevron" size={14} />
-    </button>
-  );
-}
-
-function Timeline(props: {
-  map: CoreMap;
-  node: NodeProps;
-  pick: MapPick | undefined;
-  details: ComponentChildren;
-}) {
-  const { map, node, pick } = props;
-  const [now, setNow] = useState(Date.now);
-  usePoll(() => setNow(Date.now()), NOW_EVERY_MS);
-  const span = timelineSpan(map, now);
-  const open = (p: MapPick) => pick !== undefined && pickKey(pick) === pickKey(p);
-  return (
-    <div class="dtl">
-      <div class="dtl-head" aria-hidden="true">
-        <span />
-        <span>{t("device")}</span>
-        <span>{t("state")}</span>
-        <span class="dtl-axis">
-          <span>{t("ago", { span: shortDuration(span / 1000) })}</span>
-          <span>{t("ago", { span: shortDuration(span / 2000) })}</span>
-          <span>{t("now")}</span>
-        </span>
-        <span class="dtl-usage-head">{t("lastHour")}</span>
-      </div>
-      <ul class="dtl-rows">
-        <li>
-          <button class="dtl-row" data-state="home" {...node({ kind: "home" })}>
-            <Dot state="home" />
-            <span class="dtl-name">
-              <Icon name="home" size={14} />
-              <span class="dtl-name-text">{map.home.name || t("thisPluxy")}</span>
-            </span>
-            <span class="dtl-state">
-              <span class="dtl-state-word">
-                <HomeRole />
-              </span>
-              <span class="dtl-seen dtl-lends">
-                <Marks rows={map.home.lent} />
-                {lendsText(map)}
-              </span>
-            </span>
-          </button>
-          {open({ kind: "home" }) && props.details}
-        </li>
-        {map.devices.map((d) => {
-          const p: MapPick = { kind: "device", id: d.device.id };
-          return (
-            <li key={d.device.id}>
-              <button class="dtl-row" data-state={d.state} {...node(p)}>
-                <Dot state={d.state} />
-                <span class="dtl-name">
-                  <span class="dtl-name-text" title={d.device.name}>
-                    {d.device.name}
-                  </span>
-                  {d.missing.length > 0 && (
-                    <span class="dtl-lacks" title={t("lacks", { providers: providerList(d.missing) })}>
-                      <Icon name="needsYou" size={12} />
-                      {t("lacks", { providers: providerList(d.missing) })}
-                    </span>
-                  )}
-                </span>
-                <span class="dtl-state">
-                  <span class="dtl-state-word">{stateLabel(d)}</span>
-                  <span class="dtl-seen">
-                    <Seen d={d} />
-                  </span>
-                </span>
-                <span class="dtl-lane" aria-hidden="true">
-                  <LaneBar lane={laneOf(d, now, span)} />
-                </span>
-                <Usage count={d.requests} />
-              </button>
-              {open(p) && props.details}
-            </li>
-          );
-        })}
-        {map.asking.map((r) => {
-          const p: MapPick = { kind: "request", id: r.id };
-          return (
-            <li key={r.id}>
-              <button class="dtl-row" data-state="asking" {...node(p)}>
-                <Dot state="asking" />
-                <span class="dtl-name">
-                  <span class="dtl-name-text">{r.name}</span>
-                  <span class="dtl-match">{r.match}</span>
-                </span>
-                <span class="dtl-state">
-                  <span class="dtl-state-word">{t("asking")}</span>
-                  <span class="dtl-seen">{rich(t("asked"), { time: <Time value={r.asked_at} /> })}</span>
-                </span>
-                <span class="dtl-lane" aria-hidden="true">
-                  <span class="dtl-track" />
-                  <span class="dtl-bar" data-kind="asking" style={{ left: pct(askedAt(r, now, span)) }} />
-                </span>
-                <span class="dtl-usage" />
-              </button>
-              {open(p) && props.details}
-            </li>
-          );
-        })}
-        {map.devices.length === 0 && map.asking.length === 0 && <li class="dtl-empty">{t("noDevices")}</li>}
-      </ul>
-    </div>
-  );
-}
-
-const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
-
-function LaneBar(props: { lane: Lane }) {
-  const { lane } = props;
-  switch (lane.kind) {
-    case "online":
-      return (
-        <>
-          <span class="dtl-track" />
-          <span
-            class="dtl-bar"
-            data-kind="online"
-            data-clipped={lane.clipped ? "" : undefined}
-            style={{ left: pct(lane.from) }}
-          />
-          <span class="dtl-now" />
-        </>
-      );
-    case "offline":
-      return (
-        <>
-          <span class="dtl-track" />
-          <span class="dtl-bar" data-kind="offline" style={{ left: pct(lane.seen) }} />
-          <span class="dtl-seen-mark" style={{ left: pct(lane.seen) }} />
-        </>
-      );
-    case "never":
-      return (
-        <>
-          <span class="dtl-track" />
-          <span class="dtl-bar" data-kind="never" style={{ left: pct(lane.from) }} />
-        </>
-      );
-    case "unknown":
-      return <span class="dtl-track" />;
+export function problemText(c: Computer): string | undefined {
+  const p = c.problem;
+  if (!p) return undefined;
+  switch (p.kind) {
+    case "missing":
+      return p.providers.length > 2
+        ? t("missingMany", { count: p.providers.length })
+        : t("missing", { providers: p.providers.map((id) => providerName(id)).join(", ") });
+    case "noAccounts":
+      return t("noAccounts");
     default: {
-      const _exhaustive: never = lane;
+      const _exhaustive: never = p;
       return _exhaustive;
     }
   }
 }
 
-function Cards(props: { map: CoreMap; node: NodeProps }) {
-  const { map, node } = props;
+export function Hours(props: { hourly: readonly number[]; top: number }) {
   return (
-    <div class="dcards">
-      <div class="dcards-top">
-        <button class="dcards-home" {...node({ kind: "home" })}>
-          <span class="dcards-home-icon">
-            <Icon name="home" size={22} />
-          </span>
-          <span class="dcards-home-text">
-            <span class="dcards-home-name">{map.home.name || t("thisPluxy")}</span>
-            <span class="dcards-home-about">
-              <HomeRole />
-            </span>
-          </span>
-          <span class="dcards-home-lends">
-            <Marks rows={map.home.lent} />
-            <span>{lendsText(map)}</span>
-          </span>
-        </button>
-      </div>
-      <ul class="dcards-grid" data-count={Math.min(3, map.devices.length + map.asking.length) || undefined}>
-        {map.devices.map((d) => (
-          <li key={d.device.id} class="dcards-slot">
-            <span class="dcards-cable" data-state={d.state} aria-hidden="true" />
-            <DeviceCard d={d} node={node} />
-          </li>
-        ))}
-        {map.asking.map((r) => (
-          <li key={r.id} class="dcards-slot">
-            <span class="dcards-cable" data-state="asking" aria-hidden="true" />
-            <button class="dcard" data-state="asking" {...node({ kind: "request", id: r.id })}>
-              <span class="dcard-head">
-                <span class="dcard-icon">
-                  <Icon name="computer" size={18} />
-                </span>
-                <span class="dcard-name">{r.name}</span>
-              </span>
-              <span class="dcard-status">
-                <Dot state="asking" />
-                {t("asking")}
-              </span>
-              <span class="dcard-line">{t("matchPhrase", { match: r.match })}</span>
-              <span class="dcard-line dcard-quiet">
-                {rich(t("asked"), { time: <Time value={r.asked_at} /> })}
-              </span>
-            </button>
-          </li>
-        ))}
-        {map.devices.length === 0 && map.asking.length === 0 && (
-          <li class="dcards-slot">
-            <span class="dcards-cable" data-state="ghost" aria-hidden="true" />
-            <div class="dcard" data-state="ghost">
-              <span class="dcard-head">
-                <span class="dcard-icon">
-                  <Icon name="plus" size={18} />
-                </span>
-                <span class="dcard-name">{t("nextDevice")}</span>
-              </span>
-              <span class="dcard-line dcard-quiet">{t("noDevices")}</span>
-            </div>
-          </li>
-        )}
-      </ul>
-    </div>
+    <span class="dnet-hours" aria-hidden="true">
+      {props.hourly.map((n, i) => (
+        <span
+          key={i}
+          data-empty={n === 0 ? "" : undefined}
+          style={{ height: `${n === 0 ? 0 : Math.max(8, (n / Math.max(1, props.top)) * 100)}%` }}
+        />
+      ))}
+    </span>
   );
 }
 
-function DeviceCard(props: { d: MapDevice; node: NodeProps }) {
-  const { d } = props;
-  const meta = [osName(d.device.os), d.device.version && `pluxy ${d.device.version}`]
-    .filter(Boolean)
-    .join(" · ");
+export function Tools(props: { computer: Pick<Computer, "traffic"> }) {
+  const p = usePrivacy();
+  const tools = toolsOf(props.computer).filter((tool) => tool.label !== "");
+  const shown = tools.slice(0, TOOLS_MOST);
   return (
-    <button class="dcard" data-state={d.state} {...props.node({ kind: "device", id: d.device.id })}>
-      <span class="dcard-head">
-        <span class="dcard-icon">
-          <Icon name="computer" size={18} />
+    <span class="dnet-tools">
+      {shown.map((tool) => (
+        <span
+          key={tool.label}
+          class="dnet-tool"
+          title={p.on ? undefined : tool.label}
+          data-running={tool.running > 0 ? "" : undefined}
+        >
+          {p.on ? <Icon name="key" size={12} /> : <ToolMark id={slug(tool.label)} name={tool.label} />}
         </span>
-        <span class="dcard-title">
-          <span class="dcard-name">{d.device.name}</span>
-          {meta && <span class="dcard-meta">{meta}</span>}
-        </span>
+      ))}
+      {tools.length > shown.length && <span class="dnet-muted">+{tools.length - shown.length}</span>}
+    </span>
+  );
+}
+
+function ComputerCard(props: { computer: Computer; top: number }) {
+  const { computer: c } = props;
+  const problem = problemText(c);
+  const running = c.traffic?.running.length ?? 0;
+  const role = c.isHome ? t("home") : undefined;
+  return (
+    <>
+      <span class="dnet-icon" data-state={c.state}>
+        <Icon name={c.isHome ? "home" : "computer"} size={16} />
+        <span class="dnet-state" />
       </span>
-      <span class="dcard-status">
-        <Dot state={d.state} />
-        <span class="dcard-word">{stateLabel(d)}</span>
-        <span class="dcard-seen">
-          <Seen d={d} />
-        </span>
+      <span class="dnet-name">
+        <strong title={c.name}>{c.name}</strong>
+        {role && <span class="dnet-tag">{role}</span>}
+        {c.here && !c.isHome && <HereTag />}
       </span>
-      {d.missing.length > 0 ? (
-        <span class="dcard-line dcard-warn">
-          <Icon name="needsYou" size={13} />
-          {t("lacksLong", { providers: providerList(d.missing) })}
-        </span>
-      ) : (
-        <span class="dcard-line">{usesText(d)}</span>
+      <span class="dnet-figure">
+        {c.traffic && (
+          <>
+            <strong>{count(c.traffic.requests)}</strong> <span class="dnet-muted">{t("day")}</span>
+          </>
+        )}
+      </span>
+      <span class="dnet-line">
+        {problem ? (
+          <span class="dnet-problem">
+            <Icon name="alert" size={13} />
+            <span>{problem}</span>
+          </span>
+        ) : c.state !== "online" ? (
+          <span class="dnet-muted">
+            <StateLine computer={c} />
+          </span>
+        ) : c.traffic && c.traffic.requests === 0 && running === 0 ? (
+          <span class="dnet-muted">{t("noRequests")}</span>
+        ) : c.traffic ? (
+          <Tools computer={c} />
+        ) : (
+          <span class="dnet-muted">{t("keepsSignIns")}</span>
+        )}
+        {running > 0 && !problem && <span class="dnet-running">{t("running", { count: running })}</span>}
+        {running === 0 && !problem && c.outdated && <span class="dnet-old">{t("outdated")}</span>}
+      </span>
+      {c.traffic && <Hours hourly={c.traffic.hourly} top={props.top} />}
+    </>
+  );
+}
+
+export function useHere(): string {
+  const { host } = useKit();
+  return t(onThisComputer(host.address) ? "thisComputer" : "thisPluxy");
+}
+
+export const HereTag = () => <span class="dnet-tag">{useHere()}</span>;
+
+function aboutComputer(c: Computer, here: string): string {
+  const text = c.traffic
+    ? t("about", {
+        name: c.name,
+        state: problemText(c) ?? t(c.state),
+        requests: t("aboutRequests", { count: c.traffic.requests }),
+        running: t("aboutRunning", { count: c.traffic.running.length }),
+      })
+    : `${c.name}, ${t(c.state)}`;
+  const tags = [c.isHome && t("home"), c.here && here].filter(Boolean);
+  return tags.length > 0 ? `${text} ${tags.join(", ")}.` : text;
+}
+
+export function providerAccounts(node: ProviderNode): string {
+  const total = node.accounts.length;
+  if (total === 0) return t("noAccount");
+  const held = node.accounts.filter((a) => isOwnRow(a) && !a.lent).length;
+  return held > 0 && held < total ? t("notLent", { count: total, held }) : t("accounts", { count: total });
+}
+
+function usePulses(shape: MapShape, keyOf: (f: MapFlow) => string): Map<string, number> {
+  const seen = useRef<Map<string, number>>(new Map());
+  const pulses = useRef<Map<string, number>>(new Map());
+  for (const f of shape.flows) {
+    const key = keyOf(f);
+    const before = seen.current.get(key);
+    if (before !== undefined && f.requests > before)
+      pulses.current.set(key, (pulses.current.get(key) ?? 0) + 1);
+    seen.current.set(key, f.requests);
+  }
+  return pulses.current;
+}
+
+function Wires(props: { shape: MapShape; shown: readonly Computer[]; pick?: string; moreId: string }) {
+  const { shape, shown, pick } = props;
+  const provider = pickedProvider(pick);
+  const idOf = (index: number) => shown[index]?.id ?? props.moreId;
+  const pulses = usePulses(shape, (f) => `${idOf(f.computer)}:${f.provider}`);
+  const chosen = (f: MapFlow) =>
+    pick === undefined ? undefined : f.provider === provider || idOf(f.computer) === pick;
+  return (
+    <>
+      <svg
+        class="dnet-wires"
+        width={shape.width}
+        height={shape.height}
+        viewBox={`0 0 ${shape.width} ${shape.height}`}
+        aria-hidden="true"
+      >
+        {shape.branches.map((b) => {
+          const c = shown[b.index];
+          const here = shown.some((s) => s.isHome && !s.here);
+          const state = here ? shown[0]?.state : c?.state;
+          return <path key={b.index} class="dnet-branch" data-state={state ?? "online"} d={b.path} />;
+        })}
+        {shape.flows.map((f) => (
+          <path
+            key={f.key}
+            class="dnet-flow"
+            data-on={chosen(f)}
+            data-running={f.running.length > 0 ? "" : undefined}
+            d={f.path}
+            style={{ stroke: providerColour(f.provider), strokeWidth: `${f.width}px` }}
+          />
+        ))}
+      </svg>
+      <div class="dnet-dots" aria-hidden="true">
+        {shape.flows.flatMap((f) => {
+          const key = `${idOf(f.computer)}:${f.provider}`;
+          const style = { offsetPath: `path("${f.path}")`, background: providerColour(f.provider) };
+          const running = f.running
+            .slice(0, DOTS_MOST)
+            .map((r, i) => (
+              <span
+                key={`${key}:${r.id}`}
+                class="dnet-dot"
+                data-on={chosen(f)}
+                style={{ ...style, animationDelay: `${i * -0.7}s` }}
+              />
+            ));
+          const pulse = pulses.get(key);
+          return pulse && running.length === 0
+            ? [
+                <span
+                  key={`${key}#${pulse}`}
+                  class="dnet-dot"
+                  data-once=""
+                  data-on={chosen(f)}
+                  style={style}
+                />,
+              ]
+            : running;
+        })}
+      </div>
+    </>
+  );
+}
+
+interface Spot {
+  id: string;
+  side: 0 | 1;
+  y: number;
+}
+
+export function nextSpot(spots: readonly Spot[], current: string, key: string): string | undefined {
+  const at = spots.find((s) => s.id === current) ?? spots[0];
+  if (!at) return undefined;
+  const same = spots.filter((s) => s.side === at.side);
+  const i = same.indexOf(at);
+  const across = (side: 0 | 1) =>
+    spots
+      .filter((s) => s.side === side)
+      .reduce<Spot | undefined>(
+        (best, s) => (!best || Math.abs(s.y - at.y) < Math.abs(best.y - at.y) ? s : best),
+        undefined,
+      )?.id;
+  switch (key) {
+    case "ArrowDown":
+      return same[i + 1]?.id;
+    case "ArrowUp":
+      return same[i - 1]?.id;
+    case "ArrowRight":
+      return at.side === 0 ? across(1) : undefined;
+    case "ArrowLeft":
+      return at.side === 1 ? across(0) : undefined;
+    case "Home":
+      return same[0]?.id;
+    case "End":
+      return same.at(-1)?.id;
+    default:
+      return undefined;
+  }
+}
+
+const MORE = "more";
+const ADD = "add";
+
+export function DevicesMap(props: {
+  network: Network;
+  pick?: string;
+  onPick: (id: string | undefined) => void;
+  onMore: () => void;
+  onAdd?: () => void;
+  alone?: boolean;
+}) {
+  const { network, pick } = props;
+  const { box, width } = useWidth<HTMLDivElement>(1000);
+  const [focus, setFocus] = useState<string>();
+  const keysId = useId();
+  const here = useHere();
+  const { shown, rest } = busiest(network.computers, pick);
+  const more = rest.length > 0 ? { traffic: groupTraffic(rest) } : undefined;
+  const rows = more ? [...shown, more] : shown;
+  const onAdd = props.alone || mapSize(width) === "narrow" ? props.onAdd : undefined;
+  const shape = mapShape(
+    rows,
+    network.providers.map((n) => n.id),
+    width,
+    onAdd ? 1 : 0,
+  );
+  const top = Math.max(1, ...rows.flatMap((c) => c.traffic?.hourly ?? []));
+  const rowIds = [...shown.map((c) => c.id), ...(more ? [MORE] : []), ...(onAdd ? [ADD] : [])];
+  const spots: Spot[] = [
+    ...rowIds.map((id, i): Spot => ({ id, side: 0, y: (shape.rows[i] ?? 0) + shape.row / 2 })),
+    ...network.providers.map((n, i): Spot => {
+      const at = shape.providers[i];
+      return { id: providerPick(n.id), side: 1, y: at ? at.y + at.height / 2 : 0 };
+    }),
+  ];
+  const tabStop = [focus, pick, spots[0]?.id].find(
+    (id) => id !== undefined && spots.some((s) => s.id === id),
+  );
+  const before = useRef(pick);
+  useLayoutEffect(() => {
+    if (before.current !== undefined && pick === undefined && document.activeElement === document.body)
+      box.current
+        ?.querySelector<HTMLElement>(`[data-node="${CSS.escape(before.current)}"]`)
+        ?.focus({ preventScroll: true });
+    before.current = pick;
+  }, [pick]);
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape" && pick !== undefined) {
+      e.preventDefault();
+      return props.onPick(undefined);
+    }
+    const next = tabStop && nextSpot(spots, tabStop, e.key);
+    if (!next) return;
+    e.preventDefault();
+    setFocus(next);
+    box.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(next)}"]`)?.focus();
+  };
+  const node = (id: string, act?: () => void) => ({
+    type: "button" as const,
+    "data-node": id,
+    "aria-pressed": act ? undefined : id === pick,
+    tabIndex: id === tabStop ? 0 : -1,
+    onFocus: () => setFocus(id),
+    onClick: act ?? (() => props.onPick(id === pick ? undefined : id)),
+  });
+  const place = (row: number, child: boolean) => ({
+    top: `${shape.rows[row] ?? 0}px`,
+    height: `${shape.row}px`,
+    left: `${child ? shape.indent : 0}px`,
+    width: `${shape.computerWidth - (child ? shape.indent : 0)}px`,
+  });
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset groups a form's fields; this groups the map's buttons
+    <div
+      ref={box}
+      class="dnet"
+      data-part="devices-map"
+      data-size={shape.size}
+      data-picked={pick === undefined ? undefined : ""}
+      role="group"
+      aria-label={t("map")}
+      aria-describedby={keysId}
+      style={{ height: `${shape.height}px` }}
+      onKeyDown={onKeyDown}
+    >
+      <p class="sr-only" id={keysId}>
+        {t("keys")}
+      </p>
+      <Wires shape={shape} shown={shown} pick={pick} moreId={MORE} />
+      {shown.map((c, i) => (
+        <button
+          key={c.id}
+          class="dnet-computer"
+          data-state={c.state}
+          aria-label={aboutComputer(c, here)}
+          style={place(i, i > 0)}
+          {...node(c.id)}
+        >
+          <ComputerCard computer={c} top={top} />
+        </button>
+      ))}
+      {more && (
+        <button
+          class="dnet-computer dnet-more"
+          style={place(shown.length, true)}
+          {...node(MORE, props.onMore)}
+        >
+          <span class="dnet-icon">
+            <Icon name="devices" size={16} />
+          </span>
+          <span class="dnet-name">
+            <strong>{t("more", { count: rest.length })}</strong>
+          </span>
+          <span class="dnet-figure">
+            <strong>{count(more.traffic.requests)}</strong> <span class="dnet-muted">{t("day")}</span>
+          </span>
+          <span class="dnet-line">
+            <span class="dnet-muted">{t("moreIn")}</span>
+          </span>
+          <Hours hourly={more.traffic.hourly} top={top} />
+        </button>
       )}
-      <span class="dcard-foot">
-        <span>{t("requests")}</span>
-        <Usage count={d.requests} />
-      </span>
-    </button>
+      {onAdd && (
+        <button class="dnet-computer dnet-add" style={place(rows.length, true)} {...node(ADD, onAdd)}>
+          <span class="dnet-icon">
+            <Icon name="plus" size={16} />
+          </span>
+          <span class="dnet-name">
+            <strong>{t(props.alone ? "addFirst" : "add")}</strong>
+          </span>
+          <span class="dnet-line">
+            <span class="dnet-muted">{t("addAbout")}</span>
+          </span>
+        </button>
+      )}
+      {network.providers.map((n, i) => {
+        const at = shape.providers[i];
+        const requests = rows.reduce(
+          (sum, c) => sum + (flowsOf(c).find((f) => f.provider === n.id)?.requests ?? 0),
+          0,
+        );
+        return (
+          <button
+            key={n.id}
+            class="dnet-provider"
+            data-idle={requests === 0 ? "" : undefined}
+            aria-label={`${t("provider", { name: providerName(n.id), accounts: providerAccounts(n) })}. ${t("aboutRequests", { count: requests })}`}
+            style={{
+              top: `${at?.y ?? 0}px`,
+              height: `${at?.height ?? 0}px`,
+              width: `${shape.providerWidth}px`,
+              "--dnet-provider": providerColour(n.id),
+            }}
+            {...node(providerPick(n.id))}
+          >
+            <ProviderMark extension={n.id} />
+            {shape.size !== "narrow" && (
+              <>
+                <span class="dnet-provider-text">
+                  <strong>{providerName(n.id)}</strong>
+                  <span class="dnet-muted">{providerAccounts(n)}</span>
+                </span>
+                {requests > 0 && <span class="dnet-provider-count">{count(requests)}</span>}
+              </>
+            )}
+          </button>
+        );
+      })}
+    </div>
   );
 }

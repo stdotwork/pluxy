@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func TestOpenRefillsEveryDayOfAHistoryWindowLongerThanTwoDays(t *testing.T) {
@@ -44,4 +46,38 @@ func TestOpenRefillsEveryDayOfAHistoryWindowLongerThanTwoDays(t *testing.T) {
 	if want := []string{"three-days-ago", "yesterday", "today"}; !slices.Equal(got, want) {
 		t.Errorf("after a restart the live view holds %v, want %v", got, want)
 	}
+}
+
+func TestEventsShareTheirRepeatedStrings(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s.Add(Event{Timestamp: time.Now(), Endpoint: "/v1/messages", Model: strings.Clone("claude-opus"), Account: strings.Clone("work"), KeyID: strings.Clone("key")})
+	}
+	shared := func(s *Store, when string) {
+		t.Helper()
+		events := s.events()
+		if len(events) != 2 {
+			t.Fatalf("%s: %d events, want 2", when, len(events))
+		}
+		a, b := events[0], events[1]
+		for _, pair := range [][2]string{{a.Model, b.Model}, {a.Account, b.Account}, {a.KeyID, b.KeyID}} {
+			if pair[0] != pair[1] || unsafe.StringData(pair[0]) != unsafe.StringData(pair[1]) {
+				t.Errorf("%s: two events keep a copy each of %q", when, pair[0])
+			}
+		}
+	}
+	shared(s, "as recorded")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	shared(s, "read back from disk")
 }

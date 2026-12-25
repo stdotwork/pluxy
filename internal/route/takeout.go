@@ -40,6 +40,8 @@ func ExtensionFix(action, extension string) string {
 		return "pluxy ext enable " + extension
 	case ActionCheckExtension:
 		return "pluxy ext list shows why " + extension + " does not run"
+	case ActionWait:
+		return "wait until pluxy has installed " + extension
 	}
 	return ""
 }

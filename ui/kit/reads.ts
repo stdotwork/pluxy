@@ -10,6 +10,7 @@ const READS = {
   clientPaste: "the settings to paste",
   commands: "extension commands",
   configHistory: "earlier settings files",
+  computersTraffic: "what your computers run",
   devices: "devices",
   environments: "environments",
   extensionCards: "extension cards",
