@@ -154,7 +154,7 @@ export function useRunning(active: boolean): ActiveRequest[] {
     finished.current.set(id, Date.now());
     setRunning((now) => (now.some((x) => x.id === id) ? now.filter((x) => x.id !== id) : now));
   });
-  const waiting = running.some((x) => !x.first_output_at);
+  const waiting = running.some((x) => !x.replying);
   usePoll(load, waiting ? WAITING_POLL_MS : FOLLOW_POLL_MS, active && (!following || running.length > 0));
   return active ? running : [];
 }

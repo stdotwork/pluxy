@@ -348,7 +348,7 @@ export const TOKENS = {
   "color.chart-3": { light: "#930e65", dark: "#fb5db6" },
   "color.chart-4": { light: "var(--px-color-text)" },
   "color.chart-5": { light: "#139b80", dark: "#0c9e83" },
-  "color.chart-6": { light: "#b95fc8", dark: "#a22ab6" },
+  "color.chart-6": { light: "#b95fc8", dark: "#ac34c0" },
   "color.chart-7": { light: "#1c8efc", dark: "#62befd" },
   "color.chart-8": { light: "#4e5b06", dark: "#a8c33c" },
   "color.chart-other": { light: "color-mix(in srgb, var(--px-color-text) 32%, var(--px-color-surface))" },

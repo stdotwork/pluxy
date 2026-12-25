@@ -1131,14 +1131,21 @@ describe("the page", () => {
       });
     await started("t1", {});
     await started("t2", { provider: codex, account: "c", attempts: 2 });
-    await started("t3", { provider: claude, account: "work-1", first_output_at: new Date().toISOString() });
+    await started("t3", { provider: claude, account: "work-1", replying: true });
+    await started("t4", {
+      provider: claude,
+      account: "work-1",
+      replying: true,
+      progress_at: new Date().toISOString(),
+    });
     expect(parts(page.root, "home-request").map((r) => r.textContent)).toEqual([
       "Claude CodeopusChoosing an account40 s",
       "Claude CodeopusWaiting on ChatGPT (Codex), try 240 s",
-      "Claude Codeopuswork-1 is answering40 s",
+      "Claude Codeopuswork-1 went quiet 40 s ago40 s",
+      "Claude Codeopuswork-1 is replying40 s",
     ]);
-    expect(page.text()).toContain("3 requests running");
-    expect(parts(page.root, "home-tool").map((n) => n.textContent)).toEqual(["Claude Code3 running"]);
+    expect(page.text()).toContain("4 requests running");
+    expect(parts(page.root, "home-tool").map((n) => n.textContent)).toEqual(["Claude Code4 running"]);
   });
 
   test("keys kept aside are left out of a provider's row: it counts and measures the accounts that serve", async () => {

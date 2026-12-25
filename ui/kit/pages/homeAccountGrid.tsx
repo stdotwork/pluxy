@@ -18,19 +18,25 @@ const t = strings("home.accounts", {
   inUse: "In use",
   percent: "{n}%",
   back: "back {when}",
-  windowResets: "{window}, {when}",
   unknown: "Quota not known",
   reading: "Reading quota…",
   unused:
     "{name} still has {left}% of its {window} limit, and it starts over in {duration}. What is left then is lost.",
 });
 
-function resetText(tile: AccountTile, now: number): string | undefined {
-  if (tile.back !== undefined) return t("back", { when: clockText(tile.back, now) });
+const backText = (at: number, now: number) => t("back", { when: clockText(at, now) });
+
+function When(props: { tile: AccountTile; now: number }) {
+  const { tile, now } = props;
+  if (tile.back !== undefined) return <span class="ha-when">{backText(tile.back, now)}</span>;
   const at = tile.tightest?.resetsAt;
-  return at !== undefined && at > now
-    ? t("windowResets", { window: tile.tightest?.label ?? "", when: resetWhen(at, now) })
-    : tile.tightest?.label;
+  const window = tile.tightest?.label;
+  if (at === undefined || at <= now) return <span class="ha-when">{window}</span>;
+  return (
+    <span class="ha-when" title={window}>
+      <span class="ha-window">{window}</span> {resetWhen(at, now)}
+    </span>
+  );
 }
 
 function wordOf(tile: AccountTile, windows: Windows | undefined): string {
@@ -81,7 +87,7 @@ function Roomy(props: TileProps) {
       ) : (
         <span class="ha-word">
           <span>{wordOf(tile, props.windows)}</span>
-          {tile.back !== undefined && <span>{resetText(tile, now)}</span>}
+          {tile.back !== undefined && <span>{backText(tile.back, now)}</span>}
         </span>
       )}
       <QuotaMissed miss={quotaMiss(props.windows)} now={now} ids={[props.name]} />
@@ -110,9 +116,7 @@ function Dense(props: TileProps) {
           <span class="ha-left" data-tone={left === undefined ? undefined : meterTone(left, thresholds)}>
             {measured && left !== undefined ? t("percent", { n: left }) : wordOf(tile, props.windows)}
           </span>
-          {(measured ? left !== undefined : tile.back !== undefined) && (
-            <span class="ha-when">{resetText(tile, now)}</span>
-          )}
+          {(measured ? left !== undefined : tile.back !== undefined) && <When tile={tile} now={now} />}
         </span>
       </span>
     </a>

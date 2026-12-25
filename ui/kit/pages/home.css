@@ -700,16 +700,14 @@
 
     .ha-end {
       display: flex;
+      flex-wrap: wrap;
       max-width: none;
-      gap: calc(var(--b-s) * 1.5);
+      column-gap: calc(var(--b-s) * 1.5);
       margin: 0;
-      overflow: hidden;
-      white-space: nowrap;
     }
 
-    .ha-when {
-      overflow: hidden;
-      text-overflow: ellipsis;
+    .ha-window {
+      display: none;
     }
 
     .ht-figure:last-child:nth-child(odd) {

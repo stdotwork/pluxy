@@ -7,6 +7,7 @@ import { failureWord } from "../states";
 import { strings } from "../strings";
 import { clockText, parseTime } from "../time";
 import { runsOf } from "./requestRuns";
+import { FOLLOW_POLL_MS } from "./requestsLive";
 import { runningFor, SourceMark, useSeconds } from "./requestsRunning";
 
 const t = strings("requestLines", {
@@ -16,7 +17,8 @@ const t = strings("requestLines", {
   waitingOn: "Waiting on {provider}",
   waitingTry: "Waiting on {provider}, try {n}",
   choosing: "Choosing an account",
-  answering: "{account} is answering",
+  replying: "{account} is replying",
+  quiet: "{account} went quiet {time} ago",
 });
 
 const ROWS = 5;
@@ -87,29 +89,40 @@ function Row(props: {
   );
 }
 
-const SLOW_MS = 30_000;
+const QUIET_MS = 2 * FOLLOW_POLL_MS;
 
-function RunningTime(props: { startedAt: string; waiting: boolean }) {
-  const now = useSeconds();
-  const started = parseTime(props.startedAt);
-  const slow = props.waiting && !!started && now - started.getTime() >= SLOW_MS;
-  return (
-    <>
-      <span class="hr-dot" role="img" aria-label={t("running")} data-slow={slow ? "" : undefined} />
-      {started && runningFor(started.getTime(), now)}
-    </>
-  );
-}
-
-function waitWords(r: ActiveRequest, account: RequestNames["account"]): string {
+function runningWords(r: ActiveRequest, account: RequestNames["account"], quiet?: string): string {
   if (!r.provider) return t("choosing");
-  if (r.first_output_at)
-    return t("answering", {
-      account: r.account ? account(r.account, r.account_name) : providerName(r.provider),
-    });
+  if (r.replying) {
+    const name = r.account ? account(r.account, r.account_name) : providerName(r.provider);
+    return quiet ? t("quiet", { account: name, time: quiet }) : t("replying", { account: name });
+  }
   const provider = providerName(r.provider);
   const n = r.attempts ?? 1;
   return n > 1 ? t("waitingTry", { provider, n }) : t("waitingOn", { provider });
+}
+
+function RunningRow(props: { request: ActiveRequest; names: RequestNames; ofAccount?: boolean }) {
+  const { request: r, names } = props;
+  const now = useSeconds();
+  const started = parseTime(r.started_at)?.getTime();
+  const heard = parseTime(r.progress_at)?.getTime() ?? started;
+  const quiet = heard !== undefined && now - heard >= QUIET_MS ? runningFor(heard, now) : undefined;
+  return (
+    <Row
+      event={{ ...r, model: r.model ?? "" }}
+      names={names}
+      ofAccount={props.ofAccount}
+      href="#/requests"
+      running={runningWords(r, names.account, quiet)}
+      time={
+        <>
+          <span class="hr-dot" role="img" aria-label={t("running")} data-slow={quiet ? "" : undefined} />
+          {started !== undefined && runningFor(started, now)}
+        </>
+      }
+    />
+  );
 }
 
 export function RequestLines(props: {
@@ -122,24 +135,13 @@ export function RequestLines(props: {
 }) {
   const rows = props.rows ?? ROWS;
   const running = [...props.running]
-    .sort(
-      (a, b) =>
-        Number(!!a.first_output_at) - Number(!!b.first_output_at) || a.started_at.localeCompare(b.started_at),
-    )
+    .sort((a, b) => Number(!!a.replying) - Number(!!b.replying) || a.started_at.localeCompare(b.started_at))
     .slice(0, rows);
   const runs = runsOf(props.events).slice(0, rows - running.length);
   return (
     <ol class="hr-list" data-of-account={props.ofAccount ? "" : undefined}>
       {running.map((r) => (
-        <Row
-          key={r.id}
-          event={{ ...r, model: r.model ?? "" }}
-          names={props.names}
-          ofAccount={props.ofAccount}
-          href="#/requests"
-          running={waitWords(r, props.names.account)}
-          time={<RunningTime startedAt={r.started_at} waiting={!r.first_output_at} />}
-        />
+        <RunningRow key={r.id} request={r} names={props.names} ofAccount={props.ofAccount} />
       ))}
       {runs.map((run) => {
         const at = parseTime(run.newest.timestamp);
