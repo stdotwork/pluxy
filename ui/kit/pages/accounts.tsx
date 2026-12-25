@@ -305,9 +305,11 @@ function AccountCard(props: LineProps) {
         {props.select && <LinePick select={props.select} />}
         <LineName account={a} name={props.name} class="ac-card-name" select={props.select} />
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
+      </div>
+      <div class="ac-card-state">
+        <StateWord status={s} turn={props.turn} model={props.model} ids={ids} />
         {props.actions}
       </div>
-      <StateWord status={s} turn={props.turn} model={props.model} ids={ids} />
       <LineBodyText {...props} body={body} ids={ids} />
       {(fix || a.source === "home") && (
         <div class="ac-card-fix">
@@ -409,11 +411,7 @@ function SectionBlock(props: {
                     mask={(text) => p.text(text, [...accountIdentities(line.account), line.account.id])}
                   />
                 }
-                actions={
-                  !select && (
-                    <RowActions account={line.account} name={line.name} actions={props.actions(line)} />
-                  )
-                }
+                actions={<RowActions account={line.account} name={line.name} actions={props.actions(line)} />}
               />
             ))}
           </ul>
@@ -813,13 +811,15 @@ export function AccountsPage() {
     <PageHead
       title={t("title")}
       actions={
-        <LinkButton
-          href="#/add-account"
-          icon="plus"
-          variant={hasAccounts && !repairs ? "primary" : "secondary"}
-        >
-          {t("add")}
-        </LinkButton>
+        <span class="frame-keep">
+          <LinkButton
+            href="#/add-account"
+            icon="plus"
+            variant={hasAccounts && !repairs ? "primary" : "secondary"}
+          >
+            {t("add")}
+          </LinkButton>
+        </span>
       }
     />
   );
@@ -924,12 +924,13 @@ export function AccountsPage() {
                 ]}
               />
             )}
-            {!selecting && testable.length >= 2 && (
+            {testable.length >= 2 && (
               <Button
                 size="small"
                 variant="ghost"
                 icon="zap"
                 title={t("testAllTip")}
+                disabled={selecting}
                 onClick={() => tests.run(testable)}
               >
                 {t("testAll")}

@@ -46,7 +46,7 @@ for (const { name, size, least } of VIEWS) {
       places.add(`${box?.x},${box?.y}`);
     }
     expect([...places]).toHaveLength(1);
-    for (const where of ["Order & fallbacks", "Models", "Log", "Devices", "About", "Config file"]) {
+    for (const where of ["Order & fallbacks", "Models", "Logs", "Devices", "About", "Config file"]) {
       await goTo(page, where);
       await expect(refresh(page)).toHaveCount(1);
       await expect(refresh(page)).toBeInViewport({ ratio: 1 });

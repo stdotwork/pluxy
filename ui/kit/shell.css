@@ -654,6 +654,10 @@
     flex-direction: column;
   }
 
+  .shell[data-frame="top"] .frame-body {
+    --stick: calc(var(--px-size-header) * 2 + var(--s) * 4);
+  }
+
   .shell[data-frame="top"] .frame {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -856,10 +860,18 @@
     outline: none;
   }
 
+  .frame-keep {
+    display: contents;
+  }
+
   @media (max-width: 1099.98px) {
     .frame-body > .b-header > .b-header-controls {
       order: 1;
       flex: 1 0 100%;
+    }
+
+    .shell .frame-body:has(> .b-header > .b-header-controls) .main {
+      --stick: calc(var(--px-size-header) * 2 + var(--s) * 4);
     }
   }
 
@@ -1856,13 +1868,15 @@
 
     .frame-body > .b-header .b-header-left {
       flex: 1 1 0;
-      min-width: 0;
+      min-width: 6.75rem;
     }
 
     .frame-body > .b-header .b-header-right {
-      flex: none;
+      flex: 0 1 auto;
       flex-wrap: nowrap;
       gap: calc(var(--s) * 1);
+      min-width: 0;
+      max-width: calc(100% - 6.75rem - var(--s) * 2);
     }
 
     .frame-body > .b-header .b-header-action {
@@ -1870,9 +1884,10 @@
       display: inline-flex;
       align-items: center;
       gap: calc(var(--s) * 1);
+      min-width: 0;
     }
 
-    .b-header-action:not(:has(.frame-actions > :not([data-icon-only], :only-child))) .frame-more {
+    .b-header-action:not(:has(.frame-actions > :not([data-icon-only], .frame-keep))) .frame-more {
       display: none;
     }
 
@@ -1880,7 +1895,7 @@
       flex-wrap: nowrap;
     }
 
-    .frame-actions:not([data-open]) > :not([data-icon-only], :only-child) {
+    .frame-actions:not([data-open]) > :not([data-icon-only], .frame-keep) {
       display: none;
     }
 

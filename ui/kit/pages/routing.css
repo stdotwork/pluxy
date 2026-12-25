@@ -133,7 +133,7 @@
   .order-provider :is(.al-section-head, .al-row) {
     grid-template-columns:
       [pick] 20px [who] minmax(0, var(--al-who)) [state] var(--al-state) [body] minmax(0, 1fr)
-      [act] auto [end] var(--al-end);
+      [act] auto [more end] var(--al-end);
   }
 
   .order-tier {

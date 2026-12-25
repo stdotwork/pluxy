@@ -862,7 +862,7 @@ test("a fallback refused because no account serves a step says what to do next",
   });
   await settle();
   expect(page.text()).toContain(
-    "pluxy could not save this fallback: step 2, other: no account serves it. Pick a model your accounts serve (Settings › Models lists them), or add an account that serves it first.",
+    "pluxy could not save this fallback: step 2, other: no account serves it. Pick a model your accounts serve (Tools › Models lists them), or add an account that serves it first.",
   );
 });
 

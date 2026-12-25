@@ -458,7 +458,7 @@ err := sdk.Serve(sdk.Extension{
 ```
 
 `Valid` lets core reuse the order for a second while the same accounts are free. Install the
-package, then pick the strategy, as a person would in Settings › Routing:
+package, then pick the strategy, as a person would in Accounts › Order & fallbacks:
 
 ```bash
 pluxy ext install ./weekly-pacing

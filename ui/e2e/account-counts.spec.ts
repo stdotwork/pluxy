@@ -28,16 +28,15 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await expect.poll(() => factsShown(page)).toMatch(/^All6Needs you2Serving2Waiting1Turned off1$/);
   await expect(page.locator('[data-part="account-row"][data-group="needs"]')).toHaveCount(2);
   const ghost = accountRow(page, "ghost-1");
-  await expect(ghost).toHaveAttribute("data-status", "service_stopped");
-  await expect(ghost.locator('[data-part="state-chip"]')).toHaveText("Provider stopped");
-  await expect(ghost).toContainText("The Gone AI service isn't running, so nothing reaches it.");
-  await expect(ghost.getByRole("link", { name: "Open Extensions: ghost-1", exact: true })).toHaveAttribute(
-    "href",
-    "#/extensions",
+  await expect(ghost).toHaveAttribute("data-status", "service_missing");
+  await expect(ghost.locator('[data-part="state-chip"]')).toHaveText("Not installed");
+  await expect(ghost).toContainText(
+    "This computer does not have the Gone AI service, so nothing reaches it.",
   );
+  await expect(ghost.getByRole("button", { name: "Install Gone: ghost-1", exact: true })).toBeVisible();
   await ghost.getByRole("link", { name: "ghost-1", exact: true }).click();
   await expect(page.locator('[data-part="account-callout"]')).toContainText(
-    "The Gone AI service isn't running, so nothing reaches it.",
+    "This computer does not have the Gone AI service, so nothing reaches it.",
   );
 
   await goTo(page, "Home");
@@ -46,7 +45,7 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await expect(band.getByRole("listitem")).toHaveCount(2);
   for (const id of ["banned-1", "ghost-1"])
     await expect(band.getByRole("link", { name: id, exact: true })).toBeVisible();
-  await expect(band.getByRole("listitem").filter({ hasText: "ghost-1" })).toContainText("Open Extensions");
+  await expect(band.getByRole("listitem").filter({ hasText: "ghost-1" })).toContainText("Install Gone");
   const quota = page.locator('[data-part="home-quota"]');
   await expect(quota.locator('[data-part="home-provider"]').filter({ hasText: "Alpha" })).toContainText(
     "2 of 4 serving",

@@ -101,7 +101,7 @@
     filter: grayscale(1);
   }
 
-  .accounts-page[data-selecting] :is(.al-fix, .al-section-add) {
+  .accounts-page[data-selecting] :is(.al-fix, .al-more, .al-section-add) {
     visibility: hidden;
   }
 
@@ -176,6 +176,19 @@
     align-items: center;
     gap: calc(var(--b-s) * 2);
     min-width: 0;
+  }
+
+  .ac-card-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 calc(var(--b-s) * 2);
+    min-width: 0;
+  }
+
+  .ac-card-state .al-more {
+    margin-inline-end: calc(var(--b-s) * -1.5);
   }
 
   .ac-card-name {

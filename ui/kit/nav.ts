@@ -197,6 +197,7 @@ const MOVED: readonly [from: string, to: string][] = [
   ["settings/routing", "routing"],
   ["settings/models", "models"],
   ["settings/logging/log/", "failed-requests/"],
+  ["logs/", "failed-requests/"],
   ["settings/logging/log", "logs"],
   ["settings/logging/failed", "failed-requests"],
 ];

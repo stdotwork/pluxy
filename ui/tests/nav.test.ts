@@ -254,6 +254,7 @@ describe("addresses", () => {
     expect(movedAddress("#/settings/models?q=gpt")).toBe("#/models?q=gpt");
     expect(movedAddress("#/settings/logging/log")).toBe("#/logs");
     expect(movedAddress("#/settings/logging/log/trace%2F1")).toBe("#/failed-requests/trace%2F1");
+    expect(movedAddress("#/logs/trace-1")).toBe("#/failed-requests/trace-1");
     expect(movedAddress("#/settings/logging/failed/trace-1")).toBe("#/failed-requests/trace-1");
     for (const stays of ["", "#/settings", "#/settings/logging", "#/settings/modelsets", "#/routing"])
       expect(movedAddress(stays)).toBeUndefined();

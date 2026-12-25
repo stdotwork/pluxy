@@ -344,14 +344,7 @@
     white-space: normal;
   }
 
-  @container (min-width: 961px) and (max-width: 1040px) {
-    .al-section {
-      --al-who: 12rem;
-      --al-state: 8.5rem;
-    }
-  }
-
-  @container (min-width: 621px) and (max-width: 960px) {
+  @container (min-width: 621px) and (max-width: 1120px) {
     .al-section {
       --al-who: 10rem;
       --al-state: 8.5rem;
@@ -379,7 +372,7 @@
     }
   }
 
-  @container (min-width: 621px) and (max-width: 768px) {
+  @container (min-width: 621px) and (max-width: 940px) {
     .al-head,
     .al-body:not(:has(*)) {
       display: none;

@@ -4,7 +4,7 @@ import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { answerWithin } from "../host";
 import { StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
-import { usePageRefresh, useRefreshSource } from "../refresh";
+import { useFollowing, usePageRefresh, useRefreshSource } from "../refresh";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { dateText } from "../time";
@@ -133,6 +133,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
     };
   }, []);
   usePoll(() => read(true), 2000, follow && phase !== "off");
+  useFollowing(follow && phase === "ready");
 
   const turnOn = async () => {
     setTurnOnError(undefined);

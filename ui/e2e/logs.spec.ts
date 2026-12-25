@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
+import { goTo, nav, openPanel, signIn, useCore, viewTabs } from "./support";
 
 const core = useCore();
 
@@ -58,8 +58,11 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Logs");
-  await expect(tab(page, "Log")).toHaveAttribute("aria-selected", "true");
-  await expect(settingsModal(page).getByRole("tab")).toHaveText(["Settings", "Log", "Failed requests"]);
+  await expect(viewTabs(page).getByRole("tab")).toHaveText([
+    "All requests",
+    "Failed requests",
+    "pluxy's log",
+  ]);
   const log = pluxyLog(page);
   await expect(log.locator('[data-part="log-line"]').first()).toBeVisible();
   await expect(log).toHaveAttribute("tabindex", "0");
@@ -222,7 +225,7 @@ test("a trace ID in the address opens that request's log, with file logging off"
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     `Trace ID: ${trace}`,
   );
-  await expect(page.locator('[data-part="settings-link"][href="#/settings/logging"]')).toHaveAttribute(
+  await expect(nav(page).getByRole("link", { name: "Requests", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
