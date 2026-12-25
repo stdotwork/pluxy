@@ -1,17 +1,21 @@
 import type { ComponentChildren } from "preact";
-import { createContext } from "preact";
+import { createContext, type Ref } from "preact";
 import { useContext, useEffect, useRef } from "preact/hooks";
 import type { Account, Package, Setup, SetupClient } from "../api";
 import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
+import { keptAside, providerPools } from "../parts";
 import { strings } from "../strings";
-import type { Choices, Results, StepId } from "./setup.helpers";
+import { type StepId, servingKindNow } from "./setup.helpers";
 import type { ToolsState } from "./tools";
 
 const t = strings("setupStep", {
   back: "Back",
   skip: "Skip for now",
   continue: "Continue",
+  accounts: { one: "{count} account", other: "{count} accounts" },
+  pooled: { one: "{count} account", other: "{count} accounts, pooled" },
+  aside: "{count} kept aside",
 });
 
 export interface SetupNav {
@@ -28,20 +32,17 @@ export interface SetupState {
   accounts: Account[];
   packages?: Package[];
   running?: ReadonlySet<string>;
+  used?: ReadonlySet<string>;
+  serviceCommand?: string;
   remote: boolean;
   tools: ToolsState;
   connected: SetupClient[];
-  choices: Choices;
-  setChoices: (update: (c: Choices) => Choices) => void;
-  results: Results;
-  setResults: (r: Results) => void;
   added?: string;
   setAdded: (id?: string) => void;
   reload(): void;
   finishing: boolean;
   switchBusy: boolean;
   setSwitchBusy: (busy: boolean) => void;
-  later?: ComponentChildren;
 }
 
 export const SetupStateContext = createContext<SetupState | null>(null);
@@ -52,10 +53,26 @@ export function useSetupState(): SetupState {
   return state;
 }
 
+export function accountsWord(
+  extension: string,
+  accounts: Account[],
+  { running, used }: Pick<SetupState, "running" | "used">,
+): string {
+  const mine = accounts.filter((a) => a.extension === extension);
+  const serving = servingKindNow(mine, running, used);
+  const on = mine.filter((a) => !a.disabled && !a.quota_only);
+  const aside = on.filter((a) => keptAside(a, serving)).length;
+  const live = on.length - aside;
+  return [
+    live > 0 ? t(providerPools(extension) ? "pooled" : "accounts", { count: live }) : "",
+    aside > 0 ? t("aside", { count: aside }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export const STEP_ICONS: Record<StepId, IconName> = {
-  found: "search",
   switch: "routing",
-  install: "download",
   accounts: "key",
   tools: "plug",
   done: "check",
@@ -80,17 +97,18 @@ export function StepScreen(props: {
   lead?: ComponentChildren;
   nav: SetupNav;
   primary?: ComponentChildren;
+  primaryRef?: Ref<HTMLButtonElement>;
   skip?: boolean;
   extra?: ComponentChildren;
   hero?: { icon?: IconName; tone?: "ok" | "warn"; busy?: boolean };
   children?: ComponentChildren;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const state = useContext(SetupStateContext);
   useEffect(() => {
     if (props.nav.moved) heading.current?.focus();
   }, [props.step]);
   const id = `setup-step-${props.step}`;
+  const ways = !!props.nav.back || !!props.extra || !!props.skip || props.primary !== null;
   return (
     <section class="setup-screen" data-part="setup-step" data-step={props.step} aria-labelledby={id}>
       <div class="setup-head">
@@ -103,33 +121,34 @@ export function StepScreen(props: {
         {props.lead && <p class="setup-lead">{props.lead}</p>}
       </div>
       {props.children && <div class="setup-body">{props.children}</div>}
-      <div class="setup-dock">
-        <div class="setup-foot" data-part="setup-foot">
-          {props.nav.back && (
-            <span class="setup-foot-start">
-              <Button size="small" variant="ghost" onClick={props.nav.back} icon="chevronLeft">
-                {t("back")}
-              </Button>
+      {ways && (
+        <div class="setup-dock">
+          <div class="setup-foot" data-part="setup-foot">
+            {props.nav.back && (
+              <span class="setup-foot-start">
+                <Button size="small" variant="ghost" onClick={props.nav.back} icon="chevronLeft">
+                  {t("back")}
+                </Button>
+              </span>
+            )}
+            <span class="setup-foot-end">
+              {props.extra}
+              {props.skip && (
+                <Button size="small" onClick={props.nav.skip}>
+                  {t("skip")}
+                </Button>
+              )}
+              {props.primary === undefined ? (
+                <Button size="small" variant="primary" buttonRef={props.primaryRef} onClick={props.nav.next}>
+                  {t("continue")}
+                </Button>
+              ) : (
+                props.primary
+              )}
             </span>
-          )}
-          <span class="setup-foot-end">
-            {props.extra}
-            {props.skip && (
-              <Button size="small" onClick={props.nav.skip}>
-                {t("skip")}
-              </Button>
-            )}
-            {props.primary === undefined ? (
-              <Button size="small" variant="primary" onClick={props.nav.next}>
-                {t("continue")}
-              </Button>
-            ) : (
-              props.primary
-            )}
-          </span>
+          </div>
         </div>
-        {state?.later && <div class="setup-dock-later">{state.later}</div>}
-      </div>
+      )}
     </section>
   );
 }

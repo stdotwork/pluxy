@@ -182,6 +182,8 @@ type walkFacts struct {
 	setup    management.Setup
 	accounts []management.Account
 	running  map[string]bool
+
+	serviceCommand string
 }
 
 type providerWords struct{ title, phrase, account string }
@@ -339,19 +341,15 @@ func (w *setupWalk) load() (walkFacts, error) {
 	if err != nil {
 		return walkFacts{}, err
 	}
-	return walkFacts{setup: s, accounts: accounts, running: w.runningExtensions()}, nil
-}
-
-func (w *setupWalk) runningExtensions() map[string]bool {
-	st, err := w.x.client.Status(w.x.ctx)
-	if err != nil {
-		return nil
+	f := walkFacts{setup: s, accounts: accounts}
+	if st, err := w.x.client.Status(w.x.ctx); err == nil {
+		f.serviceCommand = st.ServiceCommand
+		f.running = make(map[string]bool, len(st.Extensions))
+		for _, e := range st.Extensions {
+			f.running[e.ID] = true
+		}
 	}
-	running := make(map[string]bool, len(st.Extensions))
-	for _, e := range st.Extensions {
-		running[e.ID] = true
-	}
-	return running
+	return f, nil
 }
 
 func (w *setupWalk) loadSettled() (walkFacts, error) {
@@ -1100,10 +1098,16 @@ func (w *setupWalk) finish(f walkFacts) error {
 			return err
 		}
 	}
+	if !s.FirstRun && w.device {
+		w.say("Setup is finished.\n")
+		w.nextSteps(f, used)
+		return nil
+	}
 	if !s.FirstRun {
 		if len(open) == 0 {
 			w.say("Setup is finished already.\n")
 		}
+		w.x.sayStartsWithComputer(f.serviceCommand)
 		return nil
 	}
 	a, err := w.choose("Finish setup? [Y/n]: ", "y", "yn")
@@ -1143,4 +1147,5 @@ func (w *setupWalk) nextSteps(f walkFacts, used []string) {
 		w.say("pluxy tool test %s sends one short message through pluxy, as %s would.\n", w.x.cell(tools[0].ID), w.x.cell(cmpOr(tools[0].Name, tools[0].ID)))
 	}
 	w.say("pluxy usage events lists the requests your tools send through pluxy.\n")
+	w.x.sayStartsWithComputer(f.serviceCommand)
 }

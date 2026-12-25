@@ -61,7 +61,12 @@ func (c *Core) startLink() {
 		c.creds.SetSharing(linked)
 		c.lender.poke()
 	})
-	c.node.OnHomeChange(c.setLeaseHome)
+	c.node.OnHomeChange(func(home string) {
+		c.setLeaseHome(home)
+		if home != "" {
+			c.linkEndsFirstRun()
+		}
+	})
 	c.node.OnLeases(c.borrow)
 	c.creds.OnLeaseRefused(c.node.Ask)
 	c.creds.OnLeaseRanOut(c.node.Nudge)
@@ -80,6 +85,9 @@ func (c *Core) startLink() {
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
 	c.home.OnAsked(func(r management.LinkRequest) { c.publishLinkEvent(management.EventDeviceAsked, r) })
 	c.node.OnChange(func() { c.publishLinkChange(management.EventLinkChanged) })
+	if _, linked := c.linkedHome(); linked {
+		c.linkEndsFirstRun()
+	}
 	c.node.Start()
 	c.bgWG.Add(1)
 	go func() {
@@ -103,6 +111,15 @@ func (c *Core) publishLinkEvent(typ string, data any) {
 	}
 	if err := c.events.Publish(typ, data); err != nil {
 		log.Printf("events: %v", err)
+	}
+}
+
+func (c *Core) linkEndsFirstRun() {
+	if !c.setup.isFirstRun() {
+		return
+	}
+	if err := c.setup.markDone(); err != nil {
+		log.Printf("error: setup: recording that a linked pluxy is set up: %v", err)
 	}
 }
 

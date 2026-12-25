@@ -32,6 +32,8 @@ type coreStart struct {
 	Log          string `json:"log,omitempty"`
 	StartsAtBoot bool   `json:"starts_at_boot,omitempty"`
 	Why          string `json:"why,omitempty"`
+
+	ServiceCommand string `json:"service_command,omitempty"`
 }
 
 type startPlan struct {

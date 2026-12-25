@@ -62,6 +62,8 @@ type Status struct {
 	Hooks              []hooks.PackageStatus   `json:"hooks,omitempty"`
 	Routers            []routers.PackageStatus `json:"routers,omitempty"`
 	Strategy           *StrategyStatus         `json:"strategy,omitempty"`
+	StartsWithComputer *bool                   `json:"starts_with_computer,omitempty"`
+	ServiceCommand     string                  `json:"service_command,omitempty"`
 	Version            string                  `json:"version"`
 	Commit             string                  `json:"commit"`
 	Built              string                  `json:"built"`

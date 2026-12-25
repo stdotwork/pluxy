@@ -11,7 +11,7 @@ export const FIRST = {
     about: "Another computer of yours is your home and keeps the sign-ins.",
   },
   steps: "Setup steps",
-  rail: ["Where it runs", "Found", "Install", "Accounts", "Tools", "Done"],
+  rail: ["Where it runs", "Accounts", "Tools", "Done"],
   startingHeading: "Setting up pluxy on this computer…",
   damaged: "The app could not read its saved settings, so it is starting fresh.",
 };

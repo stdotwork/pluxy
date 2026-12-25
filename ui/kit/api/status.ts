@@ -33,6 +33,8 @@ export interface Status {
   listen?: string;
   listen_after_restart?: string;
   can_restart?: boolean;
+  starts_with_computer?: boolean;
+  service_command?: string;
 }
 
 export interface RestartReply {
