@@ -39,7 +39,7 @@ Two routes take a key of their own: [`GET /v0/quota`](#quota-for-outside-tools) 
 Not served: Conversations, vector stores, containers, fine-tuning, stored chat completions, Gemini
 file search stores, Anthropic Message Batches and `/v1/videos/characters`.
 
-A request body is at most 24 MiB (413). On a Responses WebSocket a larger message closes the socket.
+A request body is at most 32 MiB (413), as for the Claude API. On a Responses WebSocket a larger message closes the socket.
 
 ### Which accounts serve what
 

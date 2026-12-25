@@ -27,6 +27,8 @@ const (
 	seqMarkVersion      = 1
 	defaultCloseTimeout = 5 * time.Second
 	defaultFlushTimeout = 2 * time.Second
+	heldRetry           = 5 * time.Second
+	maxHeldEvents       = 20_000
 	dayLayout           = "2006-01-02"
 	daySuffix           = ".jsonl"
 	summarySubdir       = "summary"
@@ -410,6 +412,10 @@ func (s *Store) writerLoop(initialDay string) {
 
 	w := &dayWriter{dir: s.dir, lastPrunedDay: initialDay, writeLine: s.writeLine, prune: s.prune}
 	defer w.close()
+	held := &heldEvents{s: s, w: w, most: maxHeldEvents}
+	defer held.giveUp()
+	retry := time.NewTicker(heldRetry)
+	defer retry.Stop()
 
 	for {
 		select {
@@ -417,7 +423,7 @@ func (s *Store) writerLoop(initialDay string) {
 			if !ok {
 				return
 			}
-			s.countWriteError(*ev, s.writeEvent(w, *ev))
+			held.add(*ev)
 		case done := <-s.flushCh:
 			for draining := true; draining; {
 				select {
@@ -426,14 +432,18 @@ func (s *Store) writerLoop(initialDay string) {
 						close(done)
 						return
 					}
-					s.countWriteError(*ev, s.writeEvent(w, *ev))
+					held.add(*ev)
 				default:
 					draining = false
 				}
 			}
+			held.write()
 			close(done)
 		case job := <-s.importCh:
+			held.write()
 			s.writeImport(w, job)
+		case <-retry.C:
+			held.write()
 		case <-s.pruneCh:
 			w.close()
 			s.prune()
@@ -449,11 +459,52 @@ func (s *Store) countWriteError(ev Event, err error) {
 		return
 	}
 	s.writeErrs.Add(1)
-	day := ev.Timestamp
-	if day.IsZero() {
-		day = ev.recorded
+	log.Printf("error: usage: writing event %d failed: %v", ev.Seq, err)
+}
+
+type heldEvents struct {
+	s      *Store
+	w      *dayWriter
+	events []Event
+	most   int
+}
+
+func (h *heldEvents) add(ev Event) {
+	h.events = append(h.events, ev)
+	h.write()
+	if len(h.events) > h.most {
+		h.events = h.events[1:]
+		h.s.writeErrs.Add(1)
 	}
-	log.Printf("error: usage: writing event %d to %s failed: %v", ev.Seq, day.UTC().Format(dayLayout), err)
+	h.s.unwritten.Store(uint64(len(h.events)))
+}
+
+func (h *heldEvents) write() {
+	waited := h.s.unwritten.Load()
+	for len(h.events) > 0 {
+		err := h.s.writeEvent(h.w, h.events[0])
+		var unwritable *json.UnsupportedValueError
+		if errors.As(err, &unwritable) {
+			h.s.countWriteError(h.events[0], err)
+		} else if err != nil {
+			if waited == 0 {
+				log.Printf("error: usage: event %d is not saved; core keeps it and what follows in memory and tries again: %v", h.events[0].Seq, err)
+			}
+			break
+		}
+		h.events = h.events[1:]
+	}
+	if waited > 0 && len(h.events) == 0 {
+		log.Printf("usage: the events that waited to be saved are saved")
+	}
+	h.s.unwritten.Store(uint64(len(h.events)))
+}
+
+func (h *heldEvents) giveUp() {
+	h.write()
+	if n := len(h.events); n > 0 {
+		log.Printf("error: usage: %d events could not be saved and are lost", n)
+	}
 }
 
 func (s *Store) writeEvent(w *dayWriter, e Event) error {
@@ -520,6 +571,9 @@ func (w *dayWriter) append(day string, line []byte) error {
 	}
 	n, err := w.file.Write(line)
 	if err != nil || n != len(line) {
+		if st, serr := w.file.Stat(); serr == nil && n > 0 {
+			_ = w.file.Truncate(st.Size() - int64(n))
+		}
 		w.close()
 		if err != nil {
 			return err
@@ -744,6 +798,7 @@ func (s *Store) summaryDays(f Filter, todayDay string, incompleteToday bool) []*
 		s.writtenSeq.Load() < s.closedQueuedSeq.Load() ||
 		s.needsClosedFlush(days) {
 		s.Flush()
+		days = s.listClosedDays(f, todayDay)
 	}
 	if len(days) == 0 {
 		return nil

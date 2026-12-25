@@ -57,6 +57,12 @@ func runAccountShow(x *invocation) error {
 	})
 }
 
+func printNotices(x *invocation, notices []string) {
+	for _, n := range notices {
+		x.printf("%s\n", x.cell(n))
+	}
+}
+
 func runGlance(x *invocation) error {
 	var r management.GlanceReply
 	return x.call(http.MethodGet, "/glance", nil, nil, &r, func() {
@@ -65,9 +71,10 @@ func runGlance(x *invocation) error {
 			x.printf("1 account needs you\n")
 		case r.NeedsYou > 0:
 			x.printf("%d accounts need you\n", r.NeedsYou)
-		case len(r.LinkRequests) == 0:
+		case len(r.LinkRequests) == 0 && len(r.Notices) == 0:
 			x.printf("Nothing needs you\n")
 		}
+		printNotices(x, r.Notices)
 		printLinkRequests(x, r.LinkRequests)
 		if len(r.Pools) == 0 {
 			return

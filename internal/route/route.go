@@ -37,6 +37,7 @@ type Config struct {
 	QuotaRefreshMS           *int64             `json:"quota_refresh_ms,omitempty"`
 	PauseProviderAfter       *int               `json:"pause_provider_after,omitempty"`
 	MaxProviderAttempts      *int               `json:"max_provider_attempts,omitempty"`
+	FaultWait                time.Duration      `json:"-"`
 }
 
 const (
@@ -764,6 +765,9 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 	}
 	u := &llm.UsageLimit{Model: c.req.LLM.Model, Provider: provider, ResetsAt: reset, WindowMinutes: window,
 		LastError: errorSummary(e), At: now}
+	if e.ProviderCode == providerPaidUsage {
+		u.Until = "To go on with paid extra usage until then, turn on spend_paid_usage for the account"
+	}
 	return &llm.Error{Code: llm.CodeQuota, Status: http.StatusTooManyRequests, ProviderCode: "usage_limit_reached",
 		Message: u.Message(), Scope: llm.ScopeCredential, RetryAfterMS: wait, QuotaResetsAt: reset, UsageLimit: u}
 }
@@ -773,8 +777,12 @@ func errorSummary(e *llm.Error) string {
 	var b struct {
 		Error               json.RawMessage
 		Code, Type, Message json.RawMessage
+		Response            struct{ Error json.RawMessage }
 	}
 	if json.Unmarshal(e.Raw, &b) == nil {
+		if len(b.Error) == 0 {
+			b.Error = b.Response.Error
+		}
 		var c, m string
 		if len(b.Error) > 0 {
 			var o struct{ Code, Type, Message json.RawMessage }

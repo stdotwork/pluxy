@@ -1,6 +1,7 @@
 package configdoc
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -44,13 +45,35 @@ func TestLoadKeyIDRefusesCorruptOrSymlink(t *testing.T) {
 
 	if runtime.GOOS != "windows" {
 		target := filepath.Join(dir, "real.key")
-		if err := os.WriteFile(target, make([]byte, KeyIDSize), 0o600); err != nil {
+		if err := os.WriteFile(target, bytes.Repeat([]byte{7}, KeyIDSize), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		link := filepath.Join(dir, "link.key")
 		if err := os.Symlink(target, link); err == nil {
 			if _, err := LoadKeyID(link); err == nil {
 				t.Error("LoadKeyID accepted symlink")
+			}
+		}
+	}
+}
+
+func TestADamagedKeyIDComesBackFromItsCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "key-id.key")
+	first, err := LoadKeyID(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, damaged := range map[string][]byte{"half": []byte("half of a key"), "zeros": make([]byte, KeyIDSize)} {
+		if err := os.WriteFile(path, damaged, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			again, err := LoadKeyID(path)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if first.ID("sk-client-1") != again.ID("sk-client-1") {
+				t.Errorf("%s: the IDs changed", name)
 			}
 		}
 	}

@@ -210,3 +210,52 @@ fn an_explicit_folder_is_absolute_and_only_some_tools_expand_the_home_folder() {
     }
     assert!(at("~/agent").explicit("T", false).is_err());
 }
+
+fn with_sdk(entry: serde_json::Value, id: &str, efforts: &[&str]) -> serde_json::Value {
+    let mut e = entry.as_object().unwrap().clone();
+    let efforts: Vec<String> = efforts.iter().map(|e| e.to_string()).collect();
+    crate::set_model_sdk(&mut e, id, &efforts);
+    e.into()
+}
+
+#[test]
+fn claude_and_gpt_models_use_their_own_api_and_the_rest_chat_completions() {
+    for (id, npm) in [
+        ("claude-opus-5-5", json!("@ai-sdk/anthropic")),
+        ("work/claude-haiku-5-5", json!("@ai-sdk/anthropic")),
+        ("GPT-6.1-sol", json!("@ai-sdk/openai")),
+        ("gpt-oss-120b", json!(null)),
+        ("gemini-3-pro", json!(null)),
+        ("deepseek-v4", json!(null)),
+    ] {
+        assert_eq!(with_sdk(json!({}), id, &[])["provider"]["npm"], npm, "{id}");
+    }
+}
+
+#[test]
+fn a_claude_entry_drops_the_chat_efforts_an_older_pluxy_wrote_and_keeps_the_persons() {
+    let old = json!({"variants": {
+        "low": {"reasoningEffort": "low"},
+        "high": {"reasoningEffort": "high"},
+        "mine": {"thinking": {"type": "disabled"}}
+    }});
+    assert_eq!(
+        with_sdk(old, "claude-opus-5-5", &["low", "high"]),
+        json!({
+            "variants": {"mine": {"thinking": {"type": "disabled"}}},
+            "provider": {"npm": "@ai-sdk/anthropic"}
+        })
+    );
+}
+
+#[test]
+fn a_package_the_person_chose_for_a_model_stays() {
+    let theirs = json!({"provider": {"npm": "@ai-sdk/openai-compatible"}});
+    assert_eq!(
+        with_sdk(theirs, "claude-opus-5-5", &["high"]),
+        json!({
+            "provider": {"npm": "@ai-sdk/openai-compatible"},
+            "variants": {"high": {"reasoningEffort": "high"}}
+        })
+    );
+}
