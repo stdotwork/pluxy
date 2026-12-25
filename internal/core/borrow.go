@@ -58,7 +58,7 @@ func lentRecord(raw json.RawMessage) (cred.Record, error) {
 		return cred.Record{}, fmt.Errorf("account %s names no valid extension", a.ID)
 	}
 	for _, label := range []string{a.Label, a.ProviderLabel} {
-		if _, err := server.CheckLabel(label); err != nil {
+		if err := server.CheckSignInLabel(label); err != nil {
 			return cred.Record{}, fmt.Errorf("account %s: %w", a.ID, err)
 		}
 	}

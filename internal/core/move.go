@@ -289,7 +289,7 @@ func checkSignIn(r cred.Record) error {
 		return fmt.Errorf("account %s names no valid extension", r.ID)
 	}
 	for _, label := range []string{r.Label, r.ProviderLabel} {
-		if _, err := server.CheckLabel(label); err != nil {
+		if err := server.CheckSignInLabel(label); err != nil {
 			return fmt.Errorf("account %s: %w", r.ID, err)
 		}
 	}

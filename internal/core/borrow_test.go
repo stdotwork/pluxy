@@ -17,6 +17,13 @@ func TestADeviceChecksEachLentAccountAtTheLink(t *testing.T) {
 	if err != nil || r.ID != "work" || r.Account.ID != "work" || r.Credential.AccessToken != "at" || r.Label != "Work" {
 		t.Fatalf("a good lent account: %+v, %v", r, err)
 	}
+	long := good
+	long.Label = strings.Repeat("x", 240) + "@company.example"
+	long.ProviderLabel = long.Label
+	raw, _ = json.Marshal(long)
+	if r, err := lentRecord(raw); err != nil || r.Label != long.Label {
+		t.Errorf("an account named by a long email address: %q, %v", r.Label, err)
+	}
 	for name, change := range map[string]func(*lentAccount){
 		"bad id":              func(a *lentAccount) { a.ID = "../x" },
 		"bad extension":       func(a *lentAccount) { a.Extension = "Codex" },
