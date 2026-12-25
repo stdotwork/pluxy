@@ -44,7 +44,16 @@ export const PLACE_WORDS: Record<Place, string[]> = {
     "analysis",
     "price statistics",
   ],
-  requests: ["request details", "request log", "activity", "history", "failures", "errors", "traffic"],
+  requests: [
+    "request details",
+    "request log",
+    "activity",
+    "history",
+    "failures",
+    "errors",
+    "slow",
+    "traffic",
+  ],
   tools: [
     "agent configuration",
     "quick configuration",

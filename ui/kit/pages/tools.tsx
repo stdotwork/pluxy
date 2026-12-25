@@ -104,6 +104,8 @@ const t = strings("tools", {
   testFailed: "No answer for {tool}. {reason}",
   seeRequest: "See the request",
   undo: "Undo",
+  fixFile:
+    "pluxy could not read or change {path}. Look for a mistake in it, such as a missing comma or quote, then choose Connect again.",
   willChange: "Connect changes {path}, and Undo or Disconnect puts it back.",
   disconnectedRestored: "Disconnected. {path} is back as it was.",
   disconnectedMerged: "Disconnected. pluxy took its settings out of {path} and kept the changes made since.",
@@ -1185,6 +1187,8 @@ function ToolListRow(props: {
       below={
         connected && client.key_id ? (
           <LastAnswer tool={tool} events={props.events} />
+        ) : client.state === "refused" && client.config ? (
+          <p class="tool-last">{t("fixFile", { path: shownPath(client.config, p.on) })}</p>
         ) : offers ? (
           <p class="tool-last">{t("willChange", { path: shownPath(client.config, p.on) })}</p>
         ) : undefined

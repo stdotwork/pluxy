@@ -178,7 +178,8 @@
       gap: calc(var(--s) * 2) calc(var(--s) * 3);
     }
 
-    .devices-choice-head > button {
+    .devices-choice-head > button,
+    .devices-choice-head > .home-flow-folder {
       grid-column: 2;
       justify-self: start;
       max-width: 100%;

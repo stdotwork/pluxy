@@ -7,6 +7,8 @@ import { READ_MS } from "./home.helpers";
 const t = strings("accounts.undo", {
   turnedOff: { one: "Turned off {count} account", other: "Turned off {count} accounts" },
   turnedOn: { one: "Turned on {count} account", other: "Turned on {count} accounts" },
+  turnedOffOne: "Turned off {name}",
+  turnedOnOne: "Turned on {name}",
   backOn: { one: "Turned {count} account back on", other: "Turned {count} accounts back on" },
   backOff: { one: "Turned {count} account back off", other: "Turned {count} accounts back off" },
   notBackOn: {
@@ -104,6 +106,7 @@ export interface UndoDeps {
   toasts: Toasts;
   unauthorized: () => void;
   failure: (why: string, account?: Account) => string;
+  nameOf: (account: Account) => string;
   running: (undoing: Promise<void>) => void;
   onDone: () => void;
 }
@@ -111,13 +114,16 @@ export interface UndoDeps {
 export function offerUndo(turned: Turned, deps: UndoDeps, again?: { why: string }): void {
   const count = turned.accounts.length;
   if (count === 0) return;
+  const [first] = turned.accounts;
   deps.toasts.show({
     kind: "undo",
     about: UNDO_ABOUT,
     stays: again ? "until dismissed" : UNDO_TURN_MS,
     title: again
       ? t(turned.off ? "notBackOn" : "notBackOff", { count })
-      : t(turned.off ? "turnedOff" : "turnedOn", { count }),
+      : count === 1 && first
+        ? t(turned.off ? "turnedOffOne" : "turnedOnOne", { name: deps.nameOf(first) })
+        : t(turned.off ? "turnedOff" : "turnedOn", { count }),
     body: again?.why,
     undo: () => deps.running(undo(turned, deps)),
   });

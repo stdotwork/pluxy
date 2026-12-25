@@ -48,6 +48,7 @@ async function turnedOff(ids: string[], accounts: Account[]) {
     api,
     toasts,
     unauthorized: () => signedOut++,
+    nameOf: (a) => `the ${a.id} account`,
     failure: (why, a) => (a ? `${a.id}: ${why}` : why),
     running: (work) => {
       undoing = work;
@@ -75,6 +76,11 @@ test("Undo turns on only what the action turned off, and stays longer than other
   expect(off(s.world.accounts)).toEqual(["was-off"]);
   expect(said(s.toasts.list)).toEqual([["note", "Turned 2 accounts back on", undefined]]);
   expect(s.done()).toBe(1);
+});
+
+test("one account is named in what was done", async () => {
+  const s = await turnedOff(["a"], [account("a"), account("b")]);
+  expect(said(s.toasts.list)).toEqual([["undo", "Turned off the a account", undefined]]);
 });
 
 test("nothing changed, no Undo", async () => {

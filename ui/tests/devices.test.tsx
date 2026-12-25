@@ -1953,6 +1953,19 @@ test("a computer uses every account until only some are chosen, one tick at a ti
   ]);
 });
 
+test("an offline computer says it is offline before what it lacks", async () => {
+  const away = { ...lackingBox, online: false };
+  const w = world({ devices: home(away), accounts: [codexAccount] });
+  const m = await w.mount();
+  const node = nodeOf(m.root, away.id);
+  expect(node.textContent).toContain("Offline");
+  expect(node.textContent).not.toContain("Cannot use");
+  await w.click(node);
+  const said = pane(m.root).textContent;
+  expect(said).toContain("pluxy link status");
+  expect(said.indexOf("pluxy link status")).toBeLessThan(said.indexOf("when it is online again"));
+});
+
 test("a computer without a provider says so on the map, and its details say what to run there", async () => {
   const w = world({ devices: home(lackingBox), accounts: [codexAccount] });
   const m = await w.mount();
