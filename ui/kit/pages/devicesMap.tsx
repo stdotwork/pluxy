@@ -35,6 +35,7 @@ const t = strings("devicesMap", {
   offlineSince: "Offline, seen {time}",
   never: "Not connected yet",
   connecting: "Connecting…",
+  unknown: "Not known while your home is away",
   noRequests: "No requests in 24 h",
   requests: "requests in the last 24 hours",
   day: "in 24 h",
@@ -191,9 +192,9 @@ function ComputerCard(props: { computer: Computer; top: number }) {
           <span class="dnet-muted">{t("noRequests")}</span>
         ) : c.traffic ? (
           <Tools computer={c} />
-        ) : (
+        ) : c.isHome ? (
           <span class="dnet-muted">{t("keepsSignIns")}</span>
-        )}
+        ) : null}
         {running > 0 && !problem && <span class="dnet-running">{t("running", { count: running })}</span>}
         {running === 0 && !problem && c.outdated && <span class="dnet-old">{t("outdated")}</span>}
       </span>

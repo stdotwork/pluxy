@@ -142,6 +142,7 @@ export interface DevicesReply {
   reachable: boolean;
   why?: NoAddressWhy;
   note?: NetworkNote;
+  sign_ins_folder?: string;
 }
 
 export interface LentKey {
@@ -215,6 +216,7 @@ export interface LinkEnded {
   at: string;
   home?: LinkHome;
   message?: string;
+  moved_to?: string;
 }
 
 export interface KnownAddress {
@@ -250,6 +252,44 @@ export interface LinkStatus {
   ended?: LinkEnded;
   attempt?: LinkAttempt;
   providers?: MissingProvider[];
+  accounts_here?: AccountHere[];
+}
+
+export interface AccountHere {
+  id: string;
+  name: string;
+  only_here: boolean;
+  going?: boolean;
+  not_moved?: string;
+}
+
+export interface HomeComputer {
+  id: string;
+  name: string;
+  os?: string;
+  version?: string;
+  home?: boolean;
+  online: boolean;
+  since?: string;
+  last_seen?: string;
+  linked_at?: string;
+  traffic: ComputerTraffic;
+}
+
+export interface HomeComputers {
+  since: string;
+  hours: number;
+  computers: HomeComputer[];
+  at?: string;
+  why?: "away" | "limited" | "older_home";
+}
+
+export interface MoveHomeReply {
+  home: LinkHome;
+  sign_ins_travel: boolean;
+  moved: boolean;
+  sign_ins: string[];
+  unlinked: string[];
 }
 
 export interface UnlinkReply extends LinkStatus {
@@ -313,6 +353,8 @@ export const devicesApi = (host: Host) => ({
       accounts === undefined ? undefined : { limited_to: accounts },
     ),
   declineRequest: (id: string) => host.call<undefined>("POST", `/devices/requests/${one(id)}/decline`),
+  homeComputers: () => host.call<HomeComputers>("GET", "/link/computers"),
+  moveHome: (join: string, check: boolean) => host.call<MoveHomeReply>("POST", "/home/move", { join, check }),
   computersTraffic: () => host.call<ComputersTraffic>("GET", "/devices/traffic"),
   renameDevice: (id: string, name: string) =>
     host.call<{ device: Device }>("PATCH", `/devices/${one(id)}`, { name }),

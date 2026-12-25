@@ -24,24 +24,17 @@ import {
   pickedProvider,
 } from "./computers";
 import { accessSummary } from "./deviceAccess";
-import {
-  EndedNotice,
-  HomePanel,
-  HomeTrouble,
-  LinkToHome,
-  MakeHomeRow,
-  NotToldNotice,
-  Waiting,
-} from "./deviceLink";
-import { ComputerPanel, ProviderPanel } from "./devicePanel";
+import { EndedNotice, HomePanel, HomeTrouble, LinkToHome, NotToldNotice, Waiting } from "./deviceLink";
+import { ComputerPanel, Day, ProviderPanel, Running } from "./devicePanel";
 import { Meta, useRun } from "./deviceParts";
 import { MissingProviders } from "./deviceProviders";
 import { type LentRow, linkAddress, linkingNow } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
+import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
-import { type DevicesView, useDevices, useTraffic } from "./useComputers";
+import { type DevicesView, useDevices, useSiblings, useTraffic } from "./useComputers";
 
 const t = strings("devices", {
   title: "Devices",
@@ -77,6 +70,8 @@ const t = strings("devices", {
   replaceKeys:
     "{name} was lent keys that keep working after it is gone. Replace them where they were made, so only you hold them:",
   dismiss: "Dismiss",
+  limited: "Your home gives this computer only chosen accounts, so it does not show it your other computers.",
+  olderHome: "Update pluxy on your home to see your other computers here too.",
   noAccounts: "No provider yet. Add an account in {accounts} to see your tools' requests go to it.",
   accountsPlace: "Accounts",
 });
@@ -94,7 +89,8 @@ export function DevicesPage() {
   const [formAsked] = useState(() => linkFormAsked(location.hash));
   const [removed, setRemoved] = useState<DeviceRemoved>();
   const [notTold, setNotTold] = useState<string>();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<Partial<NextCode>>();
+  const [flow, setFlow] = useState<"move" | "restore" | "become">();
   const addButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const map = useRef<HTMLDivElement>(null);
@@ -112,6 +108,7 @@ export function DevicesPage() {
 
   const view = state.data;
   const linked = view?.link.state === "linked";
+  const siblings = useSiblings(linked, view?.link.connection);
   const link = view?.link.state;
   const was = useRef<LinkStatus["state"] | undefined>(undefined);
   const focused = document.activeElement;
@@ -131,12 +128,14 @@ export function DevicesPage() {
       {
         ...view,
         traffic,
+        siblings,
         accounts: accounts.data?.accounts,
         version: status.data?.version,
       },
       p,
     );
   const accountRows = network ? ownAccounts(network).filter((r) => r.account?.source === "login") : [];
+  const fromHome = network ? ownAccounts(network, false) : [];
   const waiting = view?.link.state === "waiting";
   const alone = network?.computers.length === 1;
   const linking = view !== undefined && linkingNow(view.link);
@@ -150,7 +149,7 @@ export function DevicesPage() {
   const pick = (id: string | undefined) => go({ pick: id }, id === undefined ? "replace" : "push");
   const add = () => {
     if (!view) return;
-    if (view.devices.codes) setAdding(true);
+    if (view.devices.codes) setAdding({});
     else void opening.run(() => api.openLinking());
   };
   const onRemoved = (r: DeviceRemoved) => {
@@ -199,7 +198,11 @@ export function DevicesPage() {
             )}
             <LinkingGroup devices={view.devices} reload={state.reload} />
             {waiting && <Waiting link={view.link} reload={state.reload} />}
-            {linked && <HomeTrouble link={view.link} reload={state.reload} notTold={setNotTold} />}
+            {linked && (
+              <HomeTrouble link={view.link} reload={state.reload} makeHome={() => setFlow("become")} />
+            )}
+            {linked && <StillHere link={view.link} />}
+            {!linked && !adding && <SignInAgain />}
             {linked && address.pick !== HERE && <LacksHere network={network} reload={state.reload} />}
             <div class="devices-split dsplit" data-open={address.pick !== undefined ? "" : undefined}>
               <div class="devices-overview dsplit-main" ref={map}>
@@ -223,6 +226,8 @@ export function DevicesPage() {
                 ) : (
                   <p class="dnet-caption">{t("legend")}</p>
                 )}
+                {siblings?.why === "limited" && <p class="dnet-caption">{t("limited")}</p>}
+                {siblings?.why === "older_home" && <p class="dnet-caption">{t("olderHome")}</p>}
                 {network.computers.length > MOST_ON_MAP && (
                   <div ref={list}>
                     <ComputerList
@@ -246,6 +251,7 @@ export function DevicesPage() {
                 reload={state.reload}
                 removed={onRemoved}
                 notTold={setNotTold}
+                makeHome={() => setFlow("become")}
                 onPick={pick}
               />
             </div>
@@ -255,7 +261,14 @@ export function DevicesPage() {
                 formAsked={formAsked}
                 takeLostFocus={was.current === "waiting"}
                 reload={state.reload}
-                notTold={setNotTold}
+              />
+            )}
+            {!linked && !waiting && (
+              <HomeCare
+                signIns={accountRows.length}
+                folder={view.devices.sign_ins_folder}
+                alone={alone}
+                open={setFlow}
               />
             )}
           </>
@@ -266,10 +279,33 @@ export function DevicesPage() {
             rows={accountRows}
             os={view.link.os}
             reload={state.reload}
-            close={() => setAdding(false)}
+            close={() => setAdding(undefined)}
+            start={adding.start}
+            how={adding.how}
+            title={adding.title}
           >
             <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} />
           </AddComputer>
+        )}
+        {view && flow === "move" && (
+          <MoveHome
+            link={view.link}
+            devices={view.devices}
+            signIns={accountRows.length}
+            reload={state.reload}
+            close={() => setFlow(undefined)}
+          />
+        )}
+        {view && (flow === "become" || flow === "restore") && (
+          <BecomeHome
+            link={view.link}
+            devices={view.devices}
+            fromHome={fromHome}
+            others={siblings?.computers.length ? siblings.computers.filter((c) => !c.home).length : undefined}
+            reload={state.reload}
+            close={() => setFlow(undefined)}
+            next={setAdding}
+          />
         )}
       </div>
     </>
@@ -306,8 +342,8 @@ function Overview(props: { network: Network; linked: boolean }) {
   );
 }
 
-const ownAccounts = (network: Network): LentRow[] =>
-  network.providers.flatMap((n) => n.accounts).filter(isOwnRow);
+const ownAccounts = (network: Network, own = true): LentRow[] =>
+  network.providers.flatMap((n) => n.accounts).filter((row) => isOwnRow(row) === own);
 
 function Picked(props: {
   pick?: string;
@@ -318,6 +354,7 @@ function Picked(props: {
   reload: () => void;
   removed: (r: DeviceRemoved) => void;
   notTold: (home: string) => void;
+  makeHome: () => void;
   onPick: (id: string | undefined) => void;
 }) {
   const { network, view } = props;
@@ -334,8 +371,16 @@ function Picked(props: {
         link={view.link}
         reload={props.reload}
         notTold={props.notTold}
+        makeHome={props.makeHome}
         close={close}
-      />
+      >
+        {computer.traffic && (
+          <>
+            <Running computer={computer} told />
+            <Day computer={computer} since={props.since} />
+          </>
+        )}
+      </HomePanel>
     );
   return (
     <ComputerPanel
@@ -352,18 +397,12 @@ function Picked(props: {
   );
 }
 
-function Alone(props: {
-  link: LinkStatus;
-  formAsked: boolean;
-  takeLostFocus: boolean;
-  reload: () => void;
-  notTold: (home: string) => void;
-}) {
+function Alone(props: { link: LinkStatus; formAsked: boolean; takeLostFocus: boolean; reload: () => void }) {
   return (
     <div class="devices-alone">
       <SettingGroup title={t("other")}>
         <LinkToHome
-          startOpen={props.formAsked}
+          startOpen={props.formAsked || props.link.ended?.moved_to !== undefined}
           takeLostFocus={props.takeLostFocus}
           name={t("becomeDevice")}
           about={t("becomeDeviceAbout")}
@@ -371,7 +410,6 @@ function Alone(props: {
           reload={props.reload}
         />
       </SettingGroup>
-      <MakeHomeRow reload={props.reload} notTold={props.notTold} />
     </div>
   );
 }

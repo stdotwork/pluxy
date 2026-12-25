@@ -92,6 +92,7 @@ func (c *Core) startLink() {
 	c.home.OnAsk(c.lender.ask)
 	c.home.OnUsage(c.takeDeviceUsage)
 	c.home.OnRunning(c.deviceRunning)
+	c.home.OnComputersAsk(c.computersForDevices)
 	c.usage.OnAdd(c.shareUsage)
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
 	c.home.OnAsked(func(r management.LinkRequest) { c.publishLinkEvent(management.EventDeviceAsked, r) })
@@ -178,6 +179,7 @@ func (c *Core) handleLink(m *server.Management) {
 		l.Accounts = c.lender.accounts()
 		l.HomeAddresses = c.homeAddresses(r.Context())
 		c.fillDeviceRequests(l.Devices)
+		l.SignInsFolder = c.Config().CredentialsDir
 		respond.JSON(w, http.StatusOK, l)
 	})
 	m.Handle("POST /devices/linking", func(w http.ResponseWriter, r *http.Request) {
@@ -254,6 +256,13 @@ func (c *Core) handleLink(m *server.Management) {
 		respond.JSON(w, http.StatusAccepted, management.DeviceReply{Device: d})
 	})
 	m.Handle("GET /devices/traffic", func(w http.ResponseWriter, _ *http.Request) { respond.JSON(w, http.StatusOK, c.computersTraffic()) })
+	m.Handle("GET /link/computers", func(w http.ResponseWriter, r *http.Request) {
+		computers, err := c.node.Computers(r.Context())
+		if writeLinkError(w, err, "") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, computers)
+	})
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
 		respond.JSON(w, http.StatusOK, c.linkStatus(c.node.Status()))
 	})
