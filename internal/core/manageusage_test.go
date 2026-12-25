@@ -238,6 +238,22 @@ func TestManageUsageErrorCodeFilter(t *testing.T) {
 	}
 }
 
+func TestManageUsageMinWaitFiltersTheListOnly(t *testing.T) {
+	c := startTestCoreWithUsage(t, nil)
+	now := time.Now().UTC()
+	c.usage.Add(usage.Event{Timestamp: now, Model: "quick", LatencyMS: 900})
+	c.usage.Add(usage.Event{Timestamp: now, Model: "slow", LatencyMS: 21_000})
+	var reply management.UsageEventsReply
+	if code, raw := callUsageMgmt(t, c, "/usage/events?before=0&min_wait_ms=20000", &reply); code != http.StatusOK || len(reply.Events) != 1 || reply.Events[0].Model != "slow" {
+		t.Fatalf("status %d: %s", code, raw)
+	}
+	for _, path := range []string{"/usage?min_wait_ms=20000", "/usage/events?min_wait_ms=soon", "/usage/events?min_wait_ms=0"} {
+		if code, raw := callUsageMgmt(t, c, path, nil); code != http.StatusBadRequest {
+			t.Errorf("GET %s: status %d, want 400: %s", path, code, raw)
+		}
+	}
+}
+
 func seedMonthUsage5kPerDay(t testing.TB) (*Core, string) {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Hour)

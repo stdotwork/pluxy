@@ -55,6 +55,7 @@ export function matchesFilters(e: UsageEvent, f: UsageFilters): boolean {
     (!f.key_id || e.key_id === f.key_id) &&
     (!f.device || (!!e.device && (e.device === f.device || e.device_name === f.device))) &&
     (!f.failed || String(e.failed) === f.failed) &&
+    (!f.min_wait_ms || (e.ttft_ms ?? e.latency_ms) >= Number(f.min_wait_ms)) &&
     (!f.error_code || (!!e.error_code && f.error_code.split(",").includes(e.error_code)))
   );
 }
@@ -81,7 +82,7 @@ export function caughtUp(
   return { rows: withNewer(have.rows, newest.events), more: have.more };
 }
 
-export function useRunning(active: boolean): ActiveRequest[] {
+export function useRunning(active: boolean): { requests: ActiveRequest[]; reload: () => Promise<boolean> } {
   const { api, unauthorized } = useKit();
   const [running, setRunning] = useState<ActiveRequest[]>([]);
   const finished = useRef(new Map<string, number>());
@@ -167,7 +168,7 @@ export function useRunning(active: boolean): ActiveRequest[] {
   });
   const waiting = running.some((x) => !x.replying);
   usePoll(load, waiting ? WAITING_POLL_MS : FOLLOW_POLL_MS, active && (!following || running.length > 0));
-  return active ? running : [];
+  return { requests: active ? running : [], reload: loadAfter };
 }
 
 export function useInView(el: HTMLElement | null): boolean {

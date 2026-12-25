@@ -19,7 +19,6 @@ import { isUnanswered, usePageRefresh, useRefreshSource, useSettling, useTurned 
 import { useSave } from "../save";
 import { isInView } from "../scroll";
 import type { PageDef } from "../shell";
-import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord } from "../states";
 import { rich, strings } from "../strings";
 import { clockText, daysFrom, formatTime } from "../time";
 import { Notice, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -32,6 +31,7 @@ import {
   type Filters,
   filtersOf,
   hasFilters,
+  hasWindow,
   isWanted,
   matchesSearch,
   NO_WINDOW,
@@ -40,6 +40,7 @@ import {
   readDownTo,
   readNewest,
   SAVE_LIMIT,
+  SLOW_MS,
   searchOf,
   traceMode,
   wantedOf,
@@ -50,8 +51,10 @@ import {
 import { FilterChip, type FilterChoice, FilterMenu } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
 import { groupNames } from "./computers";
+import { causesOf, RequestCauses } from "./requestCauses";
 import { RequestPane } from "./requestPane";
 import type { Run } from "./requestRuns";
+import { RequestsChart } from "./requestsChart";
 import {
   caughtUp,
   FOLLOW_POLL_MS,
@@ -62,6 +65,7 @@ import {
   useRunning,
   withNewer,
 } from "./requestsLive";
+import { RunningNow } from "./requestsNow";
 import { slug } from "./requestsRunning";
 import { dayRuns, isPriced, RequestHeads, RequestsTable } from "./requestsTable";
 import {
@@ -89,6 +93,13 @@ const t = strings("requests", {
   which: "Which requests",
   all: "All",
   failed: "Failed",
+  slow: "Slow",
+  slowNote: "Waited {seconds} seconds or longer for the first word.",
+  whenPick: "Which days",
+  anyTime: "Any time",
+  today: "Today",
+  days7: "7 days",
+  days30: "30 days",
   loading: "Reading requests…",
   failedTitle: "Could not read the requests.",
   noRecent: "No recent requests.",
@@ -114,10 +125,6 @@ const t = strings("requests", {
   savedCapped: "Saved the newest {count} matching requests. pluxy keeps more.",
   saveFailed: "Could not read the requests to save. Try again.",
   newer: { one: "{count} new", other: "{count} new" },
-  reasons: "Why they failed",
-  everyReason: "Every reason",
-  auth: "Sign-in or key refused",
-  reasonsFrom: "Counted over the last {count} failed requests pluxy keeps.",
   provider: "Provider",
   account: "Account",
   model: "Model",
@@ -125,20 +132,6 @@ const t = strings("requests", {
   device: "Computer",
   when: "When",
 });
-
-const reasonLabel = (group: FailureGroup) => (group === "auth" ? t("auth") : failureGroupWord(group));
-
-export function reasonCounts(events: UsageEvent[]): { group: FailureGroup; count: number }[] {
-  const counts = new Map<FailureGroup, number>();
-  for (const e of events) {
-    const group = e.failed ? failureGroupOf(e.error_code) : undefined;
-    if (group) counts.set(group, (counts.get(group) ?? 0) + 1);
-  }
-  return FAILURE_GROUPS.flatMap((group) => {
-    const count = counts.get(group) ?? 0;
-    return count > 0 ? [{ group, count }] : [];
-  }).sort((a, b) => b.count - a.count);
-}
 
 const SHOW = 50;
 const DAY_MS = 86_400_000;
@@ -685,9 +678,9 @@ export function RequestsPage() {
     !!last && !hasFilters(filters) && !Number.isNaN(oldest) && oldest + DAY_MS < Date.parse(last.timestamp);
   usePageFrame({ width: opened ? "full" : undefined });
   const seen = failedSeen && failedSeen.key === everyFailed ? failedSeen.events : undefined;
-  const reasons = seen ? reasonCounts(seen) : [];
-  if (filters.reason && !reasons.some((r) => r.group === filters.reason))
-    reasons.push({ group: filters.reason, count: 0 });
+  const causes = causesOf(seen ?? []);
+  if (filters.reason && !causes.some((c) => c.group === filters.reason))
+    causes.push({ group: filters.reason, count: 0, accounts: [], models: [] });
   const found = (e: UsageEvent) =>
     matchesSearch(
       e,
@@ -705,11 +698,10 @@ export function RequestsPage() {
       providerName,
     );
   const searching = search.trim() !== "";
-  const runningNow = useRunning(!recordOff && !searching && !hasFilters(filters));
+  const running = useRunning(true);
   if ((atTop && !restoring.current) || newest.current?.key !== key)
-    newest.current = shown && { key, top: shown.rows[0]?.seq ?? 0, running: runningNow };
+    newest.current = shown && { key, top: shown.rows[0]?.seq ?? 0 };
   const held = atTop ? undefined : newest.current;
-  const running = held?.running ?? runningNow;
   const matches = shown ? shown.rows.filter(found) : [];
   const heldTop = held?.top;
   const matching = heldTop === undefined ? matches : matches.filter((e) => e.seq <= heldTop);
@@ -741,12 +733,12 @@ export function RequestsPage() {
     if (next) pick(next.seq, true);
   };
 
+  const names = { account: naming.byId, keys: keys.data?.keys, packages: packages.data?.packages };
   const table = (
     <TableFrame>
       <RequestsTable
         days={days}
-        running={running}
-        names={{ account: naming.byId, keys: keys.data?.keys, packages: packages.data?.packages }}
+        names={names}
         priced={priced}
         open={open}
         isExpanded={isExpanded}
@@ -797,7 +789,7 @@ export function RequestsPage() {
         onRetry={seek || older || shown.rows.length === 0 ? refresh : showOlder}
       />
     );
-    if (shown.rows.length === 0 && running.length === 0) {
+    if (shown.rows.length === 0) {
       if (hasFilters(filters))
         return (
           <>
@@ -959,6 +951,7 @@ export function RequestsPage() {
       {saveFailed && <Notice tone="danger">{t("saveFailed")}</Notice>}
       {capped && <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>}
       {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
+      <RunningNow requests={running.requests} names={names} reload={running.reload} />
       {!recordOff && (
         <div class="activity-toolbar">
           <div class="activity-filters" data-part="activity-filters">
@@ -967,13 +960,33 @@ export function RequestsPage() {
             </span>
             <SegmentedControl
               label={t("which")}
-              value={filters.failed ? "failed" : "all"}
+              value={filters.failed ? "failed" : filters.slow ? "slow" : "all"}
               choices={[
                 { value: "all", label: t("all") },
                 { value: "failed", label: t("failed") },
+                { value: "slow", label: t("slow") },
               ]}
-              onChange={(v) => setFilters({ ...filters, failed: v === "failed" })}
+              onChange={(v) => setFilters({ ...filters, failed: v === "failed", slow: v === "slow" })}
             />
+            <SegmentedControl
+              label={t("whenPick")}
+              value={hasWindow(filters) ? filters.within : "any"}
+              choices={[
+                { value: "any", label: t("anyTime") },
+                { value: "today", label: t("today") },
+                { value: "7d", label: t("days7") },
+                { value: "30d", label: t("days30") },
+              ]}
+              onChange={(v) => setFilters({ ...filters, ...NO_WINDOW, within: v === "any" ? undefined : v })}
+            />
+            {offered.map((s) => (
+              <FilterMenu
+                key={s.filter}
+                only={s.filter}
+                choices={[s]}
+                onPick={(filter, value) => setFilters({ ...filters, [filter]: value })}
+              />
+            ))}
             <FilterMenu
               choices={offered}
               onPick={(filter, value) => setFilters({ ...filters, [filter]: value })}
@@ -1002,41 +1015,30 @@ export function RequestsPage() {
               </Button>
             )}
           </div>
-          {filters.failed && reasons.length > 0 && (
-            // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form field set
-            <div class="reason-chips" role="group" aria-label={t("reasons")} data-part="failure-reasons">
-              <span class="reason-chips-label" aria-hidden="true">
-                {t("reasons")}
-              </span>
-              <button
-                type="button"
-                class="reason-chip"
-                aria-pressed={!filters.reason}
-                onClick={() => setFilters({ ...filters, reason: undefined })}
-              >
-                {t("everyReason")}
-              </button>
-              {reasons.map((r) => (
-                <button
-                  type="button"
-                  key={r.group}
-                  class="reason-chip"
-                  data-reason={r.group}
-                  aria-pressed={filters.reason === r.group}
-                  onClick={() => setFilters({ ...filters, reason: r.group })}
-                >
-                  {reasonLabel(r.group)}
-                  {r.count > 0 && <span class="reason-count">{r.count.toLocaleString()}</span>}
-                </button>
-              ))}
-              {seen && seen.length >= FIND_PAGE && (
-                <span class="reason-chips-note">
-                  {t("reasonsFrom", { count: seen.length.toLocaleString() })}
-                </span>
-              )}
-            </div>
-          )}
         </div>
+      )}
+      {!recordOff && filters.slow && (
+        <p class="req-cost-note">{t("slowNote", { seconds: SLOW_MS / 1_000 })}</p>
+      )}
+      {!recordOff && (
+        <RequestsChart
+          filters={filters}
+          account={accountValue(filters.account, accounts.data?.accounts)}
+          hrefOf={(next) => `#/requests?${withSearch(queryOf(next), search)}`}
+        />
+      )}
+      {!recordOff && filters.failed && causes.length > 0 && (
+        <RequestCauses
+          causes={causes}
+          picked={filters.reason}
+          counted={seen?.length ?? 0}
+          capped={(seen?.length ?? 0) >= FIND_PAGE}
+          now={Date.now()}
+          accountName={naming.byId}
+          modelName={p.text}
+          idOf={idOf}
+          onPick={(reason) => setFilters({ ...filters, reason })}
+        />
       )}
       {body()}
     </div>

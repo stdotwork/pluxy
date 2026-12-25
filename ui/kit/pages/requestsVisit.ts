@@ -1,4 +1,4 @@
-import type { ActiveRequest, UsageEvent } from "../api";
+import type { UsageEvent } from "../api";
 import type { Host } from "../host";
 import { splitHash } from "../nav";
 
@@ -28,7 +28,6 @@ export interface List {
 export interface Held {
   key: string;
   top: number;
-  running: ActiveRequest[];
 }
 
 export interface KeptView {

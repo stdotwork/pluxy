@@ -107,7 +107,7 @@ export interface InUse {
 const endedAt = (e: UsageEvent) => Date.parse(e.timestamp) + (e.latency_ms || 0);
 
 export function useInUse(active: boolean, recent: readonly UsageEvent[] = []): InUse {
-  const running = useRunning(active);
+  const { requests: running } = useRunning(active);
   const [ended, setEnded] = useState<ReadonlyMap<string, number>>(new Map());
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
