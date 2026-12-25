@@ -14,6 +14,9 @@ would, keep the evidence, and stop what you started.
   core whose port belongs to any other process. Other cores may be running on the machine.
 - Run `pluxy` only through `pv cli` or `pv run`. They give it a home folder of its own; without
   them, `pluxy` finds the user's own config.
+- Never give `pluxy` a `--url`, `--config` or `--key`: it would send this run's management key to
+  another server, or act on another pluxy. `pv` refuses them, but cannot see inside
+  `pv run <name> -- sh -c '...'`.
 - Use the fake providers below. Never use a real API key or account.
 - Stop processes by the PID `pv` recorded, never by name.
 

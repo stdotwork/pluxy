@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set -o noclobber
+umask 077
 
 if [[ $# -ne 4 ]]; then
   cat >&2 <<'USAGE'
@@ -10,7 +12,8 @@ Writes a made-up CLIProxyAPI v8 setup into <home folder>, a run's $PV_RUN/home:
   cliproxyapi/config.yaml   listens on <port>, takes the client key fake-cpa-client-key, and has two
                             openai-compatibility groups with the same long name on <upstream base>/v1
                             that serve fake-model and alpha-model
-  .cli-proxy-api/           three Claude auth files: plain, in a subfolder, and a symlink
+  .cli-proxy-api/           three Claude auth files: plain, in a subfolder, and a symlink to a file
+                            in the new folder synced.XXXXXX
 USAGE
   exit 2
 fi
@@ -18,7 +21,9 @@ home="$1" port="$2" upstream="$3" upstream_key="$4"
 auth="$home/.cli-proxy-api"
 [[ ! -e "$home/cliproxyapi" && ! -e "$auth" ]] || { echo "fake-cpa: $home already holds a CLIProxyAPI setup" >&2; exit 1; }
 group_name="team-gateway-$(printf 'x%.0s' {1..127})"
-mkdir -p "$home/cliproxyapi" "$auth/team" "$home/synced"
+mkdir -p "$home"
+mkdir "$home/cliproxyapi" "$auth" "$auth/team"
+synced="$(mktemp -d "$home/synced.XXXXXX")"
 
 compatibility_group() {
   cat <<YAML
@@ -58,9 +63,8 @@ claude_auth() {
   printf '{"type":"claude","email":"%s@example.com","access_token":"fake-access-%s","refresh_token":"fake-refresh-%s","id_token":"","last_refresh":"%s","expired":"%s"}\n' \
     "$1" "$1" "$1" "$refreshed" "$expires"
 }
-umask 077
-claude_auth linked >"$home/synced/claude-linked"
-ln -s "$home/synced/claude-linked" "$auth/claude-linked@example.com.json"
+claude_auth linked >"$synced/claude-linked"
+ln -s "$synced/claude-linked" "$auth/claude-linked@example.com.json"
 claude_auth nested >"$auth/team/claude-nested@example.com.json"
 claude_auth plain >"$auth/claude-plain@example.com.json"
 echo "wrote a made-up CLIProxyAPI setup in $home (port $port, upstream $upstream)"

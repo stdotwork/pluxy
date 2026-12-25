@@ -12,10 +12,10 @@ pv build [options]           build the panel, pluxy and the test harnesses into 
     --unstamped              leave the bundled index's digest out of pluxy: its packages read Unverified
     --clients                also build (cargo) and pack the coding-tool add-ons
 pv up [panelcore flags]      start a core with fake providers and seeded accounts
-pv up-bare [serve flags]     pluxy init, then pluxy serve on a free port
+pv up-bare [serve flags]     pluxy init, then pluxy serve on a free port; refuses -config
 pv up-linked [<devices>]     start a home with linked devices (1 by default)
 pv doctor                    check that this run's core is up, healthy and its own
-pv cli <name> -- <args>      run pluxy <args> against the core and record it
+pv cli <name> -- <args>      run pluxy <args> against the core and record it; refuses --url, --config and --key
 pv run <name> -- <cmd...>    run a command with PV_BASE, PV_KEY and PV_CLIENT_KEY set, and record it
 pv panel <journey.ts>...     drive the web panel in headless Chromium (PV_SCHEME=dark, PV_WIDTH=<px>)
 pv collect                   copy the core's logs, usage, state and redacted config into the evidence
@@ -103,6 +103,19 @@ aim_at_core() {
   key="$(json_get "$core_json" key)"
   export PLUXY_URL="$base" PLUXY_MANAGEMENT_KEY="$key" PV_BASE="$base" PV_KEY="$key" \
     PV_CLIENT_KEY="$(json_get "$core_json" client_key)" PV_CONFIG="$(json_get "$core_json" config)"
+}
+
+refuse_other_target() {
+  local arg name
+  for arg in "$@"; do
+    [[ "$arg" == -* ]] || continue
+    name="${arg#-}"
+    name="${name#-}"
+    name="${name%%=*}"
+    case "$name" in
+      url | config | key) die "refusing --$name: it would aim pluxy at something other than this run's core" ;;
+    esac
+  done
 }
 
 need_core() { [[ -f "$core_json" ]] || die "no ${PV_CORE:-core} in this run: pv up, up-bare or up-linked first"; }
@@ -229,6 +242,7 @@ EOF
 
 cmd_up_bare() {
   need_run
+  refuse_other_target "$@"
   local config="$PV_RUN/bare/config.json" log="$PV_RUN/bare/core.log" address=""
   [[ -x "$PV_RUN/bin/pluxy" ]] || die "run pv build first"
   need_no_core
@@ -297,6 +311,7 @@ cmd_run() {
   local name="${1:-}" dir="$PV_RUN/evidence/cmd" record out err code=0
   [[ -n "$name" && "${2:-}" == -- && $# -gt 2 ]] || die "usage: pv run <name> -- <command...>"
   shift 2
+  [[ "${1##*/}" != pluxy || "${2:-}" == init ]] || refuse_other_target "${@:2}"
   mkdir -p "$dir"
   record="$dir/$(printf '%03d' "$(($(find "$dir" -name '*.txt' | wc -l) + 1))")-$name.txt"
   : >"$record"
@@ -316,6 +331,9 @@ cmd_run() {
 
 cmd_cli() {
   [[ -n "${1:-}" && "${2:-}" == -- ]] || die "usage: pv cli <name> -- <pluxy args...>"
+  need_run
+  need_core
+  refuse_other_target "${@:3}"
   cmd_run "$1" -- pluxy "${@:3}"
 }
 
@@ -369,7 +387,7 @@ stop_process() {
   [[ -n "$pid" ]] || return 0
   kill -TERM "$pid" 2>/dev/null || true
   if wait_for_exit "$name" 20; then echo "pv: stopped $name (pid $pid)"; return 0; fi
-  kill -KILL "$pid" 2>/dev/null || true
+  [[ "$(recorded_pid "$name")" != "$pid" ]] || kill -KILL "$pid" 2>/dev/null || true
   echo "pv: $name (pid $pid) did not stop in 20s: killed it"
 }
 
