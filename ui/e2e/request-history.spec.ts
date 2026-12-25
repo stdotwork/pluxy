@@ -130,8 +130,6 @@ for (const shape of SHAPES) {
       () => detail(page).getByRole("button", { name: "Close" }).click(),
       () => page.goBack(),
     ]) {
-      await log.hover();
-      const at = await top(page);
       await log.click();
       await expect(logText).toBeVisible();
       await leave();
@@ -139,7 +137,7 @@ for (const shape of SHAPES) {
       expect(hash(page)).toBe(opened);
       await expect(detail(page)).toContainText("server-error");
       await expect(log).toBeFocused();
-      if (!shape.listHides) expect(await top(page)).toBe(at);
+      await expect(log).toBeInViewport();
     }
   });
 

@@ -60,7 +60,7 @@ test("Undo after Turn on turns off only what was off", async ({ page }) => {
   await pick(page, "Team seat").check();
   await pick(page, "Work").check();
   await action(page, "Turn on").click();
-  await expect(notice(page, "Turned on 1 account")).toBeVisible();
+  await expect(notice(page, "Turned on Team seat")).toBeVisible();
   expect(await turnedOff()).toEqual([]);
   await undo(page).click();
   await expect(notice(page, "Turned 1 account back off")).toBeVisible();
@@ -73,7 +73,7 @@ test("an account someone else turned off before the action stays off after Undo"
   await pick(page, "Home").check();
   await setDisabled("work-max", true);
   await action(page, "Turn off").click();
-  await expect(notice(page, "Turned off 1 account")).toBeVisible();
+  await expect(notice(page, "Turned off Home")).toBeVisible();
   await undo(page).click();
   await expect(notice(page, "Turned 1 account back on")).toBeVisible();
   expect(await turnedOff()).toEqual(["claude-team", "work-max"]);
@@ -92,7 +92,7 @@ test("Undo after a partial failure covers what was turned off, and still works f
   await pick(page, "Home").check();
   await action(page, "Turn off").click();
   await expect(page.getByRole("alert")).toHaveText("Work: refused");
-  await expect(notice(page, "Turned off 1 account")).toBeVisible();
+  await expect(notice(page, "Turned off Home")).toBeVisible();
   expect(await turnedOff()).toEqual(["claude-team", "home-max"]);
   await goTo(page, "Usage");
   await undo(page).click();
@@ -109,10 +109,10 @@ test("a second action takes the first Undo with it, and Remove and Try again now
   await picking(page);
   await pick(page, "Home").check();
   await action(page, "Turn off").click();
-  await expect(notice(page, "Turned off 1 account")).toBeVisible();
+  await expect(notice(page, "Turned off Home")).toBeVisible();
   await pick(page, "Work").check();
   await action(page, "Turn on").click();
-  await expect(notice(page, "Turned on 1 account")).toBeVisible();
+  await expect(notice(page, "Turned on Home")).toBeVisible();
   await expect(undo(page)).toHaveCount(1);
   await action(page, "Try again now").click();
   await expect(undo(page)).toHaveCount(0);
@@ -189,7 +189,7 @@ for (const width of [1440, 390])
     };
 
     await choose("Turn off");
-    await expect(notice(page, "Turned off 1 account")).toBeVisible();
+    await expect(notice(page, "Turned off Work")).toBeVisible();
     expect(await turnedOff()).toEqual(["claude-team", "work-max"]);
     await undo(page).click();
     await expect.poll(turnedOff).toEqual(["claude-team"]);

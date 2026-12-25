@@ -228,6 +228,7 @@ func TestJoinCodesSurviveARestartAndAreStoredHashed(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(secret)
+	log.SetOutput(os.Stderr)
 	for where, text := range map[string]string{"devices.json": string(b), "the log": logged.String()} {
 		if strings.Contains(text, secret) || strings.Contains(text, made.Join) || strings.Contains(text, base64.StdEncoding.EncodeToString(raw)) {
 			t.Errorf("%s holds the join code", where)

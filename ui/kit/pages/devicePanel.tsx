@@ -305,6 +305,12 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
   const c = props.computer;
   return (
     <>
+      {c.state !== "online" && (
+        <div class="notice" data-tone="muted" role="status">
+          <p>{t("offline")}</p>
+          <CommandLine command="pluxy link status" />
+        </div>
+      )}
       <MissingProviders
         name={c.shown}
         problem={c.problem}
@@ -313,12 +319,6 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
         reload={props.reload}
       />
       {c.problem?.kind === "noAccounts" && <Notice tone="warn">{t("noAccounts")}</Notice>}
-      {c.state !== "online" && (
-        <div class="notice" data-tone="muted" role="status">
-          <p>{t("offline")}</p>
-          <CommandLine command="pluxy link status" />
-        </div>
-      )}
       {c.outdated && <Notice tone="muted">{t("old")}</Notice>}
     </>
   );
