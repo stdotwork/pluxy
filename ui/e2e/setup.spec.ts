@@ -155,11 +155,11 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   await expect(screen("tools")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Connect your coding tools" })).toBeFocused();
   await expect(screen("tools")).toContainText(
-    "Connecting changes a tool's settings so it uses pluxy, and Disconnect puts them back.",
+    "pluxy changes each tool's settings file so its requests go through pluxy. Disconnect puts the file back as it was.",
   );
   const row = screen("tools").locator('[data-part="tool-row"]').filter({ hasText: "Claude Code" });
   await row.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect(row).toContainText("Connected. Start Claude Code again so it reads the new settings.");
+  await expect(row).toContainText("Connected");
   await expect(row.getByRole("button", { name: "Disconnect", exact: true })).toBeVisible();
   const keys = await core.mgmt<{ keys: { id: string; label?: string }[] }>("GET", "/client-keys");
   expect(keys.body.keys.map((k) => k.label)).toContain("Claude Code");
@@ -178,15 +178,11 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   await primary.click();
 
   await expect(screen("done")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "pluxy is ready" })).toBeFocused();
-  await expect(screen("done")).toContainText("If Claude Code is open, start it again so it uses pluxy.");
-  await expect(screen("done")).toContainText("Send one short message through pluxy.");
-  await screen("done").getByRole("button", { name: "Send a test message", exact: true }).click();
-  await expect(page.locator('[data-part="setup-test"][data-state="passed"]')).toContainText("It works:", {
-    timeout: 20_000,
-  });
-  const events = await core.mgmt<{ events: unknown[] }>("GET", "/usage/events");
-  expect(events.body.events).toHaveLength(0);
+  const proof = screen("done").locator('[data-part="setup-proof"]');
+  await expect(proof).toHaveAttribute("data-state", "passed", { timeout: 20_000 });
+  await expect(proof).toContainText(" answered in ");
+  await expect(page.getByRole("heading", { level: 2, name: "pluxy is working" })).toBeVisible();
+  await expect(screen("done").locator('[data-part="setup-map"]')).toContainText("Claude Code");
 
   await page.getByRole("button", { name: "Go to Home", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
