@@ -67,7 +67,10 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	var took atomic.Pointer[time.Time]
 	var ackedBefore atomic.Pointer[ackedBytes]
 	trace := &httptrace.ClientTrace{
-		GetConn: func(string) { tookIdle.Store(false) },
+		GetConn: func(string) {
+			tookIdle.Store(false)
+			ackedBefore.Store(nil)
+		},
 		GotConn: func(c httptrace.GotConnInfo) {
 			now := time.Now()
 			took.Store(&now)
@@ -92,7 +95,7 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	var unacked unackedSocketError
 	if errors.As(err, &unacked) {
-		if !unacked.acked.unchangedSince(*ackedBefore.Load()) {
+		if before := ackedBefore.Load(); before == nil || !unacked.acked.unchangedSince(*before) {
 			return nil, err
 		}
 		return t.sendUnacknowledged(req, err)
@@ -160,7 +163,7 @@ func (t replayTransport) sendOnNewConn(req *http.Request, sending func()) (resp 
 		GotConn: func(httptrace.GotConnInfo) {
 			noConnection.Stop()
 			got.Store(true)
-			timeoutRecordFrom(ctx).markSendFailed()
+			timeoutRecordFrom(ctx).markSentAgain()
 		},
 	}))
 	again.Body = body

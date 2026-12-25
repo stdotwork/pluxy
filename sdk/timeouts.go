@@ -106,6 +106,7 @@ func Retryable(err error) bool {
 type timeoutRecord struct {
 	mu         sync.Mutex
 	cut        *timeoutError
+	mayHaveRun bool
 	sendFailed bool
 }
 
@@ -122,7 +123,7 @@ func (r *timeoutRecord) note(ctx context.Context, e *timeoutError) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.sendFailed {
+	if r.mayHaveRun {
 		e.afterFailedSend.Store(true)
 		return
 	}
@@ -133,13 +134,23 @@ func (r *timeoutRecord) markSendFailed() {
 	if r == nil {
 		return
 	}
+	r.markSentAgain()
 	r.mu.Lock()
 	r.sendFailed = true
+	r.mu.Unlock()
+}
+
+func (r *timeoutRecord) markSentAgain() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.mayHaveRun = true
 	if r.cut != nil {
 		r.cut.afterFailedSend.Store(true)
 		r.cut = nil
 	}
-	r.mu.Unlock()
 }
 
 func (r *timeoutRecord) didSendFail() bool {
@@ -156,7 +167,7 @@ func (r *timeoutRecord) reset() {
 		return
 	}
 	r.mu.Lock()
-	r.cut, r.sendFailed = nil, false
+	r.cut, r.mayHaveRun, r.sendFailed = nil, false, false
 	r.mu.Unlock()
 }
 

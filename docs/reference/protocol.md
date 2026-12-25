@@ -290,7 +290,8 @@ that times out) within 45, and in both cases before any reply byte.
   upstream may have run it all the same, when only its replies were lost. Such a failure is
   `retryable` only until the second send has a connection.
 - The second send has 5 seconds to connect and 10 more for the TLS handshake. It shares the call's
-  `timeouts`, and upstream capture shows the two as one exchange.
+  `timeouts`, except that after missing acknowledgements `header_ms` starts anew. Upstream capture
+  shows the two as one exchange.
 - The request needs a `GetBody` that returns a new reader of the whole body each time.
 
 ## The request
