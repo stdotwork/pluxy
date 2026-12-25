@@ -74,6 +74,11 @@ func (c *Core) startLink() {
 	c.node.OnOnline(func() {
 		c.creds.AskAgain()
 		c.homeBound.again()
+		c.lentProviders.online()
+	})
+	c.node.OnInstall(func() {
+		log.Printf("link: the home asks this device to install the providers it lacks now")
+		_ = c.lentProviders.installNow(nil, false)
 	})
 	c.home.OnMove(c.homeAcceptsMove)
 	c.home.OnLimited(c.settingsForAccounts)
@@ -241,11 +246,31 @@ func (c *Core) handleLink(m *server.Management) {
 		respond.JSON(w, http.StatusOK, d)
 	})
 	m.Handle("PATCH /devices/{id}", c.changeDevice)
+	m.Handle("POST /devices/{id}/providers", func(w http.ResponseWriter, r *http.Request) {
+		d, err := c.home.AskToInstall(r.Context(), r.PathValue("id"))
+		if writeLinkError(w, err, "device") {
+			return
+		}
+		respond.JSON(w, http.StatusAccepted, management.DeviceReply{Device: d})
+	})
 	m.Handle("GET /devices/traffic", func(w http.ResponseWriter, _ *http.Request) { respond.JSON(w, http.StatusOK, c.computersTraffic()) })
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
-		s := c.node.Status()
-		c.homeBound.addAccounts(&s)
-		respond.JSON(w, http.StatusOK, s)
+		respond.JSON(w, http.StatusOK, c.linkStatus(c.node.Status()))
+	})
+	m.Handle("POST /link/providers", func(w http.ResponseWriter, r *http.Request) {
+		var req management.InstallProvidersRequest
+		if !respond.ReadOptional(w, r, &req) {
+			return
+		}
+		if _, linked := c.linkedHome(); !linked {
+			writeLinkError(w, link.ErrNotLinked, "")
+			return
+		}
+		if err := c.lentProviders.installNow(req.Allow, true); err != nil {
+			respond.Error(w, http.StatusConflict, "conflict", err.Error())
+			return
+		}
+		respond.JSON(w, http.StatusAccepted, c.linkStatus(c.node.Status()))
 	})
 	m.Handle("POST /link", func(w http.ResponseWriter, r *http.Request) {
 		var req management.LinkToHomeRequest
@@ -256,7 +281,7 @@ func (c *Core) handleLink(m *server.Management) {
 		if writeLinkError(w, err, "home") {
 			return
 		}
-		c.homeBound.addAccounts(&s)
+		s = c.linkStatus(s)
 		code := http.StatusAccepted
 		if s.State == management.LinkLinked {
 			code = http.StatusOK
@@ -279,6 +304,14 @@ func (c *Core) handleLink(m *server.Management) {
 	})
 }
 
+func (c *Core) linkStatus(s management.LinkStatus) management.LinkStatus {
+	c.homeBound.addAccounts(&s)
+	if s.State == management.LinkLinked {
+		s.Providers = c.lentProviders.lacking()
+	}
+	return s
+}
+
 func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 	var he *link.HomeError
 	switch {
@@ -291,7 +324,7 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 	case errors.Is(err, link.ErrNoName):
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, link.ErrNameTaken), errors.Is(err, link.ErrNotPending), errors.Is(err, link.ErrIsHome), errors.Is(err, link.ErrIsNode),
-		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrAsking), errors.Is(err, link.ErrNotLinked), errors.Is(err, link.ErrTooManyCodes):
+		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrAsking), errors.Is(err, link.ErrNotLinked), errors.Is(err, link.ErrDeviceAway), errors.Is(err, link.ErrDeviceOld), errors.Is(err, link.ErrTooManyCodes):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case errors.As(err, &he):
 		switch he.Code {

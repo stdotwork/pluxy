@@ -134,10 +134,11 @@ home's address now belongs to another computer never sends that computer its tok
 | `{"type": "name", "name"}` | Home | The name this device has on its home, sent when it is not the one the device said in `hello` |
 | `{"type": "leases", "accounts", "keep", "now"}` | Home | Every account lent to the device, whole. The device keeps exactly these and the ones `keep` names |
 | `{"type": "keys", "client", "quota"}` | Home | The home's client and quota keys, whole, each `{"id", "sha256", "masked", "label"}`. The example config's public keys are left out |
-| `{"type": "settings", "format", "config", "packages"}` | Home | The managed settings, whole. `format` is `1`; an unknown format is ignored. `config` (at most 1 MiB) holds `routing` and each extension's `model_alias` and `excluded_models`. `packages` (at most 256) lists `{"id", "enabled", "version"}`; `version` is left out for a trial |
+| `{"type": "settings", "format", "config", "packages"}` | Home | The managed settings, whole. `format` is `1`; an unknown format is ignored. `config` (at most 1 MiB) holds `routing` and each extension's `model_alias` and `excluded_models`. `packages` (at most 256) lists `{"id", "enabled", "version", "source"}`; `version` is left out for a trial, and `source` for a package from a folder or file of the home or an address with a sign-in in it |
 | `{"type": "addresses", "addresses"}` | Home | The home's addresses, whole, each `{"url", "kind"}` |
 | `{"type": "usage.ack", "seq"}` | Home | The home stored every record up to `seq`. Sent after each `usage` message and right after `hello` |
-| `{"type": "providers.missing", "extensions"}` | Device | Extensions of lent accounts the device does not run, whole, at most 64 |
+| `{"type": "providers.missing", "extensions", "providers"}` | Device | Extensions of lent accounts the device does not run, whole, at most 64. `providers` says how it gets on with each: `{"id", "title", "state", "why", "retry_at"}`, `state` one of `queued`, `installing`, `failed`, `needs_ok`, `needs_update`, `unavailable`, `off` and `not_running`. The home keeps `extensions` on disk and `providers` in memory |
+| `{"type": "providers.install"}` | Home | Try the missing providers again now. Sent only to a device whose last `providers.missing` had `providers`. It never makes a device install a package it does not trust |
 | `{"type": "status", "accounts", "more_accounts", "packages", "more_packages"}` | Device | Its accounts and packages with their state, at most every 5 seconds: at most 200 accounts and 100 packages in 60 KiB, texts cut to 128 characters (300 for `reason` and `error`). The home keeps the last report in memory |
 | `{"type": "running", "requests"}` | Device | The requests running on it now, whole, at most 50 and at most once a second: when each started, its model, provider, account, client key ID and tool name. The home keeps them in memory while the device is connected |
 | `{"type": "lease.ask", "id"}` | Device | The provider refused the lease of account `id`; the home renews it if it can (at most every 30 seconds per account) and sends its accounts again |
@@ -221,8 +222,14 @@ and it asks for a new one.
 installs it at the home's version, one install at a time, and only when its [trust
 tier](../reference/packages.md#trust-tiers) on the device is `bundled` or `verified`. It reads its
 leases again before each install and stops an install whose extension the home no longer lends or
-has turned on. A failed install is tried again after 10 minutes. A provider the person turned off on
-the device stays off.
+has turned on. One that failed on the way is tried again after 15 seconds, then four times as long
+each time, up to 10 minutes; one the device cannot or may not install, every 10 minutes. A provider the
+person turned off on the device stays off.
+
+A package of a lower tier is `needs_ok`: `POST /link/providers` on the device reads it, from the
+`source` the home gave when the device's own registries do not have it, and answers with its gate. It
+is installed only when a second call repeats the gate's checksum. The home cannot do this for the
+device, since the package would run there as the person who uses it.
 
 **Credentials that outlive the link.** The home records, per device, each lent credential that keeps
 working without the home: an `api_key` kind (an API key or a Claude setup-token), a credential with

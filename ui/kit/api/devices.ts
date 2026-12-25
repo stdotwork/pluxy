@@ -1,4 +1,5 @@
 import type { Host } from "../host";
+import type { Gate } from "./packages";
 import { one } from "./path";
 
 export interface Linking {
@@ -20,9 +21,36 @@ export interface Device {
   address?: string;
   missing_providers?: string[];
   missing_reported_at?: string;
+  providers?: MissingProvider[];
   limited_to?: string[];
   requests?: DeviceRequests;
   status?: DeviceStatus;
+}
+
+export const PROVIDER_STATES = [
+  "queued",
+  "installing",
+  "failed",
+  "needs_ok",
+  "needs_update",
+  "unavailable",
+  "off",
+  "not_running",
+] as const;
+export type ProviderState = (typeof PROVIDER_STATES)[number];
+
+export interface MissingProvider {
+  id: string;
+  title?: string;
+  state: ProviderState | (string & {});
+  why?: string;
+  retry_at?: string;
+  gate?: Gate;
+}
+
+export interface ProviderConsent {
+  id: string;
+  sha256: string;
 }
 
 export interface DeviceStatus {
@@ -220,6 +248,7 @@ export interface LinkStatus {
   addresses?: KnownAddress[];
   ended?: LinkEnded;
   attempt?: LinkAttempt;
+  providers?: MissingProvider[];
 }
 
 export interface UnlinkReply extends LinkStatus {
@@ -289,6 +318,9 @@ export const devicesApi = (host: Host) => ({
   limitDevice: (id: string, accounts: string[] | null) =>
     host.call<DeviceLimited>("PATCH", `/devices/${one(id)}`, { limited_to: accounts }),
   removeDevice: (id: string) => host.call<DeviceRemoved>("DELETE", `/devices/${one(id)}`),
+  installOnDevice: (id: string) => host.call<{ device: Device }>("POST", `/devices/${one(id)}/providers`),
+  installHere: (allow?: ProviderConsent[]) =>
+    host.call<LinkStatus>("POST", "/link/providers", allow ? { allow } : {}),
   linkStatus: () => host.call<LinkStatus>("GET", "/link"),
   homesNearby: () => host.call<HomesNearby>("GET", "/link/homes"),
   linkToHome: (address: string, name?: string) =>

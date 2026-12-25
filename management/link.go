@@ -44,12 +44,51 @@ type Device struct {
 	// gets every account.
 	LimitedTo *[]string `json:"limited_to,omitempty"`
 
+	// Providers says how the device gets on with each of MissingProviders. It is left out until the
+	// device reports it, which one with an older pluxy never does.
+	Providers []MissingProvider `json:"providers,omitempty"`
+
 	Requests *DeviceRequests `json:"requests,omitempty"`
 
 	// Status is what the device last reported of its own accounts and packages, kept until
 	// this home stops or the device is removed.
 	Status *DeviceStatus `json:"status,omitempty"`
 }
+
+// MissingProvider is an extension that accounts lent by the home need and the device does not run.
+type MissingProvider struct {
+	ID      string     `json:"id"`
+	Title   string     `json:"title,omitempty"`
+	State   string     `json:"state"`
+	Why     string     `json:"why,omitempty"`
+	RetryAt *time.Time `json:"retry_at,omitempty"`
+
+	// Gate is what a person on the device must have seen before it installs a package no key it
+	// trusts has verified. It is set only in LinkStatus, once the device has read the package.
+	Gate *Gate `json:"gate,omitempty"`
+}
+
+// InstallProvidersRequest is the body of POST /link/providers. Allow names the unverified packages a
+// person was shown and accepts.
+type InstallProvidersRequest struct {
+	Allow []ProviderConsent `json:"allow,omitempty"`
+}
+
+type ProviderConsent struct {
+	ID     string `json:"id"`
+	SHA256 string `json:"sha256"`
+}
+
+const (
+	ProviderQueued      = "queued"
+	ProviderInstalling  = "installing"
+	ProviderFailed      = "failed"
+	ProviderNeedsOK     = "needs_ok"
+	ProviderNeedsUpdate = "needs_update"
+	ProviderUnavailable = "unavailable"
+	ProviderOff         = "off"
+	ProviderNotRunning  = "not_running"
+)
 
 type DeviceStatus struct {
 	ReportedAt   time.Time       `json:"reported_at"`
@@ -346,6 +385,9 @@ type LinkStatus struct {
 	LastError  string       `json:"last_error,omitempty"`
 	Attempt    *LinkAttempt `json:"attempt,omitempty"`
 	Ended      *LinkEnded   `json:"ended,omitempty"`
+
+	// Providers are the extensions the home's accounts need and this device does not run.
+	Providers []MissingProvider `json:"providers,omitempty"`
 
 	Addresses    []LinkAddress `json:"addresses,omitempty"`
 	AccountsHere []AccountHere `json:"accounts_here,omitempty"`

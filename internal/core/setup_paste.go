@@ -15,12 +15,9 @@ import (
 const openCodeSchema = "https://opencode.ai/config.json"
 
 const (
-	piAdapterFolder    = "pluxy-provider"
-	piOldAdapterFolder = "pluxy-cliproxyapi-provider"
-	piAdapterMarker    = ".pluxy-adapter.json"
-	piAdapterPackage   = "pluxy/pi-setup"
-	piConfigFile       = "pluxy.json"
-	piProvider         = "pluxy"
+	piAdapterFolder = "pluxy-provider"
+	piConfigFile    = "pluxy.json"
+	piProvider      = "pluxy"
 )
 
 func codexBaseURL(address string) string {

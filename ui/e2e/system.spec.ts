@@ -37,7 +37,7 @@ test("About shows the build and service command, Models the served models, and N
   await expect(page.getByText("pluxy service install", { exact: true })).toBeVisible();
 
   await goTo(page, "Models");
-  await expect(pageTitle(page)).toHaveText("Models");
+  await expect(pageTitle(page)).toHaveText("Tools");
   const models = page.getByRole("region", { name: "Models your tools can ask for" });
   const alpha = models.locator('[data-part="model-group"]').filter({ hasText: "test/alpha" });
   await expect(alpha.getByText("alpha-model", { exact: true })).toBeVisible();
