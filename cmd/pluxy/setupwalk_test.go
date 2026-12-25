@@ -911,7 +911,7 @@ func TestSetupWalkEndsWithARealTest(t *testing.T) {
 
 	failing := freshWalk(t)
 	failing.testFails = true
-	out, errOut, code = failing.walk("\n\nn\n\n\nn\n")
+	_, errOut, code = failing.walk("\n\nn\n\n\nn\n")
 	if code != 0 || failing.called("POST /setup/done") != 0 {
 		t.Fatalf("after a failed test and n: exit %d, calls %v\n%s", code, failing.calls, errOut)
 	}
