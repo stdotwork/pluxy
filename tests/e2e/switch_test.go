@@ -133,7 +133,7 @@ func TestSwitchFromCPAAndBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cpaExe, program, 0o755); err != nil {
+	if err := testenv.WriteProgram(cpaExe, program); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { killRunning(cpaDir) })

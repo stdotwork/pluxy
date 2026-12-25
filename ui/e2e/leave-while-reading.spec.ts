@@ -20,7 +20,7 @@ for (const where of ["Usage", "Accounts", "Home", "Order & fallbacks"]) {
       reading--;
     });
     for (let visit = 0; visit < 2; visit++) {
-      const reads = page.waitForRequest(where === "Usage" ? /\/usage\?/ : /\/route\b/);
+      const reads = page.waitForRequest(where === "Usage" || where === "Home" ? /\/usage\?/ : /\/route\b/);
       await goTo(page, where);
       await reads;
       await goTo(page, "Extensions");

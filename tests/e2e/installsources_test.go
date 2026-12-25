@@ -60,7 +60,7 @@ func codexFolder(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", testenv.Exe("pluxy-codex")), prog, 0o755); err != nil {
+	if err := testenv.WriteProgram(filepath.Join(dir, "bin", testenv.Exe("pluxy-codex")), prog); err != nil {
 		t.Fatal(err)
 	}
 	return dir

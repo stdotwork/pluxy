@@ -172,17 +172,15 @@ func installRelease(t *testing.T, s *releaseSite, version string) coreInstall {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := testenv.WriteProgram(filepath.Join(dir, "pluxy"), program); err != nil {
+		t.Fatal(err)
+	}
 	files := map[string][]byte{
-		"pluxy":                  program,
 		"bundled/index.json":     []byte(`{"registry_version":1,"packages":{}}`),
 		"THIRD_PARTY_NOTICES.md": []byte("notices " + version),
 	}
 	for name, body := range files {
-		mode := os.FileMode(0o644)
-		if name == "pluxy" {
-			mode = 0o755
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), body, mode); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -792,7 +790,7 @@ func cutOffUpdate(t *testing.T, s *releaseSite, in coreInstall) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, body, 0o755); err != nil {
+		if err := testenv.WriteProgram(p, body); err != nil {
 			t.Fatal(err)
 		}
 	}

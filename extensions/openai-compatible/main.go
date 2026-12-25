@@ -529,10 +529,6 @@ var formatNames = map[string]string{
 	llm.FormatGeminiGenerate:    "Gemini GenerateContent",
 }
 
-func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Translation, error) {
-	return buildBodyFor(req, target, s, "")
-}
-
 func buildBodyFor(req llm.Request, target string, s settings, cacheScope string) ([]byte, *llm.Translation, error) {
 	tr := &llm.Translation{To: target}
 	dropBilling := !keepsBillingLine(s)

@@ -36,7 +36,7 @@ Core keeps its state beside `config.json`: `credentials/`, `packages/`, `usage/`
 | To change | Start in |
 | --- | --- |
 | A client API endpoint | `internal/server/server.go`, then the file named after the endpoint in `internal/server` |
-| How a request picks an account, retries or falls back | `internal/route/route.go` and `pick.go` ([routing.md](routing.md)) |
+| How a request picks an account, retries or falls back | `internal/route/route.go`, `attempts.go` and `pick.go` ([routing.md](routing.md)) |
 | Parsing a client request or translating it for an upstream | The format's package in `sdk/format/` |
 | One provider's upstream behaviour | Its folder in `extensions/` and the test fake beside it |
 | Starting and talking to extension programs | `internal/host/managed.go` |
