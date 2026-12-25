@@ -4,8 +4,21 @@
     min-height: 100vh;
     display: grid;
     grid-template-rows: var(--px-size-header) minmax(0, 1fr);
+    position: relative;
+    isolation: isolate;
     background: var(--px-color-chrome);
     color: var(--px-color-text);
+  }
+
+  .focus::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: var(--grain);
+    background-size: 256px;
+    opacity: var(--px-grain-opacity, 0.035);
   }
 
   .focus-bar {
@@ -27,8 +40,10 @@
   .focus-brand {
     display: inline-flex;
     align-items: center;
-    gap: calc(var(--s) * 2);
+    gap: calc(var(--s) * 2.5);
+    font-size: var(--px-font-size-heading, 15px);
     font-weight: var(--px-font-weight-strong);
+    letter-spacing: -0.015em;
   }
 
   .focus-brand .brand-mark {
@@ -82,8 +97,8 @@
     padding: calc(var(--s) * 7);
     background: var(--px-color-card);
     border: var(--px-shape-border) solid var(--px-color-card-border);
-    border-radius: var(--r-dialog);
-    box-shadow: var(--px-shadow-raised);
+    border-radius: var(--px-shape-radius-dialog);
+    box-shadow: var(--px-shadow-panel);
   }
 
   .focus-stage[data-width="wide"] .focus-card,
@@ -100,6 +115,7 @@
     margin: 0;
     font-size: calc(var(--px-font-size) * 10 / 7);
     font-weight: var(--px-font-weight-strong);
+    letter-spacing: -0.015em;
     line-height: 1.25;
   }
 
