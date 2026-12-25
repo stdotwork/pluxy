@@ -28,6 +28,7 @@ func (c *Core) glance(views []management.Account, now time.Time) management.Glan
 		return c.providerTitle(s, ext)
 	}
 	r := buildGlance(views, installed, title, now)
+	r.Notices = c.cannotSave()
 	r.LinkRequests = c.home.Waiting()
 	return r
 }

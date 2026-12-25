@@ -1506,7 +1506,7 @@ func (c *Core) Status() Status {
 		if n := c.self.undoneNotice(); n != "" {
 			undone = []string{n}
 		}
-		if notices := slices.Concat(cur.Config.Notices, late, undone); len(notices) > 0 {
+		if notices := slices.Concat(c.cannotSave(), cur.Config.Notices, late, undone); len(notices) > 0 {
 			s.Notices = notices
 		}
 		for _, id := range slices.Sorted(maps.Keys(cur.exts)) {

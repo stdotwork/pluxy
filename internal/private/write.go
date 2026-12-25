@@ -22,6 +22,12 @@ func Write(root *os.Root, dir, prefix, name string, data []byte, o WriteOptions)
 	if err := checkName(dir, name); err != nil {
 		return err
 	}
+	refused := false
+	defer func() {
+		if !refused {
+			noteWrite(dir, err)
+		}
+	}()
 	tmp, tmpName, err := CreateTemp(root, dir, prefix)
 	if err != nil {
 		return err
@@ -61,6 +67,7 @@ func Write(root *os.Root, dir, prefix, name string, data []byte, o WriteOptions)
 	}
 	if o.BeforePlace != nil {
 		if err = o.BeforePlace(); err != nil {
+			refused = true
 			return err
 		}
 	}
@@ -86,6 +93,7 @@ func WritePath(path string, data []byte, o WriteOptions) error {
 	dir = filepath.Clean(dir)
 	root, err := Dir{Path: dir}.OpenRoot(true)
 	if err != nil {
+		noteWrite(dir, err)
 		return err
 	}
 	defer root.Close()
