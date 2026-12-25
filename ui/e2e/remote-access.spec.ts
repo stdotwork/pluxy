@@ -13,7 +13,11 @@ test("Access opens pluxy to other computers at once, and closes it again", async
   const open = others.getByRole("switch", { name: "Open to other computers" });
   await expect(open).not.toBeChecked();
   await open.check();
-  const listen = async () => (await core.mgmt<{ listen: string }>("GET", "/settings")).body.listen;
+  const listen = () =>
+    core.mgmt<{ listen: string }>("GET", "/settings").then(
+      (r) => r.body.listen,
+      () => "switching",
+    );
   await expect.poll(listen).toMatch(/^0\.0\.0\.0:\d+$/);
   await open.uncheck();
   await expect.poll(listen).toMatch(/^127\.0\.0\.1:\d+$/);
