@@ -19,6 +19,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const homeSettingsWhy = "settings from the home"
@@ -116,7 +117,9 @@ func sharedPackages(pkgs packages.State) []link.HomePackage {
 func homeSource(p packages.Installed) packages.Source {
 	src := p.From()
 	src.Commit = ""
-	if src.Kind == packages.SourceFile || src.Kind == packages.SourceFolder || src.Redacted() != src {
+	local := src.Kind == packages.SourceFile || src.Kind == packages.SourceFolder ||
+		src.Kind == packages.SourceURL && !wirecase.HasScheme(src.URL, "https")
+	if local || src.Redacted() != src {
 		return packages.Source{}
 	}
 	return src

@@ -425,10 +425,15 @@ export function HomePage() {
   });
   const context = { now, running, unchecked: statusFailed, packages };
   const needs = accountProblems(grouped.groups.needs, context);
+  const lacksAll = needs.length === 1 && needs[0]?.status.kind === "provider_missing";
   const out = verdict.tone === "bad" ? [] : outProblems(providers, now);
   const explained = new Set([
     ...out.map((x) => x.extension),
-    ...needs.flatMap((x) => (x.status.kind === "service_stopped" && x.extension ? [x.extension] : [])),
+    ...needs.flatMap((x) =>
+      x.status.kind === "service_stopped" || x.status.kind === "provider_missing"
+        ? x.accounts.map((a) => a.extension ?? "")
+        : [],
+    ),
   ]);
   const failing = verdict.tone === "bad" ? [] : toolProblems(latest.data ?? [], explained, now);
   const map = homeMap({
@@ -468,7 +473,7 @@ export function HomePage() {
           )
         )}
         {staleTools}
-        <Alert verdict={verdict} />
+        {!(lacksAll && verdict.kind === "nothing-serving") && <Alert verdict={verdict} />}
         <HomeProblemsBand
           accounts={needs}
           out={out}

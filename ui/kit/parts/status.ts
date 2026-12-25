@@ -68,6 +68,9 @@ const t = strings("parts.status", {
   checksAgainOnUse: "pluxy checks again when a request needs it.",
   unreadableWhy: "pluxy can't read its saved sign-in. Remove it and add it again.",
   stoppedWhy: "The {provider} AI service isn't running, so nothing reaches it.",
+  missingHere: "Provider not here yet",
+  missingHereWhy: "{provider} is not on this computer yet. pluxy adds it by itself.",
+  seeMissing: "See how it goes",
   stoppedOff: "You turned off the {provider} AI service, so nothing reaches it.",
   offWhy: "You turned it off. pluxy sends it no requests.",
   asideWhy:
@@ -104,6 +107,7 @@ export type StatusKind =
   | "closed"
   | "unreadable"
   | "service_stopped"
+  | "provider_missing"
   | "off"
   | "kept_aside"
   | "quota_only"
@@ -148,6 +152,7 @@ const GROUP: Record<StatusKind, StatusGroup> = {
   closed: "needs",
   unreadable: "needs",
   service_stopped: "needs",
+  provider_missing: "needs",
   off: "off",
   kept_aside: "aside",
   quota_only: "aside",
@@ -380,6 +385,13 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
     }
     case "no_provider": {
       const pkg = packageOf(a, ctx.packages);
+      if (a.source === "home" && ctx.packages && !pkg)
+        return make("provider_missing", t("missingHere"), t("missingHereWhy", { provider }), {
+          kind: "link",
+          label: t("seeMissing"),
+          href: "#/devices",
+          primary: true,
+        });
       return pkg && !pkg.enabled
         ? make("service_stopped", t("serviceStopped"), t("stoppedOff", { provider }), {
             kind: "run",

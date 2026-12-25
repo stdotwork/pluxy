@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -308,8 +309,8 @@ func (l *lentProviders) stateOf(ext string) management.MissingProvider {
 		m.State, m.Why = management.ProviderNotRunning, cleanText(s.failed[ext])
 	case l.installing == ext:
 		m.State = management.ProviderInstalling
-	case failed:
-		m.State, m.Why = f.state, f.why
+	case failed && !f.at.IsZero():
+		m.State, m.Why = f.state, strings.TrimPrefix(f.why, installFailed(ext))
 		if f.gate != nil {
 			gate := *f.gate
 			m.Gate, m.Title = &gate, gate.Title
@@ -347,6 +348,7 @@ func (l *lentProviders) installNow(consents []management.ProviderConsent, look b
 		l.failed[ext] = f
 	}
 	l.mu.Unlock()
+	l.report()
 	l.poke()
 	return nil
 }
@@ -534,7 +536,11 @@ func installFailure(ext string, err error) string {
 	case errors.Is(err, packages.ErrNotFound):
 		return fmt.Sprintf("this device does not have the %s extension, and no registry it uses offers it", ext)
 	}
-	return fmt.Sprintf("this device does not have the %s extension, and installing it failed: %s", ext, cleanText(err.Error()))
+	return installFailed(ext) + cleanText(err.Error())
+}
+
+func installFailed(ext string) string {
+	return fmt.Sprintf("this device does not have the %s extension, and installing it failed: ", ext)
 }
 
 func (l *lentProviders) gap(ext string, lent bool) (why, action string) {
