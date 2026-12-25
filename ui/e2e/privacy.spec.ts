@@ -410,7 +410,6 @@ for (const { size, busy } of [
     await signIn(page, core);
     await goTo(page, "Home");
     const parts = {
-      asking: page.locator('[data-part="link-requests"]'),
       band: page.locator('[data-part="needs-band"]'),
       map: page.locator('[data-part="home-map"]'),
       surge: page.locator('[data-part="home-surge"]'),
@@ -425,7 +424,7 @@ for (const { size, busy } of [
       if (!busy) await expect(missed).toHaveCount(1);
     };
     await allShown();
-    await expect(parts.asking).toContainText(ON_HOME.asking);
+    await expect(parts.band).toContainText(ON_HOME.asking);
     await expect(parts.band).toContainText(ON_HOME.key);
     await expect(parts.band).toContainText(ON_HOME.lapsed);
     await expect(parts.band).toContainText(`${ON_HOME.pairOne}, ${ON_HOME.pairTwo}`);
