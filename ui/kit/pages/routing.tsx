@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Account, problem, runningExtensions } from "../api";
+import { problem, runningExtensions } from "../api";
 import type { Reply } from "../host";
+import { splitHash } from "../nav";
 import {
   expireWindows,
   StaleNotice,
@@ -17,13 +18,16 @@ import type { ReadName } from "../reads";
 import { usePageRefresh, useTurnedSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { BUSY_SHOWS_AFTER_MS, type Loaded, Notice, PageHead, useKit } from "../ui";
-import { sectionsOf } from "./accounts.helpers";
+import { BUSY_SHOWS_AFTER_MS, type Loaded, PageHead, useCoreEvents, useKit, useLoad } from "../ui";
+import { linesOf, sectionsOf } from "./accounts.helpers";
+import { UNDO_TURN_MS } from "./accountsUndo";
+import { type Asked, AskMore, modelChoices, RouteAsk, useRoute } from "./routeAsk";
+import { RoutePicture } from "./routePicture";
+import { type Placing, paidStep } from "./routePicture.helpers";
 import { Fallbacks } from "./routingFallbacks";
-import { AccountOrder } from "./routingOrder";
-import { RoutePreview } from "./routingPreview";
 import { SettingsColumn } from "./settingGroup";
-import { useInUse, useLately, useTurns } from "./turns";
+import { SettingsSchemaContext } from "./settingsSchema";
+import { KeepConversations, StrategyChoice } from "./strategyChoice";
 
 const t = strings("routing", {
   title: "Order & fallbacks",
@@ -31,13 +35,21 @@ const t = strings("routing", {
   loading: "Loading the order…",
   failed: "Could not read the order.",
   orderHeading: "Account order",
-  loadingOrder: "Loading the order…",
-});
-
-const place = (a: Account, to: { priority?: number; weight?: number | null }): Account => ({
-  ...a,
-  ...(to.priority !== undefined ? { priority: to.priority } : {}),
-  ...(to.weight !== undefined ? { weight: to.weight ?? undefined } : {}),
+  noAccounts: "No accounts yet.",
+  noAccountsText: "Add an account first. Then this page shows which one pluxy uses first, and why.",
+  add: "+ Add an account",
+  noModels: "Your accounts offer no models yet.",
+  noModelsText: "Turn on an account, or sign in to it again, and its models show up here.",
+  openAccounts: "Open Accounts",
+  routing: "Working out the order…",
+  routeFailed: "Could not work out the order.",
+  moved: "Moved {name}",
+  undone: "The order is back as it was",
+  notMoved: "Could not change the order",
+  paid: "Fallback added for {model}",
+  notPaid: "Could not add the fallback",
+  advanced: "Advanced rules",
+  advancedAbout: "retries, timeouts, and what tools are told",
 });
 
 function RoutingSkeleton() {
@@ -97,9 +109,16 @@ function useTimedLoad<T>(what: ReadName, load: () => Promise<Reply<T>>): TimedLo
   return { ...state, what, reload };
 }
 
+const ACCOUNT_EVENTS = ["account.changed", "package.changed", "config.changed", "core.started"];
+
+function askedInAddress(): string {
+  if (typeof location === "undefined") return "";
+  return new URLSearchParams(splitHash(location.hash).query).get("model") ?? "";
+}
+
 export function RoutingPage() {
   usePageRefresh();
-  const { api, unauthorized } = useKit();
+  const { api, toasts, unauthorized } = useKit();
   const p = usePrivacy();
   const accounts = useTimedLoad("accounts", api.accounts);
   const settings = useTimedLoad("settings", api.coreSettings);
@@ -109,71 +128,116 @@ export function RoutingPage() {
   const status = useTimedLoad("status", api.status);
   const packages = useTimedLoad("packages", api.packages);
   const week = useTimedLoad("week", () => api.usage("since=7d"));
-  const [error, setError] = useState<string>();
+  const schema = useLoad("settings", api.settingsSchema);
   const [yaml, setYaml] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [wanted, setWanted] = useState<{ model: string }>();
   const [refreshed, setRefreshed] = useState(0);
-  const [placed, setPlaced] = useState<{
-    over: unknown;
-    by: Record<string, { priority?: number; weight?: number | null }>;
-  }>({
-    over: undefined,
-    by: {},
-  });
   const [saving, setSaving] = useState(0);
-  const read = useRef(accounts.data);
-  read.current = accounts.data;
+  const [asked, ask] = useState<Asked>(() => ({ model: askedInAddress(), account: "", session: "" }));
   const allLoads = [accounts, settings, chains, models, config, status, packages];
 
-  const list = useMemo(
-    () =>
-      accounts.data?.accounts.map((a) =>
-        placed.over === accounts.data && placed.by[a.id] ? place(a, placed.by[a.id] ?? {}) : a,
-      ) ?? [],
-    [accounts.data, placed],
-  );
+  useCoreEvents(ACCOUNT_EVENTS, accounts.reload);
+
+  const list = useMemo(() => accounts.data?.accounts ?? [], [accounts.data]);
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const windows = useWindows(accounts.data ? list : undefined, running, refreshed);
-
   const naming = useNaming(list);
-  const turns = useTurns(week.data?.models, accounts.data && list);
-  const inUse = useInUse(list.length > 0, useLately());
   const now = useNow();
-  const sections = sectionsOf({
-    accounts: list,
-    windows,
-    running,
-    statusFailed: status.phase === "failed" && status.data === undefined,
-    chains: chains.data?.chains,
-    packages: packages.data?.packages,
-    now,
-    mask: (_, a) => naming.of(a),
-    turns,
-    inUse: inUse.has,
-  });
+  const lines = new Map(
+    linesOf(
+      sectionsOf({
+        accounts: list,
+        windows,
+        running,
+        statusFailed: status.phase === "failed" && status.data === undefined,
+        chains: chains.data?.chains,
+        packages: packages.data?.packages,
+        now,
+        mask: (_, a) => naming.of(a),
+      }),
+    ).map((l) => [l.account.id, l]),
+  );
 
+  const choices = modelChoices({
+    served: models.data?.models,
+    used: week.data?.models,
+    chains: chains.data?.chains,
+  });
+  const first = week.phase === "loading" ? undefined : choices[0]?.id;
+  useEffect(() => {
+    if (first) ask((a) => (a.model ? a : { ...a, model: first }));
+  }, [first]);
+  const { state, reload: routeAgain } = useRoute(
+    asked,
+    `${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`,
+  );
+  const plan = state.kind === "ready" || state.kind === "failed" ? state.plan : undefined;
+
+  const identities = list.flatMap(accountIdentities);
+  const failed = (title: string, why: string) =>
+    toasts?.show({ kind: "note", tone: "bad", title, body: p.text(why, identities) });
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const save = async (id: string, patch: { priority?: number; weight?: number | null }) => {
-    setError(undefined);
-    try {
-      const reply = await api.changeAccountRouting(id, patch);
-      if (reply.status === 401) return unauthorized();
-      const why = problem(reply);
-      if (why !== undefined) return setError(why);
-      setPlaced((now) => {
-        const by = now.over === read.current ? now.by : {};
-        return { over: read.current, by: { ...by, [id]: { ...by[id], ...patch } } };
-      });
-    } finally {
+  const saved = (work: () => Promise<boolean>): Promise<boolean> => {
+    setSaving((n) => n + 1);
+    const done = queue.current.then(work).finally(() => {
       setSaving((n) => n - 1);
       accounts.reload();
-    }
-  };
-  const change = (id: string, patch: { priority?: number; weight?: number | null }) => {
-    setSaving((n) => n + 1);
-    const done = queue.current.then(() => save(id, patch));
+    });
     queue.current = done.catch(() => {});
     return done;
+  };
+  const setPriorities = (changes: readonly Placing[]) =>
+    saved(async () => {
+      for (const { id, priority } of changes) {
+        const reply = await api.changeAccountRouting(id, { priority });
+        if (reply.status === 401) {
+          unauthorized();
+          return false;
+        }
+        const why = problem(reply);
+        if (why !== undefined) {
+          failed(t("notMoved"), why);
+          return false;
+        }
+      }
+      return true;
+    });
+  const place = async (changes: Placing[], moved: string) => {
+    const before = changes.map(({ id }) => ({
+      id,
+      priority: list.find((a) => a.id === id)?.priority ?? 0,
+    }));
+    if (!(await setPriorities(changes))) return;
+    toasts?.show({
+      kind: "undo",
+      about: "order",
+      stays: UNDO_TURN_MS,
+      title: t("moved", { name: naming.byId(moved) }),
+      undo: () =>
+        void setPriorities(before).then(
+          (done) => done && toasts.show({ kind: "note", tone: "good", title: t("undone") }),
+        ),
+    });
+  };
+  const setWeight = (id: string, weight: number | null) =>
+    saved(async () => {
+      const reply = await api.changeAccountRouting(id, { weight });
+      if (reply.status === 401) {
+        unauthorized();
+        return false;
+      }
+      const why = problem(reply);
+      if (why !== undefined) failed(t("notMoved"), why);
+      return why === undefined;
+    });
+  const usePaid = async (model: string, provider: string) => {
+    const reply = await api.saveChain(model, paidStep(model, provider), chains.data?.etag);
+    if (reply.status === 401) return unauthorized();
+    if (reply.status === 409) return setYaml(true);
+    const why = problem(reply);
+    if (why !== undefined) failed(t("notPaid"), why);
+    else toasts?.show({ kind: "note", tone: "good", title: t("paid", { model }) });
+    chains.reload();
   };
   const fix = useFix(() => {
     accounts.reload();
@@ -199,9 +263,79 @@ export function RoutingPage() {
           error: staleReads[0]?.error,
         }
       : undefined;
-  const weighted = settings.data?.routing.strategy === "weighted";
+  const isYaml = yaml || config.data?.format === "yaml";
+  const routing = settings.data?.routing;
+  const picture = () => {
+    if (accounts.phase === "loading") return <StatePane kind="loading" title={t("loading")} />;
+    if (accounts.data === undefined)
+      return (
+        <StatePane
+          kind="failed"
+          title={t("failed")}
+          details={accounts.error}
+          primary={{ label: tryAgainWord(), onClick: reloadAll }}
+        />
+      );
+    if (list.length === 0)
+      return (
+        <StatePane kind="empty" title={t("noAccounts")} primary={{ label: t("add"), href: "#/add-account" }}>
+          {t("noAccountsText")}
+        </StatePane>
+      );
+    if (!asked.model && choices.length === 0 && models.phase !== "loading" && week.phase !== "loading")
+      return (
+        <StatePane
+          kind="empty"
+          title={t("noModels")}
+          primary={{ label: t("openAccounts"), href: "#/accounts" }}
+        >
+          {t("noModelsText")}
+        </StatePane>
+      );
+    return (
+      <>
+        <RouteAsk
+          asked={asked}
+          ask={ask}
+          tools={week.data?.keys}
+          used={week.data?.models}
+          served={models.data?.models}
+          chains={chains.data?.chains}
+        />
+        {state.kind === "failed" && !plan && (
+          <StatePane
+            kind="failed"
+            title={t("routeFailed")}
+            details={state.error}
+            primary={{ label: tryAgainWord(), onClick: routeAgain }}
+          />
+        )}
+        {plan ? (
+          <RoutePicture
+            plan={plan}
+            accounts={list}
+            lines={lines}
+            naming={naming}
+            now={now}
+            busy={saving > 0}
+            waitMs={routing?.max_wait_ms ?? 0}
+            tellsReset={routing?.quota_response_mode === "usage-limit"}
+            fallbacks={!isYaml && !chains.data?.home && chains.data !== undefined}
+            place={place}
+            setWeight={setWeight}
+            usePaid={usePaid}
+            editFallback={(model) => setWanted({ model })}
+            run={fix}
+          />
+        ) : (
+          state.kind !== "failed" && <StatePane kind="loading" title={t("routing")} rows={3} />
+        )}
+        <AskMore asked={asked} ask={ask} accounts={list} naming={naming} />
+      </>
+    );
+  };
   return (
-    <>
+    <SettingsSchemaContext.Provider value={schema.data?.settings}>
       <PageHead title={t("title")} />
       {nothingYet ? (
         <>
@@ -219,56 +353,48 @@ export function RoutingPage() {
         <SettingsColumn width="full" class="routing-page">
           {stale && <StaleNotice of={staleReads} at={stale.at} error={stale.error} onRetry={reloadAll} />}
           <div class="routing-main" data-stale={stale ? "" : undefined}>
-            <section class="routing-order" aria-labelledby="routing-order-h">
-              <header class="routing-section-head">
-                <h2 id="routing-order-h">{t("orderHeading")}</h2>
-              </header>
-              {error && <Notice tone="danger">{p.text(error, list.flatMap(accountIdentities))}</Notice>}
-              {accounts.phase === "loading" ? (
-                <StatePane kind="loading" title={t("loadingOrder")} />
-              ) : accounts.data === undefined ? (
-                <StatePane
-                  kind="failed"
-                  title={t("failed")}
-                  details={accounts.error}
-                  primary={{ label: tryAgainWord(), onClick: reloadAll }}
-                />
-              ) : (
-                <AccountOrder
-                  accounts={list}
-                  sections={sections}
-                  now={now}
-                  weighted={weighted}
-                  busy={saving > 0}
-                  quietAllFixes={editorOpen}
-                  change={change}
-                  run={fix}
-                />
-              )}
+            <section
+              class="routing-picture card"
+              data-part="route-picture"
+              aria-labelledby="routing-picture-h"
+            >
+              <h2 id="routing-picture-h" class="sr-only">
+                {t("orderHeading")}
+              </h2>
+              {picture()}
             </section>
+            {settings.data && (
+              <aside class="routing-side">
+                <StrategyChoice
+                  settings={settings.data}
+                  format={config.data?.format}
+                  reload={settings.reload}
+                />
+                <KeepConversations
+                  settings={settings.data}
+                  format={config.data?.format}
+                  reload={settings.reload}
+                />
+                <p class="routing-advanced">
+                  <a href="#/routing-rules">{t("advanced")}</a>
+                  <span>{t("advancedAbout")}</span>
+                </p>
+              </aside>
+            )}
             <Fallbacks
               chains={chains}
               accounts={list}
               models={models.data?.models}
               running={running}
-              yaml={yaml || config.data?.format === "yaml"}
+              yaml={isYaml}
               onYaml={() => setYaml(true)}
-              onOpenChange={setEditorOpen}
+              wanted={wanted}
               onRetry={reloadAll}
             />
-            {accounts.data !== undefined && (
-              <RoutePreview
-                accounts={list}
-                windows={windows}
-                models={models.data?.models}
-                chains={chains.data?.chains}
-                version={`${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`}
-              />
-            )}
           </div>
         </SettingsColumn>
       )}
-    </>
+    </SettingsSchemaContext.Provider>
   );
 }
 

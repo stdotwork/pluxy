@@ -25,17 +25,24 @@ pluxy route claude-sonnet-4-6
 It lists the accounts in the order they would be tried, with why, and each account left out with its
 reason and when it comes back.
 
+In the panel, **Accounts › Order & fallbacks** draws the same answer. Pick a tool or a model, and it
+shows each account in turn, why it is there, which ones are resting and until when, and what happens
+when they are all out. Drag an account, or use its arrows, to change the order. Under "Use one, then
+the next" you can put it anywhere. Under the other strategies pluxy orders the accounts itself, and
+you can say which one is always first or comes last. **Then use** your API key adds the fallback
+chain for that model.
+
 ## Strategies
 
 The strategy decides which free account goes first:
 
-| Strategy | What it does |
-| --- | --- |
-| `soonest-reset` | Default. Uses the account whose usage window resets soonest, so quota that would reset unused is spent first. Accounts with no usage reading (most API keys) take turns after those with one. |
-| `round-robin` | Each request goes to the next account in turn. |
-| `fill-first` | Uses the first account until it runs out, then the next. |
-| `least-active` | Sends each request to the account serving the fewest requests now. |
-| `weighted` | Takes turns in proportion to each account's `weight`. |
+| Strategy | In the panel | What it does |
+| --- | --- | --- |
+| `soonest-reset` | Use the one with most to spare | Default. Uses the account whose usage window resets soonest, so quota that would reset unused is spent first. Accounts with no usage reading (most API keys) take turns after those with one. |
+| `round-robin` | Spread evenly | Each request goes to the next account in turn. |
+| `fill-first` | Use one, then the next | Uses the first account until it runs out, then the next. |
+| `least-active` | Use the least busy | Sends each request to the account serving the fewest requests now. |
+| `weighted` | Spread by weight | Takes turns in proportion to each account's `weight`. |
 
 ```bash
 pluxy strategy list

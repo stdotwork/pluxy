@@ -53,7 +53,7 @@ const NUMBER_ALLOWLIST: string[] = [
   ".config-history-rev :: config revision number",
   ".config-history-when :: time of a config revision",
   ".models-more :: count of further accounts, +N",
-  ".order-tier-priority :: priority number in the routing order",
+  ".rp-n :: place in the routing order",
   ".fallback-n :: step number of a fallback chain",
   'input[type="number"] :: number setting input, a typed number',
 ];

@@ -67,13 +67,12 @@ describe("the places", () => {
     ]);
   });
 
-  test("Accounts holds the order, the fallbacks and the rules; Requests the logs; Tools the models", () => {
+  test("Accounts holds the order, the fallbacks; Requests the logs; Tools the models", () => {
     const views = (nav: typeof app, place: string) =>
       nav.places.find((p) => p.place === place)?.views.map((v) => [v.label, v.address]);
     expect(views(panel, "accounts")).toEqual([
       ["All accounts", "accounts"],
       ["Order & fallbacks", "routing"],
-      ["Rules", "routing-rules"],
     ]);
     expect(views(panel, "requests")).toEqual([
       ["All requests", "requests"],
@@ -234,7 +233,7 @@ describe("addresses", () => {
     expect(at("#/extensions/acme/sunset-themes")).toBe("under extensions: extension");
     expect(at("#/settings")).toBe("settings general");
     expect(at("#/routing")).toBe("place accounts view routing");
-    expect(at("#/routing-rules")).toBe("place accounts view routing-rules");
+    expect(at("#/routing-rules")).toBe("under accounts: routing-rules");
     expect(at("#/models")).toBe("place tools view models");
     expect(at("#/logs")).toBe("place requests view logs");
     expect(at("#/failed-requests/trace-1")).toBe("place requests view failed-requests");
@@ -319,17 +318,10 @@ describe("settings search", () => {
   });
 
   test("finds them by the words CLIProxyAPI and EasyCLIProxyAPI use, and by plain synonyms", () => {
-    for (const query of [
-      "fill first",
-      "session affinity",
-      "disable cooling",
-      "retry",
-      "cooldown",
-      "paid credits",
-    ])
+    for (const query of ["disable cooling", "retry", "cooldown"])
       expect(firstHref(query)).toBe("#/routing-rules");
-    expect(firstHref("routing strategy")).toBe("#/routing-rules");
-    expect(firstHref("round-robin")).toBe("#/routing-rules");
+    for (const query of ["fill first", "session affinity", "paid credits", "routing strategy", "round-robin"])
+      expect(firstHref(query)).toBe("#/routing");
     expect(firstHref("client api keys")).toBe("#/settings/access");
     expect(firstHref("config panel")).toBe("#/settings/config-file");
     expect(firstHref("remote management")).toBe("#/settings/access");
@@ -341,7 +333,7 @@ describe("settings search", () => {
   test("a row that matches as well as its section comes first", () => {
     expect(findSettings("session affinity", settings)[0]).toMatchObject({
       label: "Keep a conversation on one account",
-      href: "#/routing-rules",
+      href: "#/routing",
     });
   });
 
