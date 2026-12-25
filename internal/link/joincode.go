@@ -19,7 +19,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
@@ -501,7 +500,7 @@ func joinTrouble(err error) string {
 		return "plain http outside a home network needs a tailnet: use https"
 	case errors.As(err, &another):
 		return "another pluxy answered"
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case refused(err):
 		return "a connection was refused"
 	case errors.As(err, &lookup):
 		return "a name could not be looked up"

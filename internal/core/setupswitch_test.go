@@ -119,7 +119,7 @@ func (l *fakeListeners) Swap(bound, addr string) (string, error) {
 	if err := l.Close(bound); err != nil {
 		return "", err
 	}
-	now, err := l.Listen(addr)
+	now, err := ListenOnceFree(500*time.Millisecond, func() (string, error) { return l.Listen(addr) })
 	if err != nil {
 		l.mu.Lock()
 		l.addrs = append(l.addrs, bound)

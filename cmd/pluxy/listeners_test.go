@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/internal/core"
 )
 
 func getBody(t *testing.T, addr string) string {
@@ -140,6 +142,70 @@ func TestListenerSetSwapMovesToAnotherHostOnTheSamePort(t *testing.T) {
 	select {
 	case err := <-errc:
 		t.Errorf("a swap reached run: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestListenerSetSwapOutlastsALeftoverCopyOfTheOldSocket(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a change of host waits for a restart on Windows")
+	}
+	for _, c := range []struct {
+		name  string
+		held  time.Duration
+		moves bool
+	}{
+		{"a short while", swapWait / 5, true},
+		{"longer than the new address is tried", 3 * swapWait, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			set, first, errc := newTestListenerSet(t)
+			_, port, _ := net.SplitHostPort(first)
+			leftover, err := set.listener(first, nil).(*net.TCPListener).File()
+			if err != nil {
+				t.Fatal(err)
+			}
+			released := time.AfterFunc(c.held, func() { leftover.Close() })
+			defer released.Stop()
+			now, err := set.Swap(first, "0.0.0.0:"+port)
+			if (err == nil) != c.moves || err != nil && !core.PortInUse(err) {
+				t.Errorf("Swap = %q, %v; want it to move: %v", now, err, c.moves)
+			}
+			if addrs := set.Addrs(); len(addrs) != 1 || (addrs[0] == first) == c.moves {
+				t.Errorf("Addrs %v after leaving %s; want it to move: %v", addrs, first, c.moves)
+			}
+			if got := getBody(t, first); !strings.HasPrefix(got, "served on ") {
+				t.Errorf("after the swap: %q", got)
+			}
+			select {
+			case err := <-errc:
+				t.Errorf("a swap reached run: %v", err)
+			case <-time.After(300 * time.Millisecond):
+			}
+		})
+	}
+}
+
+func TestListenerSetSwapKeepsTheOldAddressWhenThePortIsTaken(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux has every 127.0.0.0/8 address without setup")
+	}
+	set, first, errc := newTestListenerSet(t)
+	_, port, _ := net.SplitHostPort(first)
+	other, err := net.Listen("tcp", "127.0.0.2:"+port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := set.Swap(first, "0.0.0.0:"+port); !core.PortInUse(err) {
+		t.Errorf("Swap onto a taken port: %v, want that it is in use", err)
+	}
+	if got := getBody(t, first); !strings.HasPrefix(got, "served on ") {
+		t.Errorf("after the refused swap: %q", got)
+	}
+	select {
+	case err := <-errc:
+		t.Errorf("a refused swap reached run: %v", err)
 	case <-time.After(300 * time.Millisecond):
 	}
 }

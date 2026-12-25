@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -1248,17 +1249,32 @@ func TestManageSettingsRemoteAccess(t *testing.T) {
 
 			skipListenBeyondLoopbackOnADesktop(t)
 			port := strings.TrimPrefix(c.base, "http://127.0.0.1:")
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "0.0.0.0:`+port+`"}`)
+			everywhere, onlyHere := "0.0.0.0:"+port, "127.0.0.1:"+port
+			if runtime.GOOS != "windows" {
+				for _, want := range []string{everywhere, onlyHere} {
+					c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "`+want+`"}`)
+					if now := c.settings(t); now.Listen != want || now.ListenAfterRestart != "" {
+						t.Errorf("after saving %s: listen %q, after restart %q, want it at once", want, now.Listen, now.ListenAfterRestart)
+					}
+				}
+			}
+
+			cur := c.config(t)
+			content := regexp.MustCompile(`"listen": *"[^"]*"`).ReplaceAllString(cur.Content, `"listen": "`+everywhere+`"`)
+			if f.yaml {
+				content = replaceOnce(t, cur.Content, "host: 127.0.0.1", "host: 0.0.0.0")
+			}
+			c.expect(t, http.StatusOK, http.MethodPut, "/config", map[string]string{"content": content, "base_hash": cur.Hash})
 			after := c.settings(t)
-			if after.Listen != s.Listen || after.ListenAfterRestart != "0.0.0.0:"+port || !after.CanRestart {
-				t.Errorf("after saving the same port on every address: listen %q (was %q), after restart %q, can restart %v", after.Listen, s.Listen, after.ListenAfterRestart, after.CanRestart)
+			if after.Listen != s.Listen || after.ListenAfterRestart != everywhere || !after.CanRestart {
+				t.Errorf("after writing every address in the file: listen %q (was %q), after restart %q, can restart %v", after.Listen, s.Listen, after.ListenAfterRestart, after.CanRestart)
 			}
 			c.expect(t, http.StatusAccepted, http.MethodPost, "/restart", nil)
 			var restarted settingsReply
 			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 				code, b := tryCall(c.base, managementKey, http.MethodGet, "/settings")
 				var got settingsReply
-				if code == http.StatusOK && json.Unmarshal(b, &got) == nil && got.Listen == "0.0.0.0:"+port {
+				if code == http.StatusOK && json.Unmarshal(b, &got) == nil && got.Listen == everywhere {
 					restarted = got
 					break
 				}
