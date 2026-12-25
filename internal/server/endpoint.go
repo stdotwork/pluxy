@@ -288,7 +288,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	if cancelledBeforeRouting(w, r, f, m) {
 		return
 	}
-	rr := routeRequest(r, req, c.body)
+	rr := g.routeRequest(r, req, c.body)
 	if ep.geminiOnly {
 		g.keepToGemini(&rr, "")
 	}

@@ -346,6 +346,9 @@ func checkClientKey(cfg *Config, r *http.Request, googleKeys bool, counted *gate
 	if !right {
 		return errClientKey
 	}
+	if e := cfg.keyEnded(token, time.Now()); e != nil {
+		return e
+	}
 	if ex := cfg.ExampleClientKeys(); len(ex) > 0 {
 		return &llm.Error{Code: llm.CodePermission, Status: http.StatusForbidden, ProviderCode: ExampleKeyCode,
 			Message: "the client API is disabled because client_keys holds the example config's key " + strings.Join(ex, ", ") +
@@ -443,7 +446,7 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 		for _, h := range headers {
 			w.Header().Set(h[0], h[1])
 		}
-	case e == errClientKey:
+	case e == errClientKey || e.ProviderCode == KeyEndedCode:
 		w.Header().Set("X-Should-Retry", "false")
 	case retry != nil:
 		for k, v := range retry {
@@ -513,7 +516,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	if cancelledBeforeRouting(w, r, f, m) {
 		return
 	}
-	rr := routeRequest(r, req, body)
+	rr := g.routeRequest(r, req, body)
 	used := usedResources(f.format, body)
 	g.keepToHolders(&rr, used)
 	named := namedResources(f.format, body)

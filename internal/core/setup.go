@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
@@ -65,6 +66,10 @@ type setupManager struct {
 	toolEnv      func() toolenv.Env
 
 	toolsMu sync.Mutex
+
+	recordsMu sync.Mutex
+	keyTools  atomic.Pointer[map[string][]string]
+	onRecord  func()
 
 	offersMu sync.Mutex
 	offers   map[string]management.ClientUpdate

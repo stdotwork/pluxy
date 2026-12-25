@@ -23,6 +23,7 @@ const t = strings("routing.route", {
   out: "Every account for this model is out right now.",
   outBack: "{name} is back first, {when}.",
   outNever: "None comes back on its own: see why below.",
+  kept: "Every account for this model is kept for other tools.",
   unoffered: "No account offers {model}.",
   unofferedRuled: {
     one: "1 account could, but a setting leaves it out.",
@@ -99,6 +100,7 @@ const t = strings("routing.route", {
   "left.prefix": "Only with a prefix",
   "left.not_in_step": "Not one of this fallback's accounts",
   "left.weight_zero": "Weight 0: takes no share",
+  "left.kept_for_others": "Kept for other tools",
   "left.other": "Left out",
   "left.back": "{why}, back {when}",
   "aside.api_key": "Kept aside: costs per use",
@@ -213,6 +215,7 @@ function outWord(reason: string): string {
     case "prefix":
     case "not_in_step":
     case "weight_zero":
+    case "kept_for_others":
       return t(`left.${reason}`);
     default:
       return t("left.other");
@@ -288,6 +291,7 @@ export const VERDICT: Record<Answer["kind"], { icon: IconName; tone: string }> =
   virtual: { icon: "sparkles", tone: "info" },
   "pinned-out": { icon: "alert", tone: "warn" },
   out: { icon: "alert", tone: "bad" },
+  kept: { icon: "key", tone: "warn" },
   unoffered: { icon: "off", tone: "muted" },
 };
 
@@ -314,6 +318,8 @@ export function answerText(plan: RoutePlan, answer: Answer, names: Names): Compo
             : t("outNever")}
         </>
       );
+    case "kept":
+      return t("kept");
     case "unoffered":
       return (
         <>

@@ -8,14 +8,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/management"
 )
 
+func emptyStore(t *testing.T) *cred.Store {
+	t.Helper()
+	store, err := cred.Open(cred.FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	return store
+}
+
 func TestTheHomeKeepsAnAccountItCouldNotLeaseYetOnItsDevices(t *testing.T) {
-	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), state: route.NewState()}
+	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), creds: cred.NewManager(emptyStore(t), nil, cred.Options{}), state: route.NewState()}
 	t.Cleanup(c.home.Stop)
 	l := newLender(c)
 	l.loans["a"] = loan{raw: json.RawMessage(`{"id":"a"}`)}
@@ -39,7 +50,7 @@ func TestTheHomeKeepsAnAccountItCouldNotLeaseYetOnItsDevices(t *testing.T) {
 }
 
 func TestTheHomeStillKnowsThePublicIDOfAnAccountItNoLongerLends(t *testing.T) {
-	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), state: route.NewState()}
+	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), creds: cred.NewManager(emptyStore(t), nil, cred.Options{}), state: route.NewState()}
 	t.Cleanup(c.home.Stop)
 	l := newLender(c)
 	public := c.state.PublicID("a")
@@ -56,7 +67,7 @@ func TestTheHomeStillKnowsThePublicIDOfAnAccountItNoLongerLends(t *testing.T) {
 }
 
 func TestTheLenderIsReadyOnceItHasPublishedItsFirstPass(t *testing.T) {
-	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), state: route.NewState()}
+	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), creds: cred.NewManager(emptyStore(t), nil, cred.Options{}), state: route.NewState()}
 	t.Cleanup(c.home.Stop)
 	l := newLender(c)
 	if l.awaitFirstPass(10 * time.Millisecond) {
@@ -70,7 +81,7 @@ func TestTheLenderIsReadyOnceItHasPublishedItsFirstPass(t *testing.T) {
 }
 
 func TestTheHomeLendsNoMoreAccountsThanADeviceTakes(t *testing.T) {
-	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"})}
+	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), creds: cred.NewManager(emptyStore(t), nil, cred.Options{})}
 	t.Cleanup(c.home.Stop)
 	l := newLender(c)
 	for i := range link.MaxLentAccounts + 1 {

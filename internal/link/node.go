@@ -125,6 +125,7 @@ type Node struct {
 	lastErr        string
 	trouble        map[string]string
 	homeVer        string
+	homeLimits     bool
 	clockAhead     time.Duration
 	ended          *management.LinkEnded
 	cancelConn     context.CancelFunc
@@ -908,7 +909,7 @@ func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Con
 	}
 	ws.SetReadLimit(maxLeases)
 	var hello message
-	err = wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: n.self.CoreID, Name: cmpOr(l.Name, n.self.Name), Version: n.self.Version, OS: n.self.OS})
+	err = wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: n.self.CoreID, Name: cmpOr(l.Name, n.self.Name), Version: n.self.Version, OS: n.self.OS, Tells: []string{tellsLimits}})
 	if err == nil {
 		err = wsjson.Read(ctx, ws, &hello)
 	}
@@ -934,7 +935,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	n.arrived(l, r)
 	n.mu.Lock()
 	if n.link == l {
-		n.homeVer = clean(hello.Version)
+		n.homeVer, n.homeLimits = clean(hello.Version), slices.Contains(hello.Tells, tellsLimits)
 	}
 	n.mu.Unlock()
 	n.setConnection(l, management.ConnectionOnline, "")

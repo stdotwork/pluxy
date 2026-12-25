@@ -13,6 +13,7 @@ import {
   type RunFix,
   type useNaming,
 } from "../parts";
+import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { Time } from "../time";
 import { Button, ConfirmButton, stateText } from "../ui";
@@ -43,6 +44,8 @@ import {
   whyText,
 } from "./routeWords";
 import { answerOf, triesOf } from "./routingPreview.helpers";
+import { RuleMenu, ruleSentence } from "./whoMayUse";
+import { type Caller, canRule, ruleOf, type UseRule } from "./whoMayUse.helpers";
 
 const t = strings("routing.picture", {
   order: "Accounts a request tries, in order",
@@ -97,6 +100,7 @@ const t = strings("routing.picture", {
     one: "1 account doesn't offer this model",
     other: "{count} accounts don't offer this model",
   },
+  keptHeading: "Accounts kept for other tools",
   open: "Open {provider}",
   find: "Find it in Extensions",
 });
@@ -118,6 +122,9 @@ export interface PictureProps {
   place: (changes: Placing[], moved: string) => Promise<unknown>;
   setWeight: (id: string, weight: number | null) => Promise<unknown>;
   usePaid: (model: string, provider: string) => Promise<unknown>;
+  callers: readonly Caller[];
+  caller?: Caller;
+  rule: (id: string, rule: UseRule) => Promise<unknown>;
   editFallback: (model: string) => void;
   run: RunFix;
 }
@@ -232,6 +239,26 @@ const tightest = (line: Line | undefined) =>
   line?.windows
     .filter((w) => w.member?.usedPercent !== undefined)
     .sort((a, b) => (b.member?.usedPercent ?? 0) - (a.member?.usedPercent ?? 0))[0];
+
+function RowRule(
+  props: { account?: Account; name: string } & Pick<PictureProps, "caller" | "callers" | "rule">,
+) {
+  const { account: a, caller, callers } = props;
+  const p = usePrivacy();
+  if (!a) return null;
+  if (caller && canRule(a))
+    return (
+      <RuleMenu
+        account={a}
+        name={props.name}
+        caller={caller}
+        callers={callers}
+        change={(r) => void props.rule(a.id, r)}
+      />
+    );
+  const said = ruleSentence(ruleOf(a), callers, p.id);
+  return said ? <span class="rp-rule">{said}</span> : null;
+}
 
 interface Moves {
   mode: "hand" | "groups";
@@ -350,6 +377,7 @@ function Row(
             })
           : outText(row.left, props.now)}
         {via && <span class="rp-via">{via}</span>}
+        <RowRule account={a} name={name} caller={props.caller} callers={props.callers} rule={props.rule} />
       </span>
       {!(fix && !limit) && (
         <span class="rp-quota">
@@ -462,7 +490,10 @@ function Aside(props: PictureProps & { left: RouteLeftOut; pool: Account[]; chai
         lines={props.lines}
         naming={props.naming}
       />
-      <span class="rp-why">{out ? outText(left, props.now) : asideText(left, a?.kind)}</span>
+      <span class="rp-why">
+        {out ? outText(left, props.now) : asideText(left, a?.kind)}
+        <RowRule account={a} name={name} caller={props.caller} callers={props.callers} rule={props.rule} />
+      </span>
       <span class="rp-act">
         {first &&
           (paid ? (
@@ -484,6 +515,30 @@ function Aside(props: PictureProps & { left: RouteLeftOut; pool: Account[]; chai
               {t("putFirst")}
             </Button>
           ))}
+      </span>
+    </li>
+  );
+}
+
+function Kept(props: PictureProps & { left: RouteLeftOut }) {
+  const { left } = props;
+  const a = props.lines.get(left.id)?.account;
+  const name = props.naming.byId(left.id, left.name);
+  return (
+    <li class="rp-row" data-part="route-kept" data-kind="aside" data-account={left.id}>
+      <span class="rp-n" aria-hidden="true">
+        <Icon name="lock" size={14} />
+      </span>
+      <Who
+        id={left.id}
+        stored={left.name}
+        provider={left.provider}
+        lines={props.lines}
+        naming={props.naming}
+      />
+      <span class="rp-why">
+        {outText(left, props.now)}
+        <RowRule account={a} name={name} caller={props.caller} callers={props.callers} rule={props.rule} />
       </span>
     </li>
   );
@@ -653,7 +708,14 @@ export function RoutePicture(props: PictureProps) {
           ))}
         </ul>
       )}
-      {(answer.kind === "goes" || answer.kind === "out") && !plan.account && (
+      {picture.kept.length > 0 && (
+        <ul class="rp-rows rp-aside" aria-label={t("keptHeading")}>
+          {picture.kept.map((left) => (
+            <Kept key={left.id} {...shared} left={left} />
+          ))}
+        </ul>
+      )}
+      {(answer.kind === "goes" || answer.kind === "out" || answer.kind === "kept") && !plan.account && (
         <Ends {...shared} picture={picture} />
       )}
       {picture.ruled.length > 0 && (

@@ -25,6 +25,7 @@ func (c *Core) newManagement() *server.Management {
 	m.ConfigFileOnly = c.configAccountsFileOnly
 	m.EditConfigAccount = c.editConfigAccount
 	m.ReadsOnlyQuota = c.readsOnlyQuota
+	m.CheckCallerNames = c.checkCallerNames
 	m.ProviderGap = c.lentProviders.gap
 	m.Shape = c.shapeOf
 	m.StaysHere = c.homeBound.staysHere
@@ -71,6 +72,16 @@ func (c *Core) ServedModels(ctx context.Context) []route.ServedModel {
 	s, release := c.acquire()
 	defer release()
 	return withoutNative(s.Router.ServedModels(ctx))
+}
+
+func (c *Core) modelsForTool(ctx context.Context, tool string) []route.ServedModel {
+	caller, _, err := c.callerNamed(tool)
+	if err != nil {
+		caller = route.Caller{Tools: []string{tool}}
+	}
+	s, release := c.acquire()
+	defer release()
+	return withoutNative(s.Router.ServedModelsTo(ctx, caller))
 }
 
 func withoutNative(models []route.ServedModel) []route.ServedModel {

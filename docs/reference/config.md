@@ -91,6 +91,7 @@ the API keys that were in them; delete `state/config-history` to forget those.
 | `quota_keys` | Keys that only read [quota](client-api.md#quota-for-outside-tools) |
 | `agent_keys` | Keys that only reach the [agent tools](client-api.md#agent-tools-over-http) at `/mcp` |
 | `client_key_labels` | A name for each key, by key ID |
+| `client_key_limits` | By key ID, when a client key ends and [which accounts it may use](../user/accounts.md#who-may-use-an-account): `{"ends_at": "2027-01-31T18:00:00Z", "accounts": ["work"]}`. Either may be left out |
 | `management_key` | The management key's bcrypt hash. Core replaces a key written in clear with its hash |
 | `management_allow_remote` | `true` lets other computers use the management API and the panel |
 | `credentials_dir` | The folder of signed-in accounts, `credentials` by default |
@@ -201,6 +202,7 @@ them.
 | `max_concurrency` | Most requests at once. No limit by default |
 | `quota_only` | `true` shows the account's quota and sends it no requests |
 | `spend_paid_usage` | `true` allows [paid usage](../user/accounts.md#paid-usage) once the plan's limits are used up |
+| `only_for`, `not_for` | [Who may use the account](../user/accounts.md#who-may-use-an-account): a list of tools (`codex`, `claude-code`) and client key IDs. An account has one or the other |
 | `endpoint` | Accounts with the same value share rests and provider pauses |
 | `proxy_url`, `timeouts`, `request_retry`, `disable_cooling` | Override the global setting |
 | `headers` | Extra headers on every upstream request. The value `$Name` copies that header from the client's request |

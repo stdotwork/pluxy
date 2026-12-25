@@ -266,6 +266,7 @@ type PlanRequest struct {
 	Model   string
 	Pin     string
 	Session string
+	Caller  Caller
 }
 
 type Plan struct {
@@ -284,6 +285,15 @@ type Plan struct {
 	LeftOut      []PlanLeftOut `json:"left_out"`
 	ProvidersOff []ProviderOff `json:"providers_off,omitempty"`
 	SessionPin   *PlanPin      `json:"session_pin,omitempty"`
+	Key          *PlanKey      `json:"key,omitempty"`
+}
+
+type PlanKey struct {
+	ID     string     `json:"id,omitempty"`
+	Label  string     `json:"label,omitempty"`
+	Tool   string     `json:"tool,omitempty"`
+	EndsAt *time.Time `json:"ends_at,omitempty"`
+	Ended  bool       `json:"ended,omitempty"`
 }
 
 type PlanPin struct {
@@ -363,7 +373,7 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 		p, _ := r.plan(ctx, req, false)
 		return p
 	}
-	known, _ := r.knownSnapshot()
+	known, _ := r.knownTo(req.Caller)
 	sp := &PlanPin{ID: pin.Account, Name: pin.Account, Account: r.state.PublicID(pin.Account), Expires: pin.Expires.UTC()}
 	var p Plan
 	if i := slices.IndexFunc(known, func(a *Account) bool { return a.ID == pin.Account }); i >= 0 {
@@ -386,7 +396,7 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 
 func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) (Plan, bool) {
 	model := req.Model
-	known, creds := r.knownSnapshot()
+	known, creds := r.knownTo(req.Caller)
 	routed := r.routed(known)
 	var eligible, aside []*Account
 	for _, a := range routed {
@@ -635,6 +645,8 @@ func (r *Router) heldOut(t target, step int, now time.Time) PlanLeftOut {
 		out.Why = r.state.Health(*a, now, Hold{NeedsLogin: true}).Why
 	case HealthDisabled:
 		out.Why = "turned off"
+	case HeldForOthers:
+		out.Why = keptWhy(a)
 	case HealthWaitingForHome:
 		out.Why = waitingForHomeWhy
 	case LeftQuotaOnly:

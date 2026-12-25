@@ -10,7 +10,7 @@ import (
 )
 
 func (c *call) attempts() llm.Event {
-	accounts, creds := c.r.knownSnapshot()
+	accounts, creds := c.r.knownTo(c.req.Caller)
 	c.creds = creds
 	if ev := c.findTargets(accounts); ev != nil {
 		return *ev
@@ -130,7 +130,7 @@ func (c *call) noTarget(accounts []*Account) *llm.Error {
 	case c.req.Only != "":
 		msg = "no account can take this request: " + c.req.Only
 	default:
-		msg = r.notServed(c.ctx, model, c.leftOut, waiting)
+		msg = r.notServed(c.ctx, c.req.Caller, model, c.leftOut, waiting)
 	}
 	return &llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: "model_not_found"}
 }

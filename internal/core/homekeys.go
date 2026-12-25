@@ -26,11 +26,26 @@ func (c *Core) shareKeys(cfg *server.Config) {
 			}
 			sum := sha256.Sum256([]byte(k))
 			id := c.keyID(k)
-			out = append(out, link.HomeKey{ID: id, SHA256: hex.EncodeToString(sum[:]), Masked: maskKey(k), Label: cfg.ClientKeyLabels[id]})
+			out = append(out, link.HomeKey{ID: id, SHA256: hex.EncodeToString(sum[:]), Masked: maskKey(k), Label: cfg.ClientKeyLabels[id], Tools: c.toolsOfKey(id),
+				Limit: sharedLimit(cfg.ClientKeyLimits[id])})
 		}
 		return out
 	}
 	c.home.ShareKeys(link.HomeKeys{Client: shared(cfg.ClientKeys), Quota: shared(cfg.QuotaKeys)})
+}
+
+func sharedLimit(l server.KeyLimit) *link.KeyLimit {
+	if l.Empty() {
+		return nil
+	}
+	return &link.KeyLimit{EndsAt: l.EndsAt, Accounts: l.Accounts}
+}
+
+func limitShared(l *link.KeyLimit) server.KeyLimit {
+	if l == nil {
+		return server.KeyLimit{}
+	}
+	return server.KeyLimit{EndsAt: l.EndsAt, Accounts: l.Accounts}
 }
 
 func (c *Core) useHomeKeys(k link.HomeKeys) {
@@ -44,7 +59,7 @@ func sharedKeys(keys []link.HomeKey) []server.SharedKey {
 		var sum [sha256.Size]byte
 		if b, err := hex.DecodeString(k.SHA256); err == nil && len(b) == len(sum) {
 			copy(sum[:], b)
-			out = append(out, server.SharedKey{ID: k.ID, SHA256: sum, Label: k.Label})
+			out = append(out, server.SharedKey{ID: k.ID, SHA256: sum, Label: k.Label, Limit: limitShared(k.Limit), Tools: k.Tools})
 		}
 	}
 	return out
@@ -59,7 +74,7 @@ func homeKeyViews(home []link.HomeKey, own []string) []clientKeyView {
 	out := []clientKeyView{}
 	for _, k := range home {
 		if !slices.Contains(sums, k.SHA256) {
-			out = append(out, clientKeyView{ID: k.ID, Masked: k.Masked, Label: k.Label, Source: management.KeySourceHome})
+			out = append(out, withLimit(clientKeyView{ID: k.ID, Masked: k.Masked, Label: k.Label, Source: management.KeySourceHome}, limitShared(k.Limit), k.Tools))
 		}
 	}
 	return out

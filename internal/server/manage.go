@@ -54,6 +54,7 @@ type AccountCheck = management.AccountCheck
 func setFields(v *AccountView, a route.Account, state *route.State, hold route.Hold, red AccountRedactor) {
 	v.Priority, v.Weight, v.MaxConcurrency, v.Prefix, v.QuotaOnly = a.Priority, a.Weight, a.MaxConcurrency, a.Prefix, a.QuotaOnly
 	v.DisableCooling, v.RequestRetry, v.SpendPaidUsage = a.DisableCooling, a.RequestRetry, a.SpendPaidUsage
+	v.OnlyFor, v.NotFor = a.OnlyFor, a.NotFor
 	if state != nil {
 		if q, ok := state.LastQuota(a.ID); ok {
 			v.Quota = &management.QuotaReply{FetchedAt: q.At.UTC(), Source: q.Source, Quota: q.Quota}
@@ -104,6 +105,7 @@ type Management struct {
 	ConfigFileOnly    func() string
 	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
 	ReadsOnlyQuota    func(extension string) bool
+	CheckCallerNames  func(names []string) error
 	ProviderGap       func(extension string, lent bool) (why, action string)
 	Shape             func(extension string) *protocol.CredentialShape
 	AccountChanged    func(r *http.Request, before, after cred.Record)
@@ -840,6 +842,25 @@ func (m *Management) stored(w http.ResponseWriter, id string) bool {
 	return true
 }
 
+func (m *Management) checkedNames(set func(a *route.Account, raw json.RawMessage) error) func(a *route.Account, raw json.RawMessage) error {
+	return func(a *route.Account, raw json.RawMessage) error {
+		var names []string
+		if err := unmarshalSet(raw, &names); err != nil {
+			return err
+		}
+		if names != nil && len(names) == 0 {
+			return errors.New("name at least one tool or client key, or send null for no rule")
+		}
+		if m.CheckCallerNames == nil {
+			return set(a, raw)
+		}
+		if err := m.CheckCallerNames(names); err != nil {
+			return err
+		}
+		return set(a, raw)
+	}
+}
+
 var patchFields = map[string]func(a *route.Account, raw json.RawMessage) error{
 	"priority": func(a *route.Account, raw json.RawMessage) error {
 		a.Priority = 0
@@ -854,6 +875,11 @@ var patchFields = map[string]func(a *route.Account, raw json.RawMessage) error{
 		a.SpendPaidUsage = false
 		return unmarshalSet(raw, &a.SpendPaidUsage)
 	},
+	"only_for": func(a *route.Account, raw json.RawMessage) error {
+		a.OnlyFor = nil
+		return unmarshalSet(raw, &a.OnlyFor)
+	},
+	"not_for": func(a *route.Account, raw json.RawMessage) error { a.NotFor = nil; return unmarshalSet(raw, &a.NotFor) },
 	"disable_cooling": func(a *route.Account, raw json.RawMessage) error {
 		a.DisableCooling = nil
 		return unmarshalSet(raw, &a.DisableCooling)
@@ -1006,6 +1032,9 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		set, ok := patchFields[name]
+		if ok && (name == "only_for" || name == "not_for") {
+			set = m.checkedNames(set)
+		}
 		if ok && set == nil {
 			set = m.patchHeaders
 		}
@@ -1182,6 +1211,9 @@ func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id st
 			continue
 		}
 		set, ok := patchFields[name]
+		if ok && (name == "only_for" || name == "not_for") {
+			set = m.checkedNames(set)
+		}
 		if ok && set == nil {
 			set = m.patchHeaders
 		}

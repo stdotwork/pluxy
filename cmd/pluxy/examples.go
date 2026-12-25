@@ -103,6 +103,7 @@ var commandExamples = map[string][]example{
 	},
 	"key add": {
 		{"pluxy key add", "make a new client key and print it"},
+		{"pluxy key add --label sam --ends 1d --accounts work", "a key for a friend: it stops working in a day and may use only that account"},
 		{"pluxy key add --label ci --if-match sha256:<hash>", "name it, and save only while the config still has the hash pluxy config show --json printed"},
 	},
 	"key show": {
@@ -111,6 +112,8 @@ var commandExamples = map[string][]example{
 	"key set": {
 		{"pluxy key set <id> label=ci", "name a client key, so pluxy usage --by key shows the name"},
 		{"pluxy key set <id> label=null", "take the name off"},
+		{"pluxy key set <id> ends=1w", "it works for another week from now; ends=null: it no longer ends"},
+		{"pluxy key set <id> accounts=work,play", "it may use only those accounts; accounts=null: every account"},
 	},
 	"key remove": {
 		{"pluxy key remove <id>", "delete a client key so tools that use it stop working; <id> is from pluxy key list"},
@@ -269,6 +272,7 @@ var commandExamples = map[string][]example{
 	"account set": {
 		{"pluxy account set acc_3f2a9c1b label=work priority=10", "give an account a name and routing priority"},
 		{"pluxy account set acc_3f2a9c1b priority=null", "null puts a setting back to its default"},
+		{"pluxy account set acc_3f2a9c1b only_for=codex", "only Codex may use the account; only_for=null: every tool again"},
 	},
 	"account import": {
 		{"pluxy account import ./vertex-key.json", "add an account from a Google service account key or a CLIProxyAPI credential file"},
@@ -293,6 +297,7 @@ var commandExamples = map[string][]example{
 	},
 	"route": {
 		{"pluxy route claude-sonnet-5-5", "the accounts a request for this model would try now, in order"},
+		{"pluxy route gpt-5.2-codex --for codex", "the same for the requests Codex sends, with the accounts kept for other tools left out"},
 	},
 	"chain list": {
 		{"pluxy chain list", "the fallback chains"},

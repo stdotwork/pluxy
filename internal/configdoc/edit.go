@@ -147,6 +147,11 @@ func (d *Doc) labelsInEffect() (map[string]string, error) {
 	return v.Labels, nil
 }
 
+func (d *Doc) ForgetClientKey(id string) {
+	d.RemoveClientKeyLabel(id)
+	d.RemoveClientKeyLimit(id)
+}
+
 func (d *Doc) RemoveClientKeyLabel(id string) {
 	d.Delete(append(slices.Clone(clientKeyLabels), id)...)
 	if m := d.Get(clientKeyLabels...); m != nil && m.Kind == yaml.MappingNode && len(m.Content) == 0 {

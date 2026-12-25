@@ -1504,6 +1504,8 @@ var accountSetJSON = map[string]bool{
 	"weight":           true,
 	"quota_only":       true,
 	"spend_paid_usage": true,
+	"only_for":         true,
+	"not_for":          true,
 	"disable_cooling":  true,
 	"max_concurrency":  true,
 	"request_retry":    true,
@@ -1548,6 +1550,10 @@ func runAccountSet(x *invocation) error {
 			slices.Sort(names)
 			return usageError{fmt.Sprintf("%q cannot be changed here: send any of %s", name, strings.Join(names, ", "))}
 		}
+		if name == "only_for" || name == "not_for" {
+			body[name] = namesOrNull(value)
+			continue
+		}
 		raw, err := setValue(name, value, jsonValue)
 		if err != nil {
 			return err
@@ -1569,6 +1575,21 @@ func runAccountSet(x *invocation) error {
 	return x.call(http.MethodPatch, accountPath(x.args[0]), nil, body, &r, func() {
 		x.printf("account %s changed\n", x.cell(accountShown(r.Account.ID, r.Account.Name)))
 	})
+}
+
+func namesOrNull(value string) json.RawMessage {
+	value = strings.TrimSpace(value)
+	if value == "null" || strings.HasPrefix(value, "[") && json.Valid([]byte(value)) {
+		return json.RawMessage(value)
+	}
+	names := []string{}
+	for name := range strings.SplitSeq(value, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+	raw, _ := json.Marshal(names)
+	return raw
 }
 
 func (x *invocation) readSecretValue(name string) (string, error) {

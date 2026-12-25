@@ -368,9 +368,11 @@ test("key row menu supports Arrow keys, closes when focus leaves, and Cancel ret
   await page.keyboard.press("ArrowDown");
   await expect(row.getByRole("menuitem", { name: "Rename", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(row.getByRole("menuitem", { name: "End and accounts…", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(row.getByRole("menuitem", { name: "Delete", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(row.getByRole("menuitem", { name: "Rename", exact: true })).toBeFocused();
+  await expect(row.getByRole("menuitem", { name: "End and accounts…", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(row.getByRole("menu")).toHaveCount(0);
   await expect(trigger).toBeFocused();

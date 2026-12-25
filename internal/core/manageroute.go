@@ -52,13 +52,22 @@ func (c *Core) handleRoute(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", "session must not hold control characters")
 			return
 		}
+		caller, key := route.Everyone, (*route.PlanKey)(nil)
+		if name := strings.TrimSpace(q.Get("key")); name != "" {
+			var err error
+			if caller, key, err = c.callerNamed(name); err != nil {
+				c.writeChangeError(w, err)
+				return
+			}
+		}
 		s, release := c.acquire()
 		defer release()
 		if pin != "" && !c.knowsAccount(s, pin) {
 			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", pin))
 			return
 		}
-		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin, Session: session})
+		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin, Session: session, Caller: caller})
+		p.Key = key
 		c.explainProviders(s, &p)
 		respond.JSON(w, http.StatusOK, management.RouteReply(p))
 	})

@@ -20,7 +20,7 @@ func withServedGeminiCLIModel(r *http.Request, g *Generation) {
 	if older == nil || g.Router == nil || !strings.HasPrefix(r.Header.Get("User-Agent"), "GeminiCLI") {
 		return
 	}
-	served := g.Router.ServedModelsWithoutRenewal(r.Context())
+	served := g.Router.ServedModelsWithoutRenewal(r.Context(), g.callerOf(r))
 	serves := func(id string) bool {
 		return slices.ContainsFunc(served, func(m route.ServedModel) bool { return m.ID == id })
 	}

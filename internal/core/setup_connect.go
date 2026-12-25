@@ -124,6 +124,19 @@ func (m *setupManager) hasRecord(tool string) bool {
 }
 
 func (m *setupManager) saveRecord(tool string, r *toolRecord) error {
+	err := m.writeRecord(tool, r)
+	if m.onRecord != nil {
+		m.onRecord()
+	}
+	return err
+}
+
+func (m *setupManager) writeRecord(tool string, r *toolRecord) error {
+	m.recordsMu.Lock()
+	defer func() {
+		m.keyTools.Store(nil)
+		m.recordsMu.Unlock()
+	}()
 	d := m.toolsDir()
 	root, err := d.OpenRoot(r != nil)
 	if errors.Is(err, fs.ErrNotExist) && r == nil {
@@ -548,7 +561,7 @@ func evalOr(p string) string {
 }
 
 func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model string, p toolPreview, rec *toolRecord) (map[string]any, string, []management.ClientModelChange, error) {
-	served := c.ServedModels(ctx)
+	served := c.modelsForTool(ctx, id)
 	switch id {
 	case "codex":
 		entries := c.codexEntries(ctx)
@@ -602,7 +615,7 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 }
 
 func (c *Core) ClaudeCodeModels(ctx context.Context, settings json.RawMessage) (management.ClaudeCodeModels, error) {
-	served := c.ServedModels(ctx)
+	served := c.modelsForTool(ctx, "claude-code")
 	ids, own := claudeCodeServed(served)
 	choice, err := claudeCodeChoice(settings, ids, own, "")
 	if err != nil {
@@ -1097,7 +1110,7 @@ func (c *Core) removeClientKey(id string, last bool) bool {
 		case left == 0 && !last:
 			return errLast
 		}
-		d.RemoveClientKeyLabel(id)
+		d.ForgetClientKey(id)
 		removed = true
 		return nil
 	}))

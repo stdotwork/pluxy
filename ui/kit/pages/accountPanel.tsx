@@ -29,6 +29,8 @@ import { count, Hours } from "./devicesMap";
 import { slug } from "./requestsRunning";
 import { PanelActions, type RowActionSet, RowTest } from "./rowActions";
 import { ToolMark } from "./tools";
+import { WhoMayUse, whoTitle } from "./whoMayUse";
+import { canRule, ruleOf } from "./whoMayUse.helpers";
 
 const TOOLS_SHOWN = 5;
 const MODELS_SHOWN = 6;
@@ -327,6 +329,11 @@ export function AccountPanel(props: {
           )}
           <Used account={a} requests={props.requests} now={now} />
           {!a.disabled && <Models account={a} />}
+          {!a.quota_only && (canRule(a) || ruleOf(a).kind !== "every") && (
+            <Section title={whoTitle()}>
+              <WhoMayUse account={a} onChanged={props.reread} />
+            </Section>
+          )}
         </>
       )}
       <footer class="dpane-foot ap-foot">

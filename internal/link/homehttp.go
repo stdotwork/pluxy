@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -185,6 +186,7 @@ type homeConn struct {
 	again   chan struct{}
 
 	installs bool
+	limits   bool
 
 	toldComputers time.Time
 	movedTo       string
@@ -215,7 +217,7 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName str
 		if limit != sentLimit {
 			sentLimit, sentLeases, sentKeys, sentSettings = limit, 0, 0, 0
 		}
-		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysFor(limit))
+		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysFor(limit, c.limits))
 		if err == nil {
 			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, h.settingsFor(limit))
 		}
@@ -230,7 +232,7 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName str
 			c.end("")
 			return
 		}
-		accounts, keep, keys, rev := h.lending(limit)
+		accounts, keep, keys, rev := h.lending(limit, c.limits)
 		if accounts == nil || rev == sentLeases {
 			continue
 		}
@@ -301,8 +303,9 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		c.end(idChanged)
 		return
 	}
+	c.limits = slices.Contains(hello.Tells, tellsLimits)
 	hello.Name, hello.Version, hello.OS = clean(hello.Name), clean(hello.Version), clean(hello.OS)
-	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS, Tells: []string{msgComputers}}); err != nil {
+	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS, Tells: []string{msgComputers, tellsLimits}}); err != nil {
 		_ = ws.CloseNow()
 		return
 	}

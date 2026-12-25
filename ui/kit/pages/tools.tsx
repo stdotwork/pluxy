@@ -4,6 +4,7 @@ import {
   type Account,
   type ClientConnection,
   type ClientKey,
+  type KeyLimits,
   problem,
   type Setup,
   type SetupClient,
@@ -26,6 +27,7 @@ import {
   timeTaken,
   toolState,
   tryAgainWord,
+  useNow,
   useShownAfter,
 } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -48,6 +50,16 @@ import {
 } from "../ui";
 import { agentToolsProblemText, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
 import { READ_MS } from "./home.helpers";
+import {
+  draftOfKey,
+  KeyLimitFields,
+  keyAccountsText,
+  keyEndText,
+  type LimitDraft,
+  limitsOf,
+  limitsReady,
+  NO_LIMITS,
+} from "./keyLimits";
 import { OutsideTools } from "./outsideTools";
 import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
@@ -162,6 +174,9 @@ const t = strings("tools", {
   fromHome: "From your home",
   keyActions: "Actions for {name}",
   rename: "Rename",
+  limits: "End and accounts…",
+  extend: "Give it more time…",
+  limitFailed: "Could not change the key. {reason}",
   show: "Show key",
   showFailed: "Could not show the key. {reason}",
   save: "Save",
@@ -1367,6 +1382,9 @@ export function FreshKey(props: { value: string; name?: string; onClose: () => v
 
 function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => void }) {
   const { api, unauthorized } = useKit();
+  const accounts = useLoad("accounts", api.accounts);
+  const now = useNow();
+  const [limits, setLimits] = useState<LimitDraft>(NO_LIMITS);
   const [name, setName] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -1374,10 +1392,15 @@ function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => voi
   useEffect(() => input.current?.focus(), []);
   const submit = async (e: Event) => {
     e.preventDefault();
-    if (busy) return;
+    const set = limitsOf(limits, Date.now());
+    if (busy || !set) return;
     setBusy(true);
     setError(undefined);
-    const reply = await api.addClientKey(name.trim());
+    const asked = {
+      ...(set.ends_at && { ends_at: set.ends_at }),
+      ...(set.accounts && { accounts: set.accounts }),
+    };
+    const reply = await api.addClientKey(name.trim(), Object.keys(asked).length > 0 ? asked : undefined);
     setBusy(false);
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
@@ -1398,8 +1421,15 @@ function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => voi
           onInput={(e) => setName(e.currentTarget.value)}
         />
       </label>
+      <KeyLimitFields
+        draft={limits}
+        change={setLimits}
+        accounts={accounts.data?.accounts ?? []}
+        now={now}
+        busy={busy}
+      />
       <div class="actions">
-        <Button size="small" variant="primary" type="submit" busy={busy}>
+        <Button size="small" variant="primary" type="submit" busy={busy} disabled={!limitsReady(limits, now)}>
           {t("makeKey")}
         </Button>
         <Button size="small" onClick={props.onCancel}>
@@ -1413,6 +1443,62 @@ function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => voi
 
 const weekText = (used: number | undefined) =>
   used === undefined ? undefined : used > 0 ? t("requests", { count: used }) : t("unused");
+
+function KeyLimitWords(props: { item: ClientKey }) {
+  const now = useNow();
+  const { item } = props;
+  const end = keyEndText(item, now);
+  const accounts = keyAccountsText(item);
+  if (!end && !accounts) return null;
+  return (
+    <span class="tool-key-limits" data-ended={item.ended ? "" : undefined}>
+      {end && (item.ended ? <StateChip tone="warn">{end}</StateChip> : <span>{end}</span>)}
+      {accounts && <span>{accounts}</span>}
+    </span>
+  );
+}
+
+function KeyLimitForm(props: {
+  item: ClientKey;
+  save: (limits: KeyLimits) => Promise<string | undefined>;
+  close: () => void;
+}) {
+  const { api } = useKit();
+  const accounts = useLoad("accounts", api.accounts);
+  const now = useNow();
+  const [draft, setDraft] = useState<LimitDraft>(() => draftOfKey(props.item));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    const limits = limitsOf(draft, Date.now());
+    if (busy || !limits) return;
+    setBusy(true);
+    setError(await props.save(limits));
+    setBusy(false);
+  };
+  return (
+    <form class="tools-new tool-key-limit-form" onSubmit={submit}>
+      <KeyLimitFields
+        draft={draft}
+        change={setDraft}
+        accounts={accounts.data?.accounts ?? []}
+        now={now}
+        endsAt={props.item.ends_at}
+        busy={busy}
+      />
+      <div class="actions">
+        <Button size="small" variant="primary" type="submit" busy={busy} disabled={!limitsReady(draft, now)}>
+          {t("save")}
+        </Button>
+        <Button size="small" onClick={props.close}>
+          {t("cancel")}
+        </Button>
+      </div>
+      {error && <Notice tone="danger">{error}</Notice>}
+    </form>
+  );
+}
 
 function KeyUse(props: { used?: number; top?: number }) {
   const share = props.used && props.top ? Math.max(0.04, props.used / props.top) : 0;
@@ -1444,6 +1530,7 @@ function HomeKeyRow(props: {
       <span class="tool-key-name">
         <span class="tool-key-label">{name.text}</span>
         {name.named && <span class="mono muted tool-key-masked">{props.item.masked}</span>}
+        <KeyLimitWords item={props.item} />
       </span>
       <KeyUse used={props.used} top={props.top} />
       <div class="tool-key-actions">
@@ -1452,6 +1539,11 @@ function HomeKeyRow(props: {
     </li>
   );
 }
+
+const sameKey = (a: ClientKey, b: ClientKey) =>
+  (a.label ?? "") === (b.label ?? "") &&
+  a.ends_at === b.ends_at &&
+  JSON.stringify(a.accounts) === JSON.stringify(b.accounts);
 
 function KeyRow(props: {
   item: ClientKey;
@@ -1473,6 +1565,7 @@ function KeyRow(props: {
   const name = toolKeyName(key, props.owners, p.id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [limiting, setLimiting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [draft, setDraft] = useState("");
@@ -1484,6 +1577,7 @@ function KeyRow(props: {
   const showItemRef = useRef<HTMLButtonElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const renameItemRef = useRef<HTMLButtonElement>(null);
+  const limitItemRef = useRef<HTMLButtonElement>(null);
   const deleteItemRef = useRef<HTMLButtonElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
@@ -1497,7 +1591,7 @@ function KeyRow(props: {
     Boolean(triggerRef.current?.contains(target) || menuList.current?.contains(target));
 
   const enabledMenuItems = (): HTMLButtonElement[] =>
-    [showItemRef.current, renameItemRef.current, deleteItemRef.current].filter(
+    [showItemRef.current, renameItemRef.current, limitItemRef.current, deleteItemRef.current].filter(
       (el): el is HTMLButtonElement => Boolean(el && !el.disabled),
     );
 
@@ -1553,11 +1647,11 @@ function KeyRow(props: {
   }, [renaming]);
 
   useLayoutEffect(() => {
-    if (!renaming && !confirming && returnFocus.current) {
+    if (!renaming && !limiting && !confirming && returnFocus.current) {
       returnFocus.current = false;
       triggerRef.current?.focus();
     }
-  }, [renaming, confirming]);
+  }, [renaming, limiting, confirming]);
 
   const guarded = <R,>(send: (ifMatch: string | undefined) => Promise<Reply<R>>, goneIsFine = false) =>
     sendOnVersion({
@@ -1567,7 +1661,7 @@ function KeyRow(props: {
         const r = await api.clientKeys();
         if (!r.body) return undefined;
         const now = r.body.keys.find((k) => k.id === key.id);
-        const unchanged = now === undefined ? goneIsFine : (now.label ?? "") === (key.label ?? "");
+        const unchanged = now === undefined ? goneIsFine : sameKey(now, key);
         return { etag: r.body.etag, unchanged };
       },
     });
@@ -1592,6 +1686,24 @@ function KeyRow(props: {
     returnFocus.current = true;
     setRenaming(false);
     props.onRenamed();
+  };
+
+  const limit = async (limits: KeyLimits): Promise<string | undefined> => {
+    const sent = await guarded((ifMatch) => api.limitClientKey(key.id, limits, ifMatch));
+    if (sent.kind === "changed") {
+      props.onStale();
+      return t("keyChanged");
+    }
+    if (sent.reply.status === 401) {
+      unauthorized();
+      return undefined;
+    }
+    const why = problem(sent.reply);
+    if (why) return t("limitFailed", { reason: p.text(why) });
+    returnFocus.current = true;
+    setLimiting(false);
+    props.onRenamed();
+    return undefined;
   };
 
   const show = async () => {
@@ -1664,10 +1776,11 @@ function KeyRow(props: {
       <span class="tool-key-name">
         <span class="tool-key-label">{name.text}</span>
         {name.named && <span class="mono muted tool-key-masked">{key.masked}</span>}
+        <KeyLimitWords item={key} />
       </span>
       <KeyUse used={props.used} top={props.top} />
       <div class="tool-key-actions">
-        {!renaming && !confirming && (
+        {!renaming && !limiting && !confirming && (
           <button
             ref={triggerRef}
             type="button"
@@ -1735,6 +1848,19 @@ function KeyRow(props: {
               </button>
             )}
             <button
+              ref={limitItemRef}
+              type="button"
+              role="menuitem"
+              class="tool-key-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                setConfirming(false);
+                setLimiting(true);
+              }}
+            >
+              {t(key.ended ? "extend" : "limits")}
+            </button>
+            <button
               ref={deleteItemRef}
               type="button"
               role="menuitem"
@@ -1773,6 +1899,16 @@ function KeyRow(props: {
             {t("cancel")}
           </Button>
         </div>
+      )}
+      {limiting && (
+        <KeyLimitForm
+          item={key}
+          save={limit}
+          close={() => {
+            returnFocus.current = true;
+            setLimiting(false);
+          }}
+        />
       )}
       {renaming && (
         <form class="tool-key-rename" onSubmit={rename}>

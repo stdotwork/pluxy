@@ -77,6 +77,9 @@ func (c *Core) moveAccountToHome(ctx context.Context, id string, start func(id, 
 		if err := deviceLocal(rec, s.Home.Address); err != nil {
 			return management.MoveToHomeReply{}, err
 		}
+		if err := c.homeKeepsRule(rec); err != nil {
+			return management.MoveToHomeReply{}, err
+		}
 	}
 	move := newMoveID()
 	if _, err := start(id, s.Home.CoreID, move); err != nil {
@@ -158,6 +161,24 @@ func deviceLocal(r cred.Record, homeAddress string) error {
 		})
 		if kind != elsewhere {
 			return why("setting "+name, host, kind, "")
+		}
+	}
+	return nil
+}
+
+func (c *Core) homeKeepsRule(r cred.Record) error {
+	names := slices.Concat(r.Account.OnlyFor, r.Account.NotFor)
+	if len(names) == 0 {
+		return nil
+	}
+	clearing := fmt.Sprintf("pluxy account set %s only_for=null not_for=null", r.ID)
+	if !c.node.HomeKeepsLimits() {
+		return fmt.Errorf("%w: account %q is kept for some tools or keys, which the home's pluxy is too old to follow: update pluxy on the home, or let every tool use the account (%s), then move it again", cred.ErrConflict, r.ID, clearing)
+	}
+	home := c.homeKeys().Client
+	for _, name := range names {
+		if !connectable(name) && !slices.ContainsFunc(home, func(k link.HomeKey) bool { return k.ID == name }) {
+			return fmt.Errorf("%w: account %q names the key %s of this computer in who may use it, which the home does not have: name tools instead, or let every tool use the account (%s), then move it again", cred.ErrConflict, r.ID, name, clearing)
 		}
 	}
 	return nil

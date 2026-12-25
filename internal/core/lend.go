@@ -322,6 +322,17 @@ func (l *lender) lease(ctx context.Context, rec cred.Record) (*protocol.Credenti
 	return g.Lease(ctx, protocol.Account{ID: rec.ID, Settings: a.Settings, Credential: &c, ProxyURL: a.ProxyURL, Headers: a.Headers, Timeouts: a.Timeouts})
 }
 
+func (l *lender) ruled() []string {
+	out := []string{}
+	for _, r := range l.c.creds.Records() {
+		if r.Home == "" && len(r.Account.OnlyFor)+len(r.Account.NotFor) > 0 {
+			out = append(out, r.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func (l *lender) publish() {
 	view := []management.LentAccount{}
 	out := make([]json.RawMessage, 0, len(l.loans))
@@ -371,6 +382,7 @@ func (l *lender) publish() {
 	if viewChanged {
 		l.c.publishLinkChange(management.EventDevicesChanged)
 	}
+	l.c.home.Ruled(l.ruled())
 	same := func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }
 	if l.sent != nil && slices.EqualFunc(out, l.sent, same) && slices.Equal(kept, l.kept) && slices.Equal(keys, l.keys) {
 		return

@@ -143,7 +143,7 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held 
 	if cancelledBeforeRouting(w, r, f, m) {
 		return
 	}
-	rr := routeRequest(r, req, raw)
+	rr := g.routeRequest(r, req, raw)
 	rr.Endpoint = true
 	rr.Once = notIdempotent(call.Method)
 	g.keepToGemini(&rr, "")

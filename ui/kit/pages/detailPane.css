@@ -412,4 +412,15 @@
       display: none;
     }
   }
+
+  .who-may-use {
+    display: grid;
+    gap: calc(var(--s) * 2);
+    justify-items: start;
+    min-width: 0;
+  }
+
+  .who-may-use .dpane-quiet {
+    max-width: 65ch;
+  }
 }

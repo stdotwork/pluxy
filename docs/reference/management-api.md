@@ -162,6 +162,19 @@ with `"only_here"` in `POST /accounts`, an import, `POST /setup/sign-ins/{from}/
 very sign-in a person chose, add `"only_if": {"sign_in", "home"}`, with the account's `sign_in` and the
 home's core ID.
 
+### Who may use an account
+
+`only_for` and `not_for` in `PATCH /accounts/{id}` each take a list of tool IDs (`codex`) and client key
+IDs, or `null`. An account has one or the other, so a patch that changes one for the other sends `null`
+for the first. An empty list, or a name that is neither a connectable tool nor a client key, is a 400.
+
+### Limits on a client key
+
+`POST /client-keys` and `PATCH /client-keys/{id}` take `ends_at`, an RFC 3339 time, and `accounts`, a list
+of account IDs. `null` takes either off. A new key's end cannot be in the past; to end a key now, patch
+`ends_at` to the present time. The key stays listed with `ended: true` and can be given a new end.
+`tools` on a key names the connected tools that send it.
+
 ### Account health
 
 `health` on an account says whether it can serve. The same words are the `state` in a
@@ -287,7 +300,7 @@ Served by `manageconfig.go`, `confighistory.go`, `managelistedkeys.go` and `trus
 | `GET`, `PUT /config`; `POST /config/validate` | The whole config file; check one without writing it |
 | `GET /config/history`, `/config/history/{id}`; `POST /config/history/{id}/restore` | Earlier versions |
 | `GET`, `PATCH /settings`; `GET /settings/schema` | Single settings |
-| `GET`, `POST /client-keys`; `PATCH`, `DELETE /client-keys/{id}`; `POST /client-keys/{id}/reveal` | Client keys. `/quota-keys` and `/agent-keys` work the same way |
+| `GET`, `POST /client-keys`; `PATCH`, `DELETE /client-keys/{id}`; `POST /client-keys/{id}/reveal` | Client keys, with `ends_at` and `accounts` ([below](#limits-on-a-client-key)). `/quota-keys` and `/agent-keys` work the same way, without those two |
 | `POST /management-key/rotate/stage`, then `…/commit` | A new management key. The old one works until the commit, so a lost reply locks nobody out; `POST /management-key/rotate` does both at once |
 | `POST /panel/codes`, `/panel/sign-in` | [Open the panel signed in](../internals/security.md#opening-the-panel-signed-in) |
 | `GET`, `POST /trusted-keys`; `DELETE /trusted-keys/{name}` | Keys trusted to vouch for packages |
@@ -314,7 +327,7 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 | Route | What it does |
 | --- | --- |
 | `GET /models`, `POST /models/refresh` | The models clients can ask for |
-| `GET /route?model=<name>` | The accounts a request would try now, in order, and why each other one is left out. Sends nothing |
+| `GET /route?model=<name>` | The accounts a request would try now, in order, and why each other one is left out. `key=<tool or key ID>` answers for that tool or client key, and `key` in the reply says which it was and whether it ended. Without it no account is left out for [who may use it](../user/accounts.md#who-may-use-an-account). Sends nothing |
 | `GET /routing/strategies` | Built-in and package strategies |
 | `GET /chains`; `PUT`, `DELETE /chains/{name}` | Fallback chains |
 | `GET /session-pins`; `PUT`, `DELETE /session-pins/{session}` | Session pins |

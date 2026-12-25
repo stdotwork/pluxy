@@ -1,0 +1,100 @@
+package server
+
+import (
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/sdk/llm"
+)
+
+const KeyEndedCode = "key_ended"
+
+type KeyLimit struct {
+	EndsAt   *time.Time `json:"ends_at,omitempty"`
+	Accounts *[]string  `json:"accounts,omitempty"`
+}
+
+func (l KeyLimit) Empty() bool { return l.EndsAt == nil && l.Accounts == nil }
+
+type KeyFacts struct {
+	ID    func(key string) string
+	Tools func(id string) []string
+}
+
+func (c *Config) UseKeyFacts(f KeyFacts) { c.facts = f }
+
+type heldKey struct {
+	ids        []string
+	tools      []string
+	own, homes KeyLimit
+}
+
+func (k heldKey) endsAt() *time.Time {
+	a, b := k.own.EndsAt, k.homes.EndsAt
+	if a == nil || b != nil && b.Before(*a) {
+		return b
+	}
+	return a
+}
+
+func (k heldKey) caller() route.Caller {
+	return route.Caller{Keys: k.ids, Tools: k.tools, Accounts: k.own.Accounts, HomeAccounts: k.homes.Accounts}
+}
+
+func (k *heldKey) addOwn(c *Config, id string) {
+	k.ids, k.own = append(k.ids, id), c.ClientKeyLimits[id]
+	if c.facts.Tools != nil {
+		k.tools = append(k.tools, c.facts.Tools(id)...)
+	}
+}
+
+func (k *heldKey) addShared(s SharedKey) {
+	k.ids, k.homes, k.tools = append(k.ids, s.ID), s.Limit, append(k.tools, s.Tools...)
+}
+
+func (c *Config) keyOf(token string) heldKey {
+	var k heldKey
+	if token == "" {
+		return k
+	}
+	if c.facts.ID != nil && c.matches(token, c.clientKeyDigests()) {
+		k.addOwn(c, c.facts.ID(token))
+	}
+	if s, ok := c.sharedClientKey(token); ok {
+		k.addShared(s)
+	}
+	return k
+}
+
+func (c *Config) keyEnded(token string, now time.Time) *llm.Error {
+	ends := c.keyOf(token).endsAt()
+	if ends == nil || now.Before(*ends) {
+		return nil
+	}
+	return &llm.Error{Code: llm.CodeAuth, Status: http.StatusUnauthorized, ProviderCode: KeyEndedCode,
+		Message: "this pluxy key ended on " + ends.Local().Format("2 January 2006, 15:04 MST") + ": whoever runs this pluxy can extend it or make a new one"}
+}
+
+func (c *Config) CallerOf(token string) route.Caller { return c.keyOf(token).caller() }
+
+func (c *Config) CallerWithKey(id string) (caller route.Caller, endsAt *time.Time, known bool) {
+	var k heldKey
+	if c.facts.ID != nil && slices.ContainsFunc(c.ClientKeys, func(key string) bool { return c.facts.ID(key) == id }) {
+		k.addOwn(c, id)
+	}
+	for _, s := range c.shared.Client() {
+		if s.ID == id {
+			k.addShared(s)
+		}
+	}
+	return k.caller(), k.endsAt(), len(k.ids) > 0
+}
+
+func (g *Generation) callerOf(r *http.Request) route.Caller {
+	if g.Config == nil {
+		return route.Caller{}
+	}
+	return g.Config.CallerOf(clientToken(r, true))
+}

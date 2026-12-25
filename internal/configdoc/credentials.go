@@ -14,6 +14,7 @@ func (d *Doc) DropCredentials() {
 	keys, management := d.clientKeys(), d.managementKeyPath()
 	d.Delete(keys...)
 	d.Delete(clientKeyLabels...)
+	d.Delete(clientKeyLimits...)
 	d.Delete(management...)
 	d.Delete(agentKeys...)
 	d.Delete(quotaKeys...)
@@ -33,6 +34,10 @@ func (d *Doc) CopyCredentials(from *Doc) error {
 		return err
 	}
 	labels, err := from.labelsInEffect()
+	if err != nil {
+		return err
+	}
+	limits, err := from.limitsInEffect()
 	if err != nil {
 		return err
 	}
@@ -66,6 +71,9 @@ func (d *Doc) CopyCredentials(from *Doc) error {
 		if err := d.Set(String(labels[id]), append(slices.Clone(clientKeyLabels), id)...); err != nil {
 			return err
 		}
+	}
+	if err := d.copyClientKeyLimits(limits); err != nil {
+		return err
 	}
 	if management != nil {
 		return d.Set(management, managementPath...)

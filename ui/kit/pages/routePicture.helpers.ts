@@ -20,6 +20,7 @@ export interface PictureBlock {
 export interface Picture {
   blocks: PictureBlock[];
   aside: RouteLeftOut[];
+  kept: RouteLeftOut[];
   ruled: RouteLeftOut[];
   notOffered: RouteLeftOut[];
   pool: Account[];
@@ -42,13 +43,16 @@ export function pictureOf(plan: RoutePlan, accounts: readonly Account[]): Pictur
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const priorityOf = (id: string) => byId.get(id)?.priority ?? 0;
   const aside: RouteLeftOut[] = [];
+  const kept: RouteLeftOut[] = [];
   const ruled: RouteLeftOut[] = [];
   const notOffered: RouteLeftOut[] = [];
   const resting: RouteLeftOut[] = [];
   for (const left of plan.left_out) {
     if (left.reason === "not_offered") notOffered.push(left);
     else if (left.reason === "other_pool") aside.push(left);
-    else if (isOutReason(left.reason) && left.reason !== "quota_only") resting.push(left);
+    else if (left.reason === "kept_for_others") {
+      if (!kept.some((k) => k.id === left.id)) kept.push(left);
+    } else if (isOutReason(left.reason) && left.reason !== "quota_only") resting.push(left);
     else ruled.push(left);
   }
   const ordered = !plan.account && !plan.session && falling(plan.order.filter((e) => (e.step ?? 1) === 1));
@@ -89,6 +93,7 @@ export function pictureOf(plan: RoutePlan, accounts: readonly Account[]): Pictur
   return {
     blocks,
     aside,
+    kept,
     ruled,
     notOffered,
     pool,
