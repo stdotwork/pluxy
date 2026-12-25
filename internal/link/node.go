@@ -365,7 +365,7 @@ func (n *Node) CanLink() error {
 func (n *Node) Status() management.LinkStatus {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	s := management.LinkStatus{State: management.LinkNone, CoreID: n.self.CoreID, Name: n.self.Name, Ended: n.ended}
+	s := management.LinkStatus{State: management.LinkNone, CoreID: n.self.CoreID, Name: n.self.Name, OS: n.self.OS, Ended: n.ended}
 	switch {
 	case n.link != nil:
 		s.Name = cmpOr(n.link.Name, s.Name)

@@ -261,7 +261,13 @@ export function DevicesPage() {
           </>
         )}
         {view && adding && (
-          <AddComputer devices={view.devices} reload={state.reload} close={() => setAdding(false)}>
+          <AddComputer
+            devices={view.devices}
+            rows={network?.providers.flatMap((n) => n.accounts) ?? []}
+            os={view.link.os}
+            reload={state.reload}
+            close={() => setAdding(false)}
+          >
             <RequestList requests={view.devices.requests} reload={state.reload} />
           </AddComputer>
         )}
@@ -399,7 +405,11 @@ function LinkingGroup(props: { devices: DevicesReply; reload: () => void }) {
               {codes.length > 0 ? t("stopWithCodes", { count: codes.length }) : t("stop")}
             </Button>
           </div>
-          {codes.length > 0 ? <WithoutCode address={address} /> : <LinkHowTo address={address} />}
+          {codes.length > 0 ? (
+            <WithoutCode address={address} reload={props.reload} />
+          ) : (
+            <LinkHowTo address={address} reload={props.reload} />
+          )}
           {error && <Notice tone="danger">{error}</Notice>}
         </div>
       )}

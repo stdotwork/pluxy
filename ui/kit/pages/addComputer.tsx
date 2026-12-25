@@ -1,44 +1,57 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type {
-  Device,
-  DevicesReply,
-  HomeAddress,
-  JoinCode,
-  JoinCodeAsk,
-  NetworkNote,
-  NoAddressWhy,
-} from "../api/devices";
+import type { Device, DevicesReply, HomeAddress, JoinCode, JoinCodeAsk } from "../api/devices";
 import { Button, SegmentedControl } from "../base";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, Time, useKit } from "../ui";
+import { CommandLine } from "./commandLine";
 import { ConfigDialog } from "./configDialog";
-import { CopyButton } from "./copyButton";
 import {
   approvedSince,
   codeProgress,
   joinCommand,
+  type LentRow,
   type LinkAddress,
   linkAddress,
   linkCommand,
   pageAddress,
 } from "./devices.helpers";
+import { LinkedComputer } from "./linkedComputer";
+import { ReachChoice, TailscaleChoice } from "./reachChoice";
 
 const t = strings("addComputer", {
   title: "Add a computer",
-  run: "On the other computer, run this. Or paste it into its pluxy, in Devices, Link to a home.",
-  copyCommand: "Copy the command",
+  run: "On the other computer, open its pluxy, choose Devices, then Link to a home, and paste this. Or run it in a terminal there.",
+  onNetwork: "That computer has to be on the same network as this one.",
+  onTailnet: "That computer has to run Tailscale, signed in to the same account as here.",
+  onEither:
+    "That computer has to be on the same network as this one, or run Tailscale signed in to the same account.",
+  waiting: "Waiting for it to join…",
+  closeKeeps: "You can close this: the code keeps working.",
   code: {
     one: "This join code links one computer and ends {time}.",
     other: "This join code links {count} computers and ends {time}. {joined} joined.",
   },
   once: "Treat it like a password: pluxy cannot show it again.",
-  needsPluxy:
-    "That computer needs pluxy first. There is no download yet, so set it up there the way you did here.",
+  noPluxy: "It has no pluxy yet",
+  noPluxyHow:
+    "Set pluxy up there first, the way you did here: there is no download yet. You can skip adding accounts there, because this pluxy lends it yours.",
+  trouble: "It does not work",
+  noAnswer: "It says your home does not answer",
+  noAnswerHow: "A firewall on this computer may block pluxy. Let port {port} through:",
+  firewallUfw: "Ubuntu, Debian and others with ufw",
+  firewallCmd: "Fedora and others with firewalld",
+  firewallMac: "Open System Settings, Network, Firewall, and allow pluxy to take incoming connections.",
+  firewallWindows:
+    "Open Windows Security, Firewall & network protection, Allow an app through firewall, and allow pluxy on private networks.",
+  otherNetworkHow: "Connect both computers to the same Wi-Fi or router, and not to its guest network.",
+  otherNetworkTailnet: "Or connect them through Tailscale, which works from anywhere:",
+  codeOver: "It says the code ran out or is used up",
+  codeOverHow: "A code works once, and only until it ends.",
+  newCode: "Make another code",
   withoutCode: "Link without a join code",
   asksHere: "It then asks here, and you approve it.",
   making: "Making the command…",
-  linked: { one: "{names} is linked.", other: "{names} are linked." },
   another: "Add another",
   ended: {
     one: "This join code has ended. No computer joined.",
@@ -65,27 +78,15 @@ const t = strings("addComputer", {
   month: "30 days",
   make: "Make the command",
   back: "Back",
-  ownAddress: "Or an address that leads to this pluxy, such as a reverse proxy's",
+  ownAddress: "An address that leads to this pluxy",
   ownAddressPlaceholder: "https://pluxy.example.com",
   needsAddress: "Give the address other computers reach this pluxy at.",
+  otherWay: "Another way, such as a reverse proxy",
   onDevice: "On the device, run:",
   addressChoice: "Address of this computer",
   tailnet: "Tailnet",
   homeNetwork: "Home network",
   otherNetwork: "Other",
-  local: "This pluxy only listens on this computer. Other computers cannot link directly.",
-  localHow: "Turn on {network}, or share it on your tailnet from {sharing}. Then come back here.",
-  needsHttps:
-    "This computer's addresses are not on a home network or a tailnet, and a device links to those only over https.",
-  needsHttpsHow: "Turn on Use HTTPS in {network}, then come back here.",
-  needsHttpsNoNetwork:
-    "This computer's addresses are not on a home network, so a device links to them over plain http only through a network that encrypts them.",
-  noteFix: "To fix: {fix}.",
-  noAddress: "This computer has no network address a device could reach this pluxy at.",
-  noAddressHow: "Connect it to a network, or check {network}.",
-  network: "Network settings",
-  openToOthers: "Open to other computers",
-  remoteAccess: "Remote access",
 });
 
 const MOST_COMPUTERS = 1000;
@@ -99,7 +100,7 @@ const LASTS = [
 type Lasts = (typeof LASTS)[number][0];
 
 const FIRST_CONTROL = {
-  making: "input, .actions button",
+  making: ".reach-choice button, .reach-choice a, .actions button",
   several: "input",
   command: '[data-part="copy-button"]',
   linked: ".actions button",
@@ -137,6 +138,8 @@ function stepOf(
 
 export function AddComputer(props: {
   devices: DevicesReply;
+  rows: readonly LentRow[];
+  os?: string;
   reload: () => void;
   close: () => void;
   children?: ComponentChildren;
@@ -175,6 +178,11 @@ export function AddComputer(props: {
     reload();
   };
 
+  const renew = async () => {
+    if (made) await api.revokeJoinCode(made.code.id);
+    await make();
+  };
+
   useEffect(() => {
     if (address.kind !== "closed" && !made && !busy) void make();
   }, [address.kind]);
@@ -210,9 +218,16 @@ export function AddComputer(props: {
     switch (step.kind) {
       case "making":
         return address.kind === "closed" ? (
-          <OwnAddress address={own} change={setOwn} busy={busy} error={error} make={make} close={close}>
-            <NoAddress why={address.why} note={address.note} />
-          </OwnAddress>
+          <>
+            <ReachChoice why={address.why} note={address.note} reload={reload} />
+            <details class="devices-report">
+              <summary>{t("otherWay")}</summary>
+              <OwnAddress address={own} change={setOwn} busy={busy} error={error} make={make} />
+            </details>
+            <div class="actions">
+              <Button onClick={close}>{t("close")}</Button>
+            </div>
+          </>
         ) : (
           <Making error={error} busy={busy} make={make} close={close} />
         );
@@ -223,20 +238,23 @@ export function AddComputer(props: {
           <Command
             made={step.made}
             joined={step.joined}
-            address={devices.linking.open ? address : undefined}
+            address={address}
+            asking={devices.linking.open}
+            os={props.os}
             several={() => setSeveral(true)}
+            renew={renew}
+            busy={busy}
+            error={error}
+            reload={reload}
             close={close}
           />
         );
       case "linked":
         return (
           <>
-            <p role="status">
-              {t("linked", {
-                count: step.devices.length,
-                names: step.devices.map((d) => d.name).join(", "),
-              })}
-            </p>
+            {step.devices.map((d) => (
+              <LinkedComputer key={d.id} device={d} rows={props.rows} reload={reload} />
+            ))}
             {error && <Notice tone="danger">{error}</Notice>}
             <div class="actions">
               <Button variant="primary" onClick={close}>
@@ -303,38 +321,120 @@ function Making(props: { error?: string; busy: boolean; make: () => Promise<void
   );
 }
 
+const whereToBe = (address: LinkAddress) => {
+  const kinds = address.kind === "listed" ? address.addresses.map((a) => a.kind) : [];
+  const [lan, tailnet] = [kinds.includes("home"), kinds.includes("tailnet")];
+  if (kinds.includes("other")) return undefined;
+  return lan && tailnet ? "onEither" : lan ? "onNetwork" : tailnet ? "onTailnet" : undefined;
+};
+
 function Command(props: {
   made: Made;
   joined: number;
-  address?: LinkAddress;
+  address: LinkAddress;
+  asking: boolean;
+  os?: string;
   several: () => void;
+  renew: () => Promise<void>;
+  busy: boolean;
+  error?: string;
+  reload: () => void;
   close: () => void;
 }) {
   const { code, command } = props.made;
+  const { address } = props;
   const one = code.computers === 1;
+  const where = whereToBe(address);
   return (
     <>
       <p>{t("run")}</p>
       <CommandLine command={command} />
+      {where && <p>{t(where)}</p>}
       <p class="devices-muted">
         {rich(t("code", { count: code.computers, joined: props.joined }), {
           time: <Time value={code.expires_at} />,
         })}{" "}
         {t("once")}
       </p>
-      <p class="devices-muted">{t("needsPluxy")}</p>
-      {one && props.address && props.address.kind !== "closed" && <WithoutCode address={props.address} />}
+      <p class="devices-waiting" role="status">
+        <span class="joined-wait" aria-hidden="true" />
+        {t("waiting")}
+      </p>
+      <div class="devices-helps">
+        <details class="devices-report">
+          <summary>{t("noPluxy")}</summary>
+          <p>{t("noPluxyHow")}</p>
+        </details>
+        <Trouble address={address} os={props.os} renew={props.renew} busy={props.busy} />
+        {one && props.asking && address.kind !== "closed" && (
+          <WithoutCode address={address} reload={props.reload} />
+        )}
+      </div>
+      {props.error && <Notice tone="danger">{props.error}</Notice>}
       <div class="actions">
-        <Button variant="primary" onClick={props.close}>
-          {t("done")}
-        </Button>
+        <Button onClick={props.close}>{t("close")}</Button>
         {one && (
           <Button variant="ghost" onClick={props.several}>
             {t("several")}
           </Button>
         )}
+        <span class="devices-muted">{t("closeKeeps")}</span>
       </div>
     </>
+  );
+}
+
+function Firewall(props: { os?: string; port: number }) {
+  if (props.os === "darwin") return <p>{t("firewallMac")}</p>;
+  if (props.os === "windows") return <p>{t("firewallWindows")}</p>;
+  return (
+    <>
+      <p class="devices-muted">{t("firewallUfw")}</p>
+      <CommandLine command={`sudo ufw allow ${props.port}/tcp`} />
+      <p class="devices-muted">{t("firewallCmd")}</p>
+      <CommandLine
+        command={`sudo firewall-cmd --permanent --add-port=${props.port}/tcp && sudo firewall-cmd --reload`}
+      />
+    </>
+  );
+}
+
+function Trouble(props: { address: LinkAddress; os?: string; renew: () => Promise<void>; busy: boolean }) {
+  const listed = props.address.kind === "listed" ? props.address.addresses : [];
+  const local = listed.find((a) => a.kind === "home");
+  const port = Number(local && new URL(local.url).port) || 7589;
+  return (
+    <details class="devices-report devices-trouble">
+      <summary>{t("trouble")}</summary>
+      {local && (
+        <section>
+          <h3>{t("noAnswer")}</h3>
+          <p>{t("noAnswerHow", { port })}</p>
+          <Firewall os={props.os} port={port} />
+        </section>
+      )}
+      {listed.length > 0 && (
+        <section>
+          <h3>{t("otherNetwork")}</h3>
+          {local && <p>{t("otherNetworkHow")}</p>}
+          {listed.some((a) => a.kind === "tailnet") ? (
+            <p>{t("onTailnet")}</p>
+          ) : (
+            <>
+              <p>{t("otherNetworkTailnet")}</p>
+              <TailscaleChoice reload={() => void props.renew()} />
+            </>
+          )}
+        </section>
+      )}
+      <section>
+        <h3>{t("codeOver")}</h3>
+        <p>{t("codeOverHow")}</p>
+        <Button size="small" busy={props.busy} onClick={() => props.renew()}>
+          {t("newCode")}
+        </Button>
+      </section>
+    </details>
   );
 }
 
@@ -424,8 +524,6 @@ function OwnAddress(props: {
   busy: boolean;
   error?: string;
   make: () => Promise<void>;
-  close: () => void;
-  children: ComponentChildren;
 }) {
   const [missing, setMissing] = useState(false);
   const submit = async (e: Event) => {
@@ -435,7 +533,6 @@ function OwnAddress(props: {
   };
   return (
     <form class="devices-add-form" onSubmit={submit}>
-      {props.children}
       <label class="field" data-part="field">
         <span class="label">{t("ownAddress")}</span>
         <input
@@ -454,7 +551,6 @@ function OwnAddress(props: {
         <Button type="submit" busy={props.busy}>
           {t("make")}
         </Button>
-        <Button onClick={props.close}>{t("close")}</Button>
       </div>
     </form>
   );
@@ -462,15 +558,6 @@ function OwnAddress(props: {
 
 export const kindName = (kind: HomeAddress["kind"]): string =>
   kind === "tailnet" ? t("tailnet") : kind === "home" ? t("homeNetwork") : t("otherNetwork");
-
-export function CommandLine(props: { command: string }) {
-  return (
-    <div class="devices-command-line">
-      <code class="mono">{props.command}</code>
-      <CopyButton value={props.command} name={t("copyCommand")} />
-    </div>
-  );
-}
 
 function ListedCommand(props: { addresses: readonly HomeAddress[] }) {
   const [chosen, setChosen] = useState(props.addresses[0]?.url);
@@ -495,7 +582,7 @@ function ListedCommand(props: { addresses: readonly HomeAddress[] }) {
   );
 }
 
-export function LinkHowTo(props: { address: LinkAddress }) {
+export function LinkHowTo(props: { address: LinkAddress; reload: () => void }) {
   const a = props.address;
   switch (a.kind) {
     case "listed":
@@ -508,7 +595,7 @@ export function LinkHowTo(props: { address: LinkAddress }) {
         </div>
       );
     case "closed":
-      return <NoAddress why={a.why} note={a.note} />;
+      return <ReachChoice why={a.why} note={a.note} reload={props.reload} />;
     default: {
       const _exhaustive: never = a;
       return _exhaustive;
@@ -516,58 +603,12 @@ export function LinkHowTo(props: { address: LinkAddress }) {
   }
 }
 
-export function WithoutCode(props: { address: LinkAddress }) {
+export function WithoutCode(props: { address: LinkAddress; reload: () => void }) {
   return (
     <details class="devices-report">
       <summary>{t("withoutCode")}</summary>
-      <LinkHowTo address={props.address} />
+      <LinkHowTo address={props.address} reload={props.reload} />
       <p class="devices-muted devices-how">{t("asksHere")}</p>
     </details>
   );
-}
-
-function NoAddress(props: { why: NoAddressWhy; note?: NetworkNote }) {
-  const network = <a href="#/settings/network">{t("network")}</a>;
-  switch (props.why) {
-    case "loopback":
-      return (
-        <Notice tone="warn">
-          <p>{t("local")}</p>
-          <p>
-            {rich(t("localHow"), {
-              network: <a href="#/settings/network">{t("openToOthers")}</a>,
-              sharing: <a href="#/settings/remote">{t("remoteAccess")}</a>,
-            })}
-          </p>
-        </Notice>
-      );
-    case "needs_https":
-      if (props.note) {
-        return (
-          <Notice tone="warn">
-            <p>{t("needsHttpsNoNetwork")}</p>
-            <p>{props.note.message}</p>
-            {props.note.fix && <p>{t("noteFix", { fix: props.note.fix })}</p>}
-            <p>{rich(t("needsHttpsHow"), { network })}</p>
-          </Notice>
-        );
-      }
-      return (
-        <Notice tone="warn">
-          <p>{t("needsHttps")}</p>
-          <p>{rich(t("needsHttpsHow"), { network })}</p>
-        </Notice>
-      );
-    case "no_address":
-      return (
-        <Notice tone="warn">
-          <p>{t("noAddress")}</p>
-          <p>{rich(t("noAddressHow"), { network })}</p>
-        </Notice>
-      );
-    default: {
-      const _exhaustive: never = props.why;
-      return _exhaustive;
-    }
-  }
 }

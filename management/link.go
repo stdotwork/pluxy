@@ -380,6 +380,7 @@ type LinkStatus struct {
 	State      string       `json:"state"`
 	CoreID     string       `json:"core_id"`
 	Name       string       `json:"name"`
+	OS         string       `json:"os,omitempty"`
 	Home       *LinkHome    `json:"home,omitempty"`
 	Match      string       `json:"match,omitempty"`
 	ExpiresAt  *time.Time   `json:"expires_at,omitempty"`

@@ -86,6 +86,14 @@ const t = strings("deviceLink", {
   needsHttps: "That address is not on your home network. Use your home's https:// address or a join code.",
   notAHome: "What answered at that address is not a pluxy home. Check the address.",
   wentWrong: "A problem in this pluxy stopped the link.",
+  homeNotRunning:
+    "Your home's computer answers, but pluxy on it does not. Check that pluxy runs there, then try again.",
+  homeBlocked:
+    "Your home does not answer, though this computer is on its network. Most likely a firewall there blocks pluxy, or it is asleep. On your home, choose Add a computer, then It does not work, to see how to let pluxy through.",
+  homeOff:
+    "Your home's computer is not on this network now. Check that it is on. If it is, this network keeps its computers apart, as guest networks do: use Tailscale on both.",
+  homeElsewhere:
+    "This computer is not on your home's network. Connect both to the same one, or use Tailscale on both and make another join code.",
   codeUnreachable:
     "Your home did not answer at any address in this join code. Check that it runs and that this computer can reach it.",
   details: "Details",
@@ -200,6 +208,14 @@ function explained(error: { code?: string; message: string }, joins: boolean): L
       return { text: t("askerLeft") };
     case "home_unreachable":
       return { text: t(joins ? "codeUnreachable" : "unreachable"), details: message };
+    case "home_not_running":
+      return { text: t("homeNotRunning"), details: message };
+    case "home_blocked":
+      return { text: t("homeBlocked"), details: message };
+    case "home_off":
+      return { text: t("homeOff"), details: message };
+    case "home_elsewhere":
+      return { text: t("homeElsewhere"), details: message };
     case "home_refused":
       if (message.startsWith(HOME_SAYS)) break;
       return { text: t("notAHome"), details: message };

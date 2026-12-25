@@ -9,7 +9,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { clockText } from "../time";
 import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
-import { CommandLine } from "./addComputer";
+import { CommandLine } from "./commandLine";
 import { type Computer, flowsOf, isOwnRow, type Network, type ProviderNode, toolsOf } from "./computers";
 import { MissingProviders } from "./deviceProviders";
 import type { LentRow } from "./devices.helpers";

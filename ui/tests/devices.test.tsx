@@ -18,6 +18,7 @@ import {
   type LinkStatus,
   type NoAddressWhy,
 } from "../kit/api";
+import type { NetworkMethod } from "../kit/api/network";
 import type { Gate } from "../kit/api/packages";
 import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
@@ -166,6 +167,9 @@ function world(opts: {
   traffic?: ComputersTraffic;
   taken?: string;
   limitKeys?: LentKey[];
+  tailscale?: NetworkMethod;
+  shareError?: { code: string; message: string; fix?: string };
+  listensLater?: boolean;
 }) {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: opts.hash ?? "" } });
   Object.defineProperty(globalThis, "history", {
@@ -180,6 +184,7 @@ function world(opts: {
   let made = 0;
   const prefs = new Map<string, string>();
   const state = { devices: opts.devices, link: opts.link ?? none };
+  const answer = { shareError: opts.shareError };
   const stream: { on?: (e: CoreEvent) => void } = {};
   const reply = <T,>(status: number, body?: unknown) => ({ status, body }) as Reply<T>;
   const host: Host = {
@@ -198,6 +203,21 @@ function world(opts: {
             : { ...d, limited_to: change.limited_to ?? undefined };
         state.devices = { ...state.devices, devices: state.devices.devices.map(next) };
         return reply<T>(200, { device: state.devices.devices[0], keys: opts.limitKeys });
+      }
+      if (method === "GET" && path === "/network" && opts.tailscale)
+        return reply<T>(200, { methods: [opts.tailscale] });
+      if (method === "GET" && path === "/settings")
+        return reply<T>(200, { listen: "127.0.0.1:7589", hash: "h1" });
+      if (method === "PATCH" && path === "/settings") {
+        if (opts.listensLater) return reply<T>(200, { listen_after_restart: "0.0.0.0:7589" });
+        state.devices = { ...state.devices, ...standalone(), why: undefined };
+        return reply<T>(200, { listen: "0.0.0.0:7589" });
+      }
+      if (method === "POST" && path === "/network/tailscale/share") {
+        if (answer.shareError) return { status: 409, error: answer.shareError } as Reply<T>;
+        const addresses = [{ url: "https://server.tail1.ts.net", kind: "tailnet" as const }];
+        state.devices = { ...state.devices, addresses, reachable: true, why: undefined };
+        return reply<T>(200, opts.tailscale);
       }
       if (method === "GET" && path === "/link/homes") {
         if (typeof opts.nearby === "function") return (await opts.nearby()) as Reply<T>;
@@ -348,6 +368,7 @@ function world(opts: {
   return {
     calls,
     state,
+    answer,
     prefs,
     mount,
     mountTree,
@@ -448,7 +469,9 @@ test("standalone offers both choices; adding a computer shows one command with a
   expect(dialog).toContain(`pluxy link ${JOIN}1`);
   expect(dialog).toContain("This join code links one computer and ends in 9m.");
   expect(dialog).toContain("pluxy cannot show it again");
-  expect(dialog).toContain("That computer needs pluxy first.");
+  expect(dialog).toContain("on the same network as this one, or run Tailscale signed in to the same account");
+  expect(dialog).toContain("It has no pluxy yet");
+  expect(dialog).toContain("Waiting for it to join…");
   expect(parts(parts(m.root, "dialog")[0] as FakeNode, "copy-button").length).toBeGreaterThan(0);
   expect(
     all(m.root, "input").some((i) => i.attributes.some((a) => a.name === "type" && a.value === "number")),
@@ -460,7 +483,7 @@ test("a join code is gone from the page once the dialog closes, and is kept nowh
   const m = await w.mount();
   await w.click(add(m.root));
   expect(m.text()).toContain(JOIN);
-  await w.click(button(m.root, "Done"));
+  await w.click(button(parts(m.root, "dialog")[0] as FakeNode, "Close"));
   expect(m.text()).not.toContain(JOIN);
   expect(m.text()).toContain("Join code for one computer");
   expect(m.text()).toContain("Not used yet");
@@ -689,6 +712,16 @@ test("a failed try is explained plainly, with only a technical reason kept in De
       "dial tcp: refused",
     ],
     [
+      { join_code: true, code: "home_blocked", error: "no answer came in time" },
+      "Linking failed 5m ago: Your home does not answer, though this computer is on its network.",
+      "no answer came in time",
+    ],
+    [
+      { address: at, code: "home_elsewhere", error: "no answer came in time" },
+      `Linking to ${at} failed 5m ago: This computer is not on your home's network.`,
+      "no answer came in time",
+    ],
+    [
       { code: "home_unreachable", error: "the home cannot be reached: no computer has that name" },
       "Linking failed 5m ago: Nothing answered at that address.",
       "no computer has that name",
@@ -784,7 +817,7 @@ test("a pluxy no other computer reaches makes no code until it has an address th
   });
   const m = await w.mount();
   await w.click(add(m.root));
-  expect(inDialog(m.root)).toContain("only listens on this computer");
+  expect(inDialog(m.root)).toContain("Other computers cannot reach this pluxy yet.");
   expect(posts(w, "/devices/codes")).toHaveLength(0);
   const form = all(parts(m.root, "dialog")[0] as FakeNode, "form")[0] as FakeNode;
   await w.submit(form);
@@ -793,6 +826,97 @@ test("a pluxy no other computer reaches makes no code until it has an address th
   await w.submit(form);
   expect(posts(w, "/devices/codes")).toEqual([{ address: "https://pluxy.example.com" }]);
   expect(inDialog(m.root)).toContain(`pluxy link ${JOIN}1`);
+});
+
+const tailscale = (state: string, detail = {}): NetworkMethod => ({
+  id: "tailscale",
+  label: "Tailscale",
+  state,
+  notes: [],
+  addresses: [],
+  peers: [],
+  detail,
+});
+const closed = (): DevicesReply => ({ ...standalone(), ...closedHome("loopback") });
+const atHere = "http://127.0.0.1:7589";
+
+test("a pluxy nobody reaches opens to the home network from the same dialog, then makes the code", async () => {
+  const w = world({ devices: closed(), address: atHere, tailscale: tailscale("not_installed") });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  expect(inDialog(m.root)).toContain("Install Tailscale on this computer and sign in.");
+  await w.click(button(m.root, "Use the home network"));
+  await settle();
+  expect(w.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+    { listen: "0.0.0.0:7589", base_hash: "h1" },
+  ]);
+  expect(inDialog(m.root)).toContain(`pluxy link ${JOIN}1`);
+});
+
+test("a pluxy that listens on the network only after a restart says so", async () => {
+  const w = world({ devices: closed(), address: atHere, listensLater: true });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  await w.click(button(m.root, "Use the home network"));
+  expect(inDialog(m.root)).toContain("pluxy listens on the network once it restarts");
+  expect(posts(w, "/devices/codes")).toHaveLength(0);
+});
+
+test("Tailscale shares it from the same dialog, and says what it lacks when it cannot", async () => {
+  const w = world({
+    devices: closed(),
+    address: atHere,
+    tailscale: tailscale("running"),
+    shareError: { code: "https_off", message: "this tailnet has no certificates", fix: "turn on HTTPS" },
+  });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  await w.click(button(m.root, "Share through Tailscale"));
+  expect(inDialog(m.root)).toContain("this tailnet has no certificates To fix: turn on HTTPS.");
+  w.answer.shareError = undefined;
+  await w.click(button(m.root, "Share through Tailscale"));
+  expect(inDialog(m.root)).toContain(`pluxy link ${JOIN}1`);
+  expect(inDialog(m.root)).toContain("That computer has to run Tailscale, signed in to the same account");
+});
+
+test("signing in to Tailscale is one link", async () => {
+  const w = world({
+    devices: closed(),
+    address: atHere,
+    tailscale: tailscale("logged_out", { login_url: "https://login.tailscale.com/a/1" }),
+  });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  const link = all(m.root, "a").find((a) => a.textContent === "Sign in to Tailscale") as FakeNode;
+  expect(attr(link, "href")).toBe("https://login.tailscale.com/a/1");
+});
+
+test("a computer that joined says what it can use, what it kept and what is still being added", async () => {
+  const w = world({
+    devices: { ...standalone(), accounts: [{ id: "acc-1", lent: true }] },
+    accounts: [codexAccount],
+  });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  const joined: Device = {
+    ...laptop,
+    code: "made1",
+    missing_providers: ["pluxy/codex"],
+    providers: [{ id: "pluxy/codex", state: "installing" }],
+    status: {
+      reported_at: EARLIER,
+      packages: [],
+      accounts: [{ id: "own", name: "Personal", source: "login", state: "active" }],
+    },
+  };
+  w.state.devices = { ...w.state.devices, devices: [joined], codes: [] };
+  await w.emit("devices.changed");
+  const text = inDialog(m.root);
+  expect(text).toContain("work laptop is linked.");
+  expect(text).toContain("It can use one account of this pluxy:");
+  expect(text).toContain("One account was on it already and stays there: Personal.");
+  expect(text).toContain("work laptop is adding the provider its accounts need.");
+  expect(text).toContain("connect its coding tools");
 });
 
 test("join codes still good are listed with a way to revoke, and closing linking says it ends them", async () => {
@@ -903,27 +1027,22 @@ test("address tabs name the port unless it is the scheme's default, so two addre
   expect(m.text()).toContain("pluxy link http://homebox.tail.lab:80");
 });
 
-test("a home that only listens on this computer warns and points to Network and Remote access, and a core behind a proxy keeps the address the page reached", async () => {
+test("a home that only listens on this computer offers the ways in where it says so, and a core behind a proxy keeps the address the page reached", async () => {
   const w = world({
     devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
     address: "http://127.0.0.1:7589",
   });
   const m = await w.mount();
-  expect(m.text()).toContain("only listens on this computer");
+  expect(m.text()).toContain("Other computers cannot reach this pluxy yet.");
   expect(m.text()).not.toContain("pluxy link http");
-  const hrefOf = (name: string) =>
-    all(m.root, "a")
-      .find((a) => a.textContent === name)
-      ?.attributes.find((a) => a.name === "href")?.value;
-  expect(hrefOf("Open to other computers")).toBe("#/settings/network");
-  expect(hrefOf("Remote access")).toBe("#/settings/remote");
+  expect(button(m.root, "Use the home network")).toBeDefined();
   const proxied = world({
     devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
     address: "https://pluxy.example.com",
   });
   const p = await proxied.mount();
   expect(p.text()).toContain("pluxy link https://pluxy.example.com");
-  expect(p.text()).not.toContain("only listens on this computer");
+  expect(p.text()).not.toContain("Other computers cannot reach this pluxy yet.");
 });
 
 test("a home whose addresses a device would refuse over plain http says to use https", async () => {
@@ -932,7 +1051,7 @@ test("a home whose addresses a device would refuse over plain http says to use h
     address: "http://127.0.0.1:7589",
   });
   const m = await w.mount();
-  expect(m.text()).toContain("only over https");
+  expect(m.text()).toContain("only over HTTPS");
   expect(m.text()).not.toContain("pluxy link http");
 });
 
@@ -1341,9 +1460,6 @@ test("a home whose addresses need https says Tailscale's userspace networking is
     address: "http://127.0.0.1:7589",
   });
   const m = await w.mount();
-  expect(m.text()).toContain(
-    "not on a home network, so a device links to them over plain http only through a network that encrypts them",
-  );
   expect(m.text()).toContain("Tailscale here runs in userspace networking");
   expect(m.text()).toContain("To fix: make core listen on 127.0.0.1 or on every address.");
   expect(m.text()).not.toContain("or a tailnet");

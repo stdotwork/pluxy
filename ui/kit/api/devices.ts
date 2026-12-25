@@ -236,6 +236,7 @@ export interface LinkStatus {
   state: LinkState;
   core_id: string;
   name: string;
+  os?: string;
   home?: LinkHome;
   match?: string;
   expires_at?: string;
