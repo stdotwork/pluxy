@@ -178,7 +178,12 @@ Core checks once a day whether a new release is out and logs it. It installs not
 the check off with `pluxy settings set update.check=false`.
 
 Running `install.sh` again also updates: it swaps in the new version in one step and keeps no earlier
-version. If pluxy runs as a service, restart it afterwards with `pluxy service restart`.
+version. If pluxy runs as a service, restart it afterwards with `pluxy service restart`. Run one
+installer at a time.
+
+An installer stopped during the swap puts the earlier version back, or prints where it is. After a
+forced kill, the earlier version may be in `.pluxy-core.XXXXXX/previous` beside `pluxy-core`, with
+other characters for the `X`s. When `pluxy-core` is gone, move that `previous` folder to its place.
 
 ## Uninstall pluxy
 
@@ -190,7 +195,9 @@ It lists what it will do and asks first. In order, it stops sharing core on your
 coding tool's settings back as they were, removes the extensions, stops pluxy and removes its
 background service, deletes the config, sign-ins, usage and logs, and removes the program and link
 `install.sh` placed. Before deleting your data it asks again; `--keep-data` keeps it for a later
-install. If a step fails, it stops there and says what to do; run it again afterwards.
+install. If a step fails, it stops there and says what to do; run it again afterwards. Agent tools it
+cannot take out of a coding tool's file do not stop it: it lists the file and how to take them out by
+hand.
 
 On Windows it removes `previous` and leaves the unpacked folder for you to delete. It never removes
 the desktop app or the core the app runs.

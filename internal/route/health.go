@@ -16,6 +16,7 @@ type Health struct {
 	NextCheck *time.Time `json:"next_check,omitempty"`
 	Failures  *Failures  `json:"failures,omitempty"`
 	Action    string     `json:"action,omitempty"`
+	Model     string     `json:"model,omitempty"`
 }
 
 const (
@@ -144,7 +145,7 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 			if !b.running(now) || i == kindIndex(blockRateLimit) && !reset.IsZero() {
 				continue
 			}
-			if b.reason != nil && b.reason.Code == llm.CodeNotFound {
+			if k.kind == scopeModel && lacksModel(b.reason) {
 				if missing == nil || before(b, k, i, missing, missingKey, i) {
 					missing, missingKey = b, k
 				}
@@ -168,9 +169,11 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if top == nil {
 		out := Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
 		if !limitReset.IsZero() && out.Failures == nil {
+			out.Model = limited
 			out.Why, out.Source, out.Until, out.Action = "model "+limited+": "+limitWhy, SourceProvider, &limitReset, ActionWait
 		} else if missing != nil && out.Failures == nil {
 			until := missing.until
+			out.Model = missingKey.model
 			out.Why, out.Source, out.Until, out.Action = blockWhy(missing, missingKey, kindIndex(blockCooldown)), cmp.Or(missing.source, SourceBackoff), &until, ActionWait
 		}
 		return out
@@ -186,6 +189,10 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 		out.NextCheck = &check
 	}
 	return out
+}
+
+func lacksModel(e *llm.Error) bool {
+	return e != nil && (e.Code == llm.CodeNotFound || e.Code == llm.CodePermission)
 }
 
 func before(b *block, k scopeKey, i int, c *block, l scopeKey, j int) bool {
