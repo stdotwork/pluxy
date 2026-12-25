@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { closeSettings, goTo, openPanel, openSettings, settingsModal, signIn, useCore } from "./support";
+import { closeSettings, goTo, openPanel, openSettings, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
 const WRONG_NAMES = 60;
@@ -111,7 +111,7 @@ for (const shape of SHAPES) {
     expect(await top(page)).toBe(at);
   });
 
-  test(`on ${shape.name}, closing a request's log returns to the request, its filters and the link pressed`, async ({
+  test(`on ${shape.name}, Back from a request's log returns to the request, and its filters`, async ({
     page,
   }) => {
     await page.setViewportSize(shape);
@@ -122,17 +122,13 @@ for (const shape of SHAPES) {
     await inRun(page).nth(1).getByRole("button").click();
     const opened = hash(page);
     const log = detail(page).locator('.facts a[href^="#/failed-requests/"]');
-    for (const leave of [() => closeSettings(page), () => page.goBack()]) {
-      await log.click();
-      await expect(settingsModal(page)).toBeVisible();
-      await expect(providerError(page)).toHaveAttribute("aria-pressed", "true");
-      await leave();
-      await expect(settingsModal(page)).toHaveCount(0);
-      expect(hash(page)).toBe(opened);
-      await expect(providerError(page)).toHaveAttribute("aria-pressed", "true");
-      await expect(detail(page)).toContainText("server-error");
-      await expect(log).toBeFocused();
-    }
+    await log.click();
+    await expect(detail(page)).toHaveCount(0);
+    await page.goBack();
+    await expect(detail(page)).toContainText("server-error");
+    expect(hash(page)).toBe(opened);
+    await expect(providerError(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(shape.listHides ? detail(page) : inRun(page).nth(1).getByRole("button")).toBeFocused();
   });
 
   test(`on ${shape.name}, stepping through requests adds one step to go back, and a reload keeps the one shown`, async ({

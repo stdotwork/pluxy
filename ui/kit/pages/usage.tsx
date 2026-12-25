@@ -289,7 +289,7 @@ function UsageBody(props: {
             <h2>{t("chartTitle", words)}</h2>
             <SegmentedControl
               label={t("by")}
-              value={by}
+              value={view.by}
               choices={KIND_ORDER.filter((x) => x !== "device" || devices).map((value) => ({
                 value,
                 label: kindName(value),

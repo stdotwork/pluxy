@@ -901,6 +901,7 @@
     .usage-breakdown td[data-label]::before {
       display: block;
       content: attr(data-label);
+      white-space: normal;
       font-size: var(--px-font-size-label);
       color: var(--px-tone-muted-text);
     }
