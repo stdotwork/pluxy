@@ -138,7 +138,7 @@ test("a running request says what it waits on whatever the filters, and Cancel e
   await expect(row).toHaveCount(1);
   await row.getByRole("button", { name: "Cancel the request for claude-demo-sonnet" }).click();
   await expect(row).toHaveCount(0);
-  await expect(page.getByText("Nothing is running.")).toBeVisible();
+  await expect(page.getByText("Nothing is running", { exact: true })).toBeVisible();
   expect(cancelled).toHaveLength(1);
 });
 
