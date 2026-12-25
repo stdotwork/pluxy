@@ -38,11 +38,17 @@ A change is docs-only when every file it touches is one of these:
 - a `README.md` in any folder whose path does not start with a dot;
 - `.github/pull_request_template.md`.
 
+A `README.md` in a folder that a build ships whole is not docs: the `pluxy ext new` templates
+(`cmd/pluxy/newpackage/`, embedded in core) and the add-ons' pages (`coding-tools/*/pages/`, packed into
+their archives). When you embed or pack another folder, add it to the rule.
+
 `ci.yml` then runs only `docs-check.yml`, besides the PR checks and `gate`. Any other file in the
 change, including an image in `docs/` or Markdown that a test reads as data (`ui/tests/terms.md`),
-runs the full selection. No other check reads these files: the comment check skips Markdown, Biome
-leaves `*.md` out, and no build packs them. The rule is in `ci.yml` (`is_doc`) and in
-`.github/scripts/pr_checks.py` (`docs_only`), which also counts images in `docs/`.
+runs the full selection. The checks this skips do not read these files, except two that read a doc and
+so can first fail on a later change: `TestCLIExitTableOfTheDocs` in the end-to-end tests
+(`docs/reference/cli.md`) and `install-check.sh` in `release.yml` (`docs/user/install.md`). The rule is
+in `ci.yml` (`is_doc`) and in `.github/scripts/pr_checks.py` (`is_doc`), and
+`.github/scripts/test_docs_only.py` checks that they agree.
 
 ## Workflows
 
@@ -59,7 +65,7 @@ job for it in `ci.yml`, and add the job to `gate`'s `needs`.
 | `coding-tools-platforms.yml` | Through `ci.yml` for `coding-tools/` and the app files its WSL tests run (a pull request only with `full-ci`); daily; manual | The coding-tool add-ons on Windows (and macOS while macOS CI is on), and the WSL 2 and WSL 1 jobs. |
 | `coding-tools-pack.yml` | Through `ci.yml` for the add-ons' manifests and workspace or `cmd/pluxy-pack/` (a pull request only with `full-ci`); release tags; manual | Builds the add-ons on each platform and packs them with `pluxy-pack -app-tools`. Publishes nothing. |
 | `comment-check.yml` | Through `ci.yml` for every change that is not docs-only | `make comment-check`: fails when a line the change adds or edits carries a comment the rule in [CONTRIBUTING.md](../../CONTRIBUTING.md#code-style) does not allow. `cmd/pluxy-commentcheck/rules.go` lists the allowed forms. |
-| `docs-check.yml` | Through `ci.yml` for docs-only changes and changes to itself | Runs `TestDocs` and `TestManagementErrorTable`, the tests that read the docs, and fails if either did not run. |
+| `docs-check.yml` | Through `ci.yml` for docs-only changes and changes to itself | Runs `TestDocs` and `TestManagementErrorTable`, the fast tests that read the docs, and fails if either did not run. |
 | `pr-checks.yml` | Through `ci.yml` on pull requests only | The unit tests of `.github/scripts`, then the PR body and review checks below. |
 | `workflow-lint.yml` | Through `ci.yml` for changes under `.github/` | `actionlint` and `zizmor`, each pinned. `zizmor`'s settings are in `.github/zizmor.yml`. |
 | `release.yml` | Release tags, manual runs, and pull requests touching its packaging files | Builds and tests the release; only a tag push publishes. See [release.md](release.md). Runs outside `ci.yml`. |

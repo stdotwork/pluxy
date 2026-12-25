@@ -62,7 +62,7 @@ jobs:
           is_doc() {
             case $1 in
               docs/*.md | .github/pull_request_template.md) return 0 ;;
-              .*) return 1 ;;
+              .* | cmd/pluxy/newpackage/* | coding-tools/*/pages/*) return 1 ;;
               */README.md) return 0 ;;
               */*) return 1 ;;
               *.md) return 0 ;;
