@@ -337,7 +337,7 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 			respond.Error(w, http.StatusBadGateway, "home_refused", he.Message)
 		}
 	case errors.Is(err, link.ErrUnreachable):
-		respond.Error(w, http.StatusBadGateway, "home_unreachable", err.Error())
+		respond.Error(w, http.StatusBadGateway, link.CodeUnreached(err), err.Error())
 	default:
 		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 	}

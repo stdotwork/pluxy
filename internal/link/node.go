@@ -423,7 +423,7 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	}
 	var d management.Descriptor
 	if err := n.call(ctx, http.MethodGet, addr+WellKnown, "", nil, &d); err != nil {
-		return fail(withoutName(addr, err))
+		return fail(n.diagnosed([]string{addr}, map[string]error{addr: err}, withoutName(addr, err)))
 	}
 	switch {
 	case !ValidCoreID(d.CoreID):
@@ -495,7 +495,7 @@ func attemptCode(err error) string {
 		}
 		return "home_refused"
 	case errors.Is(err, ErrUnreachable):
-		return "home_unreachable"
+		return CodeUnreached(err)
 	}
 	return "internal"
 }

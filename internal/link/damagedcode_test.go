@@ -306,7 +306,7 @@ func TestAJoinThatReachesNoHomeSaysWhyWithoutItsAddresses(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := nodeOn(t, &watchedNetwork{dials: c.dials}).Link(t.Context(), codeHolding(c.addresses), "")
-			if !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), "pluxy device add") {
+			if !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), "Check that") {
 				t.Fatalf("Link = %v, want %q and what to do", err, c.says)
 			}
 			for _, private := range append(strings.Fields(c.addresses), host, "127.0.0.1", "Synthetic", "no such host") {

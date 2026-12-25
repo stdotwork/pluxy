@@ -461,7 +461,7 @@ func (n *Node) join(ctx context.Context, text, name string) (_ management.LinkSt
 		err = n.approved(a, ans, code.addresses)
 		return n.Status(), err
 	}
-	return management.LinkStatus{}, s.noneReached()
+	return management.LinkStatus{}, n.diagnosed(code.addresses, s.errs, s.noneReached())
 }
 
 func (n *Node) waysOf(code joinCode) []way {
@@ -483,7 +483,7 @@ func (s *search) noneReached() error {
 			why = append(why, reason)
 		}
 	}
-	return &unreachableError{fmt.Errorf("this computer reaches its pluxy at none of the addresses in the join code. Check that pluxy runs there and that this computer is on its network or tailnet, or make another code on it with pluxy device add (%s)", strings.Join(why, "; "))}
+	return &unreachableError{cause: fmt.Errorf("this computer reaches its pluxy at none of the addresses in the join code. Check that pluxy runs there and that this computer is on its network or tailnet, or make another code on it with pluxy device add (%s)", strings.Join(why, "; "))}
 }
 
 func joinTrouble(err error) string {
@@ -491,8 +491,6 @@ func joinTrouble(err error) string {
 		another   *anotherPluxyError
 		lookup    *net.DNSError
 		untrusted *tls.CertificateVerificationError
-		dial      *net.OpError
-		request   net.Error
 	)
 	switch {
 	case errors.Is(err, errPlainRefused):
@@ -505,10 +503,18 @@ func joinTrouble(err error) string {
 		return "a name could not be looked up"
 	case errors.As(err, &untrusted):
 		return "a certificate is not one this computer trusts"
-	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &dial) && dial.Timeout(), errors.As(err, &request) && request.Timeout():
+	case timedOut(err):
 		return "no answer came in time"
 	}
 	return "no pluxy home answered"
+}
+
+func timedOut(err error) bool {
+	var (
+		dial    *net.OpError
+		request net.Error
+	)
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &dial) && dial.Timeout() || errors.As(err, &request) && request.Timeout()
 }
 
 func joinError(err *HomeError) error {

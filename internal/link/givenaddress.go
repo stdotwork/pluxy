@@ -137,7 +137,7 @@ func withoutName(address string, err error) error {
 	case errors.As(err, &he):
 		return &HomeError{Code: he.Code, Message: "that address did not answer as a pluxy home"}
 	case errors.Is(err, ErrUnreachable):
-		return &unreachableError{errors.New(whyUnreachable(err))}
+		return &unreachableError{cause: errors.New(whyUnreachable(err))}
 	}
 	return errors.New("this pluxy could not ask that address")
 }

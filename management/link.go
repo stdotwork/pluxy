@@ -361,6 +361,16 @@ type LinkAttempt struct {
 	Error     string     `json:"error,omitempty"`
 }
 
+// The Codes of a LinkAttempt, and of the error of POST /link, when the home could not be reached.
+// HomeUnreachable is when this core cannot tell why.
+const (
+	HomeUnreachable = "home_unreachable"
+	HomeNotRunning  = "home_not_running" // its computer answers, pluxy does not
+	HomeBlocked     = "home_blocked"     // silent on a shared network: a firewall, or asleep
+	HomeOff         = "home_off"         // nothing has that address on the shared network
+	HomeElsewhere   = "home_elsewhere"   // this computer is not on its network
+)
+
 // LinkAskerLeft is the Code of a LinkAttempt whose POST /link closed before the home answered.
 const LinkAskerLeft = "asker_left"
 

@@ -174,7 +174,7 @@ func TestAFailedAttemptKeepsTheCodeAndReasonThatPOSTLinkAnswered(t *testing.T) {
 		serveLink(t, closed):      "link_closed",
 		serveLink(t, device):      "conflict",
 		notAHome.URL:              "home_refused",
-		gone.URL:                  "home_unreachable",
+		gone.URL:                  "home_not_running",
 		"http://203.0.113.5:7589": "invalid_request",
 	} {
 		rec := manageCall(t, device.Management(), http.MethodPost, "/link", `{"address":"`+address+`"}`)
