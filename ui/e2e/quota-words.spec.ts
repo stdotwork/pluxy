@@ -21,7 +21,10 @@ const PLACES = [
   { hash: "accounts", list: ".accounts-page.al-list", shows: "Studio" },
   { hash: "accounts/work-max", list: '.account-page [data-part="limits"]', shows: "Weekly limit" },
   { hash: "accounts/ag-pro", list: '.account-page [data-part="limits"]', shows: "Claude and GPT models" },
-  { hash: "routing", list: ".order", shows: "Studio" },
+  { hash: "routing?model=claude-demo-sonnet", list: '[data-part="route-picture"]', shows: "Side project" },
+  { hash: "routing?model=gpt-demo-large", list: '[data-part="route-picture"]', shows: "Main" },
+  { hash: "routing?model=antigravity-demo-gemini", list: '[data-part="route-picture"]', shows: "Studio" },
+  { hash: "routing?model=antigravity-demo-claude", list: '[data-part="route-picture"]', shows: "Studio" },
 ];
 
 const MEASURED = ["work-max", "home-max", "codex-pro", "ag-ultra"];
@@ -114,10 +117,12 @@ test.describe("at every size", () => {
       await openPanel(page, core, "/panel/#/home");
       await signIn(page, core);
       for (const { hash, list, shows } of PLACES) {
+        await page.goto("about:blank");
         await page.goto(`${core.base}/panel/#/${hash}`);
         const place = page.locator(list);
         await expect(place).toContainText(shows);
         await expect(place.locator('[data-part="meter"]').nth(1)).toBeVisible();
+        await expect(place.locator('[data-part="meter"]', { hasText: "Not read" })).toHaveCount(0);
         for (const width of [...PHONE, ...TABLET, ...DESKTOP]) {
           await page.setViewportSize({ width, height: 900 });
           await expectClear(place, `${hash} at ${width}`);

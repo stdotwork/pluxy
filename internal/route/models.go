@@ -559,6 +559,18 @@ func (r *Router) ServedModels(ctx context.Context) []ServedModel {
 	return r.servedModels(ctx, useModels, false)
 }
 
+func (r *Router) AccountsWithoutList(ctx context.Context) []string {
+	accounts, creds := r.knownSnapshot()
+	accounts = r.routed(accounts)
+	var out []string
+	for i, read := range r.accountLists(ctx, accounts, storedCredentials{creds}, r.catalogFunc(), useModels) {
+		if a := accounts[i]; read.list == nil && a.Held == "" && len(a.Models) == 0 {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}
+
 func (r *Router) ServedModelsWithoutRenewal(ctx context.Context) []ServedModel {
 	return r.servedModels(ctx, useModels, true)
 }

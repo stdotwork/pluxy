@@ -14,9 +14,17 @@ const SIZES = [
 ] as const;
 const SHOTS = process.env.PANEL_SHOTS_DIR;
 
-const addresses = (page: Page) => page.getByRole("region", { name: "Addresses for other programs" });
+const address = (page: Page) => page.getByRole("region", { name: "Address", exact: true });
+const examples = (page: Page) => page.getByRole("region", { name: "Examples", exact: true });
+const showExample = (page: Page, name: string) => examples(page).getByText(name, { exact: true }).click();
 
-test("About shows the build and service command, Models the served models, and Network the addresses for other programs", async ({
+async function openAnotherTool(page: Page) {
+  await goTo(page, "Tools");
+  await page.locator('a[href="#/tools/other"]').first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Another tool" })).toBeVisible();
+}
+
+test("About shows the build, General the service command, Models the served models, and Another tool the address of each API", async ({
   page,
 }) => {
   await openPanel(page, core);
@@ -33,6 +41,8 @@ test("About shows the build and service command, Models the served models, and N
   await expect(about).toContainText("Settings file");
   await expect(about).toContainText("pluxy has read it as it is saved now.");
   await expect(about).toContainText(core.base);
+
+  await goTo(page, "General");
   await expect(page.getByText("Start with the computer", { exact: true })).toBeVisible();
   await expect(page.getByText("pluxy service install", { exact: true })).toBeVisible();
 
@@ -52,22 +62,13 @@ test("About shows the build and service command, Models the served models, and N
   await again;
   await expect(alpha.getByText("alpha-model", { exact: true })).toBeVisible();
 
-  await goTo(page, "Network");
-  await expect(pageTitle(page)).toHaveText("Network");
-  const rows = addresses(page).locator('[data-part="item"]');
-  await expect(rows).toHaveText([
-    new RegExp(`^OpenAI API${core.base}/v1`),
-    new RegExp(`^Anthropic \\(Claude\\) API${core.base}Copy`),
-    new RegExp(`^Gemini API${core.base}Copy`),
-    new RegExp(`^Codex with an API key${core.base}/v1`),
-    new RegExp(`^Codex signed in with ChatGPT${core.base}/backend-api/codex`),
-  ]);
-  await expect(page.getByText("chatgpt_base_url")).toHaveCount(0);
-  await page.getByRole("button", { name: "Addresses for other programs", exact: true }).click();
-  await page
-    .locator('[data-part="popover"][role="dialog"]')
-    .getByRole("link", { name: "Tools", exact: true })
-    .click();
+  await openAnotherTool(page);
+  await expect(address(page)).toContainText(core.base);
+  await showExample(page, "OpenAI API");
+  await expect(examples(page)).toContainText(`${core.base}/v1`);
+  await showExample(page, "Claude API");
+  await expect(examples(page)).toContainText(core.base);
+  await page.locator(".another-tool-back-link").click();
   await expect(pageTitle(page)).toHaveText("Tools");
 });
 
@@ -75,11 +76,9 @@ test("Copy puts an address and a model's name on the clipboard", async ({ page, 
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Network");
-  const copy = addresses(page).getByRole("button", { name: `Copy ${core.base}/backend-api/codex` });
-  await copy.click();
-  await expect(copy).toHaveText("Copied");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${core.base}/backend-api/codex`);
+  await openAnotherTool(page);
+  await address(page).getByRole("button", { name: "Copy", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(core.base);
   await goTo(page, "Models");
   await page.getByRole("button", { name: "Copy alpha-model", exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("alpha-model");
@@ -157,7 +156,7 @@ for (const theme of THEMES) {
         expect(wrong).toEqual([]);
       };
 
-      test(`Models and Network addresses fit: ${where}`, async ({ page, context }) => {
+      test(`Models and Another tool fit: ${where}`, async ({ page, context }) => {
         await context.grantPermissions(["clipboard-read", "clipboard-write"]);
         await open(page);
         await goTo(page, "Models");
@@ -166,10 +165,10 @@ for (const theme of THEMES) {
         await shot(page, "models");
         await page.getByRole("button", { name: "Copy alpha-model", exact: true }).click();
         await shot(page, "models-copied");
-        await goTo(page, "Network");
-        await expect(addresses(page).locator('[data-part="item"]')).toHaveCount(5);
+        await openAnotherTool(page);
+        await expect(address(page)).toContainText(core.base);
         await fits(page);
-        await shot(page, "network");
+        await shot(page, "another-tool");
       });
 
       test(`About and Models other states fit: ${where}`, async ({ page }) => {

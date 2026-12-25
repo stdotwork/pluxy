@@ -155,12 +155,11 @@ func (c *Core) requireModel(ctx context.Context, id, name, asked string, connect
 	if len(usableModels(id, c.ServedModels(ctx))) > 0 {
 		return nil
 	}
-	why := "pluxy serves no model yet, and %s needs one to start with: add an account first"
+	code, why := "no_model", "pluxy serves no model yet, and %s needs one to start with: add an account first"
 	if id == "claude-desktop" {
-		why = "pluxy serves no Claude model yet, and %s takes only Claude model names: add an account that serves one, or give a model a Claude name " +
-			"(an alias on its account: Accounts, the account, More options, Edit settings in the panel) and name it with --model"
+		code, why = "no_claude_model", "%s works only with Claude models, and none of your accounts has one. Add a Claude account first, or give another model a Claude name in its account's settings"
 	}
-	return &editError{http.StatusUnprocessableEntity, "refused", fmt.Sprintf(why, name)}
+	return &editError{http.StatusUnprocessableEntity, code, fmt.Sprintf(why, name)}
 }
 
 func (c *Core) toolConnectInput(id, model string, p toolPreview, served []route.ServedModel) (map[string]any, string, error) {
@@ -189,6 +188,8 @@ func (c *Core) toolConnectInput(id, model string, p toolPreview, served []route.
 		}
 		input["model"] = chosen
 		input["models"] = grokModels(rb.Models, usable, chosen)
+		input["web_search"] = searchModel(usable, chosen)
+		input["session_summary"] = smallModel(chosen, providerModelIDs(usable, chosen))
 	case "claude-desktop":
 		rows := desktopModels(rb.Models, ids, own, model)
 		if len(rows) == 0 {
@@ -306,9 +307,24 @@ func grokEffortsOf(m route.ServedModel) []string {
 	return out
 }
 
+var searchesTheWeb = []string{"pluxy/xai", "pluxy/claude", "pluxy/codex", "pluxy/gemini", "pluxy/antigravity", "pluxy/meta"}
+
+func searchModel(served []route.ServedModel, chosen string) string {
+	able := slices.DeleteFunc(slices.Clone(served), func(m route.ServedModel) bool { return !slices.Contains(searchesTheWeb, m.Extension) })
+	ids := chatNames(modelIDs(able))
+	if slices.Contains(ids, chosen) {
+		return chosen
+	}
+	return bestModelName(ids)
+}
+
 func grokModels(have []json.RawMessage, served []route.ServedModel, chosen string) []map[string]any {
 	var out []map[string]any
 	seen := map[string]bool{}
+	windows := map[string]int{}
+	for _, m := range served {
+		windows[m.ID] = m.ContextLength
+	}
 	for _, raw := range have {
 		var m struct {
 			Model   string   `json:"model"`
@@ -324,8 +340,8 @@ func grokModels(have []json.RawMessage, served []route.ServedModel, chosen strin
 		if m.Name != nil && *m.Name != m.Model {
 			name = *m.Name
 		}
-		window := defaultWindow
-		if m.Window != nil && *m.Window > 0 {
+		window := cmp.Or(max(windows[m.Model], 0), defaultWindow)
+		if m.Window != nil && *m.Window > 0 && *m.Window != defaultWindow {
 			window = *m.Window
 		}
 		out = append(out, map[string]any{"model": m.Model, "name": name, "context_window": window, "reasoning_efforts": m.Efforts})

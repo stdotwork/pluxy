@@ -1578,6 +1578,45 @@ fn connect_makes_pis_agent_folder_as_pi_would_and_sets_pi_up_in_it() {
     }
 }
 
+struct Plans<'a>(&'a Mem);
+
+impl pluxy_transactions::Vault for Plans<'_> {
+    fn vault(
+        &self,
+        op: &str,
+        f: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<serde_json::Value, pluxy_program::Error> {
+        self.0.vault(op, f)
+    }
+
+    fn renewal(&self) -> Option<pluxy_transactions::Renewal> {
+        Some(pluxy_transactions::Renewal::Plan)
+    }
+}
+
+#[test]
+fn a_plan_does_not_install_the_plugin() {
+    let (home, data) = fresh_home("plan");
+    let h = home.clone();
+    let at = move || Ok(h.clone());
+    let vault = Mem::default();
+    let read = |base: &serde_json::Value| {
+        crate::preview_in(&vault, data.clone(), base, &at, &|_| None).unwrap()
+    };
+    let (input, secrets) = connect_input(&read(&serde_json::json!({})));
+    crate::apply_in(&vault, data.clone(), &input, &secrets, &at, &|_| None).unwrap();
+    let plugin = home.join(".pi").join("agent").join("pluxy-provider");
+    std::fs::remove_dir_all(&plugin).unwrap();
+    let (input, secrets) = connect_input(&read(&serde_json::json!({})));
+    let plan = crate::apply_in(&Plans(&vault), data.clone(), &input, &secrets, &at, &|_| {
+        None
+    });
+    assert_eq!(plan.unwrap()["due"], false);
+    assert!(!plugin.exists());
+    std::fs::remove_dir_all(&home).unwrap();
+    std::fs::remove_dir_all(&data).unwrap();
+}
+
 #[test]
 fn connect_makes_only_pis_own_agent_folder_for_the_preview_it_names() {
     let (home, data) = fresh_home("unmade-refused");

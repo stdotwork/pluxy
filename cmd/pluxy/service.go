@@ -484,7 +484,7 @@ func portTaken(x *invocation, path, listen, again string, cause error) error {
 	_, st, answered := holderStatus(x, path)
 	switch {
 	case !answered:
-		return fmt.Errorf("%s Whatever holds it did not answer as the pluxy of %s, so pluxy cannot tell what it is: it may be pluxy serve in a terminal, the desktop app or another program. Stop it, then %s", taken, path, again)
+		return fmt.Errorf("%s Whatever holds it did not answer as the pluxy of %s, so pluxy cannot tell what it is: it may be pluxy serve in a terminal, the desktop app or another program. Stop it, then %s; or move pluxy to a free port with pluxy repair", taken, path, again)
 	case st.CanRestart:
 		return fmt.Errorf("%s Is pluxy serve running in a terminal? Stop it, then %s", taken, again)
 	}

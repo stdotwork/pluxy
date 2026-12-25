@@ -17,6 +17,7 @@
     "allow-connection-get",
     "allow-connection-set",
     "allow-core-start",
+    "allow-core-repair",
     "allow-core-stop",
     "allow-core-restart",
     "allow-core-call",

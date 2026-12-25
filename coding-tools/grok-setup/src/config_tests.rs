@@ -36,12 +36,16 @@ fn settings() -> Settings {
             },
             model("claude-opus-5-5", "claude-opus-5-5", 200000),
         ],
+        web_search: Some("gpt-6.1-sol".into()),
+        session_summary: Some("claude-opus-5-5".into()),
     }
 }
 
 const APPLIED: &str = r#"# Grok Build config, kept by hand
 [models]
 default = "pluxy/gpt-6.1-sol" # my default
+web_search = "pluxy/gpt-6.1-sol"
+session_summary = "pluxy/claude-opus-5-5"
 
 [model.my-local]
 model = "qwen-coder"
@@ -79,10 +83,11 @@ fn apply_writes_pluxys_entries_and_keeps_comments_and_unknown_tables() {
 fn apply_into_no_file_makes_one() {
     let mut s = settings();
     s.models.truncate(1);
+    s.session_summary = None;
     let out = apply(None, &s).unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "[models]\ndefault = \"pluxy/gpt-6.1-sol\"\n\n[model.\"pluxy/gpt-6.1-sol\"]\nmodel = \"gpt-6.1-sol\"\nbase_url = \"http://127.0.0.1:41999/v1\"\nname = \"GPT-6.1 Sol\"\napi_key = \"the-key\"\napi_backend = \"responses\"\ncontext_window = 400000\nreasoning_efforts = [\"low\", \"high\"]\n"
+        "[models]\ndefault = \"pluxy/gpt-6.1-sol\"\nweb_search = \"pluxy/gpt-6.1-sol\"\n\n[model.\"pluxy/gpt-6.1-sol\"]\nmodel = \"gpt-6.1-sol\"\nbase_url = \"http://127.0.0.1:41999/v1\"\nname = \"GPT-6.1 Sol\"\napi_key = \"the-key\"\napi_backend = \"responses\"\ncontext_window = 400000\nreasoning_efforts = [\"low\", \"high\"]\n"
     );
 }
 
@@ -96,12 +101,50 @@ fn apply_again_is_unchanged_and_drops_entries_no_longer_listed_but_keeps_own_key
     );
     let mut s = settings();
     s.models.truncate(1);
+    s.session_summary = None;
     s.key = "new-key".into();
     let out = String::from_utf8(apply(Some(edited.as_bytes()), &s).unwrap()).unwrap();
     assert!(out.contains("reasoning = \"high\""), "{out}");
     assert!(out.contains("api_key = \"new-key\""), "{out}");
     assert!(!out.contains("claude-opus-5-5"), "{out}");
     assert!(out.contains("[model.my-local]"), "{out}");
+}
+
+#[test]
+fn web_search_and_titles_follow_pluxys_models_but_not_over_the_persons_choice() {
+    let roles = |config: &str, s: &Settings| {
+        let out = String::from_utf8(apply(Some(config.as_bytes()), s).unwrap()).unwrap();
+        let doc = out
+            .parse::<pluxy_transactions::toml::toml_edit::DocumentMut>()
+            .unwrap();
+        ["web_search", "session_summary"].map(|k| {
+            doc["models"]
+                .get(k)
+                .and_then(|v| v.as_str())
+                .unwrap_or("-")
+                .to_string()
+        })
+    };
+    let s = settings();
+    assert_eq!(
+        roles("", &s),
+        ["pluxy/gpt-6.1-sol", "pluxy/claude-opus-5-5"]
+    );
+    assert_eq!(
+        roles(
+            "[models]\nweb_search = \"grok-4.5\"\nsession_summary = \"pluxy/gpt-6.1-sol\"\n",
+            &s
+        ),
+        ["grok-4.5", "pluxy/gpt-6.1-sol"]
+    );
+    let gone = "[models]\nweb_search = \"pluxy/old\"\nsession_summary = \"pluxy/old\"\n";
+    assert_eq!(
+        roles(gone, &s),
+        ["pluxy/gpt-6.1-sol", "pluxy/claude-opus-5-5"]
+    );
+    let mut none = settings();
+    none.web_search = None;
+    assert_eq!(roles(gone, &none), ["-", "pluxy/claude-opus-5-5"]);
 }
 
 #[test]

@@ -44,7 +44,7 @@ type opts struct {
 	after, before, failed                          string
 	limit                                          int
 	last                                           optionalInt
-	yes, keepData, all                             bool
+	yes, keepData, all, keep, undo                 bool
 	picks                                          stringSliceFlag
 	keyID                                          string
 	id                                             string
@@ -79,6 +79,7 @@ type opts struct {
 	buckets                                        int
 	quotaOnly, onlyHere, cancel                    bool
 	brief                                          bool
+	print                                          bool
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
@@ -439,6 +440,10 @@ func flagSetFor(cmd *command, o *opts) (fs *flag.FlagSet, jsonOut, verbose *bool
 	case cmd.noCore && cmd.words == "uninstall":
 		jsonOut = fs.Bool("json", false, "print what was removed, kept and could not be removed as one JSON object on standard output; nothing is asked, so it needs --yes")
 		configPath = fs.String("config", "", "the config file of the pluxy to take out (default: the config in pluxy's home)")
+		verbose, addr, key = new(bool), new(string), new(string)
+	case cmd.noCore && cmd.words == "repair":
+		jsonOut = fs.Bool("json", false, "print what was wrong and what changed as one JSON object on standard output")
+		configPath = fs.String("config", "", "the config file to put right (default: the config in pluxy's home)")
 		verbose, addr, key = new(bool), new(string), new(string)
 	case cmd.noCore:
 		jsonOut = fs.Bool("json", false, "print the service's state as JSON")

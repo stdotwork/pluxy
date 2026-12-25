@@ -40,6 +40,7 @@ import { RemoveRow } from "./removal";
 import {
   createKeepRunningStore,
   createStartupStore,
+  KeepRunningRow,
   KeepRunningStoreContext,
   StartupStoreContext,
 } from "./startup";
@@ -208,19 +209,18 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       view: { catalog, unread, offers },
       extraTools,
       loadDevice,
+      keepRunning: conn.mode === "managed" ? () => <KeepRunningRow /> : undefined,
       onRefresh,
     });
     return [
       ...corePages({
-        remoteAccess:
+        access:
           conn.mode === "remote"
             ? undefined
             : { tailscaleSetup: (refresh) => <TailscaleSetup refresh={refresh} /> },
-        about: {
-          startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
-          appVersion,
-        },
+        about: { appVersion },
         general: {
+          startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
           signOut: false,
           appRows: () => (
             <>

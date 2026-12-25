@@ -117,15 +117,21 @@ func runRequests(x *invocation) error {
 			rows = append(rows, []string{requestAge(now.Sub(q.StartedAt)), requestState(q, now), dash(q.Model), dash(accountShown(q.Account, q.AccountName)), dash(q.KeyID), q.Endpoint, q.ID})
 		}
 		x.table(rows)
+		if r.UploadLink != nil {
+			x.printf("%s\n", x.cell(r.UploadLink.Notice))
+		}
 	})
 }
 
 const quietAfter = 15 * time.Second
 
 func requestState(q management.RunningRequest, now time.Time) string {
-	state := "waiting"
-	if q.Replying {
-		state = "replying"
+	state := management.RequestWaiting
+	switch {
+	case q.Replying:
+		state = management.RequestReplying
+	case q.Upload != nil && q.Upload.Size > 0:
+		state = fmt.Sprintf("%s %d%%", management.RequestUploading, 100*q.Upload.Sent/q.Upload.Size)
 	}
 	if q.ProgressAt == nil {
 		return state

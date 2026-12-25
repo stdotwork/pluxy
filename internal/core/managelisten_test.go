@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -157,20 +158,15 @@ func TestSettingsKeepApplyingAfterAListenChangeToAnotherHost(t *testing.T) {
 }
 
 func TestListenChangeWaitsForARestartWhereCoreCannotRebind(t *testing.T) {
-	t.Run("same port, other host", func(t *testing.T) {
-		port := strings.TrimPrefix(freeLoopbackAddr(t), "127.0.0.1:")
-		e := startListenEnv(t, func(string) string {
-			return fmt.Sprintf(`{"listen":"0.0.0.0:%s","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`, port)
-		})
-		e.ln.mu.Lock()
-		e.ln.addrs = []string{"[::]:" + port}
-		e.ln.mu.Unlock()
-		e.c.SetListenAddr("[::]:" + port)
-		if code, body := e.setListen(t, "127.0.0.1:"+port); code != http.StatusOK {
+	t.Run("same port, other host, where the system cannot swap", func(t *testing.T) {
+		e := startListenEnv(t, nil)
+		e.ln.noSwap = errors.ErrUnsupported
+		want := "0.0.0.0:" + portOf(e.addr)
+		if code, body := e.setListen(t, want); code != http.StatusOK {
 			t.Fatalf("PATCH listen = %d %s", code, body)
 		}
 		s := e.settings(t)
-		if s.Listen != "0.0.0.0:"+port || s.ListenAfterRestart != "127.0.0.1:"+port || !s.CanRestart {
+		if s.Listen != e.addr || s.ListenAfterRestart != want || !s.CanRestart {
 			t.Errorf("settings: listen %q, after restart %q, can restart %v", s.Listen, s.ListenAfterRestart, s.CanRestart)
 		}
 		if len(e.ln.listened()) != 0 {
@@ -194,6 +190,45 @@ func TestListenChangeWaitsForARestartWhereCoreCannotRebind(t *testing.T) {
 		}
 		if len(e.ln.listened()) != 0 {
 			t.Errorf("core opened %v on an inherited listener", e.ln.listened())
+		}
+	})
+}
+
+func TestListenChangeToAnotherHostOnTheSamePortAppliesLive(t *testing.T) {
+	e := startListenEnv(t, nil)
+	port := portOf(e.addr)
+	for _, want := range []string{"0.0.0.0:" + port, "127.0.0.1:" + port} {
+		if code, body := e.setListen(t, want); code != http.StatusOK {
+			t.Fatalf("PATCH listen %s = %d %s", want, code, body)
+		}
+		if s := e.settings(t); s.Listen != want || s.ListenAfterRestart != "" {
+			t.Errorf("settings: listen %q, after restart %q; want %q now", s.Listen, s.ListenAfterRestart, want)
+		}
+		if got := e.ln.Addrs(); len(got) != 1 || !sameAddress(got[0], want) {
+			t.Errorf("core answers on %v, want only %s", got, want)
+		}
+	}
+}
+
+func TestListenChangeOnTheSamePortThatFailsKeepsTheOldAddress(t *testing.T) {
+	t.Run("the new address is taken", func(t *testing.T) {
+		e := startListenEnv(t, nil)
+		e.ln.refuse = errors.New("address already in use")
+		if code, body := e.setListen(t, "0.0.0.0:"+portOf(e.addr)); code != http.StatusConflict || !strings.Contains(body, "cannot listen on") {
+			t.Fatalf("PATCH listen = %d %s, want 409", code, body)
+		}
+		if s := e.settings(t); s.Listen != e.addr || s.ListenAfterRestart != "" {
+			t.Errorf("settings: listen %q, after restart %q", s.Listen, s.ListenAfterRestart)
+		}
+	})
+	t.Run("the file write is refused", func(t *testing.T) {
+		e := startListenEnv(t, nil)
+		body := fmt.Sprintf(`{"listen":"0.0.0.0:%s","base_hash":"not-the-file"}`, portOf(e.addr))
+		if rec := manageCall(t, e.h, http.MethodPatch, "/settings", body); rec.Code != http.StatusConflict {
+			t.Fatalf("PATCH with a stale hash = %d %s, want 409", rec.Code, rec.Body)
+		}
+		if got := e.ln.Addrs(); !slices.Equal(got, []string{e.addr}) {
+			t.Errorf("core answers on %v, want only %s", got, e.addr)
 		}
 	})
 }

@@ -117,12 +117,14 @@ export interface JoinCode {
   expires_at: string;
   computers: number;
   joined: number;
+  limited_to?: string[];
 }
 
 export interface JoinCodeAsk {
   computers?: number;
   seconds?: number;
   address?: string;
+  limited_to?: string[];
 }
 
 export interface JoinCodeMade {
@@ -236,6 +238,7 @@ export interface LinkStatus {
   state: LinkState;
   core_id: string;
   name: string;
+  os?: string;
   home?: LinkHome;
   match?: string;
   expires_at?: string;
@@ -303,8 +306,12 @@ export const devicesApi = (host: Host) => ({
   closeLinking: () => host.call<Linking>("DELETE", "/devices/linking"),
   makeJoinCode: (ask: JoinCodeAsk) => host.call<JoinCodeMade>("POST", "/devices/codes", ask),
   revokeJoinCode: (id: string) => host.call<undefined>("DELETE", `/devices/codes/${one(id)}`),
-  approveRequest: (id: string) =>
-    host.call<{ device: Device }>("POST", `/devices/requests/${one(id)}/approve`),
+  approveRequest: (id: string, accounts?: string[] | null) =>
+    host.call<{ device: Device }>(
+      "POST",
+      `/devices/requests/${one(id)}/approve`,
+      accounts === undefined ? undefined : { limited_to: accounts },
+    ),
   declineRequest: (id: string) => host.call<undefined>("POST", `/devices/requests/${one(id)}/decline`),
   computersTraffic: () => host.call<ComputersTraffic>("GET", "/devices/traffic"),
   renameDevice: (id: string, name: string) =>

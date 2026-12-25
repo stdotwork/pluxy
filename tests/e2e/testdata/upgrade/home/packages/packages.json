@@ -1,0 +1,69 @@
+{
+  "format": 0,
+  "packages": [
+    {
+      "id": "pluxy/cache-keeper",
+      "version": "0.2.0",
+      "source": {
+        "kind": "registry",
+        "id": "pluxy/cache-keeper",
+        "registry": "bundled"
+      },
+      "registry": "bundled",
+      "url": "@@dir@@/pluxy-cache-keeper-0.2.0-linux-amd64.tar.gz",
+      "sha256": "3f1d8caea9c009f571bf0055c9ef9f9fcd702ce7be88f91bc151745b13948c7d",
+      "fingerprint": "@@cache-keeper-files@@",
+      "tier": "bundled",
+      "enabled": false,
+      "installed_at": "@@day@@T09:25:33.14824655Z"
+    },
+    {
+      "id": "pluxy/claude",
+      "version": "0.1.0",
+      "source": {
+        "kind": "registry",
+        "id": "pluxy/claude",
+        "registry": "bundled"
+      },
+      "registry": "bundled",
+      "url": "@@dir@@/pluxy-claude-0.1.0-linux-amd64.tar.gz",
+      "sha256": "731c2ef4451542f853970414cae69682d445ff4ca628fa6e122afdfee712effe",
+      "fingerprint": "@@claude-files@@",
+      "tier": "bundled",
+      "enabled": true,
+      "installed_at": "@@day@@T09:25:32.651833529Z"
+    },
+    {
+      "id": "pluxy/openai-compatible",
+      "version": "0.1.0",
+      "source": {
+        "kind": "registry",
+        "id": "pluxy/openai-compatible",
+        "registry": "bundled"
+      },
+      "registry": "bundled",
+      "url": "@@dir@@/pluxy-openai-compatible-0.1.0-linux-amd64.tar.gz",
+      "sha256": "35eabebb4be4665f51549caa4c693a25248a210d1bfc3ac5ef70b3d221ce6957",
+      "fingerprint": "@@openai-compatible-files@@",
+      "tier": "bundled",
+      "enabled": true,
+      "installed_at": "@@day@@T09:25:32.845698856Z"
+    },
+    {
+      "id": "pluxy/quota-alerts",
+      "version": "0.1.0",
+      "source": {
+        "kind": "registry",
+        "id": "pluxy/quota-alerts",
+        "registry": "bundled"
+      },
+      "registry": "bundled",
+      "url": "@@dir@@/pluxy-quota-alerts-0.1.0-linux-amd64.tar.gz",
+      "sha256": "2c9194acd36e5ee88c8508a9aa765872cc5e4b1a01905fdda70203214aa227b9",
+      "fingerprint": "@@quota-alerts-files@@",
+      "tier": "bundled",
+      "enabled": true,
+      "installed_at": "@@day@@T09:25:33.060383673Z"
+    }
+  ]
+}

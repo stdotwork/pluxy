@@ -360,13 +360,14 @@ func (h *Home) OnUsage(f func(device, name string, records []json.RawMessage) (i
 	h.onUsage = f
 }
 
-func (h *Home) usageSeq(device string) (uint64, string) {
+func (h *Home) usageSeq(device string) (seq uint64, name, link string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if i := h.devices.index(device); i >= 0 {
-		return h.devices.list[i].UsageSeq, h.devices.list[i].Name
+		d := h.devices.list[i]
+		return d.UsageSeq, d.Name, d.TokenSHA256
 	}
-	return 0, ""
+	return 0, "", ""
 }
 
 func (h *Home) setUsageSeq(device string, seq uint64) error {
@@ -402,19 +403,20 @@ func (h *Home) storeUsage(device string, m usageMessage) (seq uint64, ok bool) {
 	storing := h.storingOf(device)
 	storing.Lock()
 	defer storing.Unlock()
-	have, name := h.usageSeq(device)
+	saved, name, link := h.usageSeq(device)
 	if name == "" {
 		return 0, false
 	}
+	have := max(saved, h.storedUsage(link))
 	h.mu.Lock()
 	f := h.onUsage
 	h.mu.Unlock()
 	if m.Seq == 0 || len(m.Records) == 0 || len(m.Records) > MaxUsageBatch || f == nil {
-		return have, true
+		return saved, true
 	}
 	last := m.Seq + uint64(len(m.Records)) - 1
 	if last <= have {
-		return have, true
+		return have, have == saved || h.saveUsageSeq(device, link, have)
 	}
 	if m.Seq > have+1 {
 		log.Printf("link: %s (%s) did not send %d usage records, which it dropped while this home was away", name, device, m.Seq-have-1)
@@ -429,11 +431,22 @@ func (h *Home) storeUsage(device string, m usageMessage) (seq uint64, ok bool) {
 	if kept = min(max(kept, 0), len(m.Records)-base); kept > 0 {
 		upto = m.Seq + uint64(base+kept) - 1
 	}
-	if upto > have {
-		if err := h.setUsageSeq(device, upto); err != nil {
-			log.Printf("error: link: %v", err)
-			return 0, false
-		}
+	return upto, upto == saved || h.saveUsageSeq(device, link, upto)
+}
+
+func (h *Home) storedUsage(link string) uint64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.usageStored[link]
+}
+
+func (h *Home) saveUsageSeq(device, link string, seq uint64) bool {
+	err := h.setUsageSeq(device, seq)
+	if err != nil {
+		h.mu.Lock()
+		h.usageStored[link] = seq
+		h.mu.Unlock()
+		log.Printf("error: link: %v", err)
 	}
-	return upto, true
+	return err == nil
 }

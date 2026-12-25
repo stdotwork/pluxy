@@ -200,9 +200,17 @@ func (s *search) failed(first string) error {
 	return err
 }
 
-type unreachableError struct{ cause error }
+type unreachableError struct {
+	cause     error
+	code, why string
+}
 
-func (e *unreachableError) Error() string { return homeUnreachable(e.cause).Error() }
+func (e *unreachableError) Error() string {
+	if e.why != "" {
+		return e.why
+	}
+	return homeUnreachable(e.cause).Error()
+}
 
 func (e *unreachableError) Unwrap() []error { return []error{ErrUnreachable, e.cause} }
 

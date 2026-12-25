@@ -786,7 +786,7 @@ export function ThemesPage() {
   return (
     <>
       <PageHead title={t("title")} />
-      <SettingsColumn class="theme-sections" search>
+      <SettingsColumn class="theme-sections">
         <SettingGroup title={t("lightDark")}>
           <LightDark />
         </SettingGroup>

@@ -209,9 +209,9 @@ func (s *wsSocket) send(data []byte) error {
 	return err
 }
 
-func (s *wsSocket) keepAlive(turn context.Context) {
+func (s *wsSocket) keepAlive(turn context.Context, every time.Duration) {
 	began := time.Now()
-	t := time.NewTimer(keepAliveAfter)
+	t := time.NewTimer(every)
 	defer t.Stop()
 	for {
 		select {
@@ -223,13 +223,13 @@ func (s *wsSocket) keepAlive(turn context.Context) {
 		if sent := time.Unix(0, s.lastSent.Load()); sent.After(began) {
 			quiet = time.Since(sent)
 		}
-		if quiet >= keepAliveAfter {
+		if quiet >= every {
 			if s.send([]byte(keepAliveMessage)) != nil {
 				return
 			}
 			quiet = 0
 		}
-		t.Reset(keepAliveAfter - quiet)
+		t.Reset(every - quiet)
 	}
 }
 
@@ -527,6 +527,10 @@ func (s *wsSocket) failedError(e *llm.Error) map[string]any {
 	if json.Unmarshal(body, &b) != nil || b.Error == nil {
 		b.Error = map[string]any{}
 	}
+	if final := finalRefusal(e); final != "" {
+		b.Error["code"] = final
+		return b.Error
+	}
 	msg, _ := b.Error["message"].(string)
 	if cause, _ := b.Error["code"].(string); cause != "" {
 		msg += " (code " + cause + ", trace " + s.id + ")"
@@ -538,6 +542,13 @@ func (s *wsSocket) failedError(e *llm.Error) map[string]any {
 		b.Error["pluxy"] = e.Explain
 	}
 	return b.Error
+}
+
+func finalRefusal(e *llm.Error) string {
+	if e.Scope != llm.ScopeRequest || e.Retryable {
+		return ""
+	}
+	return e.ProviderCode
 }
 
 func failedCode(e *llm.Error) string {

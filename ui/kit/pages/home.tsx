@@ -29,6 +29,7 @@ import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { formatTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
+import { lentRows } from "./devices.helpers";
 import {
   failedReads,
   glanceOf,
@@ -50,7 +51,8 @@ import { accountProblems, outProblems, toolProblems } from "./homeProblems";
 import { HomeProblemsBand } from "./homeProblemsBand";
 import { HomeRequests } from "./homeRequests";
 import { flowsQuery, trendQuery } from "./homeToday";
-import { StaleToolsNotice } from "./network";
+import { LinkRequests } from "./linkRequests";
+import { StaleToolsNotice } from "./listenNotices";
 import { notSignedIn } from "./notSignedIn";
 import { finishedEvent, withNewer } from "./requestsLive";
 import { installOrder, kindTitle } from "./setup.helpers";
@@ -399,12 +401,21 @@ export function HomePage() {
       onUpdated={readSettings}
     />
   );
+  const linkRequests = devices.data?.requests && (
+    <LinkRequests
+      devices={devices.data}
+      rows={lentRows(devices.data.accounts ?? [], list).filter((r) => r.account?.source === "login")}
+      reload={devices.reload}
+      follow
+    />
+  );
   if (!list || !grouped || list.length === 0) {
     return (
       <>
         {head}
         <SetupLaterCard />
         <div class="home" data-empty="">
+          {linkRequests}
           {staleTools}
           <NoAccounts setup={setup} />
         </div>
@@ -480,6 +491,7 @@ export function HomePage() {
             </Notice>
           )
         )}
+        {linkRequests}
         {staleTools}
         <Alert verdict={verdict} />
         <ProblemList problems={shared} now={now} run={fix} />
@@ -487,7 +499,6 @@ export function HomePage() {
           accounts={needs}
           out={out}
           tools={failing}
-          asking={devices.data?.requests ?? []}
           keys={keys}
           packages={packages}
           run={fix}

@@ -14,7 +14,8 @@ pluxy settings set listen=0.0.0.0:7589
 
 pluxy moves to the new address at once and lists the coding tools to connect again
 (`pluxy tool connect --all`). Tools on other computers then use `http://<this computer>:7589` with a
-[client key](coding-tools.md#set-up-a-tool-by-hand).
+[client key](coding-tools.md#set-up-a-tool-by-hand). On Windows, a change that keeps the port waits
+for `pluxy restart`.
 
 The panel and the `pluxy` commands still work only on core's own computer. To manage pluxy from
 another one, with the management key:
@@ -25,6 +26,9 @@ pluxy settings set management_allow_remote=true
 
 Plain `http` can be read by anyone on the network. On a network you do not trust, use one of the ways
 below.
+
+In the panel, both are switches under **Settings, Access**: **Open to other computers** and **Let other
+computers manage pluxy**.
 
 ## Through Tailscale
 

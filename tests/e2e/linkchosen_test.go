@@ -154,6 +154,34 @@ func TestHoldingBackAProviderLeavesTheDevicesOwnAccountsWorking(t *testing.T) {
 	}
 }
 
+func TestAComputerThatJoinsWithACodeForChosenAccountsNeverGetsTheOthers(t *testing.T) {
+	t.Parallel()
+	home, dev := oauthLinkCore(t), oauthLinkCore(t)
+	deviceLogin(t, home.base, user(t, 1), "work")
+	deviceLogin(t, home.base, user(t, 2), "hidden-play")
+	if r := home.cli(t, "device", "add", "--address", home.base, "--accounts", "nobody"); r.code == 0 || !strings.Contains(r.stderr, "nobody") || strings.Contains(r.stdout, mgmt.JoinCodePrefix) {
+		t.Fatalf("a join code for an account the home does not have: %+v", r)
+	}
+	r := home.cli(t, "device", "add", "--address", home.base, "--accounts", "work", "--json")
+	var made mgmt.JoinCodeReply
+	if json.Unmarshal([]byte(r.stdout), &made) != nil || made.Join == "" || made.Code.LimitedTo == nil {
+		t.Fatalf("pluxy device add --accounts: %+v", r)
+	}
+	if r := dev.cli(t, "link", made.Join); r.code != 0 {
+		t.Fatalf("pluxy link with the code: %+v", r)
+	}
+	within(t, 30*time.Second, "the computer has the account chosen for its code", func() bool {
+		got := dev.sources(t)
+		if got["hidden-play"] != "" {
+			t.Fatalf("the computer was sent an account held back from it: %v", got)
+		}
+		return got["work"] == "home"
+	})
+	if r := home.cli(t, "device", "list"); !strings.Contains(r.stdout, "gets only work") {
+		t.Errorf("pluxy device list: %+v", r)
+	}
+}
+
 func TestADeviceApprovedWithChosenAccountsNeverGetsTheOthers(t *testing.T) {
 	t.Parallel()
 	home, dev := oauthLinkCore(t), oauthLinkCore(t)

@@ -673,8 +673,6 @@ func TestHelpOfAnExtensionCommand(t *testing.T) {
 }
 
 func TestHelpSaysWhyExtensionCommandsCouldNotBeListed(t *testing.T) {
-	gone := newCommandCore(t)
-	gone.srv.Close()
 	wrongKey := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		io.WriteString(w, `{"error":{"code":"unauthorized","message":"invalid management key"}}`)
@@ -684,6 +682,8 @@ func TestHelpSaysWhyExtensionCommandsCouldNotBeListed(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer broken.Close()
+	gone := newCommandCore(t)
+	gone.srv.Close()
 	for _, tc := range []struct{ name, url, want string }{
 		{"nothing listening", gone.srv.URL, "Extension commands could not be listed: no core is listening at " + gone.srv.URL + ".\n"},
 		{"wrong key", wrongKey.URL, "Extension commands could not be listed: core at " + wrongKey.URL + " refused the management key.\n"},

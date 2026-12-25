@@ -22,6 +22,8 @@ pub struct Settings {
     pub key: Secret,
     pub default: String,
     pub models: Vec<Model>,
+    pub web_search: Option<String>,
+    pub session_summary: Option<String>,
 }
 
 const REFUSAL: &str = "this is not a Grok Build config: ";
@@ -66,8 +68,15 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
         "default",
         alias(&s.default),
     );
-    let entries = table_mut(root, "model", true);
     let listed: Vec<String> = s.models.iter().map(|m| alias(&m.model)).collect();
+    let roles = table_mut(root, "models", false);
+    for (role, want) in [
+        ("web_search", &s.web_search),
+        ("session_summary", &s.session_summary),
+    ] {
+        point(roles, role, want.as_deref(), &listed);
+    }
+    let entries = table_mut(root, "model", true);
     let stale: Vec<String> = entries
         .iter()
         .map(|(k, _)| k.to_string())
@@ -97,6 +106,21 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
         }
     }
     Ok(doc.to_string().into_bytes())
+}
+
+fn point(models: &mut Table, role: &str, want: Option<&str>, listed: &[String]) {
+    let gone = match models.get(role).map(Item::as_str) {
+        None => true,
+        Some(Some(now)) => now.starts_with(PREFIX) && !listed.iter().any(|l| l == now),
+        Some(None) => false,
+    };
+    match want {
+        _ if !gone => {}
+        Some(model) => set(models, role, alias(model)),
+        None => {
+            models.remove(role);
+        }
+    }
 }
 
 pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, Error> {
@@ -189,6 +213,10 @@ pub fn merge(
 pub struct Checked;
 
 impl pluxy_transactions::Merge for Checked {
+    fn leaves(&self, _target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Json)>> {
+        leaves(bytes)
+    }
+
     fn merge(
         &self,
         _target: usize,

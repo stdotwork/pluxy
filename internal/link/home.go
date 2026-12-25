@@ -44,9 +44,11 @@ type storedDevice struct {
 }
 
 type devicesFile struct {
+	Whole     bool           `json:"whole,omitempty"`
 	Devices   []storedDevice `json:"devices"`
 	OpenUntil time.Time      `json:"open_until,omitzero"`
 	Codes     []storedCode   `json:"codes,omitempty"`
+	LostAt    time.Time      `json:"lost_at,omitzero"`
 }
 
 type request struct {
@@ -84,6 +86,7 @@ type Home struct {
 	running        map[string][]management.ComputerRequest
 	missing        map[string][]management.MissingProvider
 	storing        map[string]*sync.Mutex
+	usageStored    map[string]uint64
 	lent           []json.RawMessage
 	lentRev        uint64
 	keep           []string
@@ -97,7 +100,7 @@ type Home struct {
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, missing: map[string][]management.MissingProvider{}, storing: map[string]*sync.Mutex{},
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, missing: map[string][]management.MissingProvider{}, storing: map[string]*sync.Mutex{}, usageStored: map[string]uint64{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}, sharedAddresses: sharedCopy[[]management.HomeAddress]{equal: slices.Equal[[]management.HomeAddress]}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
 	h.separateNames()
@@ -120,6 +123,15 @@ func (h *Home) resumeLinking() {
 }
 
 func (h *Home) Broken() error { return h.devices.broken }
+
+func (h *Home) Restored() string {
+	if h.devices.restored != "" {
+		return h.devices.restored
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.devices.lostNotice(h.now())
+}
 
 func (h *Home) LinkBlocker() error {
 	if h.devices.broken != nil {
@@ -148,7 +160,7 @@ func (h *Home) OnLinkedChange(f func(linked bool)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.onLinked = f
-	f(len(h.devices.list) > 0 || h.devices.broken != nil)
+	f(len(h.devices.list) > 0 || h.mayHoldMore())
 }
 
 func (h *Home) putDevices(list []storedDevice) error {
@@ -157,9 +169,13 @@ func (h *Home) putDevices(list []storedDevice) error {
 
 func (h *Home) saveDevices(f devicesFile) error {
 	was := len(h.devices.list) > 0
+	for i, d := range f.Devices {
+		f.Devices[i].UsageSeq = max(d.UsageSeq, h.usageStored[d.TokenSHA256])
+	}
 	if err := h.devices.keep(f); err != nil {
 		return err
 	}
+	clear(h.usageStored)
 	if now := len(f.Devices) > 0; now != was && h.onLinked != nil {
 		h.onLinked(now)
 	}
@@ -286,8 +302,10 @@ func (h *Home) Active() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sweep()
-	return h.devices.broken != nil || len(h.devices.list) > 0 || h.open() || len(h.requests) > 0 || len(h.goodCodes()) > 0
+	return h.mayHoldMore() || len(h.devices.list) > 0 || h.open() || len(h.requests) > 0 || len(h.goodCodes()) > 0
 }
+
+func (h *Home) mayHoldMore() bool { return h.devices.broken != nil || h.devices.lost(h.now()) }
 
 func (h *Home) open() bool { return h.now().Before(h.devices.openUntil) }
 
@@ -298,7 +316,7 @@ func (h *Home) Descriptor() management.Descriptor {
 	switch {
 	case h.open():
 		d.Name, d.Link = h.self.Name, management.LinkOpen
-	case len(h.devices.list) > 0 || h.devices.broken != nil || len(h.goodCodes()) > 0:
+	case len(h.devices.list) > 0 || h.mayHoldMore() || len(h.goodCodes()) > 0:
 		d.Name, d.Link = h.self.Name, management.LinkClosed
 	}
 	return d
@@ -621,6 +639,13 @@ func (h *Home) deviceFor(token string) (storedDevice, bool) {
 	return h.devices.byTokenHash(sum)
 }
 
+func (h *Home) lostDevice(token string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, known := h.devices.byTokenHash(hashOf(token))
+	return !known && h.devices.lost(h.now())
+}
+
 func (h *Home) sweep() {
 	now := h.now()
 	for id, r := range h.requests {
@@ -719,7 +744,6 @@ func (h *Home) dropLocked(id string, c *homeConn) {
 func (h *Home) Stop() {
 	h.mu.Lock()
 	h.stopped = true
-	h.stop()
 	if h.timer != nil {
 		h.timer.Stop()
 	}
@@ -728,9 +752,16 @@ func (h *Home) Stop() {
 		conns = append(conns, c)
 	}
 	h.mu.Unlock()
-	for _, c := range conns {
-		c.end("")
-	}
+	ctx, cancel := context.WithTimeout(h.ctx, stopWithin)
+	defer cancel()
+	waitUntilDone(ctx, func() {
+		var ending sync.WaitGroup
+		for _, c := range conns {
+			ending.Go(func() { c.end("") })
+		}
+		ending.Wait()
+	})
+	h.stop()
 	h.handlers.Wait()
 }
 

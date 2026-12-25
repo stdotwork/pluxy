@@ -63,6 +63,7 @@ type settings struct {
 	RebuildMidSystemMessage bool   `json:"rebuild_mid_system_message"`
 	ModelLevelCooling       bool   `json:"model_level_cooling"`
 	CacheTTL                string `json:"cache_ttl"`
+	hourForClaudeCode       bool
 	listedOutput            map[string]int
 }
 
@@ -90,6 +91,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 		s.ClientID = defaultClientID
 	}
 	s.CacheTTL = strings.ToLower(strings.TrimSpace(s.CacheTTL))
+	s.hourForClaudeCode = s.CacheTTL != cacheTTL5m
 	switch s.CacheTTL {
 	case "", cacheTTL5m:
 		s.CacheTTL = cacheTTL5m
@@ -131,6 +133,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	s.listedOutput = listedOrReadOutputLimits(call.Account, call.Request.Model)
+	s.hourForClaudeCode = s.hourForClaudeCode && hasPlan(call.Account.Credential) && !onExtraUsage.is(call.Account.ID)
 	body, tr, err := buildBodyFor(call.Request, s, serviceOptions(anthropicmessages.EncodeOptions{
 		SearchResultOwned: func(enc string) bool { return searchOwners.mintedBy(enc, call.Account.ID) },
 		ToolCache:         &toolCache, CacheScope: call.Account.ID,
@@ -217,6 +220,7 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 		}
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)}
 	}
+	onExtraUsage.note(call.Account.ID, resp.Header)
 	if q := headerQuota(resp.Header); q != nil && hasPlan(call.Account.Credential) {
 		out.Quota(q)
 	}

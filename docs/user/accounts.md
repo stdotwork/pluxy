@@ -148,7 +148,11 @@ pluxy account enable <id>
 pluxy account remove <id>
 ```
 
-In the panel, Accounts has these on every row: Refresh and Turn off as buttons, and Test it, Use first,
+In the panel, click an account to open it beside the list: what is left of each limit and how it went
+over the last day or week, which tools and models used it in the last 7 days, the models it serves, and
+what is wrong when something is. "All settings" there opens the rest.
+
+Accounts also has these on every row: Refresh and Turn off as buttons, and Test it, Use first,
 Rename and Remove under "⋯". Turning off, putting first and renaming can be undone. "Test all" tests
 every account that can serve and shows the result on its row. The order accounts are used in, and what
 pluxy tries when they run out, are under Accounts › Order & fallbacks.

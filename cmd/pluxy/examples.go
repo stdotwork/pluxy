@@ -427,6 +427,11 @@ var commandExamples = map[string][]example{
 		{"pluxy tool connect --all", "point every connected tool that still has pluxy's old address at the current one"},
 		{"pluxy tool connect codex --agent-tools=false", "connect Codex without adding pluxy mcp as its MCP server"},
 	},
+	"tool update": {
+		{"pluxy tool update claude-code", "show what the update pluxy offers would change in Claude Code's settings"},
+		{"pluxy tool update claude-code --yes", "make those changes"},
+		{"pluxy tool update claude-code --undo", "put the settings back as they were before the last update"},
+	},
 	"tool agent-tools": {
 		{"pluxy tool agent-tools claude-code off", "take pluxy mcp out of Claude Code's MCP servers and permissions; it stays connected"},
 		{"pluxy tool agent-tools codex on", "add pluxy mcp to Codex again, its read-only tools approved"},
@@ -461,6 +466,14 @@ var commandExamples = map[string][]example{
 	},
 	"ext unpin": {
 		{"pluxy ext unpin acme/themes", "let a pinned package be offered updates again"},
+	},
+	"panel": {
+		{"pluxy panel", "open the web panel in your browser, already signed in"},
+		{"pluxy panel --print", "print the sign-in link in place of opening it; it works once, for a minute, on this computer"},
+	},
+	"repair": {
+		{"pluxy repair", "put back the last settings that worked, or leave a port another program took, so pluxy can start"},
+		{"pluxy repair --json", "the same, with what changed as JSON"},
 	},
 	"service install": {
 		{"pluxy service install", "keep pluxy running in the background: it starts at boot (Linux, systemd) or when you sign in (Windows)"},

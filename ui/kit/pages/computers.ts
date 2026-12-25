@@ -71,7 +71,7 @@ function lacking(details: MissingProvider[]): ComputerProblem {
   return { kind, providers: details.map((p) => p.id), details };
 }
 
-function problemOf(d: Device): ComputerProblem | undefined {
+export function problemOf(d: Device): ComputerProblem | undefined {
   if (d.online && d.providers?.length) return lacking(d.providers);
   if (d.missing_providers?.length) return { kind: "missing", providers: d.missing_providers };
   if (d.limited_to?.length === 0) return { kind: "noAccounts" };
@@ -146,6 +146,7 @@ export function networkOf(input: NetworkInput, p: Privacy = privacyMasks(false))
     here: true,
     state: "online",
     version,
+    os: osName(link.os),
     problem: linked && link.providers?.length ? lacking(link.providers) : undefined,
     outdated: linked && olderThan(version, link.home?.version),
     traffic: traffic.get(""),

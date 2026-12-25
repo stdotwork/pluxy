@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
 import type { RoutePlan } from "../kit/api/route";
-import { accountRow, factsShown, goTo, openPanel, signIn, useCore } from "./support";
+import { accountPanel, accountRow, factsShown, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -181,8 +181,13 @@ test("Accounts shows its list by default, and other lists keep their table", asy
   await expect(page.locator('[data-part="account-card"]')).toHaveCount(0);
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "list");
 
-  await page.goto(`${core.base}/panel/#/settings/network`);
-  await expect(page.locator("table.table").first()).toBeVisible();
+  await fetch(`${core.base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "fake-model", messages: [{ role: "user", content: "hi" }] }),
+  }).then((r) => r.text());
+  await page.goto(`${core.base}/panel/#/requests`);
+  await expect(page.getByRole("table").first()).toBeVisible();
 
   await page.goto(`${core.base}/panel/#/accounts`);
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "list");
@@ -269,6 +274,63 @@ test("Accounts and Routing list accounts of one priority in the order core tries
   const ordered = page.locator('[data-part="route-step"][data-account^="fill-"]');
   await expect(ordered).toHaveText(tried.map((name) => new RegExp(name ?? "")));
   await goTo(page, "Accounts");
-  const names = page.locator('[data-part="account-row"] a.al-name[href^="#/accounts/fill-"]');
+  const names = page.locator('[data-part="account-row"] a.al-name[href*="pick=fill-"]');
   await expect(names).toHaveText(tried.map((name) => name ?? ""));
+});
+
+test("an account opens beside the list, is acted on there, and Escape gives the list its focus back", async ({
+  page,
+}) => {
+  await core.mgmt("POST", "/accounts", {
+    id: "beside-1",
+    extension: "test/alpha",
+    method: "api_key",
+    input: { api_key: "k-beside", label: "Beside" },
+  });
+  await expect.poll(async () => (await listed()).some((a) => a.id === "beside-1")).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  const name = accountRow(page, "beside-1").locator("a.al-name");
+  await name.focus();
+  await page.keyboard.press("Enter");
+  const panel = accountPanel(page);
+  await expect(panel.getByRole("heading", { level: 2, name: "Beside" })).toBeVisible();
+  await expect(accountRow(page, "beside-1")).toBeVisible();
+  await expect(panel.getByText("What used it", { exact: true })).toBeVisible();
+  await expect(panel.getByText("server-error", { exact: true })).toBeVisible();
+
+  await panel.getByRole("button", { name: "Turn off Beside", exact: true }).click();
+  await expect.poll(async () => (await listed()).find((a) => a.id === "beside-1")?.disabled).toBe(true);
+  await panel.getByRole("button", { name: "Turn on Beside", exact: true }).click();
+  await expect
+    .poll(async () => (await listed()).find((a) => a.id === "beside-1")?.disabled ?? false)
+    .toBe(false);
+
+  await page.reload();
+  await expect(panel.getByRole("heading", { level: 2, name: "Beside" })).toBeVisible();
+  await panel.getByRole("button", { name: "More for Beside", exact: true }).focus();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(name).toBeFocused();
+  expect(new URL(page.url()).hash).toBe("#/accounts");
+});
+
+test("on a phone an account takes the list's place, and both Back buttons return to it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  const row = accountRow(page, "alpha-1");
+  await row.locator("a.al-name").click();
+  await expect(accountPanel(page)).toBeVisible();
+  await expect(row).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  await accountPanel(page).getByRole("button", { name: "Back to the list", exact: true }).click();
+  await expect(row).toBeVisible();
+  await row.locator("a.al-name").click();
+  await expect(row).toBeHidden();
+  await page.goBack();
+  await expect(row).toBeVisible();
 });

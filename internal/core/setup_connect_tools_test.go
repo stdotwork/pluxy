@@ -171,7 +171,7 @@ func TestConnectWithNoServedModelTouchesNothing(t *testing.T) {
 	installClientTools(t, h, "opencode", "claude-desktop")
 	for _, tool := range []string{"opencode", "claude-desktop"} {
 		rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tool+"/connect", "")
-		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "add an account") {
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "account first") {
 			t.Errorf("connect %s with no served model = %d %s, want a refusal asking for an account", tool, rec.Code, rec.Body)
 		}
 	}
@@ -512,7 +512,7 @@ func TestConnectFollowsTheFolderEachToolReads(t *testing.T) {
 			c, h := startConnectCore(t, servingCore)
 			installClientTools(t, h, tc.crate)
 			spec, _ := clientSpecByID(tc.tool)
-			if cfg, _ := c.setup.inspectClient(context.Background(), spec, home, connectURL); !strings.HasPrefix(homeExpanded(home, cfg), tc.folder) {
+			if cfg := c.setup.inspectClient(context.Background(), spec, home, connectURL).config; !strings.HasPrefix(homeExpanded(home, cfg), tc.folder) {
 				t.Errorf("before the connect, detection shows %q, want a file in %s", cfg, tc.folder)
 			}
 
@@ -573,8 +573,8 @@ func TestConnectFollowsTheToolsEnvSettingOverTheEnvironment(t *testing.T) {
 	}
 	for _, tc := range cases {
 		spec, _ := clientSpecByID(tc.tool)
-		if cfg, state := c.setup.inspectClient(context.Background(), spec, home, connectURL); cfg != tc.want || state != stateNotConfigured {
-			t.Errorf("before the connect, %s reads %q %q, want %s %s", tc.tool, cfg, state, tc.want, stateNotConfigured)
+		if got := c.setup.inspectClient(context.Background(), spec, home, connectURL); got.config != tc.want || got.state != stateNotConfigured {
+			t.Errorf("before the connect, %s reads %+v, want %s %s", tc.tool, got, tc.want, stateNotConfigured)
 		}
 		code, reply, body := connectCall(t, h, "connect", tc.tool)
 		if code != http.StatusOK || reply.Client.Config != tc.want || reply.Client.State != stateConfigured {
@@ -922,6 +922,37 @@ func TestGeminiCLIHelperModelsGoToASmallServedModel(t *testing.T) {
 	input, _, _ = (&Core{}).toolConnectInput("gemini-cli", "grok-5", preview, served)
 	if rows := input["helpers"].([]map[string]string); len(rows) != 6 || rows[0]["use"] != "grok-5" {
 		t.Errorf("with no small model of its provider, the helpers use the chosen model: %v", rows)
+	}
+}
+
+func TestGrokBuildSearchesAndNamesSessionsWithModelsThePoolServes(t *testing.T) {
+	served := []route.ServedModel{
+		{Model: protocol.Model{ID: "gpt-6.2", ContextLength: 400000}, Extension: "pluxy/codex"},
+		{Model: protocol.Model{ID: "gpt-6.2-mini"}, Extension: "pluxy/codex"},
+		{Model: protocol.Model{ID: "local-coder", ContextLength: 64000}, Extension: "pluxy/openai-compatible"},
+	}
+	entries := `{"state":"configured","models":[{"model":"gpt-6.2","context_window":200000},{"model":"local-coder","context_window":32000}]}`
+	preview := toolPreview{Config: json.RawMessage(entries), Settings: json.RawMessage(entries)}
+	for _, tc := range []struct {
+		name, model, search, titles string
+		served                      []route.ServedModel
+	}{
+		{"a provider that searches", "gpt-6.2", "gpt-6.2", "gpt-6.2-mini", served},
+		{"a provider that does not", "local-coder", "gpt-6.2", "local-coder", served},
+		{"no provider that searches", "local-coder", "", "local-coder", served[2:]},
+	} {
+		input, _, err := (&Core{}).toolConnectInput("grok-build", tc.model, preview, tc.served)
+		if err != nil || input["web_search"] != tc.search || input["session_summary"] != tc.titles {
+			t.Errorf("%s: search with %q, titles from %q (%v), want %q and %q", tc.name, input["web_search"], input["session_summary"], err, tc.search, tc.titles)
+		}
+	}
+	input, _, _ := (&Core{}).toolConnectInput("grok-build", "gpt-6.2", preview, served)
+	windows := map[any]any{}
+	for _, m := range input["models"].([]map[string]any) {
+		windows[m["model"]] = m["context_window"]
+	}
+	if want := map[any]any{"gpt-6.2": 400000, "gpt-6.2-mini": 200000, "local-coder": 32000}; !reflect.DeepEqual(windows, want) {
+		t.Errorf("windows = %v, want %v", windows, want)
 	}
 }
 

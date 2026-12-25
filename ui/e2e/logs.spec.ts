@@ -162,7 +162,7 @@ test("a log that is not written to a file leads to the setting, or turns it on",
     "#/settings/logging",
   );
   await page.getByRole("link", { name: "Logging settings", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "pluxy's log", exact: true })).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 2, name: "Logs", exact: true })).toBeInViewport();
   await expect(
     page.getByRole("switch", { name: "Write pluxy's log to a file", exact: true }),
   ).not.toBeChecked();

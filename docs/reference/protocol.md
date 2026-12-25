@@ -1,6 +1,6 @@
 # Extension protocol
 
-Version 0.74. This page is the contract between pluxy core and the programs that packages bring:
+Version 0.75. This page is the contract between pluxy core and the programs that packages bring:
 every frame core sends, and what a program must answer. pluxy has no release yet, so the page
 describes the current version only ([Versioning](#versioning)).
 
@@ -250,7 +250,7 @@ provider. The extension MUST send them on every upstream request `proxy_url` cov
 | --- | --- | --- |
 | `header_ms` | 60000 | The wait for response headers once the request is sent, and until then each wait for the upload to make progress; or the wait for the first message of a turn on an open upstream WebSocket |
 | `idle_ms` | 300000 | On a streamed request: the gap between body bytes, or between WebSocket messages |
-| `total_ms` | 600000 | On a request that is not streamed: the whole request, with its upload |
+| `total_ms` | 600000 | On a request that is not streamed: the wait for the whole answer once the request is sent, and until then each wait for the upload to make progress |
 
 The defaults are what an extension uses when a call names no limit. For a `header_ms` the user has not
 set, core sends one that fits the call:
@@ -1064,6 +1064,11 @@ stopped answering:
 - when the upload makes progress and it has sent core nothing for 10 seconds;
 - when upstream bytes arrive and it has sent core nothing for 10 seconds.
 
+While the body uploads, the frame says how far it is (minor version 75):
+`{"type": "alive", "upload": {"sent": 450000, "size": 1000000}}`. The numbers count the body as it is
+sent, so compressed if it is. Send such a frame when the upload starts, about once a second while it
+runs, and once `sent` reaches `size` if the last one was below it. Core shows it in `GET /requests`.
+
 It is not an event and may come at any point before the terminal one. Core ends a call with
 `extension_timeout` when it hears nothing for the account's `header_ms` plus 5 seconds at the start,
 or later for its longest [limit](#timeouts) plus a minute. `sdk.Upstream` sends alive frames; an
@@ -1435,7 +1440,7 @@ its own:
 
 ## Versioning
 
-The version is `major.minor`, now 0.74. The major version is in the handshake, and core and the
+The version is `major.minor`, now 0.75. The major version is in the handshake, and core and the
 program MUST share it: core refuses a program that speaks none of its own. Changes that keep every
 program working (new optional fields, operations, frames, event types and enum values) raise the
 minor version, so skip what you do not know.

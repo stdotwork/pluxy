@@ -307,6 +307,12 @@ func TestRenewalNoteIsKeptInMemoryWhileTheDiskIsFull(t *testing.T) {
 	t.Cleanup(m.Close)
 	b.fail.Store(true)
 	credentialNow(t, m)
+	if sent := p.sentTokens(); len(sent) != 0 {
+		t.Fatalf("with the disk full, a renewal that can wait sent %v", sent)
+	}
+	c.set(c.now().Add(2 * unreachedBackoff))
+	rec, _ := store.Get("acct")
+	m.Rejected(context.Background(), "acct", rec.Version)
 	c.set(c.now().Add(failedBackoff + time.Second))
 	if tok := credentialNow(t, m); tok != "access-0" {
 		t.Fatalf("token = %q, want access-0", tok)

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/internal/route"
 )
 
@@ -16,6 +17,7 @@ const (
 	codexOtherPriority      = 1000
 	codexOtherInstructions  = "You are Codex, a coding agent running in the Codex CLI on the user's computer. You work in the user's workspace: read files, run commands and edit code with the tools you are given, prefer apply_patch for edits, and say plainly what you did and what you found."
 	codexExtendedEffortFrom = 144
+	outputLimitField        = "max_output_tokens"
 )
 
 var codexEfforts = []string{"none", "minimal", "low", "medium", "high", "xhigh"}
@@ -133,11 +135,30 @@ func CodexCatalogEntry(m route.ServedModel, extendedEfforts bool, priority int) 
 		"availability_nux":             nil,
 		"upgrade":                      nil,
 	}
+	if m.MaxOutputTokens > 0 {
+		entry[outputLimitField] = m.MaxOutputTokens
+	}
 	if def != "" {
 		entry["default_reasoning_level"] = def
 		entry["supports_reasoning_effort_updates"] = false
 	}
 	return entry
+}
+
+func withOutputLimit(raw json.RawMessage, most int) json.RawMessage {
+	var entry map[string]json.RawMessage
+	if most <= 0 || jsonscan.Unmarshal(raw, &entry) != nil {
+		return raw
+	}
+	if _, ok := entry[outputLimitField]; ok {
+		return raw
+	}
+	entry[outputLimitField] = json.RawMessage(strconv.Itoa(most))
+	out, err := jsonscan.Marshal(entry)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 func mergeCodexCatalog(own []catalogEntry, served []route.ServedModel, version string) []byte {
@@ -146,6 +167,13 @@ func mergeCodexCatalog(own []catalogEntry, served []route.ServedModel, version s
 		have[strings.ToLower(e.slug)] = true
 	}
 	entries := slices.Clone(own)
+	longest := make(map[string]int, len(served))
+	for _, m := range served {
+		longest[strings.ToLower(m.ID)] = m.MaxOutputTokens
+	}
+	for i := range entries {
+		entries[i].raw = withOutputLimit(entries[i].raw, longest[strings.ToLower(entries[i].slug)])
+	}
 	extended := codexKnowsMaxEffort(version)
 	slices.SortStableFunc(entries, func(a, b catalogEntry) int { return cmp.Compare(a.priority, b.priority) })
 	next := codexOtherPriority

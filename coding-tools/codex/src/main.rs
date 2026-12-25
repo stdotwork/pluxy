@@ -133,6 +133,10 @@ fn present(image: Option<&[u8]>) -> Option<&[u8]> {
 pub(crate) struct Checked;
 
 impl Merge for Checked {
+    fn leaves(&self, target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
+        leaves(target, bytes)
+    }
+
     fn merge(
         &self,
         target: usize,
@@ -292,10 +296,12 @@ fn joined(first: Value, second: Value, field: &str) -> Value {
 }
 
 fn preview_sets(tx: &Transactions, sels: &[Selection; 3]) -> Result<Value, Error> {
-    let mut v = tx.preview(SET, &sels[..AUTH])?;
-    let auth = tx.preview(AUTH_SET, &sels[AUTH..])?;
+    let mut v = tx.preview(SET, &sels[..AUTH], &Checked)?;
+    let auth = tx.preview(AUTH_SET, &sels[AUTH..], &auth::Checked)?;
     v["targets"] = joined(v.clone(), auth.clone(), "targets");
-    v["can_undo"] = json!(v["can_undo"] == true || auth["can_undo"] == true);
+    for either in ["can_undo", "settings_left"] {
+        v[either] = json!(v[either] == true || auth[either] == true);
+    }
     v["edited"] = joined(v.clone(), auth, "edited");
     Ok(v)
 }
@@ -510,7 +516,7 @@ impl Handler for Codex {
         }
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &Checked) {
                 return r;
             }
         }

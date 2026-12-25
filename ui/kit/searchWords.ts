@@ -1,10 +1,11 @@
 import type { Place } from "./nav";
 
 export interface SettingWords {
+  key?: string;
   section?: string;
   view?: string;
   page?: string;
-  title: string;
+  title?: string;
   keywords: string[];
 }
 
@@ -98,31 +99,10 @@ export const VIEW_WORDS: Record<string, string[]> = {
 };
 
 export const SECTION_WORDS: Record<string, string[]> = {
-  general: ["preferences", "app preferences", "privacy"],
-  themes: [
-    "themes",
-    "look",
-    "colours",
-    "colors",
-    "skin",
-    "custom css",
-    "dark mode",
-    "light mode",
-    "vs code",
-    "t3 code",
-  ],
-  access: [
-    "client api keys",
-    "api keys",
-    "access keys",
-    "access key",
-    "manage keys",
-    "management key",
-    "remote management",
-  ],
-  logging: ["logging to file", "enable logging to file", "log file", "logging & diagnostics", "logs"],
-  "config-file": ["config panel", "source", "config.yaml", "config.json", "yaml", "settings file"],
-  network: ["remote management", "external access", "other computers", "network", "listen", "port"],
+  general: ["preferences", "app preferences", "options", "privacy"],
+  themes: ["themes", "look", "colours", "colors", "skin", "dark mode", "light mode", "vs code", "t3 code"],
+  updates: ["version management", "upgrade", "new version", "download"],
+  about: ["version", "build", "commit", "licence", "license", "system", "health", "troubleshoot"],
   connection: [
     "where pluxy runs",
     "remote core",
@@ -131,13 +111,61 @@ export const SECTION_WORDS: Record<string, string[]> = {
     "external cpa",
     "this computer",
   ],
-  remote: ["tailscale", "tailnet", "share", "sharing", "other devices", "magicdns", "remote access"],
-  updates: ["version management", "upgrade", "new version", "download"],
-  about: ["version", "build", "commit", "licence", "license", "system", "health", "troubleshoot"],
+  access: [
+    "keys & access",
+    "security",
+    "password",
+    "management key",
+    "remote access",
+    "remote management",
+    "other computers",
+    "phone",
+    "who can use pluxy",
+  ],
+  logging: [
+    "logs & history",
+    "logging",
+    "logging & diagnostics",
+    "logs",
+    "retention",
+    "privacy",
+    "disk space",
+  ],
+  network: ["listen", "port", "proxy", "certificate", "connection"],
+  changed: [
+    "defaults",
+    "default settings",
+    "reset",
+    "reset settings",
+    "factory settings",
+    "changed",
+    "restore",
+  ],
+  "config-file": [
+    "config panel",
+    "source",
+    "config.yaml",
+    "config.json",
+    "yaml",
+    "settings file",
+    "backup",
+    "restore an earlier version",
+    "undo",
+    "history of changes",
+  ],
 };
 
 export const SETTING_ROWS: SettingWords[] = [
-  { section: "themes", title: "Appearance", keywords: ["light", "dark", "mode", "follow the system"] },
+  {
+    section: "themes",
+    title: "Appearance",
+    keywords: ["light", "dark", "dark mode", "light mode", "night", "follow the system"],
+  },
+  {
+    section: "general",
+    title: "Start with the computer",
+    keywords: ["start at boot", "reboot", "on boot", "startup", "login", "service", "systemd", "autostart"],
+  },
   {
     section: "general",
     title: "Hide names",
@@ -146,7 +174,7 @@ export const SETTING_ROWS: SettingWords[] = [
   {
     section: "general",
     title: "Suggest extensions",
-    keywords: ["hide suggestions", "show suggestions", "suggested extensions", "greyed cards"],
+    keywords: ["hide suggestions", "show suggestions", "suggested extensions", "greyed cards", "ads"],
   },
   { section: "general", title: "Sign out", keywords: ["log out", "logout", "forget key"] },
   {
@@ -154,6 +182,17 @@ export const SETTING_ROWS: SettingWords[] = [
     title: "Run setup again",
     keywords: ["setup", "guided setup", "wizard", "quick start", "onboarding", "beginner mode"],
   },
+  {
+    section: "connection",
+    title: "Open at sign-in",
+    keywords: ["start with the computer", "autostart", "startup", "launch at login"],
+  },
+  {
+    section: "connection",
+    title: "Keep pluxy running when the app is closed",
+    keywords: ["background", "service", "start with the computer", "on boot"],
+  },
+  { section: "connection", title: "When you close the window", keywords: ["tray", "quit", "minimise"] },
   { section: "themes", title: "Theme", keywords: ["theme", "dark", "colours"] },
   {
     section: "themes",
@@ -191,18 +230,23 @@ export const SETTING_ROWS: SettingWords[] = [
     keywords: ["session affinity", "sticky", "affinity"],
   },
   {
-    page: "routing-rules",
-    title: "Rest an account after it fails",
+    key: "routing.disable_cooling",
     keywords: ["cooldown", "cooling", "disable cooling", "pause an account when limited", "rest"],
   },
   {
-    page: "routing-rules",
-    title: "Extra rounds when every account fails",
+    key: "routing.request_retry",
     keywords: ["retry", "retries", "retry rounds", "request retry count", "failover"],
   },
   {
-    page: "routing-rules",
-    title: "Show tools when a limit resets",
+    key: "routing.timeouts.header_ms",
+    keywords: ["timeout", "time out", "slow", "stuck", "too long"],
+  },
+  {
+    key: "routing.timeouts.total_ms",
+    keywords: ["timeout", "time out", "stuck", "too long"],
+  },
+  {
+    key: "routing.quota_response_mode",
     keywords: ["report usage limit on quota exhaustion", "quota reset", "limit resets"],
   },
   {
@@ -218,72 +262,67 @@ export const SETTING_ROWS: SettingWords[] = [
     ],
   },
   {
-    section: "access",
+    page: "tools",
     title: "Keys for coding tools",
-    keywords: ["client api keys", "api keys", "access key", "generate key"],
+    keywords: ["client api keys", "api keys", "access keys", "access key", "manage keys", "generate key"],
   },
   {
     section: "access",
     title: "Management key",
-    keywords: ["management password", "admin key", "secret", "rotate key", "replace key"],
+    keywords: [
+      "password",
+      "change password",
+      "management password",
+      "admin key",
+      "secret",
+      "rotate key",
+      "replace key",
+    ],
   },
   {
     section: "access",
-    title: "Let other computers manage pluxy",
-    keywords: ["remote management", "allow remote", "remote access"],
-  },
-  {
-    section: "logging",
-    title: "Write pluxy's log to a file",
-    keywords: ["logging to file", "enable logging to file", "log file"],
-  },
-  { section: "logging", title: "Largest log size (MB)", keywords: ["log size", "rotation"] },
-  { section: "logging", title: "Failed requests to keep", keywords: ["error request logs", "error logs"] },
-  {
-    section: "logging",
-    title: "Keep a record of requests",
-    keywords: ["usage statistics", "usage recording", "statistics", "record"],
-  },
-  {
-    section: "logging",
-    title: "Keep history for (days)",
-    keywords: ["keep days", "history", "retention", "usage"],
-  },
-  { section: "logging", title: "Log every request", keywords: ["request log", "debug", "full log"] },
-  {
-    section: "network",
     title: "Open to other computers",
-    keywords: ["allow lan", "lan", "local network", "0.0.0.0", "external access"],
+    keywords: ["allow lan", "lan", "wifi", "local network", "home network", "0.0.0.0", "external access"],
   },
   {
-    section: "network",
-    title: "Address and port",
-    keywords: ["port", "host", "listen", "bind", "7589", "listening port"],
+    key: "management_allow_remote",
+    keywords: ["remote management", "allow remote", "remote access", "phone", "tablet", "another computer"],
   },
   {
-    section: "network",
-    title: "Addresses for other programs",
+    section: "access",
+    title: "Share on your tailnet",
+    keywords: ["tailscale", "tailnet", "share", "sharing", "vpn", "magicdns", "away from home", "phone"],
+  },
+  {
+    key: "usage.enabled",
+    keywords: ["usage statistics", "usage recording", "statistics", "tracking", "privacy", "cost"],
+  },
+  { key: "usage.keep_days", keywords: ["keep days", "history", "retention", "delete old", "disk space"] },
+  { key: "usage.max_events", keywords: ["memory", "recent requests"] },
+  { key: "usage.max_age_ms", keywords: ["memory", "recent requests", "keep hours"] },
+  { key: "logs.to_file", keywords: ["logging to file", "enable logging to file", "log file"] },
+  { key: "logs.max_total_size_mb", keywords: ["log size", "rotation", "disk space"] },
+  { key: "logs.error_logs_max_files", keywords: ["error request logs", "error logs"] },
+  { key: "logs.request_log", keywords: ["log every request", "request log", "debug", "full log", "prompts"] },
+  {
+    key: "listen",
     keywords: [
-      "base url",
-      "endpoint",
-      "api url",
-      "api base url",
-      "openai api",
-      "anthropic api",
-      "gemini api",
+      "change port",
+      "host",
+      "listen",
+      "listening address",
+      "bind",
+      "7589",
+      "listening port",
+      "ip address",
     ],
   },
-  { section: "network", title: "Outbound proxy", keywords: ["proxy url", "socks5", "http proxy"] },
-  {
-    section: "network",
-    title: "Use HTTPS",
-    keywords: ["https", "tls", "ssl", "certificate"],
-  },
-  {
-    section: "network",
-    title: "Trusted proxies",
-    keywords: ["trusted proxies", "x-forwarded-for", "nginx", "caddy", "reverse proxy"],
-  },
+  { key: "tls.enable", keywords: ["https", "tls", "ssl", "encrypt", "certificate", "secure"] },
+  { key: "tls.cert", keywords: ["https", "tls", "ssl", "pem"] },
+  { key: "tls.key", keywords: ["https", "tls", "ssl", "pem", "private key"] },
+  { key: "proxy_url", keywords: ["proxy url", "socks5", "http proxy", "vpn", "corporate proxy"] },
+  { key: "trusted_proxies", keywords: ["x-forwarded-for", "nginx", "caddy", "reverse proxy"] },
+  { key: "cors.allowed_origins", keywords: ["cors", "origin", "browser app"] },
   {
     page: "models",
     title: "Model names",
@@ -312,13 +351,11 @@ export const SETTING_ROWS: SettingWords[] = [
     ],
   },
   {
-    page: "models",
-    title: "Prefixed accounts answer only prefixed names",
+    key: "routing.force_model_prefix",
     keywords: ["force model prefix", "prefix"],
   },
   {
-    page: "models",
-    title: "Estimate token counts",
+    key: "token_count_estimate",
     keywords: ["count tokens", "token count"],
   },
   {
@@ -332,28 +369,19 @@ export const SETTING_ROWS: SettingWords[] = [
     keywords: ["update pluxy", "upgrade", "new version", "version", "roll back", "rollback", "self update"],
   },
   {
-    section: "updates",
-    title: "Check for new pluxy versions every day",
+    key: "update.check",
     keywords: ["update check", "updates", "new version", "release"],
   },
   {
-    section: "updates",
-    title: "Check for updates every day",
+    key: "packages.update_check",
     keywords: ["update check", "updates", "extensions"],
   },
   {
-    section: "updates",
-    title: "Install verified updates by themselves",
+    key: "packages.auto_update",
     keywords: ["auto update", "automatic updates", "extensions"],
   },
   {
-    section: "updates",
-    title: "Keep model prices and limits up to date",
-    keywords: ["models.dev", "catalogue", "catalog", "model prices", "update model catalog"],
-  },
-  {
-    section: "about",
-    title: "Start with the computer",
-    keywords: ["start at boot", "reboot", "on boot", "service", "systemd", "autostart"],
+    key: "models.catalogue_refresh",
+    keywords: ["cost", "models.dev", "catalogue", "catalog", "model prices", "update model catalog"],
   },
 ];

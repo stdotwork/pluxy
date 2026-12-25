@@ -828,13 +828,18 @@ type Stream struct {
 
 type progressKey struct{}
 
-func WithProgress(ctx context.Context, progress func(replying bool)) context.Context {
+type Progress struct {
+	Replying bool
+	Upload   *protocol.Upload
+}
+
+func WithProgress(ctx context.Context, progress func(Progress)) context.Context {
 	return context.WithValue(ctx, progressKey{}, progress)
 }
 
-func reportProgress(ctx context.Context, event string) {
-	if progress, ok := ctx.Value(progressKey{}).(func(bool)); ok {
-		progress(event != protocol.TypeAlive)
+func reportProgress(ctx context.Context, reply *protocol.Reply) {
+	if progress, ok := ctx.Value(progressKey{}).(func(Progress)); ok {
+		progress(Progress{Replying: reply.Type != protocol.TypeAlive, Upload: reply.Upload})
 	}
 }
 
@@ -868,7 +873,7 @@ func (s *Stream) Next() llm.Event {
 		}
 		if reply.Type != protocol.TypeDiagnostic {
 			s.live = true
-			reportProgress(s.ctx, reply.Type)
+			reportProgress(s.ctx, &reply)
 		}
 		if reply.Type == protocol.TypeAlive {
 			s.alives.Add(1)

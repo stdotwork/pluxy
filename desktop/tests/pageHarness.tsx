@@ -458,6 +458,7 @@ export async function mount(
   const kit = {
     host: { prefs: { get: (k: string) => o.prefs?.[k] ?? null, set: () => {} } },
     api: {
+      codexModels: async () => ({ status: 200, body: { models: [] } }),
       servedModels: async () => ({
         status: 200,
         body: { models: (typeof served === "function" ? served() : served).map((id) => ({ id })) },

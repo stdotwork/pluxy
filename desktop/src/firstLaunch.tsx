@@ -24,7 +24,15 @@ import {
   WHERE,
 } from "./connectionCopy";
 import { connectionStatus } from "./frameStatus";
-import { type Connection, connectionSet, coreAdopt, coreRestart, coreStart, keyEntry } from "./host";
+import {
+  type Connection,
+  connectionSet,
+  coreAdopt,
+  coreRepair,
+  coreRestart,
+  coreStart,
+  keyEntry,
+} from "./host";
 
 function Option(props: {
   title: string;
@@ -80,14 +88,15 @@ function FirstRail() {
   );
 }
 
+type Have = "closed" | "open" | "there";
+
 export function FirstLaunch(props: { connection: Connection; onChange: (c: Connection) => void }) {
-  const [there, setThere] = useState(false);
-  const [starting, setStarting] = useState<"here" | "device">();
+  const [have, setHave] = useState<Have>("closed");
+  const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const connect = useConnect(props.connection, props.onChange);
+  const connect = useConnect(props.connection, props.onChange, true);
   async function here(as: "here" | "device") {
-    setThere(false);
-    setStarting(as);
+    setStarting(true);
     setProblem(undefined);
     try {
       const started = await connectionSet({ mode: "managed" });
@@ -95,7 +104,7 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
       props.onChange(started);
     } catch (e) {
       setProblem(plainError(String(e)));
-      setStarting(undefined);
+      setStarting(false);
     }
   }
   if (starting) {
@@ -113,61 +122,76 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
     );
   }
   const busy = connect.busy;
-  const said = there ? connect.problem : problem;
+  const open = have !== "closed";
   return (
     <Focus part="first-launch" width="wide" above={<FirstRail />}>
       <section class="first-form setup-screen" aria-labelledby="first-heading">
         <div class="setup-head">
           <h1 id="first-heading">{FIRST.heading}</h1>
+          <p class="setup-lead">{FIRST.lead}</p>
         </div>
         {props.connection.error && <p class="first-quiet">{FIRST.damaged}</p>}
+        {problem && <Notice tone="danger">{problem}</Notice>}
         <div class="first-options">
           <Option
             title={FIRST.here.title}
+            about={FIRST.here.about}
             tag={FIRST.recommended}
             disabled={busy}
             onPick={() => void here("here")}
           />
-          <div class="first-option-group" data-picked={there ? "" : undefined}>
+          <div class="first-option-group" data-picked={open ? "" : undefined}>
             <Option
-              title={FIRST.there.title}
-              picked={there}
+              title={FIRST.have.title}
+              about={FIRST.have.about}
+              picked={open}
               expands
               disabled={busy}
-              onPick={() => {
-                if (!there) setProblem(undefined);
-                setThere(!there);
-              }}
+              onPick={() => setHave(open ? "closed" : "open")}
             />
-            {there && (
-              <form
-                class="first-there"
-                aria-label={FIRST.there.title}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void connect.submit();
-                }}
-              >
-                {connect.fields}
-                <p class="first-note">
-                  {connect.note} <Info label={FORM.keyAbout}>{FORM.keyWhere}</Info>
-                </p>
-                <div class="first-there-foot">
-                  <Button type="submit" variant="primary" disabled={busy || !connect.ready}>
-                    {busy ? FORM.waiting : FORM.connect}
-                  </Button>
+            {open && (
+              <div class="first-have">
+                <Option
+                  title={FIRST.device.title}
+                  about={FIRST.device.about}
+                  disabled={busy}
+                  onPick={() => void here("device")}
+                />
+                <div class="first-option-group" data-picked={have === "there" ? "" : undefined}>
+                  <Option
+                    title={FIRST.there.title}
+                    about={FIRST.there.about}
+                    picked={have === "there"}
+                    expands
+                    disabled={busy}
+                    onPick={() => setHave(have === "there" ? "open" : "there")}
+                  />
+                  {have === "there" && (
+                    <form
+                      class="first-there"
+                      aria-label={FIRST.there.title}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void connect.submit();
+                      }}
+                    >
+                      {connect.fields}
+                      {connect.problem && <Notice tone="danger">{connect.problem}</Notice>}
+                      <p class="first-note">
+                        {connect.note} <Info label={FORM.keyAbout}>{FORM.keyWhere}</Info>
+                      </p>
+                      <div class="first-there-foot">
+                        <Button type="submit" variant="primary" disabled={busy || !connect.ready}>
+                          {busy ? FORM.waiting : FORM.connect}
+                        </Button>
+                      </div>
+                    </form>
+                  )}
                 </div>
-              </form>
+              </div>
             )}
           </div>
-          <Option
-            title={FIRST.device.title}
-            about={FIRST.device.about}
-            disabled={busy}
-            onPick={() => void here("device")}
-          />
         </div>
-        {said && <Notice tone="danger">{said}</Notice>}
       </section>
     </Focus>
   );
@@ -199,7 +223,11 @@ export function NotRunningPane(props: {
           setProblem(plainReason("This management key was not accepted."));
         else if (result.status === "error") setProblem(plainError(result.connection.error, c.ca_file));
       } else {
-        const next = await (act === "restart" ? coreRestart() : coreStart());
+        const next = await (act === "restart"
+          ? coreRestart()
+          : act.startsWith("repair")
+            ? coreRepair()
+            : coreStart());
         if (next.error) setProblem(plainError(next.error, c.ca_file));
         props.onChange(next);
       }

@@ -182,6 +182,34 @@ func TestDisconnectingAToolOnALinkedDeviceKeepsTheHomesAddOn(t *testing.T) {
 	}
 }
 
+func TestAHomeThatDisconnectsItsToolLeavesTheDevicesAddOnOn(t *testing.T) {
+	addon := clientPackages["claude-code"]
+	device := startBundledDevice(t, addon, "acme/themes")
+	installBundled(t, device, addon, true)
+	installBundled(t, device, "acme/themes", true)
+	device.Stop()
+	device.opts.SafeMode = true
+	c := restartLinked(t, device, homePackage(addon, true), homePackage("acme/themes", true))
+	follow := func(home map[string]link.HomePackage) (addonOn, themesOn bool) {
+		c.lentProviders.followHome(c.cur.Load(), home, true)
+		pkgs := c.cur.Load().pkgs
+		return pkgs[addon].Enabled, pkgs["acme/themes"].Enabled
+	}
+	both := map[string]link.HomePackage{addon: homePackage(addon, true), "acme/themes": homePackage("acme/themes", true)}
+	if a, th := follow(both); !a || !th {
+		t.Fatalf("with both on at the home: add-on %v, themes %v", a, th)
+	}
+	if a, th := follow(map[string]link.HomePackage{}); !a || th {
+		t.Errorf("once the home has neither: add-on on %v, themes on %v; want the tool on this computer to keep its add-on and the themes off", a, th)
+	}
+	if a, _ := follow(both); !a {
+		t.Fatal("the add-on is off")
+	}
+	if a, _ := follow(map[string]link.HomePackage{addon: homePackage(addon, false)}); a {
+		t.Error("the home turned the add-on off, and the device left it on")
+	}
+}
+
 func connectedWithItsAddOn(t *testing.T, then func(h http.Handler)) (*Core, string, string) {
 	t.Helper()
 	home := connectHome(t)

@@ -19,6 +19,9 @@ Two routes take a key of their own: [`GET /v0/quota`](#quota-for-outside-tools) 
 
 ## Endpoints
 
+A request body may be compressed with gzip or zstd, named in `Content-Encoding`. The size limit counts
+it decompressed.
+
 | Route | What it serves |
 | --- | --- |
 | `POST /v1/chat/completions`, `/v1/completions` | OpenAI Chat Completions |
@@ -39,7 +42,7 @@ Two routes take a key of their own: [`GET /v0/quota`](#quota-for-outside-tools) 
 Not served: Conversations, vector stores, containers, fine-tuning, stored chat completions, Gemini
 file search stores, Anthropic Message Batches and `/v1/videos/characters`.
 
-A request body is at most 24 MiB (413). On a Responses WebSocket a larger message closes the socket.
+A request body is at most 32 MiB (413), as for the Claude API. On a Responses WebSocket a larger message closes the socket.
 
 ### Which accounts serve what
 
@@ -110,7 +113,7 @@ A request that fails before a reply starts gets the error its own format uses, w
 | --- | --- |
 | Every account waits, for up to 5 minutes | `Retry-After` |
 | Every account waits longer, or for a person | `X-Should-Retry: false`, no `Retry-After` |
-| Every account is out of quota until a known reset | `resets_at` (Unix seconds) and `reset_seconds` in the error. When the reset is over 5 minutes away: 429, `X-Should-Retry: false`, code `model_cooldown`, type `usage_limit_reached` (`rate_limit_error` for Anthropic clients) |
+| Every account is out of quota until a known reset | `resets_at` (Unix seconds) and `reset_seconds` in the error. When the reset is over 5 minutes away: 429, `X-Should-Retry: false`, code `model_cooldown`, type `usage_limit_reached` (`rate_limit_error` for Anthropic clients). Gemini clients get Google's own shape: code 429, status `RESOURCE_EXHAUSTED` and a `RetryInfo` detail, which makes Gemini CLI stop at once |
 | The same, with `routing.quota_response_mode=retryable` | A plain 429 with `Retry-After` and `X-Should-Retry: true` |
 | Every account waits, and the first to come back waits because the provider failed (a 5xx, a timeout, no connection) | 503 `model_cooldown` with `Retry-After`; the message ends with the last error |
 | The provider is paused after repeated failures | 503 `provider_paused` with `Retry-After` |

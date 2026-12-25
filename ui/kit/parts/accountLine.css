@@ -136,6 +136,10 @@
     background: color-mix(in srgb, var(--px-color-accent) 8%, transparent);
   }
 
+  :is(.al-row, .ac-card)[data-picked] {
+    background: var(--px-color-row-selected);
+  }
+
   .al-row .al-name::after {
     content: "";
     position: absolute;

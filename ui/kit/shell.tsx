@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api } from "./api";
 import type { Command as ExtensionCommand } from "./api/extensions";
 import { AppFrame, FlowFrame, type FrameHead, type PageWidth } from "./appFrame";
-import { useNeedsYou } from "./attention";
+import { useAsking, useNeedsYou } from "./attention";
 import { Button, Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu } from "./command";
 import { CommandRun } from "./commandRun";
@@ -67,7 +67,8 @@ export type { CoreStatus } from "./sidebar";
 
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
-  signInWhere: "Lost it? Run {command} on the computer pluxy runs on.",
+  signInWhere:
+    "On the computer pluxy runs on, {open} opens this page signed in. From another computer, {command} there makes a new key.",
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",
@@ -91,6 +92,7 @@ const t = strings("shell", {
   setupAgainAbout: "Walks through adding accounts and connecting coding tools, one step at a time.",
   setupOpen: "Run setup",
   fromExtension: "From {name}",
+  asking: { one: "{count} computer wants to link", other: "{count} computers want to link" },
   needsYou: { one: "{count} thing needs you", other: "{count} things need you" },
 });
 
@@ -185,6 +187,7 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
   const where = (
     <p data-part="signin-where">
       {rich(t("signInWhere"), {
+        open: <code class="mono">pluxy panel</code>,
         command: <code class="mono">pluxy key rotate-management --show-key</code>,
       })}
     </p>
@@ -319,6 +322,11 @@ export function needsYouBadge(count: number | undefined): Record<string, NavBadg
 
 const READING_PAGES: ReadonlySet<string> = new Set(["tools", "models", "routing-rules"]);
 
+export function askingBadge(count: number): Record<string, NavBadge> {
+  if (count === 0) return {};
+  return { devices: { count, tone: "attention", label: t("asking", { count }) } };
+}
+
 export function widthOf(route: Route): PageWidth {
   switch (route.kind) {
     case "under":
@@ -437,20 +445,27 @@ function titleOf(route: Route): string {
 }
 
 function usePageKeys(on: boolean, nav: Nav, refresh: () => boolean) {
+  const goWaitEnds = useRef(0);
+  useEffect(
+    () => () => {
+      goWaitEnds.current = 0;
+    },
+    [on, refresh],
+  );
   useEffect(() => {
     if (!on) return;
-    let waiting = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || e.isComposing || isTyping(e.target)) {
-        waiting = false;
+        goWaitEnds.current = 0;
         return;
       }
-      if (document.querySelector('dialog[open], [data-part="command"]')) return;
-      const step = goStep(waiting, e);
-      clearTimeout(timer);
-      waiting = step.kind === "wait";
-      if (waiting) timer = setTimeout(() => (waiting = false), GO_WAIT_MS);
+      if (document.querySelector('dialog[open], [data-part="command"]')) {
+        goWaitEnds.current = 0;
+        return;
+      }
+      const now = performance.now();
+      const step = goStep(now < goWaitEnds.current, e);
+      goWaitEnds.current = step.kind === "wait" ? now + GO_WAIT_MS : 0;
       if (step.kind === "ignore" && refreshesPage(e) && refresh()) e.preventDefault();
       if (step.kind === "go") {
         const to = goAddress(nav, step.to);
@@ -460,10 +475,7 @@ function usePageKeys(on: boolean, nav: Nav, refresh: () => boolean) {
       }
     };
     document.addEventListener("keydown", onKey);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [on, nav, refresh]);
 }
 
@@ -669,6 +681,7 @@ export function Shell(props: {
   const focusedSetup = flow && gate.first === true;
   const framed = !ground && !flow;
   const needsYou = useNeedsYou(management, events, signedIn && framed);
+  const asking = useAsking(management, events, signedIn && framed);
   const brand = props.brand ?? "pluxy";
   const shownTitle = route ? titleOf(route) : "";
   const title = route && signedIn ? `${shownTitle} · ${brand}` : brand;
@@ -842,7 +855,7 @@ export function Shell(props: {
         home={`#/${nav.places[0]?.address ?? ""}`}
         switcher={props.switcher}
         search={{ open: setMenu, keys: openKeys(), shortcut: isApple() ? "Meta+K" : "Control+K" }}
-        places={placeLinks(nav, currentPlace, needsYouBadge(needsYou))}
+        places={placeLinks(nav, currentPlace, { ...needsYouBadge(needsYou), ...askingBadge(asking) })}
         extensions={extensionLinks(nav, shown?.kind === "extension" ? shown.entry.page.id : undefined)}
         extensionsLabel={extensionPagesLabel()}
         status={props.status}

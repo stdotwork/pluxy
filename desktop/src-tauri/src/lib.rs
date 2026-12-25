@@ -797,6 +797,11 @@ async fn core_start(webview: Webview) -> Result<View, String> {
 }
 
 #[tauri::command]
+async fn core_repair(webview: Webview) -> Result<View, String> {
+    with_conn(&webview, |c| c.repair_core()).await
+}
+
+#[tauri::command]
 async fn core_restart(webview: Webview) -> Result<View, String> {
     with_conn(&webview, |c| c.restart_core()).await
 }
@@ -969,7 +974,7 @@ async fn core_call(
         return Ok(client::Reply::failed(
             403,
             "native_only",
-            "the management key is rotated only by the app itself: use Replace key in Settings › Keys & access",
+            "the management key is rotated only by the app itself: use Replace key in Settings › Access",
         ));
     }
     let caller = match state.conn.grab().caller().for_core(core.as_deref()) {
@@ -1067,7 +1072,7 @@ async fn core_upload(
         return Ok(client::Reply::failed(
             403,
             "native_only",
-            "the management key is rotated only by the app itself: use Replace key in Settings › Keys & access",
+            "the management key is rotated only by the app itself: use Replace key in Settings › Access",
         ));
     }
     let core = request
@@ -3215,6 +3220,7 @@ pub fn run() {
             connection_get,
             connection_set,
             core_start,
+            core_repair,
             core_stop,
             core_restart,
             core_call,

@@ -2,6 +2,7 @@ import type { Account } from "./api/accounts";
 import type { Command as ExtensionCommand } from "./api/extensions";
 import type { IconName } from "./icons";
 import { GO_KEY_OF, type Nav, settingsLabel } from "./nav";
+import { settingName, settingPlace } from "./pages/settingFields";
 import { accountCondition, accountHref, accountName, conditionWord, providerName } from "./parts/account";
 import { PLACE_WORDS, SECTION_WORDS, SETTING_ROWS, type SettingWords, VIEW_WORDS } from "./searchWords";
 import { strings } from "./strings";
@@ -23,6 +24,7 @@ export interface Command {
   label: string;
   hint?: string;
   keywords?: string[];
+  configKey?: string;
   icon: IconName;
   suggested?: boolean;
   shortcut?: string[];
@@ -51,9 +53,16 @@ export interface Group {
 export const MAX_PER_GROUP = 8;
 export const MAX_RECENTS = 5;
 
+function rowAt(row: SettingWords): { title: string; section?: string; page?: string; view?: string } {
+  if (row.key === undefined) return { ...row, title: row.title ?? "" };
+  const place = settingPlace(row.key);
+  const section = place.startsWith("settings/") ? place.slice("settings/".length) : undefined;
+  return { title: settingName(row.key), section, page: section === undefined ? place : undefined };
+}
+
 function rowHome(
   nav: Nav,
-  row: SettingWords,
+  row: ReturnType<typeof rowAt>,
 ): { path: string[]; icon: IconName; address: string } | undefined {
   if (row.page !== undefined) {
     for (const place of nav.places) {
@@ -155,7 +164,8 @@ export function pageCommands(nav: Nav): Command[] {
       });
     }
   }
-  for (const row of SETTING_ROWS) {
+  for (const words of SETTING_ROWS) {
+    const row = rowAt(words);
     const home = rowHome(nav, row);
     if (!home) continue;
     out.push({
@@ -163,7 +173,8 @@ export function pageCommands(nav: Nav): Command[] {
       kind: "setting",
       label: row.title,
       hint: home.path.join(" › "),
-      keywords: row.keywords,
+      keywords: words.keywords,
+      configKey: words.key,
       icon: home.icon,
       href: `#/${home.address}`,
       target: row.title,
@@ -204,7 +215,15 @@ export function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
-const words = (text: string) => fold(text).split(/\s+/).filter(Boolean);
+const FILLER = new Set(["a", "an", "the", "my", "to", "of", "for", "how", "do", "i", "is", "can", "with"]);
+
+const typesConfigKey = (word: string) => /[._]/.test(word);
+
+function words(text: string): string[] {
+  const all = fold(text).split(/\s+/).filter(Boolean);
+  const kept = all.filter((w) => !FILLER.has(w));
+  return kept.length > 0 ? kept : all;
+}
 
 export function rank(query: string, c: Command): number | undefined {
   const label = fold(c.label);
@@ -217,6 +236,7 @@ export function rank(query: string, c: Command): number | undefined {
     else if (labelWords.some((w) => w.startsWith(word))) best = 1;
     else if (label.includes(word)) best = 2;
     else if (other.some((o) => o.includes(word))) best = 3;
+    else if (typesConfigKey(word) && c.configKey?.includes(word)) best = 3;
     if (best === undefined) return undefined;
     worst = Math.max(worst, best);
   }
@@ -228,7 +248,8 @@ export function aliasOf(query: string, c: Command): string | undefined {
   if (asked.length === 0 || c.kind === "account") return undefined;
   const label = fold(c.label);
   if (asked.every((w) => label.includes(w))) return undefined;
-  return c.keywords?.find((k) => {
+  const names = asked.some(typesConfigKey) && c.configKey ? [c.configKey] : [];
+  return [...(c.keywords ?? []), ...names].find((k) => {
     const folded = fold(k);
     return asked.every((w) => folded.includes(w) || label.includes(w));
   });

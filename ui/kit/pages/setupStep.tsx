@@ -1,12 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { createContext, type Ref } from "preact";
 import { useContext, useEffect, useRef } from "preact/hooks";
-import type { Account, Package, Setup, SetupClient } from "../api";
+import type { Account, Package, ServedModel, Setup, SetupClient } from "../api";
 import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
 import { keptAside, providerPools } from "../parts";
 import { strings } from "../strings";
 import { type StepId, servingKindNow } from "./setup.helpers";
+import type { AccountProof } from "./setupDone";
+import type { Proof, Proofs } from "./setupProof";
 import type { ToolsState } from "./tools";
 
 const t = strings("setupStep", {
@@ -43,6 +45,11 @@ export interface SetupState {
   finishing: boolean;
   switchBusy: boolean;
   setSwitchBusy: (busy: boolean) => void;
+  models?: ServedModel[];
+  proofs: Proofs;
+  setProof: (tool: string, next: (now?: Proof) => Proof | undefined) => void;
+  accountProof?: AccountProof;
+  setAccountProof: (proof?: AccountProof) => void;
 }
 
 export const SetupStateContext = createContext<SetupState | null>(null);

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -172,16 +173,35 @@ func clientSnippet(tool, baseURL, key, model string, pool []string, tiers map[st
 }
 
 func openCodeSnippetModels(chosen string, pool []string) map[string]any {
-	models := map[string]any{chosen: map[string]string{"name": chosen}}
+	models := map[string]any{chosen: openCodeSnippetModel(chosen)}
 	for _, id := range pool {
 		if len(models) >= maxToolModels {
 			break
 		}
 		if _, ok := models[id]; !ok && usableModel("opencode", id) {
-			models[id] = map[string]string{"name": id}
+			models[id] = openCodeSnippetModel(id)
 		}
 	}
 	return models
+}
+
+func openCodeSnippetModel(id string) map[string]any {
+	entry := map[string]any{"name": id}
+	if sdk := openCodeNativeSDK(id); sdk != "" {
+		entry["provider"] = map[string]string{"npm": sdk}
+	}
+	return entry
+}
+
+func openCodeNativeSDK(id string) string {
+	name := path.Base(strings.ToLower(id))
+	switch {
+	case strings.Contains(name, "claude-"):
+		return "@ai-sdk/anthropic"
+	case strings.HasPrefix(name, "gpt-") && !strings.HasPrefix(name, "gpt-oss"):
+		return "@ai-sdk/openai"
+	}
+	return ""
 }
 
 func clientSnippetIn(snip ClientSnippet, env toolenv.Env, home, goos string) ClientSnippet {

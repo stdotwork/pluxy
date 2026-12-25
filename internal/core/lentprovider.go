@@ -222,7 +222,7 @@ func (l *lentProviders) followHome(s *snapshot, home map[string]link.HomePackage
 		if _, still := home[id]; still {
 			continue
 		}
-		if p, installed := s.pkgs[id]; installed && p.Enabled && !l.servesOwn(s, id) {
+		if p, installed := s.pkgs[id]; installed && p.Enabled && !l.servesOwn(s, id) && !isToolAddon(id) {
 			if _, err := l.c.setEnabledFromCore(id, false); err != nil {
 				log.Printf("error: link: the home removed the %s extension, and this device could not turn it off: %v", id, err)
 				continue

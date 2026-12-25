@@ -3,9 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -83,7 +83,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 
 func post(ctx context.Context, cr llm.Request, ur *upstreamRequest, body []byte, s settings, a account) (*http.Response, error) {
 	sendCtx := ctx
-	if a.subscription && isChatGPTBackend(baseURL(s, a)) {
+	if a.subscription && isChatGPTBackend(baseURL(s, a)) || isOpenAIAPI(baseURL(s, a)) {
 		sendCtx = sdk.WithZstdBody(ctx)
 	}
 	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, baseURL(s, a)+"/responses", bytes.NewReader(body))
@@ -123,7 +123,7 @@ func clientTurnState(body []byte) string {
 	var b struct {
 		Metadata map[string]string `json:"client_metadata"`
 	}
-	_ = json.Unmarshal(body, &b)
+	_ = jsonscan.Unmarshal(body, &b)
 	return b.Metadata[turnStateKey]
 }
 
@@ -152,7 +152,7 @@ func setClientHeaders(h http.Header, req llm.Request, ur *upstreamRequest, s set
 		var body struct {
 			ServiceTier string `json:"service_tier"`
 		}
-		if json.Unmarshal(ur.body, &body) == nil && body.ServiceTier != "" {
+		if jsonscan.Unmarshal(ur.body, &body) == nil && body.ServiceTier != "" {
 			hint += ";tier=" + body.ServiceTier
 		}
 		h.Set("X-Codex-Routing-Hint", hint)

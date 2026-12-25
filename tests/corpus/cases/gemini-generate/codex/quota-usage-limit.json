@@ -47,6 +47,42 @@
   ],
   "exceptions": [
     {
+      "path": "client.body.error.code",
+      "kind": "intended",
+      "reason": "Gemini clients read a used-up quota from Google's own fields: Gemini CLI stops at once and names the reset only for code 429, status RESOURCE_EXHAUSTED and a RetryInfo longer than 5 minutes, and otherwise retries silently; today's core sends the other formats' model_cooldown code.",
+      "want": 429
+    },
+    {
+      "path": "client.body.error.status",
+      "kind": "intended",
+      "reason": "Gemini clients read a used-up quota from Google's own fields: Gemini CLI stops at once and names the reset only for code 429, status RESOURCE_EXHAUSTED and a RetryInfo longer than 5 minutes, and otherwise retries silently; today's core sends the other formats' model_cooldown code.",
+      "want": "RESOURCE_EXHAUSTED"
+    },
+    {
+      "path": "client.body.error.details",
+      "kind": "intended",
+      "reason": "Gemini clients read a used-up quota from Google's own fields: Gemini CLI stops at once and names the reset only for code 429, status RESOURCE_EXHAUSTED and a RetryInfo longer than 5 minutes, and otherwise retries silently; today's core sends the other formats' model_cooldown code.",
+      "want": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "(volatile)"}]
+    },
+    {
+      "path": "then[0].body.error.code",
+      "kind": "intended",
+      "reason": "Gemini clients read a used-up quota from Google's own fields: Gemini CLI stops at once and names the reset only for code 429, status RESOURCE_EXHAUSTED and a RetryInfo longer than 5 minutes, and otherwise retries silently; today's core sends the other formats' model_cooldown code.",
+      "want": 429
+    },
+    {
+      "path": "then[0].body.error.status",
+      "kind": "intended",
+      "reason": "Gemini clients read a used-up quota from Google's own fields: Gemini CLI stops at once and names the reset only for code 429, status RESOURCE_EXHAUSTED and a RetryInfo longer than 5 minutes, and otherwise retries silently; today's core sends the other formats' model_cooldown code.",
+      "want": "RESOURCE_EXHAUSTED"
+    },
+    {
+      "path": "then[0].body.error.details",
+      "kind": "intended",
+      "reason": "Gemini clients read a used-up quota from Google's own fields: Gemini CLI stops at once and names the reset only for code 429, status RESOURCE_EXHAUSTED and a RetryInfo longer than 5 minutes, and otherwise retries silently; today's core sends the other formats' model_cooldown code.",
+      "want": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "(volatile)"}]
+    },
+    {
       "path": "upstream[*].headers.Accept-Encoding",
       "kind": "intended",
       "reason": "The new core's Codex extension asks the upstream only for gzip, which Go's HTTP client decodes itself; today's core also advertises deflate, br and zstd."
@@ -84,15 +120,21 @@
     "client.body.error.resets_at",
     "then[*].body.error.resets_at",
     "client.body.error.reset_seconds",
+    "client.body.error.message",
     "then[*].body.error.reset_seconds",
+    "then[*].body.error.message",
     "client.body.error.reset_time",
+    "client.body.error.details[*].retryDelay",
+    "then[*].body.error.details[*].retryDelay",
     "then[*].body.error.reset_time",
     "client.headers.X-Codex-Primary-Reset-At",
     "then[*].headers.X-Codex-Primary-Reset-At",
     "client.events[*].data.error.resets_at",
     "then[*].events[*].data.error.resets_at",
     "client.events[*].data.error.reset_seconds",
+    "client.events[*].data.error.message",
     "then[*].events[*].data.error.reset_seconds",
+    "then[*].events[*].data.error.message",
     "client.events[*].data.error.reset_time",
     "then[*].events[*].data.error.reset_time",
     "client.events[*].data.response.error.resets_at",

@@ -264,6 +264,10 @@ pub fn leaves(bytes: &[u8], product: &str) -> Option<Vec<(Vec<String>, Value)>> 
 pub struct Yamls(pub &'static str);
 
 impl Merge for Yamls {
+    fn leaves(&self, _target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
+        leaves(bytes, self.0)
+    }
+
     fn merge(
         &self,
         _target: usize,

@@ -1,16 +1,18 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device, DeviceLimited, DeviceRemoved, LentKey } from "../api/devices";
-import { Button, SegmentedControl } from "../base";
+import { Button } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerColour, providerName } from "../parts";
-import { accountIdentities, usePrivacy } from "../privacy";
+import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { clockText } from "../time";
 import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
-import { CommandLine } from "./addComputer";
+import { CommandLine } from "./commandLine";
 import { type Computer, flowsOf, isOwnRow, type Network, type ProviderNode, toolsOf } from "./computers";
+import { Panel, Section } from "./detailPane";
+import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
 import { MissingProviders } from "./deviceProviders";
 import type { LentRow } from "./devices.helpers";
 import { count, HereTag, Hours, providerAccounts, StateLine } from "./devicesMap";
@@ -18,8 +20,6 @@ import { runningFor, slug, useSeconds } from "./requestsRunning";
 import { ToolMark } from "./tools";
 
 const t = strings("devicePanel", {
-  details: "Details: {name}",
-  close: "Close details",
   back: "Back to the map",
   home: "Home",
   online: "Online",
@@ -42,11 +42,6 @@ const t = strings("devicePanel", {
   otherKey: "Another key",
   seeRequests: "See its requests",
   seeUsage: "See its usage",
-  accounts: "Accounts it may use",
-  all: "All accounts",
-  chosen: "Only chosen",
-  allAbout: "Uses every account this home lends, and each one you add later.",
-  chosenAbout: "Uses only the ones you tick. An account you add later stays off here until you tick it.",
   keysLeft: "{name} had keys that keep working there until you replace them where they were made:",
   about: "About",
   system: "System",
@@ -78,61 +73,6 @@ const t = strings("devicePanel", {
   notLent: "Stays here",
   notLentWhy: "Stays here: {why}",
 });
-
-export function Panel(props: {
-  name: string;
-  close: () => void;
-  head: ComponentChildren;
-  children: ComponentChildren;
-}) {
-  const pane = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const at = pane.current;
-    const map = at?.parentElement?.querySelector<HTMLElement>(".devices-overview");
-    if (at && map && map.getClientRects().length === 0) {
-      at.focus({ preventScroll: true });
-      at.scrollIntoView?.({ block: "start" });
-    }
-  }, []);
-  return (
-    <aside
-      class="dpane"
-      data-part="detail"
-      aria-label={t("details", { name: props.name })}
-      tabIndex={-1}
-      ref={pane}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.defaultPrevented) return;
-        if (e.target instanceof Element && e.target.closest("dialog")) return;
-        e.preventDefault();
-        props.close();
-      }}
-    >
-      <div class="dpane-back">
-        <Button variant="ghost" icon="arrowLeft" onClick={props.close}>
-          {t("back")}
-        </Button>
-      </div>
-      <header class="dpane-head">
-        <div class="dpane-title">{props.head}</div>
-        <Button variant="ghost" size="small" icon="close" label={t("close")} onClick={props.close} />
-      </header>
-      {props.children}
-    </aside>
-  );
-}
-
-export function Section(props: { title: string; end?: ComponentChildren; children: ComponentChildren }) {
-  return (
-    <section class="dpane-section" aria-label={props.title}>
-      <header>
-        <h3>{props.title}</h3>
-        {props.end}
-      </header>
-      {props.children}
-    </section>
-  );
-}
 
 function useAct(reload: () => void) {
   const { unauthorized } = useKit();
@@ -328,61 +268,23 @@ function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
   );
 }
 
-function AccountName(props: { row: LentRow }) {
-  const p = usePrivacy();
-  const ids = props.row.account ? accountIdentities(props.row.account) : [];
-  return <>{p.text(props.row.name, ids)}</>;
-}
-
 function Access(props: { device: Device; name: string; rows: readonly LentRow[]; reload: () => void }) {
   const { api } = useKit();
   const { device: d } = props;
   const { error, busy, act } = useAct(props.reload);
   const [keys, setKeys] = useState<LentKey[]>([]);
-  const limit = d.limited_to;
   const set = async (accounts: string[] | null) => {
     const done = await act<DeviceLimited>(() => api.limitDevice(d.id, accounts));
     if (done) setKeys(done.keys ?? []);
   };
-  const groups = new Map<string, LentRow[]>();
-  for (const row of props.rows)
-    groups.set(row.extension ?? "", [...(groups.get(row.extension ?? "") ?? []), row]);
   return (
-    <Section title={t("accounts")}>
-      <SegmentedControl
-        label={t("accounts")}
-        choices={[
-          { value: "all", label: t("all") },
-          { value: "chosen", label: t("chosen") },
-        ]}
-        value={limit ? "chosen" : "all"}
-        onChange={(v) => void set(v === "all" ? null : props.rows.map((r) => r.id))}
+    <Section title={accessTitle()}>
+      <AccountChoice
+        rows={props.rows}
+        limit={d.limited_to}
+        busy={busy}
+        onChange={(accounts) => void set(accounts)}
       />
-      <p class="dpane-quiet">{t(limit ? "chosenAbout" : "allAbout")}</p>
-      {limit && (
-        <ul class="dpane-checks">
-          {[...groups.values()].flat().map((row) => (
-            <li key={row.id}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={limit.includes(row.id)}
-                  disabled={busy}
-                  onChange={(e) =>
-                    void set(
-                      e.currentTarget.checked ? [...limit, row.id] : limit.filter((id) => id !== row.id),
-                    )
-                  }
-                />
-                <ProviderMark extension={row.extension} size="small" named />
-                <span class="dpane-main">
-                  <AccountName row={row} />
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      )}
       {keys.length > 0 && <KeysLeft name={props.name} keys={keys} />}
       {error && <Notice tone="danger">{error}</Notice>}
     </Section>
@@ -471,6 +373,7 @@ export function ComputerPanel(props: {
   }
   return (
     <Panel
+      back={t("back")}
       name={c.shown}
       close={props.close}
       head={
@@ -530,6 +433,7 @@ export function ProviderPanel(props: {
   const most = Math.max(1, ...users.map((u) => u.flow.requests));
   return (
     <Panel
+      back={t("back")}
       name={providerName(node.id)}
       close={props.close}
       head={

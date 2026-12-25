@@ -1,0 +1,45 @@
+{
+  "home_id": "@@core:home@@",
+  "value": {
+    "config": {
+      "routing": {
+        "strategy": "round-robin",
+        "max_wait_ms": 12000,
+        "chains": {
+          "best": [
+            {
+              "model": "claude-opus-5-5",
+              "provider": "pluxy/claude"
+            },
+            {
+              "model": "gpt-5.5",
+              "provider": "pluxy/codex"
+            }
+          ]
+        }
+      }
+    },
+    "packages": [
+      {
+        "id": "pluxy/cache-keeper",
+        "enabled": false,
+        "version": "0.2.0"
+      },
+      {
+        "id": "pluxy/claude",
+        "enabled": true,
+        "version": "0.1.0"
+      },
+      {
+        "id": "pluxy/openai-compatible",
+        "enabled": true,
+        "version": "0.1.0"
+      },
+      {
+        "id": "pluxy/quota-alerts",
+        "enabled": true,
+        "version": "0.1.0"
+      }
+    ]
+  }
+}
