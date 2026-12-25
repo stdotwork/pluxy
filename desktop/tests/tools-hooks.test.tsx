@@ -378,11 +378,12 @@ describe("the window's pages", () => {
   });
   const pages = corePages({ general: { signOut: false }, ...hooks });
 
-  test("the navigation has the six places, and no tool page is one of them or a view", () => {
+  test("the navigation has the seven places, and no tool page is one of them or a view", () => {
     const nav = buildNav(pages);
     expect(nav.places.map((p) => p.place)).toEqual([
       "home",
       "accounts",
+      "devices",
       "usage",
       "requests",
       "tools",
