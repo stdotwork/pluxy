@@ -495,7 +495,7 @@ The reply is a stream of [events](#events).
   reads slowly, core stops reading the connection; the blocked write SHOULD reach the upstream read,
   so a slow client slows the upstream instead of filling memory.
 - Never retry on your own: report what happened with a structured [error](#errors) and let core
-  decide.
+  decide. Reasoning encrypted for another account is an exception (see [Sessions](#sessions)).
 
 ### `count_tokens`
 
@@ -804,7 +804,8 @@ call, starts there with one turn that carries the whole conversation, including 
 for the account it left. When that turn fails before any other event with one of the last two
 errors, core sends it again as a `generate` call: after a 413 also the later turns, while the
 conversation is at least that large, and after `invalid_encrypted_content` that turn only, unless
-`drop_policy` is `reject`.
+`drop_policy` is `reject`. That call still carries the reasoning, so `generate` has to
+resend without it in the same way.
 
 ## Login and refresh
 
