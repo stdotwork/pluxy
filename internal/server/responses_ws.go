@@ -514,6 +514,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	}
 	entry := g.Requests.beginTurn(r, g, turnTrace, arrived, sessReq.Model, cancel)
 	defer g.Requests.end(entry)
+	ctx = host.WithProgress(ctx, entry.progress)
 	turn := &wsTurn{cancel: cancel}
 	var opened []Session
 	var sess Session

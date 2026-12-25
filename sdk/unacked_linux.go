@@ -72,7 +72,10 @@ func (c *unackedConn) orTimedOut(op string, err error) error {
 	if err == nil || !c.dead.Load() {
 		return err
 	}
-	return &net.OpError{Op: op, Net: "tcp", Source: c.LocalAddr(), Addr: c.RemoteAddr(), Err: os.NewSyscallError(op, unackedSocketError{syscall.ETIMEDOUT})}
+	c.mu.Lock()
+	since := c.since
+	c.mu.Unlock()
+	return &net.OpError{Op: op, Net: "tcp", Source: c.LocalAddr(), Addr: c.RemoteAddr(), Err: os.NewSyscallError(op, unackedSocketError{syscall.ETIMEDOUT, since})}
 }
 
 func (c *unackedConn) guardIfQuiet() {
