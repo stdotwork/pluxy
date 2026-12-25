@@ -22,6 +22,7 @@ export default async function (j: Journey) {
   await step("account", async () => {
     await mainNav(page).getByRole("link", { name: "Accounts", exact: true }).click();
     await page.locator('[data-part="account-row"] a.al-name').first().click();
+    await page.getByRole("link", { name: "All settings", exact: true }).click();
     await expect(page.locator('[data-part="account-page"]')).toBeVisible();
     await slots("account");
   });

@@ -48,7 +48,7 @@ export default async function (j: Journey) {
   await step("select", async () => {
     const ids = await page
       .locator('[data-part="account-row"] a.al-name')
-      .evaluateAll((els) => els.map((e) => decodeURIComponent((e.getAttribute("href") ?? "").split("/").pop() ?? "")));
+      .evaluateAll((els) => els.map((e) => decodeURIComponent((e.getAttribute("href") ?? "").split("pick=").pop() ?? "")));
     picked = ids.slice(0, 2);
     expect(picked).toHaveLength(2);
     await page.getByRole("button", { name: "Select", exact: true }).click();

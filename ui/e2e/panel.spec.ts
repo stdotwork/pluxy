@@ -599,6 +599,7 @@ test("screenshots in two themes", async ({ page }) => {
     await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: theme }).check();
     await goTo(page, "Accounts");
     await page.getByRole("link", { name: "alpha-1", exact: true }).click();
+    await accountPanel(page).getByRole("link", { name: "All settings", exact: true }).click();
     await expect(page.locator('[data-part="account-page"]')).toBeVisible();
     await page.screenshot({ path: join(dir, file), fullPage: true, animations: "disabled" });
   }
