@@ -232,3 +232,44 @@ func TestOnlyALeaseThatRanOutNudgesTheHome(t *testing.T) {
 		}
 	}
 }
+
+func TestARequestWaitsForTheLeaseItsHomeIsAboutToSend(t *testing.T) {
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
+	now := fixedClock(m)
+	if _, err := m.PutLeased("home-1", lease("work", "token-1", now.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	m.OnLeaseAwaited(func() bool { return true })
+	sent := make(chan error, 1)
+	time.AfterFunc(300*time.Millisecond, func() {
+		_, err := m.PutLeased("home-1", lease("work", "token-2", now.Add(time.Hour)))
+		sent <- err
+	})
+	start := time.Now()
+	if !m.AwaitLease(t.Context(), []string{"work"}) {
+		t.Fatal("the wait ended without the lease the home sent")
+	}
+	if took := time.Since(start); took < 200*time.Millisecond || took > leaseWait/2 {
+		t.Fatalf("waited %s for a lease sent after 300ms", took)
+	}
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestARequestStopsWaitingOnceTheHomeCannotAnswer(t *testing.T) {
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
+	now := fixedClock(m)
+	if _, err := m.PutLeased("home-1", lease("work", "token-1", now.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	m.OnLeaseAwaited(func() bool { asked++; return asked < 3 })
+	start := time.Now()
+	if m.AwaitLease(t.Context(), []string{"work"}) {
+		t.Fatal("a lease that ran out counted as a new one")
+	}
+	if took := time.Since(start); took > leaseWait/2 {
+		t.Fatalf("waited %s for a home known to be away", took)
+	}
+}

@@ -350,3 +350,63 @@ func TestARequestThatMeetsAnAccountWaitingForItsHomeAsksForItsLease(t *testing.T
 		})
 	}
 }
+
+type awaitedCredentials struct {
+	homeCredentials
+	arrives func() bool
+	awaited [][]string
+}
+
+func (c *awaitedCredentials) AwaitLease(_ context.Context, ids []string) bool {
+	c.awaited = append(c.awaited, ids)
+	return c.arrives()
+}
+
+func TestARequestThatWaitedForItsHomeRunsOnTheNewLease(t *testing.T) {
+	held := Account{ID: "a", Managed: true, Lent: true, Held: HealthWaitingForHome}
+	free := held
+	free.Held = ""
+	for _, tc := range []struct {
+		name    string
+		before  Account
+		err     *llm.Error
+		arrives bool
+		want    []string
+	}{
+		{"held before the request", held, nil, true, []string{"a"}},
+		{"found out by the request", free, WaitingForHomeError("ran out"), true, []string{"a"}},
+		{"no lease comes", held, nil, false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{Strategy: StrategyFillFirst}, tc.before)
+			creds := &awaitedCredentials{homeCredentials: homeCredentials{err: tc.err}}
+			creds.arrives = func() bool {
+				if tc.arrives {
+					creds.err = nil
+					h.setAccounts(free)
+				}
+				return tc.arrives
+			}
+			h.r.UseCredentials(creds)
+			evs := h.run(h.req("m"))
+			if len(creds.awaited) != 1 || !slices.Equal(creds.awaited[0], []string{"a"}) {
+				t.Fatalf("waited for %v, want once for [a]", creds.awaited)
+			}
+			if e := evs[len(evs)-1].Error; (e == nil) != tc.arrives || e != nil && e.ProviderCode != providerWaitingForHome {
+				t.Fatalf("the request ended with %+v, want an answer: %v", e, tc.arrives)
+			}
+			h.wantAttempts(tc.want...)
+		})
+	}
+}
+
+func TestARequestDoesNotWaitForItsHomeWhileAnotherAccountCanTakeIt(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Managed: true, Lent: true, Held: HealthWaitingForHome}, Account{ID: "b"})
+	creds := &awaitedCredentials{arrives: func() bool { return false }}
+	h.r.UseCredentials(creds)
+	h.runOK("m")
+	h.wantAttempts("b")
+	if len(creds.awaited) != 0 {
+		t.Fatalf("waited for %v with another account free", creds.awaited)
+	}
+}

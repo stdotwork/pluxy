@@ -226,7 +226,7 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName str
 			continue
 		}
 		h.recordKeys(device, keys)
-		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts, Keep: keep}); err != nil {
+		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts, Keep: keep, Now: h.now().Unix()}); err != nil {
 			c.end("")
 			return
 		}

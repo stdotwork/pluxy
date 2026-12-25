@@ -70,13 +70,17 @@ func (c *Core) startLink() {
 	c.node.OnLeases(c.borrow)
 	c.creds.OnLeaseRefused(c.node.Ask)
 	c.creds.OnLeaseRanOut(c.node.Nudge)
+	c.creds.OnLeaseAwaited(c.node.HomeMayAnswer)
 	c.node.OnOnline(func() {
 		c.creds.AskAgain()
 		c.homeBound.again()
 	})
 	c.home.OnMove(c.homeAcceptsMove)
 	c.home.OnLimited(c.settingsForAccounts)
-	c.home.OnOnline(c.pokeAddresses)
+	c.home.OnOnline(func() {
+		c.pokeAddresses()
+		c.creds.RenewSharedNow()
+	})
 	c.useHomeKeys(c.node.HomeKeys())
 	c.node.OnKeys(c.useHomeKeys)
 	c.node.OnSettings(c.homeSettingsChanged)
@@ -101,6 +105,13 @@ func (c *Core) startLink() {
 		defer c.bgWG.Done()
 		c.lender.run(c.bgCtx)
 	}()
+	c.bgWG.Go(func() {
+		watchClock(c.bgCtx, func() {
+			c.node.Woke()
+			c.creds.RenewSharedNow()
+			c.accountsChanged()
+		})
+	})
 	c.reloadWG.Go(func() { c.lentProviders.run(c.bgCtx) })
 	c.reloadWG.Go(func() { c.applyHomeSettings(c.bgCtx) })
 	c.followRunning()

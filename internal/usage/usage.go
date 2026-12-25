@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+	"unique"
 
 	"github.com/stdotwork/pluxy/internal/scrub"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -160,7 +161,7 @@ type Store struct {
 	keepDays        atomic.Int64
 	dropped         atomic.Uint64
 	writeErrs       atomic.Uint64
-	writeCh         chan Event
+	writeCh         chan *Event
 	flushCh         chan chan struct{}
 	importCh        chan importJob
 	importMu        sync.Mutex
@@ -269,10 +270,11 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 			e.recorded = last
 		}
 	}
+	e.share()
 	s.appendRing(e, true)
 	if s.writeCh != nil && !s.closed {
 		select {
-		case s.writeCh <- e:
+		case s.writeCh <- &e:
 			s.queuedSeq.Store(e.Seq)
 			todayDay := e.recorded.UTC().Format(dayLayout)
 			t := e.Timestamp
@@ -287,6 +289,16 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 		}
 	}
 	return e.Seq, e, s.onAdd, true
+}
+
+func (e *Event) share() {
+	for _, s := range []*string{&e.Endpoint, &e.Model, &e.UpstreamModel, &e.ServedModel, &e.Provider, &e.Account, &e.AccountName,
+		&e.Why, &e.KeyID, &e.Label, &e.Package, &e.Device, &e.DeviceName, &e.ClientIP, &e.ErrorCode, &e.Error, &e.AccountKind,
+		&e.CostMissing, &e.CostSource} {
+		if *s != "" {
+			*s = unique.Make(*s).Value()
+		}
+	}
 }
 
 func (s *Store) appendRing(e Event, countEviction bool) {

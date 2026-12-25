@@ -516,6 +516,7 @@ type call struct {
 	again    *target
 	why      string
 	missing  *llm.Error
+	awaiting []string
 	vm       VirtualModel
 	vmName   string
 	stay     target
@@ -587,6 +588,12 @@ func (c *call) route() llm.Event {
 	ev := c.attempts()
 	if c.pinMissed {
 		*c = call{r: c.r, ctx: c.ctx, req: unpinned, conv: c.conv, derived: c.derived, started: true, answer: c.answer}
+		ev = c.attempts()
+	}
+	if c.leaseArrives(ev) {
+		c.virtualEnded(ev.Error)
+		*c = call{r: c.r, ctx: c.ctx, req: c.req, conv: c.conv, derived: c.derived, started: true, answer: c.answer, tried: c.tried,
+			pinnedTo: c.pinnedTo, pinSession: c.pinSession}
 		ev = c.attempts()
 	}
 	if c.cur == nil {
@@ -685,6 +692,25 @@ func (c *call) wantLeases() {
 			creds.LeaseWanted(t.a.ID)
 		}
 	}
+}
+
+func (c *call) leaseArrives(ev llm.Event) bool {
+	if c.cur != nil || ev.Error == nil || ev.Error.ProviderCode != providerWaitingForHome || c.req.Once {
+		return false
+	}
+	creds, ok := c.creds.(interface {
+		AwaitLease(ctx context.Context, accountIDs []string) bool
+	})
+	if !ok {
+		return false
+	}
+	ids := c.awaiting
+	for _, t := range c.held {
+		if t.a.Held == HealthWaitingForHome {
+			ids = append(ids, t.a.ID)
+		}
+	}
+	return creds.AwaitLease(c.ctx, ids)
 }
 
 func (c *call) attempts() llm.Event {
@@ -958,6 +984,9 @@ func (c *call) attempts() llm.Event {
 			last = ev.Error
 			if missingHere(last) {
 				c.missing = last
+			}
+			if last.ProviderCode == providerWaitingForHome {
+				c.awaiting = append(c.awaiting, a.ID)
 			}
 			failed := llm.Tried{Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model, Result: ResultCode(last)}
 			c.tried = append(c.tried, triedAttempt{t.key(), failed})
