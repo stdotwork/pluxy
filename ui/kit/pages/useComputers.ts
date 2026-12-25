@@ -74,6 +74,6 @@ export function useTraffic(): ComputersTraffic | undefined {
   usePoll(state.reload, followed ? TRAFFIC_MS : TRAFFIC_POLL_MS, !state.loading);
   if (!state.data) return undefined;
   return [...changes.values()]
-    .filter((c) => c.at > countedAt.current)
+    .filter((c) => c.at >= countedAt.current)
     .reduce((traffic, c) => withRunning(traffic, c.change), state.data);
 }
