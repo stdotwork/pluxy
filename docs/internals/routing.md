@@ -74,8 +74,10 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
 Once any byte of the reply has reached the client, nothing moves; the reply ends with the error.
 
 A provider whose upstream keeps failing (5xx, overloads, timeouts, unreachable) is paused after
-`routing.pause_provider_after` failures in a row across the accounts that send to it. After a minute a
-single trial request goes through; each trial that fails doubles the pause, up to 5 minutes. One
+`routing.pause_provider_after` failures in a row across the accounts that send to it. After 5 seconds a
+single trial request goes through; each trial that fails doubles the pause, up to 5 minutes. The first
+pause is short because most stalls are: a long one would keep refusing requests after the provider,
+or the user's own network, is back. One
 request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 
 Requests cut by one dropped connection count toward the pause like one request, not one each, or a

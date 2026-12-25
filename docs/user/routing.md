@@ -120,7 +120,8 @@ models, whose router picks a real model for each request; `pluxy model list` mar
   again. pluxy reads each account's usage regularly, so a reset is noticed.
 - **Server errors and timeouts**: the account rests for a moment, from 1 second to 1 minute,
   doubling. After 5 failures in a row at one provider's server (`routing.pause_provider_after`),
-  pluxy pauses that provider for a minute, then lets one request through to test it.
+  pluxy pauses that provider for 5 seconds, then lets one request through to test it. Each test that
+  fails doubles the pause, up to 5 minutes.
 - **No connection**, such as when your network drops: when a connection fails at once, the account
   rests for 2 seconds at a time and the provider is not paused, so requests work again soon after
   your network is back.

@@ -111,8 +111,8 @@ func TestASlowDialKeepsTheOrdinaryBackoffAndPause(t *testing.T) {
 		h := newHarness(t, noBlocks(Config{}), accts("a")...)
 		h.onAttempt = func(string) { h.now = h.now.Add(dial) }
 		h.failing([]string{"a"}, 5, unreachable)
-		if e := wantPaused(t, h.run(h.req("m"))); e.RetryAfterMS != time.Minute.Milliseconds() {
-			t.Errorf("dials that fail after %v: paused for %d ms, want a minute", dial, e.RetryAfterMS)
+		if e := wantPaused(t, h.run(h.req("m"))); e.RetryAfterMS != pauseFor.Milliseconds() {
+			t.Errorf("dials that fail after %v: paused for %d ms, want %s", dial, e.RetryAfterMS, pauseFor)
 		}
 	}
 }

@@ -58,8 +58,8 @@ func TestProviderPausedAfterFiveFailuresInARow(t *testing.T) {
 	h.failing([]string{"a", "b"}, 5, serverError)
 	h.wantAttempts("a", "b", "a", "b", "a")
 	e := wantPaused(t, h.run(h.req("m")))
-	if e.RetryAfterMS != time.Minute.Milliseconds() || !strings.Contains(e.Message, "failed 5 times in a row") || !strings.Contains(e.Message, "500") {
-		t.Errorf("paused error = %+v, want a minute and the cause", e)
+	if e.RetryAfterMS != pauseFor.Milliseconds() || !strings.Contains(e.Message, "failed 5 times in a row") || !strings.Contains(e.Message, "500") {
+		t.Errorf("paused error = %+v, want the first pause and the cause", e)
 	}
 	if len(h.attempts) != 5 {
 		t.Errorf("attempts = %v, want none while paused", h.attempts)
@@ -69,11 +69,11 @@ func TestProviderPausedAfterFiveFailuresInARow(t *testing.T) {
 	}
 	for _, id := range []string{"a", "b"} {
 		got := h.r.state.Health(Account{ID: id}, h.now, Hold{})
-		if got.State != HealthCooling || got.Until == nil || got.Until.Sub(h.now) != time.Minute || !strings.Contains(got.Why, "paused") {
-			t.Errorf("health of %s = %+v, want cooling for a minute, paused", id, got)
+		if got.State != HealthCooling || got.Until == nil || got.Until.Sub(h.now) != pauseFor || !strings.Contains(got.Why, "paused") {
+			t.Errorf("health of %s = %+v, want cooling for the first pause, paused", id, got)
 		}
 		rt := h.r.state.Runtime(Account{ID: id}, h.now)
-		if len(rt.Cooldowns) != 1 || rt.Cooldowns[0].Scope != ScopeProvider || !rt.CooldownUntil.Equal(h.now.Add(time.Minute)) {
+		if len(rt.Cooldowns) != 1 || rt.Cooldowns[0].Scope != ScopeProvider || !rt.CooldownUntil.Equal(h.now.Add(pauseFor)) {
 			t.Errorf("runtime of %s = %+v, want one provider cooldown", id, rt)
 		}
 	}
@@ -90,8 +90,8 @@ func TestAPausedProvidersAccountsAreLeftOutAsPaused(t *testing.T) {
 		t.Fatalf("routed = %+v, want both accounts left out", e.Routed)
 	}
 	for _, l := range e.Routed.LeftOut {
-		if l.State != LeftPaused || l.Until == nil || l.Until.Sub(h.now) != time.Minute {
-			t.Errorf("left out %+v, want paused for a minute", l)
+		if l.State != LeftPaused || l.Until == nil || l.Until.Sub(h.now) != pauseFor {
+			t.Errorf("left out %+v, want the first pause", l)
 		}
 	}
 }
@@ -178,7 +178,7 @@ func TestAnAnswerResetsTheCount(t *testing.T) {
 func TestAPausedProviderIsTriedAgainByOneRequest(t *testing.T) {
 	h := newHarness(t, noBlocks(Config{}), accts("a", "b")...)
 	h.failing([]string{"a", "b"}, 5, serverError)
-	h.now = h.now.Add(time.Minute)
+	h.now = h.now.Add(pauseFor)
 	var during []llm.Event
 	h.onAttempt = func(string) {
 		h.onAttempt = nil
@@ -189,12 +189,12 @@ func TestAPausedProviderIsTriedAgainByOneRequest(t *testing.T) {
 	h.run(h.req("m"))
 	wantPaused(t, during)
 	e := wantPaused(t, h.run(h.req("m")))
-	if e.RetryAfterMS != 2*time.Minute.Milliseconds() || !strings.Contains(e.Message, "failed 6 times in a row") {
-		t.Errorf("after a failed try: %+v, want two minutes and the sixth failure counted", e)
+	if e.RetryAfterMS != (2*pauseFor).Milliseconds() || !strings.Contains(e.Message, "failed 6 times in a row") {
+		t.Errorf("after a failed try: %+v, want twice the first pause and the sixth failure counted", e)
 	}
 	h.on("a", ok())
 	h.on("b", ok())
-	h.now = h.now.Add(2 * time.Minute)
+	h.now = h.now.Add(2 * pauseFor)
 	h.runOK("m")
 	h.runOK("m")
 	h.runOK("m")
@@ -483,7 +483,7 @@ func TestACancelledProbeEndsOnTheUpstreamItWasSentTo(t *testing.T) {
 	a, b := &Account{ID: "a", upstream: "x"}, &Account{ID: "b", upstream: "x"}
 	s.knowUpstreams([]*Account{a, b})
 	upstreamFails(t, s, a, now, 5, upstream500)
-	now = now.Add(time.Minute)
+	now = now.Add(pauseFor)
 	seq, ok := s.reserve(a, "m", now)
 	if !ok {
 		t.Fatal("no request was let through after the pause")
@@ -538,7 +538,7 @@ func TestAProbeThatFailsAgainInItsRequestStillCounts(t *testing.T) {
 	s, now := NewState(), time.Unix(1_700_000_000, 0)
 	a := &Account{ID: "a", upstream: "x"}
 	upstreamFails(t, s, a, now, defaultPauseAfter, upstream500)
-	now = now.Add(time.Minute)
+	now = now.Add(pauseFor)
 	probe, ok := s.reserve(a, "m", now)
 	if !ok {
 		t.Fatal("no request was let through after the pause")
@@ -557,7 +557,7 @@ func TestAProviderShowsPausedWhileItsProbeRuns(t *testing.T) {
 	a, b := &Account{ID: "a", upstream: "x"}, &Account{ID: "b", upstream: "x"}
 	s.knowUpstreams([]*Account{a, b})
 	upstreamFails(t, s, a, now, 5, upstream500)
-	now = now.Add(time.Minute)
+	now = now.Add(pauseFor)
 	if _, ok := s.reserve(a, "m", now); !ok {
 		t.Fatal("no request was let through after the pause")
 	}
@@ -619,5 +619,17 @@ func TestAPauseSharedThroughAnEndpointNamesTheProviderOfTheAccountLeftOut(t *tes
 	}
 	if e := wantPaused(t, h.run(h.req("n"))); e.Paused != "pluxy/y" {
 		t.Errorf("paused error names %q, want pluxy/y, the provider of the only account that serves n", e.Paused)
+	}
+}
+
+func TestPausesStartShortAndGrowToFiveMinutes(t *testing.T) {
+	var got []time.Duration
+	for level := range 8 {
+		got = append(got, pauseLength(level))
+	}
+	want := []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second, 80 * time.Second,
+		160 * time.Second, 5 * time.Minute, 5 * time.Minute}
+	if !slices.Equal(got, want) {
+		t.Errorf("pauses = %v, want %v", got, want)
 	}
 }
