@@ -1,6 +1,10 @@
 package e2e
 
 import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"context"
 	"io"
 	"net/http"
 	"os"
@@ -8,6 +12,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	mgmt "github.com/stdotwork/pluxy/management"
 )
 
 const panelCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; " +
@@ -136,5 +143,98 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 	}
 	if resp, _ := get(t, "GET", base+"/panelx"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("GET /panelx: status %d, want 404", resp.StatusCode)
+	}
+}
+
+func gzipGet(t *testing.T, url, acceptEncoding string) (*http.Response, []byte) {
+	t.Helper()
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+managementKey)
+	if acceptEncoding != "" {
+		req.Header.Set("Accept-Encoding", acceptEncoding)
+	}
+	resp, err := (&http.Transport{}).RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, b
+}
+
+func gunzipped(t *testing.T, what string, b []byte) []byte {
+	t.Helper()
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatalf("%s: not gzip: %v", what, err)
+	}
+	out, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("%s: broken gzip: %v", what, err)
+	}
+	return out
+}
+
+func TestPanelAndManagementRepliesAreGzippedForClientsThatAcceptIt(t *testing.T) {
+	t.Parallel()
+	needPanel(t)
+	base := startCore(t, answeringUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKeyHash })
+
+	_, page := get(t, "GET", base+"/panel/")
+	script := regexp.MustCompile(`src="(/panel/[^"]+\.js)"`).FindStringSubmatch(page)
+	if script == nil {
+		t.Fatalf("the page loads no script: %s", page)
+	}
+	index := base + "/v0/management/"
+	for _, url := range []string{base + script[1], index} {
+		plainResp, plain := gzipGet(t, url, "")
+		zippedResp, zipped := gzipGet(t, url, "gzip, deflate, br")
+		if plainResp.StatusCode != http.StatusOK || zippedResp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: status %d without gzip, %d with", url, plainResp.StatusCode, zippedResp.StatusCode)
+		}
+		if ce := plainResp.Header.Get("Content-Encoding"); ce != "" {
+			t.Errorf("GET %s without Accept-Encoding: Content-Encoding %q", url, ce)
+		}
+		if zippedResp.Header.Get("Content-Encoding") != "gzip" || zippedResp.Header.Get("Vary") != "Accept-Encoding" {
+			t.Errorf("GET %s with gzip: Content-Encoding %q, Vary %q; want gzip, Accept-Encoding", url,
+				zippedResp.Header.Get("Content-Encoding"), zippedResp.Header.Get("Vary"))
+			continue
+		}
+		if len(zipped)*2 > len(plain) {
+			t.Errorf("GET %s: %d gzip bytes for %d plain ones", url, len(zipped), len(plain))
+		}
+		if !bytes.Equal(gunzipped(t, url, zipped), plain) {
+			t.Errorf("GET %s: the gzip reply does not decode to the plain one", url)
+		}
+	}
+
+	var reply mgmt.IndexReply
+	if _, err := (&mgmt.Client{URL: base, Key: managementKey}).Call(context.Background(), http.MethodGet, "/", nil, nil, &reply); err != nil || len(reply.Routes) == 0 {
+		t.Errorf("the Go management client reads the index: %v, %d routes", err, len(reply.Routes))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", base+"/v0/management/events", nil)
+	req.Header.Set("Authorization", "Bearer "+managementKey)
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := (&http.Transport{}).RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.Header.Get("Content-Type") != "text/event-stream" || resp.Header.Get("Content-Encoding") != "" {
+		t.Errorf("GET /events with gzip: Content-Type %q, Content-Encoding %q; want an uncompressed event stream",
+			resp.Header.Get("Content-Type"), resp.Header.Get("Content-Encoding"))
+	}
+	frame, err := bufio.NewReader(resp.Body).ReadString('\n')
+	if err != nil || frame != "id: 0\n" {
+		t.Errorf("GET /events with gzip: first line %q, %v; want the ready frame while the stream stays open", frame, err)
 	}
 }

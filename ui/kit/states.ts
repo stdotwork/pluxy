@@ -27,6 +27,7 @@ const t = strings("states", {
   cannotChange: "pluxy can't change its settings",
   notInstalled: "Not installed",
   notChecked: "pluxy can't see how it's set up",
+  checking: "Checking…",
 });
 
 export type StateTone = "ok" | "warn" | "danger" | "muted";
@@ -72,6 +73,7 @@ const TOOL: Table = {
   refused: ["cannotChange", "danger"],
   not_installed: ["notInstalled", "muted"],
   unchecked: ["notChecked", "muted"],
+  checking: ["checking", "muted"],
 };
 
 const TABLES: Record<StateOf, Table> = { account: ACCOUNT, extension: EXTENSION, tool: TOOL };

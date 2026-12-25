@@ -504,7 +504,7 @@ func (u *uninstaller) stop() {
 	}
 }
 
-var removeExtensionLeftovers = host.RemoveLeftovers
+var removeExtensionLeftovers = func() []string { return host.RemoveLeftovers(host.SocketBases()...) }
 
 func (u *uninstaller) removeLeftovers() {
 	if u.stuck {

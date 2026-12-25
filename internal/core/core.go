@@ -601,7 +601,7 @@ func pagesFollowListen(cfg *server.Config) bool {
 }
 
 func keepPages(cfg *server.Config, prev *snapshot) {
-	if prev != nil && prev.pagesFollowListen && pagesFollowListen(cfg) {
+	if prev != nil && prev.pagesFollowListen && cfg.ExtensionPages.ListenOmitted() {
 		cfg.ExtensionPages.Listen = prev.Config.ExtensionPages.Listen
 	}
 }

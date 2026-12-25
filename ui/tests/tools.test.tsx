@@ -6,8 +6,10 @@ import { type CoreEvent, createEventHub } from "../kit/events";
 import type { CallOptions, Feature, Host, Method, Reply } from "../kit/host";
 import { ROW_NOTE_MS, Steps, type ToolsOptions, ToolsPage, useMadeKeys } from "../kit/pages/tools";
 import { agentToolsOf, toolKeyName } from "../kit/pages/tools.helpers";
+import { REFRESH_WAIT_MS } from "../kit/refresh";
+import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, type FakeNode, fakeWindow, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, type FakeNode, fakeWindow, mountIn, restoreDom, settle, untilTheNextAct } from "./fakeDom";
 import { RefreshFrame } from "./refreshFrame";
 
 afterEach(() => {
@@ -55,6 +57,7 @@ function world(
     keys?: ClientKey[];
     accounts?: number;
     setup?: (call: Call) => Reply<unknown> | undefined;
+    scan?: (call: Call) => Reply<unknown> | undefined;
     make?: (call: Call) => Reply<unknown> | undefined;
     rename?: (call: Call) => Reply<unknown> | undefined;
     remove?: (call: Call) => Reply<unknown> | undefined;
@@ -95,7 +98,8 @@ function world(
     const { method, path } = call;
     if (method === "GET" && path === "/setup")
       return init.setup?.(call) ?? { status: 200, body: setup(false) };
-    if (method === "POST" && path === "/setup/scan") return { status: 200, body: setup(false) };
+    if (method === "POST" && path === "/setup/scan")
+      return init.scan?.(call) ?? { status: 200, body: setup(false) };
     if (method === "POST" && /^\/setup\/clients\/[^/]+\/(connect|disconnect)$/.test(path)) {
       return init.connect?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } };
     }
@@ -190,8 +194,11 @@ function world(
   const prefs: [string, string | null][] = [];
   const stream: { on?: (event: CoreEvent) => void } = {};
   const host: Host = {
-    call: async <T,>(method: Method, path: string, body?: unknown, options?: CallOptions) =>
-      answer({ method, path, body, ifMatch: options?.ifMatch }) as Reply<T>,
+    call: async <T,>(method: Method, path: string, body?: unknown, options?: CallOptions) => {
+      const reply = answer({ method, path, body, ifMatch: options?.ifMatch }) as Reply<T>;
+      if (path === "/setup" || path === "/setup/scan") await untilTheNextAct();
+      return reply;
+    },
     signedIn: () => true,
     signIn: async () => undefined,
     signOut: () => {},
@@ -224,6 +231,7 @@ function world(
   const mount = async (tree: ComponentChildren) => {
     const m = await mountIn(<KitContext.Provider value={kit}>{tree}</KitContext.Provider>);
     unmounts.push(m.unmount);
+    for (let i = 0; i < 4; i++) await settle();
     return m;
   };
   const otherWriter = (change: (list: ClientKey[]) => void) => {
@@ -444,6 +452,7 @@ test("the first scan runs once when pluxy never scanned, and a running scan is r
   expect(reads).toBe(2);
   expect(m.text()).toContain("Looking for coding tools…");
   await until(3);
+  await settle();
   expect(reads).toBe(3);
   expect(m.text()).toContain("Claude Code");
   await tick(5000);
@@ -471,6 +480,97 @@ test("a pluxy that never scanned is asked to scan once", async () => {
   });
   await w.mount(<ToolsPage />);
   expect(w.calls.filter((c) => c.path === "/setup/scan")).toHaveLength(1);
+});
+
+const KEPT_SCAN = "2026-11-19T09:00:00Z";
+const pointed = (state: SetupClient["state"], more: Partial<Setup> = {}): Reply<unknown> => ({
+  status: 200,
+  body: {
+    first_run: false,
+    scanning: false,
+    scanned_at: SCANNED,
+    found: {
+      clients: [client("claude-code", "Claude Code", { state, connected_by_pluxy: true })],
+      sign_ins: [],
+      imports: [],
+      core: { listen: "127.0.0.1:8317", reachable_from_network: false },
+    },
+    picks: [],
+    ...more,
+  },
+});
+
+test("a tool reads Checking… until pluxy has looked again, never the state a kept scan gave it", async () => {
+  jest.useFakeTimers();
+  let looked = false;
+  const w: ReturnType<typeof world> = world({
+    setup: () =>
+      looked
+        ? pointed("needs-update")
+        : pointed("configured", {
+            scanned_at: KEPT_SCAN,
+            scanning: w.calls.some((c) => c.path === "/setup/scan"),
+          }),
+  });
+  const m = await w.mount(<ToolsPage />);
+  expect(w.calls.filter((c) => c.path === "/setup/scan")).toHaveLength(1);
+  expect(rowOf(m.root, "Claude Code").textContent).toContain("Checking…");
+  expect(m.text()).not.toContain("Connected");
+  looked = true;
+  await act(async () => {
+    jest.advanceTimersByTime(1100);
+  });
+  for (let i = 0; i < 4; i++) await settle();
+  expect(rowOf(m.root, "Claude Code").textContent).toContain("Points at another address");
+  expect(m.text()).not.toContain("Checking…");
+  expect(w.calls.filter((c) => c.path === "/setup/scan")).toHaveLength(1);
+});
+
+test("a look that does not end stops saying Checking…, says when the states were read, and recovers", async () => {
+  jest.useFakeTimers();
+  let looked = false;
+  const w: ReturnType<typeof world> = world({
+    setup: () =>
+      looked ? pointed("needs-update") : pointed("configured", { scanned_at: KEPT_SCAN, scanning: true }),
+    scan: () => pointed("configured", { scanned_at: KEPT_SCAN, scanning: true }),
+  });
+  const m = await w.mount(<ToolsPage />);
+  const wait = async (ms: number) => {
+    for (let gone = 0; gone < ms; gone += 500) {
+      await act(async () => {
+        jest.advanceTimersByTime(500);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      });
+    }
+  };
+  const notices = () => descend(m.root).filter((n) => attribute(n, "class") === "stale-notice");
+  await wait(REFRESH_WAIT_MS - 1_000);
+  expect(rowOf(m.root, "Claude Code").textContent).toContain("Checking…");
+  expect(notices()).toHaveLength(0);
+  await wait(2_000);
+  expect(m.text()).not.toContain("Checking…");
+  expect(notices()).toHaveLength(1);
+  expect(notices()[0]?.textContent).toContain(clockText(Date.parse(KEPT_SCAN), Date.now()));
+  await press(buttonIn(notices()[0] as FakeNode, "Try again"));
+  await wait(1_000);
+  expect(w.calls.filter((c) => c.path === "/setup/scan")).toHaveLength(1);
+  expect(notices()).toHaveLength(1);
+  looked = true;
+  await wait(2_000);
+  expect(notices()).toHaveLength(0);
+  expect(rowOf(m.root, "Claude Code").textContent).toContain("Points at another address");
+});
+
+test("when pluxy cannot look again the kept states show with one line that says when they were read", async () => {
+  const w = world({
+    setup: () => pointed("configured", { scanned_at: KEPT_SCAN }),
+    scan: () => ({ status: 500, error: { code: "internal", message: "the scan broke" } }),
+  });
+  const m = await w.mount(<ToolsPage />);
+  expect(rowOf(m.root, "Claude Code").textContent).toContain("Connected");
+  const notices = descend(m.root).filter((n) => attribute(n, "class") === "stale-notice");
+  expect(notices).toHaveLength(1);
+  expect(notices[0]?.textContent).toContain(clockText(Date.parse(KEPT_SCAN), Date.now()));
 });
 
 test("Refresh scans again, then reads the keys and the week's use again, and tells the host", async () => {
@@ -683,6 +783,7 @@ test("Connect sends the row's name for the key, reads the tools and keys again, 
   const m = await w.mount(<ToolsPage />);
   const before = w.calls.length;
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Connect"));
+  await settle();
   const sent = w.calls.slice(before);
   expect(sent[0]).toEqual({
     method: "POST",
@@ -1552,6 +1653,7 @@ test("the tools are read again when core says its config changed, when it starts
   await act(async () => {
     fakeWindow().dispatch("focus");
   });
-  await settle();
+  for (let i = 0; i < 4; i++) await settle();
   expect(reads()).toBe(first + 3);
+  expect(w.calls.filter((c) => c.path === "/setup/scan")).toHaveLength(2);
 });

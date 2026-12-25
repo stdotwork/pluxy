@@ -164,7 +164,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const { api, host, unauthorized, extensionsChanged } = kit;
   const focused = useContext(FocusedContext);
   const options = props.options;
-  const tools = useToolsState({ lookAgain: true });
+  const tools = useToolsState();
   const { setup: loaded, accounts } = tools;
   const packages = useLoad("packages", api.packages);
   const status = useLoad("status", api.status);
@@ -187,7 +187,6 @@ export function SetupPage(props: { options?: SetupOptions }) {
       accounts.reload();
       status.reload();
       packages.reload();
-      void tools.scan();
     };
     window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);
@@ -195,7 +194,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
       window.removeEventListener("focus", again);
       document.removeEventListener("visibilitychange", again);
     };
-  }, [accounts.reload, status.reload, packages.reload, tools.scan]);
+  }, [accounts.reload, status.reload, packages.reload]);
 
   const firstRun = setup?.first_run;
   useEffect(() => {

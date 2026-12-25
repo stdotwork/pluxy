@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
-import type { CoreEvent } from "../kit/events";
+import { type CoreEvent, PAGE_EVENTS } from "../kit/events";
 import type { Host, Reply } from "../kit/host";
 import type { PrivacyState } from "../kit/privacy";
 import { type PageDef, Shell } from "../kit/shell";
 import type { ThemeState } from "../kit/theme/state";
+import { useCoreEvents, useKit, useLoad } from "../kit/ui";
 import { type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
 function parts(root: FakeNode, name: string): FakeNode[] {
@@ -218,4 +219,56 @@ test("the shell shows the notifications it missed while its stream resynced, and
   await settle();
   expect(reads).toBe(3);
   expect(parts(root, "toast")).toHaveLength(2);
+});
+
+test("the shell and its page open one stream, and what several parts ask for at once is asked of core once", async () => {
+  const reads: string[] = [];
+  const opened: (readonly string[])[] = [];
+  let deliver: ((e: CoreEvent) => void) | undefined;
+  const host: Host = {
+    call: async <T,>(_: string, path: string): Promise<Reply<T>> => {
+      reads.push(path);
+      if (path === "/setup") return { status: 200, body: { first_run: false } as T };
+      if (path === "/accounts") return { status: 200, body: { accounts: [] } as T };
+      return { status: 200, body: { extensions: [] } as T };
+    },
+    events(types, on) {
+      opened.push(types);
+      deliver = on;
+      return () => {
+        deliver = undefined;
+      };
+    },
+    signedIn: () => true,
+    signIn: async () => undefined,
+    signOut: () => {},
+    prefs: { get: () => null, set: () => {} },
+    features: new Set(),
+  };
+  const themes = {
+    resolved: { layout: { nav: "sidebar", tabs: "top" } },
+    connect: () => () => {},
+    subscribe: () => () => {},
+    refresh: async () => {},
+  } as unknown as ThemeState;
+  const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
+  function Body() {
+    const { api } = useKit();
+    const accounts = useLoad("accounts", api.accounts);
+    const status = useLoad("status", api.status);
+    useCoreEvents(["request.finished"], accounts.reload);
+    return <p>{status.phase}</p>;
+  }
+  const pages: PageDef[] = [{ id: "home", title: "Home", render: () => <Body /> }];
+  const times = (path: string) => reads.filter((r) => r === path).length;
+
+  await mountIn(<Shell host={host} themes={themes} privacy={privacy} pages={pages} />);
+  await settle();
+  expect([times("/accounts"), times("/status")]).toEqual([1, 1]);
+  await act(async () => {
+    deliver?.({ id: 0, type: "ready", at: "2026-12-01T10:00:00Z" });
+  });
+  await settle();
+  expect(times("/status")).toBe(2);
+  expect(opened).toEqual([PAGE_EVENTS]);
 });
