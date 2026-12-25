@@ -17,7 +17,8 @@ const (
 	keepAliveComment = ": keep-alive\n\n"
 	// Once a reply has headers, Codex 0.180 ends it when no event comes for its idle limit, and does
 	// not count comments.
-	keepAliveCodex = "event: keepalive\ndata: {\"type\":\"keepalive\"}\n\n"
+	keepAliveCodex   = "event: keepalive\ndata: " + keepAliveMessage + "\n\n"
+	keepAliveMessage = `{"type":"keepalive"}`
 )
 
 func keepAliveFor(r *http.Request, format string) string {

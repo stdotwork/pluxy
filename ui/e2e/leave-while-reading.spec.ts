@@ -5,14 +5,7 @@ const core = useCore({ pool: true });
 
 const READ_TAKES_MS = 1000;
 
-const READS: Record<string, RegExp> = {
-  Usage: /\/usage\?/,
-  Accounts: /\/route\b/,
-  Home: /\/usage\?/,
-  "Order & fallbacks": /\/route\b/,
-};
-
-for (const [where, read] of Object.entries(READS)) {
+for (const where of ["Usage", "Accounts", "Home", "Order & fallbacks"]) {
   test(`leaving ${where} while it reads throws nothing`, async ({ page }) => {
     const thrown: string[] = [];
     page.on("pageerror", (error) => thrown.push(error.message));
@@ -27,7 +20,7 @@ for (const [where, read] of Object.entries(READS)) {
       reading--;
     });
     for (let visit = 0; visit < 2; visit++) {
-      const reads = page.waitForRequest(read);
+      const reads = page.waitForRequest(where === "Usage" || where === "Home" ? /\/usage\?/ : /\/route\b/);
       await goTo(page, where);
       await reads;
       await goTo(page, "Extensions");

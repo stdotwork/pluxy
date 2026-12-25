@@ -147,7 +147,7 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await expect(page.locator('[data-part="account-row"]')).toHaveCount(1);
   await page.getByPlaceholder("Find an account").fill("");
 
-  await page.goto(`${core.base}/panel/#/settings/logging/log`);
+  await page.goto(`${core.base}/panel/#/logs`);
   const coreLog = page.getByRole("region", { name: "pluxy's log", exact: true });
   await expect(coreLog).toContainText(`account "${EMAIL_MASKED}" ("${EMAIL_MASKED}") added`);
   await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
@@ -235,12 +235,12 @@ test("Home hides the failed request's names while names are hidden", async ({ pa
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Home");
-  const failed = page.locator('[data-part="home-request"]').filter({ hasText: "server-error" }).first();
-  await expect(failed.locator("[data-failed]")).toBeVisible();
+  const latest = page.getByRole("region", { name: "Latest requests" });
+  await expect(latest).toContainText("server-error");
   await hideNames(page, true);
   await goTo(page, "Home");
+  await expect(latest).toBeVisible();
   await expect(hidden(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(failed.locator("[data-failed]")).toBeVisible();
   await expectMasked(page);
   await hidden(page).click();
   await expect(hidden(page)).toHaveCount(0);
@@ -463,7 +463,7 @@ test("with names hidden, Requests and Logs say that a saved file holds the real 
   await save.click();
   await download;
   await expect(requests).toBeVisible();
-  await page.goto(`${core.base}/panel/#/settings/logging/log`);
+  await page.goto(`${core.base}/panel/#/logs`);
   await expect(logs).toBeVisible();
   await hidden(page).click();
   await expect(logs).toHaveCount(0);

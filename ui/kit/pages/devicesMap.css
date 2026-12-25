@@ -262,6 +262,10 @@
     font-size: var(--px-font-size-small);
   }
 
+  .dnet-problem[data-kind="adding"] {
+    color: var(--px-color-text-muted);
+  }
+
   .dnet-running {
     flex: none;
     color: var(--px-color-text);
@@ -529,6 +533,64 @@
   .dpane-quiet {
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
+  }
+
+  .dprov p {
+    margin: 0;
+  }
+
+  .dprov {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+
+  .devices > .dprov {
+    margin-bottom: calc(var(--s) * 3);
+  }
+
+  .dprov-list {
+    display: grid;
+    max-width: 30rem;
+    gap: calc(var(--s) * 1.5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .dprov-list > li {
+    display: grid;
+    grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
+    align-items: center;
+    gap: 2px calc(var(--s) * 2);
+  }
+
+  .dprov-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: var(--px-font-weight-strong, 600);
+  }
+
+  .dprov-state,
+  .dprov-why,
+  .dprov-actions > span {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .dprov-state {
+    text-align: end;
+  }
+
+  .dprov-why {
+    grid-column: 2 / -1;
+    overflow-wrap: anywhere;
+  }
+
+  .dprov-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
   }
 
   .dpane-list,

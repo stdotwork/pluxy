@@ -714,7 +714,7 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 			writeTestFile(t, filepath.Join(home, rest), f.Content)
 		}
 		if tool == "pi" {
-			writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
+			writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, ".pluxy-adapter.json"), `{"package": "pluxy/pi-setup"}`)
 		}
 		spec, _ := clientSpecByID(tool)
 		if _, state := c.inspectAddon(context.Background(), spec, home, core); state != stateConfigured {
@@ -927,7 +927,7 @@ func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
 				writeTestFile(t, filepath.Join(home, rest), f.Content)
 			}
 			if tc.tool == "pi" {
-				writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
+				writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, ".pluxy-adapter.json"), `{"package": "pluxy/pi-setup"}`)
 			}
 			spec, _ := clientSpecByID(tc.tool)
 			if _, got := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {

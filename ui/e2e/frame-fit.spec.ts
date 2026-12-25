@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, signIn, useCore } from "./support";
+import { goTo, openAccount, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -135,8 +135,14 @@ test("the sidebar resizes by drag and by keys, keeps its width, and resets on do
 
 test("Escape closes the phone header's menu from the moment it shows", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
+  await core.mgmt("POST", "/accounts", {
+    id: "frame-menu",
+    extension: "test/alpha",
+    method: "api_key",
+    input: { api_key: "frame-menu-key", label: "frame-menu" },
+  });
   await openAt(page);
-  await goTo(page, "Accounts");
+  await openAccount(page, "frame-menu");
   const more = page.getByRole("button", { name: "More actions", exact: true });
   const shown = await more.evaluate(async (button) => {
     (button as HTMLButtonElement).click();
@@ -184,26 +190,16 @@ test("the default frame uses its bundled font and aligns the heading with the pa
       .locator('[data-part="header-actions"]')
       .getByRole("link", { name: "Add an account", exact: true });
     const more = page.getByRole("button", { name: "More actions", exact: true });
-    if (width < 640) {
-      await expect(add).toBeHidden();
-      await more.focus();
-      await page.keyboard.press("Enter");
-      await expect(more).toHaveAttribute("aria-expanded", "true");
-      await expect(add).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(add).toBeHidden();
-      await expect(more).toBeFocused();
-    } else {
-      await expect(add).toBeVisible();
-      await expect(more).toBeHidden();
-    }
+    await expect(add).toBeVisible();
+    await expect(more).toBeHidden();
+    await expectStripHolds(page, `Accounts at ${width}`);
     if (width === 390) {
       const center = (el: Element) => {
         const r = el.getBoundingClientRect();
         return r.y + r.height / 2;
       };
       await expect
-        .poll(async () => Math.abs((await title.evaluate(center)) - (await more.evaluate(center))))
+        .poll(async () => Math.abs((await title.evaluate(center)) - (await add.evaluate(center))))
         .toBeLessThan(1);
     }
     await goTo(page, "Home");

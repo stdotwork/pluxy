@@ -92,7 +92,7 @@ test("an account's page: a model cooling down, the models it serves, a test requ
     page
       .getByRole("region", { name: "How pluxy uses it" })
       .getByRole("link", { name: /^(First among Alpha accounts|Backup \d+)$/ }),
-  ).toHaveAttribute("href", "#/settings/routing");
+  ).toHaveAttribute("href", "#/routing");
   await expect(about).toContainText(/Known to tools as\s*acc_[0-9a-f]{8}/);
   const models = tools.locator('[data-part="account-models"]');
   for (const id of ["fake-model", "rate-limited", "server-error"]) await expect(models).toContainText(id);

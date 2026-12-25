@@ -1,0 +1,445 @@
+package route
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/stdotwork/pluxy/sdk/llm"
+)
+
+func (c *call) attempts() llm.Event {
+	accounts, creds := c.r.knownSnapshot()
+	c.creds = creds
+	if ev := c.findTargets(accounts); ev != nil {
+		return *ev
+	}
+	c.wantLeases()
+	if len(c.capable) == 0 {
+		return errorEvent(c.noTarget(accounts))
+	}
+	return newSearch(c).run()
+}
+
+func (c *call) findTargets(accounts []*Account) *llm.Event {
+	failed := func(e *llm.Error) *llm.Event { ev := errorEvent(e); return &ev }
+	missed := func() *llm.Event { ev := c.missPin(); return &ev }
+	r, model := c.r, c.req.LLM.Model
+	if c.pinnedTo != "" {
+		i := slices.IndexFunc(accounts, func(a *Account) bool { return a.ID == c.pinnedTo })
+		if i < 0 {
+			c.pinnedTo = ""
+		} else {
+			c.pinAcct, c.req.Pin = accounts[i], r.state.PublicID(c.pinnedTo)
+		}
+	}
+	if c.pinAcct != nil && c.req.Extensions != nil && !c.req.Extensions(c.pinAcct.Extension) {
+		return missed()
+	}
+	var eligible, unpinned []*Account
+	for _, a := range r.routed(accounts) {
+		if c.req.Extensions != nil && !c.req.Extensions(a.Extension) {
+			continue
+		}
+		unpinned = append(unpinned, a)
+		if c.req.Pin == "" || c.pinned(a) {
+			eligible = append(eligible, a)
+		}
+	}
+	if c.anyModel() {
+		c.steps = []Step{{}}
+		for _, a := range eligible {
+			c.capable = append(c.capable, target{a: a})
+		}
+		if !c.req.EveryKind {
+			c.capable, c.aside = onePoolEach(c.capable)
+		}
+		c.capable, c.held = split(c.capable)
+		return nil
+	}
+	served := r.servedNow(eligible, c.creds, r.catalogFunc())
+	thinking := c.req.LLM.Options.ThinkingSuffix
+	var spelled bool
+	c.steps, c.chain, spelled = r.stepsFor(model, thinking)
+	if first, _ := split(r.stepTargets(c.steps[0], 0, eligible, served)); len(first) == 0 && unread(served) {
+		if served = r.servedAfter(c.ctx, useView, eligible, c.creds, r.catalogFunc()); c.ctx.Err() != nil {
+			return failed(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
+		}
+	}
+	if !c.chain {
+		if vm := c.virtualModel(model, eligible, served); vm != nil {
+			steps, e := c.virtualSteps(vm, eligible, unpinned, served)
+			if c.pinMissed {
+				return missed()
+			}
+			if e != nil {
+				return failed(e)
+			}
+			c.steps, c.chain, c.vm = steps, true, vm
+		}
+	}
+	if c.pinAcct != nil && !c.pinServes(c.steps, eligible, served) {
+		return missed()
+	}
+	c.setTargets(eligible, served)
+	if len(c.capable) == 0 && len(c.held) == 0 {
+		if served = r.servedAfter(c.ctx, useWake, eligible, c.creds, r.catalogFunc()); c.ctx.Err() != nil {
+			return failed(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
+		}
+		c.setTargets(eligible, served)
+	}
+	if len(c.capable) == 0 && len(c.held) == 0 && r.cfg.ExplainOn() {
+		c.leftOut = r.namedOut(c.steps, eligible, served)
+	}
+	c.name = modelKey(routedName(model, thinking, spelled || anySpelled(c.capable, c.held)))
+	c.quotaOnly = r.quotaOnlyTargets(c.steps, quotaOnly(accounts), nil, true)
+	return nil
+}
+
+func (c *call) noTarget(accounts []*Account) *llm.Error {
+	r, model := c.r, c.req.LLM.Model
+	var msg string
+	waiting := r.waitingAccounts()
+	switch {
+	case len(c.held) != 0:
+		msg = heldMessage(c.held, model, c.req.Pin)
+		if c.req.Only != "" {
+			msg += "; " + c.req.Only
+		}
+		if slices.ContainsFunc(c.held, func(t target) bool { return t.a.Held == HealthWaitingForHome }) {
+			return WaitingForHomeError(msg)
+		}
+	case c.req.Pin != "" && slices.ContainsFunc(quotaOnly(accounts), c.pinned):
+		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "account_quota_only",
+			Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", c.req.Pin)}
+	case c.req.Pin != "":
+		msg = fmt.Sprintf("account %q does not exist or does not serve model %q", c.req.Pin, model)
+		if !slices.ContainsFunc(accounts, c.pinned) {
+			if w, ok := pinnedWaiting(waiting, c.req.Pin, r.state); ok {
+				return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found",
+					Message: fmt.Sprintf("account %q cannot serve model %q: %s", c.req.Pin, model, waitingWhy(w))}
+			}
+			return &llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: ProviderAccountNotFound}
+		}
+		if c.req.Only != "" && c.req.Extensions != nil && slices.ContainsFunc(accounts, func(a *Account) bool { return c.pinned(a) && !c.req.Extensions(a.Extension) }) {
+			msg = fmt.Sprintf("account %q cannot take this request: %s", c.req.Pin, c.req.Only)
+		}
+	case c.req.Only != "" && model != "":
+		msg = fmt.Sprintf("no account that can take this request serves model %q: %s", model, c.req.Only)
+	case c.req.Only != "":
+		msg = "no account can take this request: " + c.req.Only
+	default:
+		msg = r.notServed(c.ctx, model, c.leftOut, waiting)
+	}
+	return &llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: "model_not_found"}
+}
+
+type search struct {
+	c           *call
+	rounded     bool
+	rounds      int
+	attempts    int
+	timeouts    int
+	tried       map[targetKey]bool
+	used        map[string]bool
+	limited     map[string]time.Time
+	perProvider map[string]int
+	timedOut    map[string]int
+	last        *llm.Error
+}
+
+func newSearch(c *call) *search {
+	return &search{c: c,
+		rounded: c.r.cfg.RequestRetry != nil || slices.ContainsFunc(c.capable, func(t target) bool { return t.a.RequestRetry != nil }),
+		tried:   map[targetKey]bool{}, used: map[string]bool{}, limited: map[string]time.Time{}, perProvider: map[string]int{}, timedOut: map[string]int{}}
+}
+
+func (s *search) roundsOf(a *Account) int {
+	if n := cmp.Or(a.RequestRetry, s.c.r.cfg.RequestRetry); n != nil {
+		return *n
+	}
+	return 0
+}
+
+func (s *search) attemptsSpent() bool {
+	most := s.c.r.cfg.MaxAttempts
+	return most > 0 && s.attempts >= most
+}
+
+type place int
+
+const (
+	placeOut place = iota
+	placeBusy
+	placeWaiting
+	placeSpent
+	placeFree
+)
+
+type placed struct {
+	place
+	until  time.Time
+	reason *llm.Error
+	prefer bool
+}
+
+func (s *search) placeOf(t target, now time.Time, failing *Account) placed {
+	c, r, a := s.c, s.c.r, t.a
+	key, failures := a.upstreamKey(), 0
+	if failing != nil && key == failing.upstreamKey() {
+		failures = 1
+	}
+	st := r.standing(t, now, true)
+	if st.banned || s.timedOut[key]+failures >= maxTimeoutsPerUpstream || s.rounded && s.roundsOf(a) < s.rounds {
+		return placed{}
+	}
+	p := placed{until: st.until, reason: st.reason}
+	if at, ok := s.limited[a.ID]; ok && r.cooling(a) {
+		if floor := at.Add(roundRateLimitFloor); floor.After(now) && p.until.Before(floor) {
+			p.until = floor
+		}
+	}
+	p.prefer = c.req.Prefer != "" && c.prefers(a) && !s.used[a.ID] && !r.state.yields(a, t.model, now)
+	providerCap := r.cfg.ProviderAttempts()
+	switch {
+	case st.busy:
+		p.place = placeBusy
+	case !p.until.IsZero():
+		p.place = placeWaiting
+	case s.tried[t.key()] || r.cfg.MaxAccounts > 0 && len(s.used) >= r.cfg.MaxAccounts && !s.used[a.ID] ||
+		providerCap > 0 && s.perProvider[key]+failures >= providerCap:
+		p.place, p.until = placeSpent, now
+	default:
+		p.place = placeFree
+	}
+	return p
+}
+
+func (s *search) movesOnFrom(t target) bool {
+	c, r := s.c, s.c.r
+	if c.req.Once || s.attemptsSpent() || s.timeouts+1 >= maxTimeoutsPerRequest {
+		return false
+	}
+	now := r.now()
+	pauses := r.state.pausesOnNextFailure(t.a, r.cfg.PauseAfter())
+	cools, member := r.cooling(t.a) && r.cfg.TransientErrorCooldown() >= 0, c.inPool(t)
+	stops := func(u target) bool {
+		switch {
+		case pauses && u.a.upstreamKey() == t.a.upstreamKey():
+			return true
+		case member:
+			return cools && u.a == t.a && u.model == t.model
+		}
+		return cools && u.a.endpoint() == t.a.endpoint()
+	}
+	other, preferred, preferBusy := false, false, false
+	for _, u := range c.capable {
+		switch p := s.placeOf(u, now, t.a); {
+		case p.place == placeBusy:
+			preferBusy = preferBusy || p.prefer && p.until.IsZero()
+		case p.place == placeFree && !stops(u):
+			other, preferred = true, preferred || p.prefer
+		}
+	}
+	return preferred || other && !preferBusy
+}
+
+func (s *search) run() llm.Event {
+	c, r := s.c, s.c.r
+	budget := r.cfg.MaxWait()
+	for {
+		now := r.now()
+		var cands, preferred []target
+		var next, nextRound time.Time
+		var nextReason *llm.Error
+		busy, preferBusy, more := false, false, false
+		for _, t := range c.capable {
+			p := s.placeOf(t, now, nil)
+			switch p.place {
+			case placeOut:
+				continue
+			case placeBusy:
+				busy = true
+				preferBusy = preferBusy || p.prefer && p.until.IsZero()
+				continue
+			case placeWaiting:
+				r.state.want(t.a.ID, now)
+				if next.IsZero() || p.until.Before(next) {
+					next, nextReason = p.until, p.reason
+				}
+			case placeSpent:
+				next, nextReason = now, nil
+			case placeFree:
+				cands = append(cands, t)
+				if p.prefer {
+					preferred = append(preferred, t)
+				}
+				continue
+			}
+			if s.rounded && s.roundsOf(t.a) > s.rounds {
+				if !more || p.until.Before(nextRound) {
+					nextRound = p.until
+				}
+				more = true
+			}
+		}
+		if awake := r.state.awake(cands, now); len(awake) > 0 {
+			cands, preferred = awake, r.state.awake(preferred, now)
+		}
+		narrowed := false
+		switch {
+		case len(preferred) > 0:
+			cands, narrowed = preferred, true
+		case preferBusy:
+			cands, next, nextReason = nil, time.Time{}, nil
+		}
+		cands = r.state.yieldingLast(cands, now)
+		if s.attemptsSpent() {
+			return errorEvent(s.last)
+		}
+		if c.poolOnly != nil && c.stayed(cands) < 0 {
+			return *c.poolOnly
+		}
+		c.poolOnly = nil
+		if len(cands) > 0 {
+			if ev := s.attempt(s.pick(cands, now, narrowed)); ev != nil {
+				return *ev
+			}
+			continue
+		}
+		if next.IsZero() {
+			if s.last != nil {
+				return c.noAccountEvent(s.last)
+			}
+			model := c.req.LLM.Model
+			if busy {
+				return errorEvent(&llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "accounts_busy",
+					Message: fmt.Sprintf("every account for model %q is at its concurrency limit", model)})
+			}
+			if e := c.banned(); e != nil {
+				return errorEvent(e)
+			}
+			return errorEvent(&llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf("no account can serve model %q", model)})
+		}
+		wait := max(next.Sub(now), 0)
+		over := false
+		switch last := s.last; {
+		case s.rounded && (!more || last != nil && (last.Code == llm.CodeAuth || last.Code == llm.CodeNotFound || last.Code == llm.CodeUnsupported && !nextRound.After(now))):
+			over = true
+		case s.rounded:
+			wait, budget = max(nextRound.Sub(now), 0), r.cfg.MaxWait()
+		case wait <= 0 && last != nil:
+			return c.noAccountEvent(last)
+		}
+		if over || wait > budget {
+			if s.last != nil {
+				return errorEvent(s.last)
+			}
+			return errorEvent(cmp.Or(c.modelRefused(next, now), coolingError(c.req.LLM.Model, wait, nextReason)))
+		}
+		wait += min(time.Duration(r.rand()*float64(wait/4)), 2*time.Second, budget-wait)
+		if wait > 0 {
+			if c.req.Waiting != nil {
+				c.req.Waiting()
+			}
+			if err := r.sleep(c.ctx, wait); err != nil {
+				return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
+			}
+		}
+		budget -= wait
+		s.rounds++
+		clear(s.tried)
+		clear(s.used)
+		clear(s.perProvider)
+	}
+}
+
+func (s *search) pick(cands []target, now time.Time, narrowed bool) target {
+	c := s.c
+	var t target
+	if c.again != nil && slices.Contains(cands, *c.again) {
+		t = *c.again
+	} else if i := c.stayed(cands); i >= 0 {
+		t = cands[i]
+	} else {
+		t, c.why = c.choose(cands, now)
+		if narrowed && c.req.Pin == "" {
+			c.why = WhySession
+		}
+	}
+	c.stay, c.again = target{}, nil
+	return t
+}
+
+func (s *search) attempt(t target) *llm.Event {
+	c, r, a := s.c, s.c.r, t.a
+	if r.beforeReserve != nil {
+		r.beforeReserve(a.ID)
+	}
+	seq, ok := r.state.reserve(a, t.model, r.now())
+	if !ok {
+		return nil
+	}
+	usedBefore := s.used[a.ID]
+	s.attempts++
+	s.tried[t.key()], s.used[a.ID] = true, true
+	c.last = !s.movesOnFrom(t)
+	ev, started := c.try(t, seq)
+	if started {
+		return &ev
+	}
+	last := ev.Error
+	s.last = last
+	if missingHere(last) {
+		c.missing = last
+	}
+	if last.ProviderCode == providerWaitingForHome {
+		c.awaiting = append(c.awaiting, a.ID)
+	}
+	failed := llm.Tried{Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model, Result: ResultCode(last)}
+	c.tried = append(c.tried, triedAttempt{t.key(), failed})
+	if c.req.AttemptFailed != nil {
+		c.req.AttemptFailed(failed)
+	}
+	if c.skipped {
+		c.skipped = false
+		s.attempts--
+		if !usedBefore {
+			delete(s.used, a.ID)
+		}
+		return nil
+	}
+	if c.req.Once && c.sent && MayHaveRun(last) {
+		return &ev
+	}
+	if s.rounded && (last.Code == llm.CodeRateLimit || last.Code == llm.CodeQuota) {
+		s.limited[a.ID] = r.now()
+	}
+	if c.fresh {
+		c.fresh = false
+		delete(s.tried, t.key())
+		c.again = &t
+		return nil
+	}
+	if endpointFailure(last) {
+		s.perProvider[a.upstreamKey()]++
+	}
+	if !retrySafe(last) && !c.searchGoesOn(last) {
+		if !c.memberMovesOn(t, last, s.tried) {
+			return &ev
+		}
+		c.stay, c.poolOnly = t, &ev
+		return nil
+	}
+	if last.IsTimeout() {
+		s.timedOut[a.upstreamKey()]++
+		if s.timeouts++; s.timeouts >= maxTimeoutsPerRequest {
+			return &ev
+		}
+	}
+	if a.pooled {
+		c.stay = t
+	}
+	return nil
+}

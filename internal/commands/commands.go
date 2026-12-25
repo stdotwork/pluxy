@@ -49,14 +49,6 @@ var commandName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,62}[a-z0-9])?$`)
 
 func ValidName(name string) bool { return commandName.MatchString(name) }
 
-func Names(decls []Decl) []string {
-	names := make([]string, len(decls))
-	for i, d := range decls {
-		names[i] = d.Name
-	}
-	return names
-}
-
 func Check(decls []Decl) error {
 	if len(decls) > MaxCommands {
 		return fmt.Errorf("contributes.commands lists more than %d commands", MaxCommands)

@@ -3,7 +3,7 @@ import type { Command as ExtensionCommand } from "./api/extensions";
 import type { IconName } from "./icons";
 import { GO_KEY_OF, type Nav, settingsLabel } from "./nav";
 import { accountCondition, accountHref, accountName, conditionWord, providerName } from "./parts/account";
-import { PLACE_WORDS, SECTION_WORDS, SETTING_ROWS } from "./searchWords";
+import { PLACE_WORDS, SECTION_WORDS, SETTING_ROWS, type SettingWords, VIEW_WORDS } from "./searchWords";
 import { strings } from "./strings";
 
 const t = strings("commands", {
@@ -51,6 +51,24 @@ export interface Group {
 export const MAX_PER_GROUP = 8;
 export const MAX_RECENTS = 5;
 
+function rowHome(
+  nav: Nav,
+  row: SettingWords,
+): { path: string[]; icon: IconName; address: string } | undefined {
+  if (row.page !== undefined) {
+    for (const place of nav.places) {
+      const view = place.views.find((v) => v.address === row.page);
+      if (view) return { path: [place.label, view.label], icon: place.icon, address: view.address };
+    }
+    return undefined;
+  }
+  const section = nav.sections.find((x) => x.id === row.section);
+  const view = section?.views.find((x) => x.id === (row.view ?? ""));
+  return section && view
+    ? { path: [settingsLabel(), section.label], icon: section.icon, address: view.address }
+    : undefined;
+}
+
 export function pageCommands(nav: Nav): Command[] {
   const out: Command[] = [];
   for (const p of nav.places) {
@@ -71,7 +89,7 @@ export function pageCommands(nav: Nav): Command[] {
         kind: "page",
         label: v.label,
         hint: p.label,
-        keywords: v.page.title !== v.label ? [v.page.title] : undefined,
+        keywords: [...(v.page.title !== v.label ? [v.page.title] : []), ...(VIEW_WORDS[v.address] ?? [])],
         icon: p.icon,
         href: `#/${v.address}`,
       });
@@ -121,17 +139,16 @@ export function pageCommands(nav: Nav): Command[] {
     }
   }
   for (const row of SETTING_ROWS) {
-    const s = nav.sections.find((x) => x.id === row.section);
-    const v = s?.views.find((x) => x.id === (row.view ?? ""));
-    if (!s || !v) continue;
+    const home = rowHome(nav, row);
+    if (!home) continue;
     out.push({
-      id: `row:${row.section}:${row.title}`,
+      id: `row:${row.section ?? row.page}:${row.title}`,
       kind: "setting",
       label: row.title,
-      hint: `${settings} › ${s.label}`,
+      hint: home.path.join(" › "),
       keywords: row.keywords,
-      icon: s.icon,
-      href: `#/${v.address}`,
+      icon: home.icon,
+      href: `#/${home.address}`,
       target: row.title,
     });
   }

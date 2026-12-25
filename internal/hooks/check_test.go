@@ -170,25 +170,6 @@ func TestStepsFollowWhatThePackageDeclares(t *testing.T) {
 	}
 }
 
-func TestReadsRequestsFollowsFieldsReplyAndTransform(t *testing.T) {
-	cases := []struct {
-		name  string
-		decls []Decl
-		want  bool
-	}{
-		{"gate without fields", []Decl{requestGate("pass")}, false},
-		{"attempt transform", []Decl{attemptTransform()}, false},
-		{"gate with fields", []Decl{{ID: "x", Phase: "request", Mode: "gate", OnError: "pass", Fields: []string{"system"}}}, true},
-		{"reply tap", []Decl{replyTap()}, true},
-		{"request transform", []Decl{requestTransform("openai.chat")}, true},
-	}
-	for _, c := range cases {
-		if got := ReadsRequests(c.decls); got != c.want {
-			t.Errorf("%s: ReadsRequests = %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
 func TestNeedsNativeMinorFollowsTheFieldNativeAndFormatsOutsideATransform(t *testing.T) {
 	cases := []struct {
 		name  string

@@ -68,6 +68,7 @@ export interface CommandMenuProps {
   page: string;
   address?: string;
   onRefresh?: () => void;
+  onGo: (command: Command) => void;
   onRunCommand: (command: ExtensionCommand) => void;
   onShortcuts: () => void;
   onClose: () => void;
@@ -263,7 +264,7 @@ export function CommandMenu(props: CommandMenuProps) {
     }
     close();
     if (c.extension) props.onRunCommand(c.extension);
-    if (c.href) location.hash = c.href.slice(1);
+    props.onGo(c);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {

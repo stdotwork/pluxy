@@ -55,9 +55,9 @@ export function PageHeader(props: {
           </span>
         )}
       </div>
+      {props.controls && <div class="b-header-controls">{props.controls}</div>}
       <div class="b-header-right">
         {props.action && <span class="b-header-action">{props.action}</span>}
-        {props.controls && <span class="b-header-controls">{props.controls}</span>}
         {props.view && (
           <span class="b-header-view" data-part="header-view">
             {props.view}

@@ -127,7 +127,7 @@ A request that is not streamed may get its status 200 before the answer
 ([`nonstream_keepalive_ms`](config.md#routing)); a later error then arrives as an error body.
 
 A streamed request gets its 200 after 50 seconds without a reply, then keep-alives every 15: comments,
-or `keepalive` events for Codex. A later error arrives in the stream. Gemini routes get neither.
+or `keepalive` events for Codex, whose WebSocket gets them from the first 15 seconds. A later error arrives in the stream. Gemini routes get neither.
 
 ## Quota for outside tools
 

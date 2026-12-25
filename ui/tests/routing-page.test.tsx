@@ -328,7 +328,7 @@ test("Rules groups the rules in five sections, keeps More closed, and links Subs
   expect(page.text()).toContain("Keep a conversation on one account");
   expect(page.text()).toContain("Subscriptions and API keys");
   const openOrder = all(page.root, "a").find((a) => a.textContent === "Open Order & fallbacks");
-  expect(openOrder && attr(openOrder, "href")).toBe("#/settings/routing");
+  expect(openOrder && attr(openOrder, "href")).toBe("#/routing");
 });
 
 test("Rules rows show JSON or YAML config keys matching the file format", async () => {
@@ -862,7 +862,7 @@ test("a fallback refused because no account serves a step says what to do next",
   });
   await settle();
   expect(page.text()).toContain(
-    "pluxy could not save this fallback: step 2, other: no account serves it. Pick a model your accounts serve (Settings › Models lists them), or add an account that serves it first.",
+    "pluxy could not save this fallback: step 2, other: no account serves it. Pick a model your accounts serve (Tools › Models lists them), or add an account that serves it first.",
   );
 });
 
@@ -1759,7 +1759,7 @@ test("when no account offers the model the answer says so and points at the mode
   await ask(page, "claude-y");
   expect(answer(page.root)).toBe("No account offers claude-y. 1 account could, but a setting leaves it out.");
   const models = all(preview(page.root), "a").find((a) => a.textContent === "Models");
-  expect(models && attr(models, "href")).toBe("#/settings/models");
+  expect(models && attr(models, "href")).toBe("#/models");
 });
 
 test("an account on trial or behind a crashed provider program carries a warning", async () => {

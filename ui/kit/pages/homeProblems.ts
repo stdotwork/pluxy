@@ -7,8 +7,6 @@ import { strings } from "../strings";
 import { type FailingTool, failingTools, type Provider } from "./home.helpers";
 
 const t = strings("home.problems", {
-  notRunning: "{provider} is not running",
-  notRunningWhy: "{count} accounts cannot serve until it does.",
   many: "{count} {provider} accounts",
   signedOut: "{provider} ended these sign-ins. Sign in to each one again.",
   keysRefused: "{provider} does not accept these API keys. Enter new ones.",
@@ -70,12 +68,6 @@ export function accountProblems(needs: readonly Account[], context: StatusContex
     const count = group.accounts.length;
     const provider = providerName(group.extension);
     if (count === 1) return group;
-    if (group.status.kind === "service_stopped")
-      return {
-        ...group,
-        title: t("notRunning", { provider }),
-        why: t("notRunningWhy", { count }),
-      };
     return {
       ...group,
       title: t("many", { count, provider }),
