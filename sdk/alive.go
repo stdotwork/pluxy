@@ -22,14 +22,14 @@ func (s *Stream) startAlive() {
 	s.last = aliveClock()
 }
 
-func (s *Stream) keepAlive(headers bool) {
+func (s *Stream) keepAlive(firstAtOnce bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.alive || s.broken || s.seq.Done() {
 		return
 	}
 	now := aliveClock()
-	if !(headers && !s.heard) && now.Sub(s.last) < aliveAfter {
+	if !(firstAtOnce && !s.heard) && now.Sub(s.last) < aliveAfter {
 		return
 	}
 	if err := protocol.WriteFrame(s.w, protocol.Reply{Event: llm.Event{Type: protocol.TypeAlive}}); err != nil {
@@ -53,14 +53,16 @@ func (k *aliveSink) set(out *Stream) {
 
 func (k *aliveSink) arrived() { k.notify(false) }
 
+func (k *aliveSink) sending() { k.notify(true) }
+
 func (k *aliveSink) headersArrived() { k.notify(true) }
 
-func (k *aliveSink) notify(headers bool) {
+func (k *aliveSink) notify(firstAtOnce bool) {
 	k.mu.Lock()
 	out := k.out
 	k.mu.Unlock()
 	if out != nil {
-		out.keepAlive(headers)
+		out.keepAlive(firstAtOnce)
 	}
 }
 
@@ -81,7 +83,7 @@ type aliveTransport struct {
 }
 
 func (t aliveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := t.next.RoundTrip(req)
+	resp, err := t.next.RoundTrip(withBodyProgress(req, t.sink.sending))
 	if err != nil {
 		return resp, err
 	}
