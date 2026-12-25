@@ -51,7 +51,9 @@ To see a logged request in full, by its trace ID:
 pluxy log request <trace>
 ```
 
-pluxy writes a log file for every failed request. For successful ones too, turn on request logs:
+pluxy writes a log file for every request that failed at an account. A request it refused without
+trying one, such as while every account rests, has only a line in core's log. To log every request, turn
+on request logs:
 
 ```bash
 pluxy settings set logs.request_log=true

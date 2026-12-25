@@ -16,6 +16,10 @@ Restart the tool so it reads its new settings. `pluxy tool test` sends one short
 pluxy with the tool's saved key and model; send a message from the tool itself to check the whole
 path.
 
+Codex 0.157 and later keep a server running in the background with the sign-in it started with. After
+you connect or disconnect Codex, run `codex app-server daemon restart`. This can interrupt Codex work in
+progress.
+
 ## Supported tools
 
 | ID | Tool | Agent tools |
@@ -51,7 +55,7 @@ pluxy tool connect codex --model <model>
 Claude Code also takes its own aliases (`opus`, `sonnet`, `haiku`) and the `[1m]` suffix. Claude
 Desktop takes only Claude model names; for another model, give it a Claude name with a
 [model alias](routing.md#model-names). Connecting Claude Code again replaces any model your accounts
-no longer serve.
+no longer serve, and any alias set as the model of one of its tiers.
 
 ## After changing pluxy's address
 
@@ -72,7 +76,9 @@ pluxy tool disconnect codex
 ```
 
 This puts the settings file back as it was, removes the client key and the add-on, and takes out
-the agent tools.
+the agent tools. If the tool's folder is gone, only pluxy's side is removed. If a file that holds the
+agent tools cannot be changed, such as a damaged `~/.claude.json`, the rest is still put back, and the
+command says which file it is and how to take them out.
 
 ## Set up a tool by hand
 
@@ -81,6 +87,9 @@ For a tool on another computer, or one pluxy does not connect, print the setting
 ```bash
 pluxy tool show opencode
 ```
+
+When only part of those settings are in place, or they name another address, `pluxy tool list` shows the
+tool as `partly or elsewhere`. `pluxy tool connect` completes them.
 
 For any other client, use core's address and a client key from `pluxy key add`. pluxy serves the
 OpenAI, Anthropic and Gemini APIs; [client-api.md](../reference/client-api.md) lists the endpoints. For
@@ -182,8 +191,44 @@ renews it and Codex keeps its earlier conversations:
 pluxy setup use-sign-in codex
 ```
 
+On a computer linked to a home, the sign-in then
+[goes to the home](devices.md#accounts-you-add-on-a-device) unless you add `--only-here`. If Codex
+signs in to another account while the command runs, pluxy keeps the first account, leaves Codex's file
+alone and says how to go on.
+
 Do not run `codex login` on a Codex that pluxy connected: it replaces pluxy's key with your ChatGPT
 token, which pluxy refuses. `pluxy tool connect codex` puts the key back.
+
+## Use Claude Code Mode beside pluxy
+
+Claude Code's experimental Code Mode
+[does not work through a gateway](https://code.claude.com/docs/en/code-mode#requirements) such as
+pluxy. Run it in a session of its own that signs in to Claude directly. Those requests use your
+subscription outside pluxy's accounts and usage, and `claude` still goes through pluxy.
+
+**Do not use the launcher below if your organization requires a gateway, or if a project relies on
+permission rules or hooks in its own settings.** It starts Claude Code with `--setting-sources user`,
+which leaves project and local settings out. Managed settings still apply.
+
+You need Bash on Linux, macOS or WSL, and the native Claude Code CLI at a version and model that
+[Code Mode supports](https://code.claude.com/docs/en/code-mode#requirements). Save
+[the launcher](../../examples/claude-code-mode) as `~/claude-code-mode`. In a fresh terminal, from your
+project:
+
+```bash
+chmod +x ~/claude-code-mode
+~/claude-code-mode
+```
+
+1. On the first run, sign in with your Claude subscription. The session keeps its settings, plugins and
+   history in `~/.claude-code-mode`.
+2. Confirm Code Mode when Claude Code asks. If it takes effect on restart, quit and run the launcher
+   again.
+3. Before you send a prompt, check that the banner says Code Mode is on and `/status` shows your
+   subscription. If it shows a gateway or an API key, exit.
+
+If the `claude` on your `PATH` is a wrapper that sets a gateway, pass the full path of the real program:
+`~/claude-code-mode /usr/bin/claude`.
 
 ## Use Codex Cloud beside pluxy
 

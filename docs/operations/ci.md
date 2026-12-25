@@ -68,6 +68,7 @@ job for it in `ci.yml`, and add the job to `gate`'s `needs`.
 | `docs-check.yml` | Through `ci.yml` for docs-only changes and changes to itself | Runs `TestDocs` and `TestManagementErrorTable`, the fast tests that read the docs, and fails if either did not run. |
 | `pr-checks.yml` | Through `ci.yml` on pull requests only | The unit tests of `.github/scripts`, then the PR body and review checks below. |
 | `workflow-lint.yml` | Through `ci.yml` for changes under `.github/` | `actionlint` and `zizmor`, each pinned. `zizmor`'s settings are in `.github/zizmor.yml`. |
+| `newest-tools.yml` | Daily on `main`; manual | Connects the newest Claude Code and Codex from npm to a core with fake upstreams, and checks an answer, a tool call, a second turn and disconnect. Not part of `gate`, since a release of theirs can break it. |
 | `release.yml` | Release tags, manual runs, and pull requests touching its packaging files | Builds and tests the release; only a tag push publishes. See [release.md](release.md). Runs outside `ci.yml`. |
 
 ### Pushes to `main`
@@ -123,6 +124,8 @@ From the repository root, `make` lists the targets.
 
 `make hooks` turns on `.githooks/pre-commit`, which checks the formatting of staged files. When a
 tool it needs is missing, it lets the commit through and names each check that did not run.
+`CHECK_AGENT_SIZE=1 git commit` also refuses a staged file over 20,000 bytes that `.gitattributes` marks
+`pluxy-agent`, apart from lockfiles and generated files.
 
 ## macOS CI
 
