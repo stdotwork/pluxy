@@ -15,6 +15,7 @@ const t = strings("routing.ask", {
   anyTool: "any tool",
   model: "Model",
   unreadable: "pluxy sent a reply this page cannot read.",
+  sameOrder: "This shows what {tool} asks for. The order below is the same for every tool.",
   noUse: "{tool} asked for no model in the last 7 days, so pick one.",
   more: "Ask about another name, account or conversation",
   name: "Model name",
@@ -192,6 +193,7 @@ export function RouteAsk(props: {
           ),
         })}
       </p>
+      {tool && <p class="rp-note">{t("sameOrder", { tool: p.id(toolName) })}</p>}
       {tool && own && !top && <p class="rp-note">{t("noUse", { tool: p.id(toolName) })}</p>}
     </div>
   );

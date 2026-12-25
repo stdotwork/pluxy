@@ -1368,6 +1368,7 @@ test("the page opens on the model asked for most, and a tool brings the one it a
   await settle();
   expect(combobox(page.root, "Model").textContent).toBe("claude-x");
   expect(rows(page.root).map(([id]) => id)).toEqual(["a2"]);
+  expect(page.text()).toContain("The order below is the same for every tool.");
 });
 
 const textField = (root: FakeNode, label: string) => {
