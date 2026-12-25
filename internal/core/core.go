@@ -87,6 +87,7 @@ type snapshot struct {
 	routers           []packageRouters
 	commands          []packageCommands
 	routedAt          time.Time
+	errorSecrets      *errorSecrets
 }
 
 type packageHooks struct {
@@ -240,6 +241,12 @@ func Start(opts Options) (*Core, error) {
 	c.lentProviders = newLentProviders(c)
 	c.homeBound = newHomeBound(c)
 	c.loadPublicKey()
+	c.opts.Host.HideConfigKeys = func(ev llm.Event) llm.Event {
+		if s := c.cur.Load(); s != nil {
+			return s.errorSecrets.clean(ev)
+		}
+		return ev
+	}
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
 			return s.Config.ProxyURL
@@ -360,7 +367,7 @@ func Start(opts Options) (*Core, error) {
 	return c, nil
 }
 
-func configSecrets(cfg *server.Config, localKey string, shape func(extension string) *protocol.CredentialShape) *protocol.Redactor {
+func configSecrets(cfg *server.Config, localKey string, shape func(extension string) *protocol.CredentialShape) []*protocol.Credential {
 	var cs []*protocol.Credential
 	for _, k := range []string{localKey, cfg.ManagementKey} {
 		if k != "" && !server.IsKeyHash(k) {
@@ -385,7 +392,7 @@ func configSecrets(cfg *server.Config, localKey string, shape func(extension str
 			cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: s})
 		}
 	}
-	return protocol.NewRedactor(cs...)
+	return cs
 }
 
 func configDir(configPath string) string {
@@ -787,8 +794,10 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if cfg.Usage.On() {
 		next.Usage = c.usage
 	}
+	secrets := configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential })
+	next.errorSecrets = newErrorSecrets(secrets)
 	next.RequestLog = &server.RequestLog{Dir: c.logs.Dir(), All: cfg.Logs.RequestLog, ErrorMaxFiles: cfg.Logs.ErrorLogs(),
-		Redact: configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential }), Trim: c.logs.Trim, Writer: c.logWriter}
+		Redact: protocol.NewRedactor(secrets...), Trim: c.logs.Trim, Writer: c.logWriter}
 	router, err := route.New(cfg.Routing, c.configured(next), attempt, c.state)
 	if err != nil {
 		c.discard(next, prev)
