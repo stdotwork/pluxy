@@ -635,6 +635,29 @@ func (h *Home) Remove(id string) (management.DeviceRemoved, error) {
 	return management.DeviceRemoved{Device: v, Keys: stillWorking(gone.Keys, lent, h.now())}, nil
 }
 
+func (h *Home) Expel(id string) (management.DeviceRemoved, error) {
+	ended := h.endCodeOf(id)
+	d, err := h.Remove(id)
+	d.CodeEnded = ended
+	return d, err
+}
+
+func (h *Home) endCodeOf(device string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.expireCodes()
+	i := h.devices.index(device)
+	if i < 0 || h.devices.broken != nil {
+		return ""
+	}
+	code := h.devices.list[i].Code
+	if h.endCodes(codeRevoked, func(c storedCode) bool { return c.ID == code }) == 0 {
+		return ""
+	}
+	log.Printf("link: join code %s was revoked, as a computer that joined with it is removed", code)
+	return code
+}
+
 func (h *Home) deviceFor(token string) (storedDevice, bool) {
 	sum := hashOf(token)
 	h.mu.Lock()

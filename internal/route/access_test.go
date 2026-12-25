@@ -163,3 +163,20 @@ func TestAnAccountTakesOneKindOfRule(t *testing.T) {
 		t.Error("only_for and not_for together were taken")
 	}
 }
+
+func TestALimitedKeyIsNotToldOfOthersAccountsThatWaitForTheirProvider(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "shared", Models: []ModelEntry{{Name: "b"}}})
+	h.r.UseWaiting(func() []WaitingAccount {
+		return []WaitingAccount{{ID: "me@example.test", HomeID: "me@example.test", Why: "queued", Fix: "wait"}, {ID: "mine-2", HomeID: "mine", Why: "queued", Fix: "wait"}}
+	})
+	home := []string{"mine"}
+	for name, w := range map[string]Caller{"its own list": friendKey("shared"), "its home's list": {HomeAccounts: &home}} {
+		e := lastError(t, h.as(w, "a"))
+		if strings.Contains(e.Message, "me@example.test") || strings.Contains(e.Message, "mine-2") != (w.HomeAccounts != nil) {
+			t.Errorf("%s: %q", name, e.Message)
+		}
+	}
+	if e := lastError(t, h.as(noKey, "a")); !strings.Contains(e.Message, "me@example.test") {
+		t.Errorf("a key without limits is not told what the model waits for: %q", e.Message)
+	}
+}

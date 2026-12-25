@@ -367,7 +367,8 @@ On the home, remove a device:
 pluxy device remove <name or ID>
 ```
 
-Its link token stops working, and a device that is online is told at once. The command lists the
+Its link token stops working, and a device that is online is told at once. If the join code it linked
+with still works, pluxy revokes that code, so the device cannot come back with it. The command lists the
 lent accounts whose credentials still work after the device is gone (API keys, setup-tokens, and
 long-lived tokens). Replace those at the provider, then in pluxy with
 `pluxy account set <id> api_key=-`. Short-lived tokens expire by themselves.

@@ -447,6 +447,9 @@ func runDevicesRemove(x *invocation) error {
 	var d management.DeviceRemoved
 	return x.call(http.MethodDelete, management.DevicePath(found.ID), nil, nil, &d, func() {
 		x.printf("unlinked %s\n", x.cell(d.Device.Name))
+		if d.CodeEnded != "" {
+			x.printf("the join code it linked with (%s) still worked, so it is revoked: make another for your other computers with pluxy device add\n", d.CodeEnded)
+		}
 		printKeysLeft(x, d.Keys)
 	})
 }

@@ -349,3 +349,23 @@ func TestThereAreLimitsOnJoinCodes(t *testing.T) {
 		t.Errorf("a pluxy that is a device made a join code: %v", err)
 	}
 }
+
+func TestARemovedComputerCannotComeBackWithItsJoinCode(t *testing.T) {
+	p := newPair(t)
+	made := madeCode(t, p, 3)
+	kept := madeCode(t, p, 3)
+	if _, err := p.node.Link(t.Context(), made.Join, ""); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := p.home.Expel(nodeID); err != nil || d.CodeEnded != made.Code.ID {
+		t.Fatalf("removing it = %+v, %v; want its code ended", d, err)
+	}
+	for i := range 2 {
+		if _, err := computer(t, i).Link(t.Context(), made.Join, ""); err == nil || !strings.Contains(err.Error(), "was revoked") {
+			t.Errorf("a computer with the removed one's code: %v", err)
+		}
+	}
+	if l := list(t, p.home); len(l.Devices) != 0 || len(l.Codes) != 1 || l.Codes[0].ID != kept.Code.ID {
+		t.Errorf("the home lists %+v, want no device and only the other code", l)
+	}
+}

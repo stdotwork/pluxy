@@ -241,7 +241,7 @@ func (c *Core) handleLink(m *server.Management) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	m.Handle("DELETE /devices/{id}", func(w http.ResponseWriter, r *http.Request) {
-		d, err := c.home.Remove(r.PathValue("id"))
+		d, err := c.home.Expel(r.PathValue("id"))
 		if writeLinkError(w, err, "device") {
 			return
 		}

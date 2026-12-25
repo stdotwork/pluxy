@@ -30,6 +30,19 @@ func (d *Doc) RemoveClientKeyLimit(id string) {
 	}
 }
 
+func (d *Doc) RemoveClientKeyLimitsOf(hashedKey string) error {
+	limits, err := d.limitsInEffect()
+	if err != nil {
+		return err
+	}
+	for id, l := range limits {
+		if m, ok := l.(map[string]any); ok && m["hashed_key"] == hashedKey {
+			d.RemoveClientKeyLimit(id)
+		}
+	}
+	return nil
+}
+
 func (d *Doc) SetClientKeyLimit(id string, limit json.RawMessage) error {
 	want, err := jsonNode(limit)
 	if err != nil {

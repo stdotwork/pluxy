@@ -78,3 +78,23 @@ func TestADamagedKeyIDComesBackFromItsCopy(t *testing.T) {
 		}
 	}
 }
+
+func TestAMissingKeyIDComesBackFromItsCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "key-id.key")
+	first, err := LoadKeyID(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		again, err := LoadKeyID(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first.ID("sk-client-1") != again.ID("sk-client-1") {
+			t.Error("the IDs changed, so the limits of every key fell off")
+		}
+	}
+}

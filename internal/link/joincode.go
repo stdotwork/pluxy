@@ -370,8 +370,12 @@ func (h *Home) join(secret string, b askBody, address string) (answer, error) {
 	d := storedDevice{ID: b.CoreID, Name: b.Name, OS: b.OS, Version: b.Version, TokenSHA256: hashOf(token), Code: code.ID, LinkedAt: h.stamp(), Address: address}
 	d.Name, d.Renamed = h.nameFor(d.ID, d.Name)
 	d.LimitedTo = h.devices.limitOf(d.ID)
-	if joinedBefore := was != nil && was.Code == code.ID; code.LimitedTo != nil && !joinedBefore {
-		d.LimitedTo = code.LimitedTo
+	if joinedBefore := was != nil && was.Code == code.ID; code.LimitedTo != nil {
+		if joinedBefore {
+			d.LimitedTo = inBoth(d.LimitedTo, *code.LimitedTo)
+		} else {
+			d.LimitedTo = code.LimitedTo
+		}
 	}
 	codes := slices.Clone(h.devices.codes)
 	codes[slices.IndexFunc(codes, func(c storedCode) bool { return c.ID == code.ID })] = code

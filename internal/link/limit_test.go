@@ -236,3 +236,31 @@ func TestADeviceRemovedWhileItIsSentAccountsIsLetGo(t *testing.T) {
 		return len(p.home.conns) == 0
 	})
 }
+
+func TestAJoinCodeForSomeAccountsGivesNoMoreToWhoeverTakesAComputersPlace(t *testing.T) {
+	p := newPair(t)
+	lendWorkAndPlay(p.home)
+	made, err := p.home.NewCode(3, 0, []string{p.srv.URL}, &[]string{"play"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.node.Link(t.Context(), made.Join, ""); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the device is online", func() bool { return online(p.node) })
+	if _, err := p.home.Limit(nodeID, nil); err != nil {
+		t.Fatal(err)
+	}
+	p.node.Stop()
+	eventually(t, "the device is offline", func() bool { return !list(t, p.home).Devices[0].Online })
+
+	other := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
+	other.Start()
+	t.Cleanup(other.Stop)
+	if _, err := other.Link(t.Context(), made.Join, ""); err != nil {
+		t.Fatal(err)
+	}
+	if limit, _ := p.home.LimitOf(nodeID); limit == nil || !slices.Equal(*limit, []string{"play"}) {
+		t.Errorf("a code for play alone gives %v to who took the place of a computer that gets every account", limit)
+	}
+}

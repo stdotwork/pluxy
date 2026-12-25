@@ -333,8 +333,9 @@ type LentKey struct {
 }
 
 type DeviceRemoved struct {
-	Device Device    `json:"device"`
-	Keys   []LentKey `json:"keys"`
+	Device    Device    `json:"device"`
+	Keys      []LentKey `json:"keys"`
+	CodeEnded string    `json:"code_ended,omitempty"`
 }
 
 // RenameDevice is the body of PATCH /devices/{id} that gives a device another name.

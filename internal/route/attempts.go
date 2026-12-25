@@ -105,7 +105,7 @@ func (c *call) findTargets(accounts []*Account) *llm.Event {
 func (c *call) noTarget(accounts []*Account) *llm.Error {
 	r, model := c.r, c.req.LLM.Model
 	var msg string
-	waiting := r.waitingAccounts()
+	waiting := r.waitingFor(c.req.Caller)
 	switch {
 	case len(c.held) != 0:
 		msg = heldMessage(c.held, model, c.req.Pin)

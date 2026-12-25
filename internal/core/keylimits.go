@@ -62,6 +62,18 @@ func (c *Core) changedLimit(l server.KeyLimit, q keyLimitRequest) (server.KeyLim
 	return l, nil
 }
 
+func (c *Core) limitKey(d *configdoc.Doc, key string, l server.KeyLimit) error {
+	digest := server.KeyDigest(key)
+	if err := d.RemoveClientKeyLimitsOf(digest); err != nil {
+		return err
+	}
+	l.HashedKey = digest
+	if l.Empty() {
+		l.HashedKey = ""
+	}
+	return setKeyLimit(d, c.keyID(key), l)
+}
+
 func setKeyLimit(d *configdoc.Doc, id string, l server.KeyLimit) error {
 	raw, err := json.Marshal(l)
 	if err != nil {
@@ -152,6 +164,11 @@ func (c *Core) forgetKeyAccount(account string) {
 		for id, l := range c.Config().ClientKeyLimits {
 			if !named(l) {
 				continue
+			}
+			if l.HashedKey != "" {
+				if err := d.RemoveClientKeyLimitsOf(l.HashedKey); err != nil {
+					return err
+				}
 			}
 			left := slices.DeleteFunc(slices.Clone(*l.Accounts), func(a string) bool { return a == account })
 			l.Accounts = &left

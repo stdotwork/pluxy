@@ -20,6 +20,7 @@ type openUploads struct {
 
 type openUpload struct {
 	account, url string
+	key          string
 	at           time.Time
 }
 
@@ -31,7 +32,7 @@ func newOpenUploads() *openUploads {
 	}
 }
 
-func (s *openUploads) StartUpload(account, url string) string {
+func (s *openUploads) StartUpload(account, url, key string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := s.newID()
@@ -52,25 +53,30 @@ func (s *openUploads) StartUpload(account, url string) string {
 			delete(s.uploads, oldest)
 		}
 	}
-	s.uploads[id] = openUpload{account: account, url: url, at: now}
+	s.uploads[id] = openUpload{account: account, url: url, key: key, at: now}
 	return id
 }
 
 func (s *openUploads) Upload(id string) (account, url string, ok bool) {
+	u, ok := s.find(id)
+	return u.account, u.url, ok
+}
+
+func (s *openUploads) find(id string) (openUpload, bool) {
 	if s == nil {
-		return "", "", false
+		return openUpload{}, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.uploads[id]
 	if !ok {
-		return "", "", false
+		return openUpload{}, false
 	}
 	if s.now().Sub(u.at) > uploadLife {
 		delete(s.uploads, id)
-		return "", "", false
+		return openUpload{}, false
 	}
-	return u.account, u.url, true
+	return u, true
 }
 
 func (s *openUploads) EndUpload(id string) {

@@ -197,7 +197,10 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 		return accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
-			if e := keys.refused(g.Config, r, f.googleKeys); e != nil && !(f.uploadChunks && openUploadChunk(uploads, r)) {
+			if f.uploadChunks {
+				r = uploads.withStartersKey(r)
+			}
+			if e := keys.refused(g.Config, r, f.googleKeys); e != nil {
 				f.writeError(w, e)
 				return
 			}
@@ -315,7 +318,7 @@ func (t *throttle) refused(cfg *Config, r *http.Request, googleKeys bool) *llm.E
 }
 
 func (t *throttle) refusedUnless(cfg *Config, r *http.Request, googleKeys bool, right func(token string) bool) *llm.Error {
-	return checkClientKey(cfg, r, googleKeys, t.counted(r), right)
+	return checkClientKey(cfg, r, googleKeys, t.forKeyOf(r).counted(r), right)
 }
 
 func (t *throttle) counted(r *http.Request) *gate {

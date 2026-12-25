@@ -346,13 +346,19 @@ func (r *Router) Accounts() []Account {
 func (r *Router) UseContributions(c *contrib.Registry) { r.contrib = c }
 
 type WaitingAccount struct {
-	ID, Why, Fix string
+	ID, HomeID, Why, Fix string
 }
 
 func (r *Router) UseWaiting(f func() []WaitingAccount) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.waiting = f
+}
+
+func (r *Router) waitingFor(w Caller) []WaitingAccount {
+	return slices.DeleteFunc(r.waitingAccounts(), func(a WaitingAccount) bool {
+		return !w.listed(&Account{ID: a.ID, HomeID: a.HomeID, Lent: true})
+	})
 }
 
 func (r *Router) waitingAccounts() []WaitingAccount {
