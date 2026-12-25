@@ -5,6 +5,7 @@ import { Select } from "../base";
 import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { SettingRow, useSetting } from "../parts";
+import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Switch, useKit, useLoad } from "../ui";
 import { configText } from "./configStrings";
@@ -90,6 +91,7 @@ export interface RuleProps {
 export function SwitchRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
+  const p = usePrivacy();
   const info = useSettingInfo(def.key);
   const { save, saved } = useSave(props.settings, props.reload);
   const s = useSetting(switchOn(def.key, settingAt(props.settings, def.key)), (on: boolean) =>
@@ -103,7 +105,7 @@ export function SwitchRule(props: RuleProps) {
         configKey={configKeyOf(def.key, info, props.format)}
         saving={s.saving}
         error={s.error}
-        disabled={lockedBecause(info, props.format)}
+        disabled={lockedBecause(info, props.format, p)}
       >
         <span class="routing-control-wrap">
           <SavedTick shown={saved && !s.saving && !s.error} />
@@ -117,6 +119,7 @@ export function SwitchRule(props: RuleProps) {
 export function StrategyRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
+  const p = usePrivacy();
   const info = useSettingInfo(def.key);
   const { save, saved } = useSave(props.settings, props.reload);
   const { api } = useKit();
@@ -132,7 +135,7 @@ export function StrategyRule(props: RuleProps) {
         configKey={configKeyOf(def.key, info, props.format)}
         saving={s.saving}
         error={s.error}
-        disabled={lockedBecause(info, props.format)}
+        disabled={lockedBecause(info, props.format, p)}
       >
         <span class="routing-control-wrap">
           <Select
@@ -152,6 +155,7 @@ export function StrategyRule(props: RuleProps) {
 export function FieldRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
+  const p = usePrivacy();
   const info = useSettingInfo(def.key);
   const { save, saved } = useSave(props.settings, props.reload);
   const value = settingAt(props.settings, def.key) ?? def.defaultValue;
@@ -165,7 +169,7 @@ export function FieldRule(props: RuleProps) {
     },
     { keepOnError: true },
   );
-  const disabled = lockedBecause(info, props.format);
+  const disabled = lockedBecause(info, props.format, p);
   const [draft, setDraft] = useState(s.value);
   useEffect(() => setDraft(s.value), [s.value]);
   const commit = () => {

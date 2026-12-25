@@ -88,6 +88,7 @@ const t = strings("devices", {
 
 export function DevicesPage() {
   usePageRefresh();
+  const p = usePrivacy();
   const { toasts, api } = useKit();
   const state = useDevices();
   const traffic = useTraffic();
@@ -131,12 +132,15 @@ export function DevicesPage() {
   });
   const network =
     view &&
-    networkOf({
-      ...view,
-      traffic,
-      accounts: accounts.data?.accounts,
-      version: status.data?.version,
-    });
+    networkOf(
+      {
+        ...view,
+        traffic,
+        accounts: accounts.data?.accounts,
+        version: status.data?.version,
+      },
+      p,
+    );
   const waiting = view?.link.state === "waiting";
   const alone = network?.computers.length === 1;
   const linking = view !== undefined && linkingNow(view.link);
@@ -157,7 +161,7 @@ export function DevicesPage() {
     go({ pick: undefined }, "replace");
     if (r.keys && r.keys.length > 0) return setRemoved(r);
     setRemoved(undefined);
-    toasts?.show({ kind: "note", tone: "good", title: t("removed", { name: r.device.name }) });
+    toasts?.show({ kind: "note", tone: "good", title: t("removed", { name: p.id(r.device.name) }) });
   };
 
   return (
@@ -461,22 +465,23 @@ function RequestRow(props: { request: LinkRequest; reload: () => void }) {
   const { api } = useKit();
   const p = usePrivacy();
   const r = props.request;
+  const name = p.id(r.name);
   const { error, run } = useRun(props.reload);
   return (
-    <article class="setting-piece devices-request" aria-label={t("request", { name: r.name })}>
+    <article class="setting-piece devices-request" aria-label={t("request", { name })}>
       <div class="devices-request-main">
-        <span class="devices-name">{r.name}</span>
+        <span class="devices-name">{name}</span>
         <Meta
           parts={[
             ["os", osName(r.os)],
             ["version", r.version && t("pluxyVersion", { version: r.version })],
-            ["address", r.address && t("from", { address: p.text(r.address) })],
+            ["address", r.address && t("from", { address: p.text(r.address, [r.name]) })],
             ["expires", rich(t("expires"), { time: <Time value={r.expires_at} /> })],
           ]}
         />
-        <span>{t("sameWords", { name: r.name })}</span>
+        <span>{t("sameWords", { name })}</span>
         <span class="devices-match">{r.match}</span>
-        {r.replaces && <Notice tone="warn">{t("replaces", { name: r.replaces })}</Notice>}
+        {r.replaces && <Notice tone="warn">{t("replaces", { name: p.id(r.replaces) })}</Notice>}
         {error && <Notice tone="danger">{error}</Notice>}
       </div>
       <div class="devices-actions">
@@ -490,11 +495,12 @@ function RequestRow(props: { request: LinkRequest; reload: () => void }) {
 }
 
 function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
+  const p = usePrivacy();
   const keys = props.removed.keys ?? [];
   return (
     <div class="notice devices-removed" data-tone="warn" role="alert">
       <div class="devices-removed-text">
-        <span>{t("replaceKeys", { name: props.removed.device.name })}</span>
+        <span>{t("replaceKeys", { name: p.id(props.removed.device.name) })}</span>
         <ul class="devices-keys">
           {keys.map((k) => (
             <li key={k.id}>

@@ -153,7 +153,7 @@ function ComputerCard(props: { computer: Computer; top: number }) {
         <span class="dnet-state" />
       </span>
       <span class="dnet-name">
-        <strong title={c.name}>{c.name}</strong>
+        <strong title={c.shown}>{c.shown}</strong>
         {role && <span class="dnet-tag">{role}</span>}
         {c.here && !c.isHome && <HereTag />}
       </span>
@@ -199,12 +199,12 @@ export const HereTag = () => <span class="dnet-tag">{useHere()}</span>;
 function aboutComputer(c: Computer, here: string): string {
   const text = c.traffic
     ? t("about", {
-        name: c.name,
+        name: c.shown,
         state: problemText(c) ?? t(c.state),
         requests: t("aboutRequests", { count: c.traffic.requests }),
         running: t("aboutRunning", { count: c.traffic.running.length }),
       })
-    : `${c.name}, ${t(c.state)}`;
+    : `${c.shown}, ${t(c.state)}`;
   const tags = [c.isHome && t("home"), c.here && here].filter(Boolean);
   return tags.length > 0 ? `${text} ${tags.join(", ")}.` : text;
 }

@@ -12,7 +12,8 @@ const t = strings("general", {
   thisApp: "This app",
   thisBrowser: "This browser",
   hideNames: "Hide names",
-  hideNamesAbout: "Hides account e-mail addresses and names on every page, for sharing your screen.",
+  hideNamesAbout:
+    "Hides e-mail addresses and the names of accounts and computers on every page, for sharing your screen.",
   suggest: "Suggest extensions",
   suggestAbout:
     "Shows greyed cards on pages for extensions that could add to them, each with an Install button.",

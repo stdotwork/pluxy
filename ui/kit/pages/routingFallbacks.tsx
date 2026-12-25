@@ -409,7 +409,7 @@ export function Fallbacks(props: {
       </div>
       <p class="routing-section-intro">{t("intro")}</p>
       {props.yaml && <Notice tone="warn">{t("yaml")}</Notice>}
-      {home && <Notice tone="info">{t("managedOnHome", { home })}</Notice>}
+      {home && <Notice tone="info">{t("managedOnHome", { home: p.id(home) })}</Notice>}
       {removeError && <Notice tone="danger">{p.text(removeError, identities)}</Notice>}
       {props.chains.phase === "loading" ? (
         <StatePane kind="loading" title={t("loading")} />

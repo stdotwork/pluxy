@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Popover } from "../../ui/kit/base";
 import { Icon, type IconName } from "../../ui/kit/icons";
+import { type Privacy, usePrivacy } from "../../ui/kit/privacy";
 import { strings } from "../../ui/kit/strings";
 import { useCopy } from "../../ui/kit/ui";
 import { coreName, coreTitle, type SwitcherItem, type Views } from "./frameStatus";
@@ -20,13 +21,14 @@ const t = strings("coreSwitcher", {
   homeOf: "Home · {name}",
 });
 
-function Address(props: { value: string }) {
+function Address(props: { value: string; home?: string }) {
+  const shown = usePrivacy().text(props.value, [props.home]);
   const { state, copy } = useCopy(props.value);
   return (
     <>
       <div class="switcher-address">
-        <code class="mono" title={props.value}>
-          {props.value}
+        <code class="mono" title={shown}>
+          {shown}
         </code>
         <button type="button" class="switcher-copy" onClick={copy}>
           <Icon name={state === "copied" ? "check" : "copy"} size={14} />
@@ -96,10 +98,10 @@ interface ViewRow {
   label: string;
 }
 
-function viewRows(views: Views): ViewRow[] {
+function viewRows(views: Views, p: Privacy): ViewRow[] {
   return [
     { view: "device", icon: "computer", label: t("thisDevice") },
-    { view: "home", icon: "server", label: t("homeOf", { name: views.home }) },
+    { view: "home", icon: "server", label: t("homeOf", { name: p.id(views.home) }) },
   ];
 }
 
@@ -130,7 +132,8 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const { views } = props;
-  const shown = views && viewRows(views).find((r) => r.view === views.current);
+  const p = usePrivacy();
+  const shown = views && viewRows(views, p).find((r) => r.view === views.current);
   const name = shown ? (shown.view === "home" ? t("homeView") : shown.label) : coreName(props.connection);
   const title = coreTitle(props.connection);
   const close = () => {
@@ -159,7 +162,7 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
         <div class="switcher-menu" data-part="core-switcher-menu">
           {views ? (
             <div class="sb-view-menu" data-part="view-menu">
-              {viewRows(views).map((row) => (
+              {viewRows(views, p).map((row) => (
                 <ViewChoice key={row.view} row={row} views={views} />
               ))}
             </div>
@@ -168,7 +171,7 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
           )}
           {props.items.map((item) =>
             item.kind === "address" ? (
-              <Address key={`a:${item.value}`} value={item.value} />
+              <Address key={`a:${item.value}`} value={item.value} home={views?.home} />
             ) : item.kind === "action" ? (
               <Action key={`r:${item.label}`} label={item.label} run={item.run} />
             ) : (

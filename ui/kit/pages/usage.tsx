@@ -6,6 +6,7 @@ import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { keyName, Phases, ProviderMark, providerColour, providerName, timeTaken, useNaming } from "../parts";
 import { exactMoney, money } from "../parts/cost";
+import { usePrivacy } from "../privacy";
 import { useNewestRead, usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
@@ -33,6 +34,7 @@ import {
 } from "./activity";
 import { FilterChip } from "./activityChips";
 import { RecordOff } from "./activityParts";
+import { groupNames } from "./computers";
 import { ToolMark } from "./tools";
 import { type Metric, UsageChart } from "./usageChart";
 import { UsageHistory } from "./usageHistory";
@@ -377,13 +379,14 @@ export const usageKeyName = (id: string, keys?: ClientKey[], label?: string): st
 
 function EmptyDeviceFilter(props: { id: string; onRemove: () => void }) {
   const { api } = useKit();
+  const p = usePrivacy();
   const linked = useLoad("devices", api.devices);
   const device = linked.data?.devices.find((d) => d.id === props.id);
   return (
     <FilterChip
       part="usage-chip"
       kind={t("device")}
-      name={device?.name || props.id}
+      name={p.id(device?.name) || props.id}
       onRemove={props.onRemove}
     />
   );
@@ -565,6 +568,7 @@ export function UsagePage() {
   if (summary.phase !== "loading") historyShown.current = true;
   const u = summary.data;
   const devices = u?.devices ?? [];
+  const deviceNames = groupNames(devices, usePrivacy());
   const by =
     breakdowns(devices).find((b) => b.value === chosenBy)?.value ?? (picked === "key" ? "accounts" : "keys");
 
@@ -576,7 +580,7 @@ export function UsagePage() {
         : filter === "key"
           ? usageKeyName(name, keys.data?.keys, label)
           : filter === "device"
-            ? label || devices.find((d) => d.name === name)?.label || name
+            ? (deviceNames.get(name) ?? name)
             : name;
   const refresh = () => {
     summary.reload();
