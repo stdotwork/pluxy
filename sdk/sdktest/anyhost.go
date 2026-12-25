@@ -11,10 +11,12 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+
+	"github.com/stdotwork/pluxy/internal/zstd/zstdtest"
 )
 
 // HostRequest is one request an AnyHostServer answered: its Content-Encoding and its body, decoded
-// when the encoding is gzip.
+// when the encoding is gzip or zstd.
 type HostRequest struct {
 	Host     string
 	Encoding string
@@ -36,11 +38,15 @@ func AnyHost(t testing.TB) *AnyHostServer {
 	s.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := HostRequest{Host: r.Host, Encoding: r.Header.Get("Content-Encoding")}
 		body, err := io.ReadAll(r.Body)
-		if err == nil && got.Encoding == "gzip" {
+		switch {
+		case err != nil:
+		case got.Encoding == "gzip":
 			var zr *gzip.Reader
 			if zr, err = gzip.NewReader(bytes.NewReader(body)); err == nil {
 				body, err = io.ReadAll(zr)
 			}
+		case got.Encoding == "zstd":
+			body, err = zstdtest.Decompress(body)
 		}
 		if err != nil {
 			t.Errorf("reading the request body: %v", err)

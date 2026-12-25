@@ -113,6 +113,15 @@ func isChatGPTHost(s settings, a account) bool {
 	return err == nil && strings.EqualFold(u.Hostname(), "chatgpt.com")
 }
 
+func isChatGPTBackend(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.User != nil || !strings.EqualFold(u.Scheme, "https") || !strings.EqualFold(u.Hostname(), "chatgpt.com") {
+		return false
+	}
+	port := u.Port()
+	return port == "" || port == "443"
+}
+
 var removedFields = []string{
 	"temperature", "top_p", "max_tokens", "max_completion_tokens", "truncation", "user", "metadata",
 	"prompt_cache_retention", "prompt_cache_options", "previous_response_id", "safety_identifier",
