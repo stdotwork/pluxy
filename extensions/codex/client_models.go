@@ -84,7 +84,7 @@ func buildClientModels(body []byte) ([]byte, error) {
 			}
 			delete(m, "cpa_capabilities")
 		}
-		mirrorInstructions(m)
+		addBaseInstructionsForOlderCodex(m)
 		m["slug"], _ = json.Marshal(n.Name)
 		renameUpgrade(m, publicNames)
 		if n.DisplayName != "" {
@@ -126,8 +126,7 @@ func buildClientModels(body []byte) ([]byte, error) {
 	return bytes.TrimSpace(buf.Bytes()), nil
 }
 
-// Codex 0.140 and older cannot read a list whose models lack base_instructions.
-func mirrorInstructions(m map[string]json.RawMessage) {
+func addBaseInstructionsForOlderCodex(m map[string]json.RawMessage) {
 	if _, ok := m["base_instructions"]; ok {
 		return
 	}
