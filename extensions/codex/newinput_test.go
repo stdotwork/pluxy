@@ -364,7 +364,9 @@ func runTurnOn(ctx context.Context, p *sockets, acct protocol.Account, req llm.R
 
 func mustTurn(t *testing.T, p *sockets, acct protocol.Account, c *claudeConversation) []llm.Event {
 	t.Helper()
-	events, err := runTurnOn(context.Background(), p, acct, c.request(t))
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	events, err := runTurnOn(ctx, p, acct, c.request(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1002,7 +1004,7 @@ func TestDeadIdleSocketIsReplacedBeforeTheTurn(t *testing.T) {
 	t.Run("silent", func(t *testing.T) {
 		u := newStatefulUpstream(t)
 		proxy := newFrozenProxy(t, u.Listener.Addr().String())
-		p := testSockets(t, func(l *socketLimits) { l.pingAfter = 0 })
+		p := testSockets(t, func(l *socketLimits) { l.pingAfter = -1 })
 		acct := newInputAccount(u, true)
 		acct.Settings = raw(map[string]any{"base_url": "http://" + proxy.Addr().String(), "websockets": true, "send_only_new_input": true})
 		c := newClaudeConversation()

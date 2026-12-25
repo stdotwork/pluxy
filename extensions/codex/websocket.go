@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -28,7 +30,13 @@ var (
 	wsIdleTimeout       = 5 * time.Minute
 	wsFirstFrameTimeout = sdk.DefaultHeaderTimeout
 	wsDialTimeout       = 30 * time.Second
+	wsQuietBeforePing   = 10 * time.Second
+	wsPongTimeout       = 20 * time.Second
 )
+
+const wsSlowestUpload = 32 << 10
+
+var answersPings sync.Map
 
 var wsClient = newWSClient(nil)
 
@@ -54,10 +62,14 @@ func newWSClient(tune func(*http.Transport)) *http.Client {
 type timeoutKeeper struct {
 	net.Conn
 	timeout atomic.Pointer[error]
+	heard   atomic.Uint64
 }
 
 func (k *timeoutKeeper) Read(p []byte) (int, error) {
 	n, err := k.Conn.Read(p)
+	if n > 0 {
+		k.heard.Add(1)
+	}
 	return n, k.keep(err)
 }
 
@@ -109,14 +121,20 @@ type wsSession struct {
 
 type wsConn struct {
 	c         *websocket.Conn
+	host      string
 	keeper    *timeoutKeeper
 	msgs      chan []byte
 	ended     chan struct{}
 	err       error
 	turnState string
+	handing   atomic.Uint64
+	silent    atomic.Bool
+	quiet     time.Duration
+	pong      time.Duration
 
-	mu   sync.Mutex
-	turn chan struct{}
+	mu       sync.Mutex
+	turn     chan struct{}
+	answered chan struct{}
 }
 
 func (w *wsConn) read(ctx context.Context) {
@@ -126,14 +144,19 @@ func (w *wsConn) read(ctx context.Context) {
 		_, data, err := w.c.Read(ctx)
 		if err != nil {
 			w.err = err
+			if w.silent.Load() && errors.Is(err, net.ErrClosed) {
+				w.err = errNoPong
+			}
 			return
 		}
 		w.mu.Lock()
 		turn := w.turn
+		w.answered = turn
 		w.mu.Unlock()
 		if turn == nil {
 			continue
 		}
+		w.handing.Add(1)
 		select {
 		case w.msgs <- data:
 		case <-turn:
@@ -141,7 +164,85 @@ func (w *wsConn) read(ctx context.Context) {
 			w.err = ctx.Err()
 			return
 		}
+		w.handing.Add(1)
 	}
+}
+
+var errNoPong = &net.OpError{Op: "read", Net: "tcp", Err: syscall.ETIMEDOUT}
+
+type progress struct{ heard, handing uint64 }
+
+func (w *wsConn) progress() progress {
+	return progress{heard: w.keeper.heard.Load(), handing: w.handing.Load()}
+}
+
+func (p progress) reading() bool { return p.handing%2 == 0 }
+
+func running(turn <-chan struct{}) bool {
+	select {
+	case <-turn:
+		return false
+	default:
+		return true
+	}
+}
+
+func (w *wsConn) watch(turn <-chan struct{}, sent int) {
+	if w.keeper == nil {
+		return
+	}
+	seen, ponged := w.progress(), false
+	timer := time.NewTimer(w.quiet + time.Duration(sent)*time.Second/wsSlowestUpload)
+	defer timer.Stop()
+	for {
+		select {
+		case <-turn:
+			return
+		case <-w.ended:
+			return
+		case <-timer.C:
+		}
+		now := w.progress()
+		_, answers := answersPings.Load(w.host)
+		switch {
+		case !seen.reading() || now != seen:
+			ponged = false
+		case answers:
+			if w.unanswered(turn, seen) {
+				return
+			}
+			now = w.progress()
+		case ponged && running(turn):
+			answersPings.Store(w.host, true)
+		case w.answeredIn(turn):
+			ponged = w.pongs() && running(turn)
+			now.heard = w.keeper.heard.Load()
+		}
+		seen = now
+		timer.Reset(w.quiet)
+	}
+}
+
+func (w *wsConn) answeredIn(turn <-chan struct{}) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.answered == turn
+}
+
+func (w *wsConn) pongs() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), w.pong)
+	defer cancel()
+	return w.c.Ping(ctx) == nil
+}
+
+func (w *wsConn) unanswered(turn <-chan struct{}, seen progress) bool {
+	w.silent.Store(true)
+	if w.pongs() || w.progress() != seen || !running(turn) {
+		w.silent.Store(false)
+		return false
+	}
+	_ = w.c.CloseNow()
+	return true
 }
 
 func (w *wsConn) timeoutOr(err error) error {
@@ -257,6 +358,7 @@ func (s *wsSession) exchange(ctx context.Context, call sdk.Call, ur *upstreamReq
 		}
 		return false, c.refusedWrite(ctx, err, start)
 	}
+	go c.watch(turn, len(body))
 	rep := ur.repairs()
 	if dialed && codexClient(call.Request) {
 		rep.turnState = c.turnState
@@ -515,7 +617,8 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream WebSocket unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: true}
 	}
 	conn.SetReadLimit(llm.MaxNonStreamedReplyBytes)
-	c := &wsConn{c: conn, keeper: keeper, msgs: make(chan []byte), ended: make(chan struct{})}
+	c := &wsConn{c: conn, host: hostOf(u), keeper: keeper, msgs: make(chan []byte), ended: make(chan struct{}),
+		quiet: wsQuietBeforePing, pong: wsPongTimeout}
 	if resp != nil {
 		c.turnState = resp.Header.Get(turnStateKey)
 	}
@@ -524,6 +627,14 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	s.conn = c
 	s.mu.Unlock()
 	return c, nil
+}
+
+func hostOf(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return address
+	}
+	return strings.ToLower(u.Host)
 }
 
 func socketURL(u string) (string, bool) {

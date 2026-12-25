@@ -23,10 +23,10 @@ for (const timezoneId of ["Australia/Melbourne", "Asia/Kolkata"])
       expect(said).toBeGreaterThan(0);
 
       await page.getByRole("radio", { name: "Day", exact: true }).check();
-      await expect.poll(() => bars(page).count()).toBeGreaterThanOrEqual(23);
       await expect(stepper(page).getByRole("button", { name: "The day after" })).toBeDisabled();
       await stepper(page).getByRole("button", { name: "The day before" }).click();
       await expect(requests(page)).toHaveText(said.toLocaleString("en-US"));
+      await expect.poll(() => bars(page).count()).toBeGreaterThanOrEqual(23);
 
       await page
         .locator('[data-part="usage-breakdown"]')
