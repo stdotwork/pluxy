@@ -1697,7 +1697,7 @@ func TestCLIClientList(t *testing.T) {
 	for _, want := range []string{
 		"TOOL         NAME         FOUND  CONNECTED            MODEL              AGENT TOOLS  CONFIG\n",
 		"claude-code  Claude Code  yes    yes                  claude-sonnet-5-5  on           ~/.claude/settings.json\n",
-		"codex        Codex        yes    points elsewhere     -                  off          ~/.codex/config.toml\n",
+		"codex        Codex        yes    partly or elsewhere  -                  off          ~/.codex/config.toml\n",
 		"opencode     OpenCode     yes    yes, set up by hand  -                  -            ~/.config/opencode/opencode.jsonc\n",
 		"aider        Aider        no     no                   -                  -            ~/.aider.conf.yml\n",
 	} {

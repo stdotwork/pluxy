@@ -205,7 +205,7 @@ func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, 
 		return "", "", mismatch("pluxy does not serve the saved model for this tool")
 	}
 	if read.State != stateConfigured {
-		return "", "", mismatch("the saved settings do not select this pluxy")
+		return "", "", mismatch("the saved settings are incomplete for this pluxy or point somewhere else")
 	}
 	return keys[i], model, nil
 }

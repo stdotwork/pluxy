@@ -339,7 +339,7 @@ func connectedWord(r clientListRow) string {
 	case r.Connected:
 		return "yes, set up by hand"
 	case r.State == management.ClientStateNeedsUpdate:
-		return "points elsewhere"
+		return "partly or elsewhere"
 	case r.State == management.ClientStateRefused:
 		return "can't change"
 	case r.State == management.ClientStateUnchecked:

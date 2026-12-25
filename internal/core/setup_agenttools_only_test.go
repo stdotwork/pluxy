@@ -204,7 +204,7 @@ func TestAgentToolsStayOffForAToolThatDoesNotPointAtThisPluxy(t *testing.T) {
 	elsewhere := `{"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9999", "ANTHROPIC_AUTH_TOKEN": "sk-other", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1", "CLAUDE_CODE_AUTO_MODE_SERVER": "0"}}` + "\n"
 	settings := filepath.Join(home, ".claude", "settings.json")
 	writeTestFile(t, settings, elsewhere)
-	if code, _, body := agentToolsCall(t, h, "claude-code", `{"on":true}`); code != http.StatusConflict || !strings.Contains(body, "do not point at this pluxy") {
+	if code, _, body := agentToolsCall(t, h, "claude-code", `{"on":true}`); code != http.StatusConflict || !strings.Contains(body, "connect it first") {
 		t.Errorf("agent tools on for a tool pointing elsewhere = %d %s", code, body)
 	}
 	if got := readFileOr(settings); got != elsewhere {
