@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { closeSettings, goTo, openPanel, openSettings, signIn, useCore } from "./support";
+import { closeSettings, goTo, openPanel, openSettings, signIn, useCore, viewTabs } from "./support";
 
 const core = useCore({ pool: true });
 const WRONG_NAMES = 60;
@@ -111,7 +111,7 @@ for (const shape of SHAPES) {
     expect(await top(page)).toBe(at);
   });
 
-  test(`on ${shape.name}, Back from a request's log returns to the request, and its filters`, async ({
+  test(`on ${shape.name}, Back from a request's log returns to the request and its filters, with focus where Back from an account puts it`, async ({
     page,
   }) => {
     await page.setViewportSize(shape);
@@ -119,16 +119,28 @@ for (const shape of SHAPES) {
     await failedOnly(page).check({ force: true });
     await providerError(page).click();
     await openProviderErrorRun(page);
-    await inRun(page).nth(1).getByRole("button").click();
+    const request = inRun(page).nth(1).getByRole("button");
+    await request.click();
     const opened = hash(page);
     const log = detail(page).locator('.facts a[href^="#/failed-requests/"]');
+    const trace = new URLSearchParams(opened.split("?")[1]).get("trace") ?? "";
+    expect(trace).not.toBe("");
     await log.click();
-    await expect(detail(page)).toHaveCount(0);
+    await expect(viewTabs(page).getByRole("tab", { name: "Failed requests", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
+      "=== REQUEST INFO ===",
+    );
+
     await page.goBack();
     await expect(detail(page)).toContainText("server-error");
     expect(hash(page)).toBe(opened);
+    await expect(failedOnly(page)).toBeChecked();
     await expect(providerError(page)).toHaveAttribute("aria-pressed", "true");
-    await expect(shape.listHides ? detail(page) : inRun(page).nth(1).getByRole("button")).toBeFocused();
+    await expect(log).toBeVisible();
+    await expect(shape.listHides ? detail(page) : request).toBeFocused();
   });
 
   test(`on ${shape.name}, stepping through requests adds one step to go back, and a reload keeps the one shown`, async ({

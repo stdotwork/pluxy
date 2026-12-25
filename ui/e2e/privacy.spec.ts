@@ -137,6 +137,10 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await expectMasked(page);
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await accountRow(page, EMAIL_ID).getByRole("link", { name: EMAIL_MASKED, exact: true }).click();
+  const beside = page.getByRole("complementary", { name: `Details: ${EMAIL_MASKED}` });
+  await expect(beside).toBeVisible();
+  await expectMasked(page);
+  await beside.getByRole("link", { name: "All settings", exact: true }).click();
   await expect(pageTitle(page)).toHaveText(EMAIL_MASKED);
   await expectMasked(page);
   await page.locator('[data-part="account-more"] summary').click();
@@ -157,7 +161,7 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await expectMasked(page);
 
   await goTo(page, "Order & fallbacks");
-  const twinDown = page.getByRole("button", { name: `Move ${TWIN_MASKED} down a group`, exact: true });
+  const twinDown = page.getByRole("button", { name: `Move ${TWIN_MASKED} down`, exact: true });
   await expect(twinDown).toHaveCount(2);
   await twinDown.nth(1).focus();
   await page.keyboard.press("Enter");
@@ -178,7 +182,7 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
         };
       }),
     )
-    .toEqual({ tier: 1, name: `Move ${TWIN_MASKED} down a group` });
+    .toEqual({ tier: 1, name: `Move ${TWIN_MASKED} down` });
   await expectMasked(page);
 
   await goTo(page, "Models");
@@ -240,6 +244,7 @@ test("Home hides the failed request's names while names are hidden", async ({ pa
   await hideNames(page, true);
   await goTo(page, "Home");
   await expect(latest).toBeVisible();
+  await expect(latest).toContainText("server-error");
   await expect(hidden(page)).toHaveAttribute("aria-pressed", "true");
   await expectMasked(page);
   await hidden(page).click();

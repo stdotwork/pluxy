@@ -2,6 +2,7 @@ import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 import type { ConfigDocument } from "../api/config";
 import type { SettingInfo } from "../api/settings";
+import type { Privacy } from "../privacy";
 import { configText } from "./configStrings";
 
 export const SettingsSchemaContext = createContext<readonly SettingInfo[] | undefined>(undefined);
@@ -23,8 +24,9 @@ export function configKeyOf(
 export function lockedBecause(
   info: SettingInfo | undefined,
   format: ConfigDocument["format"] | undefined,
+  p: Privacy,
 ): string | undefined {
-  if (info?.home) return configText("managedOnHome", { home: info.home });
+  if (info?.home) return configText("managedOnHome", { home: p.id(info.home) });
   return onlyInJSON(info, format) ? configText("jsonOnly") : undefined;
 }
 

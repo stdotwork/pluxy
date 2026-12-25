@@ -885,8 +885,12 @@ async fn native_key_entry(
             }
             Ok(input.map(|i| (i.key.as_str().to_owned(), i.remember)))
         };
-        let (entry, mut connection, plan) =
-            enter(&st.conn, &st.held_key, conn::KeyTarget::route, &mut ask);
+        let route = if privacy_file(&app).map_or(true, |f| privacy::load(&f)) {
+            conn::KeyTarget::route_with_names_hidden
+        } else {
+            conn::KeyTarget::route
+        };
+        let (entry, mut connection, plan) = enter(&st.conn, &st.held_key, route, &mut ask);
         recovery::schedule(app.clone(), plan);
         let status = match entry {
             conn::Entry::SignedIn => "signed_in",

@@ -1691,7 +1691,7 @@ test("a request that failed after the home had it is explained plainly, its tech
         <DevicesPage />
       </PrivacyContext.Provider>,
     );
-    expect(m.text()).toContain(`Linking to server failed 5m ago: ${says}`);
+    expect(m.text()).toContain(`Linking to s***r failed 5m ago: ${says}`);
     if (reason) {
       expect(lookDetails(m.root)).toContain(reason);
       expect(m.text().replace(lookDetails(m.root), "")).not.toContain(reason);
@@ -1709,6 +1709,17 @@ test("a standalone pluxy that a home declined shows it", async () => {
   });
   const m = await w.mount();
   expect(m.text()).toContain("server declined the link request 5m ago.");
+});
+
+test("while names are hidden the sidebar's words mask the home, and the switch still gets the real name", () => {
+  const hidden = privacyMasks(true);
+  expect(homeLinkStatus(linked, hidden)).toMatchObject({
+    word: "Device of s***r",
+    home: { name: "server" },
+  });
+  expect(homeLinkStatus({ ...none, state: "waiting", home: server }, hidden)?.word).toBe(
+    "Asked s***r to link",
+  );
 });
 
 test("the sidebar says this pluxy is a device of its home, with the connection", () => {

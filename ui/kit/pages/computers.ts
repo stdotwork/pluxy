@@ -9,7 +9,9 @@ import type {
   LinkStatus,
   MissingProvider,
 } from "../api/devices";
+import type { UsageGroup } from "../api/usage";
 import { providerName } from "../parts/account";
+import { type Privacy, privacyMasks } from "../privacy";
 import { deviceState, homeName, isHome, type LentRow, lentRows, osName } from "./devices.helpers";
 
 export const HERE = "here";
@@ -26,6 +28,7 @@ export type ComputerProblem =
 export interface Computer {
   id: string;
   name: string;
+  shown: string;
   isHome: boolean;
   here: boolean;
   state: ComputerState;
@@ -75,11 +78,33 @@ export function problemOf(d: Device): ComputerProblem | undefined {
   return undefined;
 }
 
+export function shownNames(
+  computers: readonly { id: string; name: string }[],
+  p: Privacy,
+): Map<string, string> {
+  const shown = computers.map((c) => ({ id: c.id, name: p.id(c.name) }));
+  const alike = (name: string) => shown.filter((c) => c.name === name).length > 1;
+  return new Map(
+    shown.map(({ id, name }) => [
+      id,
+      p.on && id !== HERE && id !== HOME && alike(name) ? `${name} · ${id.slice(0, 6)}` : name,
+    ]),
+  );
+}
+
+export const groupNames = (groups: readonly UsageGroup[] | undefined, p: Privacy): Map<string, string> =>
+  shownNames(
+    (groups ?? []).map((g) => ({ id: g.name, name: g.label || g.name })),
+    p,
+  );
+
+type Unshown = Omit<Computer, "shown">;
+
 function deviceComputer(
   d: Device,
   homeVersion: string | undefined,
   traffic: ComputerTraffic | undefined,
-): Computer {
+): Unshown {
   const state = deviceState(d);
   return {
     id: d.id,
@@ -97,7 +122,7 @@ function deviceComputer(
   };
 }
 
-const onlineThenName = (a: Computer, b: Computer) =>
+const onlineThenName = (a: Unshown, b: Unshown) =>
   Number(b.state === "online") - Number(a.state === "online") ||
   a.name.localeCompare(b.name, undefined, { numeric: true }) ||
   a.id.localeCompare(b.id);
@@ -110,11 +135,11 @@ export interface NetworkInput {
   version?: string;
 }
 
-export function networkOf(input: NetworkInput): Network {
+export function networkOf(input: NetworkInput, p: Privacy = privacyMasks(false)): Network {
   const { link, devices, version } = input;
   const traffic = new Map((input.traffic?.computers ?? []).map((c) => [c.computer, c]));
   const linked = link.state === "linked";
-  const here: Computer = {
+  const here: Unshown = {
     id: HERE,
     name: link.name,
     isHome: !linked && isHome(devices),
@@ -129,7 +154,7 @@ export function networkOf(input: NetworkInput): Network {
   const others = devices.devices
     .map((d) => deviceComputer(d, version, traffic.get(d.id)))
     .sort(onlineThenName);
-  const home: Computer | undefined = linked
+  const home: Unshown | undefined = linked
     ? {
         id: HOME,
         name: homeName(link.home),
@@ -141,7 +166,9 @@ export function networkOf(input: NetworkInput): Network {
         outdated: false,
       }
     : undefined;
-  const computers = home ? [home, here, ...others] : [here, ...others];
+  const all = home ? [home, here, ...others] : [here, ...others];
+  const names = shownNames(all, p);
+  const computers = all.map((c): Computer => ({ ...c, shown: names.get(c.id) ?? "" }));
   return { computers, providers: providerNodes(input, computers) };
 }
 

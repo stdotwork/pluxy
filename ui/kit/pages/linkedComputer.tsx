@@ -36,14 +36,15 @@ function Line(props: { done?: boolean; children: ComponentChildren }) {
 export function LinkedComputer(props: { device: Device; rows: readonly LentRow[]; reload: () => void }) {
   const p = usePrivacy();
   const { device: d } = props;
+  const name = p.id(d.name);
   const lent = props.rows.filter((r) => r.lent && (!d.limited_to || d.limited_to.includes(r.id)));
   const providers = [...new Set(lent.flatMap((r) => (r.extension ? [r.extension] : [])))];
   const own = (d.status?.accounts ?? []).filter((a) => a.source !== "home");
   return (
-    <section class="joined" aria-label={d.name}>
+    <section class="joined" aria-label={name}>
       <p class="joined-title" role="status">
         <Icon name="computer" size={18} />
-        <strong>{t("linked", { name: d.name })}</strong>
+        <strong>{t("linked", { name })}</strong>
       </p>
       <ul class="joined-lines">
         <Line done={d.online}>{t(d.online ? "connected" : "connecting")}</Line>
@@ -66,7 +67,7 @@ export function LinkedComputer(props: { device: Device; rows: readonly LentRow[]
         )}
       </ul>
       <MissingProviders
-        name={d.name}
+        name={name}
         problem={problemOf(d)}
         online={d.online}
         device={d.id}
