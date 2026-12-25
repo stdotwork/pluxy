@@ -163,12 +163,7 @@ export function LoggingPage() {
               </SettingGroup>
               <SettingGroup title={t("pluxyLog")}>
                 <FieldRows {...rows} fields={pluxyLogFields()} />
-                <LinkRow
-                  name={t("readLog")}
-                  about={t("readLogAbout")}
-                  label={t("openLog")}
-                  href="#/settings/logging/log"
-                />
+                <LinkRow name={t("readLog")} about={t("readLogAbout")} label={t("openLog")} href="#/logs" />
               </SettingGroup>
               <SettingGroup title={t("requests")}>
                 <FieldRows {...rows} fields={requestFields()} />

@@ -202,11 +202,11 @@ test("typing finds places, settings sections and their rows, with what was found
 
   await open(page);
   await page.keyboard.type("order");
-  await expect(rows(page).first()).toContainText("Account order");
-  await expect(rows(page).first()).toContainText("Settings › Routing");
+  await expect(rows(page).first()).toContainText("Order & fallbacks");
+  await expect(rows(page).filter({ hasText: "Account order" })).toContainText("Accounts › Order & fallbacks");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1, name: "Routing" })).toBeVisible();
-  await expect(page).toHaveURL(/#\/settings\/routing$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Accounts" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/routing$/);
 });
 
 test("an account is found by name and opens its page", async ({ page }) => {

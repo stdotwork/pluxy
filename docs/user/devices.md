@@ -177,7 +177,9 @@ does not work on the device.
 When a lent account's provider is not installed on the device, the device installs it by itself, at
 the home's version, but only a package that comes with pluxy or that the device sees as
 [verified](extensions.md#trust). Until the provider runs, the account shows `no_provider`, and its
-reason names the fix (`pluxy ext install <id>`, `pluxy ext enable <id>` or `pluxy ext list`).
+reason says that pluxy is installing it or names the fix (`pluxy ext install <id>`,
+`pluxy ext enable <id>` or `pluxy ext list`). The panel says it once for all accounts it concerns, with
+one button to install what is missing.
 `pluxy device list` on the home shows which providers each device lacks.
 
 Some accounts cannot be lent, such as an Antigravity sign-in with no Google Cloud project, or a
@@ -228,7 +230,8 @@ Agent keys are not shared.
 The device applies the home's settings on top of its own config file and never writes them into
 it. Changing a managed setting on the device (`pluxy settings set routing.strategy=fill-first`,
 `pluxy chain set`, `pluxy ext enable`, and the same in the panel, where such rows say "Managed on your home") is refused
-with a message that names the home. Change it on the home and the device follows. While the home is
+with a message that names the home. Change it on the home and the device follows. The one exception:
+you can install an extension the home runs and the device lacks. While the home is
 offline, the device keeps routing with the last settings it got.
 
 The device runs the version of each extension the home runs. If it cannot get that version (for
