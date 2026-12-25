@@ -68,6 +68,7 @@
     stroke: var(--px-color-text-muted);
     stroke-width: 1.5;
     stroke-dasharray: 4 3;
+    pointer-events: none;
   }
 
   .ch-foot {
@@ -222,6 +223,55 @@
     stroke-dasharray: 3 4;
   }
 
+  .ch-history {
+    --ch-colour: var(--px-color-chart-heat);
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .ch-history-plot {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .ch-history svg {
+    display: block;
+    max-width: 100%;
+  }
+
+  .ch-history-line {
+    fill: none;
+    stroke: var(--ch-colour);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+
+  .ch-history-area {
+    fill: color-mix(in srgb, var(--ch-colour) 12%, transparent);
+  }
+
+  .ch-history-at {
+    stroke: var(--px-color-border);
+  }
+
+  .ch-history-dot {
+    fill: var(--ch-colour);
+  }
+
+  .ch-history-foot {
+    display: flex;
+    justify-content: space-between;
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: calc(var(--px-font-size-small) - 1px);
+  }
+
+  .ch-history-read {
+    color: var(--px-color-text);
+    font-variant-numeric: tabular-nums;
+  }
+
   .ch-ring {
     position: relative;
     display: inline-grid;
@@ -324,6 +374,10 @@
 
   .ch-heat-cell[data-level="4"] {
     background: var(--px-color-chart-heat);
+  }
+
+  .ch-heat-cell[data-href] {
+    cursor: pointer;
   }
 
   .ch-heat-cell[data-active] {

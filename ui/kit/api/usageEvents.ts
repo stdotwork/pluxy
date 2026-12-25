@@ -64,6 +64,8 @@ export interface UsageTried {
   provider: string;
   model?: string;
   result: string;
+  start_ms?: number;
+  took_ms?: number;
 }
 
 export interface UsageLeftOut {
@@ -83,7 +85,21 @@ export interface UsageEventsReply {
 }
 
 export type UsageFilters = Partial<
-  Record<"since" | "model" | "provider" | "account" | "key_id" | "device" | "failed" | "error_code", string>
+  Record<
+    | "since"
+    | "until"
+    | "weekday"
+    | "hour"
+    | "zone"
+    | "model"
+    | "provider"
+    | "account"
+    | "key_id"
+    | "device"
+    | "failed"
+    | "error_code",
+    string
+  >
 >;
 
 const filtered = (filters: UsageFilters, query: URLSearchParams) => {

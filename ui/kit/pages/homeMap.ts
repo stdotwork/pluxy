@@ -1,6 +1,6 @@
-import type { ActiveRequest } from "../api";
+import type { Account, ActiveRequest } from "../api";
 import type { ClientKey } from "../api/config";
-import type { Device } from "../api/devices";
+import type { Device, LentAccount } from "../api/devices";
 import type { SetupClient } from "../api/setup";
 import type { UsageFlow, UsageGroup } from "../api/usage";
 import { toolSlug } from "../charts/colours";
@@ -68,6 +68,7 @@ export interface MapInput {
   devices: readonly Pick<Device, "id" | "name" | "online">[];
   glances: readonly ProviderGlance[];
   running: readonly Carried[];
+  lent?: readonly string[];
 }
 
 const busiest =
@@ -157,6 +158,11 @@ export function homeMap(input: MapInput): HomeMap {
     if (!raw.some((s) => s.provider === extension))
       raw.push({ computer: HERE, provider: extension, requests: 0, running: 0 });
 
+  for (const d of input.devices.filter((x) => x.online))
+    for (const extension of input.lent ?? [])
+      if (providers.has(extension) && !raw.some((s) => s.computer === d.id && s.provider === extension))
+        raw.push({ computer: d.id, provider: extension, requests: 0, running: 0 });
+
   const sides = {
     tools: shortened([...tools.values()].sort(busiest((x) => x.name)), TOOLS_SHOWN),
     computers: shortened(
@@ -196,3 +202,8 @@ export function homeMap(input: MapInput): HomeMap {
   }
   return { ...sides, strands: [...strands.values()] };
 }
+
+export const lentServices = (lending: readonly LentAccount[], accounts: readonly Account[]): string[] => {
+  const lent = new Set(lending.filter((x) => x.lent).map((x) => x.id));
+  return [...new Set(accounts.flatMap((a) => (a.extension && lent.has(a.id) ? [a.extension] : [])))];
+};

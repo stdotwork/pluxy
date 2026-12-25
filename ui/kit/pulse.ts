@@ -2,7 +2,7 @@ import { useEffect, useRef } from "preact/hooks";
 
 const PULSE_MS = 1300;
 const FIND_FOR_MS = 3000;
-const TARGETS = ".setting-name, h2, h3, summary, legend";
+const TARGETS = ".setting-name, .switch .label, h2, h3, summary, legend";
 
 export interface PulseTarget {
   title: string;

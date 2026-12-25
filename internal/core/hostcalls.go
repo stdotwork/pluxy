@@ -693,6 +693,7 @@ type generation struct {
 	model    string
 	attempts int
 	open     bool
+	begun    time.Time
 	cur      llm.Tried
 	tried    []llm.Tried
 }
@@ -706,12 +707,12 @@ func (g *generation) attempt(a route.Attempt) {
 		g.rec.UpstreamModel = a.Model
 	}
 	g.attempts++
-	g.open, g.cur = true, llm.Tried{Account: a.Public, Provider: a.Extension, Model: a.Model}
+	g.open, g.begun, g.cur = true, time.Now(), llm.Tried{Account: a.Public, Provider: a.Extension, Model: a.Model}
 }
 
 func (g *generation) failed(t llm.Tried) {
 	g.open = false
-	g.addTried(t)
+	g.addTried(usage.TimedAttempt(t, g.start, g.begun))
 }
 
 func (g *generation) addTried(t llm.Tried) {
@@ -770,7 +771,7 @@ func (g *generation) record(start time.Time, out protocol.Generated, e *llm.Erro
 	if g.open {
 		g.cur.Result = result
 		if result != "ok" || g.attempts > 1 {
-			g.addTried(g.cur)
+			g.addTried(usage.TimedAttempt(g.cur, g.start, g.begun))
 		}
 	}
 	rec.Attempts, rec.Tried, rec.LatencyMS = g.attempts, g.tried, time.Since(start).Milliseconds()

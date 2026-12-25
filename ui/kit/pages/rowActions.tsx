@@ -9,6 +9,7 @@ const t = strings("accounts.row", {
   refreshTip: "Read its quota again now",
   turnOff: "Turn off {name}",
   turnOffTip: "Turn off",
+  turnOn: "Turn on {name}",
   more: "More for {name}",
   open: "Open details",
   itemRefresh: "Refresh",
@@ -31,20 +32,56 @@ export interface RowActionSet {
   open: (a: Account) => void;
 }
 
-export function RowActions(props: { account: Account; name: string; actions: RowActionSet }) {
-  const { account: a, name, actions } = props;
+const itemsOf = (a: Account, actions: RowActionSet, quick = false): MenuItem[] => {
   const off = !!a.disabled;
   const item = (label: string, icon: MenuItem["icon"], act?: (a: Account) => unknown, danger = false) =>
     act ? [{ label, icon, danger, onSelect: () => act(a) }] : [];
-  const items: MenuItem[] = [
-    ...item(t("open"), "arrow", actions.open),
+  return [
+    ...(quick ? [] : item(t("open"), "arrow", actions.open)),
     ...(off ? [] : item(t("itemRefresh"), "refresh", actions.refresh)),
-    ...item(t("itemTest"), "zap", actions.test),
-    ...item(t("itemFirst"), "chevronsUpDown", actions.first),
+    ...(quick ? [] : item(t("itemTest"), "zap", actions.test)),
+    ...(quick ? [] : item(t("itemFirst"), "chevronsUpDown", actions.first)),
     ...item(t("itemRename"), "pencil", actions.rename),
-    ...item(t(off ? "itemOn" : "itemOff"), off ? "serving" : "circlePause", (x) => actions.turn(x, !off)),
+    ...(quick
+      ? []
+      : item(t(off ? "itemOn" : "itemOff"), off ? "serving" : "circlePause", (x) => actions.turn(x, !off))),
     ...item(t("itemRemove"), "trash", actions.remove, true),
   ];
+};
+
+export function PanelActions(props: { account: Account; name: string; actions: RowActionSet }) {
+  const { account: a, name, actions } = props;
+  const off = !!a.disabled;
+  const items = itemsOf(a, actions, true);
+  return (
+    <span class="ap-actions">
+      {actions.test && (
+        <Button size="small" icon="zap" onClick={() => actions.test?.(a)}>
+          {t("itemTest")}
+        </Button>
+      )}
+      {actions.first && (
+        <Button size="small" icon="chevronsUpDown" onClick={() => actions.first?.(a)}>
+          {t("itemFirst")}
+        </Button>
+      )}
+      <Button
+        size="small"
+        icon={off ? "serving" : "circlePause"}
+        label={off ? t("turnOn", { name }) : t("turnOff", { name })}
+        onClick={() => actions.turn(a, !off)}
+      >
+        {t(off ? "itemOn" : "itemOff")}
+      </Button>
+      {items.length > 0 && <MenuButton label={t("more", { name })} items={items} />}
+    </span>
+  );
+}
+
+export function RowActions(props: { account: Account; name: string; actions: RowActionSet }) {
+  const { account: a, name, actions } = props;
+  const off = !!a.disabled;
+  const items = itemsOf(a, actions);
   return (
     <span class="al-more" data-part="row-actions">
       {!off && (
