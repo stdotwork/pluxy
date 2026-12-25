@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { DevicesReply, LinkStatus } from "../kit/api/devices";
-import { closeSettings, goTo, openPanel, settingsModal, signIn, useCore } from "./support";
+import { closeSettings, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -161,13 +161,14 @@ test("no page of a linked device names its home or itself while names are hidden
     "Requests",
     "Tools",
     "Extensions",
-    "Routing",
+    "Order & fallbacks",
     "Rules",
     "Models",
     "Network",
     "Remote access",
     "Keys & access",
     "Logs & history",
+    "Logs",
     "About",
   ]) {
     await goTo(page, place);
@@ -176,12 +177,8 @@ test("no page of a linked device names its home or itself while names are hidden
   }
   await closeSettings(page);
 
-  await open(page, "#/settings/routing");
-  await expect(
-    settingsModal(page)
-      .getByText(/Managed on your home Ma\*\*\*er/)
-      .first(),
-  ).toBeVisible();
+  await goTo(page, "Order & fallbacks");
+  await expect(page.getByText(/Managed on your home Ma\*\*\*er/).first()).toBeVisible();
   await open(page, `#/accounts/${owned}`);
   await expect(page.locator('[data-part="account-managed"]')).toContainText("Ma***er");
   await expectHidden(page);
@@ -365,10 +362,10 @@ test("errors and the log do not name a computer while names are hidden", async (
   await start(page);
   await hideNames(page);
   await goTo(page, "Rules");
-  await settingsModal(page).getByRole("switch").first().click();
-  await expect(settingsModal(page).getByText("on your home Ma***er while", { exact: false })).toBeVisible();
+  await page.getByRole("main").getByRole("switch").first().click();
+  await expect(page.getByText("on your home Ma***er while", { exact: false })).toBeVisible();
   await expectHidden(page);
-  await open(page, "#/settings/logging/log");
+  await open(page, "#/logs");
   await expect(page.getByText("linking to Ma***er ended").first()).toBeVisible();
   await expectHidden(page);
 });

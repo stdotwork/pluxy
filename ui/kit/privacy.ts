@@ -193,7 +193,7 @@ function computerNames(devices: DevicesReply, link: LinkStatus): string[] {
   ]);
 }
 
-export function useAccountLabels(version?: unknown): string[] | undefined {
+export function useKnownNames(version?: unknown): string[] | undefined {
   const { api } = useKit();
   const { on } = usePrivacy();
   const [labels, setLabels] = useState<string[]>();
