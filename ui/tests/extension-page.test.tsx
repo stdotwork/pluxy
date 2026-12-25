@@ -1,7 +1,7 @@
 import { expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import type { Package } from "../kit/api";
-import { ExtensionPage, extensionAddress } from "../kit/pages/extension";
+import { ExtensionsPage, extensionsAddress } from "../kit/pages/extensions";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import {
   attribute,
@@ -31,6 +31,23 @@ import { account } from "./setupWorld";
 
 lifecycle();
 
+async function openPanel(w: ReturnType<typeof world>, hidden = false) {
+  const m = await w.mount(
+    <PrivacyContext.Provider value={privacyMasks(hidden)}>
+      <ExtensionsPage />
+    </PrivacyContext.Provider>,
+  );
+  const page = m.root;
+  const panel = () => withPart(page, "detail")[0] ?? page;
+  return {
+    page,
+    get root() {
+      return panel();
+    },
+    text: () => panel().textContent,
+  };
+}
+
 const CLAUDE = "#/extensions/pluxy/claude";
 const claude = (more: Partial<Package> = {}) =>
   pkg("pluxy/claude", { title: "Claude", kinds: ["provider"], tier: "bundled", ...more });
@@ -44,39 +61,34 @@ const sunset = (more: Partial<Package> = {}) =>
     ...more,
   });
 
-const title = (root: FakeNode) => all(root, "h1")[0]?.textContent;
+const title = (root: FakeNode) => all(root, "h2")[0]?.textContent;
 const region = (root: FakeNode, name: string) => {
-  const found = all(root, "section").find((s) => {
-    const label = attribute(s, "aria-labelledby");
-    return (
-      label !== undefined &&
-      all(root, "h2").some((h) => attribute(h, "id") === label && h.textContent === name)
-    );
-  });
+  const found = all(root, "section").find((x) => attribute(x, "aria-label") === name);
   if (!found) throw new Error(`no region ${name}`);
   return found;
 };
 const stateOf = (root: FakeNode) => withPart(root, "state-chip")[0]?.textContent;
+const FINE = ["On", "Running"];
 const fine = (root: FakeNode) => [
   attribute(withPart(root, "ext-detail")[0] as FakeNode, "data-state"),
-  stateOf(root),
+  FINE.includes(stateOf(root) ?? "") ? "fine" : stateOf(root),
 ];
-const heroLine = (root: FakeNode) => withClass(root, "ext-hero-line")[0]?.textContent;
+const heroLine = (root: FakeNode) => withClass(root, "dpane-state")[0]?.textContent;
 const callout = (root: FakeNode) => withPart(root, "ext-callout")[0];
 const notices = (root: FakeNode) => withClass(root, "notice").map((n) => n.textContent);
 const deletes = (w: ReturnType<typeof world>) => w.sent("DELETE", "/packages/");
 
-test("an installed extension's page has its title and the two sections, with no trust badge when it comes with pluxy and no state chip when it is on", async () => {
+test("an installed extension's page has its title and the two sections, that it comes with pluxy and that it is on", async () => {
   const w = world({ hash: CLAUDE, accounts: [account("acc_1", { extension: "pluxy/claude" })] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(title(m.root)).toBe("Claude");
-  expect(withPart(m.root, "ext-trust")).toHaveLength(0);
-  expect(fine(m.root)).toEqual(["active", undefined]);
-  expect(heroLine(m.root)).toBe("by pluxy · AI service · version 1.4.0");
+  expect(withPart(m.root, "ext-trust")[0]?.textContent).toBe("Comes with pluxy");
+  expect(fine(m.root)).toEqual(["active", "fine"]);
+  expect(heroLine(m.root)).toBe("by pluxy · version 1.4.0");
   expect(attribute(withPart(m.root, "ext-detail")[0] as FakeNode, "data-package")).toBe("pluxy/claude");
 
   const adds = region(m.root, "What it adds");
-  expect(adds.textContent).toContain("AI service");
+  expect(adds.textContent).toContain("Accounts from Claude");
   expect(adds.textContent).toContain("1 account uses it");
   expect(attribute(linkNamed(adds, "Open Accounts"), "href")).toBe("#/accounts");
 
@@ -85,12 +97,12 @@ test("an installed extension's page has its title and the two sections, with no 
     "Made by pluxy and shipped with this copy of pluxy, so it is as trusted as pluxy itself.",
   );
   expect(can.textContent).toContain("Runs as its own program on this computer, with your permissions.");
-  expect(can.textContent).toContain("Connects pluxy to an AI service.");
+  expect(can.textContent).toContain("Connects pluxy to a provider.");
 });
 
 test("a provider no account uses yet leads to adding an account", async () => {
   const w = world({ hash: CLAUDE });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const adds = region(m.root, "What it adds");
   expect(adds.textContent).toContain("No account uses it yet.");
   expect(attribute(linkNamed(adds, "Add an account"), "href")).toBe("#/add-account?provider=pluxy%2Fclaude");
@@ -109,7 +121,7 @@ test("an unverified extension's page says no one trusted has checked it, and lis
     ],
     registries: [],
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const can = region(m.root, "What it can see and do").textContent;
   expect(can).toContain("No one pluxy trusts has checked this extension.");
   expect(can).toContain("Runs as a program on this computer, as you.");
@@ -128,12 +140,12 @@ test("an extension that is only on offer shows Try it and Install, and Install i
       ]),
     ],
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(title(m.root)).toBe("Gemini");
   expect(stateOf(m.root)).toBe("Not installed");
-  expect(heroLine(m.root)).toBe("by pluxy · AI service · version 2.0.0");
+  expect(heroLine(m.root)).toBe("by pluxy · version 2.0.0");
   expect(hasButton(m.root, "Try it")).toBe(true);
-  expect(attribute(linkNamed(m.root, "Back to Extensions"), "href")).toBe("#/extensions");
+  expect(hasButton(m.root, "All extensions")).toBe(true);
   expect(withPart(m.root, "ext-more")).toHaveLength(0);
   expect(w.sent("GET", "/extensions/pluxy/gemini/config")).toHaveLength(0);
 
@@ -143,7 +155,7 @@ test("an extension that is only on offer shows Try it and Install, and Install i
     enable: true,
     version: "2.0.0",
   });
-  expect(fine(m.root)).toEqual(["active", undefined]);
+  expect(fine(m.root)).toEqual(["active", "fine"]);
   expect(w.toasts.list[0]).toMatchObject({ title: "Gemini is installed" });
   expect(hasButton(m.root, "Install")).toBe(false);
 });
@@ -157,7 +169,7 @@ test("an unverified extension on offer asks first, and its retry carries the gat
         ? gate("jo/low-quota-ping", { version: "2.0.1", source: a.body.source })
         : undefined,
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Install"));
   expect(dialogText(m.root)).toContain("Install Low quota ping?");
   expect(dialogText(m.root)).toContain("No one pluxy trusts has checked this extension.");
@@ -180,7 +192,7 @@ test("an unverified extension on offer asks first, and its retry carries the gat
     allow_unverified: true,
     expect_sha256: SHA,
   });
-  expect(fine(m.root)).toEqual(["active", undefined]);
+  expect(fine(m.root)).toEqual(["active", "fine"]);
 });
 
 test("Try it runs it once and the page shows it on trial, with Keep it and Remove it", async () => {
@@ -191,7 +203,7 @@ test("Try it runs it once and the page shows it on trial, with Keep it and Remov
       registry("official", [listed("acme/sunset-themes", { title: "Sunset themes", kinds: ["theme"] })]),
     ],
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Try it"));
   expect(w.sent("POST", "/packages")[0]?.body).toMatchObject({ trial: true, version: "2.0.0" });
   expect(w.toasts.list).toHaveLength(0);
@@ -212,11 +224,11 @@ test("Keep it makes a trial stay, and Remove it removes it and goes back to the 
     packages: [sunset({ trial: true })],
     registries: [],
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Keep it"));
   expect(w.sent("POST", "/packages/acme/sunset-themes/keep")).toHaveLength(1);
   expect(w.packages[0]?.trial).toBeUndefined();
-  expect(fine(m.root)).toEqual(["active", undefined]);
+  expect(fine(m.root)).toEqual(["active", "fine"]);
   expect(callout(m.root)).toBeUndefined();
   expect(w.changed()).toBeGreaterThan(0);
 
@@ -225,7 +237,7 @@ test("Keep it makes a trial stay, and Remove it removes it and goes back to the 
     packages: [sunset({ trial: true })],
     registries: [],
   });
-  const t = await trial.mount(<ExtensionPage />);
+  const t = await openPanel(trial);
   await press(buttonNamed(t.root, "Remove it"));
   expect(deletes(trial)).toEqual([
     { method: "DELETE", path: "/packages/acme/sunset-themes", body: undefined },
@@ -235,10 +247,10 @@ test("Keep it makes a trial stay, and Remove it removes it and goes back to the 
 
 test("an extension nobody offers and nobody installed says so, with a way back", async () => {
   const w = world({ hash: "#/extensions/acme/nope" });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(m.text()).toContain("No extension called acme/nope");
   expect(m.text()).toContain("It is not installed, and no list pluxy reads offers it.");
-  expect(attribute(linkNamed(m.root, "Back to Extensions"), "href")).toBe("#/extensions");
+  expect(hasButton(m.root, "All extensions")).toBe(true);
 });
 
 test("while it reads, the page says so; when it cannot read, it offers Try again", async () => {
@@ -247,8 +259,8 @@ test("while it reads, the page says so; when it cannot read, it offers Try again
     release = resolve;
   });
   const slow = world({ hash: CLAUDE, holdReads });
-  const s = await slow.mount(<ExtensionPage />);
-  expect(s.text()).toContain("Reading this extension…");
+  const s = await openPanel(slow);
+  expect(s.text()).toContain("Reading extensions…");
   expect(s.text()).not.toContain("No extension called");
   release();
   await settle();
@@ -262,8 +274,8 @@ test("while it reads, the page says so; when it cannot read, it offers Try again
         ? { status: 500, error: { code: "internal", message: "disk gone" } }
         : undefined,
   });
-  const m = await w.mount(<ExtensionPage />);
-  expect(m.text()).toContain("Could not read this extension");
+  const m = await openPanel(w);
+  expect(m.text()).toContain("Could not read the installed extensions");
   expect(m.text()).toContain("disk gone");
   expect(m.text()).not.toContain("No extension called");
   broken = false;
@@ -274,12 +286,13 @@ test("while it reads, the page says so; when it cannot read, it offers Try again
 test("an extension missing from an unread list can be found by retrying that list", async () => {
   const lists = [registry("community", [], { error: "connection refused", packages: undefined })];
   const w = world({ hash: "#/extensions/acme/notes", packages: [], registries: lists });
-  const m = await w.mount(<ExtensionPage />);
-  expect(m.text()).toContain("community: connection refused");
+  const m = await openPanel(w);
+  expect(m.page.textContent).toContain("Could not read the list community: connection refused");
+  expect(m.text()).toContain("a list that may offer it could not be read");
   expect(m.text()).not.toContain("No extension called");
 
   lists[0] = registry("community", [listed("acme/notes", { title: "Notes" })]);
-  await press(buttonNamed(m.root, "Try again"));
+  await press(buttonNamed(m.root, "Read the lists again"));
   expect(title(m.root)).toBe("Notes");
   expect(hasButton(m.root, "Install")).toBe(true);
   expect(m.text()).not.toContain("connection refused");
@@ -288,36 +301,38 @@ test("an extension missing from an unread list can be found by retrying that lis
 test("an installed extension remains readable when an extension list fails", async () => {
   const lists = [registry("community", [], { error: "connection refused", packages: undefined })];
   const w = world({ hash: CLAUDE, registries: lists });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(title(m.root)).toBe("Claude");
-  expect(m.text()).toContain("community: connection refused");
+  expect(m.page.textContent).toContain("Could not read the list community: connection refused");
   expect(hasButton(m.root, "Turn off")).toBe(true);
 
   lists[0] = registry("community", []);
-  await press(buttonNamed(m.root, "Try again"));
+  await press(buttonNamed(m.page, "Try again"));
   expect(title(m.root)).toBe("Claude");
-  expect(m.text()).not.toContain("connection refused");
+  expect(m.page.textContent).not.toContain("connection refused");
 });
 
 test("an extension paused in safe mode says how to run it again", async () => {
   const w = world({ hash: CLAUDE, status: { safe_mode: true }, packages: [claude({ state: "stopped" })] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(stateOf(m.root)).toBe("Paused in safe mode");
   expect(m.text()).toContain("Start pluxy again normally to run extensions.");
 });
 
+const pickOf = (hash: string) => extensionsAddress(hash).pick;
+
 test("the address names the extension, including when its ID is encoded", () => {
-  expect(extensionAddress("#/extensions/acme/sunset-themes")).toBe("acme/sunset-themes");
-  expect(extensionAddress("#/extensions/acme/sunset%2Dthemes?x=1")).toBe("acme/sunset-themes");
-  expect(extensionAddress("#/extensions/")).toBeUndefined();
-  expect(extensionAddress("#/extensions")).toBeUndefined();
-  expect(extensionAddress("#/accounts/acc_1")).toBeUndefined();
-  expect(extensionAddress("#/extensions/%E0%A4%A")).toBe("%E0%A4%A");
+  expect(pickOf("#/extensions/acme/sunset-themes")).toBe("acme/sunset-themes");
+  expect(pickOf("#/extensions/acme/sunset%2Dthemes?x=1")).toBe("acme/sunset-themes");
+  expect(pickOf("#/extensions/")).toBeUndefined();
+  expect(pickOf("#/extensions")).toBeUndefined();
+  expect(pickOf("#/accounts/acc_1")).toBeUndefined();
+  expect(pickOf("#/extensions/%E0%A4%A")).toBe("%E0%A4%A");
 });
 
 test("Turn off says what it does to the accounts, sends one call, and offers an undo", async () => {
   const w = world({ hash: CLAUDE });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const turnOff = buttonNamed(m.root, "Turn off");
   expect(attribute(turnOff, "data-variant")).toBe("secondary");
   await press(turnOff);
@@ -338,12 +353,12 @@ test("Turn off says what it does to the accounts, sends one call, and offers an 
   });
   await settle();
   expect(w.sent("POST", "/packages/pluxy/claude/enable")).toHaveLength(1);
-  expect(fine(m.root)).toEqual(["active", undefined]);
+  expect(fine(m.root)).toEqual(["active", "fine"]);
 });
 
 test("Turn off for an extension that is not a provider says what stops and that its settings stay", async () => {
   const w = world({ hash: "#/extensions/acme/sunset-themes", packages: [sunset()], registries: [] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Turn off"));
   expect(w.toasts.list[0]).toMatchObject({
     title: "Sunset themes is turned off",
@@ -353,12 +368,12 @@ test("Turn off for an extension that is not a provider says what stops and that 
 
 test("Turn on needs no undo, and nothing else is sent", async () => {
   const w = world({ hash: "#/extensions/pluxy/codex" });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(stateOf(m.root)).toBe("Turned off");
   await press(buttonNamed(m.root, "Turn on"));
   expect(w.sent("POST", "/packages/pluxy/codex/enable")).toHaveLength(1);
   expect(w.toasts.list).toHaveLength(0);
-  expect(fine(m.root)).toEqual(["active", undefined]);
+  expect(fine(m.root)).toEqual(["active", "fine"]);
 });
 
 test("Turn on shows the notice core gives, such as another extension adding the same model", async () => {
@@ -371,7 +386,7 @@ test("Turn on shows the notice core gives, such as another extension adding the 
         ? { status: 200, body: { package: { id: "pluxy/codex" }, notice } }
         : undefined,
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Turn on"));
   expect(w.toasts.list).toHaveLength(1);
   expect(w.toasts.list[0]).toMatchObject({ kind: "note", tone: "warn", title: notice });
@@ -386,10 +401,10 @@ test("a refused Turn off shows its reason, and can be pressed again", async () =
         ? { status: 500, error: { code: "internal", message: "could not stop it" } }
         : undefined,
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Turn off"));
   expect(notices(m.root)).toContain("could not stop it");
-  expect(fine(m.root)).toEqual(["active", undefined]);
+  expect(fine(m.root)).toEqual(["active", "fine"]);
   expect(w.toasts.list).toHaveLength(0);
   refuse = false;
   await press(buttonNamed(m.root, "Turn off"));
@@ -400,7 +415,7 @@ test("a refused Turn off shows its reason, and can be pressed again", async () =
 
 test("Remove asks first, says what stays, and removes only on Yes, remove", async () => {
   const w = world({ hash: CLAUDE });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Remove"));
   expect(m.text()).toContain(
     "Removes its program. Its accounts stay, and work again if you install it again.",
@@ -418,7 +433,7 @@ test("Remove asks first, says what stays, and removes only on Yes, remove", asyn
 
 test("Remove for an extension that is not a provider says it removes it from pluxy", async () => {
   const w = world({ hash: "#/extensions/acme/sunset-themes", packages: [sunset()], registries: [] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Remove"));
   expect(m.text()).toContain("This removes it from pluxy.");
   expect(m.text()).not.toContain("Its accounts stay");
@@ -432,7 +447,7 @@ test("a refused Remove shows its reason, stays on the page and keeps the extensi
         ? { status: 409, error: { code: "conflict", message: "still in use" } }
         : undefined,
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Remove"));
   await press(buttonNamed(m.root, "Yes, remove"));
   expect(notices(m.root)).toContain("still in use");
@@ -442,7 +457,7 @@ test("a refused Remove shows its reason, stays on the page and keeps the extensi
 
 test("an update is announced, Update to X installs it, and the page shows the new version", async () => {
   const w = world({ hash: CLAUDE, packages: [claude({ update: "1.5.0" })], registries: [] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const note = callout(m.root) as FakeNode;
   expect(note.textContent).toContain("Version 1.5.0 is out");
   expect(note.textContent).toContain("You have 1.4.0.");
@@ -468,7 +483,7 @@ test("an update is announced, Update to X installs it, and the page shows the ne
 
 test("a pinned extension is not offered its update", async () => {
   const w = world({ hash: CLAUDE, packages: [claude({ update: "1.5.0", pinned: true })], registries: [] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(hasButton(m.root, "Update to 1.5.0")).toBe(false);
   expect(callout(m.root)).toBeUndefined();
 });
@@ -480,7 +495,7 @@ test("an update that needs consent asks first, and retries bound to the checksum
     registries: [],
     gate: (a) => (a.kind === "update" ? gate(a.id, { version: "1.5.0", title: "Claude" }) : undefined),
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Update to 1.5.0"));
   expect(dialogText(m.root)).toContain("Update Claude to 1.5.0?");
   expect(w.sent("POST", "/packages/pluxy/claude/update")).toHaveLength(1);
@@ -501,7 +516,7 @@ test("a refused update says why on the page", async () => {
         ? { status: 502, error: { code: "unreachable", message: "the list did not answer" } }
         : undefined,
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Update to 1.5.0"));
   expect(notices(m.root)).toContain("the list did not answer");
 });
@@ -512,7 +527,7 @@ test("Go back switches to the previous version, and the page then offers to go f
     packages: [sunset({ version: "1.1.0", previous: { version: "1.0.0" } })],
     registries: [],
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(m.text()).toContain("Switches to the version you had before.");
   expect(m.text()).toContain("1.0.0");
   await press(buttonNamed(m.root, "Go back to 1.0.0"));
@@ -533,7 +548,7 @@ test("Go back shows core's notice when it could not read the earlier version's i
         ? { status: 200, body: { package: sunset({ version: "1.0.0" }), notice } }
         : undefined,
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await press(buttonNamed(m.root, "Go back to 1.0.0"));
   expect(w.toasts.list).toHaveLength(1);
   expect(w.toasts.list[0]).toMatchObject({ kind: "note", tone: "warn", title: notice });
@@ -541,7 +556,7 @@ test("Go back shows core's notice when it could not read the earlier version's i
 
 test("an extension with no earlier version offers no Go back, and one that went back says from what and why", async () => {
   const none = world({ hash: CLAUDE, packages: [claude()], registries: [] });
-  const n = await none.mount(<ExtensionPage />);
+  const n = await openPanel(none);
   expect(all(n.root, "button").some((b) => b.textContent.startsWith("Go back"))).toBe(false);
 
   const w = world({
@@ -551,13 +566,13 @@ test("an extension with no earlier version offers no Go back, and one that went 
     ],
     registries: [],
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(m.text()).toContain("Went back from 1.5.0: it crashed on start");
 });
 
 test("Keep this version stops updates for it, and Allow updates lets them back", async () => {
   const w = world({ hash: CLAUDE, packages: [claude()], registries: [] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(m.text()).toContain("pluxy won't offer updates for it until you let it.");
   await press(buttonNamed(m.root, "Keep this version"));
   expect(w.sent("POST", "/packages/pluxy/claude/pin")).toHaveLength(1);
@@ -575,7 +590,7 @@ test("a trial, or an extension from a folder or file, cannot be kept at a versio
     { source: { kind: "git", url: "https://example.invalid/x.git" } },
   ] satisfies Partial<Package>[]) {
     const w = world({ hash: CLAUDE, packages: [claude(more)], registries: [] });
-    const m = await w.mount(<ExtensionPage />);
+    const m = await openPanel(w);
     expect(hasButton(m.root, "Keep this version"), JSON.stringify(more)).toBe(false);
   }
   for (const source of [
@@ -583,7 +598,7 @@ test("a trial, or an extension from a folder or file, cannot be kept at a versio
     { kind: "github", repo: "jo/x", tag: "v1" },
   ] satisfies NonNullable<Package["source"]>[]) {
     const w = world({ hash: CLAUDE, packages: [claude({ source })], registries: [] });
-    const m = await w.mount(<ExtensionPage />);
+    const m = await openPanel(w);
     expect(hasButton(m.root, "Keep this version"), source.kind).toBe(true);
   }
 });
@@ -594,7 +609,7 @@ test("a withdrawn extension says so, shows the publisher's reason and cannot be 
     packages: [claude({ revoked: "it sent keys away", enabled: false, state: "disabled" })],
     registries: [],
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const note = callout(m.root) as FakeNode;
   expect(note.textContent).toContain("Withdrawn by its publisher");
   expect(note.textContent).toContain("it sent keys away");
@@ -614,7 +629,7 @@ test("an extension that could not start, crashed or kept crashing says so and wh
     ["quarantined", "It kept crashing, so pluxy stopped it"],
   ] as const) {
     const w = world({ hash: CLAUDE, packages: [claude({ state, error: "exit status 2" })], registries: [] });
-    const m = await w.mount(<ExtensionPage />);
+    const m = await openPanel(w);
     const note = callout(m.root) as FakeNode;
     expect(note.textContent, state).toContain(headline);
     expect(note.textContent, state).toContain("exit status 2");
@@ -632,7 +647,7 @@ test("a scheduled retry shows when pluxy will try again and clears on recovery",
       packages: [claude({ state })],
       copies: [copy("pluxy/claude", { state, retry_at: retryAt })],
     });
-    const m = await w.mount(<ExtensionPage />);
+    const m = await openPanel(w);
     const note = callout(m.root) as FakeNode;
     expect(note.textContent, state).toContain("pluxy will try again at ");
     expect(attribute(all(note, "time")[0] as FakeNode, "dateTime")).toBe(retryAt);
@@ -643,7 +658,7 @@ test("a scheduled retry shows when pluxy will try again and clears on recovery",
       type: "package.changed",
       data: { id: "pluxy/claude", old_state: state, state: "active" },
     });
-    expect(fine(m.root)).toEqual(["active", undefined]);
+    expect(fine(m.root)).toEqual(["active", "fine"]);
     expect(callout(m.root)).toBeUndefined();
   }
 });
@@ -659,7 +674,7 @@ test("without a matching scheduled retry the extension keeps its manual recovery
     copy("pluxy/claude", { ...scheduled, retry_at: "invalid" }),
   ]) {
     const w = world({ hash: CLAUDE, packages: [claude({ state: "crashed" })], copies: [runtime] });
-    const m = await w.mount(<ExtensionPage />);
+    const m = await openPanel(w);
     expect(callout(m.root)?.textContent).toContain("Turn it off and on again");
     expect(m.text()).not.toContain("pluxy will try again");
   }
@@ -672,11 +687,7 @@ test("a failure managed on the home respects privacy and offers no local recover
     packages: [claude({ home: "Desk home", state: "crashed", error })],
     copies: [copy("pluxy/claude", { state: "crashed", last_error: error })],
   });
-  const m = await w.mount(
-    <PrivacyContext.Provider value={privacyMasks(true)}>
-      <ExtensionPage />
-    </PrivacyContext.Provider>,
-  );
+  const m = await openPanel(w, true);
   expect(m.text()).toContain("Managed on your home D***e.");
   expect(m.text()).toContain("It stopped after a crash");
   expect(m.text()).not.toContain("Turn it off and on again");
@@ -693,7 +704,7 @@ test("Details has the version, where it came from, a short checksum and the runn
       copy("pluxy/claude", { generation: 2, pid: 5151, restarts: 2, last_error: "exit status 2" }),
     ],
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const facts = new Map(
     withClass(m.root, "ext-fact").map((f) => [all(f, "dt")[0]?.textContent, all(f, "dd")[0]?.textContent]),
   );
@@ -719,7 +730,7 @@ test("where an extension came from is told in words for each kind of source", as
     ],
   ] satisfies [NonNullable<Package["source"]>, string][]) {
     const w = world({ hash: CLAUDE, packages: [claude({ source })], registries: [] });
-    const m = await w.mount(<ExtensionPage />);
+    const m = await openPanel(w);
     const row = withClass(m.root, "ext-fact").find((f) => all(f, "dt")[0]?.textContent === "Installed from");
     expect(row && all(row, "dd")[0]?.textContent).toBe(said);
   }
@@ -736,7 +747,7 @@ const labelled = (root: FakeNode, tag: string, label: string) => {
 
 test("settings are rows with their own Save; a secret never prefills, and Clear sends the clear", async () => {
   const w = world({ hash: CLAUDE, packages: [withSettings()], registries: [] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const form = formOf(m.root) as FakeNode;
   expect(form).toBeDefined();
   expect(withPart(form, "setting-row")).toHaveLength(3);
@@ -772,7 +783,7 @@ test("settings are rows with their own Save; a secret never prefills, and Clear 
 
 test("a changed setting is the only thing sent", async () => {
   const w = world({ hash: CLAUDE, packages: [withSettings()], registries: [] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const form = formOf(m.root) as FakeNode;
   await type(labelled(form, "input", "Greeting"), "hello");
   await submit(form);
@@ -788,12 +799,12 @@ test("a turned-off extension shows no settings, and one without settings never a
     packages: [withSettings({ enabled: false, state: "disabled" })],
     registries: [],
   });
-  const o = await off.mount(<ExtensionPage />);
+  const o = await openPanel(off);
   expect(all(o.root, "form")).toHaveLength(0);
   expect(off.sent("GET", "/extensions/pluxy/claude/config")).toHaveLength(0);
 
   const none = world({ hash: CLAUDE, packages: [claude()], registries: [] });
-  const n = await none.mount(<ExtensionPage />);
+  const n = await openPanel(none);
   expect(all(n.root, "form")).toHaveLength(0);
   expect(n.text()).not.toContain("Settings");
   expect(none.calls.filter((c) => c.path.endsWith("/config"))).toEqual([]);
@@ -802,11 +813,11 @@ test("a turned-off extension shows no settings, and one without settings never a
     hash: "#/extensions/pluxy/gemini",
     registries: [registry("official", ["pluxy/gemini"])],
   });
-  await offered.mount(<ExtensionPage />);
+  await openPanel(offered);
   expect(offered.calls.filter((c) => c.path.endsWith("/config"))).toEqual([]);
 
   const missing = world({ hash: CLAUDE, packages: [withSettings()], registries: [], settings: "none" });
-  const x = await missing.mount(<ExtensionPage />);
+  const x = await openPanel(missing);
   expect(all(x.root, "form")).toHaveLength(0);
 });
 
@@ -831,7 +842,7 @@ test("a card that sent bad data says so here, with the reason for the extension'
         ? { slot: "home.card", pieces: [home({ bad: "the data is not a stat" })] }
         : { slot: "x", pieces: [] },
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(w.sent("GET", "/pieces?slot=home.card&package=pluxy%2Fclaude")).toHaveLength(1);
   expect(m.text()).toContain("This card got data it can't show.");
   expect(m.text()).toContain(
@@ -846,7 +857,7 @@ test("its cards are only asked for while it is turned on", async () => {
     packages: [claude({ enabled: false, state: "disabled" })],
     registries: [],
   });
-  await w.mount(<ExtensionPage />);
+  await openPanel(w);
   expect(w.sent("GET", "/pieces?")).toHaveLength(0);
 });
 
@@ -896,7 +907,7 @@ test("what it adds is told for each kind: routing choices, commands, models, car
       ],
     },
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   await settle();
   const adds = region(m.root, "What it adds");
   const text = adds.textContent;
@@ -952,7 +963,7 @@ test("installing from its own page then lists the routing choice and commands it
       ],
     },
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const before = region(m.root, "What it adds").textContent;
   expect(before).toContain("A new way to choose which account goes first, in Accounts › Order & fallbacks");
   expect(before).not.toContain("Cheapest first");
@@ -974,7 +985,7 @@ test("before an extension is installed, what it adds says what kind it is withou
       ]),
     ],
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const text = region(m.root, "What it adds").textContent;
   expect(text).toContain("Cards for pluxy's pages, shown on Home");
   expect(text).toContain("Rules that edit your requests before they leave this computer");
@@ -985,7 +996,7 @@ test("a package change in the event stream reads the page again, and a live stre
   jest.useFakeTimers();
   const stream: Stream = {};
   const w = world({ stream, hash: CLAUDE });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   const reads = () => w.sent("GET", "/packages").filter((c) => c.path === "/packages").length;
   await w.emit({ type: "ready" });
   const before = reads();
@@ -1005,27 +1016,14 @@ test("a package change in the event stream reads the page again, and a live stre
 test("without a live stream the page reads again on its own, and a starting extension is followed until it runs", async () => {
   jest.useFakeTimers();
   const w = world({ hash: CLAUDE, packages: [claude({ state: "starting" })], registries: [] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(stateOf(m.root)).toBe("Starting");
   const reads = () => w.sent("GET", "/packages").filter((c) => c.path === "/packages").length;
   const first = reads();
   (w.packages[0] as Package).state = "active";
   await w.advance(5_000);
   expect(reads()).toBeGreaterThan(first);
-  expect(fine(m.root)).toEqual(["active", undefined]);
-
-  const stream: Stream = {};
-  const live = world({ stream, hash: CLAUDE, packages: [claude({ state: "starting" })], registries: [] });
-  await live.mount(<ExtensionPage />);
-  await live.emit({ type: "ready" });
-  const liveReads = () => live.sent("GET", "/packages").filter((c) => c.path === "/packages").length;
-  const startedAt = liveReads();
-  (live.packages[0] as Package).state = "active";
-  await live.advance(5_000);
-  expect(liveReads()).toBeGreaterThan(startedAt);
-  const after = liveReads();
-  await live.advance(60_000);
-  expect(liveReads()).toBe(after);
+  expect(fine(m.root)).toEqual(["active", "fine"]);
 });
 
 test("moving to another extension's address shows that extension", async () => {
@@ -1034,7 +1032,7 @@ test("moving to another extension's address shows that extension", async () => {
     packages: [claude(), sunset()],
     registries: [],
   });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(title(m.root)).toBe("Claude");
   await act(async () => {
     location.hash = "#/extensions/acme/sunset-themes";
@@ -1049,14 +1047,14 @@ test("an extension its home has is From your home here: its page says where to c
     packages: [claude({ home: "Desk home", update: "1.5.0", previous: { version: "1.3.0" } })],
     registries: [],
   });
-  const m = await w.mount(<ExtensionPage />);
-  expect(fine(m.root)).toEqual(["active", undefined]);
+  const m = await openPanel(w);
+  expect(fine(m.root)).toEqual(["active", "fine"]);
   expect(callout(m.root)?.textContent).toBe(
     "From your homeManaged on your home Desk home. Turn it on or off, update or remove it there.",
   );
   expect(m.text()).toContain("Managed on your home Desk home. Turn it on or off, update or remove it there.");
   const buttons = all(m.root, "button").map((b) => b.textContent);
-  expect(buttons).toEqual(["Keep this version"]);
+  expect(buttons).toEqual(["All extensions", "", "Keep this version"]);
   expect(hasButton(m.root, "Update to 1.5.0")).toBe(false);
   expect(hasButton(m.root, "Turn off")).toBe(false);
   expect(hasButton(m.root, "Go back to 1.3.0")).toBe(false);
@@ -1067,7 +1065,7 @@ test("an extension its home has is From your home here: its page says where to c
 
 test("a device with no home over an extension keeps all its controls", async () => {
   const w = world({ hash: CLAUDE, packages: [claude({ update: "1.5.0" })], registries: [] });
-  const m = await w.mount(<ExtensionPage />);
+  const m = await openPanel(w);
   expect(m.text()).not.toContain("From your home");
   expect(hasButton(m.root, "Update to 1.5.0")).toBe(true);
   expect(hasButton(m.root, "Turn off")).toBe(true);

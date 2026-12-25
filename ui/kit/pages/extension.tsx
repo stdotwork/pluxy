@@ -545,7 +545,7 @@ function Trouble(props: { entry: Entry; copy?: ExtensionStatus; safeMode: boolea
           ) : (
             <>
               {p.error ? `${priv.text(p.error)} ` : ""}
-              {p.home ? null : t("troubleFix")}
+              {p.home ? t("managedOnHome", { home: priv.id(p.home) }) : t("troubleFix")}
             </>
           )
         }

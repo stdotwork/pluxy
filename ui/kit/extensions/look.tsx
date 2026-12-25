@@ -31,7 +31,6 @@ const t = strings("extensions.look", {
   withdrawn: "Withdrawn",
   notInstalled: "Not installed",
   running: "Running",
-  ready: "Ready",
   readyWhy: "It starts by itself when it is needed.",
   noProgram: "It runs no program, so it uses no memory.",
   memory: "Memory its program uses now",
@@ -159,7 +158,7 @@ export function runOf(e: Entry, copy: ExtensionStatus | undefined): Run | undefi
   const state = stateOf(p);
   if (state.tone !== "good" && state.tone !== "info") return state;
   if (!runsProgram(e.kinds)) return { ...state, why: t("noProgram") };
-  if (!copy?.pid) return p.trial ? state : { word: t("ready"), tone: "muted", why: t("readyWhy") };
+  if (!copy?.pid) return p.trial ? state : { word: t("on"), tone: "muted", why: t("readyWhy") };
   return {
     word: p.trial ? state.word : t("running"),
     tone: state.tone,

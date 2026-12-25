@@ -100,7 +100,7 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await expect(rows(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Account is usage-second/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Tool or key is Claude Code/ })).toBeVisible();
-  await openFilter(page);
+  await page.getByRole("button", { name: "Account", exact: true }).click();
   await expect(kindOption(page, "Account")).toContainText("usage-second");
   await expect(kindOption(page, "Tool or key")).toContainText("Claude Code");
   await kindOption(page, "Account").click();

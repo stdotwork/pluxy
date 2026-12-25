@@ -117,6 +117,12 @@ export interface ExtensionsAddress {
   pick?: string;
 }
 
+const OLD_KINDS: Readonly<Record<string, Purpose>> = {
+  services: "providers",
+  themes: "look",
+  tools: "tools",
+};
+
 const isShow = (s: string | null): s is Show => s === "installed" || s === "available";
 
 function pickedIn(path: string): string | undefined {
@@ -134,10 +140,10 @@ export function extensionsAddress(hash: string): ExtensionsAddress {
   const q = new URLSearchParams(query);
   const show = q.get("show");
   return {
-    show: isShow(show) ? show : "all",
+    show: isShow(show) ? show : q.get("view") === "add" ? "available" : "all",
     query: q.get("q") ?? "",
     slot: q.get("slot") || undefined,
-    purpose: PURPOSES.find((p) => p === q.get("for")),
+    purpose: PURPOSES.find((p) => p === (q.get("for") ?? OLD_KINDS[q.get("kind") ?? ""])),
     pick: pickedIn(path),
   };
 }
@@ -259,7 +265,7 @@ function InstalledRow(props: RowProps & { accounts?: number; status?: Status; vi
       <Places entry={e} accounts={props.accounts} pages={p.enabled ? (props.views?.pages ?? []) : []} />
       <span class="ext-row-run" data-part="ext-run" title={run?.why}>
         {run && <StateChip tone={run.tone}>{run.word}</StateChip>}
-        {run?.memory !== undefined && <span class="ext-row-memory">{memoryText(run.memory)}</span>}
+        {run?.memory !== undefined && <span class="ext-memory-figure">{memoryText(run.memory)}</span>}
       </span>
       <span class="ext-row-version">
         {p.update && !p.pinned && !p.home ? (
@@ -551,11 +557,15 @@ function Figures(props: { installed: readonly Package[]; status?: Status; childr
   const own = props.status?.memory_bytes;
   return (
     <div class="ext-figures" data-part="ext-figures">
-      <span>{rich(t("installedCount"), { count: <strong>{props.installed.length}</strong> })}</span>
-      {props.status && <span>{rich(t("runningCount"), { count: <strong>{running.length}</strong> })}</span>}
+      <span>
+        {rich(t("installedCount"), { count: <strong class="ext-count">{props.installed.length}</strong> })}
+      </span>
+      {props.status && (
+        <span>{rich(t("runningCount"), { count: <strong class="ext-count">{running.length}</strong> })}</span>
+      )}
       {memory > 0 && (
         <span>
-          {rich(t("memory"), { memory: <strong>{memoryText(memory)}</strong> })}{" "}
+          {rich(t("memory"), { memory: <strong class="ext-count">{memoryText(memory)}</strong> })}{" "}
           <Info label={t("memoryAbout")}>
             {own ? t("memoryWhy", { own: memoryText(own) }) : t("memoryWhyShort")}
           </Info>
@@ -605,7 +615,7 @@ const NO_LISTS: readonly Registry[] = [];
 export function ExtensionsPage() {
   usePageRefresh();
   usePageFrame({ width: "full" });
-  const { api, extensionsChanged } = useKit();
+  const { api } = useKit();
   const { reads, run, again } = useRound<Round>(
     { packages: api.packages, updates: api.updates },
     POLL_MS,
@@ -631,7 +641,6 @@ export function ExtensionsPage() {
     refresh();
     registries.reload();
     accounts.reload();
-    extensionsChanged();
   };
   const lists = registries.data?.registries ?? NO_LISTS;
   const entries = useMemo(() => catalog(lists, installed ?? NO_PACKAGES), [lists, installed]);

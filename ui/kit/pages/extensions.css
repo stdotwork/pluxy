@@ -54,7 +54,7 @@
     gap: var(--s);
   }
 
-  .ext-figures strong {
+  .ext-count {
     color: var(--px-color-text);
     font-variant-numeric: tabular-nums;
   }
@@ -335,7 +335,7 @@
     white-space: normal;
   }
 
-  .ext-row-memory,
+  .ext-memory-figure,
   .ext-row-version {
     font-variant-numeric: tabular-nums;
   }

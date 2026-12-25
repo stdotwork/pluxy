@@ -552,7 +552,7 @@ const SLOT_PLACE: Partial<Record<SlotKey, { label: SlotKey | "place.order"; href
   "slot.account.glance": { label: "slot.account.glance", href: "#/accounts" },
   "slot.usage.chart": { label: "slot.usage.chart", href: "#/usage" },
   "slot.request.detail": { label: "slot.request.detail", href: "#/requests" },
-  "slot.routing.strategy": { label: "place.order", href: "#/routing-rules" },
+  "slot.routing.strategy": { label: "place.order", href: "#/routing" },
   "slot.settings.section": { label: "slot.settings.section", href: "#/settings" },
   "slot.tools.connection": { label: "slot.tools.connection", href: "#/tools" },
   "slot.palette": { label: "slot.palette" },
@@ -567,7 +567,7 @@ export function shownOn(e: Entry): Shown[] {
     if (!out.some((s) => s.label === label)) out.push({ how, label, href });
   };
   if (has("rules") || has("hook")) add("works", t("place.everyRequest"), "#/requests");
-  if (has("strategy")) add("pick", t("place.order"), "#/routing-rules");
+  if (has("strategy")) add("pick", t("place.order"), "#/routing");
   if (has("virtual_model")) add("pick", t("place.models"), "#/models");
   if (has("theme")) add("pick", t("place.appearance"), "#/settings/themes");
   if (has("client")) add("pick", t("slot.tools.connection"), "#/tools");
