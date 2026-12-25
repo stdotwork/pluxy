@@ -137,6 +137,14 @@ type Filter struct {
 	Failed       *bool
 	ErrorCodes   []string
 	WeekHour     *WeekHour
+	MinWait      time.Duration
+}
+
+func (e *Event) wait() time.Duration {
+	if e.TTFTMS != nil {
+		return time.Duration(*e.TTFTMS) * time.Millisecond
+	}
+	return time.Duration(e.LatencyMS) * time.Millisecond
 }
 
 type WeekHour struct {
@@ -159,6 +167,7 @@ func (f Filter) match(e *Event) bool {
 		(f.Account == "" || f.Account == e.Account) && (f.KeyID == "" || f.KeyID == e.KeyID) &&
 		f.matchDevice(e.Device, e.DeviceName) && f.WeekHour.holds(e.Timestamp) &&
 		(f.Failed == nil || *f.Failed == e.Failed) &&
+		(f.MinWait == 0 || e.wait() >= f.MinWait) &&
 		(len(f.ErrorCodes) == 0 || (e.ErrorCode != "" && slices.Contains(f.ErrorCodes, e.ErrorCode)))
 }
 

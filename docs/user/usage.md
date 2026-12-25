@@ -57,7 +57,17 @@ Each row has the request's trace ID (`TRACE`), the same ID that replies carry in
 the panel shows. A failed request shows the error the client was sent and, when the client was told
 to wait, when to try again.
 
-In the panel, open a request on **Requests** to see what happened to it: each account pluxy tried, how
+**Requests** in the panel starts with what runs now: the tool, the model, what the request waits on and
+for how long, with **Cancel** beside it. The dot turns amber when a request has waited 20 seconds for its
+first word, or when nothing has come from the provider for 30.
+
+Below that, narrow the list to **Failed** or **Slow** requests (20 seconds or longer until the first word),
+to today, 7 or 30 days, or to one tool, computer, account, model or provider. The chart shows the same
+requests over time: press a day to see its hours, and an hour to see only its requests. **Failed** groups
+the failures by cause, and says what to do about each. The arrow keys or `J` and `K` move through the
+list, and `Enter` opens a request beside it.
+
+Open a request to see what happened to it: each account pluxy tried, how
 long it took and what it came to, when the first word arrived, and why pluxy chose the account that
 answered.
 

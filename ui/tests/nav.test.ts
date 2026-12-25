@@ -195,12 +195,9 @@ describe("a page under a place", () => {
     expect(where(routeOf(nav, "#/stray"))).toBe("under home: stray");
   });
 
-  test("the extension's own page is under Extensions", () => {
+  test("an extension's address opens the Extensions page", () => {
     const route = routeOf(panel, "#/extensions/acme/sunset-themes");
-    expect(route?.kind === "under" && [route.place.place, route.page.id]).toEqual([
-      "extensions",
-      "extension",
-    ]);
+    expect(route?.kind === "place" && route.place.place).toBe("extensions");
   });
 
   test("is kept out of the Settings sections, and out of the group of extension pages", () => {
@@ -228,7 +225,7 @@ describe("addresses", () => {
     expect(at("#/claude-code")).toBe("under tools: claude-code");
     expect(at("#/extensions")).toBe("place extensions");
     expect(at("#/extensions?view=add&q=clock")).toBe("place extensions");
-    expect(at("#/extensions/acme/sunset-themes")).toBe("under extensions: extension");
+    expect(at("#/extensions/acme/sunset-themes")).toBe("place extensions");
     expect(at("#/settings")).toBe("settings general");
     expect(at("#/routing")).toBe("place accounts view routing");
     expect(at("#/routing-rules")).toBe("under accounts: routing-rules");

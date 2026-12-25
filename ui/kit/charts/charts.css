@@ -50,6 +50,11 @@
     fill: var(--px-color-row-hover);
   }
 
+  .ch-column[data-picked] .ch-hit {
+    fill: var(--px-color-row-hover);
+    stroke: var(--px-color-border);
+  }
+
   .ch-column:focus-visible .ch-hit {
     stroke: var(--px-color-focus);
     stroke-width: 2;

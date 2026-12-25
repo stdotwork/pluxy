@@ -296,7 +296,7 @@ test("a benign extension page uses the kit defaults and follows the theme throug
 test("the installed package inventory opens its contributed page", async ({ page }) => {
   await signIn(page);
   await goTo(page, "Extensions");
-  await extensionRow(page, "test/alpha").getByRole("link").click();
+  await extensionRow(page, "test/alpha").locator(".ext-row-main").click();
   const inventory = page.getByRole("region", { name: "What it adds" });
   await inventory.getByRole("link", { name: "Open Alpha usage" }).click();
   await expect(page.frameLocator('iframe[title="Alpha usage"]').locator("#state")).toHaveText(
@@ -310,8 +310,8 @@ test("the panel draws an extension's settings form from its schema, and saves th
   await signIn(page);
   await goTo(page, "Extensions");
   await expect(page.getByRole("heading", { level: 1, name: "Extensions" })).toBeVisible();
-  await extensionRow(page, "test/alpha").getByRole("link").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Alpha" })).toBeVisible();
+  await extensionRow(page, "test/alpha").locator(".ext-row-main").click();
+  await expect(page.getByRole("heading", { level: 2, name: "Alpha" })).toBeVisible();
   const form = page.getByRole("form", { name: "Settings of test/alpha" });
   await expect(form).toBeVisible();
   const greeting = form.getByRole("textbox", { name: "Greeting" });
@@ -368,8 +368,8 @@ test("a person turns an extension on and off, removes it, and installs it again"
   await goTo(page, "Extensions");
   const row = extensionRow(page, "test/beta");
   await expect(extensionState(row)).toHaveText("Turned off");
-  await row.getByRole("link").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Beta" })).toBeVisible();
+  await row.locator(".ext-row-main").click();
+  await expect(page.getByRole("heading", { level: 2, name: "Beta" })).toBeVisible();
   await expect(page).toHaveURL(/#\/extensions\/test\/beta$/);
 
   await openDetails(page);
@@ -394,14 +394,12 @@ test("a person turns an extension on and off, removes it, and installs it again"
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await page.getByRole("button", { name: "Yes, remove", exact: true }).click();
   await expect(page).toHaveURL(/#\/extensions$/);
-  await expect(row).toHaveCount(0);
+  await expect(row).toHaveAttribute("data-state", "available");
   expect(await packageState("test/beta")).toBeUndefined();
 
-  await page.getByRole("tab", { name: /^Add more/ }).click();
   await page.getByRole("button", { name: "Install Beta", exact: true }).click();
   await page.getByRole("tab", { name: /^Installed/ }).click();
-  await expect(row).toBeVisible();
-  await expect(extensionState(row)).toHaveCount(0);
+  await expect(extensionState(row)).toHaveText(/^(On|Running)$/);
   expect((await packageState("test/beta"))?.enabled).toBe(true);
   await shot(page, "extensions.png");
 });
@@ -415,10 +413,9 @@ test("with no list to install from, the page says why and still offers adding on
   });
   await signIn(page);
   await goTo(page, "Extensions");
-  await page.getByRole("tab", { name: /^Add more/ }).click();
-  const empty = page.getByRole("main").locator('[data-part="empty"]');
+  const empty = page.locator('[data-part="ext-lists"]');
   await expect(empty).toContainText("pluxy reads no extension lists");
-  await expect(empty).toContainText("You can still add an extension from a link, a folder or a file.");
-  await empty.getByRole("button", { name: "Add from a link, folder or file" }).click();
+  await expect(empty).toContainText("You can also add one from a link, a folder or a file.");
+  await page.getByRole("button", { name: "Add from a link, folder or file" }).click();
   await expect(page.getByRole("dialog", { name: "Add an extension" })).toBeVisible();
 });

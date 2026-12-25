@@ -115,9 +115,10 @@ export function rowsFor<K extends string>(
 export function FilterMenu<K extends string>(props: {
   choices: FilterChoice<K>[];
   onPick: (filter: K, value: string) => void;
+  only?: K;
 }) {
   const [open, setOpen] = useState(false);
-  const [step, setStep] = useState<K | undefined>(undefined);
+  const [step, setStep] = useState<K | undefined>(props.only);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [at, setAt] = useState<ListPlacement | undefined>(undefined);
@@ -132,7 +133,7 @@ export function FilterMenu<K extends string>(props: {
 
   const close = (refocus: boolean) => {
     setOpen(false);
-    setStep(undefined);
+    setStep(props.only);
     setQuery("");
     setAt(undefined);
     if (refocus) button.current?.focus();
@@ -199,6 +200,7 @@ export function FilterMenu<K extends string>(props: {
   }, [open, active, at]);
 
   if (props.choices.length === 0) return null;
+  const own = props.choices.find((c) => c.filter === props.only);
   const applied = props.choices.filter((c) => c.value !== "").length;
   const optionId = (i: number) => `${id}-o${i}`;
   const clamp = (i: number) => Math.min(Math.max(0, i), Math.max(0, rows.length - 1));
@@ -223,7 +225,7 @@ export function FilterMenu<K extends string>(props: {
       e.preventDefault();
       e.stopPropagation();
       close(true);
-    } else if (key === "Backspace" && query === "" && step !== undefined) {
+    } else if (key === "Backspace" && query === "" && step !== undefined && !props.only) {
       e.preventDefault();
       go(undefined);
     } else if (key === "Tab") {
@@ -232,7 +234,7 @@ export function FilterMenu<K extends string>(props: {
   };
 
   return (
-    <div class="filter-menu" data-part="filter-menu">
+    <div class="filter-menu" data-part="filter-menu" data-only={props.only}>
       <button
         type="button"
         class="filter-button"
@@ -248,8 +250,8 @@ export function FilterMenu<K extends string>(props: {
           setOpen(true);
         }}
       >
-        <Icon name="filter" size={14} />
-        {t("filter")}
+        <Icon name={own?.icon ?? "filter"} size={14} />
+        {own?.kind ?? t("filter")}
       </button>
       {open && (
         <div
@@ -267,7 +269,7 @@ export function FilterMenu<K extends string>(props: {
           }
         >
           <div class="filter-find">
-            {current ? (
+            {current && !own ? (
               <button
                 type="button"
                 class="filter-back"
@@ -282,7 +284,7 @@ export function FilterMenu<K extends string>(props: {
                 <Icon name="search" size={14} />
               </span>
             )}
-            {current && (
+            {current && !own && (
               <span class="filter-step" aria-hidden="true">
                 <Icon name={current.icon} size={13} />
                 {current.kind}

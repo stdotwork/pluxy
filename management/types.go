@@ -48,7 +48,8 @@ type Revision struct {
 
 type ExtensionStatus struct {
 	host.Status
-	Current bool `json:"current"`
+	Current     bool  `json:"current"`
+	MemoryBytes int64 `json:"memory_bytes,omitempty"`
 }
 
 type Status struct {
@@ -70,6 +71,7 @@ type Status struct {
 	ManagementAPI      int                     `json:"management_api"`
 	CoreID             string                  `json:"core_id"`
 	StartedAt          time.Time               `json:"started_at,omitzero"`
+	MemoryBytes        int64                   `json:"memory_bytes,omitempty"`
 	Listen             string                  `json:"listen,omitempty"`
 	ListenAfterRestart string                  `json:"listen_after_restart,omitempty"`
 	CanRestart         bool                    `json:"can_restart,omitempty"`

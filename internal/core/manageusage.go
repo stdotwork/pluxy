@@ -39,6 +39,10 @@ func (c *Core) handleUsage(m *server.Management) {
 			writeUsageError(w, errors.New("error_code filters the request list (usage/events and usage/export), not the totals"))
 			return
 		}
+		if f.MinWait > 0 {
+			writeUsageError(w, errors.New("min_wait_ms filters the request list (usage/events and usage/export), not the totals"))
+			return
+		}
 		by := q.Get("by")
 		switch by {
 		case "", "model", "account", "key", "provider", "device":
@@ -298,6 +302,13 @@ func usageFilter(q url.Values) (usage.Filter, error) {
 		if code != "" {
 			f.ErrorCodes = append(f.ErrorCodes, code)
 		}
+	}
+	if v := q.Get("min_wait_ms"); v != "" {
+		ms, err := strconv.ParseInt(v, 10, 32)
+		if err != nil || ms < 1 {
+			return f, fmt.Errorf("min_wait_ms %q must be a number of milliseconds above 0", v)
+		}
+		f.MinWait = time.Duration(ms) * time.Millisecond
 	}
 	var err error
 	f.WeekHour, err = usageWeekHour(q)

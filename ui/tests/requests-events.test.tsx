@@ -88,6 +88,7 @@ function requestsAnswer(path: string): Answer {
   if (path === "/settings") return logging(false);
   if (path.startsWith("/usage/events"))
     return ok({ enabled: true, events: [finished], next: 0, more: false, lost: false });
+  if (path.startsWith("/usage?")) return ok({ enabled: true, models: [], series: [] });
   return ok({});
 }
 
@@ -124,7 +125,7 @@ test("a setting changed during the first read shows once the stream opens, whate
 test("a request that started during an old read of what is running appears once the stream opens", async () => {
   const old = Promise.withResolvers<Answer>();
   let now: Answer | Promise<Answer> = old.promise;
-  const Running = () => <p>{useRunning(true).map((r) => r.id)}</p>;
+  const Running = () => <p>{useRunning(true).requests.map((r) => r.id)}</p>;
   const page = await mountWith(<Running />, () => now);
   now = ok({ requests: [{ id: "started-meanwhile", started_at: "2026-12-01T10:00:00Z" }] });
   await page.hear("ready");
