@@ -64,11 +64,14 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	var tookIdle, http2, wroteHeaders, replied, bodyFailed atomic.Bool
 	var took atomic.Pointer[time.Time]
+	var ackedBefore atomic.Pointer[ackedBytes]
 	trace := &httptrace.ClientTrace{
 		GetConn: func(string) { tookIdle.Store(false) },
 		GotConn: func(c httptrace.GotConnInfo) {
 			now := time.Now()
 			took.Store(&now)
+			acked := ackedOn(c.Conn)
+			ackedBefore.Store(&acked)
 			http2.Store(speaksHTTP2(c.Conn))
 			tookIdle.Store(c.Reused && c.WasIdle)
 		},
@@ -86,7 +89,11 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return resp, err
 	}
 	var unacked unackedSocketError
-	if bodyFailed.Load() || errors.As(err, &unacked) || !connectionFailed(err, wroteHeaders.Load()) {
+	unacknowledged := errors.As(err, &unacked)
+	if unacknowledged && !unacked.acked.unchangedSince(*ackedBefore.Load()) {
+		return nil, err
+	}
+	if bodyFailed.Load() || !connectionFailed(err, wroteHeaders.Load()) {
 		return nil, err
 	}
 	showsWithin := staleShowsWithin
@@ -96,10 +103,10 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if time.Since(*took.Load()) > showsWithin {
 		return nil, err
 	}
-	return t.sendAgain(req, err)
+	return t.sendAgain(req, err, unacknowledged)
 }
 
-func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Response, error) {
+func (t replayTransport) sendAgain(req *http.Request, firstErr error, unacknowledged bool) (*http.Response, error) {
 	rt, err := t.newConn()
 	if err != nil {
 		return nil, firstErr
@@ -108,7 +115,9 @@ func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Res
 	if err != nil {
 		return nil, firstErr
 	}
-	timeoutRecordFrom(req.Context()).markSendFailed()
+	if !unacknowledged {
+		timeoutRecordFrom(req.Context()).markSendFailed()
+	}
 	ctx, cancel := context.WithCancel(req.Context())
 	noConnection := time.AfterFunc(resendConnectsWithin, cancel)
 	var connected atomic.Bool
@@ -121,6 +130,7 @@ func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Res
 		GotConn: func(httptrace.GotConnInfo) {
 			noConnection.Stop()
 			connected.Store(true)
+			timeoutRecordFrom(ctx).markSendFailed()
 		},
 	}))
 	again.Body = body
@@ -131,6 +141,9 @@ func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Res
 		if !connected.Load() {
 			if errors.Is(err, context.Canceled) && req.Context().Err() == nil {
 				err = errResendTimedOut
+			}
+			if unacknowledged {
+				return nil, fmt.Errorf("%w; no new connection to send the request again: %v", firstErr, err)
 			}
 			return nil, fmt.Errorf("%v; no new connection to send the request again: %v", firstErr, err)
 		}

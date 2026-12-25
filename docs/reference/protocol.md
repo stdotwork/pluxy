@@ -273,14 +273,18 @@ that times out) within 45, and in both cases before any reply byte.
 
 - **The upstream may run, and bill, the request twice.** Having seen no reply byte does not prove
   that it did not run the first send. So once that send failed, no connection error or timeout of
-  the request is reported `retryable`. An answer to the second send, such as a 429, is reported as
-  usual.
+  the request is reported `retryable`, with the one exception below. An answer to the second send,
+  such as a 429, is reported as usual.
 - **It covers calls that only ask a model something**: `generate`, `count_tokens`, session turns,
   and `endpoint` calls that compact, count input tokens or embed. Calls that create something
   upstream, other operations and requests sent through `sdk.TrackSend` are never sent again.
 - **An answer from the server is not a dropped connection**: a reset HTTP/2 stream or a GOAWAY that
   covers the request is not sent again. The SDK cannot see one that is followed by silence, or that
   is lost because the server refused a large body early.
+- **On Linux, a connection that acknowledges nothing is given up on after 10 to 20 seconds.** A
+  request of which no byte was acknowledged is sent again too, and the upstream may also run it
+  twice: the acknowledgements may be what got lost. Until the second send has its connection, that
+  failure stays `retryable`.
 - The second send has 5 seconds to connect and 10 more for the TLS handshake. It shares the call's
   `timeouts`, and upstream capture shows the two as one exchange.
 - The request needs a `GetBody` that returns a new reader of the whole body each time.
