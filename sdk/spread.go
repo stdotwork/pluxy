@@ -42,8 +42,8 @@ type originLoad struct {
 	uploading   [maxOriginConns]int
 	runs        map[*spreadRun]struct{}
 	open        [maxOriginConns]bool
-	lastUse     [maxOriginConns]uint64
 	uses        uint64
+	lastUse     [maxOriginConns]uint64
 	inUse       int
 	lastBusy    time.Time
 	handshake   time.Duration
