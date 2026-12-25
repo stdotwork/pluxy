@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -94,7 +95,7 @@ func (a *attempt) refusal() error {
 }
 
 type Node struct {
-	file     jsonFile[homeLink]
+	file     linkFile
 	ends     jsonFile[management.LinkEnded]
 	self     Self
 	now      func() time.Time
@@ -149,7 +150,7 @@ type Node struct {
 
 func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage) error) *Node {
 	ctx, stop := context.WithCancel(context.Background())
-	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
+	n := &Node{file: linkFile{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
 		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
 		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), runningOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery,
 		pong: pongWithin, answered: pingAnswered, settle: settleFor, nudges: nudgeEvery, nudge: make(chan struct{}, 1)}
@@ -161,10 +162,14 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 	n.dialIP = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
 	n.plain = newPlainClient(n.dialOnly(n.plainAllowed, errPlainRefused))
 	n.ended = n.loadEnded()
-	l, found, err := readLink(path)
+	l, found, err := n.file.read()
+	if errors.Is(err, errDamaged) {
+		l, found, err = n.file.readCopy(err)
+	}
 	if err != nil {
 		log.Printf("error: link: %s cannot be read, so this pluxy does not connect to its home until it is fixed or removed: %v", path, err)
 	}
+	n.file.keepCopy(l, found, err)
 	if found {
 		l.knowsItsAddress()
 		n.link, n.ended = &l, nil
@@ -179,10 +184,12 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 	return n
 }
 
-func readLink(path string) (homeLink, bool, error) {
-	l, found, err := jsonFile[homeLink]{path: path}.load()
+type linkFile struct{ path string }
+
+func (f linkFile) read() (homeLink, bool, error) {
+	l, found, err := jsonFile[homeLink](f).load()
 	if err == nil && found && (l.Token == "" || l.Address == "" || l.HomeID == "") {
-		err = errors.New("it names no home, address or token")
+		err = fmt.Errorf("%w: it names no home, address or token", errDamaged)
 	}
 	if err != nil {
 		return homeLink{}, false, err
@@ -190,8 +197,52 @@ func readLink(path string) (homeLink, bool, error) {
 	return l, found, nil
 }
 
+func (f linkFile) copy() linkFile { return linkFile{path: copyPath(f.path)} }
+
+func (f linkFile) readCopy(damage error) (homeLink, bool, error) {
+	l, found, err := f.copy().read()
+	if err != nil || !found {
+		return homeLink{}, false, damage
+	}
+	log.Printf("link: %s: %v; the link to the home is taken from its copy, %s", f.path, damage, f.copy().path)
+	if err := jsonFile[homeLink](f).save(l); err != nil {
+		log.Printf("error: %v", err)
+	}
+	return l, true, nil
+}
+
+func (f linkFile) keepCopy(l homeLink, found bool, readErr error) {
+	kept, copied, _ := f.copy().read()
+	var err error
+	switch {
+	case readErr != nil:
+	case !found:
+		err = jsonFile[homeLink](f.copy()).remove()
+	case !copied || !reflect.DeepEqual(kept, l):
+		err = jsonFile[homeLink](f.copy()).save(l)
+	}
+	if err != nil {
+		log.Printf("error: %v", err)
+	}
+}
+
+func (f linkFile) save(l homeLink) error {
+	if err := jsonFile[homeLink](f.copy()).save(l); err != nil {
+		return err
+	}
+	return jsonFile[homeLink](f).save(l)
+}
+
+func (f linkFile) remove() error {
+	return errors.Join(jsonFile[homeLink](f.copy()).remove(), jsonFile[homeLink](f).remove())
+}
+
 func LinkedHome(path string) string {
-	l, _, _ := readLink(path)
+	f := linkFile{path: path}
+	l, _, err := f.read()
+	if errors.Is(err, errDamaged) {
+		l, _, _ = f.copy().read()
+	}
 	return l.HomeID
 }
 

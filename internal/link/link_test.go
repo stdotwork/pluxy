@@ -484,8 +484,10 @@ func TestAnUnreadableDevicesFileKeepsDevicesLinked(t *testing.T) {
 	good, _ := os.ReadFile(path)
 	p.node.Stop()
 	p.home.Stop()
-	if err := os.WriteFile(path, good[:len(good)/2], 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"devices.json", "devices-copy.json"} {
+		if err := os.WriteFile(filepath.Join(p.homeDir, name), good[:len(good)/2], 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	p.home = NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
 	p.serveHome()

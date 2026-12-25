@@ -14,6 +14,9 @@ func (c *Core) stateTrouble() []string {
 	if c.home != nil && c.home.Broken() != nil {
 		notices = append(notices, "Linked devices cannot connect: "+cleanText(c.home.Broken().Error()))
 	}
+	if c.home != nil && c.home.Restored() != "" {
+		notices = append(notices, c.home.Restored())
+	}
 	return notices
 }
 

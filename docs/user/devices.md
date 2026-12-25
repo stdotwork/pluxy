@@ -373,9 +373,13 @@ in the backup. The new home keeps its own, and lends every device every account 
   where an address is expected, so a broken paste never leaks the code to a name server. Paste the
   whole code. A host name with capitals that looks like a code (such as `Adams-MacBook-Pro-14-inch`)
   works when typed in lower case.
-- **The home cannot read `state/devices.json`.** The home answers every link call with 503 and
-  refuses device commands, so it never overwrites the file. `pluxy status` and `pluxy glance` on the
-  home say so. Its devices keep trying. Fix the file and restart the home. Deleting the file instead unlinks every device.
+- **A link file was damaged, for example by a full disk or a power cut.** The home keeps a copy of its
+  list of devices (`state/devices-copy.json`), and a device keeps a copy of its link
+  (`state/home-link-copy.json`). Each puts a damaged file back from its copy when it starts, so every
+  device stays linked with the accounts it may use. `pluxy status` and `pluxy glance` on the home say
+  that it happened. If both files are damaged, the home answers every link call with 503 and refuses
+  device commands, its devices keep trying, and `pluxy status` names the file to fix. Deleting
+  `state/devices.json` unlinks every device.
 - **You went back to an older pluxy on the home.** A version that cannot limit a device to chosen
   accounts lends it every account for as long as it runs. The limits, names and join codes return
   when you update again.

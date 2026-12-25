@@ -22,9 +22,9 @@ A link token opens the link routes and nothing else. The management API answers 
 | File | Side | Holds |
 | --- | --- | --- |
 | `state/devices.json` | Home | Each device (core id, name, OS, version, match phrase or join code ID, linked and last-seen times, last address, missing providers, long-lived credentials it was lent, highest usage record stored, the accounts it is limited to), link token hashes, join code hashes, until when linking is open |
-| `state/devices-copy.json` | Home | The account limits, given names and join codes again, for the way back from an older pluxy (see Chosen accounts) |
+| `state/devices-copy.json` | Home | The same list without last-seen details, written before each change. The home starts from it when `devices.json` is damaged, and takes from it what an older pluxy drops (see Chosen accounts) |
 | `credentials/.moves-taken` | Home | Moves taken for accounts later removed on the home, newest 1024 |
-| `state/home-link.json` | Device | Home's core id, name and known addresses; the link token |
+| `state/home-link.json` | Device | Home's core id, name and known addresses; the link token. `state/home-link-copy.json` is its copy, for when it is damaged |
 | `state/home-keys.json` | Device | Hashes, IDs, labels and masked forms of the home's client and quota keys |
 | `state/home-settings.json` | Device | The last settings message that passed its checks |
 | `state/home-usage.jsonl`, `state/home-usage.json` | Device | Usage records waiting for the home; highest number sent and acknowledged |
@@ -39,8 +39,8 @@ under `/v0/link/`.
 
 The home serves these on its main listener, to callers on any machine, whatever
 `management_allow_remote` says. Errors use the management API's shape. An unknown path under
-`/v0/link/` is 404 `not_found`; a wrong method is 405 with `Allow`. While the home cannot read
-`state/devices.json`, every link route answers 503 `unavailable`.
+`/v0/link/` is 404 `not_found`; a wrong method is 405 with `Allow`. While the home can read
+neither `state/devices.json` nor its copy, every link route answers 503 `unavailable`.
 
 | Call | Caller and auth | What it does |
 | --- | --- | --- |
