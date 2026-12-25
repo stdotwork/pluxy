@@ -4,12 +4,14 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/stdotwork/pluxy/internal/private"
 )
 
 func read(pids []int, out map[int]int64) {
 	page := int64(os.Getpagesize())
 	for _, pid := range pids {
-		raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/statm")
+		raw, err := private.ReadFile("/proc/" + strconv.Itoa(pid) + "/statm")
 		if err != nil {
 			continue
 		}
