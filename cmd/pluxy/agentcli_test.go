@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 type seen struct {
@@ -279,6 +282,42 @@ func TestAgentToolsReachCoreOnlyWhenAsked(t *testing.T) {
 	if code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "on or off") {
 		t.Errorf("tool agent-tools maybe: exit %d, stderr %q, calls %+v", code, errOut, got)
 	}
+}
+
+func TestConnectAndDisconnectSayHowToRestartCodexsServer(t *testing.T) {
+	const command = "codex app-server daemon restart"
+	reply := func(id, name, state string) string {
+		return fmt.Sprintf(`{"client":{"id":%q,"name":%q,"state":%q,"agent_tools":"on"},"files":[],"model":"m"}`, id, name, state)
+	}
+	codex, claude := reply("codex", "Codex", ""), reply("claude-code", "Claude Code", "")
+	for _, c := range []struct {
+		reply string
+		args  []string
+		want  bool
+	}{
+		{codex, []string{"tool", "connect", "codex"}, true},
+		{codex, []string{"tool", "disconnect", "codex"}, true},
+		{`{"stale_clients":[{"id":"codex","name":"Codex","can_connect":true}]}`, []string{"tool", "connect", "--all"}, true},
+		{claude, []string{"tool", "connect", "claude-code"}, false},
+		{claude, []string{"tool", "disconnect", "claude-code"}, false},
+		{codex, []string{"tool", "agent-tools", "codex", "on"}, false},
+		{reply("codex", "Codex", management.ClientStateConfigured), []string{"tool", "disconnect", "codex"}, false},
+	} {
+		out, _, code, _ := runRecording(t, c.reply, c.args...)
+		if code != exitOK || strings.Contains(out, command) != c.want {
+			t.Errorf("%v: exit %d, names %q: want %v\n%s", c.args, code, command, c.want, out)
+		}
+	}
+
+	f := freshWalk(t)
+	f.pick("pluxy/claude")["installed"] = true
+	f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "active", "health": map[string]any{"state": "ok"}}}
+	f.clients = []map[string]any{walkClient("codex", "Codex", "1.0.0", "not-configured", true)}
+	rep, _, _, _ := f.yes()
+	mustContain(t, "setup --yes --json", stepOf(t, rep, "tools").Text, "connected Codex", command)
+	f.firstRun = true
+	out, _, _ := f.walk("\n\n\n")
+	mustContain(t, "setup", out, "Start Codex again", command)
 }
 
 func TestUsageErrorCodeIsAskedOfCore(t *testing.T) {

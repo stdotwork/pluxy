@@ -450,6 +450,9 @@ func runClientConnectAll(x *invocation) error {
 	}
 	for _, u := range res.Updated {
 		x.printf("Updated %s.\n", x.cell(u.Name))
+		if u.ID == "codex" {
+			x.printf("%s\n", codexServerNote)
+		}
 	}
 	for _, m := range res.Manual {
 		x.eprintf("%s needs a manual update: run pluxy tool show %s\n", x.errCell(m.Name), x.errCell(m.ID))
@@ -461,6 +464,12 @@ func runClientConnectAll(x *invocation) error {
 		return fmt.Errorf("could not update %d tool(s)", len(res.Failed))
 	}
 	return nil
+}
+
+const codexServerNote = "Codex 0.157 and later keep a server running in the background, which uses the old sign-in until you run codex app-server daemon restart (this can interrupt Codex work in progress)."
+
+func includesCodex(tools ...management.SetupClient) bool {
+	return slices.ContainsFunc(tools, func(c management.SetupClient) bool { return c.ID == "codex" })
 }
 
 func runClientConnect(x *invocation, verb string) error {
@@ -498,6 +507,9 @@ func runClientConnect(x *invocation, verb string) error {
 		}
 		if verb == "connect" {
 			x.printf("Connected %s. Start it again if it is open, so it reads the new settings.\n", name)
+			if includesCodex(r.Client) {
+				x.printf("%s\n", codexServerNote)
+			}
 			for _, c := range r.Replaced {
 				x.printf("%s's %s model was %s, which pluxy does not serve, so it is now %s.\n", name, x.cell(c.What), x.cell(c.From), x.cell(c.To))
 			}
@@ -516,6 +528,9 @@ func runClientConnect(x *invocation, verb string) error {
 			return
 		}
 		x.printf("Disconnected %s.\n", name)
+		if includesCodex(r.Client) {
+			x.printf("%s\n", codexServerNote)
+		}
 		if r.KeyRemoved {
 			x.printf("The client key pluxy made for it is removed.\n")
 		}
