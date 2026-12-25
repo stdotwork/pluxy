@@ -5,6 +5,7 @@ import type { CoreSettings } from "../api/settings";
 import type { Reply } from "../host";
 import { isLoopbackHost } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
+import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button, Switch, useKit } from "../ui";
 import { movedOrigin, parseListen, type Warning } from "./configAccess.rules";
@@ -155,13 +156,14 @@ function Row(
   },
 ) {
   const f = props.field;
+  const p = usePrivacy();
   const info = useSettingInfo(f.key);
   const note = props.note ?? f.note;
   const changedFrom =
     info && !sameValue(settingAt(props.settings, f.key), info.default)
       ? defaultText(f, info.default)
       : undefined;
-  const disabled = props.disabled ?? lockedBecause(info, props.format) ?? f.disabled;
+  const disabled = props.disabled ?? lockedBecause(info, props.format, p) ?? f.disabled;
   return (
     <SettingRow
       name={f.name}

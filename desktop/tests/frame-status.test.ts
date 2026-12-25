@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { privacyMasks } from "../../ui/kit/privacy";
 import { connectionMenu, connectionStatus, coreName, coreTitle } from "../src/frameStatus";
 import type { Connection } from "../src/host";
 
@@ -66,6 +67,14 @@ test("a pluxy the app only connects to is Connected, not Running: the app does n
   const l = connectionStatus(local);
   expect([l.word, l.where]).toEqual(["Connected", "this computer :8317"]);
   expect(connectionMenu(local).map((i) => i.kind)).toEqual(["address", "link"]);
+});
+
+test("while names are hidden the status masks the home's name in its address", () => {
+  const at = "http://server.tail.lab:7589";
+  const c: Connection = { ...base, mode: "remote", target: at, signed_in: true, home: "server" };
+  const s = connectionStatus(c, privacyMasks(true));
+  expect([s.where, s.address]).toEqual(["s***r.tail.lab:7589", "http://s***r.tail.lab:7589"]);
+  expect(connectionStatus(c).where).toBe("server.tail.lab:7589");
 });
 
 test("the switcher's menu names which pluxy is in use: the app's own, another one on this computer by its port, or the other computer; its button keeps the short name", () => {

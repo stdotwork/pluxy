@@ -827,9 +827,16 @@ pub(crate) struct KeyTarget {
     link: Option<Link>,
     tailscale_shaped: bool,
     home: Option<HomeTarget>,
+    names_hidden: bool,
 }
 
 impl KeyTarget {
+    pub(crate) fn route_with_names_hidden(self) -> Result<KeyTarget, String> {
+        let mut target = self.route()?;
+        target.names_hidden = true;
+        Ok(target)
+    }
+
     pub(crate) fn route(self) -> Result<KeyTarget, String> {
         let base = self.base().to_owned();
         if crate::client::proxied(&base) {
@@ -891,9 +898,14 @@ impl KeyTarget {
             _ => {}
         }
         if let Some(home) = &self.home {
+            let name = if self.names_hidden {
+                crate::privacy::mask(&home.name)
+            } else {
+                home.name.clone()
+            };
             summary.push_str(&format!(
                 "\nShows Home · {} in this app. This device's pluxy keeps running.",
-                shown_path(&home.name)
+                shown_path(&name)
             ));
         } else if self.previous.as_deref() != Some(base) {
             summary.push_str(&match &self.previous {
@@ -2548,6 +2560,7 @@ impl Connection {
             previous,
             tailscale_shaped: false,
             home: None,
+            names_hidden: false,
             settings: Settings {
                 mode: Some(mode),
                 url: Some(base),
@@ -2579,6 +2592,7 @@ impl Connection {
                 id,
                 name: name.to_owned(),
             }),
+            names_hidden: false,
             settings: Settings {
                 mode: Some(mode),
                 url: Some(base),
@@ -8404,6 +8418,21 @@ mod tests {
         );
         assert_eq!(c.home.as_ref().map(|h| h.key.current()), Some(new));
         assert_eq!(c.view().home.as_deref(), Some("server"));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_key_window_masks_the_homes_name_while_names_are_hidden() {
+        let (dir, conn) = unchosen();
+        let mut target = conn
+            .grab()
+            .prepare_home_key("http://127.0.0.1:7589", HOME_ID, "server")
+            .unwrap();
+        assert!(target
+            .summary()
+            .contains("Shows Home · server in this app."));
+        target = target.route_with_names_hidden().unwrap();
+        assert!(target.summary().contains("Shows Home · s***r in this app."));
         fs::remove_dir_all(dir).ok();
     }
 

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
+  accountPanel,
   accountRow,
   goTo,
   openAccount,
@@ -124,6 +125,7 @@ test("limits show on an account's row and on its page", async ({ page }) => {
   await expect(row.locator('[data-part="account-window"]')).toHaveCount(2);
   await expect(row.locator('[data-part="account-window"]').first()).toContainText(/\d+%/);
   await row.getByRole("link", { name: "alpha-1", exact: true }).click();
+  await accountPanel(page).getByRole("link", { name: "All settings", exact: true }).click();
   const limits = page.getByRole("region", { name: "Quota" });
   await expect(limits.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
   await expect(limits.getByRole("meter").first()).toHaveAttribute("aria-label", /\d+% left/);

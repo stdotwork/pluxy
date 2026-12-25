@@ -80,6 +80,10 @@ func (c *Core) chosenAccounts(raw json.RawMessage) (*[]string, error) {
 	if len(raw) == 0 || json.Unmarshal(raw, &ids) != nil {
 		return nil, fmt.Errorf("limited_to must be a list of account IDs, or null for every account")
 	}
+	return c.ownAccounts(ids)
+}
+
+func (c *Core) ownAccounts(ids *[]string) (*[]string, error) {
 	if ids == nil {
 		return nil, nil
 	}

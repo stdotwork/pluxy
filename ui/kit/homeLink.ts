@@ -4,6 +4,7 @@ import { LINK_CHANGED, type LinkStatus } from "./api/devices";
 import type { EventHub } from "./events";
 import type { Host } from "./host";
 import { homeName, linkingNow } from "./pages/devices.helpers";
+import { type Privacy, privacyMasks } from "./privacy";
 import type { CoreState, CoreStatus } from "./sidebar";
 import { strings } from "./strings";
 import { usePoll } from "./ui";
@@ -40,7 +41,10 @@ export function homePanel(address: string): string {
   return `${base.replace(/\/+$/, "")}/panel/`;
 }
 
-export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undefined {
+export function homeLinkStatus(
+  link: LinkStatus | undefined,
+  p: Privacy = privacyMasks(false),
+): CoreStatus | undefined {
   if (link && linkingNow(link))
     return { state: "unknown", word: t("linking"), where: t("noAnswerYet"), href: DEVICES_ADDRESS };
   if (!link || link.state === "none") return undefined;
@@ -48,7 +52,7 @@ export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undef
   if (link.state === "waiting")
     return {
       state: "unknown",
-      word: t("waitingFor", { home }),
+      word: t("waitingFor", { home: p.id(home) }),
       where: t("approveThere"),
       href: DEVICES_ADDRESS,
     };
@@ -57,7 +61,7 @@ export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undef
     connection === "online" ? "running" : connection === "offline" ? "down" : "unknown";
   return {
     state,
-    word: t("deviceOf", { home }),
+    word: t("deviceOf", { home: p.id(home) }),
     where: t(connection),
     address: link.home?.address,
     href: DEVICES_ADDRESS,
@@ -69,7 +73,12 @@ export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undef
 
 const POLL_MS = 15_000;
 
-export function useHomeLink(host: Host, events: EventHub, signedIn: boolean): CoreStatus | undefined {
+export function useHomeLink(
+  host: Host,
+  events: EventHub,
+  signedIn: boolean,
+  hidden: boolean,
+): CoreStatus | undefined {
   const [link, setLink] = useState<LinkStatus>();
   const [following, setFollowing] = useState(false);
   const asked = useRef(0);
@@ -88,5 +97,5 @@ export function useHomeLink(host: Host, events: EventHub, signedIn: boolean): Co
     return events.subscribe([LINK_CHANGED], () => void read(), setFollowing);
   }, [signedIn, events, read]);
   usePoll(read, POLL_MS, signedIn && !following);
-  return homeLinkStatus(link);
+  return homeLinkStatus(link, privacyMasks(hidden));
 }

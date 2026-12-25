@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/network"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/tailscale"
+	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -44,7 +44,7 @@ func networkMethods(configPath string, getenv func(string) string, listen func()
 	dualStack := wildcardDualStack()
 	var ms network.Methods
 	ms = network.Methods{
-		network.Local{Listen: listen, Shown: shown, Interfaces: net.InterfaceAddrs, DualStack: dualStack, Encrypted: func(ctx context.Context, a netip.Addr, within time.Duration) bool {
+		network.Local{Listen: listen, Shown: shown, Interfaces: thismachine.NetworkAddrs, DualStack: dualStack, Encrypted: func(ctx context.Context, a netip.Addr, within time.Duration) bool {
 			return ms.EncryptsWithin(ctx, a, within)
 		}},
 		tailscale.NewMethod(tailscale.Options{

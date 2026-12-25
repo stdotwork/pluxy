@@ -861,8 +861,8 @@ function Loaded(props: {
         </div>
         {actions && <div class="ext-hero-actions">{actions}</div>}
       </header>
-      {call.error && <Notice tone="danger">{call.error}</Notice>}
-      {installer.error && <Notice tone="danger">{installer.error}</Notice>}
+      {call.error && <Notice tone="danger">{priv.text(call.error)}</Notice>}
+      {installer.error && <Notice tone="danger">{priv.text(installer.error)}</Notice>}
       {props.listError && (
         <Callout
           tone="warn"
@@ -878,7 +878,9 @@ function Loaded(props: {
       {(props.status?.safe_mode || p?.state === "stopped") && (
         <Callout tone="warn" title={t("safeMode")} line={t("safeModeLine")} />
       )}
-      {p?.home && <Callout tone="info" title={t("fromHome")} line={t("managedOnHome", { home: p.home })} />}
+      {p?.home && (
+        <Callout tone="info" title={t("fromHome")} line={t("managedOnHome", { home: priv.id(p.home) })} />
+      )}
       {p?.revoked ? (
         <Callout tone="bad" title={t("revokedTitle")} line={p.revoked} />
       ) : p && troubled(p) && problemTitle ? (

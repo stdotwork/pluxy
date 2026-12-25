@@ -71,7 +71,7 @@ export function ComputerList(props: {
                 >
                   <span class="dnet-state" />
                   <span class="dlist-name">
-                    <strong>{c.name}</strong>
+                    <strong>{c.shown}</strong>
                     {c.isHome && <span class="dnet-tag">{t("home")}</span>}
                     {c.here && !c.isHome && <HereTag />}
                   </span>

@@ -203,6 +203,12 @@ drops from `state/devices.json` what it does not know: these lists, given names 
 `whole` mark. A home that finds the mark missing takes them back from `state/devices-copy.json`, and
 answers 503 `unavailable` when it cannot read that copy.
 
+A join code can hold a `limited_to` too (`POST /devices/codes`), stored with the code's hash. A computer
+that joins gets that list, also in place of an earlier one, but joining again with the same code keeps
+the list the device has now, since the owner may have changed it. An older home makes such a code
+without the list and says so by leaving `limited_to` out of its reply; the CLI and the panel then revoke
+the code without showing it.
+
 **Waiting for the home.** When a provider refuses a lent token, the device sends `lease.ask` and
 waits up to 5 seconds. Without a new token the account is `waiting_for_home`: requests go to other
 accounts, it never counts toward being taken out, and it is tried again when a token arrives (after

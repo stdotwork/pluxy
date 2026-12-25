@@ -4,6 +4,7 @@ import type { UsageGroup } from "../api/usage";
 import { Select } from "../base";
 import { Icon } from "../icons";
 import { providerName, type useNaming } from "../parts";
+import { usePrivacy } from "../privacy";
 import { isUnanswered, useTurnedSource } from "../refresh";
 import { rich, strings } from "../strings";
 import { useKit, usePoll } from "../ui";
@@ -140,6 +141,7 @@ export function RouteAsk(props: {
   chains: readonly Chain[] | undefined;
 }) {
   const { asked } = props;
+  const p = usePrivacy();
   const [tool, setTool] = useState("");
   const own = useToolModels(tool);
   const choices = useMemo(
@@ -173,7 +175,7 @@ export function RouteAsk(props: {
                 { value: "", label: t("anyTool") },
                 ...tools.map((k) => ({
                   value: k.name,
-                  label: k.label ?? k.name,
+                  label: p.id(k.label ?? k.name),
                   hint: t("requests", { count: k.total_requests }),
                 })),
               ]}
@@ -190,8 +192,32 @@ export function RouteAsk(props: {
           ),
         })}
       </p>
-      {tool && own && !top && <p class="rp-note">{t("noUse", { tool: toolName })}</p>}
+      {tool && own && !top && <p class="rp-note">{t("noUse", { tool: p.id(toolName) })}</p>}
     </div>
+  );
+}
+
+function AskField(props: { label: string; hint: string; value: string; commit: (value: string) => void }) {
+  const [typed, setTyped] = useState<string>();
+  return (
+    <label class="field" data-part="field">
+      <span class="label">{props.label}</span>
+      <input
+        type="text"
+        class="mono"
+        data-slot="input"
+        placeholder={props.hint}
+        autocomplete="off"
+        spellcheck={false}
+        value={typed ?? props.value}
+        onInput={(e) => setTyped(e.currentTarget.value)}
+        onChange={(e) => {
+          setTyped(undefined);
+          props.commit(e.currentTarget.value.trim());
+        }}
+        onBlur={() => setTyped(undefined)}
+      />
+    </label>
   );
 }
 
@@ -213,22 +239,12 @@ export function AskMore(props: {
         {t("more")}
       </summary>
       <form class="rp-more-fields" onSubmit={(e) => e.preventDefault()}>
-        <label class="field" data-part="field">
-          <span class="label">{t("name")}</span>
-          <input
-            type="text"
-            class="mono"
-            data-slot="input"
-            placeholder={t("nameHint")}
-            autocomplete="off"
-            spellcheck={false}
-            value={asked.model}
-            onChange={(e) => {
-              const model = e.currentTarget.value.trim();
-              if (model) ask({ ...asked, model });
-            }}
-          />
-        </label>
+        <AskField
+          label={t("name")}
+          hint={t("nameHint")}
+          value={asked.model}
+          commit={(model) => model && ask({ ...asked, model })}
+        />
         <div class="field" data-part="field">
           <span class="label" aria-hidden="true">
             {t("account")}
@@ -240,19 +256,12 @@ export function AskMore(props: {
             onChange={(account) => ask({ ...asked, account })}
           />
         </div>
-        <label class="field" data-part="field">
-          <span class="label">{t("conversation")}</span>
-          <input
-            type="text"
-            class="mono"
-            data-slot="input"
-            placeholder={t("conversationHint")}
-            autocomplete="off"
-            spellcheck={false}
-            value={asked.session}
-            onChange={(e) => ask({ ...asked, session: e.currentTarget.value.trim() })}
-          />
-        </label>
+        <AskField
+          label={t("conversation")}
+          hint={t("conversationHint")}
+          value={asked.session}
+          commit={(session) => ask({ ...asked, session })}
+        />
       </form>
     </details>
   );

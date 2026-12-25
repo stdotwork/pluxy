@@ -1,3 +1,4 @@
+import { type Privacy, privacyMasks } from "../../ui/kit/privacy";
 import type { CoreStatus } from "../../ui/kit/sidebar";
 import { noAnswer, plainError, WHERE } from "./connectionCopy";
 import { type Connection, coreRestart, viewDevice, viewHome } from "./host";
@@ -84,9 +85,9 @@ export function viewsOf(
   };
 }
 
-export function connectionStatus(c: Connection): CoreStatus {
-  const at = where(c);
-  const address = c.target ?? c.url;
+export function connectionStatus(c: Connection, p: Privacy = privacyMasks(false)): CoreStatus {
+  const at = p.text(where(c), [c.home]);
+  const address = p.text(c.target ?? c.url, [c.home]);
   if (c.keyring_pending)
     return { state: "unknown", word: "Waiting for the keyring", where: at, address, href: OPEN };
   if (c.target && c.signed_in)

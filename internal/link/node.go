@@ -416,7 +416,7 @@ func (n *Node) CanLink() error {
 func (n *Node) Status() management.LinkStatus {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	s := management.LinkStatus{State: management.LinkNone, CoreID: n.self.CoreID, Name: n.self.Name, Ended: n.ended}
+	s := management.LinkStatus{State: management.LinkNone, CoreID: n.self.CoreID, Name: n.self.Name, OS: n.self.OS, Ended: n.ended}
 	switch {
 	case n.link != nil:
 		s.Name = cmpOr(n.link.Name, s.Name)
@@ -474,7 +474,7 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	}
 	var d management.Descriptor
 	if err := n.call(ctx, http.MethodGet, addr+WellKnown, "", nil, &d); err != nil {
-		return fail(withoutName(addr, err))
+		return fail(n.diagnosed([]string{addr}, map[string]error{addr: err}, withoutName(addr, err)))
 	}
 	switch {
 	case !ValidCoreID(d.CoreID):
@@ -546,7 +546,7 @@ func attemptCode(err error) string {
 		}
 		return "home_refused"
 	case errors.Is(err, ErrUnreachable):
-		return "home_unreachable"
+		return CodeUnreached(err)
 	}
 	return "internal"
 }
@@ -915,7 +915,7 @@ func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Con
 }
 
 func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Conn, hello message) error {
-	defer ws.CloseNow()
+	defer waitUntilDone(ctx, func() { _ = ws.CloseNow() })
 	n.arrived(l, r)
 	n.mu.Lock()
 	if n.link == l {
@@ -1061,8 +1061,8 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			n.keep(l, func() { n.usage.ack(m.Seq) })
 			return nil
 		}),
-		msgUnlinked: on(func(_ context.Context, m message) error {
-			_ = p.ws.Close(websocket.StatusNormalClosure, "")
+		msgUnlinked: on(func(ctx context.Context, m message) error {
+			waitUntilDone(ctx, func() { _ = p.ws.Close(websocket.StatusNormalClosure, "") })
 			return &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}
 		}),
 	}

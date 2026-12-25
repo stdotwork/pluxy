@@ -206,15 +206,21 @@ type JoinCode struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Computers int       `json:"computers"`
 	Joined    int       `json:"joined"`
+	// LimitedTo are the only accounts a computer that joins with the code gets; it is left out for a
+	// code that gives every account.
+	LimitedTo *[]string `json:"limited_to,omitempty"`
 }
 
 // MakeJoinCodeRequest asks for a join code. Computers defaults to 1, and Seconds to 10 minutes, or
 // an hour for several computers. Address is one more address computers reach this home at, tried
-// before those it works out itself.
+// before those it works out itself. LimitedTo are the only accounts a computer that joins gets.
+// Without it, a computer gets every account, or what it got before. An older pluxy ignores it, and
+// its reply then has no limited_to.
 type MakeJoinCodeRequest struct {
-	Computers int    `json:"computers,omitempty"`
-	Seconds   int    `json:"seconds,omitempty"`
-	Address   string `json:"address,omitempty"`
+	Computers int       `json:"computers,omitempty"`
+	Seconds   int       `json:"seconds,omitempty"`
+	Address   string    `json:"address,omitempty"`
+	LimitedTo *[]string `json:"limited_to,omitempty"`
 }
 
 // JoinCodeReply holds the code itself in Join. It is a password: whoever has it can link a computer.
@@ -361,6 +367,16 @@ type LinkAttempt struct {
 	Error     string     `json:"error,omitempty"`
 }
 
+// The Codes of a LinkAttempt, and of the error of POST /link, when the home could not be reached.
+// HomeUnreachable is when this core cannot tell why.
+const (
+	HomeUnreachable = "home_unreachable"
+	HomeNotRunning  = "home_not_running"
+	HomeBlocked     = "home_blocked"
+	HomeOff         = "home_off"
+	HomeElsewhere   = "home_elsewhere"
+)
+
 // LinkAskerLeft is the Code of a LinkAttempt whose POST /link closed before the home answered.
 const LinkAskerLeft = "asker_left"
 
@@ -370,6 +386,7 @@ type LinkStatus struct {
 	State      string       `json:"state"`
 	CoreID     string       `json:"core_id"`
 	Name       string       `json:"name"`
+	OS         string       `json:"os,omitempty"`
 	Home       *LinkHome    `json:"home,omitempty"`
 	Match      string       `json:"match,omitempty"`
 	ExpiresAt  *time.Time   `json:"expires_at,omitempty"`

@@ -55,13 +55,13 @@ export type NameOf = (by: Picked, id: string, label?: string) => string;
 export function namesOf(input: {
   keys?: ClientKey[];
   account: (id: string, stored?: string) => string;
-  device: (id: string) => string | undefined;
+  device: (id: string, stored?: string) => string;
 }): NameOf {
   return (by, id, label) => {
     if (by === "provider") return providerName(id);
     if (by === "account") return input.account(id, label);
     if (by === "key") return usageKeyName(id, input.keys, label);
-    return by === "device" ? label || input.device(id) || id : id;
+    return by === "device" ? input.device(id, label) : id;
   };
 }
 

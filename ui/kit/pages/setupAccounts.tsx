@@ -18,6 +18,7 @@ import {
   quotaOnlyWord,
   useNaming,
 } from "../parts";
+import { type Privacy, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useCoreEvents, useKit, useLoad } from "../ui";
 import { AddAccountPage } from "./addAccount";
@@ -294,9 +295,9 @@ function Provider(props: {
   );
 }
 
-function linkWords(link: LinkStatus, accounts: Account[]): string | undefined {
+function linkWords(link: LinkStatus, accounts: Account[], p: Privacy): string | undefined {
   if (linkingNow(link)) return t("linking");
-  const home = homeName(link.home);
+  const home = p.id(homeName(link.home));
   if (link.state === "waiting") return t("linkWaiting", { home });
   if (link.state !== "linked") return undefined;
   if (link.connection === "offline") return t("linkAway", { home });
@@ -304,12 +305,13 @@ function linkWords(link: LinkStatus, accounts: Account[]): string | undefined {
 }
 
 function HomeLine() {
+  const p = usePrivacy();
   const s = useSetupState();
   const { api } = useKit();
   const link = useLoad("link", api.linkStatus);
   useCoreEvents([LINK_CHANGED], link.reload);
   if (link.phase === "loading") return null;
-  const words = link.data && linkWords(link.data, s.accounts);
+  const words = link.data && linkWords(link.data, s.accounts, p);
   if (!words && s.accounts.length > 0) return null;
   return (
     <p class="setup-quiet setup-promise" data-part="setup-link">

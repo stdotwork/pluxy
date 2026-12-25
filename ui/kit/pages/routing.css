@@ -928,7 +928,7 @@
     display: grid;
     grid-template-columns:
       [grip] 16px [n] 24px [who] minmax(8rem, 1.2fr) [why] minmax(0, 1.2fr)
-      [quota] minmax(13rem, 1fr) [act] var(--rp-act);
+      [quota] minmax(15rem, 1fr) [act] var(--rp-act);
     align-items: center;
     column-gap: calc(var(--s) * 2.5);
     row-gap: calc(var(--s) * 1.5);
@@ -1274,6 +1274,12 @@
     .rp-arrows .btn {
       width: 32px;
       height: 32px;
+    }
+  }
+
+  @container (max-width: 20rem) {
+    .rp-quota {
+      grid-column: n / -1;
     }
   }
 }

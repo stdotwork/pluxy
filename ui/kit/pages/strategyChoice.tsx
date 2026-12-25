@@ -4,6 +4,7 @@ import type { CoreSettings } from "../api/settings";
 import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { useSetting } from "../parts";
+import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, Switch, useKit, useLoad } from "../ui";
 import { type StrategyOption, settingAt, strategies, withPackageStrategies } from "./routing.rules";
@@ -31,7 +32,8 @@ interface ChoiceProps {
 }
 
 export function KeepConversations(props: ChoiceProps) {
-  const locked = lockedBecause(useSettingInfo(KEEP), props.format);
+  const p = usePrivacy();
+  const locked = lockedBecause(useSettingInfo(KEEP), props.format, p);
   const { save } = useSave(props.settings, props.reload);
   const s = useSetting(settingAt(props.settings, KEEP) === true, (on: boolean) => save(KEEP, on));
   return (
@@ -44,20 +46,21 @@ export function KeepConversations(props: ChoiceProps) {
           onChange={(on) => void s.set(on)}
         />
       </fieldset>
-      {s.error && <Notice tone="danger">{s.error}</Notice>}
+      {s.error && <Notice tone="danger">{p.text(s.error)}</Notice>}
     </section>
   );
 }
 
 export function StrategyChoice(props: ChoiceProps) {
   const { api } = useKit();
+  const p = usePrivacy();
   const group = useId();
   const info = useSettingInfo(KEY);
   const { save } = useSave(props.settings, props.reload);
   const listed = useLoad("strategies", api.routingStrategies);
   const selected = String(settingAt(props.settings, KEY));
   const s = useSetting<string>(selected, (value) => save(KEY, value));
-  const locked = lockedBecause(info, props.format);
+  const locked = lockedBecause(info, props.format, p);
   const options = withPackageStrategies(strategies(), listed.data, selected);
   const others = options.filter((o) => !MAIN.has(o.value));
   const [open, setOpen] = useState(!MAIN.has(selected));
@@ -81,7 +84,7 @@ export function StrategyChoice(props: ChoiceProps) {
     <section class="rs" aria-labelledby={`${group}-h`} aria-busy={s.saving ? "true" : undefined}>
       <h2 id={`${group}-h`}>{t("heading")}</h2>
       {locked && <p class="rp-note">{locked}</p>}
-      {s.error && <Notice tone="danger">{s.error}</Notice>}
+      {s.error && <Notice tone="danger">{p.text(s.error)}</Notice>}
       <div class="rs-list" role="radiogroup" aria-labelledby={`${group}-h`}>
         {options.filter((o) => MAIN.has(o.value)).map(card)}
         <details class="rs-more" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>

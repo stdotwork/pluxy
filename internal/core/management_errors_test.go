@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 const (
@@ -31,6 +33,9 @@ func TestManagementErrorTable(t *testing.T) {
 	given, err := handlerErrorCodes(t, llmConsts, ".", "../server", "../manage", "../manage/respond")
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, c := range []string{management.HomeNotRunning, management.HomeBlocked, management.HomeOff, management.HomeElsewhere} {
+		given.codes[c] = true
 	}
 	if given.forwarded {
 		for _, c := range llmConsts {

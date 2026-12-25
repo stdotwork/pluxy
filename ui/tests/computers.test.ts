@@ -9,10 +9,12 @@ import {
   networkOf,
   olderThan,
   passes,
+  shownNames,
   toolsOf,
   withRunning,
 } from "../kit/pages/computers";
 import { nextSpot } from "../kit/pages/devicesMap";
+import { privacyMasks } from "../kit/privacy";
 
 const link: LinkStatus = { state: "none", core_id: "c", name: "server" };
 const reply = (devices: Device[]): DevicesReply => ({
@@ -41,12 +43,29 @@ const traffic = (computer: string, uses: Record<string, number>): ComputerTraffi
 const computer = (id: string, uses: Record<string, number>, more: Partial<Computer> = {}): Computer => ({
   id,
   name: id,
+  shown: id,
   isHome: false,
   here: false,
   state: "online",
   outdated: false,
   traffic: traffic(id, uses),
   ...more,
+});
+
+test("hidden names that look the same get the start of the computer's ID, and shown names never do", () => {
+  const computers = [
+    { id: "here", name: "Marions-Phone" },
+    { id: "a1b2c3d4e5", name: "Marions-iPhone" },
+    { id: "0f1e2d3c4b", name: "Marions-Gramophone" },
+    { id: "99887766aa", name: "studio" },
+  ];
+  expect([...shownNames(computers, privacyMasks(true)).values()]).toEqual([
+    "Ma***ne",
+    "Ma***ne · a1b2c3",
+    "Ma***ne · 0f1e2d",
+    "s***o",
+  ]);
+  expect([...shownNames(computers, privacyMasks(false)).values()]).toEqual(computers.map((c) => c.name));
 });
 
 test("the home comes first, then the computers that are online, by name with numbers in order", () => {

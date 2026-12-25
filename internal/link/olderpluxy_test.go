@@ -44,7 +44,7 @@ func TestGoingBackToAnOlderPluxyAndForwardKeepsWhatItDoesNotKnow(t *testing.T) {
 	if _, err := p.home.Rename(nodeID, "Kitchen laptop"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.home.NewCode(3, time.Hour, []string{"http://192.0.2.7:7589"}); err != nil {
+	if _, err := p.home.NewCode(3, time.Hour, []string{"http://192.0.2.7:7589"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	p.node.Stop()

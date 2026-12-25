@@ -155,6 +155,64 @@ func TestALimitedDeviceThatJoinsAgainWithACodeStaysLimited(t *testing.T) {
 	}
 }
 
+func TestAComputerGetsOnlyTheAccountsChosenForItsJoinCode(t *testing.T) {
+	p := newPair(t)
+	lendWorkAndPlay(p.home)
+	made, err := p.home.NewCode(3, 0, []string{p.srv.URL}, &[]string{"play", "work"})
+	if err != nil || made.Code.LimitedTo == nil || len(*made.Code.LimitedTo) != 2 {
+		t.Fatalf("a code for two accounts: %+v, %v", made.Code, err)
+	}
+	p.home.ForgetAccount("play")
+	if codes := list(t, p.home).Codes; len(codes) != 1 || !slices.Equal(*codes[0].LimitedTo, []string{"work"}) {
+		t.Fatalf("after play was removed the code is %+v, want it to give only work", codes)
+	}
+
+	only := func(n *Node, want []string) {
+		t.Helper()
+		if s, err := n.Link(t.Context(), made.Join, ""); err != nil || s.State != management.LinkLinked {
+			t.Fatalf("joining with the code: %+v, %v", s, err)
+		}
+		if limit, linked := p.home.LimitOf(n.self.CoreID); !linked || limit == nil || !slices.Equal(*limit, want) {
+			t.Fatalf("a computer that joined with the code gets %v, linked %v; want only %v", limit, linked, want)
+		}
+	}
+	only(p.node, []string{"work"})
+
+	if _, err := p.home.Limit(nodeID, &[]string{}); err != nil {
+		t.Fatal(err)
+	}
+	p.node.Stop()
+	eventually(t, "the device is offline", func() bool { return !list(t, p.home).Devices[0].Online })
+	again := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
+	again.Start()
+	t.Cleanup(again.Stop)
+	only(again, []string{})
+}
+
+func TestAJoinCodeWithChosenAccountsReplacesAnEarlierChoice(t *testing.T) {
+	p := newPair(t)
+	lendWorkAndPlay(p.home)
+	p.approve(t, p.link(t).Match)
+	if _, err := p.home.Limit(nodeID, &[]string{"work"}); err != nil {
+		t.Fatal(err)
+	}
+	p.node.Stop()
+	eventually(t, "the device is offline", func() bool { return !list(t, p.home).Devices[0].Online })
+	made, err := p.home.NewCode(1, 0, []string{p.srv.URL}, &[]string{"play"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
+	again.Start()
+	t.Cleanup(again.Stop)
+	if _, err := again.Link(t.Context(), made.Join, ""); err != nil {
+		t.Fatal(err)
+	}
+	if limit, _ := p.home.LimitOf(nodeID); limit == nil || !slices.Equal(*limit, []string{"play"}) {
+		t.Fatalf("a device limited to work that joined with a code for play gets %v, want only play", limit)
+	}
+}
+
 func TestADeviceRemovedWhileItIsSentAccountsIsLetGo(t *testing.T) {
 	p := newPair(t)
 	lendWorkAndPlay(p.home)
