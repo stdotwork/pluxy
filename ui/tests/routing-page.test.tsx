@@ -1359,7 +1359,10 @@ test("the page opens on the model asked for most, and a tool brings the one it a
     "GET /usage?since=7d": ok(claudeUse(["claude-y", "claude-x"])),
     "GET /usage?since=7d&key=k1": ok(claudeUse(["claude-x"])),
     "GET /route?model=claude-y": ok(plan({ model: "claude-y", order: [step("a1")] })),
-    "GET /route?model=claude-x": ok(plan({ order: [step("a2")] })),
+    "GET /route?model=claude-x&key=k1": ok(plan({ order: [step("a2")] })),
+    "GET /client-keys": ok({
+      keys: [{ id: "k1", masked: "x", label: "Claude Code", tools: ["claude-code"] }],
+    }),
   });
   await settle();
   expect(combobox(page.root, "Model").textContent).toBe("claude-y");
@@ -1368,7 +1371,81 @@ test("the page opens on the model asked for most, and a tool brings the one it a
   await settle();
   expect(combobox(page.root, "Model").textContent).toBe("claude-x");
   expect(rows(page.root).map(([id]) => id)).toEqual(["a2"]);
-  expect(page.text()).toContain("The order below is the same for every tool.");
+});
+
+const TOOL_KEYS = ok({
+  keys: [
+    { id: "k1", masked: "x", label: "Claude Code", tools: ["claude-code"] },
+    { id: "k2", masked: "y", label: "Codex", tools: ["codex"] },
+  ],
+});
+const ONE_MODEL = ok({
+  models: [{ id: "claude-x", upstream: "claude-x", extension: "pluxy/claude", accounts: [] }],
+});
+const ruleMenu = (root: FakeNode, account: string) =>
+  all(root, "button").find((b) =>
+    [`Who may use ${account}`, `Who may use ${account}: `].some((l) =>
+      l.endsWith(" ") ? attr(b, "aria-label")?.startsWith(l) : attr(b, "aria-label") === l,
+    ),
+  ) as FakeNode;
+const pickRule = async (root: FakeNode, account: string, item: string) => {
+  await press(ruleMenu(root, account));
+  const found = all(root, "button").find((b) => attr(b, "role") === "menuitem" && b.textContent === item);
+  if (!found) throw new Error(`no ${item} for ${account}`);
+  await press(found);
+};
+
+test("with a tool picked, an account can be kept only for it or let in", async () => {
+  const page = await mount({
+    "GET /accounts": ok({ accounts: [account("a1"), account("a2", { only_for: ["codex"] })] }),
+    "GET /usage?since=7d": ok(claudeUse(["claude-x"])),
+    "GET /usage?since=7d&key=k1": ok(claudeUse(["claude-x"])),
+    "GET /client-keys": TOOL_KEYS,
+    "GET /models": ONE_MODEL,
+    "GET /route?model=claude-x": ok(plan({ order: [step("a1"), step("a2")] })),
+    "GET /route?model=claude-x&key=k1": ok(
+      plan({
+        order: [step("a1")],
+        left_out: [
+          { id: "a2", account: "acc_2", provider: "pluxy/claude", state: "ok", reason: "kept_for_others" },
+        ],
+      }),
+    ),
+  });
+  await settle();
+  expect(all(page.root, "button").some((b) => (attr(b, "aria-label") ?? "").startsWith("Who may use"))).toBe(
+    false,
+  );
+  await press(combobox(page.root, "Tool"));
+  await press(shownOptions(page.root).find((o) => o.textContent.startsWith("Claude Code")) as FakeNode);
+  await settle();
+  const kept = all(page.root, "li").find((n) => attr(n, "data-part") === "route-kept");
+  expect(kept?.textContent).toContain("Only Codex");
+  await pickRule(page.root, "a2", "Let Claude Code use it");
+  await pickRule(page.root, "a1", "Only for Claude Code");
+  expect(page.changes().map((c) => [c.path, c.body])).toEqual([
+    ["/accounts/a2", { only_for: ["codex", "claude-code"], not_for: null }],
+    ["/accounts/a1", { only_for: ["claude-code"], not_for: null }],
+  ]);
+});
+
+test("when every account is kept for other tools the page says so", async () => {
+  const page = await mount({
+    "GET /accounts": ok({ accounts: [account("a2", { only_for: ["codex"] })] }),
+    "GET /usage?since=7d": ok(claudeUse(["claude-x"])),
+    "GET /client-keys": TOOL_KEYS,
+    "GET /models": ONE_MODEL,
+    "GET /route?model=claude-x": ok(
+      plan({
+        order: [],
+        left_out: [
+          { id: "a2", account: "acc_2", provider: "pluxy/claude", state: "ok", reason: "kept_for_others" },
+        ],
+      }),
+    ),
+  });
+  await settle();
+  expect(page.text()).toContain("Every account for this model is kept for other tools.");
 });
 
 const textField = (root: FakeNode, label: string) => {

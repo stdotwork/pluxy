@@ -23,6 +23,7 @@ export interface Device {
   missing_reported_at?: string;
   providers?: MissingProvider[];
   limited_to?: string[];
+  held_back?: { accounts?: number; keys?: number };
   requests?: DeviceRequests;
   status?: DeviceStatus;
 }

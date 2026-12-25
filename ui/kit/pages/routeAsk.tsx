@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { type Account, type Chain, isRoutePlan, problem, type RoutePlan, type ServedModel } from "../api";
+import {
+  type Account,
+  type Chain,
+  type ClientKey,
+  isRoutePlan,
+  problem,
+  type RoutePlan,
+  type ServedModel,
+} from "../api";
 import type { UsageGroup } from "../api/usage";
 import { Select } from "../base";
 import { Icon } from "../icons";
@@ -15,7 +23,9 @@ const t = strings("routing.ask", {
   anyTool: "any tool",
   model: "Model",
   unreadable: "pluxy sent a reply this page cannot read.",
-  sameOrder: "This shows what {tool} asks for. The order below is the same for every tool.",
+  unknownKey:
+    "This shows what {tool} asks for. Its key is not one of this pluxy's, so accounts kept for some tools are not left out.",
+  ended: "{tool}'s key ended, so pluxy refuses its requests.",
   noUse: "{tool} asked for no model in the last 7 days, so pick one.",
   more: "Ask about another name, account or conversation",
   name: "Model name",
@@ -31,6 +41,7 @@ const t = strings("routing.ask", {
 export const ROUTE_POLL_MS = 15_000;
 
 export interface Asked {
+  tool: string;
   model: string;
   account: string;
   session: string;
@@ -42,11 +53,11 @@ export type RouteState =
   | { kind: "ready"; key: string; plan: RoutePlan }
   | { kind: "failed"; key: string; error: string; plan?: RoutePlan };
 
-export function useRoute({ model, account, session }: Asked, version: unknown) {
+export function useRoute({ model, account, session }: Asked, caller: string, version: unknown) {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<RouteState>({ kind: "idle" });
   const { turn, next, settle } = useTurnedSource("route");
-  const key = `${model}\n${account}\n${session}`;
+  const key = `${model}\n${account}\n${session}\n${caller}`;
   useEffect(() => {
     if (!model) {
       setState({ kind: "idle" });
@@ -57,7 +68,7 @@ export function useRoute({ model, account, session }: Asked, version: unknown) {
     setState((s) => (s.kind !== "idle" && s.key === key ? s : { kind: "loading", key }));
     const kept = (s: RouteState) =>
       s.kind !== "idle" && s.kind !== "loading" && s.key === key ? s.plan : undefined;
-    api.route(model, account || undefined, session || undefined).then(
+    api.route(model, account || undefined, session || undefined, caller || undefined).then(
       (r) => {
         if (!live) return;
         if (r.status === 401) return unauthorized();
@@ -140,10 +151,11 @@ export function RouteAsk(props: {
   used: readonly UsageGroup[] | undefined;
   served: readonly ServedModel[] | undefined;
   chains: readonly Chain[] | undefined;
+  keys: readonly ClientKey[] | undefined;
 }) {
   const { asked } = props;
+  const { tool } = asked;
   const p = usePrivacy();
-  const [tool, setTool] = useState("");
   const own = useToolModels(tool);
   const choices = useMemo(
     () => modelChoices({ served: props.served, used: tool ? own : props.used, chains: props.chains }),
@@ -153,8 +165,15 @@ export function RouteAsk(props: {
   useEffect(() => {
     if (top) props.ask({ ...asked, model: top });
   }, [top, tool]);
-  const tools = (props.tools ?? []).filter((k) => k.label && k.total_requests > 0);
-  const toolName = tools.find((k) => k.name === tool)?.label ?? "";
+  const used = (props.tools ?? []).filter((k) => k.label && k.total_requests > 0);
+  const tools = [
+    ...used.map((k) => ({ id: k.name, label: k.label ?? k.name, requests: k.total_requests })),
+    ...(props.keys ?? [])
+      .filter((k) => k.label?.trim() && !used.some((u) => u.name === k.id))
+      .map((k) => ({ id: k.id, label: k.label ?? k.id, requests: 0 })),
+  ];
+  const toolName = tools.find((k) => k.id === tool)?.label ?? "";
+  const key = props.keys?.find((k) => k.id === tool);
   const hint = (c: ModelChoice) =>
     c.requests > 0
       ? t("requests", { count: c.requests })
@@ -175,12 +194,12 @@ export function RouteAsk(props: {
               options={[
                 { value: "", label: t("anyTool") },
                 ...tools.map((k) => ({
-                  value: k.name,
-                  label: p.id(k.label ?? k.name),
-                  hint: t("requests", { count: k.total_requests }),
+                  value: k.id,
+                  label: p.id(k.label),
+                  hint: t("requests", { count: k.requests }),
                 })),
               ]}
-              onChange={setTool}
+              onChange={(next) => props.ask({ ...asked, tool: next })}
             />
           ),
           model: (
@@ -193,7 +212,8 @@ export function RouteAsk(props: {
           ),
         })}
       </p>
-      {tool && <p class="rp-note">{t("sameOrder", { tool: p.id(toolName) })}</p>}
+      {tool && props.keys && !key && <p class="rp-note">{t("unknownKey", { tool: p.id(toolName) })}</p>}
+      {key?.ended && <p class="rp-note">{t("ended", { tool: p.id(toolName) })}</p>}
       {tool && own && !top && <p class="rp-note">{t("noUse", { tool: p.id(toolName) })}</p>}
     </div>
   );

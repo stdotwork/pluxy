@@ -28,6 +28,8 @@ import { Fallbacks } from "./routingFallbacks";
 import { SettingsColumn } from "./settingGroup";
 import { SettingsSchemaContext } from "./settingsSchema";
 import { KeepConversations, StrategyChoice } from "./strategyChoice";
+import { ruleSentence } from "./whoMayUse";
+import { callerOfKey, callersOf, changeOf, ruleOf, type UseRule } from "./whoMayUse.helpers";
 
 const t = strings("routing", {
   title: "Order & fallbacks",
@@ -46,6 +48,10 @@ const t = strings("routing", {
   moved: "Moved {name}",
   undone: "The order is back as it was",
   notMoved: "Could not change the order",
+  notRuled: "Could not change who may use it",
+  ruled: "{name}: {who}",
+  everyTool: "every tool may use it",
+  unruled: "Who may use it is as it was",
   paid: "Fallback added for {model}",
   notPaid: "Could not add the fallback",
   advanced: "Advanced rules",
@@ -128,12 +134,18 @@ export function RoutingPage() {
   const status = useTimedLoad("status", api.status);
   const packages = useTimedLoad("packages", api.packages);
   const week = useTimedLoad("week", () => api.usage("since=7d"));
+  const keys = useTimedLoad("keys", api.clientKeys);
   const schema = useLoad("settings", api.settingsSchema);
   const [yaml, setYaml] = useState(false);
   const [wanted, setWanted] = useState<{ model: string }>();
   const [refreshed, setRefreshed] = useState(0);
   const [saving, setSaving] = useState(0);
-  const [asked, ask] = useState<Asked>(() => ({ model: askedInAddress(), account: "", session: "" }));
+  const [asked, ask] = useState<Asked>(() => ({
+    tool: "",
+    model: askedInAddress(),
+    account: "",
+    session: "",
+  }));
   const allLoads = [accounts, settings, chains, models, config, status, packages];
 
   useCoreEvents(ACCOUNT_EVENTS, accounts.reload);
@@ -167,8 +179,11 @@ export function RoutingPage() {
   useEffect(() => {
     if (first) ask((a) => (a.model ? a : { ...a, model: first }));
   }, [first]);
+  const callers = useMemo(() => callersOf(keys.data?.keys ?? []), [keys.data]);
+  const caller = asked.tool ? callerOfKey(callers, asked.tool) : undefined;
   const { state, reload: routeAgain } = useRoute(
     asked,
+    caller ? asked.tool : "",
     `${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`,
   );
   const plan = state.kind === "ready" || state.kind === "failed" ? state.plan : undefined;
@@ -230,6 +245,36 @@ export function RoutingPage() {
       if (why !== undefined) failed(t("notMoved"), why);
       return why === undefined;
     });
+  const setRule = (id: string, rule: UseRule) =>
+    saved(async () => {
+      const reply = await api.setAccount(id, changeOf(rule));
+      if (reply.status === 401) {
+        unauthorized();
+        return false;
+      }
+      const why = problem(reply);
+      if (why !== undefined) failed(t("notRuled"), why);
+      return why === undefined;
+    });
+  const rule = async (id: string, next: UseRule) => {
+    const account = list.find((a) => a.id === id);
+    if (!account) return;
+    const before = ruleOf(account);
+    if (!(await setRule(id, next))) return;
+    toasts?.show({
+      kind: "undo",
+      about: "order",
+      stays: UNDO_TURN_MS,
+      title: t("ruled", {
+        name: naming.of(account),
+        who: ruleSentence(next, callers, p.id) ?? t("everyTool"),
+      }),
+      undo: () =>
+        void setRule(id, before).then(
+          (done) => done && toasts.show({ kind: "note", tone: "good", title: t("unruled") }),
+        ),
+    });
+  };
   const usePaid = async (model: string, provider: string) => {
     const reply = await api.saveChain(model, paidStep(model, provider), chains.data?.etag);
     if (reply.status === 401) return unauthorized();
@@ -248,7 +293,7 @@ export function RoutingPage() {
   const reloadAll = () => {
     expireWindows();
     setRefreshed((n) => n + 1);
-    for (const load of [...allLoads, week]) load.reload();
+    for (const load of [...allLoads, week, keys]) load.reload();
   };
 
   const all = [accounts, settings, chains];
@@ -301,6 +346,7 @@ export function RoutingPage() {
           used={week.data?.models}
           served={models.data?.models}
           chains={chains.data?.chains}
+          keys={keys.data?.keys}
         />
         {state.kind === "failed" && !plan && (
           <StatePane
@@ -324,6 +370,9 @@ export function RoutingPage() {
             place={place}
             setWeight={setWeight}
             usePaid={usePaid}
+            callers={callers}
+            caller={caller}
+            rule={rule}
             editFallback={(model) => setWanted({ model })}
             run={fix}
           />
