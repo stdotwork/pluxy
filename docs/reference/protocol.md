@@ -256,13 +256,15 @@ whole answer. So for one, core leaves the default `header_ms` out of every `endp
 `count_tokens` call, and of a `generate` call on the last attempt it has; the request may then take up
 to `total_ms`. A `header_ms` the user set, on the account or for all, is always sent.
 
-- **Before the first response byte**, a timeout is safe to retry elsewhere: report code
-  `extension_timeout`, status 504, scope `endpoint`, `retryable` true. After it, a timeout is not
-  retryable. [Dropped connections](#dropped-connections) has the exception for a request the SDK
-  sends again. An upstream connection that itself times out (TCP's `ETIMEDOUT`) counts as a
-  timeout, however long the request had waited and even with no `header_ms`; one that was reset or
-  closed does not. The SDK does all this for HTTP requests. For a turn on an open WebSocket, the
-  extension returns `sdk.SilentBeforeReply` itself, as Codex does.
+- **Before the first response byte**, a timeout is retryable, although the upstream may still have
+  run the request: report code `extension_timeout`, status 504, scope `endpoint`, `retryable` true.
+  After it, a timeout is not retryable. Nor is one, even before the first byte, of a request the SDK
+  sent again ([Dropped connections](#dropped-connections)).
+- **A connection that was made and then times out** (`ETIMEDOUT` on a read or write) counts as such a
+  timeout, however long the request had waited and even with no `header_ms`. One that was reset or
+  closed does not. A failed connect is `unavailable`, and retryable too, since nothing was sent.
+- **The SDK does this for HTTP requests.** For a turn on an open WebSocket, the extension returns
+  `sdk.SilentBeforeReply` itself, as Codex does.
 - **A call that creates something upstream**, such as a file, a batch or a video, MUST NOT be
   reported retryable once any of it may have been written, since a second attempt could make it
   twice (`sdk.TrackSend`).
