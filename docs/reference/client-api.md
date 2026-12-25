@@ -113,7 +113,7 @@ A request that fails before a reply starts gets the error its own format uses, w
 | --- | --- |
 | Every account waits, for up to 5 minutes | `Retry-After` |
 | Every account waits longer, or for a person | `X-Should-Retry: false`, no `Retry-After` |
-| Every account is out of quota until a known reset | `resets_at` (Unix seconds) and `reset_seconds` in the error. When the reset is over 5 minutes away: 429, `X-Should-Retry: false`, code `model_cooldown`, type `usage_limit_reached` (`rate_limit_error` for Anthropic clients) |
+| Every account is out of quota until a known reset | `resets_at` (Unix seconds) and `reset_seconds` in the error. When the reset is over 5 minutes away: 429, `X-Should-Retry: false`, code `model_cooldown`, type `usage_limit_reached` (`rate_limit_error` for Anthropic clients). Gemini clients get Google's own shape: code 429, status `RESOURCE_EXHAUSTED` and a `RetryInfo` detail, which makes Gemini CLI stop at once |
 | The same, with `routing.quota_response_mode=retryable` | A plain 429 with `Retry-After` and `X-Should-Retry: true` |
 | Every account waits, and the first to come back waits because the provider failed (a 5xx, a timeout, no connection) | 503 `model_cooldown` with `Retry-After`; the message ends with the last error |
 | The provider is paused after repeated failures | 503 `provider_paused` with `Retry-After` |

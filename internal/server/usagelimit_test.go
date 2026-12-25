@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -65,7 +66,14 @@ func TestUsageLimitReplies(t *testing.T) {
 			}
 			continue
 		}
-		if b.Error["type"] != "usage_limit_reached" || b.Error["code"] != "model_cooldown" || b.Error["retryable"] != false || b.Error["limit_window_minutes"] != 300.0 {
+		code := any("model_cooldown")
+		if name == "gemini" {
+			code = 429.0
+			if got := fmt.Sprint(b.Error["status"], b.Error["details"]); got != "RESOURCE_EXHAUSTED[map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:7200s]]" {
+				t.Errorf("Google's clients read the wait from the status and details, got %s", got)
+			}
+		}
+		if b.Error["type"] != "usage_limit_reached" || b.Error["code"] != code || b.Error["retryable"] != false || b.Error["limit_window_minutes"] != 300.0 {
 			t.Errorf("%s body = %s", name, w.Body)
 		}
 	}
