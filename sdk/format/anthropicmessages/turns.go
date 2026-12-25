@@ -21,6 +21,13 @@ func RepairTurns(body []byte, model string) ([]byte, []llm.Loss, error) {
 	if err := rawjson.Unmarshal(body, &m); err != nil {
 		return nil, nil, err
 	}
+	if turnsNeedNoRepair(m["messages"], model) {
+		return body, nil, nil
+	}
+	return repairMessages(body, m, model)
+}
+
+func repairMessages(body []byte, m map[string]json.RawMessage, model string) ([]byte, []llm.Loss, error) {
 	var raw []json.RawMessage
 	if rawjson.Unmarshal(m["messages"], &raw) != nil {
 		return body, nil, nil

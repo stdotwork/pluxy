@@ -278,6 +278,13 @@ func hasBlock(blocks []json.RawMessage, typ string) bool {
 }
 
 func (f *fitter) history(model string) error {
+	if _, typ := f.thinking(); historyNeedsNoFit(f.m["messages"], model, typ, thinkingOn(f.m["thinking"])) {
+		return nil
+	}
+	return f.fitHistory(model)
+}
+
+func (f *fitter) fitHistory(model string) error {
 	var raw []json.RawMessage
 	if rawjson.Unmarshal(f.m["messages"], &raw) != nil || len(raw) == 0 {
 		return nil
