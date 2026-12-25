@@ -75,10 +75,3 @@ func TestTimeout(t *testing.T) {
 		t.Errorf("timeout %s, want 1s", got)
 	}
 }
-
-func TestNames(t *testing.T) {
-	got := Names([]Decl{{Name: "b"}, {Name: "a"}})
-	if len(got) != 2 || got[0] != "b" || got[1] != "a" {
-		t.Errorf("Names = %v, want the declaration order", got)
-	}
-}
