@@ -157,7 +157,9 @@ func TestGzipBodyRefusedIsSentPlainFromThenOn(t *testing.T) {
 
 func TestGzipBodyTimeoutsCoverEachSendOnItsOwn(t *testing.T) {
 	const limit, answer = 500 * time.Millisecond, 300 * time.Millisecond
+	sends := make(chan string, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sends <- r.Header.Get("Content-Encoding")
 		_, _ = io.Copy(io.Discard, r.Body)
 		time.Sleep(answer)
 		if r.Header.Get("Content-Encoding") != "" {
@@ -168,6 +170,9 @@ func TestGzipBodyTimeoutsCoverEachSendOnItsOwn(t *testing.T) {
 	ctx := callCtx("acct", true, &protocol.Timeouts{HeaderMS: msPtr(limit.Milliseconds())})
 	if status := sendBody(t, NewClient(), WithGzipBody(ctx), srv.URL, jsonOfSize(100<<10), nil); status != http.StatusOK {
 		t.Fatalf("status %d", status)
+	}
+	if first, second, more := <-sends, <-sends, len(sends); first != "gzip" || second != "" || more != 0 {
+		t.Fatalf("sent with Content-Encoding %q, then %q, then %d more times; want gzip, then plain", first, second, more)
 	}
 }
 
