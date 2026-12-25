@@ -5,3 +5,6 @@ rules:
     ignore:
       - release.yml:276
       - coding-tools-pack.yml:101
+  adhoc-packages:
+    ignore:
+      - newest-tools.yml:60
