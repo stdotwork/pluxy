@@ -1,9 +1,12 @@
 package openairesponses
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -381,16 +384,53 @@ func opaque(it outputItem) *llm.Opaque {
 	return &llm.Opaque{Format: format, Data: it.EncryptedContent}
 }
 
-func kindOf(it outputItem) string {
+func startOf(it outputItem) (llm.ItemStart, bool) {
 	switch it.Type {
 	case "message":
-		return llm.ItemMessage
+		return llm.ItemStart{Kind: llm.ItemMessage}, true
 	case "reasoning":
-		return llm.ItemReasoning
+		return llm.ItemStart{Kind: llm.ItemReasoning}, true
 	case "function_call":
-		return llm.ItemToolCall
+		return llm.ItemStart{Kind: llm.ItemToolCall, CallID: it.CallID, Name: it.Name}, it.CallID != "" && it.Name != ""
 	}
-	return ""
+	return llm.ItemStart{}, false
+}
+
+var deltaTypes = map[string]string{
+	llm.ItemMessage:   llm.EventTextDelta,
+	llm.ItemReasoning: llm.EventReasoningDelta,
+	llm.ItemToolCall:  llm.EventToolInputDelta,
+}
+
+func wholeText(it outputItem) string {
+	var text strings.Builder
+	switch it.Type {
+	case "message":
+		for _, c := range it.Content {
+			if c.Type == "output_text" {
+				text.WriteString(c.Text)
+			}
+		}
+	case "reasoning":
+		for _, s := range it.Summary {
+			text.WriteString(s.Text)
+		}
+	case "function_call":
+		return it.Arguments
+	}
+	return text.String()
+}
+
+func wholeItem(out []llm.Event, index int, start llm.ItemStart, it outputItem, cites *llm.CiteBudget) []llm.Event {
+	out = append(out, llm.Event{Type: llm.EventItemStart, Index: index, Item: &start})
+	if text := wholeText(it); text != "" {
+		out = append(out, llm.Event{Type: deltaTypes[start.Kind], Index: index, Delta: text})
+	}
+	end := llm.Event{Type: llm.EventItemEnd, Index: index, Opaque: opaque(it)}
+	if start.Kind == llm.ItemMessage {
+		end.Citations = extractContentCitations(it.Content, cites)
+	}
+	return append(out, end)
 }
 
 func finishOf(r response) llm.Finish {
@@ -453,7 +493,9 @@ type StreamDecoder struct {
 	pending      []llm.Event
 	done         bool
 	next         int
-	items        map[int]int
+	items        map[int]*openItem
+	seen         map[string]bool
+	calls        bool
 	textParts    map[int][]int
 	annRaws      map[int][]partAnnotation
 	sources      []llm.Source
@@ -475,7 +517,8 @@ type StreamDecoder struct {
 
 func NewStreamDecoder() *StreamDecoder {
 	return &StreamDecoder{
-		items:        map[int]int{},
+		items:        map[int]*openItem{},
+		seen:         map[string]bool{},
 		textParts:    map[int][]int{},
 		annRaws:      map[int][]partAnnotation{},
 		seenSrc:      map[string]bool{},
@@ -486,6 +529,62 @@ func NewStreamDecoder() *StreamDecoder {
 		codeOverKeys: map[string]bool{},
 		seenMedia:    map[string]bool{},
 	}
+}
+
+type openItem struct {
+	index int
+	start llm.ItemStart
+	added string
+	sent  int
+	hash  maphash.Hash
+}
+
+func (o *openItem) delta(text string) llm.Event {
+	o.sent += len(text)
+	_, _ = o.hash.WriteString(text)
+	return llm.Event{Type: deltaTypes[o.start.Kind], Index: o.index, Delta: text}
+}
+
+func (o *openItem) sendRest(out []llm.Event, finished outputItem) []llm.Event {
+	whole := o.added
+	if start, ok := startOf(finished); ok && start == o.start {
+		whole = cmp.Or(wholeText(finished), whole)
+	}
+	if len(whole) < o.sent || maphash.String(o.hash.Seed(), whole[:o.sent]) != o.hash.Sum64() {
+		return out
+	}
+	rest := whole[o.sent:]
+	if strings.TrimSpace(rest) == "" {
+		return out
+	}
+	return append(out, o.delta(rest))
+}
+
+func itemKey(raw json.RawMessage, outputIndex int) string {
+	var it struct {
+		ID     string `json:"id"`
+		CallID string `json:"call_id"`
+	}
+	_ = json.Unmarshal(raw, &it)
+	return cmp.Or(it.CallID, it.ID, fmt.Sprintf("#%d", outputIndex))
+}
+
+func (d *StreamDecoder) take(start llm.ItemStart, key string) int {
+	d.seen[key] = true
+	d.calls = d.calls || start.Kind == llm.ItemToolCall
+	d.next++
+	return d.next - 1
+}
+
+func (d *StreamDecoder) whole(out []llm.Event, raw json.RawMessage, outputIndex int) []llm.Event {
+	var it outputItem
+	_ = json.Unmarshal(raw, &it)
+	start, ok := startOf(it)
+	key := itemKey(raw, outputIndex)
+	if !ok || d.seen[key] {
+		return out
+	}
+	return wholeItem(out, d.take(start, key), start, it, &d.cites)
 }
 
 func (d *StreamDecoder) Losses() []llm.Loss {
@@ -540,24 +639,21 @@ func (d *StreamDecoder) releaseItem(idx int) {
 }
 
 func (d *StreamDecoder) closeAll(out []llm.Event, final []json.RawMessage) []llm.Event {
-	type openItem struct{ output, idx int }
-	open := make([]openItem, 0, len(d.items))
-	for o, idx := range d.items {
-		open = append(open, openItem{o, idx})
-	}
-	slices.SortFunc(open, func(a, b openItem) int { return a.idx - b.idx })
-	for _, o := range open {
-		end := llm.Event{Type: llm.EventItemEnd, Index: o.idx}
+	open := slices.SortedFunc(maps.Keys(d.items), func(a, b int) int { return d.items[a].index - d.items[b].index })
+	for _, output := range open {
+		o := d.items[output]
+		end := llm.Event{Type: llm.EventItemEnd, Index: o.index}
 		var it outputItem
-		if o.output < len(final) {
-			_ = json.Unmarshal(final[o.output], &it)
+		if output >= 0 && output < len(final) {
+			_ = json.Unmarshal(final[output], &it)
 		}
+		out = o.sendRest(out, it)
 		if it.Type == "message" {
-			end.Citations = d.messageCitations(o.idx, &it)
+			end.Citations = d.messageCitations(o.index, &it)
 		} else if it.Type == "" {
-			end.Citations = d.messageCitations(o.idx, nil)
+			end.Citations = d.messageCitations(o.index, nil)
 		} else {
-			d.releaseItem(o.idx)
+			d.releaseItem(o.index)
 		}
 		out = append(out, end)
 	}
@@ -621,48 +717,63 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 	case "response.output_item.added":
 		var it outputItem
 		_ = json.Unmarshal(ev.Item, &it)
-		kind := kindOf(it)
-		if kind == "" || (kind == llm.ItemToolCall && (it.CallID == "" || it.Name == "")) {
+		start, ok := startOf(it)
+		if !ok {
 			return native(), nil
 		}
 		if _, open := d.items[ev.OutputIndex]; open {
 			return nil, malformed("upstream opened output item twice", data)
 		}
-		idx := d.next
-		d.next++
-		d.items[ev.OutputIndex] = idx
-		start := llm.ItemStart{Kind: kind}
-		if kind == llm.ItemToolCall {
-			start.CallID, start.Name = it.CallID, it.Name
-		}
-		return append(out, llm.Event{Type: llm.EventItemStart, Index: idx, Item: &start, Raw: raw}), nil
-	case "response.output_text.delta", "response.reasoning_summary_text.delta", "response.reasoning_text.delta", "response.function_call_arguments.delta":
-		idx, open := d.items[ev.OutputIndex]
+		o := &openItem{index: d.take(start, itemKey(ev.Item, ev.OutputIndex)), start: start, added: wholeText(it)}
+		d.items[ev.OutputIndex] = o
+		return append(out, llm.Event{Type: llm.EventItemStart, Index: o.index, Item: &start, Raw: raw}), nil
+	case "response.output_text.delta", "response.reasoning_summary_text.delta", "response.reasoning_text.delta", "response.function_call_arguments.delta",
+		"response.output_text.done", "response.reasoning_summary_text.done", "response.reasoning_text.done", "response.function_call_arguments.done":
+		o, open := d.items[ev.OutputIndex]
 		if !open {
 			return native(), nil
 		}
-		if ev.Type == "response.output_text.delta" && ev.ContentIndex >= 0 && ev.ContentIndex < maxContentParts {
-			parts := d.textParts[idx]
+		content, done := strings.CutSuffix(ev.Type, ".done")
+		kind := map[string]string{
+			"response.output_text":             llm.ItemMessage,
+			"response.reasoning_summary_text":  llm.ItemReasoning,
+			"response.reasoning_text":          llm.ItemReasoning,
+			"response.function_call_arguments": llm.ItemToolCall,
+		}[strings.TrimSuffix(content, ".delta")]
+		text := ev.Delta
+		if done {
+			var whole struct {
+				Text      string `json:"text"`
+				Arguments string `json:"arguments"`
+			}
+			_ = json.Unmarshal(data, &whole)
+			text = whole.Text + whole.Arguments
+			if text == "" || o.sent > 0 || kind != o.start.Kind {
+				return native(), nil
+			}
+		}
+		if kind == llm.ItemMessage && ev.ContentIndex >= 0 && ev.ContentIndex < maxContentParts {
+			parts := d.textParts[o.index]
 			for len(parts) <= ev.ContentIndex {
 				parts = append(parts, 0)
 			}
-			parts[ev.ContentIndex] += utf8.RuneCountInString(ev.Delta)
-			d.textParts[idx] = parts
+			parts[ev.ContentIndex] += utf8.RuneCountInString(text)
+			d.textParts[o.index] = parts
 		}
-		t := map[string]string{
-			"response.output_text.delta":             llm.EventTextDelta,
-			"response.reasoning_summary_text.delta":  llm.EventReasoningDelta,
-			"response.reasoning_text.delta":          llm.EventReasoningDelta,
-			"response.function_call_arguments.delta": llm.EventToolInputDelta,
-		}[ev.Type]
-		return append(out, llm.Event{Type: t, Index: idx, Delta: ev.Delta, Raw: raw}), nil
+		delta := o.delta(text)
+		if done {
+			out = append(out, delta)
+			return native(), nil
+		}
+		delta.Type, delta.Raw = deltaTypes[kind], raw
+		return append(out, delta), nil
 	case "response.output_text.annotation.added":
-		if idx, open := d.items[ev.OutputIndex]; open && len(ev.Annotation) > 0 {
+		if o, open := d.items[ev.OutputIndex]; open && len(ev.Annotation) > 0 {
 			if d.annRawSize+len(ev.Annotation) > llm.MaxCitationBytes {
 				d.cites.LeftOut()
 			} else {
 				d.annRawSize += len(ev.Annotation)
-				d.annRaws[idx] = append(d.annRaws[idx], partAnnotation{append(json.RawMessage(nil), ev.Annotation...), ev.ContentIndex})
+				d.annRaws[o.index] = append(d.annRaws[o.index], partAnnotation{append(json.RawMessage(nil), ev.Annotation...), ev.ContentIndex})
 			}
 		}
 		return native(), nil
@@ -695,8 +806,9 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		}
 		return native(), nil
 	case "response.output_item.done":
-		idx, open := d.items[ev.OutputIndex]
+		o, open := d.items[ev.OutputIndex]
 		if !open {
+			out = d.whole(out, ev.Item, ev.OutputIndex)
 			d.sources = extractWebSearchCallSources(ev.Item, d.seenSrc, d.sources, &d.cites)
 			addWebSearchCallQueries(ev.Item, &d.queries, &d.cites)
 			fallback := ""
@@ -735,16 +847,22 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		delete(d.items, ev.OutputIndex)
 		var it outputItem
 		_ = json.Unmarshal(ev.Item, &it)
-		end := llm.Event{Type: llm.EventItemEnd, Index: idx, Opaque: opaque(it), Raw: raw}
+		out = o.sendRest(out, it)
+		end := llm.Event{Type: llm.EventItemEnd, Index: o.index, Opaque: opaque(it), Raw: raw}
 		if it.Type == "message" {
-			end.Citations = d.messageCitations(idx, &it)
+			end.Citations = d.messageCitations(o.index, &it)
 		} else {
-			d.releaseItem(idx)
+			d.releaseItem(o.index)
 		}
 		return append(out, end), nil
 	case "response.completed", "response.incomplete":
 		d.done = true
 		out = d.closeAll(out, r.Output)
+		if d.next == 0 {
+			for i, itemRaw := range r.Output {
+				out = d.whole(out, itemRaw, i)
+			}
+		}
 		for i, itemRaw := range r.Output {
 			d.sources = extractWebSearchCallSources(itemRaw, d.seenSrc, d.sources, &d.cites)
 			addWebSearchCallQueries(itemRaw, &d.queries, &d.cites)
@@ -772,6 +890,9 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 			}
 		}
 		f := finishOf(r)
+		if d.calls && f.Reason == llm.FinishStop {
+			f.Reason = llm.FinishToolCalls
+		}
 		if len(d.codeUnread) > 0 {
 			d.codeExecs.LeaveOut()
 		}
@@ -823,40 +944,16 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 	var codeExecs llm.CodeRuns
 	var losses []llm.Loss
 	mediaBytes := 0
-	add := func(start llm.ItemStart, deltaType, delta string, o *llm.Opaque, cits []llm.Citation) {
-		out = append(out, llm.Event{Type: llm.EventItemStart, Index: next, Item: &start})
-		if delta != "" {
-			out = append(out, llm.Event{Type: deltaType, Index: next, Delta: delta})
-		}
-		out = append(out, llm.Event{Type: llm.EventItemEnd, Index: next, Opaque: o, Citations: cits})
-		next++
-	}
 	for i, raw := range r.Output {
 		var it outputItem
 		if json.Unmarshal(raw, &it) != nil {
 			return nil, nil, malformed("upstream sent a malformed response", body)
 		}
-		switch kindOf(it) {
-		case llm.ItemMessage:
-			var text strings.Builder
-			for _, c := range it.Content {
-				if c.Type == "output_text" {
-					text.WriteString(c.Text)
-				}
-			}
-			add(llm.ItemStart{Kind: llm.ItemMessage}, llm.EventTextDelta, text.String(), nil, extractContentCitations(it.Content, &cites))
-		case llm.ItemReasoning:
-			var text strings.Builder
-			for _, s := range it.Summary {
-				text.WriteString(s.Text)
-			}
-			add(llm.ItemStart{Kind: llm.ItemReasoning}, llm.EventReasoningDelta, text.String(), opaque(it), nil)
-		case llm.ItemToolCall:
-			if it.CallID == "" || it.Name == "" {
-				out = append(out, llm.Event{Type: llm.EventNative, Raw: raw})
-				continue
-			}
-			add(llm.ItemStart{Kind: llm.ItemToolCall, CallID: it.CallID, Name: it.Name}, llm.EventToolInputDelta, it.Arguments, nil, nil)
+		start, ok := startOf(it)
+		switch {
+		case ok:
+			out = wholeItem(out, next, start, it, &cites)
+			next++
 		default:
 			sources = extractWebSearchCallSources(raw, seenSrc, sources, &cites)
 			addWebSearchCallQueries(raw, &queries, &cites)
