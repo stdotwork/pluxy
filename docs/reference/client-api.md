@@ -19,6 +19,9 @@ Two routes take a key of their own: [`GET /v0/quota`](#quota-for-outside-tools) 
 
 ## Endpoints
 
+A request body may be compressed with gzip or zstd, named in `Content-Encoding`. The size limit counts
+it decompressed.
+
 | Route | What it serves |
 | --- | --- |
 | `POST /v1/chat/completions`, `/v1/completions` | OpenAI Chat Completions |
