@@ -573,3 +573,40 @@ func TestAgentToolsOfAPortZeroCoreFollowOnceItsAddressIsKnown(t *testing.T) {
 		t.Errorf("the entry after the address was known:\n%s", got)
 	}
 }
+
+func TestClaudeCodesUserFileMayBeLarge(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startAgentToolsCore(t, servingCore)
+	installClientTools(t, h)
+	user := filepath.Join(home, ".claude", ".claude.json")
+	grow := func(s string) string {
+		return strings.Replace(s, "\"numStartups\": 3", "\"numStartups\": 3,\n  \"more\": \""+strings.Repeat("y", 1<<20)+"\"", 1)
+	}
+	original := "{\n  \"numStartups\": 3,\n  \"history\": \"" + strings.Repeat("x", 2<<20) + "\"\n}\n"
+	writeTestFile(t, user, original)
+	for _, when := range []string{"at first", "again"} {
+		if code, r, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK || r.AgentToolsProblem != "" || r.Client.AgentTools != management.AgentToolsOn {
+			t.Fatalf("connect %s = %d %.400s", when, code, body)
+		}
+	}
+	if got := readFileOr(user); !strings.Contains(got, `"pluxy"`) {
+		t.Fatalf("connect did not add the server to a file of %d bytes", len(got))
+	}
+	if code, r, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusOK || r.AgentToolsProblem != "" {
+		t.Fatalf("disconnect = %d %.400s", code, body)
+	}
+	if got := readFileOr(user); got != original {
+		t.Fatalf("the file after the disconnect has %d bytes, want the %d it had", len(got), len(original))
+	}
+
+	if code, _, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("connect = %d %.400s", code, body)
+	}
+	writeTestFile(t, user, grow(readFileOr(user)))
+	if code, r, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusOK || r.AgentToolsProblem != "" {
+		t.Fatalf("disconnect after it grew = %d %.400s", code, body)
+	}
+	if got := readFileOr(user); got != grow(original) {
+		t.Fatalf("the file that grew has %d bytes after the disconnect, want %d", len(got), len(grow(original)))
+	}
+}

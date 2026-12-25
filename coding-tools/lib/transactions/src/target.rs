@@ -11,7 +11,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-pub const MAX_FILE: usize = 256 << 10;
+pub const MAX_FILE: usize = 4 << 20;
 
 const IN_USE_PAUSES_MS: [u64; 7] = [25, 50, 100, 200, 400, 600, 625];
 
@@ -785,9 +785,9 @@ impl Target {
             .map_err(|e| io(&format!("{}", at.display()), e))?;
         if bytes.len() > MAX_FILE {
             return Err(Error::invalid_request(format!(
-                "{} is larger than {} KiB",
+                "{} is larger than {} MiB",
                 at.display(),
-                MAX_FILE >> 10
+                MAX_FILE >> 20
             )));
         }
         Ok((Some(Id::of(&m)?), Some(bytes)))
@@ -921,9 +921,9 @@ impl Target {
         };
         if bytes.len() > MAX_FILE {
             return Err(before(Error::invalid_request(format!(
-                "the new {} is larger than {} KiB",
+                "the new {} is larger than {} MiB",
                 at.display(),
-                MAX_FILE >> 10
+                MAX_FILE >> 20
             ))));
         }
         let tmp = PathBuf::from(format!(

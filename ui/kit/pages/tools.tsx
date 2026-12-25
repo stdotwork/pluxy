@@ -686,7 +686,7 @@ export function ConnectButtons(props: {
   const [running, setRunning] = useState<"connect" | "disconnect">();
   const action = useAction(() => {
     const r = reply.current;
-    const toolsProblem = verb.current === "connect" ? r?.agent_tools_problem : undefined;
+    const toolsProblem = r?.agent_tools_problem;
     props.onDone({
       tone: toolsProblem ? "warn" : "ok",
       text:
@@ -695,7 +695,10 @@ export function ConnectButtons(props: {
               connectedText(tool, r),
               ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem))] : []),
             ].join(" ")
-          : disconnectedText(r),
+          : [
+              disconnectedText(r),
+              ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem), "disconnect")] : []),
+            ].join(" "),
       verb: verb.current,
     });
     props.onChanged();

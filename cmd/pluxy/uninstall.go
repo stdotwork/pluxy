@@ -18,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/core"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/network"
+	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/selfupdate"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/service"
@@ -119,6 +120,7 @@ type uninstaller struct {
 	keepData bool
 	report   uninstallReport
 
+	addonsInUse    []string
 	install        *selfupdate.Receipt
 	installErr     error
 	programRemoved bool
@@ -374,10 +376,17 @@ func (u *uninstaller) disconnect(tools []management.SetupClient) error {
 	for _, t := range tools {
 		name := cmpOr(t.Name, t.ID)
 		r, err := u.client.DisconnectClient(u.x.ctx, t.ID)
+		if err != nil && u.onlyAgentTools(t.ID) {
+			u.keptAgentTools(t.ID, name, err.Error())
+			continue
+		}
 		if err != nil {
 			u.failed("the settings of "+name, err)
 			failed = append(failed, name)
 			continue
+		}
+		if r.AgentToolsProblem != "" {
+			u.keptAgentTools(t.ID, name, r.AgentToolsProblem)
 		}
 		if len(r.Files) == 0 {
 			u.did("Disconnected %s: the files pluxy changed are gone, so there was nothing to put back", name)
@@ -397,6 +406,22 @@ func (u *uninstaller) disconnect(tools []management.SetupClient) error {
 		return fmt.Errorf("pluxy could not put back the settings of %s, so it removed nothing more. Fix what is named above (pluxy tool disconnect <tool> says more), then run pluxy uninstall again", strings.Join(failed, " and "))
 	}
 	return nil
+}
+
+func (u *uninstaller) onlyAgentTools(tool string) bool {
+	var rec struct {
+		Only bool `json:"agent_tools_only"`
+	}
+	b, err := private.ReadFile(filepath.Join(core.StateDir(u.config), "tools", tool+".json"))
+	return err == nil && json.Unmarshal(b, &rec) == nil && rec.Only
+}
+
+func (u *uninstaller) keptAgentTools(tool, name, why string) {
+	if !u.keepData {
+		why += " (the only way once pluxy is gone)"
+	}
+	u.kept("pluxy's agent tools in "+name, why)
+	u.addonsInUse = append(u.addonsInUse, core.ClientAddon(tool))
 }
 
 func (u *uninstaller) unshareOne(sh core.Share) error {
@@ -458,6 +483,12 @@ func (u *uninstaller) removeExtensions() {
 		}
 	}
 	for _, p := range pkgs {
+		if slices.Contains(u.addonsInUse, p.ID) {
+			if u.keepData {
+				u.kept("the extension "+p.ID, "it is what takes those agent tools out")
+			}
+			continue
+		}
 		if _, err := u.client.Call(u.x.ctx, http.MethodDelete, "/packages/"+p.ID, nil, nil, nil); err != nil {
 			u.failed("the extension "+p.ID, err)
 			continue

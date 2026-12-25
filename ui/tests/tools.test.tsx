@@ -1608,6 +1608,27 @@ test("Connect again on a tool pluxy connected sends nothing about agent tools, s
   expect(w.calls.find((c) => c.path.endsWith("/connect"))?.body).toEqual({ label: "Claude Code" });
 });
 
+test("a disconnect whose agent tools could not be taken out says why", async () => {
+  const w = world({
+    clients: [connectedClaude(true)],
+    connect: () => ({
+      status: 200,
+      body: {
+        client: { ...CAN, agent_tools: "on" },
+        files: [{ path: "~/.claude/settings.json", change: "merged" }],
+        agent_tools_problem: "~/.claude.json is larger than 4 MiB",
+      },
+    }),
+  });
+  const m = await w.mount(<ToolsPage />);
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Disconnect"));
+  const note = withPart(rowOf(m.root, "Claude Code"), "tool-note")[0] as FakeNode;
+  expect(note.textContent).toContain(
+    "kept the changes made since. Its agent tools could not be taken out: ~/.claude.json is larger than 4 MiB",
+  );
+  expect(attribute(all(note, "p")[0] as FakeNode, "data-tone")).toBe("warn");
+});
+
 test("a connect whose agent tools could not be added says why, and the line stays", async () => {
   jest.useFakeTimers();
   const fresh = { ...CAN, agent_tools: "off" as const };

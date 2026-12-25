@@ -16,9 +16,11 @@ const t = strings("agentTools", {
   failedOn: "Could not turn on agent tools for {tool}. {reason}",
   failedOff: "Could not turn off agent tools for {tool}. {reason}",
   problem: "Its agent tools could not be added: {reason}",
+  left: "Its agent tools could not be taken out: {reason}",
 });
 
-export const agentToolsProblemText = (reason: string) => t("problem", { reason });
+export const agentToolsProblemText = (reason: string, after: "connect" | "disconnect" = "connect") =>
+  t(after === "connect" ? "problem" : "left", { reason });
 
 export interface AgentToolsChoice {
   wanted(id: string): boolean;

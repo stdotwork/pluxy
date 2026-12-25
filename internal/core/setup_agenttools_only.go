@@ -81,6 +81,10 @@ func (c *Core) dropAgentToolsOnly(ctx context.Context, id, name, home string, re
 			return nil, err
 		}
 		if files, err = c.clearAgentTools(ctx, prog, name); err != nil {
+			var refused *editError
+			if errors.As(err, &refused) {
+				return nil, &editError{refused.status, refused.code, agentToolsLeft(id, home, rec.AgentTools, err)}
+			}
 			return nil, err
 		}
 	}
