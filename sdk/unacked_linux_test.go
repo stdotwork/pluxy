@@ -108,7 +108,19 @@ func newFarSide(t *testing.T) *farSide {
 	}
 	f.must(t, "addr add "+farAddr+"/24 dev far")
 	f.must(t, "link set far up")
+	f.acceptWithoutARouteBack(t)
 	return f
+}
+
+func (f *farSide) acceptWithoutARouteBack(t *testing.T) {
+	t.Helper()
+	for _, dev := range []string{"all", "far"} {
+		var err error
+		f.do(func() { err = os.WriteFile("/proc/sys/net/ipv4/conf/"+dev+"/rp_filter", []byte("0"), 0o644) })
+		if err != nil {
+			t.Skip(err)
+		}
+	}
 }
 
 func (f *farSide) do(fn func()) {
