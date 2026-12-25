@@ -34,7 +34,6 @@ async function table(events: UsageEvent[], more: { expanded?: number; priced?: b
   const tree = (events: UsageEvent[]) => (
     <RequestsTable
       days={dayRuns(events, NOW)}
-      running={[]}
       names={{ account: (id) => id }}
       priced={more.priced ?? true}
       isExpanded={(run) => run.key === more.expanded}

@@ -264,7 +264,7 @@ export function Slot(props: {
       )}
       {home && offers.length > 0 && <ul class="slot-suggestions">{suggestions}</ul>}
       {offers.length > 0 && (
-        <a class="slot-more" href={`#/extensions?slot=${encodeURIComponent(props.slot)}`}>
+        <a class="slot-more" href={`#/extensions?show=available&slot=${encodeURIComponent(props.slot)}`}>
           {more > 0 ? t("moreCount", { count: more }) : t("more")}
           <Icon name="chevron" size={12} />
         </a>

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import type { UsageGroup, UsageSummary } from "../kit/api/usage";
 import type { UsageEvent } from "../kit/api/usageEvents";
+import { causesOf } from "../kit/pages/requestCauses";
 import { costTile } from "../kit/pages/requestPane";
-import { reasonCounts } from "../kit/pages/requests";
 import { remainderOf } from "../kit/pages/usageBreakdown";
 import { exactMoney, money, priceLine, priceText, requestCost } from "../kit/parts/cost";
 import { failureGroupCodes, failureGroupOf, failureReason, failureWord } from "../kit/states";
@@ -76,7 +76,7 @@ test("failure reasons group error codes the way their words do, and count each g
   );
   expect(failureWord(failed("pkg_custom", { status: 418 }))).toBe("Failed 418");
   expect(
-    reasonCounts([
+    causesOf([
       failed("rate_limit"),
       failed("auth"),
       failed("permission"),
@@ -84,7 +84,7 @@ test("failure reasons group error codes the way their words do, and count each g
       failed("rate_limit"),
       failed("pkg_custom"),
       { ...failed("quota"), failed: false },
-    ]),
+    ]).map(({ group, count }) => ({ group, count })),
   ).toEqual([
     { group: "rate_limit", count: 3 },
     { group: "auth", count: 2 },

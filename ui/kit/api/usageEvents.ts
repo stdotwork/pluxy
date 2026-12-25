@@ -97,7 +97,8 @@ export type UsageFilters = Partial<
     | "key_id"
     | "device"
     | "failed"
-    | "error_code",
+    | "error_code"
+    | "min_wait_ms",
     string
   >
 >;

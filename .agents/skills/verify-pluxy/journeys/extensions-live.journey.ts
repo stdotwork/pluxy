@@ -11,12 +11,9 @@ export default async function (j: Journey) {
   await step("sign-in", () => signIn(j));
   await mainNav(page).getByRole("link", { name: "Extensions", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Extensions" })).toBeVisible();
-  const tab = (name: string) => page.getByRole("tab", { name: new RegExp(`^${name}`) });
-  const installed = page.getByRole("region", { name: /^Installed/ });
-  const row = (title: string) =>
-    installed.getByRole("listitem").filter({ has: page.getByRole("link", { name: new RegExp(`^${title} test`) }) });
-  const beta = row("Beta");
-  const alpha = row("Alpha");
+  const row = (id: string) => page.locator(`[data-part="ext-row"][data-package="${id}"]:not([data-state="available"])`);
+  const beta = row("test/beta");
+  const alpha = row("test/alpha");
   const sidebarPages = mainNav(page).getByRole("group", { name: "From extensions" });
   await expect(beta).toContainText("Turned off");
 
@@ -49,14 +46,12 @@ export default async function (j: Journey) {
   await step("cli-remove-beta", async () => {
     pluxy("ext", "remove", "test/beta");
     await expect(beta).toHaveCount(0);
-    await tab("Add more").click();
     await expect(page.getByRole("button", { name: "Install Beta" })).toBeVisible();
   });
   await step("api-install-beta", async () => {
     const r = await core.mgmt("POST", "/packages", { id: "test/beta", registry, enable: true });
     expect(r.status).toBe(200);
     await expect(page.getByRole("button", { name: "Install Beta" })).toHaveCount(0);
-    await tab("Installed").click();
     await expect(beta).toBeVisible();
     await expect(beta).not.toContainText("Turned off");
   });
