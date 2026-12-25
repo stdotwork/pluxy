@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bufio"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -342,4 +343,62 @@ func TestCoreStartedAtStartAndAfterAReload(t *testing.T) {
 	if reloaded.Version != started.Version || reloaded.Revision != 2 || reloaded.Reason != "reload" {
 		t.Fatalf("event after the reload = %+v", reloaded)
 	}
+}
+
+func openEventStream(t *testing.T, base, forwardedFor string) <-chan string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+management.Prefix+"/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer mgmt-key")
+	if forwardedFor != "" {
+		req.Header.Set("X-Forwarded-For", forwardedFor)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /events forwarded for %q = %d", forwardedFor, resp.StatusCode)
+	}
+	types := make(chan string, 16)
+	go func() {
+		defer close(types)
+		for sc := bufio.NewScanner(resp.Body); sc.Scan(); {
+			if typ, ok := strings.CutPrefix(sc.Text(), "event: "); ok {
+				types <- typ
+			}
+		}
+	}()
+	expectNext(t, types, management.EventReady)
+	return types
+}
+
+func expectNext(t *testing.T, types <-chan string, want string) {
+	t.Helper()
+	select {
+	case got := <-types:
+		if got != want {
+			t.Fatalf("next on the event stream: %q, want %q", got, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("nothing on the event stream, want %q", want)
+	}
+}
+
+func TestTurningRemoteManagementOffEndsOnlyTheStreamsOfOtherComputers(t *testing.T) {
+	h, _ := startManagementCore(t, strings.Replace(managementTestConfig, `{`, `{"management_allow_remote":true,`, 1))
+	core := httptest.NewServer(h)
+	t.Cleanup(core.Close)
+	here := openEventStream(t, core.URL, "")
+	elsewhere := openEventStream(t, core.URL, "198.51.100.9")
+
+	if rec := manageCall(t, h, http.MethodPatch, "/settings", `{"management_allow_remote": false}`); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH /settings = %d %s", rec.Code, rec.Body)
+	}
+	const ended = ""
+	expectNext(t, elsewhere, ended)
+	expectNext(t, here, management.EventConfigChanged)
 }
