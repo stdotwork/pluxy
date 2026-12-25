@@ -502,6 +502,8 @@ type StreamWriter struct {
 	done       map[int]json.RawMessage
 	unindexed  []json.RawMessage
 	KeepOutput bool
+	// FailedEvents ends a failed stream with response.failed instead of error, which Codex ignores.
+	FailedEvents bool
 }
 
 func NewStreamWriter(w io.Writer, req llm.Request) *StreamWriter {
@@ -649,6 +651,11 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 	}
 	if ev.Type == llm.EventResponseStart {
 		s.native = ev.Response.Format == format && upstreamEvent(ev.Raw) != ""
+	}
+	if s.FailedEvents && ev.Type == llm.EventError && !s.ended && upstreamEvent(ev.Error.Raw) != "response.failed" {
+		s.failed = true
+		e := errorFields(ev.Error)
+		return s.Fail("", obj{"code": e["code"], "message": e["message"]})
 	}
 	if s.native {
 		raw := ev.Raw

@@ -923,7 +923,7 @@ export function RequestsPage() {
       />
       {!recordOff && lost > 0 && (
         <Notice tone="warn">
-          {t("lost", { count: lost })} <a href="#/settings/logging/log">{t("logs")}</a>
+          {t("lost", { count: lost })} <a href="#/logs">{t("logs")}</a>
         </Notice>
       )}
       {saved.notice}

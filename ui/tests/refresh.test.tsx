@@ -4,7 +4,7 @@ import type { UsageEvent } from "../kit/api/usageEvents";
 import { refreshesPage } from "../kit/commands";
 import { withOlder } from "../kit/pages/requests";
 import { createRefreshHub, REFRESH_DONE_SHOWS_MS, REFRESH_WAIT_MS, type RefreshHub } from "../kit/refresh";
-import { RefreshControl, STAMP_AFTER_MS } from "../kit/refreshControl";
+import { RefreshControl } from "../kit/refreshControl";
 import { all, type FakeNode, mountIn, restoreDom } from "./fakeDom";
 
 afterEach(() => {
@@ -115,7 +115,7 @@ test("a page can ask first, and the refresh waits for its answer", async () => {
   expect(reads).toBe(1);
 });
 
-test("the control shows the age of the oldest data, and only once it is old", async () => {
+test("the control says the page is live, paused, or how old its data is", async () => {
   const hub = offered();
   const now = Date.now();
   const older = {};
@@ -123,15 +123,29 @@ test("the control shows the age of the oldest data, and only once it is old", as
   hub.setSource(older, { what: "status", read: async () => true, at: now - 1000 });
   const m = await mountIn(<RefreshControl hub={hub} short={false} />);
   const stamp = () => all(m.root, "time").map((n) => n.textContent);
+  const state = () =>
+    all(m.root, "span")
+      .filter((n) => attribute(n, "data-part") === "refresh-state")
+      .map((n) => n.textContent);
   expect(all(m.root, "button").map((b) => b.textContent)).toEqual(["Refresh"]);
   expect(all(m.root, "button").map((b) => attribute(b, "aria-keyshortcuts"))).toEqual(["R"]);
-  expect(stamp()).toEqual([]);
+  expect(stamp()).toEqual(["Updated just now"]);
   await act(async () =>
-    hub.setSource(older, { what: "status", read: async () => true, at: now - 3 * STAMP_AFTER_MS }),
+    hub.setSource(older, { what: "status", read: async () => true, at: now - 6 * 60_000 }),
   );
   expect(stamp()).toEqual(["Updated 6m ago"]);
-  await act(async () => hub.dropSource(older));
+  await act(async () => hub.follow(older, true));
   expect(stamp()).toEqual([]);
+  expect(state()).toEqual(["Live"]);
+  await act(async () => hub.offer({ disabled: false, paused: "You are selecting." }));
+  expect(state()).toEqual(["Paused"]);
+  await act(async () => {
+    hub.offer({ disabled: false });
+    hub.follow(older, false);
+  });
+  expect(stamp()).toEqual(["Updated 6m ago"]);
+  await act(async () => hub.dropSource(older));
+  expect(stamp()).toEqual(["Updated just now"]);
 });
 
 test("R alone refreshes; R with a modifier is the browser's", () => {

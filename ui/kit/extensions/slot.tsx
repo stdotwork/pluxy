@@ -172,12 +172,16 @@ export function useSlot(slot: SlotId, context: PieceContext = {}) {
     loadedKey.current = key;
     reload();
   }, [key, reload]);
-  const followed = useCoreEvents(["pieces.changed"], (signal) => {
-    if (signal.kind === "resync") return loaded.reload();
-    const data: unknown = signal.event.data;
-    const slots = typeof data === "object" && data !== null && "slots" in data ? data.slots : undefined;
-    if (Array.isArray(slots) && slots.includes(slot)) loaded.reload();
-  });
+  const followed = useCoreEvents(
+    ["pieces.changed"],
+    (signal) => {
+      if (signal.kind === "resync") return loaded.reload();
+      const data: unknown = signal.event.data;
+      const slots = typeof data === "object" && data !== null && "slots" in data ? data.slots : undefined;
+      if (Array.isArray(slots) && slots.includes(slot)) loaded.reload();
+    },
+    false,
+  );
   const pieces = loaded.data?.pieces ?? [];
   usePoll(loaded.reload, pollMs(pieces, followed), !followed || pieces.some(polled));
   return loaded;

@@ -4,6 +4,7 @@ import { PageHeader } from "./base";
 import type { Crumb } from "./base/header";
 import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
+import { type PulseTarget, usePulse } from "./pulse";
 import { RefreshContext, type RefreshHub } from "./refresh";
 import { RefreshControl } from "./refreshControl";
 import { RefreshNotice } from "./refreshNotice";
@@ -354,6 +355,7 @@ export function AppFrame(props: {
   page: string;
   width?: PageWidth;
   refresh?: RefreshHub;
+  target?: PulseTarget;
   rootRef?: Ref<HTMLDivElement>;
   announced?: string;
   overlay?: ComponentChildren;
@@ -391,6 +393,7 @@ export function AppFrame(props: {
   const fitted = width === undefined ? undefined : clampWidth(width, viewport());
 
   const pane = useRef<HTMLElement>(null);
+  usePulse(pane, props.target, props.page);
   const shownPage = useRef(props.page);
   useLayoutEffect(() => {
     if (shownPage.current === props.page) return;

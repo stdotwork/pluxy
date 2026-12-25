@@ -1029,11 +1029,13 @@ describe("the page", () => {
       ],
       { packages: [{ id: claude, enabled: false }] },
     );
-    const band = parts(page.root, "needs-band")[0];
-    if (!band) throw new Error("no needs list");
-    expect(all(band, "li")).toHaveLength(1);
-    expect(band.textContent).toContain("Claude is not running2 accounts cannot serve until it does.a, b");
-    await page.click(button(band, "Turn on Claude"));
+    const shown = parts(page.root, "shared-problem");
+    expect(shown).toHaveLength(1);
+    expect(parts(page.root, "needs-band")).toHaveLength(0);
+    const [problem] = shown;
+    if (!problem) throw new Error("no shared problem");
+    expect(problem.textContent).toContain("Claude turned off2 accounts can't be used while it is off.");
+    await page.click(button(problem, "Turn on Claude"));
     expect(page.calls).toContain(`POST /packages/${claude}/enable`);
   });
 

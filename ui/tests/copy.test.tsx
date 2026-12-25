@@ -147,10 +147,10 @@ test("on a Mac the toast names Command-C", async () => {
 });
 
 test("a trace ID's copy button is the 24 px icon button only where it is asked for", () => {
-  const row = renderToString(<TraceId id="trace-1" href="#/settings/logging/failed/trace-1" />);
-  const pane = renderToString(<TraceId id="trace-1" href="#/settings/logging/failed/trace-1" compact />);
+  const row = renderToString(<TraceId id="trace-1" href="#/failed-requests/trace-1" />);
+  const pane = renderToString(<TraceId id="trace-1" href="#/failed-requests/trace-1" compact />);
   expect(row).toContain('aria-label="Copy trace ID trace-1"');
   expect(row).not.toContain("data-compact");
   expect(pane).toContain("data-compact");
-  expect(pane).toContain('href="#/settings/logging/failed/trace-1"');
+  expect(pane).toContain('href="#/failed-requests/trace-1"');
 });

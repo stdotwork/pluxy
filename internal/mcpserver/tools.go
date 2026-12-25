@@ -256,7 +256,7 @@ func (c *session) health(a management.Account) accountHealth {
 	if w := accountview.HealthWhy(a.Health); w != "-" {
 		h.Why = w
 	}
-	if f := accountview.HealthFix(a.ID, a.Extension, a.Health.Action); f != "-" {
+	if f := accountview.HealthFix(a.ID, a.Extension, a.Health); f != "-" {
 		h.Fix = f
 	}
 	switch {

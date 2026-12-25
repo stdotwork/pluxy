@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
 import { Button, clockText, LinkButton, Meter, PlanPill, StateChip } from "../base";
@@ -27,6 +28,7 @@ const t = strings("parts.accountLine", {
   fixFor: "{fix}: {name}",
   missed: "Not refreshed, read {time}",
   unread: "Could not read quota",
+  needsCheck: "pluxy can't vouch for it, so check it in Extensions before you install it.",
 });
 
 export const providerColour = (extension?: string) =>
@@ -57,6 +59,13 @@ export function useFix(done: () => unknown): RunFix {
       case "enableService":
         r = a.extension ? await api.setEnabled(a.extension, true) : undefined;
         break;
+      case "installService": {
+        if (!a.extension) return undefined;
+        const installed = await api.installFrom({ kind: "registry", id: a.extension });
+        if (installed.kind === "gate") return t("needsCheck");
+        r = installed.kind === "failed" ? installed.reply : undefined;
+        break;
+      }
       case "useForRequests":
         r = await api.setAccount(a.id, { quota_only: false });
         break;
@@ -217,18 +226,19 @@ export function plainLine(input: { requests?: number; billing?: Billing; windows
   return used ?? (input.windows === "failed" ? "" : t("notReadYet"));
 }
 
-export type LineBody = "windows" | "sentence" | "plain";
+export type LineBody = "windows" | "sentence" | "plain" | "none";
 
-export function lineBody(s: AccountStatus, windows: readonly LineWindow[]): LineBody {
+export function lineBody(s: AccountStatus, windows: readonly LineWindow[], saidAbove = false): LineBody {
   const read = windows.some((w) => w.member?.usedPercent !== undefined);
+  if (saidAbove) return read ? "windows" : "none";
   if (s.kind === "exhausted" && read) return "windows";
   if (s.sentence && SAID.has(s.group)) return "sentence";
   if (s.group === "serving" || s.group === "aside") return windows.length > 0 ? "windows" : "plain";
   return "sentence";
 }
 
-export const lineFix = (s: AccountStatus, body: LineBody): StatusFix | undefined =>
-  s.kind === "kept_aside" || (s.kind === "exhausted" && body === "windows") ? undefined : s.fix;
+export const lineFix = (s: AccountStatus, body: LineBody, saidAbove = false): StatusFix | undefined =>
+  saidAbove || s.kind === "kept_aside" || (s.kind === "exhausted" && body === "windows") ? undefined : s.fix;
 
 export interface LineSelect {
   checked: boolean;
@@ -276,8 +286,11 @@ export interface LineProps {
   requests?: number;
   now: number;
   quietFix?: boolean;
+  saidAbove?: boolean;
   run: RunFix;
   select?: LineSelect;
+  found?: ComponentChildren;
+  actions?: ComponentChildren;
 }
 
 export function LineBodyText(props: LineProps & { body: LineBody; ids: readonly string[]; note?: string }) {
@@ -299,24 +312,25 @@ export function LineBodyText(props: LineProps & { body: LineBody; ids: readonly 
               windows: props.windowsState,
             })}
         </span>
-      ) : (
+      ) : body === "sentence" ? (
         <StatusSentence status={props.status} ids={props.ids} />
-      )}
+      ) : null}
       <QuotaMissed miss={props.miss} now={now} ids={props.ids} />
       {a.moving && (
         <span class="al-moving" data-part="account-moving">
           {t(a.kind === "api_key" ? "movingKey" : "moving")}
         </span>
       )}
+      {props.found}
     </span>
   );
 }
 
-export function lineLook(props: Pick<LineProps, "account" | "status" | "windows" | "miss">) {
+export function lineLook(props: Pick<LineProps, "account" | "status" | "windows" | "miss" | "saidAbove">) {
   return {
     "data-group": props.status.group,
     "data-status": props.status.kind,
-    "data-body": lineBody(props.status, props.windows),
+    "data-body": lineBody(props.status, props.windows, props.saidAbove),
     "data-stale": props.miss ? "" : undefined,
     style: { "--b-colour": providerColour(props.account.extension) },
   };
@@ -326,8 +340,8 @@ export function LineCells(props: LineProps & { note?: string }) {
   const a = props.account;
   const s = props.status;
   const ids = [...accountIdentities(a), a.id];
-  const body = lineBody(s, props.windows);
-  const fix = lineFix(s, body);
+  const body = lineBody(s, props.windows, props.saidAbove);
+  const fix = lineFix(s, body, props.saidAbove);
   return (
     <>
       <span class="al-who">
@@ -342,6 +356,7 @@ export function LineCells(props: LineProps & { note?: string }) {
           <FixButton account={a} fix={fix} name={props.name} quiet={props.quietFix} run={props.run} />
         </span>
       )}
+      {props.actions}
     </>
   );
 }

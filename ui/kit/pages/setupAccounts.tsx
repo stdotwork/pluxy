@@ -63,7 +63,8 @@ const t = strings("setupAccounts", {
   aside: "Kept aside",
   apiKey: "API key, paid per use",
   subscription: "Subscription",
-  keptAside: "{provider} requests use your {serving}. A fallback in Routing can use this when they run out.",
+  keptAside:
+    "{provider} requests use your {serving}. A fallback in Accounts › Order & fallbacks can use this when they run out.",
   subscriptionsWord: "subscriptions",
   keysWord: "API keys",
   othersWord: "other accounts",

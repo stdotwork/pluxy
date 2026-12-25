@@ -437,7 +437,10 @@ export const TOKENS = {
   "color.code-key": { light: "color-mix(in srgb, var(--px-color-accent) 72%, var(--px-color-text))" },
   "color.code-string": { light: "color-mix(in srgb, var(--px-color-ok) 82%, var(--px-color-text))" },
   "color.code-number": { light: "color-mix(in srgb, var(--px-color-warning) 72%, var(--px-color-text))" },
-  "color.code-literal": { light: "color-mix(in srgb, var(--px-color-chart-6) 72%, var(--px-color-text))" },
+  "color.code-literal": {
+    light: "color-mix(in srgb, #a855f7 72%, var(--px-color-text))",
+    dark: "color-mix(in srgb, #b875f8 72%, var(--px-color-text))",
+  },
   "color.code-punctuation": { light: "var(--px-color-text-muted)" },
   "color.code-comment": { light: "var(--px-color-text-muted)" },
   "color.code-gutter": { light: "var(--px-color-text-muted)" },

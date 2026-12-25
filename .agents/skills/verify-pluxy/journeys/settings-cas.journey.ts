@@ -5,7 +5,7 @@ export default async function (j: Journey) {
   await step("sign-in", () => signIn(j));
   await finishSetupLater(page);
   await core.mgmt("PATCH", "/settings", { payload: {}, token_count_estimate: true });
-  await page.goto(`${core.base}/panel/#/settings/models`);
+  await page.goto(`${core.base}/panel/#/models`);
   await expect(page.getByRole("button", { name: "Add a rule" })).toBeVisible();
 
   let other: (() => Promise<unknown>) | undefined;

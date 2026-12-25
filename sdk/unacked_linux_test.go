@@ -27,9 +27,13 @@ import (
 
 const deadPathChild = "SDK_TEST_DEAD_PATH_CHILD"
 
-func TestRequestOnDeadPathFailsSoon(t *testing.T) {
+func TestRequestOnDeadPathFailsSoon(t *testing.T) { inOwnNetwork(t, requestsOnDeadPath) }
+
+func TestUnacknowledgedRequestIsSentOnceMore(t *testing.T) { inOwnNetwork(t, unacknowledgedRequests) }
+
+func inOwnNetwork(t *testing.T, test func(*testing.T)) {
 	if os.Getenv(deadPathChild) != "" {
-		requestsOnDeadPath(t)
+		test(t)
 		return
 	}
 	t.Parallel()
@@ -104,7 +108,19 @@ func newFarSide(t *testing.T) *farSide {
 	}
 	f.must(t, "addr add "+farAddr+"/24 dev far")
 	f.must(t, "link set far up")
+	f.acceptWithoutARouteBack(t)
 	return f
+}
+
+func (f *farSide) acceptWithoutARouteBack(t *testing.T) {
+	t.Helper()
+	for _, dev := range []string{"all", "far"} {
+		var err error
+		f.do(func() { err = os.WriteFile("/proc/sys/net/ipv4/conf/"+dev+"/rp_filter", []byte("0"), 0o644) })
+		if err != nil {
+			t.Skip(err)
+		}
+	}
 }
 
 func (f *farSide) do(fn func()) {
@@ -336,4 +352,220 @@ func requestsOnDeadPath(t *testing.T) {
 			t.Errorf("after the path came back: %v", err)
 		}
 	}
+}
+
+type pausedBody struct {
+	io.Reader
+	at    int
+	pause func()
+}
+
+func (b *pausedBody) Read(p []byte) (int, error) {
+	if b.at == 0 {
+		b.pause()
+	}
+	if b.at > 0 {
+		p = p[:min(len(p), b.at)]
+	}
+	n, err := b.Reader.Read(p)
+	b.at -= n
+	return n, err
+}
+
+type countingServer struct {
+	*httptest.Server
+	started, whole atomic.Int32
+	reset, hold    atomic.Bool
+	silent         atomic.Bool
+}
+
+func (f *farSide) serveCounting(t *testing.T, tls bool) *countingServer {
+	t.Helper()
+	var ln net.Listener
+	var err error
+	f.do(func() { ln, err = net.Listen("tcp", farAddr+":0") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &countingServer{}
+	s.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/warm" {
+			return
+		}
+		first := s.started.Add(1) == 1
+		if _, err := io.Copy(io.Discard, r.Body); err == nil {
+			s.whole.Add(1)
+		}
+		if first && s.hold.Load() || s.silent.Load() {
+			<-r.Context().Done()
+		}
+		if s.reset.Load() {
+			panic(http.ErrAbortHandler)
+		}
+	}))
+	s.Listener.Close()
+	s.Listener = ln
+	s.EnableHTTP2 = tls
+	if tls {
+		s.StartTLS()
+	} else {
+		s.Start()
+	}
+	t.Cleanup(s.CloseClientConnections)
+	return s
+}
+
+func unacknowledgedRequests(t *testing.T) {
+	unackedLimit = time.Second
+	shortResendLimits(t, 500*time.Millisecond, 500*time.Millisecond)
+	far := newFarSide(t)
+	cutRequests := func(change string) {
+		if err := ip("route " + change + " blackhole " + farAddr + "/32"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cutReplies := func(change string) { far.must(t, "route "+change+" blackhole "+nearAddr+"/32") }
+	const large = 1 << 20
+	for _, c := range []struct {
+		name           string
+		size           int
+		cut            func(change string)
+		staysDead      bool
+		resendFails    bool
+		resendSilent   bool
+		partlyAcked    bool
+		alreadyWaiting bool
+		answered       bool
+		retryable      bool
+		sends          int32
+		whole          int32
+	}{
+		{name: "requests lost", size: 5, cut: cutRequests, answered: true, sends: 1, whole: 1},
+		{name: "requests lost, large", size: large, cut: cutRequests, answered: true, sends: 1, whole: 1},
+		{name: "replies lost", size: 5, cut: cutReplies, answered: true, sends: 2, whole: 2},
+		{name: "replies lost, large", size: large, cut: cutReplies, answered: true, sends: 2, whole: 1},
+		{name: "no new connection", size: 5, cut: cutRequests, staysDead: true, retryable: true},
+		{name: "resend fails", size: 5, cut: cutRequests, resendFails: true, sends: 1, whole: 1},
+		{name: "resend gets no reply, replies lost", size: 5, cut: cutReplies, resendSilent: true, sends: 2, whole: 2},
+		{name: "partly acknowledged upload", size: large, cut: cutRequests, partlyAcked: true, retryable: true, sends: 1},
+		{name: "already with the server", size: 5, cut: cutRequests, alreadyWaiting: true, retryable: true, sends: 1, whole: 1},
+	} {
+		for _, http2 := range []bool{false, true} {
+			if c.alreadyWaiting && !http2 {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s, HTTP/2 %v", c.name, http2), func(t *testing.T) {
+				s := far.serveCounting(t, http2)
+				s.reset.Store(c.resendFails)
+				s.hold.Store(c.alreadyWaiting)
+				s.silent.Store(c.resendSilent)
+				var dials atomic.Int32
+				var restore sync.Once
+				mend := func() { restore.Do(func() { c.cut("del") }) }
+				client := NewClient(TuneTransport(func(tr *http.Transport) {
+					tr.TLSClientConfig = insecureTLS()
+					dial := tr.DialContext
+					tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+						if dials.Add(1) > 1 && !c.staysDead {
+							mend()
+						}
+						return dial(ctx, network, addr)
+					}
+				}))
+				if err := postBody(generateCtx(""), client, s.URL+"/warm", strings.NewReader("warm")); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(unackedLimit / 2)
+
+				ctx := generateCtx("")
+				if c.resendSilent {
+					ctx, _ = withUpstreamInfo(context.Background(), protocol.Call{Op: protocol.OpGenerate, Request: &llm.Request{Stream: true},
+						Account: &protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: msPtr(4 * unackedLimit.Milliseconds())}}})
+				}
+				content := strings.Repeat("x", c.size)
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, strings.NewReader(content))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c.partlyAcked {
+					req.Body = io.NopCloser(&pausedBody{Reader: strings.NewReader(content), at: 64 << 10, pause: func() {
+						time.Sleep(unackedLimit / 2)
+						c.cut("add")
+					}})
+				}
+				result := make(chan error, 1)
+				post := func() {
+					resp, err := client.Do(req)
+					if err == nil {
+						resp.Body.Close()
+					}
+					result <- err
+				}
+				if c.alreadyWaiting {
+					go post()
+					for s.whole.Load() == 0 {
+						time.Sleep(5 * time.Millisecond)
+					}
+					time.Sleep(unackedLimit / 2)
+					c.cut("add")
+					go postBody(generateCtx(""), client, s.URL+"/warm", strings.NewReader("joins"))
+				} else {
+					if !c.partlyAcked {
+						c.cut("add")
+					}
+					go post()
+				}
+				err = <-result
+				mend()
+				e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(err)})
+				if (err == nil) != c.answered || err != nil && e.Retryable != c.retryable {
+					t.Errorf("error %v, retryable %v; want answered %v, retryable %v", err, e.Retryable, c.answered, c.retryable)
+				}
+				if started, whole := s.started.Load(), s.whole.Load(); started != c.sends || whole != c.whole {
+					t.Errorf("the server started %d requests and got %d whole, want %d and %d", started, whole, c.sends, c.whole)
+				}
+			})
+		}
+	}
+
+	t.Run("several at once, HTTP/2", func(t *testing.T) {
+		const requests = 5
+		s := far.serveCounting(t, true)
+		var dials atomic.Int32
+		var restore sync.Once
+		mend := func() { restore.Do(func() { cutReplies("del") }) }
+		client := NewClient(TuneTransport(func(tr *http.Transport) {
+			tr.TLSClientConfig = insecureTLS()
+			dial := tr.DialContext
+			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if dials.Add(1) > 1 {
+					mend()
+				}
+				return dial(ctx, network, addr)
+			}
+		}))
+		if err := postBody(generateCtx(""), client, s.URL+"/warm", strings.NewReader("warm")); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(unackedLimit / 2)
+		cutReplies("add")
+		var answered atomic.Int32
+		var sending sync.WaitGroup
+		for range requests {
+			sending.Go(func() {
+				ctx := generateCtx("")
+				err := postBody(ctx, client, s.URL, strings.NewReader("hello"))
+				if err == nil {
+					answered.Add(1)
+				} else if e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(err)}); !e.Retryable {
+					t.Errorf("a request that was not sent again ended as %v, not retryable", err)
+				}
+			})
+		}
+		sending.Wait()
+		mend()
+		if runs := s.started.Load(); answered.Load() == 0 || runs != requests+answered.Load() {
+			t.Errorf("%d of %d requests answered after %d runs; want each run once on the dead connection and each answered one once more", answered.Load(), requests, runs)
+		}
+	})
 }

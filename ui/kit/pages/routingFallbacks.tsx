@@ -71,7 +71,7 @@ const t = strings("routing.fallbacks", {
   cancel: "Cancel",
   refused: "pluxy could not save this fallback: {message}",
   unserved:
-    "pluxy could not save this fallback: {message}. Pick a model your accounts serve (Settings › Models lists them), or add an account that serves it first.",
+    "pluxy could not save this fallback: {message}. Pick a model your accounts serve (Tools › Models lists them), or add an account that serves it first.",
   removeFailed: "pluxy could not remove this fallback: {message}",
   changedElsewhere:
     "This fallback was changed somewhere else since you opened it, so nothing was saved. The list now shows it as it is; save again to replace it with yours.",
