@@ -52,7 +52,7 @@ const t = strings("accountSettings", {
   custom: "Custom",
   retryCount: "Retry count",
   retryHint:
-    "Rounds after the first that try every eligible account again. Inherit uses the Routing setting; Custom 0 means none for this account.",
+    "Rounds after the first that try every eligible account again. Inherit uses the setting in Order & fallbacks; Custom 0 means none for this account.",
   maxConcurrency: "Max concurrency (max_concurrency)",
   maxConcurrencyHint: "Requests the account runs at once. Empty means no limit.",
   noLimit: "No limit",

@@ -65,7 +65,7 @@ export function RoutingRulesPage() {
                   />
                 )}
                 <SettingRow name={t("mix")} description={t("mixAbout")}>
-                  <a class="btn" data-part="button" data-variant="quiet" href="#/settings/routing">
+                  <a class="btn" data-part="button" data-variant="quiet" href="#/routing">
                     {t("openOrder")}
                   </a>
                 </SettingRow>

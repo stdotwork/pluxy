@@ -413,7 +413,7 @@ test("the logging settings links open Logging, and a missing request log's opens
   await a.unmount();
   unmounts.pop();
   restoreDom();
-  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/failed/${TRACE}`;
+  (globalThis as { location: { hash: string } }).location.hash = `#/failed-requests/${TRACE}`;
   const missing = world((c) =>
     c.path.startsWith("/request-log-by-id")
       ? { status: 404, error: { code: "not_found", message: "no request log has this trace ID" } }
@@ -688,7 +688,7 @@ test("a malformed trace is refused before any call", async () => {
   await m.unmount();
   unmounts.pop();
   restoreDom();
-  (globalThis as { location: { hash: string } }).location.hash = "#/settings/logging/failed/%E0%A4%A";
+  (globalThis as { location: { hash: string } }).location.hash = "#/failed-requests/%E0%A4%A";
   const n = await w.mount("failed");
   expect(notices(n.root)).toEqual(["That is not a trace ID. It looks like 20261125220609-f1787f10d870f9e7."]);
   expect(calledWith(w.calls, "GET", "/request-log-by-id")).toHaveLength(0);
@@ -704,7 +704,7 @@ test("the Failed requests address with a trace ID opens that trace, and the old 
     );
     return w;
   };
-  const current = log(`#/settings/logging/failed/${TRACE}`);
+  const current = log(`#/failed-requests/${TRACE}`);
   const m = await current.mount("failed");
   expect(calledWith(current.calls, "GET", "/request-log-by-id")).toHaveLength(1);
   expect(control(m.root, "Trace ID", "input").value).toBe(TRACE);
@@ -717,26 +717,13 @@ test("the Failed requests address with a trace ID opens that trace, and the old 
   expect(n.text()).not.toContain("the log");
 });
 
-test("a trace address under Log, as links gave it before, moves to Failed requests in place", async () => {
-  const moved: string[] = [];
-  Object.defineProperty(globalThis, "location", {
-    configurable: true,
-    writable: true,
-    value: { hash: `#/settings/logging/log/${TRACE}`, replace: (to: string) => moved.push(to) },
-  });
-  const w = world();
-  await w.mount();
-  expect(moved).toEqual([`#/settings/logging/failed/${TRACE}`]);
-  expect(calledWith(w.calls, "GET", "/logs")).toHaveLength(0);
-});
-
 test("a trace opens its log, from the address or from the field", async () => {
   const w = world((c) =>
     c.path.startsWith("/request-log-by-id/")
       ? { status: 200, body: { name: FAILED, size: 9, content: "the log" } }
       : undefined,
   );
-  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/failed/${TRACE}`;
+  (globalThis as { location: { hash: string } }).location.hash = `#/failed-requests/${TRACE}`;
   const m = await w.mount("failed");
   expect(calledWith(w.calls, "GET", "/request-log-by-id")).toHaveLength(1);
   expect(calledWith(w.calls, "GET", "/request-log-by-id")[0]?.path).toBe(
@@ -755,7 +742,7 @@ test("a trace opens its log, from the address or from the field", async () => {
 });
 
 test("a trace that has no log, and one that is too big, say so", async () => {
-  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/failed/${TRACE}`;
+  (globalThis as { location: { hash: string } }).location.hash = `#/failed-requests/${TRACE}`;
   const missing = world((c) =>
     c.path.startsWith("/request-log-by-id/")
       ? { status: 404, error: { code: "not_found", message: "no request log has this trace ID" } }
@@ -781,7 +768,7 @@ test("a trace that has no log, and one that is too big, say so", async () => {
 });
 
 test("a log that cannot be opened says why", async () => {
-  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/failed/${TRACE}`;
+  (globalThis as { location: { hash: string } }).location.hash = `#/failed-requests/${TRACE}`;
   const w = world((c) =>
     c.path.startsWith("/request-log-by-id/")
       ? { status: 500, error: { code: "internal", message: "disk error" } }

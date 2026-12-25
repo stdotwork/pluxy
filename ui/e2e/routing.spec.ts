@@ -4,7 +4,7 @@ import type { Chain } from "../kit/api/chains";
 import type { RoutePlan } from "../kit/api/route";
 import type { CoreSettings } from "../kit/api/settings";
 import { measureContrast } from "./contrast";
-import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
+import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -156,13 +156,13 @@ test("a sole account of the first group cannot go up and one of the last cannot 
 test("weight shows only under Split by weight, saves on Enter once, and Escape cancels", async ({ page }) => {
   await open(page);
   await expect(page.getByRole("button", { name: /^Change .*'s weight$/ })).toHaveCount(0);
-  await settingsModal(page).getByRole("tab", { name: "Rules", exact: true }).click();
+  await goTo(page, "Rules");
   await choose(
     page.getByRole("combobox", { name: "How a group shares requests", exact: true }),
     "Split by weight",
   );
   await expect.poll(async () => (await settings()).routing.strategy).toBe("weighted");
-  await settingsModal(page).getByRole("tab", { name: "Order & fallbacks", exact: true }).click();
+  await goTo(page, "Order & fallbacks");
   await expect(weightButton(page, "route-edit")).toHaveText("Weight 1");
   const patches: string[] = [];
   page.on("request", (r) => {
@@ -316,7 +316,7 @@ test("core's refusal of a fallback shows its message and leaves the editor open"
   await expect(
     page.getByRole("alert").filter({
       hasText:
-        "pluxy could not save this fallback: step 1, no-such-model: no account serves it. Pick a model your accounts serve (Settings › Models lists them), or add an account that serves it first.",
+        "pluxy could not save this fallback: step 1, no-such-model: no account serves it. Pick a model your accounts serve (Tools › Models lists them), or add an account that serves it first.",
     }),
   ).toBeVisible();
   await expect(page.locator('[data-part="fallback-editor"]')).toBeVisible();
@@ -386,7 +386,7 @@ test("More is closed at first; a rule saves at once, and a refused one goes back
   await expect(page.getByRole("spinbutton", { name: "Accounts to try per round", exact: true })).toBeHidden();
   await expect(page.getByRole("link", { name: "Open Order & fallbacks", exact: true })).toHaveAttribute(
     "href",
-    "#/settings/routing",
+    "#/routing",
   );
   await choose(
     page.getByRole("combobox", { name: "How a group shares requests", exact: true }),
@@ -520,15 +520,15 @@ for (const appearance of ["light", "dark"] as const) {
       });
     });
     await open(page);
-    await expect(settingsModal(page).getByRole("meter", { name: /: 50% left$/ })).toBeVisible();
-    await expect(settingsModal(page).getByRole("meter", { name: /: 10% left$/ })).toBeVisible();
+    await expect(page.getByRole("meter", { name: /: 50% left$/ })).toBeVisible();
+    await expect(page.getByRole("meter", { name: /: 10% left$/ })).toBeVisible();
     failAccounts = true;
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(page.locator('[data-part="refresh-notice"]')).toContainText(
       /^Could not refresh accounts.*quota for stale-warn/,
     );
-    await expect(settingsModal(page).getByRole("meter", { name: /: 50% left$/ })).toBeVisible();
-    await expect(settingsModal(page).getByRole("meter", { name: /: 10% left$/ })).toBeVisible();
+    await expect(page.getByRole("meter", { name: /: 50% left$/ })).toBeVisible();
+    await expect(page.getByRole("meter", { name: /: 10% left$/ })).toBeVisible();
 
     const textParts = page.locator(
       [
@@ -699,7 +699,7 @@ test("the preview lists the accounts a request would try in core's order, and a 
   await expect(routeRows(page)).toHaveCount(0);
   await expect(routePreview(page).getByRole("link", { name: "Models", exact: true })).toHaveAttribute(
     "href",
-    "#/settings/models",
+    "#/models",
   );
 });
 

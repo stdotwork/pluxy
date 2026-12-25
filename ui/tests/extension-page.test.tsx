@@ -917,7 +917,7 @@ test("what it adds is told for each kind: routing choices, commands, models, car
   ]) {
     expect(text, line).toContain(line);
   }
-  expect(attribute(linkNamed(adds, "Choose it in Routing"), "href")).toBe("#/settings/routing/rules");
+  expect(attribute(linkNamed(adds, "Choose it in Order & fallbacks"), "href")).toBe("#/routing-rules");
   expect(attribute(linkNamed(adds, "Pick it in Appearance"), "href")).toBe("#/settings/themes");
 });
 
@@ -954,7 +954,7 @@ test("installing from its own page then lists the routing choice and commands it
   });
   const m = await w.mount(<ExtensionPage />);
   const before = region(m.root, "What it adds").textContent;
-  expect(before).toContain("A new way to choose which account goes first, in Settings › Routing");
+  expect(before).toContain("A new way to choose which account goes first, in Accounts › Order & fallbacks");
   expect(before).not.toContain("Cheapest first");
   expect(w.sent("GET", "/routing/strategies")).toHaveLength(0);
 

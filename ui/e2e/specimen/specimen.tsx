@@ -313,7 +313,7 @@ function Specimen() {
           title="Could not read the accounts"
           details="GET /accounts: dial tcp 127.0.0.1:41000: connect: connection refused"
           primary={{ label: "Try again", onClick: () => {} }}
-          secondary={{ label: "Open Logs", href: "#/settings/logging/log" }}
+          secondary={{ label: "Open Logs", href: "#/logs" }}
         >
           <p>pluxy did not answer. Check that it is running, then try again.</p>
         </StatePane>

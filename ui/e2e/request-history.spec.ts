@@ -121,7 +121,7 @@ for (const shape of SHAPES) {
     await openProviderErrorRun(page);
     await inRun(page).nth(1).getByRole("button").click();
     const opened = hash(page);
-    const log = detail(page).locator('.facts a[href^="#/settings/logging/failed/"]');
+    const log = detail(page).locator('.facts a[href^="#/failed-requests/"]');
     for (const leave of [() => closeSettings(page), () => page.goBack()]) {
       await log.click();
       await expect(settingsModal(page)).toBeVisible();

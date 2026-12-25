@@ -162,7 +162,7 @@ test("an opened request lists each attempt's account, provider, model and result
 });
 
 test("an opened request's trace is a link to its log, or copyable text only when the page says so", () => {
-  expect(renderToString(<Pane e={event()} />)).toContain('href="#/settings/logging/failed/trace-abc"');
+  expect(renderToString(<Pane e={event()} />)).toContain('href="#/failed-requests/trace-abc"');
   const text = renderToString(<Pane e={event()} trace="text" />);
   expect(text).not.toContain('href="#/settings/logging/');
   expect(text).toContain('data-part="trace-id"');

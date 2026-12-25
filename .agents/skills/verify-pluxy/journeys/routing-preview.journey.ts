@@ -12,7 +12,7 @@ export default async function (j: Journey) {
   const eventCount = () => (Array.isArray(before.body?.events) ? before.body.events.length : -1);
   note(`usage events before: ${eventCount()} (status ${before.status})`);
 
-  await page.goto(`${core.base}/panel/#/settings/routing`);
+  await page.goto(`${core.base}/panel/#/routing`);
   const preview = page.locator('[data-part="route-preview"]');
   await expect(page.getByRole("heading", { name: "Where would a request go?" })).toBeVisible();
   await preview.getByRole("combobox", { name: "Model" }).fill(MODEL);
