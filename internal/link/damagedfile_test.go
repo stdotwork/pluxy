@@ -54,7 +54,7 @@ func TestADamagedDevicesFileIsPutBackFromItsCopyAndTheDeviceReconnects(t *testin
 func TestADeviceRemovedBeforeTheDamageStaysRemoved(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
-	if _, err := p.home.NewCode(1, time.Hour, []string{"http://127.0.0.1:1"}); err != nil {
+	if _, err := p.home.NewCode(1, time.Hour, []string{"http://127.0.0.1:1"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.home.Remove(nodeID); err != nil {
