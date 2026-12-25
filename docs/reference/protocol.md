@@ -1,6 +1,6 @@
 # Extension protocol
 
-Version 0.72. This page is the contract between pluxy core and the programs that packages bring:
+Version 0.73. This page is the contract between pluxy core and the programs that packages bring:
 every frame core sends, and what a program must answer. pluxy has no release yet, so the page
 describes the current version only ([Versioning](#versioning)).
 
@@ -247,20 +247,24 @@ provider. The extension MUST send them on every upstream request `proxy_url` cov
 
 | Limit | Default | Bounds |
 | --- | --- | --- |
-| `header_ms` | 60000 | The wait for response headers, or for the first message of a turn on an open upstream WebSocket |
+| `header_ms` | 60000 | The wait for response headers once the request is sent, and until then each wait for the upload to make progress; or the wait for the first message of a turn on an open upstream WebSocket |
 | `idle_ms` | 300000 | On a streamed request: the gap between body bytes, or between WebSocket messages |
-| `total_ms` | 600000 | On a request that is not streamed: the whole request |
+| `total_ms` | 600000 | On a request that is not streamed: the whole request, with its upload |
 
 `0` turns a limit off. An upstream request that is not streamed sends its headers only with the
 whole answer. So for one, core leaves the default `header_ms` out of every `endpoint` and
 `count_tokens` call, and of a `generate` call on the last attempt it has; the request may then take up
 to `total_ms`. A `header_ms` the user set, on the account or for all, is always sent.
 
-- **Before the first response byte**, a timeout is safe to retry elsewhere: report code
-  `extension_timeout`, status 504, scope `endpoint`, `retryable` true. After it, a timeout is not
-  retryable. The SDK does this. It treats an upstream connection that itself times out (TCP's
-  `ETIMEDOUT`) the same way, however long the request had waited and even with no `header_ms`; a
-  connection that was reset or closed is not a timeout.
+- **Before the first response byte**, a timeout is retryable, although the upstream may still have
+  run the request: report code `extension_timeout`, status 504, scope `endpoint`, `retryable` true.
+  After it, a timeout is not retryable. Nor is one, even before the first byte, of a request the SDK
+  sent again ([Dropped connections](#dropped-connections)).
+- **A connection that was made and then times out** (`ETIMEDOUT` on a read or write) counts as such a
+  timeout, however long the request had waited and even with no `header_ms`. One that was reset or
+  closed does not. A failed connect is `unavailable`, and retryable too, since nothing was sent.
+- **The SDK does this for HTTP requests.** For a turn on an open WebSocket, the extension returns
+  `sdk.SilentBeforeReply` itself, as Codex does.
 - **A call that creates something upstream**, such as a file, a batch or a video, MUST NOT be
   reported retryable once any of it may have been written, since a second attempt could make it
   twice (`sdk.TrackSend`).
@@ -281,6 +285,11 @@ that times out) within 45, and in both cases before any reply byte.
 - **An answer from the server is not a dropped connection**: a reset HTTP/2 stream or a GOAWAY that
   covers the request is not sent again. The SDK cannot see one that is followed by silence, or that
   is lost because the server refused a large body early.
+- **A request the upstream never received is different.** On Linux the SDK knows when nothing it wrote
+  after a quiet spell was acknowledged (`sdk.NewClient`), as after a change of network. It sends such
+  a request once more too, and because the first send cannot have run, a failure of the second is
+  reported as it would be for a first send. A request on the same connection that the upstream had
+  already taken is not sent again.
 - The second send has 5 seconds to connect and 10 more for the TLS handshake. It shares the call's
   `timeouts`, and upstream capture shows the two as one exchange.
 - The request needs a `GetBody` that returns a new reader of the whole body each time.
@@ -524,7 +533,9 @@ The reply is a stream of [events](#events).
 
 The Codex extension is an exception: it resends a turn the upstream refused before its reply. With
 or without `send_only_new_input`, it leaves out encrypted reasoning the account cannot read (a 400),
-unless `drop_policy` is `reject`. With it on, it also sends the whole conversation once more, on a
+unless `drop_policy` is `reject`. It remembers what an account refused for up to 24 hours after its
+last use, as hashes in memory, and leaves that out of the account's later turns before sending them.
+With `send_only_new_input` on, it also sends the whole conversation once more, on a
 new WebSocket, when the state the turn needed is gone: a turn that sent only new input on
 `previous_response_not_found`, and any turn on `websocket_connection_limit_reached`. It goes over HTTP
 when that limit is reached again, or when the upstream closes the WebSocket because the message is too
@@ -826,7 +837,7 @@ or `response.failed` ends the turn with an `error`.
 
 | Failure | Error |
 | --- | --- |
-| The upstream connection is lost during a turn | `unavailable`, status 502, `provider_code` `upstream_websocket_lost`, not retryable. Keep the session: a turn that continues nothing connects again |
+| The upstream connection is lost during a turn | `unavailable`, status 502, `provider_code` `upstream_websocket_lost`, not retryable. Keep the session: a turn that continues nothing connects again. A connection that times out before the turn's first message is a [timeout](#timeouts) instead |
 | The upstream refuses the WebSocket | Before any other event: `unsupported`, scope `credential`, `provider_code` `upstream_websocket_refused`. Core goes on without a session |
 | The turn continues a response the session no longer holds | Before any other event: `invalid_request`, status 409, scope `request`, `provider_code` `previous_response_not_found` |
 | The turn is too large for the upstream's WebSocket | Before any other event: `invalid_request`, status 413, scope `request` |
@@ -935,7 +946,7 @@ an extension never refreshes on its own.
 | Failure | Report | What core does |
 | --- | --- | --- |
 | The provider refused the grant (OAuth `invalid_grant`) | `auth`, scope `credential`, not retryable | Asks the person to sign in again |
-| The request never reached the provider | `unavailable`, scope `endpoint`, retryable | Tries again later |
+| The request never reached the provider | `unavailable`, scope `endpoint`, retryable | Tries again after a second, then after twice as long each time, up to a minute |
 | It was sent and then failed (a 5xx, a reset, a timeout, an unreadable reply) | `unavailable` or `upstream`, scope `endpoint`, not retryable | Keeps using the access token and holds off renewing, since the refresh token may be spent |
 | 429 | `rate_limit`, retryable, with `retry_after_ms` when known | Tries again later |
 
@@ -1035,7 +1046,9 @@ A model can think for minutes while its upstream sends only keep-alives. On a ca
 `alive`, the extension sends `{"type": "alive"}`, so core can tell a quiet call from one that
 stopped answering:
 
-- when the first response headers arrive, unless it has already sent a frame;
+- when the upload of a request body first makes progress, and when the first response headers arrive,
+  unless it has already sent a frame;
+- when the upload makes progress and it has sent core nothing for 10 seconds;
 - when upstream bytes arrive and it has sent core nothing for 10 seconds.
 
 It is not an event and may come at any point before the terminal one. Core ends a call with
@@ -1054,10 +1067,11 @@ extension that makes upstream requests another way sends them itself.
 | --- | --- |
 | `code` | Required. One of the codes below |
 | `message` | For people, and safe to show the client. Never include credentials |
-| `status`, `provider_code` | The upstream's HTTP status and error code, when there were any |
+| `status`, `provider_code` | The upstream's HTTP status and error code. Set `status` whenever the upstream answered: core takes a retryable `unavailable` of scope `endpoint` with neither `status` nor `retry_after_ms` as a connection that was never made |
 | `retryable` | True only when the upstream certainly did not run the request, as when it never got a connection, so trying again on another account is safe |
 | `scope` | What the failure is about |
 | `retry_after_ms` | When the upstream said to try again, from now |
+| `limit_resets_at` | When a used-up limit resets, in Unix seconds, if it may open sooner, such as with credit the person adds. Core shows the time and keeps trying; it waits only for `retry_after_ms`, so do not put the reset there |
 | `raw` | The upstream's error body as it came. Core drops one over 64 KiB |
 | `usage` | Usage the upstream reported before the failure |
 | `quota_window_minutes` | For `quota`: the length of the window that is used up, such as 300 |
@@ -1074,7 +1088,7 @@ the code decides:
 | `auth` | The credential was refused | `credential` |
 | `permission` | The credential is valid but not allowed this request | `credential` |
 | `account_closed` | The provider closed, suspended or deactivated the account | `credential` |
-| `not_found` | The model or resource does not exist upstream | `model` |
+| `not_found` | The model or resource does not exist upstream. Retryable means the account does not have the model, and core sends the model elsewhere for 12 hours. Otherwise something the request names is missing, and the account goes last for that model for up to a minute | `model` |
 | `rate_limit` | Too many requests; try again later | `model` |
 | `quota` | A usage allowance is used up. Give scope `credential` when it covers the whole account | `model` |
 | `unsupported` | The extension or the account does not support what was asked | |
@@ -1111,9 +1125,9 @@ authentication headers; the package's secret settings; and what a person enters 
   in error text, and so does a plain `http` or `https` URL except for its password.
 - Keep short values that are not secret out of a credential, or declare them public: core removes
   them whatever their length, and ordinary text with them.
-- In an error's `message` and `raw`, core also removes pieces of the account's secrets and anything
-  shaped like a key. Declare your upstream's `key_prefixes`, so an error that names only the prefix
-  stays readable.
+- In an error's `message` and `raw`, core also removes pieces of the account's secrets, the keys and
+  credentials in its own config that are 16 characters or longer, and anything shaped like a key.
+  Declare your upstream's `key_prefixes`, so an error that names only the prefix stays readable.
 - Register a secret you derive during a call with `sdk.Redact`, and pass upstream text you put into
   a message through `sdk.UpstreamText`.
 
@@ -1240,7 +1254,7 @@ Route calls travel on [hook connections](#hook-connections):
 | `request` | As in a [hook call](#hook-connections) |
 | `strategy.model` | The model the accounts are asked for |
 | `strategy.reason` | `first`, or `retry` with `failed`, the `model`, `account` and `code` of the attempt that failed |
-| `strategy.candidates` | The accounts to choose between. `id` is the public ID, `active` the requests it serves now, and `plan`, `plan_tier` and `limits` its last [quota](#quota) reading, read at `quota_at` |
+| `strategy.candidates` | The accounts to choose between. `id` is the public ID, `active` the requests it serves now, and `plan`, `plan_tier` and `limits` its last [quota](#quota) reading, read at `quota_at`. Accounts that rest after a timeout are left out while another can serve |
 | `model.reason` | `user` for a new conversation, `continuation` when the session's last request finished, `retry` with `failed` when it failed |
 | `model.previous` | The real model that served the session's last request |
 | `model.state` | What the router answered as `state` for this session last time |
@@ -1408,7 +1422,7 @@ its own:
 
 ## Versioning
 
-The version is `major.minor`, now 0.72. The major version is in the handshake, and core and the
+The version is `major.minor`, now 0.73. The major version is in the handshake, and core and the
 program MUST share it: core refuses a program that speaks none of its own. Changes that keep every
 program working (new optional fields, operations, frames, event types and enum values) raise the
 minor version, so skip what you do not know.

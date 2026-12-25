@@ -505,6 +505,7 @@ type StreamDecoder struct {
 	items        map[int]*openItem
 	seen         map[string]bool
 	calls        bool
+	messages     bool
 	refused      bool
 	textParts    map[int][]int
 	annRaws      map[int][]partAnnotation
@@ -583,6 +584,7 @@ func itemKey(raw json.RawMessage, outputIndex int) string {
 func (d *StreamDecoder) take(start llm.ItemStart, key string) int {
 	d.seen[key] = true
 	d.calls = d.calls || start.Kind == llm.ItemToolCall
+	d.messages = d.messages || start.Kind == llm.ItemMessage
 	d.next++
 	return d.next - 1
 }
@@ -597,6 +599,18 @@ func (d *StreamDecoder) whole(out []llm.Event, raw json.RawMessage, outputIndex 
 	}
 	d.refused = d.refused || refused(it)
 	return wholeItem(out, d.take(start, key), start, it, &d.cites)
+}
+
+func (d *StreamDecoder) neverStreamed(out []llm.Event, final []json.RawMessage) []llm.Event {
+	nothing, noMessage := d.next == 0, !d.messages
+	for i, raw := range final {
+		var it outputItem
+		_ = json.Unmarshal(raw, &it)
+		if nothing || noMessage && it.Type == "message" || it.Type == "function_call" {
+			out = d.whole(out, raw, i)
+		}
+	}
+	return out
 }
 
 func (d *StreamDecoder) Losses() []llm.Loss {
@@ -873,11 +887,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 	case "response.completed", "response.incomplete":
 		d.done = true
 		out = d.closeAll(out, r.Output)
-		if d.next == 0 {
-			for i, itemRaw := range r.Output {
-				out = d.whole(out, itemRaw, i)
-			}
-		}
+		out = d.neverStreamed(out, r.Output)
 		for i, itemRaw := range r.Output {
 			d.sources = extractWebSearchCallSources(itemRaw, d.seenSrc, d.sources, &d.cites)
 			addWebSearchCallQueries(itemRaw, &d.queries, &d.cites)

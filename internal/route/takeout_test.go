@@ -191,7 +191,7 @@ func TestAModelRefusalRestsTheModelAndCountsNothing(t *testing.T) {
 		h.runOK("m")
 	}
 	got := h.healthOf("a")
-	if got.State != HealthCooling || got.Failures != nil || h.r.state.IsBanned("a") {
+	if got.State != HealthOK || got.Model != "m" || got.Failures != nil || h.r.state.IsBanned("a") {
 		t.Fatalf("a = %+v, want the model resting and no failures counted against the account", got)
 	}
 }

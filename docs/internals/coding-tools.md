@@ -13,7 +13,9 @@ for the old address are listed, and the person updates them (`pluxy tool connect
   stays as written, except one that would send another credential.
 - It keeps a copy of the original in `state/tool-data/<add-on ID>/`, and disconnect puts it back: the
   whole file when nobody changed it since, else each changed setting. Core records each connect in
-  `state/tools/<id>.json`.
+  `state/tools/<id>.json`. A connect that stopped part way is undone the same way. When the tool's
+  files are gone, disconnect has nothing to put back and only drops the record. When only the agent
+  tools cannot be taken out, it puts the settings back and keeps a record of the agent tools alone.
 - It keeps files readable by their owner only, and follows a file or folder that is a link (refused on
   Windows).
 - Agent tools go in as a command and never a secret: the absolute path of core's program with
@@ -47,10 +49,10 @@ Connect refuses a model pluxy does not serve, since a tool started on one fails 
 aliases a tool resolves itself, such as Claude Code's `opus`, are allowed. Without `--model`, a tool
 keeps the models it has while core serves them; otherwise core picks:
 
-1. a model made for the tool, from the tool's own provider first (Claude Code and Claude Desktop from
-   `pluxy/claude`, Codex from `pluxy/codex`, Grok Build from `pluxy/xai`, Gemini CLI from
-   `pluxy/gemini`), because every tool sees the whole pool and the first matching name could be
-   another provider's;
+1. the most capable model made for the tool, from the tool's own provider first (Claude Code and Claude
+   Desktop from `pluxy/claude`, Codex from `pluxy/codex`, Grok Build from `pluxy/xai`, Gemini CLI from
+   `pluxy/gemini`), because every tool sees the whole pool and the first matching name could be another
+   provider's;
 2. else the most capable chat model, by the words in its name (`opus`, `pro`, `max` before none,
    before `mini`, `flash`, `haiku`) and then its version. A tool with no provider of its own takes it
    from the provider most accounts serve.
@@ -58,7 +60,9 @@ keeps the models it has while core serves them; otherwise core picks:
 ## Tools with a trap
 
 - **Claude Code.** A file not yet pointed at pluxy gets Claude Code's own models, each replaced by the
-  nearest served tier. Connecting again replaces the models core no longer serves. Served models
+  nearest served tier. The tiers are Opus, Sonnet, Haiku and Fable; an empty Fable tier takes a served
+  Fable model, if there is one. Connecting again replaces the models core no longer serves, and an alias
+  such as `opus` in a tier, because Claude Code sends a tier's model as written. Served models
   whose names hold neither `claude` nor `anthropic` are listed in its `/model` picker
   (`modelPicker`), which would leave them out otherwise. Its MCP servers are in `~/.claude.json`,
   which Claude Code rewrites while it runs, so the add-on takes Claude Code's lock file first.

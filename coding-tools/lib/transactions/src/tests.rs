@@ -3439,6 +3439,35 @@ enum Then {
 }
 
 #[test]
+fn a_stopped_applys_write_in_a_large_file_is_taken_out_and_an_unreadable_one_is_named() {
+    let t = Tmp::new();
+    let digits = "0123456789".repeat(120_000);
+    let a = t.put("one/a.json", &format!("{{\"digits\": \"{digits}\"}}\n"));
+    let (mem, data) = (Mem::default(), t.at("data"));
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone())];
+    let j = crash(&tx, &mem, "s", &sel, 0, json!({"x": 1}));
+    edit(&a, "mine");
+    tx.reconcile(&[j]).unwrap();
+    let edited = read(&a).unwrap();
+
+    std::fs::write(&a, "{\"digits\": ").unwrap();
+    let e = tx
+        .clear("s", &pins(&tx, "s", &sel), &Json, &mut none)
+        .unwrap_err();
+    let named = format!("{}: ", std::fs::canonicalize(&a).unwrap().display());
+    assert!(e.message.starts_with(&named), "{e}");
+    assert_eq!(e.message.matches(&named).count(), 1, "{e}");
+    assert_eq!(read(&a).unwrap(), "{\"digits\": ");
+
+    std::fs::write(&a, edited).unwrap();
+    tx.clear("s", &pins(&tx, "s", &sel), &Json, &mut none)
+        .unwrap();
+    assert_eq!(settings_at(&a), json!({"digits": digits, "mine": true}));
+    assert!(mem.backups.borrow().is_empty());
+}
+
+#[test]
 fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original() {
     use Then::*;
     let cases = [1, 2].into_iter().flat_map(|files| {

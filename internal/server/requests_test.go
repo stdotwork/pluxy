@@ -261,8 +261,11 @@ func TestRequestsListsEveryClientRoute(t *testing.T) {
 			if got.StartedAt.IsZero() || time.Since(got.StartedAt) > time.Minute {
 				t.Errorf("started_at = %v, want about now", got.StartedAt)
 			}
+			if got.ProgressAt == nil || got.ProgressAt.Before(got.StartedAt) {
+				t.Errorf("progress_at = %v, want when the attempt began, after %v", got.ProgressAt, got.StartedAt)
+			}
 			id := got.ID
-			got.ID, got.StartedAt = "", time.Time{}
+			got.ID, got.StartedAt, got.ProgressAt = "", time.Time{}, nil
 			want := management.RunningRequest{Endpoint: rt.path, Format: rt.format, Stream: rt.stream, Model: rt.model, KeyID: "id-of-k", ClientIP: "127.0.0.1",
 				Account: "work", AccountName: "work", Provider: "test-ext", UpstreamModel: rt.model, Attempts: 1}
 			if got != want {
@@ -517,7 +520,10 @@ func TestRequestsWebSocketTurn(t *testing.T) {
 	listed := func(t *testing.T, c *requestsCore, trace string) {
 		t.Helper()
 		got := c.onlyRequest(t)
-		got.StartedAt = time.Time{}
+		if got.ProgressAt == nil {
+			t.Error("progress_at is missing from a turn an account is serving")
+		}
+		got.StartedAt, got.ProgressAt = time.Time{}, nil
 		want := management.RunningRequest{ID: trace, Endpoint: "/v1/responses", Format: llm.FormatOpenAIResponses, Stream: true, Model: "m1",
 			KeyID: "id-of-k", ClientIP: "127.0.0.1", Account: "work", AccountName: "work", Provider: "test-ext", UpstreamModel: "m1", Attempts: 1}
 		if got != want {
@@ -758,7 +764,7 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 		case reflect.String, reflect.Bool, reflect.Int, reflect.Uint64:
 		default:
 			switch f.Name {
-			case "start", "client", "cancel", "stopped", "changed", "mu":
+			case "start", "client", "cancel", "stopped", "changed", "mu", "progressed", "replying":
 			default:
 				t.Errorf("the entry's field %s is a %s: say here why it cannot hold the client key", f.Name, f.Type)
 			}

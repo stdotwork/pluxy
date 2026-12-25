@@ -12,7 +12,7 @@ import (
 
 func fixBody(body []byte) ([]byte, error) {
 	var m map[string]json.RawMessage
-	if err := jsonscan.Unmarshal(body, &m); err != nil {
+	if err := jsonscan.UnmarshalValid(body, &m); err != nil {
 		return nil, err
 	}
 	tools, toolsChanged := dropEmptyDomains(m["tools"])
@@ -31,18 +31,18 @@ func fixBody(body []byte) ([]byte, error) {
 
 func dropEmptyDomains(raw json.RawMessage) (json.RawMessage, bool) {
 	var tools []map[string]json.RawMessage
-	if jsonscan.Unmarshal(raw, &tools) != nil {
+	if jsonscan.UnmarshalValid(raw, &tools) != nil {
 		return raw, false
 	}
 	changed := false
 	for _, t := range tools {
 		var typ string
-		if jsonscan.Unmarshal(t["type"], &typ) != nil || !strings.HasPrefix(typ, "web_search_") {
+		if jsonscan.UnmarshalValid(t["type"], &typ) != nil || !strings.HasPrefix(typ, "web_search_") {
 			continue
 		}
 		for _, field := range []string{"allowed_domains", "blocked_domains"} {
 			var list []json.RawMessage
-			if v, ok := t[field]; ok && jsonscan.Unmarshal(v, &list) == nil && list != nil && len(list) == 0 {
+			if v, ok := t[field]; ok && jsonscan.UnmarshalValid(v, &list) == nil && list != nil && len(list) == 0 {
 				delete(t, field)
 				changed = true
 			}
@@ -124,7 +124,7 @@ func repairToolIDs(raw json.RawMessage) (json.RawMessage, bool) {
 
 func reassignToolIDs(raw json.RawMessage) (json.RawMessage, bool) {
 	var messages []map[string]json.RawMessage
-	if jsonscan.Unmarshal(raw, &messages) != nil {
+	if jsonscan.UnmarshalValid(raw, &messages) != nil {
 		return raw, false
 	}
 	type target struct {
@@ -137,15 +137,15 @@ func reassignToolIDs(raw json.RawMessage) (json.RawMessage, bool) {
 	contents := make([][]map[string]json.RawMessage, len(messages))
 	used := map[string]bool{}
 	for i, msg := range messages {
-		if jsonscan.Unmarshal(msg["content"], &contents[i]) != nil {
+		if jsonscan.UnmarshalValid(msg["content"], &contents[i]) != nil {
 			continue
 		}
 		for _, b := range contents[i] {
 			var typ string
-			_ = jsonscan.Unmarshal(b["type"], &typ)
+			_ = jsonscan.UnmarshalValid(b["type"], &typ)
 			field := map[string]string{"tool_use": "id", "tool_result": "tool_use_id"}[typ]
 			var id string
-			if field == "" || jsonscan.Unmarshal(b[field], &id) != nil || id == "" {
+			if field == "" || jsonscan.UnmarshalValid(b[field], &id) != nil || id == "" {
 				continue
 			}
 			if portableID(id) {

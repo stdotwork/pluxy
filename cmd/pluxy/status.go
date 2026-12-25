@@ -112,12 +112,28 @@ func runRequests(x *invocation) error {
 	var r management.RequestsReply
 	return x.call(http.MethodGet, "/requests", nil, nil, &r, func() {
 		now := time.Now()
-		rows := [][]string{{"AGE", "MODEL", "ACCOUNT", "KEY", "ENDPOINT", "TRACE"}}
+		rows := [][]string{{"AGE", "STATE", "MODEL", "ACCOUNT", "KEY", "ENDPOINT", "TRACE"}}
 		for _, q := range r.Requests {
-			rows = append(rows, []string{requestAge(now.Sub(q.StartedAt)), dash(q.Model), dash(accountShown(q.Account, q.AccountName)), dash(q.KeyID), q.Endpoint, q.ID})
+			rows = append(rows, []string{requestAge(now.Sub(q.StartedAt)), requestState(q, now), dash(q.Model), dash(accountShown(q.Account, q.AccountName)), dash(q.KeyID), q.Endpoint, q.ID})
 		}
 		x.table(rows)
 	})
+}
+
+const quietAfter = 15 * time.Second
+
+func requestState(q management.RunningRequest, now time.Time) string {
+	state := "waiting"
+	if q.Replying {
+		state = "replying"
+	}
+	if q.ProgressAt == nil {
+		return state
+	}
+	if quiet := now.Sub(*q.ProgressAt); quiet >= quietAfter {
+		return state + ", quiet " + requestAge(quiet)
+	}
+	return state
 }
 
 func requestAge(d time.Duration) string {

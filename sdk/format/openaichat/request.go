@@ -546,8 +546,7 @@ func toolArguments(args string, o *llm.Origin, path string, e *encoder) string {
 	if o != nil && o.Format == format {
 		return args
 	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal([]byte(args), &m) == nil && m != nil {
+	if raw := jsonscan.Trim([]byte(args)); len(raw) > 0 && raw[0] == '{' && jsonscan.Valid(raw) {
 		return args
 	}
 	if strings.TrimSpace(args) != "" {

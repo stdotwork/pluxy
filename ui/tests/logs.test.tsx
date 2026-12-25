@@ -402,6 +402,7 @@ test("with Log every request on, Failed requests says why its list is empty and 
   const off = world((c) => (c.path === "/settings" ? settings(false) : undefined));
   const b = await off.mount("failed");
   expect(b.text()).toContain("No failed requests.");
+  expect(b.text()).toContain("A request pluxy turned away itself has only a line in pluxy's log.");
   expect(b.text()).not.toContain(words);
 });
 

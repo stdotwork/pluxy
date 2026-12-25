@@ -765,7 +765,7 @@ func (c *Core) checkSameScheme(s cpa.Setup) error {
 		theirs, ours = ours, theirs
 	}
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
-		"CLIProxyAPI answers with %s and this core with %s, which it cannot change while it runs, so tools set up for CLIProxyAPI would fail: import the setup (pluxy setup import), set pluxy's tls to match, restart pluxy, then switch", theirs, ours)}
+		"CLIProxyAPI answers with %s and this core with %s, which it cannot change while it runs, so tools set up for CLIProxyAPI would fail: import the setup (pluxy import cpa <config.yaml>), set pluxy's tls to match, restart pluxy, then switch", theirs, ours)}
 }
 
 func (c *Core) checkAddressFree(addr string, runner *cpa.Runner) error {

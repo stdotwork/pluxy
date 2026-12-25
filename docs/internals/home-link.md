@@ -21,7 +21,7 @@ A link token opens the link routes and nothing else. The management API answers 
 
 | File | Side | Holds |
 | --- | --- | --- |
-| `state/devices.json` | Home | Each device (core id, name, OS, version, match phrase or join code ID, linked and last-seen times, last address, missing providers, long-lived credentials it was lent, highest usage record stored), link token hashes, join code hashes, until when linking is open |
+| `state/devices.json` | Home | Each device (core id, name, OS, version, match phrase or join code ID, linked and last-seen times, last address, missing providers, long-lived credentials it was lent, highest usage record stored, the accounts it is limited to), link token hashes, join code hashes, until when linking is open |
 | `credentials/.moves-taken` | Home | Moves taken for accounts later removed on the home, newest 1024 |
 | `state/home-link.json` | Device | Home's core id, name and known addresses; the link token |
 | `state/home-keys.json` | Device | Hashes, IDs, labels and masked forms of the home's client and quota keys |
@@ -54,13 +54,13 @@ The home serves these on its main listener, to callers on any machine, whatever
 
 ### Wrong secrets
 
-A wrong request secret, join code or link token is 401 and counts toward the per-address lockout
-that wrong management keys from other machines use: five in a row block the address for 30 minutes,
-for link and management calls alike. Link calls from this machine are counted too, and a right
-secret or token does not clear the count, since anyone can get a request secret. They do not touch
-the 10-second count of this machine's management calls. A call with no token, or with an unknown
-request ID, does not count. A join code that ended is refused with `code_ended` and does not count,
-so late machines behind one address do not lock out others.
+A wrong request secret, join code or link token is 401 and counts toward the per-address lockout that
+wrong management keys from other machines use: five different ones in a row block the address for 30
+minutes, for link and management calls alike. Link calls from this machine are counted too, and a right
+secret or token does not clear the count, since anyone can get a request secret. They do not touch the
+10-second count of this machine's management calls. A call with no token, or with an unknown request
+ID, does not count. A join code that ended is refused with `code_ended` and does not count, so late
+machines behind one address do not lock out others.
 
 Calls Tailscale passes on to `127.0.0.1` count at the tailnet device's address when `tailscaled`
 names it, and otherwise on the shared `127.0.0.1` count
@@ -80,6 +80,9 @@ computer joins again with the same code and is counted once. On a device already
 the code only adds addresses. A code with a malformed address is refused whole before any lookup,
 and errors never repeat an address from the code. Two computers with one core id cannot both join:
 the second is refused while the first is online.
+
+`DELETE /link/requests/{match}` withdraws the request with that match phrase and no other, so a command
+that stops waiting never withdraws a later request or a link already made.
 
 Until the home has answered, nothing can be withdrawn: the home may already have taken the request
 or the code. `pluxy unlink`, another `pluxy link` and `pluxy device add` are refused meanwhile, and
@@ -143,11 +146,12 @@ home's address now belongs to another computer never sends that computer its tok
 
 Each side sends every message whole, so a lost message is fixed by the next one.
 
-**Reconnecting.** After a connection ends, the device waits 1 second, doubling up to 60 seconds,
-less a random part of up to half. Each try looks at every address it knows. A request that meets an
-expired lent token makes the device check its link at once, at most every 5 seconds: it reconnects
-now if it was waiting, or pings and reconnects if no message comes within 3 seconds (a connection
-younger than 10 seconds is left alone). Requests never wait for this.
+**Reconnecting.** After a connection ends, the device waits 1 second, doubling up to 60 seconds, less a
+random part of up to half. Each try looks at every address it knows. The `since` it shows while not
+online is when it lost the home, however often it has tried since. A request that meets an expired lent
+token makes the device check its link at once, at most every 5 seconds: it reconnects now if it was
+waiting, or pings and reconnects if no message comes within 3 seconds (a connection younger than 10
+seconds is left alone). Requests never wait for this.
 
 When the home answers 401 or 404 to the token, the device reads `/.well-known/pluxy` again: the
 same home means the home forgot the device, which then unlinks; another pluxy means the address
@@ -178,6 +182,16 @@ at least one device (or whose devices file cannot be read) renews every lendable
 background: at the credential's `refresh_at`, and at the latest 15 minutes before expiry (half way
 through a shorter-lived token). It logs `renewing the sign-in it shares with devices in the
 background`. Removing the last device stops it.
+
+**Chosen accounts.** `limited_to` in `state/devices.json` holds the only accounts a device may have
+(`PATCH /devices/{id}`); a device without it gets all. The home applies it to everything it sends,
+since the settings could name what was held back: a chain keeps only the steps that name an account the
+device gets, or the provider of one; model rules and provider extensions of other providers go; keys
+lose their labels (`internal/core/devicelimit.go`). It refuses the device's moves and ignores its
+`lease.ask` for other accounts, since an account from a less trusted computer could pose as one it was
+not given, or send other devices' requests to an address of its choosing. Removing an account from the
+home removes it from every list, so a later account with that ID is not lent by accident. An older
+pluxy ignores the list, so a home that is downgraded lends everything again.
 
 **Waiting for the home.** When a provider refuses a lent token, the device sends `lease.ask` and
 waits up to 5 seconds. Without a new token the account is `waiting_for_home`: requests go to other
@@ -223,7 +237,18 @@ an extension because of the home.
 
 ## Moves
 
-`POST /v0/management/accounts/{id}/move-to-home` on the device runs a move:
+An account added on a linked device goes to the home by itself (`internal/core/homebound.go`). Its
+record names the home it is bound for, and `only_here` clears that. The device tries when it connects,
+when the account or the home's settings change, and then every 10 minutes, or every minute while the
+home cannot be reached. It first asks its own extension for a lease, so an account the home could not
+lend back stays. `not_moved` on the account says why it is still here.
+
+An account ID can be reused, so a move that a person asked for names the sign-in too: `sign_in` on an
+account changes with each new sign-in, import or key, and not with a renewal. `only_if` in
+`PATCH /accounts/{id}` refuses the change when the sign-in or the home is another one, and
+`move_receipts` in `GET /link` says which sign-ins the home confirmed.
+
+`POST /v0/management/accounts/{id}/move-to-home` on the device moves an account now, by the same steps:
 
 1. The device checks the home is online and the address is safe for a secret (below), then marks
    the account `moving`. A moving sign-in is not renewed.
@@ -251,12 +276,12 @@ When the home answers an ID that is another account's on the device, the moved a
 own ID there and receives the home's lease under it (`home_id` in its record, and `.kept-ids` while
 the home does not lend it). It takes the home's ID once that is free.
 
-**Pending moves.** Any failure after the account was sent (no answer, a dropped connection, a 5xx,
-an unreadable answer, no account in the reply) may mean the home took it, so the move stays pending
-and is sent again with the same move ID on the next connect. It ends only when the home's pluxy
-refuses it with 409 or 400, which it answers only after looking for that move ID among those it
-took. A move that never left the device (the home's name stops resolving, no connection can be made)
-ends, and the account refreshes again.
+**Pending moves.** Any failure after the account was sent (no answer, a dropped connection, a 5xx, an
+unreadable answer, no account in the reply) may mean the home took it, so the move stays pending and is
+sent again with the same move ID on the next connect, and every 5 minutes while connected. It ends only
+when the home's pluxy refuses it with 409 or 400, which it answers only after looking for that move ID
+among those it took. A move that never left the device (the home's name stops resolving, no connection
+can be made) ends, and the account refreshes again.
 
 Edits made while a move is pending reach the home only if the home never got the first send.
 Replacing the API key is refused (409), since the home may already hold the current key.
@@ -284,9 +309,10 @@ After a start, the home stores nothing until its first pass over its accounts is
 records are sent again within a minute.
 
 A record holds the usage fields the numbers need, never a prompt, header or key. The home tags each
-with the device, and records a lent account under its own account ID; any other account stays under
-the public ID the device sent, so a device cannot write under an account it was never lent. The home
-cleans `error` again, and rejects a record whose time or numbers cannot be right.
+with the device, and records an account it lends, or has lent since it started, under its own account
+ID; any other account stays under the public ID the device sent, so a device cannot write under an
+account it was never lent. The home cleans `error` again, and rejects a record whose time or numbers
+cannot be right.
 
 At most 20,000 records wait for the home; older ones are dropped from what is sent (they stay in the
 device's own usage), and both sides log it. The file is rewritten when it passes about twice that,

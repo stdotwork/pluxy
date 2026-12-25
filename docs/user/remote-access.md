@@ -46,11 +46,11 @@ To make devices link through it, see [Home and devices](devices.md).
 
 ```bash
 pluxy settings set tls.cert=/path/fullchain.pem tls.key=/path/key.pem tls.enable=true
-pluxy restart --url http://127.0.0.1:7589
+pluxy restart
 ```
 
-The restart needs the `http` address, because core still answers there until it has restarted. Core
-picks up a renewed certificate in the same files without a restart.
+Core answers over `http` until it has restarted. It picks up a renewed certificate in the same files
+without a restart.
 
 ## Behind a reverse proxy
 
@@ -91,6 +91,6 @@ The panel shows extension pages from a second port. When you open the panel by a
 
 ## Wrong keys
 
-Five wrong keys in a row from one address block it for 30 minutes. A tool that keeps sending an old
-key can cause this; the log names the address. [security.md](../internals/security.md#wrong-keys) has
-the exact rules.
+Five different wrong keys in a row from one address block it for 30 minutes, and the log names the
+address. A tool that keeps sending one old key gets a 401 each time but blocks nobody.
+[security.md](../internals/security.md#wrong-keys) has the exact rules.
