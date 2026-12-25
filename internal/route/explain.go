@@ -491,6 +491,9 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 				checks[t.key()] = st.probe
 			}
 		}
+		if !last {
+			cands = r.state.awake(cands, now)
+		}
 		key := rotationKey(routedAs, chain, i)
 		if virtual {
 			key = steps[i].Model
@@ -566,7 +569,7 @@ func (r *Router) planBound(known []*Account, b binding) *PlanBound {
 }
 
 func (r *Router) boundMembers(capable []target, b binding, now time.Time) []target {
-	free := slices.DeleteFunc(slices.Clone(capable), func(t target) bool { return !r.standing(t, now, false).free() })
+	free := slices.DeleteFunc(r.state.awake(capable, now), func(t target) bool { return !r.standing(t, now, false).free() })
 	t, ok := matchCandidate(free, b)
 	if !ok || !slices.Contains(r.state.yieldingLast(free, now), t) {
 		return nil

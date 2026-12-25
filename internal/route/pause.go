@@ -190,6 +190,7 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 		p.seen = now
 	}
 	if !failed {
+		s.endRest(a, seq, now)
 		if p == nil {
 			if after > 0 {
 				s.pauses[key] = &pause{provider: a.Extension, answered: seq, seen: now}

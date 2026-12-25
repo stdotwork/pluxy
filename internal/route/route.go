@@ -878,6 +878,9 @@ func (c *call) attempts() llm.Event {
 				more = true
 			}
 		}
+		if awake := r.state.awake(cands, now); len(awake) > 0 {
+			cands, preferred = awake, r.state.awake(preferred, now)
+		}
 		narrowed := false
 		switch {
 		case len(preferred) > 0:

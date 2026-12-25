@@ -151,6 +151,9 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if held && (top == nil || paid.After(top.until)) {
 		return Health{State: HealthExhausted, Source: SourceProvider, Why: paidUsageWhy, Until: &paid, Action: ActionAllowPaid}
 	}
+	if out, ok := s.restHealth(&a, now); ok && top == nil {
+		return out
+	}
 	if top == nil {
 		out := Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
 		if missing != nil && out.Failures == nil {

@@ -58,14 +58,16 @@ type block struct {
 	yields    bool
 	why       string
 	since     time.Time
+	rest      rest
 }
 
 func (b *block) live(now time.Time) bool { return b.until.After(now) && !b.pass && !b.yields }
 
 type scopeState struct {
-	blocks [numBlockKinds]block
-	won    uint64
-	born   *list.Element
+	blocks   [numBlockKinds]block
+	won      uint64
+	answered uint64
+	born     *list.Element
 }
 
 var (
@@ -169,7 +171,7 @@ func (s *State) needed(st *scopeState, cutoff time.Time) bool {
 }
 
 func (st *scopeState) guards(running uint64) bool {
-	return st.won != 0 && running != 0 && running < st.won
+	return running != 0 && running < max(st.won, st.answered)
 }
 
 type lastFailure struct {
@@ -299,6 +301,7 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 	}
 	s.seq++
 	s.claimProbe(p, s.seq)
+	s.claimRest(a, s.seq, now)
 	if banned {
 		ban.pass, ban.probe = false, s.seq
 		s.bans[a.ID] = ban
@@ -568,6 +571,7 @@ func (s *State) end(a *Account, seq uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.endProbe(a, seq)
+	s.releaseRest(a, seq)
 	delete(s.running, seq)
 	if len(s.order) > 2*len(s.running)+64 {
 		s.order = s.order[:0]
@@ -810,6 +814,9 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		}
 		d = d/2 + time.Duration(s.rand()*float64(d/2))
 		until = now.Add(d)
+		if unanswered(e) && key.kind == scopeEndpoint && seq >= st.answered {
+			b.rest.begin(seq, now)
+		}
 	}
 	if word && seq >= b.mark || until.After(b.until) {
 		s.set(b, key, kind, until, source, why, now)
