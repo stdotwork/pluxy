@@ -2409,10 +2409,7 @@ impl Connection {
         let name = store.folder(&id).join(cores::PROGRAM);
         let config = self.config_path();
         let done = background::repair(&self.service, &store.program(&id)?, &name, &config)
-            .map_err(|e| {
-                self.error = Some(e.clone());
-                e
-            })?;
+            .inspect_err(|e| self.error = Some(e.clone()))?;
         self.resume_core()?;
         if done.listen_from.is_some() {
             if let Err(e) =
