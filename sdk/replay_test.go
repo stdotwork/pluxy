@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"os"
 	"strings"
 	"sync"
@@ -685,8 +686,9 @@ func TestSecondSendWaitsForASlowHandshakeAndReply(t *testing.T) {
 
 type dyingConn struct {
 	net.Conn
-	dead atomic.Bool
-	err  error
+	dead     atomic.Bool
+	err      error
+	dieAfter time.Duration
 }
 
 func (c *dyingConn) Write(p []byte) (int, error) {
@@ -694,7 +696,7 @@ func (c *dyingConn) Write(p []byte) (int, error) {
 		return c.Conn.Write(p)
 	}
 	if c.err != nil {
-		_ = c.SetReadDeadline(time.Unix(1, 0))
+		_ = c.SetReadDeadline(time.Now().Add(c.dieAfter))
 	}
 	return len(p), nil
 }
@@ -751,17 +753,26 @@ func TestModelRequestOnADeadConnectionIsSentOnceMore(t *testing.T) {
 	}
 }
 
-func TestRequestTheUpstreamNeverReceivedIsSentOnceMore(t *testing.T) {
-	quietSince := time.Now().Add(time.Hour)
+type ackCountingConn struct {
+	*dyingConn
+	acked ackedBytes
+}
+
+func (c ackCountingConn) ackedBytes() ackedBytes { return c.acked }
+
+func TestUnacknowledgedRequestIsSentOnceMoreOnlyWhenNoByteWasAcknowledged(t *testing.T) {
+	taken, later, unknown := ackedBytes{count: 7, known: true}, ackedBytes{count: 8, known: true}, ackedBytes{}
 	for _, c := range []struct {
 		name  string
 		http2 bool
-		since time.Time
+		dead  ackedBytes
 		sends int
 	}{
-		{"HTTP/1.1", false, time.Time{}, 1},
-		{"HTTP/2", true, time.Time{}, 1},
-		{"HTTP/2, received before the silence", true, quietSince, 0},
+		{"HTTP/1.1", false, taken, 1},
+		{"HTTP/2", true, taken, 1},
+		{"HTTP/1.1, received in part before the silence", false, later, 0},
+		{"HTTP/2, received before the silence", true, later, 0},
+		{"HTTP/1.1, count unknown", false, unknown, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := newDroppingServer(t)
@@ -769,7 +780,7 @@ func TestRequestTheUpstreamNeverReceivedIsSentOnceMore(t *testing.T) {
 			s.StartTLS()
 			base := s.Client().Transport.(*http.Transport).Clone()
 			base.ForceAttemptHTTP2 = c.http2
-			first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, c.since})}}
+			first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, c.dead})}}
 			var dials atomic.Int32
 			base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
@@ -777,7 +788,7 @@ func TestRequestTheUpstreamNeverReceivedIsSentOnceMore(t *testing.T) {
 					return conn, err
 				}
 				first.Conn = conn
-				return first, nil
+				return ackCountingConn{first, taken}, nil
 			}
 			t.Cleanup(base.CloseIdleConnections)
 			client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
@@ -792,6 +803,128 @@ func TestRequestTheUpstreamNeverReceivedIsSentOnceMore(t *testing.T) {
 				t.Error("the account is reported as silent although it answered")
 			}
 		})
+	}
+}
+
+type transportFunc func(*http.Request) (*http.Response, error)
+
+func (f transportFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestUnacknowledgedHandshakeIsNotSentAgain(t *testing.T) {
+	failed := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, ackedBytes{known: true}})}
+	for name, earlier := range map[string]bool{"no connection": false, "after an earlier connection": true} {
+		t.Run(name, func(t *testing.T) {
+			next := transportFunc(func(req *http.Request) (*http.Response, error) {
+				trace := httptrace.ContextClientTrace(req.Context())
+				if earlier {
+					near, far := net.Pipe()
+					defer near.Close()
+					defer far.Close()
+					trace.GetConn("upstream.test:443")
+					trace.GotConn(httptrace.GotConnInfo{Conn: ackCountingConn{&dyingConn{Conn: near}, ackedBytes{known: true}}})
+				}
+				trace.GetConn("upstream.test:443")
+				return nil, failed
+			})
+			rt := replayTransport{next: next, newConn: func() (http.RoundTripper, error) {
+				t.Error("the request was sent again")
+				return nil, errors.New("no")
+			}}
+			req, _ := http.NewRequest(http.MethodPost, "https://upstream.test", strings.NewReader("{}"))
+			if _, err := rt.RoundTrip(req); !errors.Is(err, failed) {
+				t.Errorf("error %v, want the handshake's own", err)
+			}
+		})
+	}
+}
+
+func TestResendAfterMissingAcknowledgementsHasItsOwnHeaderLimit(t *testing.T) {
+	logs := captureTimeoutLogs(t)
+	const limit = 600 * time.Millisecond
+	s := newDroppingServer(t)
+	s.Start()
+	answer := s.Config.Handler
+	s.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/warm" {
+			time.Sleep(limit * 2 / 3)
+		}
+		answer.ServeHTTP(w, r)
+	})
+	acked := ackedBytes{known: true}
+	first := &dyingConn{}
+	var dials atomic.Int32
+	base := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		if err != nil || dials.Add(1) != 1 {
+			return conn, err
+		}
+		first.Conn = conn
+		return ackCountingConn{first, acked}, nil
+	}}
+	t.Cleanup(base.CloseIdleConnections)
+	client := &http.Client{Transport: Upstream(base)}
+	s.warm(t, client, context.Background(), 1)
+	first.err = &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, acked})}
+	first.dieAfter = limit * 2 / 3
+	first.dead.Store(true)
+	ctx, _ := withUpstreamInfo(context.Background(), protocol.Call{Op: protocol.OpGenerate, Request: &llm.Request{Stream: true},
+		Account: &protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: msPtr(limit.Milliseconds())}}})
+	if got, err := send(ctx, client, s.URL, "{}"); err != nil || got != "answered" {
+		t.Errorf("reply %q, error %v, log %s; want the second send answered within a header limit of its own", got, err, logs)
+	}
+}
+
+type heldLog struct {
+	fired, release chan struct{}
+	once           sync.Once
+}
+
+func (l *heldLog) Write(p []byte) (int, error) {
+	l.once.Do(func() { close(l.fired) })
+	<-l.release
+	return len(p), nil
+}
+
+func TestTimeoutThatMeetsTheSecondConnectionIsNotRetryable(t *testing.T) {
+	log := &heldLog{fired: make(chan struct{}), release: make(chan struct{})}
+	timeoutLogMu.Lock()
+	before := timeoutLog
+	timeoutLog = log
+	timeoutLogMu.Unlock()
+	t.Cleanup(func() {
+		timeoutLogMu.Lock()
+		timeoutLog = before
+		timeoutLogMu.Unlock()
+	})
+	s := newDroppingServer(t)
+	s.dropNew = true
+	s.drop = func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(log.release)
+		<-r.Context().Done()
+	}
+	s.Start()
+	acked := ackedBytes{known: true}
+	first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, acked})}}
+	base := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if first.Conn != nil {
+			<-log.fired
+			return (&net.Dialer{}).DialContext(context.WithoutCancel(ctx), network, addr)
+		}
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		first.Conn = conn
+		return ackCountingConn{first, acked}, err
+	}}
+	t.Cleanup(base.CloseIdleConnections)
+	client := &http.Client{Transport: Upstream(base)}
+	s.warm(t, client, context.Background(), 1)
+	first.dead.Store(true)
+	ctx, _ := withUpstreamInfo(context.Background(), protocol.Call{Op: protocol.OpGenerate, Request: &llm.Request{Stream: true},
+		Account: &protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: msPtr(200)}}})
+	_, err := send(ctx, client, s.URL, "{}")
+	e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(err)})
+	if err == nil || e.Retryable || s.sent() != 1 {
+		t.Errorf("error %v, retryable %v after the second send reached the server %d times", err, e.Retryable, s.sent())
 	}
 }
 

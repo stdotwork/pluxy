@@ -297,3 +297,57 @@ func TestNudgesAreSpacedByTheTimeAwakeOrAsleep(t *testing.T) {
 		})
 	}
 }
+
+func TestAPingWithoutAnAnswerEndsTheConnection(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	relay := halfopen.Listen(t, p.srv.Listener.Addr().String())
+	p.srv.URL = "http://" + relay.Addr()
+	p.approve(t, p.link(t).Match)
+	restartNode(t, p, func(n *Node) { quickCheck(n); n.ping, n.answered = 200*time.Millisecond, time.Second })
+	eventually(t, "the device is online", func() bool { return online(p.node) })
+	first := *p.node.Status().Since
+	time.Sleep(1500 * time.Millisecond)
+	if since := *p.node.Status().Since; !since.Equal(first) {
+		t.Fatalf("a home that answers its pings was left: online since %s, before %s", since, first)
+	}
+	relay.Freeze()
+	eventually(t, "the device connects anew", func() bool { return online(p.node) && !p.node.Status().Since.Equal(first) })
+}
+
+func TestWakingUpStartsTheWaitsBetweenTriesAnew(t *testing.T) {
+	t.Parallel()
+	p, home := waitingOutABackoff(t, time.Millisecond)
+	before := home.count()
+	p.node.Woke()
+	start := time.Now()
+	eventually(t, "the device tries twice more", func() bool { return home.count() >= before+2 })
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("the second try came %s after waking, want about a second: a network takes a moment to come up", took)
+	}
+}
+
+func TestADeviceKnowsHowFarItsClockIsFromItsHomes(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	for _, tc := range []struct{ ahead, want time.Duration }{{11 * time.Hour, 11 * time.Hour}, {-time.Hour, -time.Hour}, {20 * time.Second, 0}} {
+		var got []time.Duration
+		var mu sync.Mutex
+		restartNode(t, p, func(n *Node) {
+			n.now = func() time.Time { return time.Now().Add(tc.ahead) }
+			n.OnLeases(func(string, []json.RawMessage, []string) {
+				mu.Lock()
+				defer mu.Unlock()
+				got = append(got, n.ClockAheadOfHome())
+			})
+		})
+		p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"a"}`)}, nil, nil)
+		eventually(t, "the leases arrive", func() bool { mu.Lock(); defer mu.Unlock(); return len(got) > 0 })
+		mu.Lock()
+		if got[0] != tc.want {
+			t.Errorf("a clock %s ahead read as %s ahead, want %s", tc.ahead, got[0], tc.want)
+		}
+		mu.Unlock()
+	}
+}

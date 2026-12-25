@@ -31,6 +31,9 @@ func declared(info protocol.Info) protocol.Info {
 	if info.ProtocolMinor < protocol.EndpointFormatsMinor {
 		info.EndpointFormats = nil
 	}
+	if info.ProtocolMinor < protocol.HeadersWithReplyMinor {
+		info.HeadersWithReply = false
+	}
 	info.LoginMethods = declaredAccess(info)
 	if info.ProtocolMinor >= protocol.DeclaresMinor {
 		return info

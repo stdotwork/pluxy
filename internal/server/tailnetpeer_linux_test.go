@@ -569,8 +569,12 @@ func TestACallTailscaledCouldNotBeAskedAboutYetIsAskedAboutOnTheConnectionsNextC
 func TestRequestsOnOneConnectionShareOneQuestion(t *testing.T) {
 	var asked atomic.Int64
 	answer := askAgainLater
+	conns := netip.MustParseAddrPort("127.0.0.1:40000")
 	prev := tailscaleHandedOver
 	tailscaleHandedOver = func(peer, local netip.AddrPort) handOver {
+		if peer != conns {
+			return handOver{}
+		}
 		return handOver{passedOn: true, namePeer: func() (netip.Addr, naming) {
 			asked.Add(1)
 			time.Sleep(300 * time.Millisecond)
@@ -592,7 +596,7 @@ func TestRequestsOnOneConnectionShareOneQuestion(t *testing.T) {
 		for range 5 {
 			wg.Go(func() {
 				r := httptest.NewRequestWithContext(conn, http.MethodGet, "/v1/models", nil)
-				r.RemoteAddr = "127.0.0.1:40000"
+				r.RemoteAddr = conns.String()
 				shown <- clientOf(nil, r).addr.String()
 			})
 		}

@@ -252,7 +252,11 @@ offline and are sent when it reconnects. On the home, `pluxy usage --by device` 
 A device keeps serving with the credentials it already has. When a lent token expires, or the
 provider refuses it, the device asks the home for a new one. If none comes, the account shows
 `waiting_for_home` and requests go to other accounts. A request that only such an account could
-serve gets a 503 with `Retry-After: 10` and the code `waiting_for_home`.
+serve waits up to 9 seconds while the home may still answer, then gets a 503 with `Retry-After: 10` and
+the code `waiting_for_home`.
+
+After either computer slept, the device finds its home again within seconds of waking. A device whose
+clock is wrong still uses the accounts it is lent; its log says by how much the two clocks differ.
 
 `pluxy link status` shows the connection (`online`, `connecting` or `offline`), since when, the last
 error, and the accounts that are not at the home.

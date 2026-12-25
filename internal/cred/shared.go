@@ -29,6 +29,12 @@ func (m *Manager) SetSharing(on bool) {
 	m.wakeSharedLocked()
 }
 
+func (m *Manager) RenewSharedNow() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.wakeSharedLocked()
+}
+
 func (m *Manager) wakeSharedLocked() {
 	if m.shareWake == nil {
 		return

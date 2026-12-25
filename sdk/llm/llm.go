@@ -697,7 +697,8 @@ type Error struct {
 	Message      string `json:"message"`
 	Status       int    `json:"status,omitempty"`
 	ProviderCode string `json:"provider_code,omitempty"`
-	// Retryable is true only when the upstream certainly did not run the request.
+	// Retryable is true only when the upstream certainly did not run the request, or when it timed
+	// out before its first response byte.
 	Retryable    bool            `json:"retryable,omitempty"`
 	Scope        string          `json:"scope,omitempty"`
 	RetryAfterMS int64           `json:"retry_after_ms,omitempty"`
