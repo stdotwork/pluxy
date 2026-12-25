@@ -1,9 +1,21 @@
+import type { VNode } from "preact";
 import { useId, useRef } from "preact/hooks";
+import { Icon, type IconName } from "../icons";
 
 export interface Choice<V extends string> {
   value: V;
   label: string;
   count?: number;
+  mark?: IconName | VNode;
+}
+
+function ChoiceMark(props: { mark: IconName | VNode | undefined }) {
+  if (props.mark === undefined) return null;
+  return (
+    <span class="b-choice-mark" aria-hidden="true">
+      {typeof props.mark === "string" ? <Icon name={props.mark} size={14} /> : props.mark}
+    </span>
+  );
 }
 
 function nextIndex(key: string, at: number, length: number): number | undefined {
@@ -23,7 +35,8 @@ function useRoving<V extends string>(choices: readonly Choice<V>[], value: V, on
     if (!choice) return;
     e.preventDefault();
     onChange(choice.value);
-    box.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(choice.value)}"]`)?.focus();
+    const tabs = box.current?.querySelectorAll<HTMLElement>("[data-value]") ?? [];
+    [...tabs].find((tab) => tab.getAttribute("data-value") === choice.value)?.focus();
   };
   return { box, onKeyDown };
 }
@@ -49,6 +62,7 @@ export function Tabs<V extends string>(props: {
         const on = c.value === props.value;
         return (
           <button
+            key={c.value}
             type="button"
             role="tab"
             class="b-tab"
@@ -59,6 +73,7 @@ export function Tabs<V extends string>(props: {
             tabIndex={on ? 0 : -1}
             onClick={() => props.onChange(c.value)}
           >
+            <ChoiceMark mark={c.mark} />
             {c.label}
             {c.count !== undefined && <span class="b-tab-count">{c.count}</span>}
           </button>
@@ -89,6 +104,7 @@ export function SegmentedControl<V extends string>(props: {
             checked={c.value === props.value}
             onChange={() => props.onChange(c.value)}
           />
+          <ChoiceMark mark={c.mark} />
           {c.label}
         </label>
       ))}

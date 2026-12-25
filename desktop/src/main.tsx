@@ -8,7 +8,9 @@ import { PrivacyState } from "../../ui/kit/privacy";
 import { type PageDef, Shell } from "../../ui/kit/shell";
 import { ThemeState } from "../../ui/kit/theme/state";
 import { KitContext } from "../../ui/kit/ui";
+import atelier from "../../ui/themes/atelier.json";
 import defaultTheme from "../../ui/themes/default.json";
+import midnight from "../../ui/themes/midnight.json";
 import paper from "../../ui/themes/paper.json";
 import terminal from "../../ui/themes/terminal.json";
 import { agentPages, listsTools, setupOffersNeeded } from "./agentPages";
@@ -163,7 +165,10 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       );
     };
   }, [refreshed]);
-  const themes = useMemo(() => new ThemeState(host, document, [defaultTheme, terminal, paper]), [host]);
+  const themes = useMemo(
+    () => new ThemeState(host, document, [defaultTheme, atelier, midnight, terminal, paper]),
+    [host],
+  );
   useReportAppearance(themes);
   const agents = useMemo(() => agentPages(), []);
   const [extraTools, setExtraTools] = useState<SetupClient[]>();

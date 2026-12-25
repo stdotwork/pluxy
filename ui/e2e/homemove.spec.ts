@@ -61,7 +61,7 @@ test("Devices makes this pluxy the home from a backup folder, after a confirmati
   await page.getByRole("button", { name: "Take these sign-ins" }).click();
   await expect(page.getByText("This pluxy is the home now, with 1 sign-ins.")).toBeVisible();
   await expect(
-    page.getByText("Moves to the old home cancelled, as the backup does not hold them: laptop."),
+    page.getByText("Moves to the old home cancelled, as the backup has no working copy from them: laptop."),
   ).toBeVisible();
   const accounts = await core.mgmt<{ accounts: { id: string; source: string }[] }>("GET", "/accounts");
   expect(accounts.body.accounts.find((a) => a.id === "work")?.source).toBe("login");

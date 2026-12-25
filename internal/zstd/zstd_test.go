@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -205,24 +204,52 @@ func FuzzCompress(f *testing.F) {
 	})
 }
 
-func TestProseIsAboutAsSmallAsWithGzip(t *testing.T) {
-	text, err := os.ReadFile("../../docs/architecture.md")
-	if err != nil {
-		t.Fatal(err)
+func conversation(n int) []byte {
+	rng := rand.New(rand.NewPCG(13, 13))
+	words := make([]string, 3000)
+	for i := range words {
+		word := make([]byte, 2+rng.IntN(9))
+		for j := range word {
+			word[j] = "etaoinshrdlucmfw"[min(rng.IntN(16), rng.IntN(16))]
+		}
+		words[i] = string(word)
 	}
+	var lines []string
+	b := []byte(`{"input":[`)
+	for len(b) < n {
+		b = append(b, `{"type":"function_call_output","output":"`...)
+		for range 40 {
+			if len(lines) > 100 && rng.IntN(5) == 0 {
+				b = append(b, lines[rng.IntN(len(lines))]...)
+				continue
+			}
+			line := `\n\t`
+			for range 4 + rng.IntN(8) {
+				line += words[int(float64(len(words))*rng.Float64()*rng.Float64()*rng.Float64())] + " "
+			}
+			lines = append(lines, line)
+			b = append(b, line...)
+		}
+		b = append(b, `"},`...)
+	}
+	return b[:n]
+}
+
+func TestConversationIsSmallerThanWithGzip(t *testing.T) {
+	src := conversation(300 << 10)
 	var gz bytes.Buffer
 	w, err := gzip.NewWriterLevel(&gz, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Write(text); err != nil {
+	if _, err := w.Write(src); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(check(t, text)); n > gz.Len()+gz.Len()/50 {
-		t.Fatalf("%d bytes became %d, and %d with gzip level 4", len(text), n, gz.Len())
+	if n := len(check(t, src)); n >= gz.Len() {
+		t.Fatalf("%d bytes became %d, and %d with gzip level 4", len(src), n, gz.Len())
 	}
 }
 

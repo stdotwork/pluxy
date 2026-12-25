@@ -78,7 +78,7 @@ test("Try runs a package for one run, and Keep it makes it stay", async ({ page 
   expect(await installed("acme/quota-pacing")).toMatchObject({ enabled: true, trial: true });
 
   await page.getByRole("button", { name: "Keep it", exact: true }).click();
-  await expect(state(page)).toHaveText("On");
+  await expect(state(page)).toHaveCount(0);
   await expect(page.getByText("On trial")).toHaveCount(0);
   expect((await installed("acme/quota-pacing"))?.trial).toBeFalsy();
   expect(await installed("acme/quota-pacing")).toMatchObject({ enabled: true });
@@ -112,7 +112,8 @@ test("an unverified package asks first: nothing is installed until Install anywa
   expect(await installed("jo/low-quota-ping")).toBeUndefined();
   await dialog.getByRole("button", { name: "Install anyway" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(state(page)).toHaveText("On");
+  await expect.poll(() => installed("jo/low-quota-ping")).toMatchObject({ enabled: true });
+  await expect(state(page)).toHaveCount(0);
   expect(await installed("jo/low-quota-ping")).toMatchObject({
     enabled: true,
     tier: "unverified",

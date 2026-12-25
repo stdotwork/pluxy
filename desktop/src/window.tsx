@@ -37,9 +37,9 @@ export const CLOSING = {
   closeAndStop: "Close and stop pluxy",
 };
 
-const CHOICES = [
+const choicesFor = (quitStops: boolean) => [
   { value: "minimize-to-tray" as const, label: CLOSING.keep },
-  { value: "exit" as const, label: CLOSING.quit },
+  { value: "exit" as const, label: quitStops ? CLOSING.quitStops : CLOSING.quit },
   { value: "ask" as const, label: CLOSING.ask },
 ];
 
@@ -88,7 +88,7 @@ export function CloseRow(props: { quitStops: boolean; window: ReturnType<typeof 
         <Choices
           label={CLOSING.setting}
           value={setting.saving ? setting.value : prefs.close_behavior}
-          choices={CHOICES}
+          choices={choicesFor(props.quitStops)}
           onChange={(v) => void setting.set(v)}
         />
       ) : (

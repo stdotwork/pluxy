@@ -157,7 +157,7 @@ export function ExtensionPage(props: ExtensionPageProps) {
       {problem ? (
         <Notice tone="warn">{t("cannotShow", { problem })}</Notice>
       ) : (
-        <>
+        <div class="extension-page-frame">
           {phase === "closed" && (
             <div class="actions">
               <Notice tone="warn">{t("closedNotice")}</Notice>
@@ -177,7 +177,7 @@ export function ExtensionPage(props: ExtensionPageProps) {
             referrerpolicy="no-referrer"
             allow=""
           />
-        </>
+        </div>
       )}
     </>
   );
