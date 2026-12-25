@@ -10,6 +10,7 @@ import type {
   NoAddressWhy,
 } from "../api/devices";
 import { Button, SegmentedControl } from "../base";
+import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, Time, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
@@ -142,6 +143,7 @@ export function AddComputer(props: {
   children?: ComponentChildren;
 }) {
   const { api, host, unauthorized } = useKit();
+  const p = usePrivacy();
   const { devices, reload, close } = props;
   const address = linkAddress(host.address, devices);
   const [made, setMade] = useState<Made>();
@@ -234,7 +236,7 @@ export function AddComputer(props: {
             <p role="status">
               {t("linked", {
                 count: step.devices.length,
-                names: step.devices.map((d) => d.name).join(", "),
+                names: step.devices.map((d) => p.id(d.name)).join(", "),
               })}
             </p>
             {error && <Notice tone="danger">{error}</Notice>}

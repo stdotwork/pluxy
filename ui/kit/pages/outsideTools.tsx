@@ -232,6 +232,7 @@ function Address(props: { url: string }) {
 
 function NewQuotaKey(props: { onMade: (key: MadeKey) => void; onCancel: () => void }) {
   const { api, unauthorized } = useKit();
+  const p = usePrivacy();
   const [name, setName] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -268,7 +269,7 @@ function NewQuotaKey(props: { onMade: (key: MadeKey) => void; onCancel: () => vo
           {t("cancel")}
         </Button>
       </div>
-      {error && <Notice tone="danger">{error}</Notice>}
+      {error && <Notice tone="danger">{p.text(error)}</Notice>}
     </form>
   );
 }
@@ -346,7 +347,7 @@ function QuotaKeyRow(props: {
           </Button>
         </div>
       )}
-      {error && <Notice tone="danger">{error}</Notice>}
+      {error && <Notice tone="danger">{p.text(error)}</Notice>}
     </li>
   );
 }

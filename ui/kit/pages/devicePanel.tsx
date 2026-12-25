@@ -209,13 +209,13 @@ function NameHead(props: { computer: Computer; reload: () => void }) {
     );
   return (
     <h2>
-      <span>{c.name}</span>
+      <span>{c.shown}</span>
       {c.device && (
         <Button
           variant="ghost"
           size="small"
           icon="pencil"
-          label={t("renameOf", { name: c.name })}
+          label={t("renameOf", { name: c.shown })}
           buttonRef={pencil}
           onClick={() => setTyped(c.name)}
         />
@@ -313,13 +313,14 @@ function Day(props: { computer: Computer; since?: string; filter?: string }) {
 }
 
 function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
+  const p = usePrivacy();
   return (
     <div class="notice" data-tone="warn" role="status">
       <p>{t("keysLeft", { name: props.name })}</p>
       <ul class="devices-keys">
         {props.keys.map((k) => (
           <li key={k.id}>
-            <a href={accountHref(k.id)}>{k.name || k.id}</a>
+            <a href={accountHref(k.id)}>{p.id(k.name || k.id)}</a>
           </li>
         ))}
       </ul>
@@ -333,7 +334,7 @@ function AccountName(props: { row: LentRow }) {
   return <>{p.text(props.row.name, ids)}</>;
 }
 
-function Access(props: { device: Device; rows: readonly LentRow[]; reload: () => void }) {
+function Access(props: { device: Device; name: string; rows: readonly LentRow[]; reload: () => void }) {
   const { api } = useKit();
   const { device: d } = props;
   const { error, busy, act } = useAct(props.reload);
@@ -382,7 +383,7 @@ function Access(props: { device: Device; rows: readonly LentRow[]; reload: () =>
           ))}
         </ul>
       )}
-      {keys.length > 0 && <KeysLeft name={d.name} keys={keys} />}
+      {keys.length > 0 && <KeysLeft name={props.name} keys={keys} />}
       {error && <Notice tone="danger">{error}</Notice>}
     </Section>
   );
@@ -393,7 +394,7 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
   return (
     <>
       <MissingProviders
-        name={c.name}
+        name={c.shown}
         problem={c.problem}
         online={c.state === "online"}
         device={c.device?.id}
@@ -460,7 +461,7 @@ export function ComputerPanel(props: {
         ? t("versionOld", { version: c.version, home: props.homeVersion })
         : c.version,
     ]);
-  if (d?.address) facts.push([t("address"), p.text(d.address)]);
+  if (d?.address) facts.push([t("address"), p.text(d.address, [d.name])]);
   if (d) {
     facts.push([t("linked"), <Time value={d.linked_at} />]);
     facts.push([
@@ -470,7 +471,7 @@ export function ComputerPanel(props: {
   }
   return (
     <Panel
-      name={c.name}
+      name={c.shown}
       close={props.close}
       head={
         <>
@@ -494,16 +495,16 @@ export function ComputerPanel(props: {
         </Section>
       )}
       <Day computer={c} since={props.since} filter={c.here ? props.hereFilter : c.id} />
-      {d && <Access device={d} rows={props.rows} reload={props.reload} />}
+      {d && <Access device={d} name={c.shown} rows={props.rows} reload={props.reload} />}
       {facts.length > 0 && (
         <Section title={t("about")}>
           <Facts rows={facts} />
         </Section>
       )}
-      {error && <Notice tone="danger">{error}</Notice>}
+      {error && <Notice tone="danger">{p.text(error, [c.name])}</Notice>}
       {d && (
         <footer class="dpane-foot">
-          <ConfirmButton question={t("unlinkQuestion", { name: c.name })} onConfirm={unlink}>
+          <ConfirmButton question={t("unlinkQuestion", { name: c.shown })} onConfirm={unlink}>
             {t("unlink")}
           </ConfirmButton>
         </footer>
@@ -549,7 +550,7 @@ export function ProviderPanel(props: {
             {users.map(({ c, flow }) => (
               <li key={c.id}>
                 <button type="button" class="dpane-user" onClick={() => props.pick(c.id)}>
-                  <span class="dpane-main">{c.name}</span>
+                  <span class="dpane-main">{c.shown}</span>
                   <span class="dpane-end">{count(flow.requests)}</span>
                   <span class="dpane-bar" aria-hidden="true">
                     <span style={{ width: `${(flow.requests / most) * 100}%` }} />

@@ -3,6 +3,10 @@ import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 const LONG_NAME = "Production workspace of the Brisbane office for a customer with a long name";
 const LONG_PLAN = "ChatGPT Business Enterprise Annual Commitment";
 

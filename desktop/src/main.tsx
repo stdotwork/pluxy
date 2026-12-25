@@ -5,7 +5,7 @@ import { api, type SetupClient } from "../../ui/kit/api";
 import type { Reply } from "../../ui/kit/host";
 import { corePages } from "../../ui/kit/pages/core";
 import { forgetWindows } from "../../ui/kit/parts/hooks";
-import { PrivacyState } from "../../ui/kit/privacy";
+import { PrivacyState, privacyMasks, usePrivacyOn } from "../../ui/kit/privacy";
 import { type PageDef, Shell } from "../../ui/kit/shell";
 import { ThemeState } from "../../ui/kit/theme/state";
 import { KitContext } from "../../ui/kit/ui";
@@ -83,6 +83,7 @@ function devicePages(catalog?: DeviceCatalog): PageDef[] {
 
 function App(props: { initial: Connection; privacy: PrivacyState }) {
   const { privacy } = props;
+  const masks = privacyMasks(usePrivacyOn(privacy));
   const [conn, setConn] = useState(props.initial);
   const [shown, setShown] = useState(props.initial);
   const [generation, setGeneration] = useState(0);
@@ -286,7 +287,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
           themes={themes}
           privacy={privacy}
           pages={pages}
-          status={connectionStatus(shown)}
+          status={connectionStatus(shown, masks)}
           switcher={(link) => (
             <CoreSwitcher
               connection={shown}

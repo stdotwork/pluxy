@@ -3,7 +3,7 @@ import { problem } from "../api";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { answerWithin } from "../host";
 import { StatePane, tryAgainWord } from "../parts";
-import { useAccountLabels, usePrivacy } from "../privacy";
+import { useKnownNames, usePrivacy } from "../privacy";
 import { useFollowing, usePageRefresh, useRefreshSource } from "../refresh";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
@@ -55,7 +55,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
   const [lines, setLines] = useState<string[]>([]);
-  const labels = useAccountLabels(lines);
+  const labels = useKnownNames(lines);
   const mask = useMemo(() => privacy.masker(labels), [privacy, labels]);
   const [phase, setPhase] = useState<"loading" | "ready" | "off">("loading");
   const [readError, setReadError] = useState<string>();

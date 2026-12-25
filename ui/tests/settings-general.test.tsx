@@ -99,7 +99,7 @@ test("Hide names is a switch that hides names at once, with nothing to save", as
   const m = await w.mount(<GeneralPage />);
   await openInfo(m.root, "About Hide names");
   expect(m.text()).toContain(
-    "Hides account e-mail addresses and names on every page, for sharing your screen.",
+    "Hides e-mail addresses and the names of accounts and computers, for sharing your screen. A name can still show in a computer's address, a command to copy, a field you edit and older lines of pluxy's log.",
   );
   expect(buttons(m.root)).not.toContain("Save");
   const hide = switchOf(m.root);

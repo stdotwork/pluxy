@@ -4,6 +4,7 @@ import type { UsageGroup } from "../api/usage";
 import { Select } from "../base";
 import { Icon } from "../icons";
 import { providerName, type useNaming } from "../parts";
+import { usePrivacy } from "../privacy";
 import { isUnanswered, useTurnedSource } from "../refresh";
 import { rich, strings } from "../strings";
 import { useKit, usePoll } from "../ui";
@@ -140,6 +141,7 @@ export function RouteAsk(props: {
   chains: readonly Chain[] | undefined;
 }) {
   const { asked } = props;
+  const p = usePrivacy();
   const [tool, setTool] = useState("");
   const own = useToolModels(tool);
   const choices = useMemo(
@@ -173,7 +175,7 @@ export function RouteAsk(props: {
                 { value: "", label: t("anyTool") },
                 ...tools.map((k) => ({
                   value: k.name,
-                  label: k.label ?? k.name,
+                  label: p.id(k.label ?? k.name),
                   hint: t("requests", { count: k.total_requests }),
                 })),
               ]}
@@ -190,7 +192,7 @@ export function RouteAsk(props: {
           ),
         })}
       </p>
-      {tool && own && !top && <p class="rp-note">{t("noUse", { tool: toolName })}</p>}
+      {tool && own && !top && <p class="rp-note">{t("noUse", { tool: p.id(toolName) })}</p>}
     </div>
   );
 }
