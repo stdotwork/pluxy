@@ -67,7 +67,6 @@ const t = strings("codex", {
   subInterruptNote: "Adds a message the model sees when a subagent is interrupted.",
   catalog: "Model list",
   catalogNote: "The models Codex lists. Only models Codex has a template for are imported.",
-  count: { one: "{count} model", other: "{count} models" },
   importModels: "Import models from pluxy",
   noTemplate: "Codex has no template for: {models}",
   displayName: "Display name",
@@ -100,8 +99,7 @@ const t = strings("codex", {
   appNote: "Codex has no Linux app of its own: the full path of the program to start.",
   launchApp: "Start Codex App",
   appCwd: "Choose a folder above first: the app starts there.",
-  firstRun:
-    "Codex has not run here yet. You can connect it now: Connect makes Codex's folder and puts pluxy's settings in it.",
+  firstRun: "Codex has not run here yet. Connect makes its folder.",
 });
 
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
@@ -443,12 +441,9 @@ export function CodexPage() {
             </SettingRow>
           </details>
           <SettingRow name={t("catalog")} description={t("catalogNote")}>
-            <span class="tool-inline">
-              <span class="muted">{t("count", { count: form.models.length })}</span>
-              <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
-                {t("importModels")}
-              </Button>
-            </span>
+            <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
+              {t("importModels")}
+            </Button>
           </SettingRow>
           {imports.error && <Notice tone="danger">{shown.text(imports.error)}</Notice>}
           {missing.length > 0 && (
@@ -478,7 +473,11 @@ export function CodexPage() {
               {t("restartService")}
             </ConfirmButton>
           </SettingRow>
-          <SettingRow name={t("app")} description={start.cwd.trim() ? t("appNote") : t("appCwd")}>
+          <SettingRow
+            name={t("app")}
+            description={t("appNote")}
+            note={start.cwd.trim() ? undefined : t("appCwd")}
+          >
             <span class="tool-inline">
               <PathText label={t("app")} value={appPath} onInput={setAppPath} bare />
               <Button

@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { ConfigDocument } from "../api/config";
 import type { CoreSettings } from "../api/settings";
+import { Button } from "../base";
 import type { Reply } from "../host";
 import { StaleNotice, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
-import { Button, Notice, useKit, useLoad } from "../ui";
+import { useRefreshSource } from "../refresh";
+import { Notice, useKit, useLoad } from "../ui";
 import { fileError, configText as t } from "./configStrings";
 import { settingAt } from "./routing.rules";
 import { SettingsColumn, SettingsSearchScope } from "./settingGroup";
@@ -60,60 +62,84 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
   const sent = useRef({ requests: 0, lastSave: 0, latestLoad: 0, settled: 0 });
   const saving = useRef(new Set<Promise<unknown>>());
   const after = options.after;
-  const loadSettings = async (): Promise<void> => {
+  const loadSettings = async (): Promise<boolean> => {
     setSettings((s) => (s.phase === "failed" && !s.data ? { phase: "loading" } : s));
     if (after) {
       await after();
-      if (!live.current) return;
+      if (!live.current) return false;
     }
     const n = ++sent.current.requests;
     sent.current.latestLoad = n;
     const r = await api.coreSettings();
-    if (!live.current) return;
-    if (r.status === 401) return unauthorized();
-    if (n < sent.current.settled) return;
+    if (!live.current) return false;
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
+    if (n < sent.current.settled) return true;
     sent.current.settled = n;
     if (sent.current.lastSave > n) {
-      if (sent.current.latestLoad !== n) return;
+      if (sent.current.latestLoad !== n) return true;
       await Promise.allSettled([...saving.current]);
-      if (!live.current) return;
+      if (!live.current) return false;
       return loadSettings();
     }
     const why = problem(r);
-    if (why === undefined && r.body) return setSettings({ phase: "ready", data: r.body, at: Date.now() });
+    if (why === undefined && r.body) {
+      setSettings({ phase: "ready", data: r.body, at: Date.now() });
+      return true;
+    }
     setSettings((s) => ({
       phase: "failed",
       error: why ?? "",
       data: s.phase === "loading" ? undefined : s.data,
       at: s.phase === "loading" ? undefined : s.at,
     }));
+    return false;
   };
 
-  const loadFile = async () => {
+  const loadFile = async (): Promise<boolean> => {
     const r = await api.config();
-    if (!live.current) return;
-    if (r.status === 401) return unauthorized();
+    if (!live.current) return false;
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
     if (r.status === 422 || r.error?.code === "invalid_config") {
       setFormat(undefined);
       setFileBroken(fileError(r.error?.message ?? ""));
     } else if (r.status >= 200 && r.status < 300 && r.body) {
       setFormat(r.body.format);
       setFileBroken(undefined);
-    }
+    } else return false;
+    return true;
   };
 
-  const loadStatus = async () => {
+  const loadStatus = async (): Promise<boolean> => {
     const r = await api.status();
-    if (!live.current) return;
-    if (r.status === 401) return unauthorized();
-    if (!r.body?.desired || !r.body?.active) return;
+    if (!live.current) return false;
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
+    if (!r.body?.desired || !r.body?.active) return problem(r) === undefined;
     const { desired, active } = r.body;
     setNotInUse(desired.revision !== active.revision && desired.error ? desired.error : undefined);
+    return true;
   };
 
-  const reload = () => {
-    void Promise.all([loadSettings(), loadFile(), loadStatus()]);
+  const readAll = async () => {
+    await Promise.all([
+      loadSettings().then(settingsRead),
+      loadFile().then(fileRead),
+      loadStatus().then(statusRead),
+    ]);
   };
+  const settingsRead = useRefreshSource("settings", loadSettings);
+  const fileRead = useRefreshSource("settingsFile", loadFile);
+  const statusRead = useRefreshSource("status", loadStatus);
+
+  const reload = () => void readAll();
 
   const refreshFile = () => {
     void loadFile();
@@ -206,14 +232,17 @@ export function CoreSettingsFrame(props: {
 }) {
   const p = usePrivacy();
   const { api } = useKit();
-  const schema = useLoad(api.settingsSchema);
+  const schema = useLoad("settings", api.settingsSchema);
   const { settings, fileBroken, notInUse, reload } = props.state;
   return (
     <SettingsSchemaContext.Provider value={schema.data?.settings}>
       <SettingsColumn class={props.class}>
         {fileBroken !== undefined && (
           <Notice tone="danger">
-            {t("fileBroken", { error: p.text(fileBroken) })} <Button onClick={reload}>{t("tryAgain")}</Button>
+            {t("fileBroken", { error: p.text(fileBroken) })}{" "}
+            <Button size="small" onClick={reload}>
+              {t("tryAgain")}
+            </Button>
           </Notice>
         )}
         {notInUse && (
@@ -231,7 +260,12 @@ export function CoreSettingsFrame(props: {
         ) : (
           <>
             {settings.phase === "failed" && (
-              <StaleNotice at={settings.at} error={settings.error} onRetry={reload} />
+              <StaleNotice
+                of={[{ what: "settings" }]}
+                at={settings.at}
+                error={settings.error}
+                onRetry={reload}
+              />
             )}
             {props.search ? (
               <SettingsSearchScope>{props.children(settings.data)}</SettingsSearchScope>

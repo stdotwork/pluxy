@@ -87,6 +87,7 @@ type serveOptions struct {
 	ownsListenFD bool
 	tries        []string
 	listen       listenFlag
+	kept         net.Listener
 	trial        *updateTrial
 }
 
@@ -598,7 +599,7 @@ func bundledBeside(program string) string {
 
 func run(o serveOptions) error {
 	for {
-		restart, err := runOnce(o)
+		restart, err := runOnce(&o)
 		if err != nil || !restart {
 			return err
 		}
@@ -607,7 +608,7 @@ func run(o serveOptions) error {
 	}
 }
 
-func runOnce(o serveOptions) (restart bool, err error) {
+func runOnce(o *serveOptions) (restart bool, err error) {
 	configPath, byRule, safeMode, watch, bundled, listenFD, tries := o.configPath, o.byRule, o.safeMode, o.watch, o.bundled, o.listenFD, o.tries
 	if bundled == "" {
 		bundled = defaultBundled()
@@ -668,7 +669,7 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	}
 
 	if ln == nil {
-		if ln, err = listen(listenAddress(cfg.Listen, o.listen), -1); err != nil {
+		if ln, err = listenAgain(o.kept, listenAddress(cfg.Listen, o.listen)); err != nil {
 			return false, err
 		}
 	}
@@ -773,8 +774,18 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		go tryOnStart(ctx, c, tries)
 	}
 	go func() { errc <- pagesSrv.Serve(pagesLn) }()
-	var update *restartPlan
+	drain := 10 * time.Second
 	stopAsked := false
+	quiet := func() bool {
+		if !waitQuiet(ctx, c, restartQuietWait) {
+			stopAsked = ctx.Err() == nil
+			return false
+		}
+		drain = restartDrain
+		return true
+	}
+	var update *restartPlan
+	updateTo := func(r core.Restart) { update = planRestart(r, *o, listeners.listener(c.ListenAddr(), ln)) }
 	select {
 	case err := <-errc:
 		return false, err
@@ -783,21 +794,28 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		stopAsked = true
 	case <-c.RestartAsked():
 		log.Print("restart asked for through the management API")
-		restart = true
+		restart = c.RestartMoves() || quiet()
 	case <-ctx.Done():
 	case r := <-c.UpdateRestartAsked():
-		if waitQuiet(ctx, c, restartQuietWait) {
-			update = planRestart(r, o, listeners.listener(c.ListenAddr(), ln))
+		if quiet() {
+			updateTo(r)
+		} else {
+			log.Print("pluxy runs the new version when it starts again")
+		}
+	}
+	if restart {
+		select {
+		case r := <-c.UpdateRestartAsked():
+			restart = false
+			updateTo(r)
+		default:
+			o.kept = listeners.keep(listeners.listener(c.ListenAddr(), ln))
 		}
 	}
 	if !restart {
 		o.trial.stopped()
 	}
 	log.Print("shutting down")
-	drain := 10 * time.Second
-	if update != nil {
-		drain = restartDrain
-	}
 	if stopAsked {
 		waitIdle(c, drain)
 		stopCore()
@@ -812,6 +830,10 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	pagesSrv.Close()
 	if update != nil {
 		return false, update
+	}
+	if restart && ctx.Err() != nil {
+		o.trial.stopped()
+		return false, nil
 	}
 	return restart, nil
 }

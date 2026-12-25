@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { ChartData } from "../api/pieces";
+import { Button, SegmentedControl } from "../base";
 import { strings } from "../strings";
 import { formatTime } from "../time";
-import { Button, Choices, TableFrame } from "../ui";
+import { TableFrame } from "../ui";
 import {
   defaultRange,
   envelope,
@@ -105,6 +106,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
     [series, from, end],
   );
   const [shown, setShown] = useState<number>();
+  const [touched, setTouched] = useState(false);
   const [numbers, setNumbers] = useState(false);
   const [spoken, setSpoken] = useState("");
   const active = shown !== undefined && stops.includes(shown) ? shown : undefined;
@@ -139,6 +141,12 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
   const show = (at: number | undefined, speak: boolean) => {
     setShown(at);
     if (speak && at !== undefined) setSpoken(t("at", { time: whenText(at), values: valuesAt(at) }));
+  };
+  const inspect = (svg: SVGSVGElement, clientX: number) => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const px = ((clientX - rect.left) / rect.width) * W;
+    show(nearest(stops, from + ((px - left) / plotW) * span), false);
   };
   const step = (by: number | "first" | "last") => {
     if (stops.length === 0) return;
@@ -188,7 +196,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
     <div class="pc-time" data-part="time-chart" data-range={range ?? "all"}>
       {range !== undefined && (
         <div class="pc-time-head">
-          <Choices
+          <SegmentedControl
             label={t("range")}
             value={range}
             choices={ranges.map((r) => ({ value: r, label: rangeLabel(r) }))}
@@ -208,15 +216,29 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
           role="group"
           aria-label={`${props.title}. ${summary} ${t("keys")}`}
           tabindex={0}
-          onMouseMove={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            if (rect.width === 0) return;
-            const px = ((e.clientX - rect.left) / rect.width) * W;
-            show(nearest(stops, from + ((px - left) / plotW) * span), false);
+          onPointerMove={(e) => {
+            if (e.pointerType === "touch") return;
+            setTouched(false);
+            inspect(e.currentTarget, e.clientX);
           }}
-          onMouseLeave={() => setShown(undefined)}
-          onBlur={() => setShown(undefined)}
+          onPointerDown={(e) => {
+            setTouched(e.pointerType === "touch");
+            e.currentTarget.focus({ preventScroll: true });
+            inspect(e.currentTarget, e.clientX);
+          }}
+          onFocus={() => setShown((at) => at ?? latest)}
+          onPointerLeave={(e) => {
+            if (e.pointerType !== "touch") setShown(undefined);
+          }}
+          onBlur={() => {
+            setShown(undefined);
+            setTouched(false);
+          }}
           onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setShown(undefined);
+              return;
+            }
             const by =
               e.key === "ArrowRight"
                 ? 1
@@ -229,6 +251,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
                       : undefined;
             if (by === undefined) return;
             e.preventDefault();
+            setTouched(false);
             step(by);
           }}
         >
@@ -317,6 +340,16 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
             </g>
           )}
         </svg>
+        {active !== undefined && !touched && (
+          <div
+            class="chart-tooltip"
+            role="tooltip"
+            data-left={x(active) > W / 2 ? "" : undefined}
+            style={{ "--chart-cursor": `${(x(active) / W) * 100}%` }}
+          >
+            {readout}
+          </div>
+        )}
         <p class="sr-only" aria-live="polite">
           {spoken}
         </p>
@@ -339,7 +372,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
             ))}
           </p>
         )}
-        <Button variant="ghost" onClick={() => setNumbers(!numbers)}>
+        <Button variant="ghost" size="small" onClick={() => setNumbers(!numbers)}>
           {numbers ? t("hideNumbers") : t("showNumbers")}
         </Button>
       </div>

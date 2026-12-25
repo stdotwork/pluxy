@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
+import { FailedRequestsPage } from "../kit/pages/failedRequests";
 import { LogsPage } from "../kit/pages/logs";
-import { bodiesOf, failedRequest, fileSize } from "../kit/pages/logs.helpers";
+import { bodiesOf, failedRequest, fileSize, logParts } from "../kit/pages/logs.helpers";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -50,14 +51,17 @@ interface Call {
   body?: unknown;
 }
 
-function world(answer: (call: Call) => Reply<unknown> | undefined = () => undefined, privacy = false) {
+function world(
+  answer: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined = () => undefined,
+  privacy = false,
+) {
   const calls: Call[] = [];
   const saved: { name: string; text: string }[] = [];
   const host = {
     call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
       const call = { method, path, body };
       calls.push(call);
-      const own = answer(call);
+      const own = await answer(call);
       if (own) return own;
       if (method === "GET" && path.startsWith("/logs")) return logs([]);
       if (method === "GET" && path === "/request-error-logs") return { status: 200, body: { files: [] } };
@@ -79,11 +83,11 @@ function world(answer: (call: Call) => Reply<unknown> | undefined = () => undefi
     unauthorized: () => {},
     extensionsChanged: () => {},
   } as unknown as Kit;
-  const mount = async () => {
+  const mount = async (page: "log" | "failed" = "log") => {
     const m = await mountIn(
       <KitContext.Provider value={kit}>
         <PrivacyContext.Provider value={privacyMasks(privacy)}>
-          <LogsPage />
+          {page === "log" ? <LogsPage /> : <FailedRequestsPage />}
         </PrivacyContext.Provider>
       </KitContext.Provider>,
     );
@@ -108,9 +112,10 @@ const buttonIn = (root: FakeNode, label: string) => {
   return found;
 };
 const hasButton = (root: FakeNode, label: string) => all(root, "button").some((b) => b.textContent === label);
-const control = (root: FakeNode, label: string, tag: "input" | "select") => {
+const control = (root: FakeNode, label: string, tag: "input") => {
+  const named = all(root, tag).find((n) => attribute(n, "aria-label") === label);
   const field = all(root, "label").find((l) => l.textContent.startsWith(label) && all(l, tag).length > 0);
-  const found = field && all(field, tag)[0];
+  const found = named ?? (field && all(field, tag)[0]);
   if (!found) throw new Error(`no ${tag} labelled ${label}`);
   return found;
 };
@@ -126,11 +131,25 @@ const type = async (input: FakeNode, value: string) => {
     input.dispatchEvent(new Event("input"));
   });
 };
-const pick = async (select: FakeNode, value: string) => {
-  select.value = value;
+const radioGroup = (root: FakeNode, name: string) => {
+  const found = all(root, "fieldset").find((f) => all(f, "legend")[0]?.textContent === name);
+  if (!found) throw new Error(`no group ${name}`);
+  return found;
+};
+const radios = (root: FakeNode, name: string) =>
+  all(radioGroup(root, name), "label").map((l) => ({
+    label: l.textContent,
+    input: all(l, "input")[0] as FakeNode,
+  }));
+const chosen = (root: FakeNode, name: string) => radios(root, name).find((r) => r.input.checked)?.label;
+const pick = async (root: FakeNode, name: string, label: string) => {
+  const radio = radios(root, name).find((r) => r.label === label);
+  if (!radio) throw new Error(`no choice ${label}`);
+  radio.input.checked = true;
   await act(async () => {
-    select.dispatchEvent(new Event("change"));
+    radio.input.dispatchEvent(new Event("change"));
   });
+  await settle();
 };
 const submit = async (form: FakeNode) => {
   await act(async () => {
@@ -152,16 +171,15 @@ const advance = async (ms: number) => {
   });
   await settle();
 };
-const openFailed = async (m: { root: FakeNode }) => press(buttonIn(m.root, "Failed requests"));
 const tabs = (root: FakeNode) =>
   all(root, "button")
     .filter((b) => attribute(b, "role") === "tab")
     .map((b) => b.textContent);
 
-test("the log has two tabs, and following and wrapping are on", async () => {
+test("the log page shows pluxy's log with no tabs of its own, and following and wrapping are on", async () => {
   const w = world((c) => (c.path.startsWith("/logs") ? logs([line(1)]) : undefined));
   const m = await w.mount();
-  expect(tabs(m.root)).toEqual(["pluxy's log", "Failed requests"]);
+  expect(tabs(m.root)).toEqual([]);
   const follow = control(m.root, "Follow new lines", "input");
   const wrap = control(m.root, "Wrap lines", "input");
   expect(follow.checked).toBe(true);
@@ -175,26 +193,112 @@ test("the log has two tabs, and following and wrapping are on", async () => {
   expect(attribute(time as FakeNode, "title")).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+$/);
 });
 
-test("the Show list offers all lines, warnings and errors, and picks one level", async () => {
+test("Show offers all lines, warnings and errors, and picks one level", async () => {
+  const w = world((c) =>
+    c.path.startsWith("/logs")
+      ? logs([
+          line(1, "info", "fine"),
+          line(2, "warn", "careful"),
+          line(3, "error", "broken"),
+          "a line with no stamp",
+        ])
+      : undefined,
+  );
+  const m = await w.mount();
+  expect(radios(m.root, "Show").map((r) => r.label)).toEqual(["All", "Warnings", "Errors"]);
+  expect(chosen(m.root, "Show")).toBe("All");
+  expect(withPart(m.root, "log-line")).toHaveLength(4);
+  await pick(m.root, "Show", "Errors");
+  expect(chosen(m.root, "Show")).toBe("Errors");
+  expect(withPart(m.root, "log-line").map((n) => n.textContent)).toHaveLength(1);
+  expect(box(m.root).textContent).toContain("broken");
+  expect(box(m.root).textContent).not.toContain("careful");
+  expect(box(m.root).textContent).not.toContain("no stamp");
+  await pick(m.root, "Show", "Warnings");
+  expect(box(m.root).textContent).toContain("careful");
+  expect(box(m.root).textContent).not.toContain("broken");
+  expect(box(m.root).textContent).not.toContain("no stamp");
+  await type(control(m.root, "Find in log", "input"), "nothing like this");
+  expect(box(m.root).textContent).toContain("No lines match.");
+  const empty = withPart(box(m.root), "empty")[0] as FakeNode;
+  expect(attribute(empty, "data-variant")).toBe("filter");
+  await press(buttonIn(empty, "Clear filters"));
+  expect(withPart(m.root, "log-line")).toHaveLength(4);
+  expect(chosen(m.root, "Show")).toBe("All");
+  expect(control(m.root, "Find in log", "input").value).toBe("");
+});
+
+test("a line reads as time, a level word for warnings and errors only, and the message", async () => {
   const w = world((c) =>
     c.path.startsWith("/logs")
       ? logs([line(1, "info", "fine"), line(2, "warn", "careful"), line(3, "error", "broken")])
       : undefined,
   );
   const m = await w.mount();
-  const show = control(m.root, "Show", "select");
-  expect(all(show, "option").map((o) => o.textContent)).toEqual(["All lines", "Warnings", "Errors"]);
-  await pick(show, "error");
-  expect(withPart(m.root, "log-line").map((n) => n.textContent)).toHaveLength(1);
-  expect(box(m.root).textContent).toContain("broken");
-  expect(box(m.root).textContent).not.toContain("careful");
-  await pick(show, "warn");
-  expect(box(m.root).textContent).toContain("careful");
-  expect(box(m.root).textContent).not.toContain("broken");
-  await type(control(m.root, "Find in log", "input"), "nothing like this");
-  expect(box(m.root).textContent).toContain("No lines match.");
-  await press(buttonIn(m.root, "Clear filters"));
-  expect(withPart(m.root, "log-line")).toHaveLength(3);
+  const rows = withPart(m.root, "log-line");
+  expect(rows.map((r) => attribute(r, "data-level"))).toEqual(["info", "warn", "error"]);
+  const chips = rows.map((r) =>
+    descend(r)
+      .filter((n) => attribute(n, "class") === "log-chip")
+      .map((n) => n.textContent),
+  );
+  expect(chips).toEqual([[], ["Warn"], ["Error"]]);
+  const messages = rows.map((r) => descend(r).find((n) => attribute(n, "class") === "log-msg")?.textContent);
+  expect(messages).toEqual(["fine 1", "careful 2", "broken 3"]);
+  for (const row of rows) {
+    expect(row.textContent).not.toContain("[");
+    expect(row.textContent).not.toContain("]");
+  }
+  expect(m.text()).toContain("3 lines");
+  expect(m.text()).toContain("1 warning");
+  expect(m.text()).toContain("1 error");
+});
+
+test("a line from another day shows its date as well as its time", async () => {
+  const old = "[2026-01-02 03:04:05.678] [warn ] from the past";
+  const w = world((c) => (c.path.startsWith("/logs") ? logs([old, line(1)]) : undefined));
+  const m = await w.mount();
+  const times = descend(box(m.root)).filter((n) => n.localName === "time");
+  expect(attribute(times[0] as FakeNode, "dateTime")).toBe("2026-01-02T03:04:05.678");
+  expect(attribute(times[0] as FakeNode, "title")).toBe("2026-01-02 03:04:05.678");
+  expect(times[0]?.textContent).toMatch(/2.*03:04:05\.678$/);
+  expect(times[0]?.textContent).not.toBe("03:04:05.678");
+  expect(times[1]?.textContent).toMatch(/^\d\d:\d\d:\d\d\.\d+$/);
+});
+
+test("the parts of a log line", () => {
+  expect(logParts("[2026-11-27 12:00:01.000] [warn ] account cooling down")).toEqual({
+    kind: "stamped",
+    day: "2026-11-27",
+    clock: "12:00:01.000",
+    level: "warn",
+    message: "account cooling down",
+  });
+  expect(logParts("[2026-11-27 12:00:01] [debug] something")).toEqual({
+    kind: "stamped",
+    day: "2026-11-27",
+    clock: "12:00:01",
+    message: "[debug] something",
+  });
+  expect(logParts("  at main.go:12")).toEqual({ kind: "plain", text: "  at main.go:12" });
+});
+
+test("while the log is read, a skeleton stands in, named as loading", async () => {
+  let release: (reply: Reply<unknown>) => void = () => {};
+  const held = new Promise<Reply<unknown>>((resolve) => {
+    release = resolve;
+  });
+  const w = world((c) => (c.path.startsWith("/logs") ? held : undefined));
+  const m = await w.mount();
+  const status = descend(m.root).find((n) => attribute(n, "role") === "status");
+  expect(attribute(status as FakeNode, "aria-label")).toBe("Loading pluxy's log…");
+  expect(attribute(status as FakeNode, "aria-busy")).toBe("true");
+  expect(withPart(m.root, "skeleton").length).toBeGreaterThan(0);
+  expect(withPart(m.root, "log")).toHaveLength(0);
+  release(logs([line(1)]));
+  await settle();
+  expect(withPart(m.root, "skeleton")).toHaveLength(0);
+  expect(withPart(m.root, "log-line")).toHaveLength(1);
 });
 
 test("a run of failed reads leaves one notice, and a read that works removes it", async () => {
@@ -286,34 +390,38 @@ test("with Log every request on, Failed requests says why its list is empty and 
     body: { logs: { request_log: requestLog } },
   });
   const on = world((c) => (c.path === "/settings" ? settings(true) : undefined));
-  const a = await on.mount();
-  await openFailed(a);
+  const a = await on.mount("failed");
   expect(a.text()).toContain(words);
+  const empty = withPart(a.root, "empty")[0] as FakeNode;
+  expect(links(empty, "Logging settings").map((l) => attribute(l, "href"))).toEqual([
+    "#/settings/logging?show=logs.request_log",
+  ]);
   await a.unmount();
   unmounts.pop();
   restoreDom();
   const off = world((c) => (c.path === "/settings" ? settings(false) : undefined));
-  const b = await off.mount();
-  await openFailed(b);
-  expect(b.text()).toContain("pluxy keeps the full log of its latest failed requests.");
+  const b = await off.mount("failed");
+  expect(b.text()).toContain("No failed requests.");
   expect(b.text()).not.toContain(words);
 });
 
-test("every link to the logging settings is #/settings/logging", async () => {
+test("the logging settings links open Logging, and a missing request log's opens it at Log every request", async () => {
   const off = world((c) => (c.path.startsWith("/logs") ? OFF : undefined));
   const a = await off.mount();
   expect(links(a.root, "Logging settings").map((l) => attribute(l, "href"))).toEqual(["#/settings/logging"]);
   await a.unmount();
   unmounts.pop();
   restoreDom();
-  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/log/${TRACE}`;
+  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/failed/${TRACE}`;
   const missing = world((c) =>
     c.path.startsWith("/request-log-by-id")
       ? { status: 404, error: { code: "not_found", message: "no request log has this trace ID" } }
       : undefined,
   );
-  const b = await missing.mount();
-  expect(links(b.root, "Logging settings").map((l) => attribute(l, "href"))).toEqual(["#/settings/logging"]);
+  const b = await missing.mount("failed");
+  expect(links(b.root, "Logging settings").map((l) => attribute(l, "href"))).toEqual([
+    "#/settings/logging?show=logs.request_log",
+  ]);
 });
 
 test("more than 10,000 lines show the cap notice, and 10,000 do not", async () => {
@@ -376,6 +484,9 @@ test("Clear log asks once, and afterwards the box is empty", async () => {
   await press(buttonIn(m.root, "Yes, clear"));
   expect(calledWith(w.calls, "DELETE", "/logs")).toHaveLength(1);
   expect(box(m.root).textContent).toContain("Nothing logged yet.");
+  const empty = withPart(box(m.root), "empty");
+  expect(empty).toHaveLength(1);
+  expect(attribute(empty[0] as FakeNode, "data-variant")).toBeUndefined();
 });
 
 test("a log that cannot be cleared says why", async () => {
@@ -425,9 +536,7 @@ const failedList = {
 
 test("a failed request shows the request its file name gives, its time and its trace", async () => {
   const w = world((c) => (c.path === "/request-error-logs" ? failedList : undefined));
-  const m = await w.mount();
-  await openFailed(m);
-  expect(m.text()).toContain("pluxy keeps the full log of its latest failed requests.");
+  const m = await w.mount("failed");
   const row = withPart(m.root, "item")[0] as FakeNode;
   const cells = all(row, "th")
     .concat(all(row, "td"))
@@ -457,8 +566,7 @@ test("a failed request opens its log, which can be downloaded and its trace copi
       return { status: 200, body: { name: FAILED, size: 30, content: "=== REQUEST INFO ===\nTrace ID: x" } };
     return undefined;
   });
-  const m = await w.mount();
-  await openFailed(m);
+  const m = await w.mount("failed");
   await press(buttonIn(m.root, "v1-chat-completions"));
   const detail = withPart(m.root, "detail")[0] as FakeNode;
   expect(attribute(detail, "aria-label")).toBe(`Details: ${TRACE}`);
@@ -517,8 +625,7 @@ test("a request log's request and response bodies each have a Copy button that c
         return { status: 200, body: { name: FAILED, size: 300, content: FULL_LOG } };
       return undefined;
     });
-    const m = await w.mount();
-    await openFailed(m);
+    const m = await w.mount("failed");
     await press(buttonIn(m.root, "v1-chat-completions"));
     const detail = withPart(m.root, "detail")[0] as FakeNode;
     await press(buttonIn(detail, "Copy request body"));
@@ -540,8 +647,7 @@ test("a log with no bodies has no body Copy buttons", async () => {
       return { status: 200, body: { name: FAILED, size: 30, content: "=== REQUEST INFO ===\nTrace ID: x" } };
     return undefined;
   });
-  const m = await w.mount();
-  await openFailed(m);
+  const m = await w.mount("failed");
   await press(buttonIn(m.root, "v1-chat-completions"));
   const detail = withPart(m.root, "detail")[0] as FakeNode;
   expect(hasButton(detail, "Copy request body")).toBe(false);
@@ -550,9 +656,10 @@ test("a log with no bodies has no body Copy buttons", async () => {
 
 test("the list says when no request failed, and when it could not be read", async () => {
   const none = world();
-  const a = await none.mount();
-  await openFailed(a);
+  const a = await none.mount("failed");
   expect(a.text()).toContain("No failed requests.");
+  const empty = withPart(a.root, "empty")[0] as FakeNode;
+  expect(links(empty, "Open Requests").map((l) => attribute(l, "href"))).toEqual(["#/requests"]);
   await a.unmount();
   unmounts.pop();
   restoreDom();
@@ -561,8 +668,7 @@ test("the list says when no request failed, and when it could not be read", asyn
     if (c.path !== "/request-error-logs") return undefined;
     return ++reads === 1 ? { status: 500, error: { code: "internal", message: "folder gone" } } : failedList;
   });
-  const b = await failing.mount();
-  await openFailed(b);
+  const b = await failing.mount("failed");
   expect(b.text()).toContain("Could not read the failed requests");
   expect(b.text()).not.toContain("No failed requests.");
   await press(buttonIn(b.root, "Try again"));
@@ -571,8 +677,7 @@ test("the list says when no request failed, and when it could not be read", asyn
 
 test("a malformed trace is refused before any call", async () => {
   const w = world();
-  const m = await w.mount();
-  await openFailed(m);
+  const m = await w.mount("failed");
   const field = control(m.root, "Trace ID", "input");
   await type(field, "not-a-trace");
   const form = descend(m.root).find((n) => n.localName === "form") as FakeNode;
@@ -582,13 +687,13 @@ test("a malformed trace is refused before any call", async () => {
   await m.unmount();
   unmounts.pop();
   restoreDom();
-  (globalThis as { location: { hash: string } }).location.hash = "#/settings/logging/log/%E0%A4%A";
-  const n = await w.mount();
+  (globalThis as { location: { hash: string } }).location.hash = "#/settings/logging/failed/%E0%A4%A";
+  const n = await w.mount("failed");
   expect(notices(n.root)).toEqual(["That is not a trace ID. It looks like 20261125220609-f1787f10d870f9e7."]);
   expect(calledWith(w.calls, "GET", "/request-log-by-id")).toHaveLength(0);
 });
 
-test("the address of the Logs view with a trace ID opens that trace, and the old #/logs address does not", async () => {
+test("the Failed requests address with a trace ID opens that trace, and the old #/logs address does not", async () => {
   const log = (hash: string) => {
     (globalThis as { location: { hash: string } }).location.hash = hash;
     const w = world((c) =>
@@ -598,17 +703,30 @@ test("the address of the Logs view with a trace ID opens that trace, and the old
     );
     return w;
   };
-  const current = log(`#/settings/logging/log/${TRACE}`);
-  const m = await current.mount();
+  const current = log(`#/settings/logging/failed/${TRACE}`);
+  const m = await current.mount("failed");
   expect(calledWith(current.calls, "GET", "/request-log-by-id")).toHaveLength(1);
   expect(control(m.root, "Trace ID", "input").value).toBe(TRACE);
   await m.unmount();
   unmounts.pop();
   restoreDom();
   const old = log(`#/logs/${TRACE}`);
-  const n = await old.mount();
+  const n = await old.mount("failed");
   expect(calledWith(old.calls, "GET", "/request-log-by-id")).toHaveLength(0);
   expect(n.text()).not.toContain("the log");
+});
+
+test("a trace address under Log, as links gave it before, moves to Failed requests in place", async () => {
+  const moved: string[] = [];
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    writable: true,
+    value: { hash: `#/settings/logging/log/${TRACE}`, replace: (to: string) => moved.push(to) },
+  });
+  const w = world();
+  await w.mount();
+  expect(moved).toEqual([`#/settings/logging/failed/${TRACE}`]);
+  expect(calledWith(w.calls, "GET", "/logs")).toHaveLength(0);
 });
 
 test("a trace opens its log, from the address or from the field", async () => {
@@ -617,14 +735,8 @@ test("a trace opens its log, from the address or from the field", async () => {
       ? { status: 200, body: { name: FAILED, size: 9, content: "the log" } }
       : undefined,
   );
-  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/log/${TRACE}`;
-  const m = await w.mount();
-  expect(
-    attribute(
-      all(m.root, "button").find((b) => b.textContent === "Failed requests") as FakeNode,
-      "aria-selected",
-    ),
-  ).toBe("true");
+  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/failed/${TRACE}`;
+  const m = await w.mount("failed");
   expect(calledWith(w.calls, "GET", "/request-log-by-id")).toHaveLength(1);
   expect(calledWith(w.calls, "GET", "/request-log-by-id")[0]?.path).toBe(
     `/request-log-by-id/${TRACE}?format=json`,
@@ -642,13 +754,13 @@ test("a trace opens its log, from the address or from the field", async () => {
 });
 
 test("a trace that has no log, and one that is too big, say so", async () => {
-  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/log/${TRACE}`;
+  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/failed/${TRACE}`;
   const missing = world((c) =>
     c.path.startsWith("/request-log-by-id/")
       ? { status: 404, error: { code: "not_found", message: "no request log has this trace ID" } }
       : undefined,
   );
-  const a = await missing.mount();
+  const a = await missing.mount("failed");
   expect(notices(a.root)).toEqual([
     "No log is kept for this request. pluxy keeps logs of its latest failed requests, and of every request only while Log every request is on. Logging settings",
   ]);
@@ -660,7 +772,7 @@ test("a trace that has no log, and one that is too big, say so", async () => {
       ? { status: 413, error: { code: "too_large", message: "log is too large" } }
       : undefined,
   );
-  const b = await big.mount();
+  const b = await big.mount("failed");
   expect(notices(b.root)).toEqual([
     "This log is over 2 MiB, too big to show or download here. It is in pluxy's logs folder on the computer pluxy runs on.",
   ]);
@@ -668,12 +780,12 @@ test("a trace that has no log, and one that is too big, say so", async () => {
 });
 
 test("a log that cannot be opened says why", async () => {
-  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/log/${TRACE}`;
+  (globalThis as { location: { hash: string } }).location.hash = `#/settings/logging/failed/${TRACE}`;
   const w = world((c) =>
     c.path.startsWith("/request-log-by-id/")
       ? { status: 500, error: { code: "internal", message: "disk error" } }
       : undefined,
   );
-  const m = await w.mount();
+  const m = await w.mount("failed");
   expect(notices(m.root)).toEqual(["Could not open this log: disk error"]);
 });

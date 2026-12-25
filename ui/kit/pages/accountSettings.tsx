@@ -314,7 +314,7 @@ function EditForm(props: {
   });
   const ids = accountIdentities(a);
   const [invalid, setInvalid] = useState<{ field: InvalidField; about?: Record<string, string> }>();
-  const accountModels = useLoad(() =>
+  const accountModels = useLoad("accountModels", () =>
     a.disabled ? Promise.resolve({ status: 200, body: { models: [] } }) : api.accountModels(a.id),
   );
   const [focusModel, setFocusModel] = useState<number>();
