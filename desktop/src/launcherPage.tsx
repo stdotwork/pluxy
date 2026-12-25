@@ -19,18 +19,18 @@ import {
 import { Section } from "./clientPage";
 import { reply } from "./host";
 import { lifetimeFor } from "./launcherForm";
-import { askFirst, Details, Intro, TextField } from "./pageBits";
+import { askFirst, Details, TextField } from "./pageBits";
 import { nativeReply } from "./toolWords";
 
 const t = strings("launcher", {
   title: "Launcher",
   reading: "Reading launches…",
   readFailed: "Could not read the launcher",
-  intro: "Start a coding tool in a terminal with one click, from here or from the tray.",
   unavailable: "Starting tools from here needs the Launcher add-on.",
   openAddons: "Open Add-ons",
   remembered: "Remembered launches",
-  none: "No remembered launches yet. Start one below and tick Remember in the confirmation window.",
+  none: "No remembered launches yet.",
+  rememberedAbout: "Start one below and tick Remember in the confirmation window.",
   tool: "Tool",
   command: "Command",
   folder: "Folder",
@@ -58,7 +58,6 @@ const t = strings("launcher", {
   stop: "Stop it",
   terminalNote: "A terminal keeps running after the app quits.",
   launch: "Start…",
-  launchAbout: "A confirmation window shows exactly what will run.",
   running: "Running now",
   process: "Process",
   restart: "Restart",
@@ -122,7 +121,7 @@ function NewLaunch(props: { state: State; done: () => void }) {
   const [cwd, setCwd] = useState("");
   const [terminal, setTerminal] = useState("automatic");
   const [lifetime, setLifetime] = useState<"detached" | "managed">("detached");
-  const terminals = useLoad(launcher.terminals);
+  const terminals = useLoad("terminals", launcher.terminals);
   const action = useAction(props.done);
   const name = client.trim() || baseName(program);
   const recent = props.state.history[name] ?? [];
@@ -216,7 +215,6 @@ function NewLaunch(props: { state: State; done: () => void }) {
           <Button variant="primary" onClick={submit} disabled={action.busy || !program.trim() || !cwd.trim()}>
             {t("launch")}
           </Button>
-          <span class="muted">{t("launchAbout")}</span>
         </div>
       </div>
     </Section>
@@ -296,8 +294,8 @@ function NoticeSetting(props: { s: State; reload: () => void }) {
 }
 
 export function LauncherPage() {
-  const state = useLoad(launcher.state);
-  const runtimes = useLoad(launcher.runtimes);
+  const state = useLoad("launcher", launcher.state);
+  const runtimes = useLoad("launcher", launcher.runtimes);
   const action = useAction(state.reload);
   const started = () => {
     state.reload();
@@ -306,7 +304,6 @@ export function LauncherPage() {
   return (
     <>
       <PageHead title={t("title")} />
-      <Intro>{t("intro")}</Intro>
       <Phases
         load={state}
         loading={t("reading")}
@@ -326,7 +323,7 @@ export function LauncherPage() {
               </Notice>
             )}
             {action.error && <Notice tone="danger">{action.error}</Notice>}
-            <Section title={t("remembered")}>
+            <Section title={t("remembered")} about={t("rememberedAbout")}>
               <div class="addon-section-body">
                 {s.entries.length === 0 ? (
                   <Empty>{t("none")}</Empty>

@@ -322,6 +322,14 @@ test("stepParts separates the model from its qualifier", () => {
   });
 });
 
+test("stepParts names each account by its id alone, so a stored-name lookup never gets a list index", () => {
+  const byId = (id: string, stored?: string) => stored?.trim() || id;
+  expect(stepParts({ model: "gpt-5.5", accounts: ["work", "home"] }, byId)).toEqual({
+    model: "gpt-5.5",
+    detail: "only work, home",
+  });
+});
+
 test("the fallback calls name the model as one path segment and send the steps as written", async () => {
   const calls: { method: Method; path: string; body?: unknown }[] = [];
   const host = {

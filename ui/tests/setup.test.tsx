@@ -11,7 +11,7 @@ import {
   stepsFor,
 } from "../kit/pages/setup.helpers";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
-import { all, fakeWindow, restoreDom } from "./fakeDom";
+import { all, fakeWindow, openInfo, restoreDom } from "./fakeDom";
 import {
   account,
   atStep,
@@ -230,7 +230,6 @@ test("with nothing found it says so and that the next step is picking accounts",
 
 test("a pluxy on another computer says so wherever Found names the computer", async () => {
   const remote = await mount({ clients: [], address: THERE });
-  expect(text(remote.m.root)).toContain("on the computer it runs on");
   expect(text(remote.m.root)).toContain("Nothing found on the computer pluxy runs on");
   expect(text(remote.m.root)).not.toContain("this computer");
   restoreDom();
@@ -952,6 +951,8 @@ test("Done with no tool connected says any tool can still use pluxy", async () =
 
 test("the test message goes through the account pluxy would serve and says what came back", async () => {
   const { w, m } = await mount(READY);
+  expect(text(m.root)).not.toContain("Sends one short message through Work.");
+  await openInfo(m.root, "About the test message");
   expect(text(m.root)).toContain("Sends one short message through Work.");
   await press(buttonIn(screen(m.root), "Send a test message"));
   expect(w.sent("POST", "/accounts/acc_00000001/test")).toHaveLength(1);

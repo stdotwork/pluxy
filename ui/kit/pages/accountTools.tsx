@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type AccountModel, type AccountTestResult, problem, type QuotaLimit } from "../api";
+import { Button as BaseButton, ROW_COLUMNS, Select, SkeletonRows } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { isQuotaOnly, timeTaken } from "../parts";
@@ -51,7 +52,9 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
   const quotaCheck = checksSubscriptionQuota(a);
   const ids = [...accountIdentities(a), a.id];
   const owner = accountIdentities(a);
-  const models = useLoad(() => (a.disabled ? Promise.resolve(NO_MODELS) : api.accountModels(a.id)));
+  const models = useLoad("accountModels", () =>
+    a.disabled ? Promise.resolve(NO_MODELS) : api.accountModels(a.id),
+  );
   const changed = `${a.version ?? ""}/${a.updated_at ?? ""}/${a.disabled ? "off" : "on"}`;
   const seen = useRef(changed);
   useEffect(() => {
@@ -117,7 +120,7 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
     <div class="account-tools stack" data-part="account-tools">
       <section class="stack" data-part="account-models" aria-labelledby="account-models">
         <h3 id="account-models">{t("models")}</h3>
-        {models.phase === "loading" && <p class="muted">{t("loading")}</p>}
+        {models.phase === "loading" && <SkeletonRows label={t("loading")} rows={3} columns={ROW_COLUMNS} />}
         {models.phase === "failed" && (
           <Notice tone="danger">
             {p.text(models.error, ids)} <Button onClick={models.reload}>{t("tryAgain")}</Button>
@@ -163,26 +166,22 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
           </h3>
           <div class="account-test-row">
             {!quotaCheck && (
-              <label class="field" data-part="field">
-                <span class="label">{t("testWith")}</span>
-                <select
-                  data-slot="select-trigger"
-                  disabled={busy}
-                  value={model}
-                  onChange={(e) => setModel(e.currentTarget.value)}
-                >
-                  <option value="">{t("first")}</option>
-                  {served.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {p.text(m.id, owner)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Select
+                label={t("testWith")}
+                prefix={t("testWith")}
+                size="small"
+                disabled={busy}
+                value={model}
+                options={[
+                  { value: "", label: t("first") },
+                  ...served.map((m) => ({ value: m.id, label: p.text(m.id, owner) ?? m.id })),
+                ]}
+                onChange={setModel}
+              />
             )}
-            <Button disabled={busy || (quotaCheck && a.disabled)} onClick={test}>
+            <BaseButton size="small" icon="zap" disabled={busy || (quotaCheck && a.disabled)} onClick={test}>
               {quotaCheck ? quotaCheckText("check") : t("test")}
-            </Button>
+            </BaseButton>
           </div>
           <p class="hint" data-part="account-test-hint">
             {quotaCheck ? quotaCheckText("hint") : t("costs")}

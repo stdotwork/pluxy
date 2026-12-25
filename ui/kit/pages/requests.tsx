@@ -1,37 +1,36 @@
-import { useEffect, useRef, useState } from "preact/hooks";
-import { type ClientKey, type Package, problem, type UsageEvent } from "../api";
-import { Icon } from "../icons";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { problem, type UsageEvent } from "../api";
+import { usePageFrame } from "../appFrame";
+import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import {
   keyName,
   ProviderMark,
   providerName,
-  RefreshButton,
   requestSource,
   StaleNotice,
   StatePane,
-  timeTaken,
   tryAgainWord,
   useNaming,
 } from "../parts";
-import { exactMoney, money, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
+import { isUnanswered, usePageRefresh, useRefreshSource, useSettling, useTurned } from "../refresh";
 import { useSave } from "../save";
+import { isInView } from "../scroll";
 import type { PageDef } from "../shell";
-import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord, failureWord } from "../states";
+import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord } from "../states";
 import { rich, strings } from "../strings";
-import { clockText, daysFrom, formatTime, fullTime, parseTime } from "../time";
-import { Button, Choices, Empty, MasterDetail, Notice, PageHead, TableFrame, useKit, useLoad } from "../ui";
+import { clockText, daysFrom, formatTime } from "../time";
+import { Notice, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import {
   accountValue,
-  byDay,
   coreFilters,
   csvName,
   csvOf,
-  detourOf,
   FIND_PAGE,
   type Filters,
   filtersOf,
   hasFilters,
+  isWanted,
   matchesSearch,
   type Picked,
   queryOf,
@@ -39,15 +38,37 @@ import {
   readNewest,
   SAVE_LIMIT,
   searchOf,
-  shortCount,
   traceMode,
-  useAddressQuery,
-  whyOf,
+  wantedOf,
+  withRequest,
   withSearch,
 } from "./activity";
-import { FilterChip, FilterMenu, WordChip } from "./activityChips";
+import { FilterChip, type FilterChoice, FilterMenu } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
 import { RequestPane } from "./requestPane";
+import type { Run } from "./requestRuns";
+import {
+  caughtUp,
+  FOLLOW_POLL_MS,
+  finishedEvent,
+  matchesFilters,
+  trimmed,
+  useInView,
+  useRunning,
+  withNewer,
+} from "./requestsLive";
+import { slug } from "./requestsRunning";
+import { dayRuns, isPriced, RequestHeads, RequestsTable } from "./requestsTable";
+import {
+  type KeptView,
+  keptView,
+  type List,
+  newView,
+  recordVisit,
+  type Visit,
+  visitHere,
+} from "./requestsVisit";
+import { ToolMark } from "./tools";
 
 const t = strings("requests", {
   title: "Requests",
@@ -56,17 +77,12 @@ const t = strings("requests", {
   clearFilters: "Clear filters",
   find: "Search requests",
   clearSearch: "Clear search",
-  findPlaceholder: "Search requests",
+  noFoundTitle: "No matching requests",
   noFound: "No loaded request matches “{search}”.",
   searchLoaded: "Searching the {count} newest requests loaded. Show older to search further.",
   which: "Which requests",
   all: "All",
   failed: "Failed",
-  everyProvider: "Every provider",
-  everyAccount: "Every account",
-  everyModel: "Every model",
-  everyKey: "Every tool or key",
-  everyDevice: "Every device",
   loading: "Reading requests…",
   failedTitle: "Could not read the requests.",
   noRecent: "No recent requests.",
@@ -75,6 +91,7 @@ const t = strings("requests", {
   olderCounted: "pluxy keeps the details of recent requests only. {usage} counts older ones.",
   usage: "Usage",
   noMatch: "No requests match.",
+  noMatchText: "No request pluxy keeps fits these filters.",
   end: "That is every request pluxy keeps, back to {when}.",
   endMatching: "That is every matching request pluxy keeps, back to {when}.",
   endToday: "{time} today",
@@ -86,32 +103,15 @@ const t = strings("requests", {
       "pluxy could not save {count} requests to disk since it started. They show here until pluxy restarts.",
   },
   logs: "Logs",
+  accountProvider: "{account} · {provider}",
   hidden: "Names are hidden on screen only. The saved file has them.",
   savedCapped: "Saved the newest {count} matching requests. pluxy keeps more.",
   saveFailed: "Could not read the requests to save. Try again.",
-  list: "Requests",
-  colTime: "Time",
-  colRequest: "Request",
-  accountProvider: "{account} · {provider}",
-  colTokens: "Tokens",
-  colCost: "Cost",
-  colTaken: "Took",
-  colResult: "Result",
-  extension: "Extension",
-  noAccount: "No account took it",
-  noAccountAt: "{provider}: no account took it",
-  noPrice: "No price",
-  notCharged: "{amount} at API prices, covered by your subscription",
-  charged: "{amount}, charged to an API key",
-  costNote:
-    "Grey costs are covered by your subscriptions: what the request would cost at API prices. You are not billed per request for them.",
-  firstToken: "First token after {time}",
+  newer: { one: "{count} new", other: "{count} new" },
   reasons: "Why they failed",
   everyReason: "Every reason",
-  reasonCount: "{reason} {count}",
   auth: "Sign-in or key refused",
   reasonsFrom: "Counted over the last {count} failed requests pluxy keeps.",
-  succeeded: "Succeeded",
   provider: "Provider",
   account: "Account",
   model: "Model",
@@ -134,6 +134,8 @@ export function reasonCounts(events: UsageEvent[]): { group: FailureGroup; count
 }
 
 const SHOW = 50;
+const PANE_ALONE = 760;
+const PANE_MOTION_MS = 160;
 
 export function endWhen(time: string, now: number = Date.now(), locale?: string): string {
   const at = Date.parse(time);
@@ -143,39 +145,77 @@ export function endWhen(time: string, now: number = Date.now(), locale?: string)
     : clockText(at, now, locale);
 }
 
-interface List {
-  key: string;
+const restoredList = (view: KeptView, revision: number): List | undefined =>
+  view.list && { ...view.list, revision, stale: true };
+
+const topIn = (scroller: HTMLElement, el: HTMLElement) =>
+  el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+
+function focusFirst(targets: readonly (HTMLElement | null | undefined)[], block: ScrollLogicalPosition) {
+  for (const target of targets) {
+    if (!target) continue;
+    target.focus({ preventScroll: true });
+    if (document.activeElement !== target) continue;
+    target.scrollIntoView?.({ block });
+    return;
+  }
+}
+
+interface Rows {
   rows: UsageEvent[];
   more: boolean;
-  at: number;
-  found?: boolean;
+}
+
+export function withOlder(newest: Rows, shown: Rows): Rows {
+  const last = newest.rows[newest.rows.length - 1];
+  if (!last || !shown.rows.some((e) => e.seq === last.seq)) return newest;
+  const older = shown.rows.filter((e) => e.seq < last.seq);
+  return older.length === 0 ? newest : { rows: [...newest.rows, ...older], more: shown.more };
 }
 
 export function RequestsPage() {
-  const { api, unauthorized } = useKit();
+  const { api, host, unauthorized } = useKit();
   const p = usePrivacy();
-  const [query, setQuery] = useAddressQuery();
+  const [visit, setVisit] = useState<Visit>(
+    () => visitHere() ?? { query: new URLSearchParams(), view: newView(), pushed: false },
+  );
+  const memory = keptView(host, visit.view);
+  const { query } = visit;
   const filters = filtersOf(query);
-  const trace = query.get("trace") ?? "";
+  const wanted = wantedOf(query);
+  const want = wanted ? `${wanted.seq ?? ""}/${wanted.trace}` : "";
   const search = searchOf(query);
-  const key = queryOf(filters, trace);
-  const accounts = useLoad(api.accounts);
-  const keys = useLoad(api.clientKeys);
-  const packages = useLoad(api.packages);
-  const settings = useLoad(api.coreSettings);
-  const summary = useLoad(() => api.usage("since=30d&bucket=24h"));
+  const key = queryOf(filters);
+  const accounts = useLoad("accounts", api.accounts);
+  const keys = useLoad("keys", api.clientKeys);
+  const packages = useLoad("packages", api.packages);
+  const settings = useLoad("settings", api.coreSettings);
+  const summary = useLoad("usage", () => api.usage("since=30d&bucket=24h"));
   const naming = useNaming(accounts.data?.accounts);
   const requestLog = settings.data?.logs.request_log;
-  const [list, setList] = useState<List>();
+  const [list, setList] = useState(() => restoredList(memory, 0));
   const [failure, setFailure] = useState<string>();
   const [reading, setReading] = useState(true);
   const [older, setOlder] = useState(false);
   const [off, setOff] = useState(false);
-  const [open, setOpen] = useState<number>();
-  const [revision, setRevision] = useState(0);
+  const { turn, next, wait, settle } = useTurned();
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(memory.expanded ?? new Set());
   const [stamp, setStamp] = useState(0);
+  const latest = useRef(list);
+  latest.current = list;
   const run = useRef(0);
+  const arrived = useRef<UsageEvent[] | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
+  const [listTop, setListTop] = useState<HTMLDivElement | null>(null);
+  const grab = useRef(false);
+  const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [leaving, setLeaving] = useState(false);
+  const closing = useRef(false);
+  const lastOpen = useRef<number | undefined>(undefined);
+  const listHidden = useRef(false);
+  const newest = useRef(memory.held);
+  const restoring = useRef(memory.list?.key === key);
+  const reasonsRead = useSettling();
   const saved = useSave();
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -184,33 +224,89 @@ export function RequestsPage() {
 
   const coreFilter = () => coreFilters(filters, accounts.data?.accounts);
   const everyFailed = filters.failed ? queryOf({ ...filters, reason: undefined }) : "";
-  const [failedSeen, setFailedSeen] = useState<{ key: string; events: UsageEvent[] }>();
+  const [failedSeen, setFailedSeen] = useState(memory.failed);
+  const shown = list?.key === key ? list : undefined;
+  const answer = shown?.answer?.want === want ? shown.answer : undefined;
+  const opened =
+    wanted && shown?.rows.find((e) => (answer?.seq ? e.seq === answer.seq : isWanted(e, wanted)));
+  const open = opened?.seq;
+  const gone = answer !== undefined && answer.seq === undefined;
+  const seek = opened || gone ? "" : want;
+
+  const visitRef = useRef(visit);
+  const leftForSettings = useRef<HTMLElement | undefined>(undefined);
+  const show = (next: Visit) => {
+    visitRef.current = next;
+    setVisit(next);
+  };
+  const arrive = () => {
+    const last = visitRef.current;
+    clearTimeout(leave.current);
+    setLeaving(false);
+    closing.current = false;
+    const next = visitHere(last);
+    if (!next) return;
+    grab.current = false;
+    if (next.view !== last.view) {
+      const back = keptView(host, next.view);
+      setList(restoredList(back, turn));
+      setExpanded(back.expanded ?? new Set());
+      setFailedSeen(back.failed);
+      newest.current = back.held;
+      restoring.current = back.list !== undefined && back.list.key === queryOf(filtersOf(next.query));
+    }
+    show(next);
+  };
+  const arriveRef = useRef(arrive);
+  arriveRef.current = arrive;
+  useEffect(() => {
+    const onHash = () => arriveRef.current();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const go = (next: Visit, how: "push" | "replace") => {
+    recordVisit(next, how);
+    show(next);
+  };
 
   useEffect(() => {
-    if (!everyFailed || accounts.phase === "loading") return;
+    if (accounts.phase === "loading") return;
+    if (!everyFailed) return reasonsRead.settle(turn, true);
     let live = true;
     const all = coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts);
     void api.usageEventsBefore(all, 0, FIND_PAGE).then((r) => {
-      if (live && r.body) setFailedSeen({ key: everyFailed, events: r.body.events });
+      if (!live) return;
+      if (r.body) setFailedSeen({ key: everyFailed, events: r.body.events });
+      reasonsRead.settle(turn, !isUnanswered(r));
     });
     return () => {
       live = false;
     };
-  }, [everyFailed, revision, accounts.phase]);
+  }, [everyFailed, turn, accounts.phase, reasonsRead]);
 
   useEffect(() => {
     if (accounts.phase === "loading") return;
+    setOlder(false);
+    if (shown?.revision === turn && !seek) {
+      setReading(false);
+      setFailure(undefined);
+      if (shown.stale) void catchUp();
+      settle(turn, true);
+      return;
+    }
     const mine = ++run.current;
+    const landing = !shown || seek !== "";
+    arrived.current = [];
     setReading(true);
     setFailure(undefined);
     const read = (before: number, limit: number) => api.usageEventsBefore(coreFilter(), before, limit);
     void (async () => {
       let rows: UsageEvent[];
       let more: boolean;
-      let found: boolean | undefined;
+      let answered: List["answer"];
       let enabled: boolean | undefined;
-      if (trace) {
-        const r = await readDownTo(trace, SHOW, async (before, limit) => {
+      if (wanted) {
+        const r = await readDownTo(wanted, SHOW, async (before, limit) => {
           const reply = await read(before, limit);
           if (reply.body?.enabled === false) enabled = false;
           return reply;
@@ -218,53 +314,229 @@ export function RequestsPage() {
         if (mine !== run.current) return;
         if ("unauthorized" in r) return unauthorized();
         if ("error" in r) {
+          arrived.current = undefined;
           setFailure(r.error);
           setReading(false);
+          settle(turn, false);
           return;
         }
-        ({ rows, more, found } = r);
+        ({ rows, more } = r);
+        answered = { want, seq: r.found ? rows[rows.length - 1]?.seq : undefined };
       } else {
         const r = await read(0, SHOW);
         if (mine !== run.current) return;
         if (r.status === 401) return unauthorized();
         const why = problem(r);
         if (why !== undefined || !r.body) {
+          arrived.current = undefined;
           setFailure(why ?? "");
           setReading(false);
+          settle(turn, false);
           return;
         }
         enabled = r.body.enabled;
         rows = r.body.events;
         more = r.body.more;
       }
+      const before = latest.current;
+      const again = before?.key === key ? before : undefined;
       setOff(enabled === false);
-      setList({ key, rows, more, at: Date.now(), found });
-      setOpen(found ? rows[rows.length - 1]?.seq : undefined);
-      setStamp((n) => n + 1);
+      const newest = { rows: withNewer(rows, arrived.current ?? []), more };
+      arrived.current = undefined;
+      setList({
+        key,
+        ...(again ? withOlder(newest, again) : newest),
+        at: Date.now(),
+        revision: turn,
+        answer: answered,
+        older: again?.older,
+      });
+      if (landing) {
+        const traced = answered?.seq;
+        grab.current = traced !== undefined;
+        setExpanded(new Set(traced === undefined ? [] : [traced]));
+        setStamp((n) => n + 1);
+      }
       setReading(false);
+      settle(turn, true);
     })();
     return () => {
       run.current++;
+      arrived.current = undefined;
     };
-  }, [key, revision, accounts.phase]);
+  }, [key, seek, turn, visit.view, accounts.phase, settle]);
+
+  useEffect(() => () => clearTimeout(leave.current), []);
+
+  const atTop = useInView(listTop);
+  const catchUp = async () => {
+    if (arrived.current || list?.key !== key) return;
+    const mine = run.current;
+    const r = await api.usageEventsBefore(coreFilter(), 0, SHOW);
+    if (mine !== run.current) return;
+    if (r.status === 401) return unauthorized();
+    const why = problem(r);
+    const { body } = r;
+    if (why !== undefined || !body) return setFailure(why ?? "");
+    setFailure(undefined);
+    setOff(body.enabled === false);
+    setList((l) => (l?.key === key ? { ...l, ...caughtUp(l, body), stale: false, at: Date.now() } : l));
+  };
+  const following = useCoreEvents(["request.finished"], (signal) => {
+    if (signal.kind === "resync") return void catchUp();
+    const event = finishedEvent(signal.event);
+    if (!event) return;
+    if (
+      everyFailed &&
+      matchesFilters(event, coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts))
+    )
+      setFailedSeen((s) => (s?.key === everyFailed ? { ...s, events: withNewer(s.events, [event]) } : s));
+    if (!matchesFilters(event, coreFilter())) return;
+    arrived.current?.push(event);
+    const free = isInView(listTop) && open === undefined;
+    setList((l) => {
+      if (l?.key !== key) return l;
+      const next = { ...l, rows: withNewer(l.rows, [event]), at: Date.now() };
+      return free && !l.older && !l.answer?.seq ? trimmed(next) : next;
+    });
+  });
+  usePoll(catchUp, FOLLOW_POLL_MS, !following);
+  useCoreEvents(["config.changed"], (signal) => {
+    if (signal.kind !== "event") return;
+    settings.reload();
+    keys.reload();
+  });
+
+  const listHides = () =>
+    (root.current?.querySelector<HTMLElement>(".req-split")?.clientWidth ?? Number.POSITIVE_INFINITY) <=
+    PANE_ALONE;
+  const focusPane = () => root.current?.querySelector<HTMLElement>('[data-part="detail"]')?.focus();
+  const rowOf = (seq: number) =>
+    root.current?.querySelector<HTMLElement>(`[data-seq="${seq}"] .req-open`) ?? undefined;
+  const frame = () => root.current?.closest<HTMLElement>("[data-pane]") ?? undefined;
+  const scrollToListTop = (at: number | undefined) => {
+    const scroller = frame();
+    if (!scroller || !listTop) return;
+    scroller.scrollTop = at === undefined ? 0 : scroller.scrollTop + topIn(scroller, listTop) - at;
+  };
+
+  useLayoutEffect(() => {
+    const before = lastOpen.current;
+    lastOpen.current = open;
+    if (open !== undefined) {
+      listHidden.current = listHides();
+      setExpanded((all) => (all.has(open) ? all : new Set(all).add(open)));
+      if (listHidden.current) focusPane();
+      else if (!restoring.current) rowOf(open)?.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    if (before === undefined || !shown) return;
+    if (listHidden.current) scrollToListTop(memory.listTop);
+    listHidden.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    focusFirst(
+      [
+        rowOf(before),
+        root.current?.querySelector<HTMLElement>(".req-open"),
+        document.querySelector<HTMLElement>('[data-part="page-title"]'),
+      ],
+      "nearest",
+    );
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!restoring.current || !listTop) return;
+    const scroller = frame();
+    if (open === undefined || !listHides()) scrollToListTop(memory.listTop);
+    else if (scroller && memory.pane?.seq === open) scroller.scrollTop = memory.pane.scroll;
+    if (open !== undefined && !listHides()) rowOf(open)?.focus({ preventScroll: true });
+    restoring.current = false;
+  }, [visit.view, listTop]);
 
   useEffect(() => {
-    if (!list?.found || !trace) return;
-    const line = root.current?.querySelector<HTMLElement>(`[data-trace="${CSS.escape(trace)}"] .req-open`);
-    line?.scrollIntoView?.({ block: "center" });
-    line?.focus();
+    const at = leftForSettings.current;
+    if (!at || at.closest("[inert]")) return;
+    leftForSettings.current = undefined;
+    if (at.isConnected) at.focus({ preventScroll: true });
+  });
+
+  const noteSettingsOpened = (e: FocusEvent) => {
+    const { target, relatedTarget: to } = e;
+    if (target instanceof HTMLElement && to instanceof Element && to.closest('[data-part="settings"]'))
+      leftForSettings.current = target;
+  };
+
+  const readScroll = () => {
+    const scroller = frame();
+    if (!scroller || restoring.current) return;
+    if (listTop && listTop.getClientRects().length > 0)
+      memory.listTop = scroller.scrollTop > 0 ? topIn(scroller, listTop) : undefined;
+    else if (open !== undefined) memory.pane = { seq: open, scroll: scroller.scrollTop };
+  };
+  useLayoutEffect(() => {
+    const scroller = frame();
+    readScroll();
+    scroller?.addEventListener("scroll", readScroll, { passive: true });
+    return () => scroller?.removeEventListener("scroll", readScroll);
+  }, [memory, listTop, open]);
+
+  useLayoutEffect(() => {
+    Object.assign(memory, { list, expanded, held: newest.current, failed: failedSeen });
+  });
+
+  useEffect(() => {
+    const seq = list?.answer?.seq;
+    if (seq === undefined || stamp === 0) return;
+    focusFirst([rowOf(seq), root.current?.querySelector<HTMLElement>('[data-part="detail"]')], "center");
   }, [stamp]);
 
-  const shown = list && list.key === key ? list : undefined;
+  const pick = (seq: number, take: boolean) => {
+    const event = shown?.rows.find((e) => e.seq === seq);
+    if (!event || closing.current) return;
+    clearTimeout(leave.current);
+    setLeaving(false);
+    readScroll();
+    grab.current = take;
+    const next = new URLSearchParams(withRequest(query.toString(), event));
+    if (opened) return go({ ...visit, query: next }, "replace");
+    go({ query: next, view: visit.view, pushed: true }, "push");
+  };
+  const closePane = () => {
+    if (closing.current) return;
+    const done = () => {
+      if (visit.pushed) {
+        closing.current = true;
+        history.back();
+        return;
+      }
+      setLeaving(false);
+      go({ ...visit, query: new URLSearchParams(withRequest(query.toString())) }, "replace");
+    };
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
+    if (still || listHides()) return done();
+    clearTimeout(leave.current);
+    setLeaving(true);
+    leave.current = setTimeout(done, PANE_MOTION_MS);
+  };
+  const setQuery = (next: string) =>
+    go({ query: new URLSearchParams(next), view: newView(), pushed: false }, "replace");
   const setFilters = (next: Filters) => setQuery(withSearch(queryOf(next), search));
-  const setSearch = (next: string) => setQuery(withSearch(queryOf(filters), next));
+  const setSearch = (next: string) =>
+    go({ ...visit, query: new URLSearchParams(withSearch(query.toString(), next)) }, "replace");
   const refresh = () => {
-    setRevision((n) => n + 1);
+    next();
     accounts.reload();
     keys.reload();
     settings.reload();
     summary.reload();
   };
+
+  usePageRefresh();
+  const answered = useRefreshSource("requests", () => wait(next()), shown?.at);
+  useRefreshSource("failed", () => reasonsRead.wait(turn + 1));
+  useEffect(() => {
+    if (!reading) answered(failure === undefined);
+  }, [reading, failure, answered]);
 
   const showOlder = async () => {
     if (!shown) return;
@@ -284,7 +556,9 @@ export function RequestsPage() {
     setFailure(undefined);
     const body = r.body;
     setList((l) =>
-      l && l.key === key ? { ...l, rows: [...l.rows, ...body.events], more: body.more, at: Date.now() } : l,
+      l?.key === key && l.rows[l.rows.length - 1]?.seq === last.seq
+        ? { ...l, rows: [...l.rows, ...body.events], more: body.more, older: true, at: Date.now() }
+        : l,
     );
   };
 
@@ -311,62 +585,75 @@ export function RequestsPage() {
   };
 
   const recordOff = off || summary.data?.enabled === false;
-  const providers = [
-    ...new Set((accounts.data?.accounts ?? []).flatMap((a) => (a.extension ? [a.extension] : []))),
-  ]
-    .map((value) => ({ value, label: providerName(value) }))
+  const accountList = accounts.data?.accounts ?? [];
+  const providers = [...new Set(accountList.flatMap((a) => (a.extension ? [a.extension] : [])))]
+    .map((value) => ({
+      value,
+      label: providerName(value),
+      mark: <ProviderMark extension={value} size="small" />,
+    }))
     .sort((a, b) => a.label.localeCompare(b.label));
-  const accountOptions = (accounts.data?.accounts ?? [])
-    .map((a) => ({ value: a.id, label: naming.of(a) }))
+  const accountOptions = accountList
+    .map((a) => ({
+      value: a.id,
+      label: naming.of(a),
+      mark: <ProviderMark extension={a.extension} size="small" />,
+    }))
     .sort((a, b) => a.label.localeCompare(b.label));
   const models = [...new Set((summary.data?.models ?? []).map((m) => m.name))]
     .sort((a, b) => a.localeCompare(b))
     .map((value) => ({ value, label: value }));
   const keyOptions = (keys.data?.keys ?? [])
-    .map((k) => ({ value: k.id, label: keyName(k.id, keys.data?.keys, undefined, p.id) ?? k.id }))
+    .map((k) => {
+      const label = keyName(k.id, keys.data?.keys, undefined, p.id) ?? k.id;
+      return {
+        value: k.id,
+        label,
+        mark: k.label?.trim() && !p.on ? <ToolMark id={slug(label)} name={label} /> : undefined,
+      };
+    })
     .sort((a, b) => a.label.localeCompare(b.label));
   const deviceOptions = (summary.data?.devices ?? [])
     .map((d) => ({ value: d.name, label: d.label || d.name }))
     .sort((a, b) => a.label.localeCompare(b.label));
-  const selects: {
-    filter: Picked;
-    kind: string;
-    every: string;
-    options: { value: string; label: string }[];
-  }[] = [
-    { filter: "provider", kind: t("provider"), every: t("everyProvider"), options: providers },
-    { filter: "account", kind: t("account"), every: t("everyAccount"), options: accountOptions },
-    { filter: "model", kind: t("model"), every: t("everyModel"), options: models },
-    { filter: "key", kind: t("keyKind"), every: t("everyKey"), options: keyOptions },
-    { filter: "device", kind: t("device"), every: t("everyDevice"), options: deviceOptions },
+  const selects: Omit<FilterChoice<Picked>, "value">[] = [
+    { filter: "provider", kind: t("provider"), icon: "layers", options: providers },
+    { filter: "account", kind: t("account"), icon: "user", options: accountOptions },
+    { filter: "model", kind: t("model"), icon: "cpu", options: models },
+    { filter: "key", kind: t("keyKind"), icon: "key", options: keyOptions },
+    { filter: "device", kind: t("device"), icon: "computer", options: deviceOptions },
   ];
   const valueFor = (filter: Picked) =>
-    filter === "account" ? accountValue(filters.account, accounts.data?.accounts) : filters[filter];
-  const offered = selects
+    filter === "account" ? accountValue(filters.account, accountList) : filters[filter];
+  const offered: FilterChoice<Picked>[] = selects
     .filter((s) => s.options.length >= 2 || filters[s.filter] !== "")
-    .map((s) => ({ ...s, value: valueFor(s.filter) }));
+    .map((s) => {
+      const value = valueFor(s.filter);
+      const known = s.options.some((o) => o.value === value);
+      const options = value && !known ? [...s.options, { value, label: value }] : s.options;
+      return { ...s, options, value };
+    });
   const applied = offered.filter((s) => s.value !== "");
-  const nameOf = (s: (typeof offered)[number]) =>
-    s.options.find((o) => o.value === s.value)?.label ??
-    (s.filter === "provider" ? providerName(s.value) : s.value);
+  const optionOf = (s: FilterChoice<Picked>) => s.options.find((o) => o.value === s.value);
+  const nameOf = (s: FilterChoice<Picked>) =>
+    optionOf(s)?.label ?? (s.filter === "provider" ? providerName(s.value) : s.value);
+  const markOf = (s: FilterChoice<Picked>) =>
+    s.filter === "provider" ? <ProviderMark extension={s.value} size="small" /> : optionOf(s)?.mark;
   const lost = (summary.data?.dropped ?? 0) + (summary.data?.write_errors ?? 0);
-  const accountFor = (id: string) => accounts.data?.accounts.find((a) => a.id === id || a.public_id === id);
+  const accountFor = (id: string) => accountList.find((a) => a.id === id || a.public_id === id);
   const idOf = (id: string) => accountFor(id)?.id ?? id;
   const editable = (id: string) => accountFor(id)?.source !== "config";
   const choiceName = (id: string) => {
     const account = accountFor(id);
     const name = naming.byId(id);
-    if (
-      !account?.extension ||
-      !accounts.data?.accounts.some((a) => a.id !== account.id && naming.of(a) === name)
-    )
+    if (!account?.extension || !accountList.some((a) => a.id !== account.id && naming.of(a) === name))
       return name;
     return t("accountProvider", { account: name, provider: providerName(account.extension) });
   };
   const last = shown?.rows[shown.rows.length - 1];
   const oldest = summary.data?.oldest ? Date.parse(summary.data.oldest) : Number.NaN;
   const usageOlder = !!last && !Number.isNaN(oldest) && oldest < Date.parse(last.timestamp);
-  const opened = shown?.rows.find((e) => e.seq === open);
+  usePageFrame({ width: opened ? "full" : undefined });
   const seen = failedSeen && failedSeen.key === everyFailed ? failedSeen.events : undefined;
   const reasons = seen ? reasonCounts(seen) : [];
   if (filters.reason && !reasons.some((r) => r.group === filters.reason))
@@ -387,55 +674,81 @@ export function RequestsPage() {
       },
       providerName,
     );
-  const matching = shown ? shown.rows.filter(found) : [];
-  const subscriptionCosts = matching.some((e) => requestCost(e).kind === "subscription");
+  const searching = search.trim() !== "";
+  const runningNow = useRunning(!recordOff && !searching && !hasFilters(filters));
+  if ((atTop && !restoring.current) || newest.current?.key !== key)
+    newest.current = shown && { key, top: shown.rows[0]?.seq ?? 0, running: runningNow };
+  const held = atTop ? undefined : newest.current;
+  const running = held?.running ?? runningNow;
+  const matches = shown ? shown.rows.filter(found) : [];
+  const heldTop = held?.top;
+  const matching = heldTop === undefined ? matches : matches.filter((e) => e.seq <= heldTop);
+  const newer = matches.length - matching.length;
+  const priced = matching.some(isPriced);
 
-  const table = (rows: UsageEvent[]) => (
+  const days = dayRuns(matching);
+  const listed = days.flatMap((d) => d.runs.flatMap((r) => r.events));
+  const isExpanded = (run: Run) => run.events.some((e) => e.seq === open || expanded.has(e.seq));
+  const expand = (run: Run, now: boolean) => {
+    const seqs = new Set(run.events.map((e) => e.seq));
+    if (!now && open !== undefined && seqs.has(open)) closePane();
+    setExpanded((all) => new Set([...all].filter((seq) => !seqs.has(seq)).concat(now ? run.key : [])));
+  };
+
+  const step = (by: -1 | 1, from: "row" | "pane") => {
+    const here = root.current;
+    if (from === "row") {
+      const buttons = [...(here?.querySelectorAll<HTMLElement>(".req-open") ?? [])];
+      const next = buttons[buttons.indexOf(document.activeElement as HTMLElement) + by];
+      if (!next) return;
+      next.focus();
+      next.scrollIntoView?.({ block: "nearest" });
+      const seq = next.closest("[data-seq]")?.getAttribute("data-seq");
+      if (open !== undefined && seq) pick(Number(seq), false);
+      return;
+    }
+    const next = listed[listed.findIndex((e) => e.seq === open) + by];
+    if (next) pick(next.seq, true);
+  };
+
+  const table = (
     <TableFrame>
-      <table class="table requests-table" data-part="requests-table" aria-label={t("list")}>
-        <thead>
-          <tr>
-            <th scope="col">{t("colTime")}</th>
-            <th scope="col">{t("colRequest")}</th>
-            <th scope="col" class="num req-tokens">
-              {t("colTokens")}
-            </th>
-            <th scope="col" class="num req-cost">
-              {t("colCost")}
-            </th>
-            <th scope="col" class="num req-taken">
-              {t("colTaken")}
-            </th>
-            <th scope="col">{t("colResult")}</th>
-          </tr>
-        </thead>
-        {byDay(rows).flatMap((d) => [
-          <tbody class="activity-day" key={`day-${d.day}`}>
-            <tr>
-              <th scope="colgroup" colSpan={6}>
-                <h2 class="activity-day-heading">{d.day}</h2>
-              </th>
-            </tr>
-          </tbody>,
-          ...d.events.map((e) => (
-            <RequestLine
-              key={e.seq}
-              event={e}
-              name={naming.byId}
-              keys={keys.data?.keys}
-              packages={packages.data?.packages}
-              open={open === e.seq}
-              onToggle={(now) => setOpen(now ? e.seq : undefined)}
-            />
-          )),
-        ])}
-      </table>
+      <RequestsTable
+        days={days}
+        running={running}
+        names={{ account: naming.byId, keys: keys.data?.keys, packages: packages.data?.packages }}
+        priced={priced}
+        open={open}
+        isExpanded={isExpanded}
+        keys={{
+          onStep: (by) => step(by, "row"),
+          onEnter: focusPane,
+          onEscape: open === undefined ? undefined : closePane,
+        }}
+        onOpen={(seq, now) => (now ? pick(seq, listHides()) : closePane())}
+        onExpand={expand}
+      />
     </TableFrame>
   );
 
   const body = () => {
     if (recordOff) return <RecordOff />;
-    if (!shown && failure === undefined) return <StatePane kind="loading" title={t("loading")} />;
+    if (!shown && failure === undefined) {
+      return (
+        <div class="req-split-grid req-loading" data-part="requests-loading" aria-busy="true">
+          <div class="req-list">
+            <div class="requests-table req-skeleton-table" data-cost="">
+              <div class="req-head-row" aria-hidden="true">
+                <RequestHeads as="span" priced />
+              </div>
+              <div class="req-skeleton">
+                <SkeletonRows rows={8} height="24px" label={t("loading")} />
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
     if (!shown) {
       return (
         <StatePane
@@ -448,17 +761,30 @@ export function RequestsPage() {
     }
     const stale = failure !== undefined && (
       <StaleNotice
+        of={[{ what: "requests" }]}
         at={shown.at}
         error={failure}
-        onRetry={older || shown.rows.length === 0 ? refresh : showOlder}
+        onRetry={seek || older || shown.rows.length === 0 ? refresh : showOlder}
       />
     );
-    if (shown.rows.length === 0) {
+    if (shown.rows.length === 0 && running.length === 0) {
       if (hasFilters(filters))
         return (
           <>
             {stale}
-            <Empty onClear={() => setQuery("")}>{t("noMatch")}</Empty>
+            <div class="req-empty-card">
+              <Empty
+                variant="filter"
+                icon="filter"
+                question={t("noMatch")}
+                sentence={t("noMatchText")}
+                actions={
+                  <Button size="small" onClick={() => setQuery("")}>
+                    {t("clearFilters")}
+                  </Button>
+                }
+              />
+            </div>
           </>
         );
       const counted = (summary.data?.total_requests ?? 0) > 0;
@@ -477,44 +803,61 @@ export function RequestsPage() {
         </>
       );
     }
-    if (matching.length === 0 && search.trim() !== "") {
+    if (matching.length === 0 && searching) {
       return (
         <>
           {stale}
-          <Empty onClear={() => setSearch("")} clearLabel={t("clearSearch")}>
-            {t("noFound", { search: search.trim() })}
-          </Empty>
-          {shown.more && (
-            <p class="activity-end">
-              <Button onClick={showOlder} busy={older}>
-                {t("showOlder")}
-              </Button>
-            </p>
-          )}
+          <div class="req-empty-card">
+            <Empty
+              variant="filter"
+              icon="search"
+              question={t("noFoundTitle")}
+              sentence={t("noFound", { search: search.trim() })}
+              actions={
+                <>
+                  {shown.more && (
+                    <Button size="small" variant="primary" onClick={showOlder} busy={older}>
+                      {t("showOlder")}
+                    </Button>
+                  )}
+                  <Button size="small" onClick={() => setSearch("")}>
+                    {t("clearSearch")}
+                  </Button>
+                </>
+              }
+            />
+          </div>
         </>
       );
     }
     return (
       <>
         {stale}
-        {!shown.found && trace && <Notice tone="muted">{t("gone")}</Notice>}
-        <MasterDetail
-          list={
-            <div class="activity-list">
-              {subscriptionCosts && <p class="req-cost-note req-subscription-note">{t("costNote")}</p>}
-              {table(matching)}
-              {search.trim() !== "" && shown.more && (
+        {gone && <Notice tone="muted">{t("gone")}</Notice>}
+        <div class="req-split" data-part="requests-split">
+          <div ref={setListTop} class="req-top" />
+          {newer > 0 && (
+            <div class="req-new" data-part="requests-new">
+              <Button size="small" onClick={() => listTop?.scrollIntoView({ block: "center" })}>
+                {t("newer", { count: newer })}
+              </Button>
+            </div>
+          )}
+          <div class="req-split-grid" data-open={opened ? "" : undefined}>
+            <div class="activity-list req-list">
+              <div class="req-card">{table}</div>
+              {searching && shown.more && (
                 <p class="req-cost-note">{t("searchLoaded", { count: shown.rows.length })}</p>
               )}
-              <p class="activity-end">
+              <div class="activity-end">
                 {shown.more ? (
-                  <Button onClick={showOlder} busy={older}>
+                  <Button size="small" variant="ghost" onClick={showOlder} busy={older}>
                     {t("showOlder")}
                   </Button>
                 ) : (
                   last && (
-                    <>
-                      {t(hasFilters(filters) || search.trim() !== "" ? "endMatching" : "end", {
+                    <p>
+                      {t(hasFilters(filters) || searching ? "endMatching" : "end", {
                         when: endWhen(last.timestamp),
                       })}
                       {usageOlder && (
@@ -523,14 +866,12 @@ export function RequestsPage() {
                           <a href="#/usage">{t("endUsage")}</a>
                         </>
                       )}
-                    </>
+                    </p>
                   )
                 )}
-              </p>
+              </div>
             </div>
-          }
-          detail={
-            opened && (
+            {opened && (
               <RequestPane
                 key={opened.seq}
                 event={opened}
@@ -541,32 +882,34 @@ export function RequestsPage() {
                 keys={keys.data?.keys}
                 packages={packages.data?.packages}
                 trace={traceMode(opened, requestLog)}
-                onClose={() => setOpen(undefined)}
+                grab={grab.current}
+                leaving={leaving}
+                onClose={closePane}
+                onStep={(by) => step(by, "pane")}
               />
-            )
-          }
-        />
+            )}
+          </div>
+        </div>
       </>
     );
   };
 
   return (
-    <div ref={root} class="activity" data-part="activity">
+    <div ref={root} class="activity" data-part="activity" onFocusOut={noteSettingsOpened}>
       <PageHead
         title={t("title")}
         actions={
-          <>
-            <RefreshButton onClick={refresh} disabled={reading} />
-            <span title={recordOff ? recordOffReason() : undefined}>
-              <Button
-                onClick={save}
-                disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
-                busy={saving}
-              >
-                {t("save")}
-              </Button>
-            </span>
-          </>
+          <span title={recordOff ? recordOffReason() : undefined}>
+            <Button
+              size="small"
+              onClick={save}
+              disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
+              busy={saving}
+              icon="download"
+            >
+              {t("save")}
+            </Button>
+          </span>
         }
       />
       {!recordOff && lost > 0 && (
@@ -579,214 +922,78 @@ export function RequestsPage() {
       {capped && <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>}
       {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
       {!recordOff && (
-        <div class="activity-filters" data-part="activity-filters">
-          <label class="activity-find" data-part="requests-search">
-            <Icon name="search" size={14} />
-            <span class="sr-only">{t("find")}</span>
-            <input
-              data-slot="input"
-              type="search"
-              placeholder={t("findPlaceholder")}
-              value={search}
-              onInput={(e) => setSearch(e.currentTarget.value)}
+        <div class="activity-toolbar">
+          <div class="activity-filters" data-part="activity-filters">
+            <span class="activity-find" data-part="requests-search">
+              <Search label={t("find")} value={search} onInput={setSearch} />
+            </span>
+            <SegmentedControl
+              label={t("which")}
+              value={filters.failed ? "failed" : "all"}
+              choices={[
+                { value: "all", label: t("all") },
+                { value: "failed", label: t("failed") },
+              ]}
+              onChange={(v) => setFilters({ ...filters, failed: v === "failed" })}
             />
-          </label>
-          <Choices
-            label={t("which")}
-            value={filters.failed ? "failed" : "all"}
-            choices={[
-              { value: "all", label: t("all") },
-              { value: "failed", label: t("failed") },
-            ]}
-            onChange={(v) => setFilters({ ...filters, failed: v === "failed" })}
-          />
-          <FilterMenu
-            choices={offered}
-            onPick={(filter, value) => setFilters({ ...filters, [filter]: value })}
-          />
-          {applied.map((s) => (
-            <FilterChip
-              key={s.filter}
-              kind={s.kind}
-              name={nameOf(s)}
-              onRemove={() => setFilters({ ...filters, [s.filter]: "" })}
+            <FilterMenu
+              choices={offered}
+              onPick={(filter, value) => setFilters({ ...filters, [filter]: value })}
             />
-          ))}
-          {(hasFilters(filters) || search !== "") && !(shown && shown.rows.length === 0) && (
-            <Button variant="ghost" onClick={() => setQuery("")}>
-              {t("clearFilters")}
-            </Button>
-          )}
-        </div>
-      )}
-      {!recordOff && filters.failed && reasons.length > 0 && (
-        // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form field set
-        <div class="reason-chips" role="group" aria-label={t("reasons")} data-part="failure-reasons">
-          <span class="reason-chips-label" aria-hidden="true">
-            {t("reasons")}
-          </span>
-          <button
-            type="button"
-            class="reason-chip"
-            aria-pressed={!filters.reason}
-            onClick={() => setFilters({ ...filters, reason: undefined })}
-          >
-            {t("everyReason")}
-          </button>
-          {reasons.map((r) => (
-            <button
-              type="button"
-              key={r.group}
-              class="reason-chip"
-              data-reason={r.group}
-              aria-pressed={filters.reason === r.group}
-              onClick={() => setFilters({ ...filters, reason: r.group })}
-            >
-              {reasonLabel(r.group)}
-              {r.count > 0 && <span class="reason-count">{r.count.toLocaleString()}</span>}
-            </button>
-          ))}
-          {seen && seen.length >= FIND_PAGE && (
-            <span class="reason-chips-note">{t("reasonsFrom", { count: seen.length.toLocaleString() })}</span>
+            {applied.map((s) => (
+              <FilterChip
+                key={s.filter}
+                kind={s.kind}
+                name={nameOf(s)}
+                mark={markOf(s)}
+                icon={s.icon}
+                onRemove={() => setFilters({ ...filters, [s.filter]: "" })}
+              />
+            ))}
+            {applied.length > 0 && !(shown && shown.rows.length === 0) && (
+              <Button size="small" variant="ghost" onClick={() => setQuery(withSearch("", search))}>
+                {t("clearFilters")}
+              </Button>
+            )}
+          </div>
+          {filters.failed && reasons.length > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form field set
+            <div class="reason-chips" role="group" aria-label={t("reasons")} data-part="failure-reasons">
+              <span class="reason-chips-label" aria-hidden="true">
+                {t("reasons")}
+              </span>
+              <button
+                type="button"
+                class="reason-chip"
+                aria-pressed={!filters.reason}
+                onClick={() => setFilters({ ...filters, reason: undefined })}
+              >
+                {t("everyReason")}
+              </button>
+              {reasons.map((r) => (
+                <button
+                  type="button"
+                  key={r.group}
+                  class="reason-chip"
+                  data-reason={r.group}
+                  aria-pressed={filters.reason === r.group}
+                  onClick={() => setFilters({ ...filters, reason: r.group })}
+                >
+                  {reasonLabel(r.group)}
+                  {r.count > 0 && <span class="reason-count">{r.count.toLocaleString()}</span>}
+                </button>
+              ))}
+              {seen && seen.length >= FIND_PAGE && (
+                <span class="reason-chips-note">
+                  {t("reasonsFrom", { count: seen.length.toLocaleString() })}
+                </span>
+              )}
+            </div>
           )}
         </div>
       )}
       {body()}
     </div>
-  );
-}
-
-function CostCell(props: { event: UsageEvent }) {
-  const cost = requestCost(props.event);
-  switch (cost.kind) {
-    case "charged":
-      return <span title={t("charged", { amount: exactMoney(cost.usd) })}>{money(cost.usd)}</span>;
-    case "subscription":
-      return (
-        <span
-          class="req-cost-sub"
-          data-cost="subscription"
-          title={t("notCharged", { amount: exactMoney(cost.usd) })}
-        >
-          {money(cost.usd)}
-        </span>
-      );
-    case "unpriced":
-      return <span class="req-cost-none">{t("noPrice")}</span>;
-    case "none":
-      return null;
-    default: {
-      const _exhaustive: never = cost;
-      return _exhaustive;
-    }
-  }
-}
-
-function RequestLine(props: {
-  event: UsageEvent;
-  name: (account: string, stored?: string) => string;
-  keys?: ClientKey[];
-  packages?: Package[];
-  open: boolean;
-  onToggle: (open: boolean) => void;
-}) {
-  const p = usePrivacy();
-  const e = props.event;
-  const account = e.account ? props.name(e.account, e.account_name) : undefined;
-  const model = p.text(e.model);
-  const source = requestSource({ event: e, keys: props.keys, packages: props.packages, mask: p.id });
-  const detour = detourOf(e);
-  const note = whyOf(e, props.name).note;
-  const when = parseTime(e.timestamp);
-  const full = when ? fullTime(when) : e.timestamp;
-  const clock = when ? formatTime(when, "clockSeconds") : e.timestamp;
-  const total = e.tokens?.total_tokens;
-  const took = timeTaken(e.latency_ms);
-  return (
-    <tbody class="activity-request" data-trace={e.id}>
-      <tr
-        class="req-row"
-        data-part="request-row"
-        data-failed={e.failed ? "" : undefined}
-        data-open={props.open ? "" : undefined}
-        onClick={(ev) => {
-          if (ev.target instanceof Element && ev.target.closest("a, button")) return;
-          props.onToggle(!props.open);
-        }}
-      >
-        <td class="req-time-cell">
-          <button
-            type="button"
-            class="req-open"
-            aria-expanded={props.open}
-            onClick={() => props.onToggle(!props.open)}
-          >
-            <time class="req-time" dateTime={e.timestamp} title={full}>
-              {clock}
-            </time>
-          </button>
-        </td>
-        <td class="req-what">
-          <div class="req-line">
-            {source && (
-              <>
-                <span class="req-source" data-part="request-source" title={source.name}>
-                  {source.name}
-                </span>
-                {source.kind === "package" && <WordChip>{t("extension")}</WordChip>}
-                <span class="req-arrow">
-                  <Icon name="arrow" size={12} />
-                </span>
-              </>
-            )}
-            <span class="req-model" title={model}>
-              {model}
-            </span>
-          </div>
-          <div class="req-line req-sub">
-            {account ? (
-              <>
-                <ProviderMark extension={e.provider} size="small" />
-                <span class="req-account-name" title={account}>
-                  {account}
-                </span>
-                {detour && <WordChip title={note}>{detour}</WordChip>}
-              </>
-            ) : e.provider ? (
-              <>
-                <ProviderMark extension={e.provider} size="small" />
-                <span class="req-account-none">
-                  {t("noAccountAt", { provider: providerName(e.provider) })}
-                </span>
-              </>
-            ) : (
-              <span class="req-account-none">{t("noAccount")}</span>
-            )}
-          </div>
-        </td>
-        <td class="num req-tokens">{total === undefined ? "" : shortCount(total)}</td>
-        <td class="num req-cost">
-          <CostCell event={e} />
-        </td>
-        <td
-          class="num req-taken"
-          title={e.ttft_ms !== undefined ? t("firstToken", { time: timeTaken(e.ttft_ms) }) : undefined}
-        >
-          {took}
-        </td>
-        <td class="req-result-cell">
-          {e.failed ? (
-            <span class="req-result" data-result="failed">
-              <WordChip tone="danger">{failureWord(e)}</WordChip>
-            </span>
-          ) : (
-            <span class="req-result" data-result="ok">
-              <Icon name="check" label={t("succeeded")} />
-            </span>
-          )}
-        </td>
-      </tr>
-    </tbody>
   );
 }
 

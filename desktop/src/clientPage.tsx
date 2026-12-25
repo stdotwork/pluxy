@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { problem, type SetupClient } from "../../ui/kit/api";
 import { chatModelGroups, type ModelGroup } from "../../ui/kit/api/system";
-import { StateChip } from "../../ui/kit/base";
+import { Info, StateChip } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
 import {
   AgentToolsSection,
@@ -30,15 +30,10 @@ import { nativeReply, plainReply, useShown } from "./toolWords";
 const t = strings("toolPage", {
   onThisComputer: "On this computer",
   reading: "Reading {tool}'s settings…",
-  unread: "Press Read this file to see how {tool} is set up there.",
-  notChecked:
-    "pluxy cannot see whether {tool} is installed on this computer. You can connect it now: it uses pluxy once installed.",
-  notInstalled:
-    "{tool} is not installed on this computer. You can connect it now: it uses pluxy once installed.",
   elsewhere: "{tool}'s settings point at {address}, not at this pluxy.",
-  partial: "{tool}'s settings are missing part of what pluxy needs.",
   refused: "pluxy will not change {path}, so {tool} stays as it is.",
   why: "Why: {reason}",
+  refusedHow: "How to fix it",
   refusedFix: "Fix the file and press Read this file, or put back the copy from before pluxy changed it.",
   addon: "To connect {tool}, the app needs its {tool} add-on.",
   safeMode: "Safe mode is on, so tool add-ons are paused.",
@@ -78,7 +73,6 @@ const t = strings("toolPage", {
   start: "Start {tool}",
   startTitle: "Start",
   folder: "Folder",
-  folderNote: "Where {tool} starts.",
   recent: "Recent folders",
   recentPick: "Recent",
   terminal: "Terminal",
@@ -93,7 +87,7 @@ const t = strings("toolPage", {
   key: "Key",
   keyMade: "Created for {tool}",
   keyEntered: "Entered by you",
-  keyNone: "None yet. Connect makes one.",
+  keyNone: "None yet",
   keyNote: "The app keeps the key. {tool} gets it only after you confirm.",
   keyPick: "Which key",
   useExisting: "Use an existing key…",
@@ -108,6 +102,7 @@ const t = strings("toolPage", {
   no: "No",
   backups: "Backups",
   restoreNote: "Puts the file back as it was before pluxy first changed it.",
+  leftAsIs: "What pluxy does with it",
   agentOffFailed: "Disconnect stopped: could not first take pluxy's agent tools out of {tool}. {reason}",
 });
 
@@ -196,7 +191,7 @@ export function addonState(catalog: DeviceCatalog | undefined, pkg: string): Add
 }
 
 function useCatalog() {
-  const catalog = useLoad(() => device.list().then(plainReply));
+  const catalog = useLoad("appExtensions", () => device.list().then(plainReply));
   useDeviceChanged(catalog.reload);
   const unread = catalog.phase === "failed";
   return { catalog, data: unread ? undefined : catalog.data, unread, again: unread && !!catalog.data };
@@ -319,14 +314,14 @@ export function useToolSetup<P extends ToolPreview>(o: {
     connectionGet().then(setConn, () => setConn(null));
   }, []);
   const core = conn?.signed_in ? conn.target : undefined;
-  const secrets = useLoad(() => nativeReply<{ secrets?: Secret[] }>("vault_secrets"));
+  const secrets = useLoad("secrets", () => nativeReply<{ secrets?: Secret[] }>("vault_secrets"));
   const [chosen, setChosen] = useState("");
   const [made, setMade] = useState<Secret>();
   const listed = secrets.data?.secrets;
   const known = made && !listed?.some((k) => k.id === made.id) ? [...(listed ?? []), made] : listed;
   const keys = usableKeys(o.pkg, core, known);
   const key = keyFor(o.pkg, core, known, chosen);
-  const served = useLoad(() => api.servedModels());
+  const served = useLoad("models", () => api.servedModels());
   const [scan, setScan] = useState<SetupClient>();
   const [scanAgain, setScanAgain] = useState(0);
   const rescan = () => setScanAgain((n) => n + 1);
@@ -835,14 +830,17 @@ export function ToolTop(props: {
         </Button>,
       );
     } else if (!s.env?.pending) {
-      lines.push(<p key="unread">{t("unread", { tool })}</p>);
       actions.push(readButton);
     }
   } else {
     const st = s.settings;
     state = s.state;
     if (st.state === "refused") {
-      lines.push(<p key="refused">{t("refused", { path, tool })}</p>);
+      lines.push(
+        <p key="refused">
+          {t("refused", { path, tool })} <Info label={t("refusedHow")}>{t("refusedFix")}</Info>
+        </p>,
+      );
       if (st.reason) {
         lines.push(
           <p key="why" class="muted">
@@ -850,7 +848,6 @@ export function ToolTop(props: {
           </p>,
         );
       }
-      lines.push(<p key="fix">{t("refusedFix")}</p>);
       actions.push(readButton);
       actions.push(
         <Button key="restore" busy={s.working === "restore"} onClick={s.restore} disabled={!s.writable}>
@@ -888,16 +885,10 @@ export function ToolTop(props: {
       if (test.outcome) lines.push(<TestLine key="test" outcome={test.outcome} tool={tool} />);
     } else if (st.state === "needs-update") {
       const address = st.base_url && originOf(st.base_url) !== originOf(s.core) ? st.base_url : undefined;
-      lines.push(
-        <p key="update">
-          {address ? t("elsewhere", { tool, address: shown.text(address) }) : t("partial", { tool })}
-        </p>,
-      );
+      if (address) lines.push(<p key="update">{t("elsewhere", { tool, address: shown.text(address) })}</p>);
       actions.push(connectButton(props.connectLabel ?? t("update", { tool })));
       if (disconnect) actions.push(disconnect);
     } else {
-      if (state === "unchecked") lines.push(<p key="unchecked">{t("notChecked", { tool })}</p>);
-      if (state === "not_installed") lines.push(<p key="missing">{t("notInstalled", { tool })}</p>);
       actions.push(connectButton(props.connectLabel ?? t("connect", { tool })));
     }
     if (s.stale) {
@@ -949,21 +940,29 @@ export function ToolTop(props: {
 
 export function Section(props: {
   title: string;
-  subtitle?: string;
+  about?: ComponentChildren;
   aside?: ComponentChildren;
   children: ComponentChildren;
 }) {
   return (
     <section class="tool-section" aria-label={props.title}>
       <header class="tool-section-head">
-        <div class="tool-section-title">
-          <h2>{props.title}</h2>
-          {props.subtitle && <p class="tool-section-sub muted">{props.subtitle}</p>}
-        </div>
+        <h2 class="tool-section-title">
+          {props.title}
+          {props.about && <Info label={props.title}>{props.about}</Info>}
+        </h2>
         {props.aside && <div class="tool-section-aside">{props.aside}</div>}
       </header>
       {props.children}
     </section>
+  );
+}
+
+export function LeftLine(props: { line: string; note: string }) {
+  return (
+    <p class="muted">
+      {props.line} <Info label={t("leftAsIs")}>{props.note}</Info>
+    </p>
   );
 }
 
@@ -1198,8 +1197,10 @@ export function useStart(o: {
   const [override, setOverride] = useState("");
   const [terminal, setTerminal] = useState("automatic");
   const on = s.launcher === "on";
-  const state = useLoad(() => nativeReply<{ history: Record<string, string[]> }>("launcher_state"));
-  const terminals = useLoad(() =>
+  const state = useLoad("launcher", () =>
+    nativeReply<{ history: Record<string, string[]> }>("launcher_state"),
+  );
+  const terminals = useLoad("terminals", () =>
     nativeReply<{ terminals: { id: string; label: string }[] }>("launcher_terminals"),
   );
   useDeviceChanged(terminals.reload);
@@ -1276,7 +1277,7 @@ export function StartSection(props: {
   return (
     <Section title={t("startTitle")}>
       {start.folder && (
-        <SettingRow name={t("folder")} description={props.folderNote ?? t("folderNote", { tool })}>
+        <SettingRow name={t("folder")} description={props.folderNote}>
           <span class="tool-inline">
             <PathText
               id={ids.folder}
@@ -1506,7 +1507,10 @@ export function Text(props: {
   const input = (e: { currentTarget: { value: string } }) => props.onInput(e.currentTarget.value);
   return (
     <label class="field" data-part="field" for={id}>
-      <span class="label">{props.label}</span>
+      <span class="label">
+        {props.label}
+        {props.hint && <Info label={props.label}>{props.hint}</Info>}
+      </span>
       {props.area ? (
         <textarea
           id={id}
@@ -1528,7 +1532,6 @@ export function Text(props: {
           disabled={props.disabled}
         />
       )}
-      {props.hint && <small class="hint">{props.hint}</small>}
     </label>
   );
 }

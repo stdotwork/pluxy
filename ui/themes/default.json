@@ -6,22 +6,10 @@
   "appearance": "both",
   "tokens": {
     "font.body": "\"Inter Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
-    "font.size": "13px",
-    "shape.radius": "6px",
-    "size.row": "30px",
-    "color.chrome": "#f6f6f8",
-    "color.nav-selected": "#e9e9ee",
-    "color.nav-control": "var(--px-color-nav)",
-    "color.secondary": "var(--px-color-surface)",
-    "color.text-muted": "#63636e",
-    "glass.opacity": "100%"
+    "color.chrome": "#f4f4f5",
+    "color.nav-control": "var(--px-color-nav)"
   },
   "dark": {
-    "color.chrome": "#0c0c0e",
-    "color.surface": "#17171a",
-    "color.surface-raised": "#212125",
-    "color.nav-selected": "#28282d",
-    "color.secondary": "var(--px-color-surface-raised)",
-    "color.text-muted": "#a3a3ae"
+    "color.chrome": "#050506"
   }
 }

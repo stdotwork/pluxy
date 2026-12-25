@@ -10,7 +10,7 @@ import { LoggingPage } from "../kit/pages/logging";
 import { NetworkPage } from "../kit/pages/network";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -254,6 +254,8 @@ test("configAccount reads the account query parameter", () => {
 
 test("each Settings page shows its own rows and each setting's place in the file", async () => {
   const net = await world().network();
+  expect(withClass(net.root, "setting-key")).toHaveLength(0);
+  await openInfo(net.root);
   expect(rowNames(net.root)).toEqual([
     "Open to other computers",
     "Address and port",
@@ -271,6 +273,7 @@ test("each Settings page shows its own rows and each setting's place in the file
   expect(withClass(row(net.root, "Outbound proxy"), "setting-key")[0]?.textContent).toBe("proxy_url");
 
   const acc = await world().access();
+  await openInfo(acc.root);
   expect(rowNames(acc.root)).toEqual([
     "Keys for coding tools",
     "Let other computers manage pluxy",
@@ -281,7 +284,7 @@ test("each Settings page shows its own rows and each setting's place in the file
   );
   expect(withClass(row(acc.root, "Management key"), "setting-key")[0]?.textContent).toBe("management_key");
   expect(row(acc.root, "Keys for coding tools").textContent).toContain(
-    "2 keys. Each coding tool you connect gets its own key; they are made and removed in Tools.",
+    "2 keys. Each coding tool you connect gets its own key, made and removed in Tools.",
   );
   expect(all(acc.root, "a").map((a) => [a.textContent, attribute(a, "href")])).toContainEqual([
     "Open Tools",
@@ -289,16 +292,17 @@ test("each Settings page shows its own rows and each setting's place in the file
   ]);
 
   const log = await world().logging();
+  await openInfo(log.root);
   expect(rowNames(log.root)).toEqual([
+    "Keep a record of requests",
+    "Keep history for (days)",
+    "Recent requests kept in memory",
+    "Keep recent requests for (hours)",
     "Write pluxy's log to a file",
     "Largest log size (MB)",
     "Read the log",
     "Log every request",
     "Failed requests to keep",
-    "Keep a record of requests",
-    "Keep history for (days)",
-    "Recent requests kept in memory",
-    "Keep recent requests for (hours)",
   ]);
   expect(withClass(row(log.root, "Log every request"), "setting-key")[0]?.textContent).toBe(
     "logs.request_log",
@@ -315,7 +319,7 @@ test("each Settings page shows its own rows and each setting's place in the file
   ]);
 });
 
-test("a device lists its home's keys as From your home, with no controls, and counts only its own", async () => {
+test("a device's Keys & access counts only its own keys and lists none of its home's", async () => {
   const acc = await world((c) =>
     c.path === "/client-keys"
       ? {
@@ -330,22 +334,15 @@ test("a device lists its home's keys as From your home, with no controls, and co
         }
       : undefined,
   ).access();
+  await openInfo(acc.root, "About Keys for coding tools");
   expect(rowNames(acc.root)).toEqual([
     "Keys for coding tools",
-    "Home tools",
-    "sk******88",
     "Let other computers manage pluxy",
     "Management key",
   ]);
   expect(row(acc.root, "Keys for coding tools").textContent).toContain("1 key.");
-  for (const name of ["Home tools", "sk******88"]) {
-    const home = row(acc.root, name);
-    expect(home.textContent).toContain("From your home");
-    expect(home.textContent).toContain("Change or remove it on your home.");
-    expect(all(home, "button")).toHaveLength(0);
-    expect(all(home, "input")).toHaveLength(0);
-  }
-  expect(row(acc.root, "Home tools").textContent).toContain("sk******99");
+  for (const shown of ["Home tools", "sk******99", "sk******88", "sk******11"])
+    expect(acc.root.textContent).not.toContain(shown);
 });
 
 test("Keys for coding tools uses singular for 1 key and falls back when keys cannot be read", async () => {
@@ -359,15 +356,15 @@ test("Keys for coding tools uses singular for 1 key and falls back when keys can
         }
       : undefined,
   ).access();
+  await openInfo(one.root, "About Keys for coding tools");
   expect(row(one.root, "Keys for coding tools").textContent).toContain(
-    "1 key. Each coding tool you connect gets its own key; they are made and removed in Tools.",
+    "1 key. Each coding tool you connect gets its own key, made and removed in Tools.",
   );
 
   const failed = await world((c) => (c.path === "/client-keys" ? { status: 500 } : undefined)).access();
+  await openInfo(failed.root, "About Keys for coding tools");
   const desc = row(failed.root, "Keys for coding tools").textContent;
-  expect(desc).toContain(
-    "Each coding tool you connect gets its own key; they are made and removed in Tools.",
-  );
+  expect(desc).toContain("Each coding tool you connect gets its own key, made and removed in Tools.");
   expect(desc).not.toContain("0 keys.");
 });
 
@@ -634,6 +631,8 @@ test("a check that finds a mistake says the line and the column core gave, witho
 
 test("the log size says that 0 means no limit", async () => {
   const { root } = await world().logging();
+  expect(row(root, "Largest log size (MB)").textContent).not.toContain("0 means no limit");
+  await openInfo(root, "About Largest log size (MB)");
   expect(row(root, "Largest log size (MB)").textContent).toContain("0 means no limit");
 });
 
@@ -656,6 +655,41 @@ test("a save refused because the file changed keeps the edits in the editor", as
     "The file changed while you were editing. Copy your edits, press Refresh, and make them again.",
   );
   expect((all(root, "textarea")[0] as FakeNode).value).toBe(`${FILE}// edited\n`);
+});
+
+test("a JSON file on one line is shown indented, is not an edit, and saves indented with nothing else changed", async () => {
+  const oneLine =
+    '{"listen":"127.0.0.1:8317","management_key":"pluxy-redacted-0123456789abcdef01234567","logs":{}}';
+  const indented =
+    '{\n  "listen": "127.0.0.1:8317",\n  "management_key": "pluxy-redacted-0123456789abcdef01234567",\n  "logs": {}\n}\n';
+  const w = world((c) => {
+    if (c.method === "GET" && c.path === "/config")
+      return { status: 200, body: { format: "json", hash: "one", content: oneLine } };
+    if (c.method === "PUT" && c.path === "/config")
+      return {
+        status: 200,
+        body: { format: "json", hash: "two", content: (c.body as { content: string }).content },
+      };
+    return undefined;
+  });
+  const { root } = await w.config();
+  const editor = all(root, "textarea")[0] as FakeNode;
+  expect(editor.value).toBe(indented);
+  expect(hasButton(root, "Review and save")).toBe(false);
+  expect(withPart(root, "code-editor")[0]?.textContent).toContain("1\n2\n3\n4\n5");
+  const secret = descend(root).filter((n) => attribute(n, "data-code") === "secret");
+  expect(secret.map((n) => n.textContent)).toEqual(['"pluxy-redacted-0123456789abcdef01234567"']);
+
+  const edited = indented.replace("8317", "8318");
+  await type(editor, edited);
+  await press(buttonIn(root, "Review and save"));
+  expect(dialog(root)?.textContent).toContain(
+    "The file on disk is all on one line. It is shown and saved indented, one setting per line; nothing else in it changes.",
+  );
+  await press(buttonIn(root, "Save"));
+  const put = w.calls.filter((c) => c.method === "PUT");
+  expect(put).toEqual([{ method: "PUT", path: "/config", body: { content: edited, base_hash: "one" } }]);
+  expect(JSON.parse(edited)).toEqual({ ...JSON.parse(oneLine), listen: "127.0.0.1:8318" });
 });
 
 test("the review hides a newly typed key or password, also in privacy mode, and still shows the line changed", async () => {
@@ -779,6 +813,7 @@ test("pluxy not answering puts a pane with Try again on a settings page", async 
 
 test("remote management and listen rows say what they are in plain words, with their place in the file", async () => {
   const acc = await world().access();
+  await openInfo(acc.root, "About Let other computers manage pluxy");
   const remote = row(acc.root, "Let other computers manage pluxy");
   expect(remote.textContent).toContain("from any computer that can reach it");
   expect(remote.textContent).toContain("only the computer pluxy runs on can");
@@ -786,6 +821,7 @@ test("remote management and listen rows say what they are in plain words, with t
   expect(withClass(remote, "setting-key")[0]?.textContent).toBe("management_allow_remote");
 
   const net = await world().network();
+  await openInfo(net.root, "About Address and port");
   const listen = row(net.root, "Address and port");
   expect(listen.textContent).toContain("0.0.0.0:7589 lets any computer that can reach it connect");
   expect(withClass(listen, "setting-note")).toHaveLength(0);
@@ -801,6 +837,8 @@ test("restart rows show no waiting note when nothing waits, and show it when lis
     expect(withClass(row(calm.root, name), "setting-note")).toHaveLength(0);
   }
   const https = all(calm.root, "section").find((s) => attribute(s, "aria-label") === "HTTPS");
+  expect(https?.textContent).not.toContain("Changes here are used the next time pluxy starts.");
+  await openInfo(calm.root, "HTTPS");
   expect(https?.textContent).toContain("Changes here are used the next time pluxy starts.");
 
   const waiting = await world(undefined, undefined, false, {
@@ -822,6 +860,7 @@ test("Open to other computers reflects the saved address and toggles 0.0.0.0 / 1
   const emptyHost = world(undefined, undefined, false, { settings: { listen: ":8443" } });
   const m2 = await emptyHost.network();
   expect(openSwitch(m2.root).checked).toBe(true);
+  await openInfo(m2.root, "About Open to other computers");
   expect(row(m2.root, "Open to other computers").textContent).toContain(
     "A firewall or your network settings may block the connection.",
   );
@@ -929,6 +968,96 @@ test("a listen address that applied at once names what else needs the new addres
   expect(root.textContent).toContain(
     "Programs pluxy cannot update itself, such as T3 Code on another computer, need the new address: 127.0.0.1:9001",
   );
+});
+
+const OUTSIDE =
+  "Programs pluxy cannot update itself, such as T3 Code on another computer, need the new address";
+const copies = (root: FakeNode) =>
+  all(root, "button")
+    .map((b) => attribute(b, "aria-label") ?? "")
+    .filter((name) => name.startsWith("Copy "));
+const heardAt = (listen: string, ...urls: string[]): Reply<unknown> => ({
+  status: 200,
+  body: {
+    methods: [
+      {
+        id: "local",
+        label: "Local network",
+        state: urls.length ? "reachable" : "loopback",
+        notes: [],
+        addresses: urls.map((url) => ({ url, kind: "home" })),
+        peers: [],
+        detail: { listen, scheme: "http" },
+      },
+    ],
+  },
+});
+
+for (const listen of ["0.0.0.0:9001", ":9001", "[::]:9001"]) {
+  test(`listening on ${listen} names and copies the addresses pluxy reports, not that one`, async () => {
+    let running = "127.0.0.1:8317";
+    const w = world((c) => {
+      if (c.method === "PATCH") {
+        running = listen;
+        return { status: 200, body: { ...SETTINGS, listen } };
+      }
+      if (c.path !== "/network") return undefined;
+      return running === listen
+        ? heardAt(listen, "http://100.101.1.2:9001", "http://192.168.1.20:9001")
+        : heardAt(running);
+    });
+    const { root } = await w.network();
+    await type(listenField(root), listen);
+    await enter(listenField(root));
+    await settle();
+    expect(root.textContent).toContain(`${OUTSIDE}: http://100.101.1.2:9001`);
+    expect(copies(root)).toEqual(["Copy http://100.101.1.2:9001", "Copy http://192.168.1.20:9001"]);
+  });
+
+  test(`${listen} waiting for a restart offers no address, as pluxy reports only the old one's`, async () => {
+    const running = "192.168.1.20:8317";
+    const w = world(
+      (c) => {
+        if (c.method === "PATCH")
+          return { status: 200, body: { ...SETTINGS, listen: running, listen_after_restart: listen } };
+        return c.path === "/network" ? heardAt(running, `http://${running}`) : undefined;
+      },
+      undefined,
+      false,
+      { settings: { listen: running } },
+    );
+    const { root } = await w.network();
+    await type(listenField(root), listen);
+    await enter(listenField(root));
+    await settle();
+    expect(root.textContent).toContain(`${OUTSIDE}.`);
+    expect(copies(root)).toEqual([`Copy ${running}`]);
+  });
+}
+
+test("addresses pluxy cannot report leave the notice without one", async () => {
+  const listen = "0.0.0.0:9001";
+  const w = world((c) => (c.method === "PATCH" ? { status: 200, body: { ...SETTINGS, listen } } : undefined));
+  const { root } = await w.network();
+  await type(listenField(root), listen);
+  await enter(listenField(root));
+  expect(root.textContent).toContain(`${OUTSIDE}.`);
+  expect(copies(root)).toEqual([]);
+});
+
+test("a panel opened at 0.0.0.0 gives programs this computer's own address", async () => {
+  const w = world(undefined, undefined, false, {
+    settings: { listen: "0.0.0.0:8317" },
+    address: "http://0.0.0.0:8317",
+  });
+  const { root } = await w.network();
+  expect(copies(root)).toEqual([
+    "Copy http://127.0.0.1:8317/v1",
+    "Copy http://127.0.0.1:8317",
+    "Copy http://127.0.0.1:8317",
+    "Copy http://127.0.0.1:8317/v1",
+    "Copy http://127.0.0.1:8317/backend-api/codex",
+  ]);
 });
 
 test("text that is not an address and a port is not sent, and says what to type", async () => {
@@ -1064,6 +1193,14 @@ test("a saved address that waits for a restart still says other computers cannot
   expect(text).toContain("Other computers cannot sign in until Let other computers manage pluxy is on.");
 });
 
+const historyTitle = (row: FakeNode) => withClass(row, "config-history-title")[0]?.textContent ?? "";
+const revisionRow = (root: FakeNode, id: number) => {
+  const all = withPart(root, "history-row");
+  const found = all.find((r) => historyTitle(r).startsWith(`Revision ${id} `));
+  if (!found) throw new Error(`no revision ${id} in ${all.map(historyTitle).join(", ")}`);
+  return found;
+};
+
 const HISTORY = {
   status: 200,
   body: {
@@ -1110,14 +1247,16 @@ test("the history lists who changed the file and puts an older version back afte
     return undefined;
   });
   const { root } = await w.config();
-  expect(root.textContent).toContain("Revision 2 · ");
-  expect(root.textContent).toContain(" · pluxy command");
-  expect(root.textContent).toContain("Revision 3 · ");
-  expect(root.textContent).toContain(" · panel");
-  expect(root.textContent).toContain("restored revision 1");
-  expect(root.textContent).toContain("changed routing.strategy, usage.keep_days");
-  expect(root.textContent).toContain("routing, usage");
-  expect(root.textContent).toContain("In use now");
+  const second = revisionRow(root, 2);
+  const third = revisionRow(root, 3);
+  expect(withClass(second, "config-history-who")[0]?.textContent).toBe("pluxy command");
+  expect(withClass(third, "config-history-who")[0]?.textContent).toBe("panel");
+  expect(third.textContent).toContain("restored revision 1");
+  expect(second.textContent).toContain("changed routing.strategy, usage.keep_days");
+  expect(withClass(second, "config-history-sections")[0]?.textContent).toBe("Sections changed: routingusage");
+  expect(withClass(second, "config-history-section").map((s) => s.textContent)).toEqual(["routing", "usage"]);
+  expect(third.textContent).toContain("In use now");
+  expect(second.textContent).not.toContain("In use now");
   expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
 
   await press(buttonIn(root, "Review"));
@@ -1217,14 +1356,6 @@ const KINDS = {
   },
 };
 
-const revisionRow = (root: FakeNode, id: number) => {
-  const found = rows(root).find((r) =>
-    withClass(r, "setting-name")[0]?.textContent.startsWith(`Revision ${id} · `),
-  );
-  if (!found) throw new Error(`no revision ${id} in ${rowNames(root).join(", ")}`);
-  return found;
-};
-
 test("the history lists account and appearance changes beside the file's and puts them back with what it read", async () => {
   const w = world((c) => {
     if (c.method === "GET" && c.path === "/config/history") return KINDS;
@@ -1280,6 +1411,8 @@ test("the history lists account and appearance changes beside the file's and put
   expect(revisionRow(root, 5).textContent).toContain("Account work-max");
   expect(revisionRow(root, 5).textContent).not.toContain("changed priority · changed priority");
   expect(revisionRow(root, 2).textContent).toContain("Config file");
+  expect(root.textContent).not.toContain("each signed-in account's settings and of the appearance");
+  await openInfo(root, "History");
   expect(root.textContent).toContain("each signed-in account's settings and of the appearance");
 
   await press(buttonIn(revisionRow(root, 4), "Review"));

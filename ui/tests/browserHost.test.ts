@@ -349,6 +349,20 @@ test("the refusal probe asks status with no key and reports the text only for re
   expect(await asked(200, {})).toBe(undefined);
 });
 
+test("the refusal probe sends nothing when the panel was served from this computer", async () => {
+  for (const origin of ["http://127.0.0.1:8317", "http://localhost:8317", "http://[::1]:8317"]) {
+    const { host, window } = tab();
+    window.location.origin = origin;
+    let asked = 0;
+    globalThis.fetch = (async () => {
+      asked++;
+      return response(403, { error: { code: "remote_disabled", message: "remote management is off" } });
+    }) as unknown as typeof fetch;
+    expect(await host.managementRefusal?.()).toBeUndefined();
+    expect(asked).toBe(0);
+  }
+});
+
 test("the refusal probe finds nothing when pluxy cannot be reached", async () => {
   const { host } = tab();
   globalThis.fetch = (async () => {
