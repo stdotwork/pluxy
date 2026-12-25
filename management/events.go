@@ -23,6 +23,7 @@ const (
 	EventComputersRunning = "computers.running"
 	EventLinkChanged      = "link.changed"
 	EventClientChanged    = "client.changed"
+	EventOutageChanged    = "outage.changed"
 )
 
 const (
@@ -82,6 +83,15 @@ type AccountChanged struct {
 	State    string     `json:"state"`
 	Until    *time.Time `json:"until,omitempty"`
 	Reason   string     `json:"reason,omitempty"`
+	// TurnedBackOn is true when core turned the account on at the time it was turned off until.
+	TurnedBackOn bool `json:"turned_back_on,omitempty"`
+}
+
+type OutageChanged struct {
+	Outage
+	Over bool `json:"over,omitempty"`
+	// Answered is true when the outage is over because the provider answered a request.
+	Answered bool `json:"answered,omitempty"`
 }
 
 type QuotaUpdated struct {

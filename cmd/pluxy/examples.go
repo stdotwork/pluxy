@@ -299,6 +299,15 @@ var commandExamples = map[string][]example{
 		{"pluxy route claude-sonnet-5-5", "the accounts a request for this model would try now, in order"},
 		{"pluxy route gpt-5.2-codex --for codex", "the same for the requests Codex sends, with the accounts kept for other tools left out"},
 	},
+	"outage list": {
+		{"pluxy outage list", "the providers that are failing now"},
+	},
+	"outage stand-in": {
+		{"pluxy outage stand-in pluxy/claude gpt-6.1", "let a Codex model answer until Claude recovers"},
+	},
+	"outage end": {
+		{"pluxy outage end pluxy/claude", "send Claude's requests to Claude again"},
+	},
 	"chain list": {
 		{"pluxy chain list", "the fallback chains"},
 	},
@@ -324,6 +333,7 @@ var commandExamples = map[string][]example{
 	},
 	"account disable": {
 		{"pluxy account disable acc_3f2a9c1b", "turn an account off so requests skip it"},
+		{"pluxy account disable acc_3f2a9c1b --until tomorrow", "turn it off for today; it is on again by itself tomorrow"},
 	},
 	"account clear": {
 		{"pluxy account clear acc_3f2a9c1b", "forget a cooldown or refusal routing holds against an account"},

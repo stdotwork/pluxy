@@ -131,6 +131,10 @@ models, whose router picks a real model for each request; `pluxy model list` mar
   doubling. After 5 failures in a row at one provider's server (`routing.pause_provider_after`),
   pluxy pauses that provider for 5 seconds, then lets one request through to test it. Each test that
   fails doubles the pause, up to 5 minutes.
+  Home then says that the provider is failing, since when, and whether others work. There you can send
+  its requests to another provider's model until it recovers. The same from a terminal is
+  `pluxy outage list`, then `pluxy outage stand-in <provider> <model>`. It ends by itself when the
+  provider answers again; `pluxy outage end <provider>` ends it now.
 - **No answer**: after a request that times out without a reply, the account goes last for a minute, and
   for up to 5 minutes if it happens again. Until it answers, pluxy uses it only for requests no other
   account can take. This comes before priority and the order of a fallback chain, so requests may go to

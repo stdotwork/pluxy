@@ -18,6 +18,8 @@ export function MenuButton(props: {
   items: readonly MenuItem[];
   icon?: IconName;
   text?: string;
+  busy?: boolean;
+  title?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<Placement | undefined>(undefined);
@@ -50,8 +52,6 @@ export function MenuButton(props: {
       setAt({ ...spot, left });
     };
     measure();
-    const found = items();
-    (target.current === "last" ? found[found.length - 1] : found[0])?.focus();
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
@@ -59,6 +59,13 @@ export function MenuButton(props: {
       window.removeEventListener("scroll", measure, true);
     };
   }, [open]);
+
+  const placed = at !== undefined;
+  useLayoutEffect(() => {
+    if (!placed) return;
+    const found = items();
+    (target.current === "last" ? found[found.length - 1] : found[0])?.focus();
+  }, [placed]);
 
   useEffect(() => {
     if (!open) return;
@@ -103,28 +110,36 @@ export function MenuButton(props: {
         class="b-button b-menu-trigger"
         data-part="menu-button"
         data-slot="button"
-        data-variant="ghost"
+        data-variant={props.text ? "secondary" : "ghost"}
         data-size="small"
         data-icon-only={props.text ? undefined : ""}
+        title={props.title}
+        aria-busy={props.busy ? "true" : undefined}
         aria-haspopup="menu"
         aria-expanded={open ? "true" : "false"}
         aria-controls={open ? id : undefined}
-        aria-label={props.label}
-        onClick={() => (open ? close(false) : openAt("first"))}
+        aria-label={props.text === props.label ? undefined : props.label}
+        onClick={() => {
+          if (props.busy) return;
+          if (open) close(false);
+          else openAt("first");
+        }}
         onKeyDown={(e) => {
-          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          if (props.busy || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
           e.preventDefault();
           openAt(e.key === "ArrowUp" ? "last" : "first");
         }}
       >
         {props.text ? (
           <>
-            {props.text}
-            <Icon name="chevronDown" size={12} />
+            {props.icon && <Icon name={props.icon} size={14} />}
+            <span class="b-button-text">{props.text}</span>
+            {!props.icon && <Icon name="chevronDown" size={12} />}
           </>
         ) : (
           <Icon name={props.icon ?? "more"} size={16} />
         )}
+        {props.busy && <span class="b-button-spinner" aria-hidden="true" />}
       </button>
       {open && (
         <div

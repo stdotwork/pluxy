@@ -66,6 +66,7 @@ type setupManager struct {
 	toolEnv      func() toolenv.Env
 
 	toolsMu sync.Mutex
+	stamps  map[string]fileStamp
 
 	recordsMu sync.Mutex
 	keyTools  atomic.Pointer[map[string][]string]
@@ -100,6 +101,7 @@ func newSetupManager(statePath string, coreTarget func() (string, bool), inUse b
 		coreTarget: coreTarget,
 		timeout:    setupProbeTimeout,
 		firstRun:   !inUse,
+		stamps:     map[string]fileStamp{},
 		found: management.SetupFound{
 			Clients: []management.SetupClient{},
 			SignIns: []management.SetupSignIn{},
@@ -620,6 +622,7 @@ func (c *Core) DoneSetup() (management.SetupDoneReply, error) {
 
 func (c *Core) handleSetup(m *server.Management) {
 	m.Handle("GET /setup", func(w http.ResponseWriter, r *http.Request) {
+		c.checkClientFiles(r.Context())
 		respond.JSON(w, http.StatusOK, c.Setup(r.Context()))
 	})
 	m.Handle("POST /setup/scan", func(w http.ResponseWriter, r *http.Request) {

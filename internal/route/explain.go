@@ -433,6 +433,9 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 		}
 		steps, chain, p.Fallback = vmSteps, true, fallback
 	}
+	if with, added := r.withStandIn(steps, eligible, served); added && req.Pin == "" {
+		steps, chain = with, true
+	}
 	applies := sessionPinned && r.planPinServes(ctx, req.Pin, known, steps, served, creds)
 	s := r.strategy()
 	if s != nil {

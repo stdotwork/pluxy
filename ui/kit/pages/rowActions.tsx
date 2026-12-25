@@ -1,6 +1,7 @@
 import type { Account } from "../api";
 import { Button, MenuButton, type MenuItem } from "../base";
 import { Icon } from "../icons";
+import { offChoices } from "../parts/turnOff";
 import { strings } from "../strings";
 import type { TestState } from "./accountTest";
 
@@ -18,6 +19,8 @@ const t = strings("accounts.row", {
   itemRename: "Rename…",
   itemOn: "Turn on",
   itemOff: "Turn off",
+  itemOffTomorrow: "Turn off until tomorrow",
+  itemOffReset: "Turn off until its limit resets",
   itemRemove: "Remove…",
   testing: "Testing…",
 });
@@ -27,9 +30,41 @@ export interface RowActionSet {
   test?: (a: Account) => unknown;
   first?: (a: Account) => unknown;
   rename?: (a: Account) => unknown;
-  turn: (a: Account, off: boolean) => Promise<unknown>;
+  turn: (a: Account, off: boolean, until?: Date) => Promise<unknown>;
   remove?: (a: Account) => unknown;
   open: (a: Account) => void;
+}
+
+const OFF_ITEMS = { tomorrow: "itemOffTomorrow", reset: "itemOffReset", mine: "itemOff" } as const;
+
+const offItems = (a: Account, actions: RowActionSet): MenuItem[] =>
+  offChoices(a).map((c) => ({
+    label: t(OFF_ITEMS[c.kind]),
+    icon: "circlePause",
+    onSelect: () => actions.turn(a, true, c.until),
+  }));
+
+export function TurnOffButton(props: {
+  account: Account;
+  label: string;
+  text?: string;
+  title?: string;
+  busy?: boolean;
+  turnOff: (until?: Date) => unknown;
+}) {
+  return (
+    <MenuButton
+      label={props.label}
+      text={props.text}
+      title={props.title}
+      busy={props.busy}
+      icon="circlePause"
+      items={offChoices(props.account).map((c) => ({
+        label: c.label,
+        onSelect: () => props.turnOff(c.until),
+      }))}
+    />
+  );
 }
 
 const itemsOf = (a: Account, actions: RowActionSet, quick = false): MenuItem[] => {
@@ -44,7 +79,9 @@ const itemsOf = (a: Account, actions: RowActionSet, quick = false): MenuItem[] =
     ...item(t("itemRename"), "pencil", actions.rename),
     ...(quick
       ? []
-      : item(t(off ? "itemOn" : "itemOff"), off ? "serving" : "circlePause", (x) => actions.turn(x, !off))),
+      : off
+        ? item(t("itemOn"), "serving", (x) => actions.turn(x, false))
+        : offItems(a, actions)),
     ...item(t("itemRemove"), "trash", actions.remove, true),
   ];
 };
@@ -65,14 +102,23 @@ export function PanelActions(props: { account: Account; name: string; actions: R
           {t("itemFirst")}
         </Button>
       )}
-      <Button
-        size="small"
-        icon={off ? "serving" : "circlePause"}
-        label={off ? t("turnOn", { name }) : t("turnOff", { name })}
-        onClick={() => actions.turn(a, !off)}
-      >
-        {t(off ? "itemOn" : "itemOff")}
-      </Button>
+      {off ? (
+        <Button
+          size="small"
+          icon="serving"
+          label={t("turnOn", { name })}
+          onClick={() => actions.turn(a, false)}
+        >
+          {t("itemOn")}
+        </Button>
+      ) : (
+        <TurnOffButton
+          account={a}
+          label={t("turnOff", { name })}
+          text={t("itemOff")}
+          turnOff={(until) => actions.turn(a, true, until)}
+        />
+      )}
       {items.length > 0 && <MenuButton label={t("more", { name })} items={items} />}
     </span>
   );
@@ -96,13 +142,11 @@ export function RowActions(props: { account: Account; name: string; actions: Row
               onClick={() => actions.refresh?.(a)}
             />
           )}
-          <Button
-            variant="ghost"
-            size="small"
-            icon="circlePause"
+          <TurnOffButton
+            account={a}
             label={t("turnOff", { name })}
             title={t("turnOffTip")}
-            onClick={() => actions.turn(a, true)}
+            turnOff={(until) => actions.turn(a, true, until)}
           />
         </span>
       )}

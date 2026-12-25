@@ -34,6 +34,7 @@ export const PAGE_EVENTS = [
   "devices.changed",
   "link.changed",
   "notification",
+  "outage.changed",
   "package.changed",
   "pieces.changed",
   "quota.updated",

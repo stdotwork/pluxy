@@ -302,6 +302,7 @@ test("an account opens beside the list, is acted on there, and Escape gives the 
   await expect(panel.getByText("server-error", { exact: true })).toBeVisible();
 
   await panel.getByRole("button", { name: "Turn off Beside", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Until I turn it on", exact: true }).click();
   await expect.poll(async () => (await listed()).find((a) => a.id === "beside-1")?.disabled).toBe(true);
   await panel.getByRole("button", { name: "Turn on Beside", exact: true }).click();
   await expect

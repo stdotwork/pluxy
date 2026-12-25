@@ -1,11 +1,13 @@
 package core
 
 import (
+	"errors"
 	"log"
 	"maps"
 	"slices"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
 )
@@ -25,8 +27,9 @@ func (a accountSeen) shown() accountSeen {
 }
 
 type accountViews struct {
-	poke chan struct{}
-	last map[string]accountSeen
+	poke    chan struct{}
+	last    map[string]accountSeen
+	outages map[string]management.Outage
 }
 
 func (c *Core) startAccountEvents() {
@@ -34,6 +37,7 @@ func (c *Core) startAccountEvents() {
 	c.accountViews.last, _ = accountsSeen(m)
 	c.reportAccountStatus(c.accountViews.last)
 	c.state.OnChange(c.pokeAccountEvents)
+	c.pokeAccountEvents()
 	c.bgWG.Add(1)
 	go func() {
 		defer c.bgWG.Done()
@@ -47,7 +51,13 @@ func (c *Core) startAccountEvents() {
 			case <-c.accountViews.poke:
 			case <-timer.C:
 			}
-			if next := c.publishAccountChanges(m); next.IsZero() {
+			back, failed := c.turnOnDue(m, time.Now())
+			next := c.publishAccountChanges(m, back)
+			c.publishOutages()
+			if failed && next.IsZero() {
+				next = time.Now().Add(accountRecheck)
+			}
+			if next.IsZero() {
 				timer.Stop()
 			} else {
 				timer.Reset(min(max(time.Until(next), 0)+accountTimerSlack, accountRecheck))
@@ -80,7 +90,40 @@ func accountsSeen(m *server.Management) (map[string]accountSeen, time.Time) {
 	return seen, earliest
 }
 
-func (c *Core) publishAccountChanges(m *server.Management) time.Time {
+func (c *Core) turnOnDue(m *server.Management, now time.Time) (back map[string]bool, failed bool) {
+	back = map[string]bool{}
+	done := func(id string, err error) {
+		if err != nil {
+			failed = true
+			log.Printf("error: account %s was due to turn on again: %v", id, err)
+			return
+		}
+		back[id] = true
+		c.state.Unban(id)
+		log.Printf("account %s is on again: the time it was turned off until has come", id)
+	}
+	for _, r := range c.creds.Records() {
+		if !r.Disabled || r.OffUntil == nil || r.OffUntil.After(now) {
+			continue
+		}
+		before, after, err := c.creds.TurnOnDue(r.ID, now)
+		if errors.Is(err, cred.ErrConflict) || errors.Is(err, cred.ErrNotFound) {
+			continue
+		}
+		done(r.ID, err)
+		if err == nil {
+			c.keepTurnOn(m, before, after)
+		}
+	}
+	for _, id := range c.off.due(now) {
+		if c.reserved(id) {
+			done(id, c.setConfigAccountOff(id, false, nil))
+		}
+	}
+	return back, failed
+}
+
+func (c *Core) publishAccountChanges(m *server.Management, back map[string]bool) time.Time {
 	now, earliest := accountsSeen(m)
 	last := c.accountViews.last
 	ids := slices.Sorted(maps.Keys(last))
@@ -97,7 +140,7 @@ func (c *Core) publishAccountChanges(m *server.Management) time.Time {
 			continue
 		}
 		change := management.AccountChanged{ID: id, PublicID: is.publicID, Name: is.name, Label: is.label, Provider: is.provider,
-			OldState: was.state, State: is.state, Reason: is.reason}
+			OldState: was.state, State: is.state, Reason: is.reason, TurnedBackOn: back[id]}
 		if !had {
 			change.OldState = management.AccountNone
 		}

@@ -1,8 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { problem } from "./api";
 import type { Command as ExtensionCommand } from "./api/extensions";
 import {
   accountCommands,
+  accountSwitches,
   aliasOf,
   arrange,
   type Command,
@@ -204,8 +206,13 @@ export function CommandMenu(props: CommandMenuProps) {
       });
     }
     const named = accounts.data ? accountCommands(accounts.data.accounts, naming.of) : [];
+    const switches = accounts.data
+      ? accountSwitches(accounts.data.accounts, naming.of, async (a, off, until) =>
+          problem(await api.setDisabled(a.id, off, until)),
+        )
+      : [];
     const extended = fromExtensions.data ? extensionCommands(fromExtensions.data.commands) : [];
-    return [...out, ...actions, ...named, ...extended];
+    return [...out, ...actions, ...switches, ...named, ...extended];
   })();
 
   const groups = arrange(query, commands, recents);

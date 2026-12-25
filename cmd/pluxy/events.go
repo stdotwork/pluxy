@@ -172,6 +172,21 @@ func (x *invocation) eventDetail(ev management.Event) string {
 			}
 			return strings.Join(slots, ", ")
 		}
+	case management.EventOutageChanged:
+		var o management.OutageChanged
+		if json.Unmarshal(ev.Data, &o) == nil {
+			switch {
+			case o.Answered:
+				return x.cell(o.Provider) + "  answers again"
+			case o.Over:
+				return x.cell(o.Provider) + "  no longer held back"
+			}
+			line := fmt.Sprintf("%s  failing since %s", x.cell(o.Provider), o.Since.Local().Format(time.DateTime))
+			if o.StandIn != "" {
+				line += ", " + x.cell(o.StandIn) + " answers instead"
+			}
+			return line
+		}
 	case management.EventClientChanged:
 		var c management.ClientChanged
 		if json.Unmarshal(ev.Data, &c) == nil {

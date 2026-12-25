@@ -52,6 +52,7 @@ type demoSetup struct {
 	keys    []string
 	pool    bool
 	history int
+	dir     string
 }
 
 func demoSettings(now time.Time, extra map[string]any) map[string]any {
@@ -119,6 +120,7 @@ func accountsOf(ext map[string]any) []any {
 
 type demo struct {
 	base, key string
+	dir       string
 	http      *http.Client
 	rng       *rand.Rand
 	now       time.Time

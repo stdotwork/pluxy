@@ -17,6 +17,7 @@ export interface Account {
   kind?: string;
   state: string;
   disabled?: boolean;
+  disabled_until?: string;
   reason?: string;
   name?: string;
   label?: string;
@@ -174,8 +175,11 @@ export const accountsApi = (host: Host) => ({
   accounts: () => host.call<{ accounts: Account[] }>("GET", "/accounts"),
   changeAccountRouting: (id: string, change: { priority?: number; weight?: number | null }) =>
     host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, change),
-  setDisabled: (id: string, disabled: boolean) =>
-    host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, { disabled }),
+  setDisabled: (id: string, disabled: boolean, until?: Date) =>
+    host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, {
+      disabled,
+      ...(until && { disabled_until: until.toISOString() }),
+    }),
   setAccount: (id: string, change: AccountChange) =>
     host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, change),
   refresh: (id: string) => host.call<{ account: Account }>("POST", `/accounts/${one(id)}/refresh`),
