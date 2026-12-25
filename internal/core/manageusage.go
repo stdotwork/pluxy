@@ -113,7 +113,7 @@ func (c *Core) handleUsage(m *server.Management) {
 		case "device":
 			sum.By, sum.Breakdown = by, sum.Devices
 		}
-		respond.JSON(w, http.StatusOK, management.UsageReply{Enabled: c.Config().Usage.On(), Summary: sum})
+		respond.JSON(w, http.StatusOK, management.UsageReply{Enabled: c.Config().Usage.On(), Summary: sum, KeptSince: c.usage.KeptSince()})
 	})
 	m.Handle("GET /usage/events", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

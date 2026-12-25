@@ -37,6 +37,10 @@ func TestOlderPagesContinueFromTheDayFiles(t *testing.T) {
 		s.Add(Event{Timestamp: now.Add(-time.Duration(i) * time.Minute), Model: "today", Provider: "p/a"})
 	}
 
+	if at := s.KeptSince(); at == nil || !at.Equal(time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("kept since %v, want the first day on disk", at)
+	}
+
 	all := func(f Filter, limit int) (seqs []uint64) {
 		t.Helper()
 		var before uint64

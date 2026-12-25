@@ -87,6 +87,29 @@ func (s *Store) addOlder(p *Page, f Filter, before, kept uint64, limit int, toda
 	p.Events = append(p.Events, older...)
 }
 
+func (s *Store) KeptSince() *time.Time {
+	s.mu.Lock()
+	today := s.now().UTC().Format(dayLayout)
+	var first time.Time
+	for i := range s.n {
+		if at := s.ring[(s.head+i)%len(s.ring)].Timestamp; first.IsZero() || at.Before(first) {
+			first = at
+		}
+	}
+	s.mu.Unlock()
+	if s.dir != "" {
+		if days := s.listClosedDays(Filter{}, today); len(days) > 0 {
+			if day, err := time.Parse(dayLayout, days[0]); err == nil && (first.IsZero() || day.Before(first)) {
+				first = day
+			}
+		}
+	}
+	if first.IsZero() {
+		return nil
+	}
+	return &first
+}
+
 type codeMarks []string
 
 func (codes codeMarks) mayHold(line []byte) bool {
