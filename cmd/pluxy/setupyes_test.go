@@ -292,6 +292,23 @@ func TestSetupYesStartsPluxyAsAProcessWhenNoneRuns(t *testing.T) {
 	}
 }
 
+func TestSetupOnATakenPortSaysToRunSetupAgain(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	config, getenv := freshHome(t, ln.Addr().(*net.TCPAddr).Port)
+	fakeService(t, config)
+	for _, start := range startWays[:2] {
+		_, errOut, code := runFresh(getenv, "setup", "--yes", "--start", start, "--config", config)
+		if code != exitFailed || !strings.Contains(errOut, "is in use by another program") ||
+			!strings.Contains(errOut, "then run pluxy setup --yes again") || strings.Contains(errOut, "service install") {
+			t.Errorf("--start %s: exit %d\n%s", start, code, errOut)
+		}
+	}
+}
+
 func TestSetupWithoutYesStartsNothingWithoutATerminal(t *testing.T) {
 	config, getenv := freshHome(t, freePort(t))
 	old := spawnCore
