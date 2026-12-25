@@ -50,7 +50,7 @@ import { accountProblems, outProblems, toolProblems } from "./homeProblems";
 import { HomeProblemsBand } from "./homeProblemsBand";
 import { HomeRequests } from "./homeRequests";
 import { flowsQuery, trendQuery } from "./homeToday";
-import { StaleToolsNotice } from "./network";
+import { StaleToolsNotice } from "./listenNotices";
 import { notSignedIn } from "./notSignedIn";
 import { finishedEvent, withNewer } from "./requestsLive";
 import { installOrder, kindTitle } from "./setup.helpers";

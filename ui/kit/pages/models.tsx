@@ -20,7 +20,6 @@ import {
   findPayloadRuleIndex,
   flattenPayloadRules,
   modelNamesCounts,
-  modelNamesSummary,
   modelServices,
   type PayloadKind,
   payloadRuleSummary,
@@ -38,8 +37,9 @@ import {
   RemoveRuleButton,
   writesPending,
 } from "./modelsEditors";
+import { settingField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
-import { type Field, FieldRows } from "./settingRows";
+import { FieldRows } from "./settingRows";
 
 const t = strings("models", {
   title: "Models",
@@ -49,9 +49,6 @@ const t = strings("models", {
   inRepliesCount: { one: "{count} renamed in replies", other: "{count} renamed in replies" },
   hiddenCount: { one: "{count} hidden", other: "{count} hidden" },
   hiddenAll: "Every model hidden",
-  modelNamesSearch:
-    "rename alias display name force-mapping rewrite response model replies hide hidden exclude excluded disable",
-  nothingChanged: "Nothing changed",
   noServices: "No AI services installed yet.",
   loadingServices: "Loading AI services…",
   servicesFailed: "Could not read the installed AI services: {error}",
@@ -72,15 +69,6 @@ const t = strings("models", {
   ruleChangedElsewhere:
     "This rule was changed elsewhere since you opened it. The list now shows it as it is.",
   naming: "How tools name models",
-  prefixed: "Prefixed accounts answer only prefixed names",
-  prefixedAbout:
-    "An account with a prefix, such as work/, answers only names that start with it, such as work/claude-sonnet-4-5.",
-  tokenCount: "Estimate token counts",
-  tokenCountAbout:
-    "When a tool asks how many tokens a prompt has and no account can count them, pluxy estimates instead of failing.",
-  dropReject: "Refuse a request pluxy cannot pass on whole",
-  dropRejectAbout:
-    "When a request uses something the AI service's format has no place for, pluxy refuses it with an error. Off: pluxy sends the rest and notes what it left out in the log.",
   models: "Models your tools can ask for",
   modelCount: { one: "{count} model", other: "{count} models" },
   loadingModels: "Loading models…",
@@ -366,26 +354,10 @@ function payloadKindTitle(kind: PayloadKind): string {
   }
 }
 
-const namingFields = (): Field[] => [
-  {
-    key: "routing.force_model_prefix",
-    kind: "switch",
-    name: t("prefixed"),
-    about: t("prefixedAbout"),
-  },
-  {
-    key: "token_count_estimate",
-    kind: "switch",
-    name: t("tokenCount"),
-    about: t("tokenCountAbout"),
-  },
-  {
-    key: "drop_policy",
-    kind: "switch",
-    name: t("dropReject"),
-    about: t("dropRejectAbout"),
-    switchValues: { on: "reject", off: "report" },
-  },
+const namingFields = () => [
+  settingField("routing.force_model_prefix"),
+  settingField("token_count_estimate"),
+  settingField("drop_policy"),
 ];
 
 function ruleKey(entry: FlatPayloadRule): string {
@@ -434,7 +406,7 @@ export function ModelsPage() {
   return (
     <>
       <PageHead title={t("title")} />
-      <CoreSettingsFrame state={core} search>
+      <CoreSettingsFrame state={core}>
         {(settings) => {
           const services = modelServices(models.data?.models, settings.extensions, packages.data?.packages);
           const rules = flattenPayloadRules(settings.payload);
@@ -505,20 +477,11 @@ export function ModelsPage() {
                 ) : (
                   services.map((id) => {
                     const name = providerName(id);
-                    const description = modelNamesSummary(settings.extensions?.[id], {
-                      renamed: (count) => t("renamedCount", { count }),
-                      inReplies: (count) => t("inRepliesCount", { count }),
-                      hidden: (count) => t("hiddenCount", { count }),
-                      hiddenAll: t("hiddenAll"),
-                      none: t("nothingChanged"),
-                    });
                     return (
                       <ModelSettingRow
                         key={id}
                         lead={<ProviderMark extension={id} />}
                         name={name}
-                        searchText={`${name} ${id} ${t("modelNamesSearch")}`}
-                        description={description}
                         detail={<ServiceChanges entry={settings.extensions?.[id]} />}
                         disabled={modelNamesDisabled}
                       >
@@ -552,8 +515,6 @@ export function ModelsPage() {
                         </span>
                       }
                       name={title}
-                      searchText={title}
-                      description={description}
                       detail={<span class="models-rule-summary">{description}</span>}
                       disabled={core.disabled}
                       error={removeError?.key === ruleKey(entry) ? removeError.message : undefined}

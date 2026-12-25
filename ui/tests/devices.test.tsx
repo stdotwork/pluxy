@@ -903,7 +903,7 @@ test("address tabs name the port unless it is the scheme's default, so two addre
   expect(m.text()).toContain("pluxy link http://homebox.tail.lab:80");
 });
 
-test("a home that only listens on this computer warns and points to Network and Remote access, and a core behind a proxy keeps the address the page reached", async () => {
+test("a home that only listens on this computer warns and points to Access, and a core behind a proxy keeps the address the page reached", async () => {
   const w = world({
     devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
     address: "http://127.0.0.1:7589",
@@ -915,8 +915,8 @@ test("a home that only listens on this computer warns and points to Network and 
     all(m.root, "a")
       .find((a) => a.textContent === name)
       ?.attributes.find((a) => a.name === "href")?.value;
-  expect(hrefOf("Open to other computers")).toBe("#/settings/network");
-  expect(hrefOf("Remote access")).toBe("#/settings/remote");
+  expect(hrefOf("Open to other computers")).toBe("#/settings/access");
+  expect(hrefOf("Share on your tailnet")).toBe("#/settings/access");
   const proxied = world({
     devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
     address: "https://pluxy.example.com",

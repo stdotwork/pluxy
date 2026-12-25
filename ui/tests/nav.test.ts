@@ -128,34 +128,31 @@ describe("the extension group", () => {
 });
 
 describe("Settings", () => {
-  test("its sections in the panel, grouped: top, pluxy, Connections, bottom", () => {
+  test("its sections in the panel, grouped as a person thinks of them", () => {
     expect(panel.sections.map((s) => [s.group, s.label])).toEqual([
       ["top", "General"],
       ["top", "Appearance"],
-      ["core", "Logs & history"],
-      ["core", "Updates"],
-      ["connections", "Network"],
-      ["connections", "Remote access"],
-      ["connections", "Keys & access"],
+      ["top", "Updates"],
+      ["top", "About"],
+      ["core", "Access"],
+      ["core", "History & logs"],
+      ["bottom", "Network"],
+      ["bottom", "What you changed"],
       ["bottom", "Config file"],
-      ["bottom", "About"],
     ]);
-    expect(SETTINGS_GROUPS).toEqual(["top", "core", "connections", "bottom"]);
+    expect(SETTINGS_GROUPS).toEqual(["top", "core", "bottom"]);
   });
 
-  test("the app adds Updates to pluxy, and where pluxy runs to Connections", () => {
-    expect(app.sections.map((s) => s.label)).toEqual([
-      "General",
-      "Appearance",
-      "Logs & history",
-      "Updates",
-      "Network",
-      "Remote access",
-      "Keys & access",
+  test("the app adds where pluxy runs, first under This pluxy", () => {
+    expect(app.sections.filter((s) => s.group === "core").map((s) => s.label)).toEqual([
       "Where pluxy runs",
-      "Config file",
-      "About",
+      "Access",
+      "History & logs",
     ]);
+  });
+
+  test("the old Remote access address opens Access", () => {
+    expect(movedAddress("#/settings/remote")).toBe("#/settings/access");
   });
 
   test("each section hosts its own page, and multi-view sections name their views", () => {
@@ -166,8 +163,8 @@ describe("Settings", () => {
       logging: ["logging"],
       updates: ["updates"],
       network: ["network"],
-      remote: ["remote-access"],
       access: ["access"],
+      changed: ["changed-settings"],
       "config-file": ["config"],
       about: ["about"],
     });

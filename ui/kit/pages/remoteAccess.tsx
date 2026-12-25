@@ -1,50 +1,31 @@
 import type { ComponentChildren } from "preact";
-import { useId, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { problem } from "../api";
 import type { HomeAddress } from "../api/devices";
 import type { LocalDetail, NetworkMethod, NetworkProblem, NetworkShare, NetworkStatus } from "../api/network";
 import { Group, GroupRow, LinkButton, SkeletonRows, StateChip, type Tone } from "../base";
 import { Icon } from "../icons";
-import { StatePane } from "../parts";
-import type { PageDef } from "../shell";
+import { SettingRow, StatePane } from "../parts";
 import { strings } from "../strings";
-import { type Loaded, Notice, PageHead, Switch, useKit, useLoad, usePoll } from "../ui";
+import { type Loaded, Notice, Switch, useKit, useLoad, usePoll } from "../ui";
 import { CopyButton } from "./copyButton";
-import { SettingGroup, SettingsColumn } from "./settingGroup";
-import { LinkRow, useWarningDialog } from "./settingRows";
+import { SettingGroup } from "./settingGroup";
+import { useWarningDialog } from "./settingRows";
 
 const t = strings("remoteAccess", {
-  title: "Remote access",
-  devices: "Devices",
   loading: "Reading how other computers reach pluxy…",
   failed: "Could not read how other computers reach pluxy",
   tryAgain: "Try again",
-  reach: "Reach from other computers",
-  reachable:
-    "From another computer on your network, try an address from the list. A firewall or your network settings may block the connection.",
-  loopback: "pluxy listens only on this computer, so no other computer can reach it this way.",
-  listens: "pluxy listens on {listen} over {scheme}.",
   fix: "To fix: {fix}",
-  addresses: "Connection addresses",
-  openLocal: "How to allow local connections",
+  addresses: "Addresses",
   setupTailscale: "How to set up Tailscale",
   noAddresses: "None yet.",
+  tryAddress: "Use one of these on the other computer. If none answers, a firewall may be in the way.",
   copy: "Copy {url}",
   tailnet: "Tailnet",
   homeNetwork: "Home network",
   otherNetwork: "Other",
-  networkSettings: "Network settings",
-  networkSettingsAbout: "The address and port pluxy listens on, and HTTPS.",
-  open: "Open",
-  manage: "Manage remote access",
-  checking: "Checking…",
   unavailable: "Status unavailable",
-  local: "Local network",
-  tailscale: "Tailscale",
-  addressesAvailable: "Addresses available",
-  thisComputerOnly: "This computer only",
-  needsHttps: "Needs HTTPS",
-  noAddress: "No address",
   connected: "Connected",
   notInstalled: "Not installed",
   notRunning: "Not running",
@@ -53,15 +34,12 @@ const t = strings("remoteAccess", {
   starting: "Starting…",
   noAccess: "Access needed",
   otherUser: "In use by another user",
-  shared: "Shared on tailnet",
-  notShared: "Not shared",
-  needsAttention: "Share needs attention",
   onTailnet: "On tailnet {tailnet} as {machine}.",
   running: "Tailscale is running on this computer.",
   signIn: "Sign in to Tailscale",
   share: "Share on your tailnet",
   shareOff:
-    "Give devices on your tailnet a private HTTPS address. The share survives restarts and leaves pluxy's listening address unchanged.",
+    "Reach pluxy from your own devices anywhere, over Tailscale, at a private HTTPS address. It stays on after a restart.",
   shareNeedsTailscale: "Tailscale has to run on this computer first.",
   sharedAt: "Shared at {url}.",
   shareTrouble: "Shared at {url}, but the share does not work now.",
@@ -84,7 +62,7 @@ const t = strings("remoteAccess", {
 
 const POLL_MS = 5000;
 
-export interface RemoteAccessOptions {
+export interface AccessOptions {
   tailscaleSetup?: (refresh: () => void) => ComponentChildren;
 }
 
@@ -92,21 +70,6 @@ const kindName = (kind: HomeAddress["kind"]): string =>
   kind === "tailnet" ? t("tailnet") : kind === "home" ? t("homeNetwork") : t("otherNetwork");
 
 type Status = { tone: Tone; label: string };
-
-function localStatus(method: NetworkMethod): Status {
-  switch (method.state) {
-    case "reachable":
-      return { tone: "info", label: t("addressesAvailable") };
-    case "loopback":
-      return { tone: "muted", label: t("thisComputerOnly") };
-    case "needs_https":
-      return { tone: "warn", label: t("needsHttps") };
-    case "no_address":
-      return { tone: "warn", label: t("noAddress") };
-    default:
-      return { tone: "muted", label: t("unavailable") };
-  }
-}
 
 function tailscaleStatus(method: NetworkMethod): Status {
   switch (method.state) {
@@ -130,26 +93,6 @@ function tailscaleStatus(method: NetworkMethod): Status {
     default:
       return { tone: "muted", label: t("unavailable") };
   }
-}
-
-function shareStatus(share: NetworkShare): Status {
-  switch (share.state) {
-    case "on":
-      return { tone: "good", label: t("shared") };
-    case "trouble":
-      return { tone: "bad", label: t("needsAttention") };
-    case "off":
-      return { tone: "muted", label: t("notShared") };
-  }
-}
-
-function tailnetReach(method: NetworkMethod): Status {
-  if (method.share?.state === "trouble") return shareStatus(method.share);
-  if (method.state !== "running") return tailscaleStatus(method);
-  if (method.share?.state === "on") return shareStatus(method.share);
-  return method.addresses?.length
-    ? { tone: "info", label: t("addressesAvailable") }
-    : { tone: "muted", label: t("notShared") };
 }
 
 function StatusChip({ status }: { status: Status }) {
@@ -177,37 +120,6 @@ export function addressesAt(listen: string, status?: NetworkStatus): string[] {
   return at === listen ? (local?.addresses ?? []).map((a) => a.url) : [];
 }
 
-export function NetworkReachability({ load }: { load: Loaded<NetworkStatus> }) {
-  const methods = load.phase !== "failed" ? load.data?.methods : undefined;
-  const local = methods?.find((m) => m.id === "local");
-  const tailscale = methods?.find((m) => m.id === "tailscale");
-  const fallback: Status = { tone: "muted", label: load.loading ? t("checking") : t("unavailable") };
-  return (
-    <SettingGroup
-      title={t("reach")}
-      card={false}
-      actions={
-        <LinkButton href="#/settings/remote" size="small" icon="arrowUpRight">
-          {t("manage")}
-        </LinkButton>
-      }
-    >
-      <Group label={t("reach")}>
-        <GroupRow
-          lead={<NetworkMark name="wifi" />}
-          title={t("local")}
-          end={<StatusChip status={local ? localStatus(local) : fallback} />}
-        />
-        <GroupRow
-          lead={<NetworkMark name="share" />}
-          title={t("tailscale")}
-          end={<StatusChip status={tailscale ? tailnetReach(tailscale) : fallback} />}
-        />
-      </Group>
-    </SettingGroup>
-  );
-}
-
 function ProblemNote(props: { problem: NetworkProblem; tone: "warn" | "danger" }) {
   return (
     <Notice tone={props.tone}>
@@ -220,12 +132,7 @@ function ProblemNote(props: { problem: NetworkProblem; tone: "warn" | "danger" }
 function Problems(props: { method: NetworkMethod }) {
   const { problem, notes } = props.method;
   if (!problem && !notes?.length) return null;
-  const help =
-    problem?.code === "loopback"
-      ? t("openLocal")
-      : problem?.code === "not_installed"
-        ? t("setupTailscale")
-        : undefined;
+  const help = problem?.code === "not_installed" ? t("setupTailscale") : undefined;
   return (
     <div class="setting-piece remote-problems">
       {problem &&
@@ -247,11 +154,12 @@ function Problems(props: { method: NetworkMethod }) {
   );
 }
 
-function Addresses(props: { addresses: HomeAddress[] | null }) {
+function Addresses(props: { addresses: HomeAddress[] | null; about?: string }) {
   const addresses = props.addresses ?? [];
   return (
     <div class="setting-piece remote-addresses">
       <h3 class="setting-name">{t("addresses")}</h3>
+      {props.about && <span class="setting-description">{props.about}</span>}
       {addresses.length === 0 ? (
         <span class="setting-description">{t("noAddresses")}</span>
       ) : (
@@ -310,44 +218,14 @@ function Peers(props: { method: NetworkMethod }) {
   );
 }
 
-function LocalGroup(props: { method: NetworkMethod }) {
-  const m = props.method;
-  const d = m.detail;
-  const listen =
-    d &&
-    typeof d === "object" &&
-    "listen" in d &&
-    typeof d.listen === "string" &&
-    "scheme" in d &&
-    typeof d.scheme === "string"
-      ? t("listens", { listen: d.listen, scheme: d.scheme })
-      : undefined;
-  const description =
-    m.state === "reachable"
-      ? t("reachable")
-      : m.state === "loopback" && !m.problem
-        ? t("loopback")
-        : undefined;
+export function LocalReach(props: { method: NetworkMethod }) {
+  const { problem, ...rest } = props.method;
+  const method = problem?.code === "loopback" ? rest : props.method;
   return (
-    <SettingGroup title={m.label} actions={<StatusChip status={localStatus(m)} />}>
-      {(listen || description) && (
-        <div class="setting-piece network-identity">
-          <NetworkMark name="wifi" />
-          <span>
-            {listen && <span class="setting-name">{listen}</span>}
-            {description && <span class="setting-description">{description}</span>}
-          </span>
-        </div>
-      )}
-      <Problems method={m} />
-      {!!m.addresses?.length && <Addresses addresses={m.addresses} />}
-      <LinkRow
-        name={t("networkSettings")}
-        about={t("networkSettingsAbout")}
-        label={t("open")}
-        href="#/settings/network"
-      />
-    </SettingGroup>
+    <>
+      <Problems method={method} />
+      {!!method.addresses?.length && <Addresses addresses={method.addresses} about={t("tryAddress")} />}
+    </>
   );
 }
 
@@ -365,7 +243,6 @@ function ShareRow(props: {
   const { api, unauthorized } = useKit();
   const m = props.method;
   const share = props.share;
-  const note = useId();
   const { ask, dialog } = useWarningDialog();
   const [busy, setBusy] = useState<"on" | "off">();
   const [error, setError] = useState<NetworkProblem>();
@@ -398,23 +275,17 @@ function ShareRow(props: {
   };
   return (
     <>
-      <div class="setting-piece remote-share">
-        <div class="remote-share-head">
-          <fieldset disabled={blocked || busy !== undefined} aria-describedby={note}>
-            <Switch label={t("share")} checked={shared} onChange={send} />
-          </fieldset>
-          <StatusChip status={shareStatus(share)} />
-        </div>
-        <div class="remote-share-detail" id={note} aria-live="polite">
-          <span class="setting-description">
-            {busy === "on" ? t("sharing") : busy === "off" ? t("stopping") : shareText(share)}
-            {blocked && <span class="remote-share-blocked">{t("shareNeedsTailscale")}</span>}
-          </span>
-          {!busy && share.state === "on" && share.url && (
-            <CopyButton value={share.url} name={t("copy", { url: share.url })} />
-          )}
-        </div>
-      </div>
+      <SettingRow
+        name={t("share")}
+        description={busy === "on" ? t("sharing") : busy === "off" ? t("stopping") : shareText(share)}
+        disabled={blocked ? t("shareNeedsTailscale") : undefined}
+        saving={busy !== undefined}
+      >
+        {!busy && share.state === "on" && share.url && (
+          <CopyButton value={share.url} name={t("copy", { url: share.url })} />
+        )}
+        <Switch label={t("share")} checked={shared} onChange={send} />
+      </SettingRow>
       {share.problem && (
         <div class="setting-piece">
           <ProblemNote problem={share.problem} tone="danger" />
@@ -433,7 +304,7 @@ function ShareRow(props: {
 function TailscaleGroup(props: {
   method: NetworkMethod;
   changed: (m?: NetworkMethod) => void;
-  options?: RemoteAccessOptions;
+  options?: AccessOptions;
 }) {
   const m = props.method;
   const d = m.detail;
@@ -472,63 +343,39 @@ function TailscaleGroup(props: {
   );
 }
 
-function MethodGroup(props: { method: NetworkMethod }) {
-  if (props.method.id === "local") return <LocalGroup method={props.method} />;
-  return (
-    <SettingGroup title={props.method.label}>
-      <Problems method={props.method} />
-      <Addresses addresses={props.method.addresses} />
-    </SettingGroup>
-  );
-}
-
-export function RemoteAccessPage(props: { options?: RemoteAccessOptions }) {
-  const { api } = useKit();
-  const load = useLoad("network", api.network);
-  const [answered, setAnswered] = useState<{ over?: NetworkStatus; status: NetworkStatus }>();
-  usePoll(load.reload, POLL_MS, !load.loading);
-  const status = answered && answered.over === load.data ? answered.status : load.data;
-  const methods = status?.methods ?? [];
-  const tailscale = methods.find((method) => method.id === "tailscale");
-  const changed = (m?: NetworkMethod) => {
-    if (!m) return load.reload();
-    const base = status ?? { methods: [] };
-    setAnswered({ over: load.data, status: { methods: base.methods.map((x) => (x.id === m.id ? m : x)) } });
-    load.reload();
-  };
+export function OtherMethods(props: {
+  load: Loaded<NetworkStatus>;
+  status?: NetworkStatus;
+  changed: (m?: NetworkMethod) => void;
+  options?: AccessOptions;
+}) {
+  const { load, status, changed, options } = props;
+  if (!status)
+    return load.phase === "failed" ? (
+      <StatePane
+        kind="failed"
+        title={t("failed")}
+        details={load.error}
+        primary={{ label: t("tryAgain"), onClick: load.reload }}
+      />
+    ) : (
+      <SkeletonRows label={t("loading")} rows={2} />
+    );
   return (
     <>
-      <PageHead title={t("title")} />
-      <SettingsColumn class="remote-access">
-        {!status ? (
-          load.phase === "failed" ? (
-            <StatePane
-              kind="failed"
-              title={t("failed")}
-              details={load.error}
-              primary={{ label: t("tryAgain"), onClick: load.reload }}
-            />
+      {load.phase === "failed" && <Notice tone="warn">{t("refreshFailed")}</Notice>}
+      {status.methods
+        .filter((m) => m.id !== "local")
+        .map((m) =>
+          m.id === "tailscale" ? (
+            <TailscaleGroup key={m.id} method={m} changed={changed} options={options} />
           ) : (
-            <SkeletonRows label={t("loading")} rows={2} />
-          )
-        ) : (
-          <>
-            {load.phase === "failed" && <Notice tone="warn">{t("refreshFailed")}</Notice>}
-            {tailscale && <TailscaleGroup method={tailscale} changed={changed} options={props.options} />}
-            {methods
-              .filter((m) => m.id !== "tailscale")
-              .map((m) => (
-                <MethodGroup key={m.id} method={m} />
-              ))}
-          </>
+            <SettingGroup key={m.id} title={m.label}>
+              <Problems method={m} />
+              <Addresses addresses={m.addresses} />
+            </SettingGroup>
+          ),
         )}
-      </SettingsColumn>
     </>
   );
 }
-
-export const remoteAccessPage = (options?: RemoteAccessOptions): PageDef => ({
-  id: "remote-access",
-  title: t("title"),
-  render: () => <RemoteAccessPage options={options} />,
-});

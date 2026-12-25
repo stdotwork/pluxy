@@ -1,10 +1,10 @@
 import type { ComponentChildren } from "preact";
-import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { type Api, problem } from "../api";
 import type { CoreSettings, ModelNamesEntry, SettingsChange } from "../api/settings";
 import { Button as IconButton, Select } from "../base";
 import { Icon } from "../icons";
-import { matchesSearch, providerName, SettingsSearchContext } from "../parts";
+import { providerName } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button, Choices, Notice, useKit } from "../ui";
@@ -90,8 +90,6 @@ const t = strings("models.editors", {
 
 export function ModelSettingRow(props: {
   name: ComponentChildren;
-  searchText: string;
-  description?: string;
   detail?: ComponentChildren;
   lead?: ComponentChildren;
   disabled?: ComponentChildren;
@@ -100,15 +98,12 @@ export function ModelSettingRow(props: {
 }) {
   const p = usePrivacy();
   const id = useId();
-  const search = useContext(SettingsSearchContext);
-  if (search && !matchesSearch(search, props.searchText, props.description)) return null;
-  const detail = props.detail ?? props.description;
   const about = (
     <>
       <span class="setting-name" id={`${id}-name`}>
         {props.name}
       </span>
-      {detail && <span class="setting-description">{detail}</span>}
+      {props.detail && <span class="setting-description">{props.detail}</span>}
     </>
   );
   return (

@@ -73,7 +73,7 @@ export function MenuButton(props: { label: string; items: readonly MenuItem[]; i
 
   const onListKey = (e: KeyboardEvent) => {
     const found = items();
-    const here = found.findIndex((b) => b === document.activeElement);
+    const here = found.indexOf(document.activeElement);
     const move = (to: number) => {
       e.preventDefault();
       found[(to + found.length) % found.length]?.focus();

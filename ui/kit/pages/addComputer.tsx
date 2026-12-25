@@ -85,7 +85,7 @@ const t = strings("addComputer", {
   noAddressHow: "Connect it to a network, or check {network}.",
   network: "Network settings",
   openToOthers: "Open to other computers",
-  remoteAccess: "Remote access",
+  share: "Share on your tailnet",
 });
 
 const MOST_COMPUTERS = 1000;
@@ -535,8 +535,8 @@ function NoAddress(props: { why: NoAddressWhy; note?: NetworkNote }) {
           <p>{t("local")}</p>
           <p>
             {rich(t("localHow"), {
-              network: <a href="#/settings/network">{t("openToOthers")}</a>,
-              sharing: <a href="#/settings/remote">{t("remoteAccess")}</a>,
+              network: <a href="#/settings/access">{t("openToOthers")}</a>,
+              sharing: <a href="#/settings/access">{t("share")}</a>,
             })}
           </p>
         </Notice>

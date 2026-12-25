@@ -965,7 +965,7 @@ async fn core_call(
         return Ok(client::Reply::failed(
             403,
             "native_only",
-            "the management key is rotated only by the app itself: use Replace key in Settings › Keys & access",
+            "the management key is rotated only by the app itself: use Replace key in Settings › Access",
         ));
     }
     let caller = match state.conn.grab().caller().for_core(core.as_deref()) {
@@ -1063,7 +1063,7 @@ async fn core_upload(
         return Ok(client::Reply::failed(
             403,
             "native_only",
-            "the management key is rotated only by the app itself: use Replace key in Settings › Keys & access",
+            "the management key is rotated only by the app itself: use Replace key in Settings › Access",
         ));
     }
     let core = request

@@ -26,7 +26,7 @@ import {
   withPart,
   world,
 } from "./extensionsWorld";
-import { all, type FakeNode, openInfo, settle } from "./fakeDom";
+import { all, type FakeNode, settle } from "./fakeDom";
 import { account } from "./setupWorld";
 
 lifecycle();
@@ -740,8 +740,6 @@ test("settings are rows with their own Save; a secret never prefills, and Clear 
   const form = formOf(m.root) as FakeNode;
   expect(form).toBeDefined();
   expect(withPart(form, "setting-row")).toHaveLength(3);
-  expect(form.textContent).not.toContain("Said first.");
-  await openInfo(form, "About Greeting");
   expect(form.textContent).toContain("Said first.");
   expect(form.textContent).toContain("A value is set.");
   expect(hasButton(form, "Save")).toBe(true);
