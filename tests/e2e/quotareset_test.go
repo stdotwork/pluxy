@@ -108,7 +108,7 @@ func toldReset(t *testing.T, r allOutReply, resetAt time.Time) {
 
 func TestEveryAccountOutTellsTheClientWhenQuotaReturns(t *testing.T) {
 	t.Parallel()
-	cooldown := regexp.MustCompile(`\(reset after \d+h\d+m\d+s\)$`)
+	cooldown := regexp.MustCompile(`It resets in (3h|2h59m), at \d\d:\d\d \S+`)
 	for _, c := range quotaClients {
 		t.Run(c.name, func(t *testing.T) {
 			base, resetAt := quotaOutCore(t, nil, 3*time.Hour)
@@ -120,7 +120,7 @@ func TestEveryAccountOutTellsTheClientWhenQuotaReturns(t *testing.T) {
 				toldReset(t, r, resetAt)
 				if c.name == "claude messages" {
 					if msg, _ := r.error["message"].(string); r.error["type"] != "rate_limit_error" || !cooldown.MatchString(msg) {
-						t.Errorf("request %d: error %v, want a rate_limit_error whose message ends with the time to the reset", i+1, r.error)
+						t.Errorf("request %d: error %v, want a rate_limit_error whose message says when the limit resets", i+1, r.error)
 					}
 					continue
 				}

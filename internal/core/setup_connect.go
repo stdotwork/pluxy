@@ -56,6 +56,15 @@ var clientPackages = map[string]string{
 	"kilo":           "pluxy/kilo-setup",
 }
 
+func isToolAddon(pkg string) bool {
+	for _, addon := range clientPackages {
+		if addon == pkg {
+			return true
+		}
+	}
+	return false
+}
+
 func connectToolID(tool string) (string, bool) {
 	id, ok := clientSnippetID(tool)
 	return id, ok && connectable(id)
@@ -538,15 +547,11 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 	served := c.ServedModels(ctx)
 	switch id {
 	case "codex":
-		suggest := func(slugs, own []string) string { return SuggestClientModel("codex", slugs, own) }
-		models := make([]connectModel, 0, len(served))
-		for _, m := range served {
-			if !m.AnswersChat() {
-				continue
-			}
-			models = append(models, codexConnectModel(m))
-		}
-		raw, err := tool.Call(ctx, "import", codexImportInput(models), nil)
+		entries := c.codexEntries(ctx)
+		models := codexConnectModels(served, entries)
+		asked := codexImportInput(models)
+		withCodexEntries(asked["models"], entries)
+		raw, err := tool.Call(ctx, "import", asked, nil)
 		if err != nil {
 			return nil, "", nil, err
 		}
@@ -556,10 +561,18 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		if err := json.Unmarshal(raw, &found); err != nil {
 			return nil, "", nil, fmt.Errorf("%s gave models pluxy cannot read: %v", tool.ID, err)
 		}
-		input, err := codexConnectInput(p.Settings, p.CreateFolder, models, found.Models, model, suggest)
+		settings, err := renewCodexModels(p.Settings, found.Models)
 		if err != nil {
 			return nil, "", nil, err
 		}
+		suggest := func(slugs, own []string) string {
+			return cmp.Or(firstListedCodexModel(found.Models, own), SuggestClientModel("codex", slugs, own))
+		}
+		input, err := codexConnectInput(settings, p.CreateFolder, models, found.Models, model, suggest)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		withCodexEntries(input["models"], entries)
 		chosen, _ := input["model"].(string)
 		return input, chosen, nil, nil
 	case "claude-code":
@@ -567,6 +580,10 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		input, changes, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, own, model)
 		if err != nil {
 			return nil, "", nil, err
+		}
+		var before claudeReadBack
+		if json.Unmarshal(p.Settings, &before) == nil && before.MaxContextTokens == nil {
+			input["max_context_tokens"] = claudeCodeWindow(input, served)
 		}
 		s := c.cur.Load()
 		input["picker"] = claudeCodePicker(served, func(ext string) string { return c.providerTitle(s, ext) })

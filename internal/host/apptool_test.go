@@ -682,7 +682,7 @@ func TestAppTool(t *testing.T) {
 		_, err = tool.Call(context.Background(), "secret-leak", map[string]any{}, map[string]string{"key": "short"})
 		requireAppErrCode(t, err, "invalid_request")
 
-		_, err = tool.Call(context.Background(), "echo", map[string]any{"big": strings.Repeat("x", 65<<10)}, nil)
+		_, err = tool.Call(context.Background(), "echo", map[string]any{"big": strings.Repeat("x", 17<<20)}, nil)
 		requireAppErrCode(t, err, "invalid_request")
 
 		_, err = tool.Call(context.Background(), "secret-leak", map[string]any{}, nil)

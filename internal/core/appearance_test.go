@@ -133,3 +133,28 @@ func TestAppearanceChoicesMatchTheUIKit(t *testing.T) {
 		t.Errorf("layout options in contract.ts = %v, core has %v", found, layoutChoices)
 	}
 }
+
+func TestAnAppearanceThatCannotBeSavedIsRefusedAndNamed(t *testing.T) {
+	c, _ := startCoreWith(t, managementTestConfig)
+	h := c.Management()
+	patch := func(body string) *httptest.ResponseRecorder {
+		return manageCall(t, h, http.MethodPatch, "/appearance", body)
+	}
+	if rec := patch(`{"mode":"dark","layout":{"list":"cards"}}`); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH /appearance = %d (%s)", rec.Code, rec.Body)
+	}
+	state := StateDir(c.opts.ConfigPath)
+	file := filepath.Join(state, appearanceFileName)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(file, "in-the-way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if rec := patch(`{"mode":"light","layout":{"list":null}}`); rec.Code != http.StatusInternalServerError {
+		t.Errorf("a change that could not be saved = %d (%s), want 500", rec.Code, rec.Body)
+	}
+	if a := c.appearance.view(""); a.Mode != "dark" || a.Layout["list"] != "cards" {
+		t.Errorf("a change that could not be saved is shown: %+v", a)
+	}
+}

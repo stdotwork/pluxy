@@ -121,6 +121,13 @@ core's output also goes to the service's log.
 
 `usage.enabled=false` stops recording usage.
 
+### When the disk is full
+
+pluxy keeps serving requests when it cannot write its files. `pluxy status` and `pluxy glance` then name
+the folder and the reason. Changes to settings and accounts are refused, a sign-in that still works is not
+renewed until the new one can be saved, and up to 20,000 usage records wait in memory. Once there is room
+again, pluxy saves them by itself. Records still waiting when pluxy stops are lost.
+
 ## Export and move usage
 
 ```bash

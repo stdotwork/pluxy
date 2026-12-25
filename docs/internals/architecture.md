@@ -30,6 +30,8 @@ Topic pages: [routing](routing.md), [security](security.md), [coding-tool setup]
 
 Core keeps its state beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/` and
 `state/` ([config reference](../reference/config.md)).
+`packages/packages.json` and `state/key-id.key` each have a copy next to them (`-copy`), which core
+reads and puts back when the file is damaged.
 
 ## Where to start reading
 

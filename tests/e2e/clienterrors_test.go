@@ -272,6 +272,7 @@ func TestAnOutageIsNotReportedAsARateLimit(t *testing.T) {
 				u := newUpstream(t)
 				u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Retry-After", "20")
 					w.WriteHeader(http.StatusServiceUnavailable)
 					io.WriteString(w, `{"error":{"message":"upstream overloaded","type":"server_error"}}`)
 				}
@@ -284,11 +285,11 @@ func TestAnOutageIsNotReportedAsARateLimit(t *testing.T) {
 				postPath(t, context.Background(), base, c.path, clientKey, c.body).Body.Close()
 				resp := postPath(t, context.Background(), base, c.path, clientKey, c.body)
 				r := readLeakReply(t, resp)
-				if r.status != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") == "" || resp.Header.Get("X-Should-Retry") != "" {
-					t.Errorf("status %d, Retry-After %q, X-Should-Retry %q; want 503 and a wait", r.status, resp.Header.Get("Retry-After"), resp.Header.Get("X-Should-Retry"))
+				if r.status != http.StatusServiceUnavailable || (resp.Header.Get("Retry-After") != "") != reachable || resp.Header.Get("X-Should-Retry") != "" {
+					t.Errorf("status %d, Retry-After %q, X-Should-Retry %q; want 503, and a wait only when the rest is long", r.status, resp.Header.Get("Retry-After"), resp.Header.Get("X-Should-Retry"))
 				}
-				if !strings.Contains(r.message, "try again in") || !strings.Contains(r.message, cause) || !strings.Contains(r.all, `"`+c.kind+`"`) {
-					t.Errorf("body %s; want type %s, the wait and %q", r.all, c.kind, cause)
+				if strings.Contains(r.message, "try again in") != reachable || !strings.Contains(r.message, cause) || !strings.Contains(r.all, `"`+c.kind+`"`) {
+					t.Errorf("body %s; want type %s and %q, and the wait only when the rest is long", r.all, c.kind, cause)
 				}
 			})
 		}

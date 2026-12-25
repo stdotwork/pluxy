@@ -147,3 +147,16 @@ func TestWebSocketTurnDuringALongOutageStopsTheClientUnlessTheModeIsRetryable(t 
 		}
 	}
 }
+
+func TestWebSocketTurnRefusedForItsContentTellsTheClientNotToRetry(t *testing.T) {
+	const words = "This request has been flagged for possible cybersecurity risk."
+	frames, _ := failedTurnFrames(t, []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "m"}},
+		{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusForbidden, Scope: llm.ScopeRequest, ProviderCode: "cyber_policy", Message: words}},
+	})
+	last := frames[len(frames)-1]
+	e, _ := last["response"].(map[string]any)["error"].(map[string]any)
+	if last["type"] != "response.failed" || e["code"] != "cyber_policy" || e["message"] != words {
+		t.Errorf("last frame %v, want response.failed with the provider's own code and words", last)
+	}
+}

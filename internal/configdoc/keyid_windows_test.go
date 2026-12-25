@@ -1,6 +1,7 @@
 package configdoc
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -25,7 +26,7 @@ func TestLoadKeyIDWindowsMakesExistingStatePrivate(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	pt.OpenFolder(t, dir)
 	path := filepath.Join(dir, "key-id.key")
-	pt.WriteOpenFile(t, path, make([]byte, KeyIDSize))
+	pt.WriteOpenFile(t, path, bytes.Repeat([]byte{7}, KeyIDSize))
 	if _, err := LoadKeyID(path); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestLoadKeyIDWindowsRefusesAFolderLink(t *testing.T) {
 	if err := os.Mkdir(target, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(target, "key-id.key"), make([]byte, KeyIDSize), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(target, "key-id.key"), bytes.Repeat([]byte{7}, KeyIDSize), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, protected, before := pt.AccessList(t, target)

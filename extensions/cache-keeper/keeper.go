@@ -146,7 +146,9 @@ func (k *keeper) settle(requestID string, now time.Time) {
 	}
 	delete(k.finished, requestID)
 	delete(k.pending, requestID)
-	k.keep(a, f.rec.Account, now)
+	if written := f.rec.Tokens.CacheWrite1h; a.hour || written != nil && *written > 0 {
+		k.keep(a, f.rec.Account, now)
+	}
 }
 
 func servedBy(rec protocol.UsageRecord, p *pending) (string, bool) {

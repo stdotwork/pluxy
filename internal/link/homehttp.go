@@ -307,7 +307,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		}
 	}()
 	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
-	if seq, _ := h.usageSeq(d.ID); c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
+	if seq, _, _ := h.usageSeq(d.ID); c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
 		return
 	}
 	c.poke()

@@ -45,7 +45,7 @@ const (
 	DefaultBudgetMS  = 50
 	MaxBudgetMS      = 2000
 	piece            = 16 << 10
-	MaxEditedBody    = 24 << 20
+	MaxEditedBody    = 32 << 20
 	filterSample     = 256 << 10
 	filterLimit      = 20 * time.Millisecond
 	filterFactor     = 16

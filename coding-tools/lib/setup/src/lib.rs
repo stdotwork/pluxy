@@ -3,6 +3,7 @@ mod base;
 mod checks;
 mod folder;
 mod pins;
+mod sdk;
 #[cfg(feature = "manifest-shape")]
 pub mod shape;
 #[cfg(feature = "test-vault")]
@@ -18,3 +19,4 @@ pub use base::Base;
 pub use checks::{check_base_url, check_base_url_with, check_key, check_key_with};
 pub use folder::{make_folder, require_folder, with_folder};
 pub use pins::{one_target, pinned_read, targets, Images};
+pub use sdk::set_model_sdk;

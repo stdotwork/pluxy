@@ -690,6 +690,11 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 		if err != nil {
 			break
 		}
+		if unsaved != nil && f.reason != protocol.RefreshRejected && m.timedReason(cur.Credential) == protocol.RefreshScheduled {
+			rec, e = m.apply(claimed, earlier, nil, &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeCredential, Retryable: true,
+				Message: fmt.Sprintf("not renewed yet, because the new sign-in could not be saved (%v) and the current one still works", unsaved.Err)})
+			break
+		}
 		cur = claimed
 		acct := protocol.Account{ID: cur.ID, Settings: cur.Account.Settings, Credential: &cur.Credential, ProxyURL: cur.Account.ProxyURL, Headers: cur.Account.Headers}
 		cred, perr := m.refresh(p, acct, f)
