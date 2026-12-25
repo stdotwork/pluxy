@@ -185,6 +185,9 @@ type homeConn struct {
 	again   chan struct{}
 
 	installs bool
+
+	toldComputers time.Time
+	movedTo       string
 }
 
 func (c *homeConn) poke() {
@@ -256,7 +259,7 @@ func (c *homeConn) end(why string) {
 	c.once.Do(func() {
 		waitUntilDone(c.home, func() {
 			if why == EndedByHome || why == idChanged {
-				_ = c.send(context.Background(), message{Type: msgUnlinked, Reason: why})
+				_ = c.send(context.Background(), message{Type: msgUnlinked, Reason: why, MovedTo: c.movedTo})
 				_ = c.ws.Close(websocket.StatusNormalClosure, "unlinked")
 			} else {
 				_ = c.ws.Close(websocket.StatusGoingAway, why)

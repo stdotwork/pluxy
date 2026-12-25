@@ -134,7 +134,7 @@ home's address now belongs to another computer never sends that computer its tok
 | --- | --- | --- |
 | `{"type": "hello", "core_id", "name", "version", "os"}` | Device first, then home | Who is at each end. The home keeps the name the device linked with |
 | `{"type": "ping"}`, `{"type": "pong"}` | Either | Every 30 seconds. The device ends a connection whose ping has no answer within 15 seconds; the home ends one after 90 seconds of silence |
-| `{"type": "unlinked", "reason"}` | Home | The device was removed, or its core id is not the one it linked with. It deletes its link files |
+| `{"type": "unlinked", "reason", "moved_to"}` | Home | The device was removed, the home moved (`moved_to` names the new one), or its core id is not the one it linked with. It deletes its link files |
 | `{"type": "name", "name"}` | Home | The name this device has on its home, sent when it is not the one the device said in `hello` |
 | `{"type": "leases", "accounts", "keep", "now"}` | Home | Every account lent to the device, whole. The device keeps exactly these and the ones `keep` names |
 | `{"type": "keys", "client", "quota"}` | Home | The home's client and quota keys, whole, each `{"id", "sha256", "masked", "label"}`. The example config's public keys are left out |
@@ -144,6 +144,8 @@ home's address now belongs to another computer never sends that computer its tok
 | `{"type": "providers.missing", "extensions", "providers"}` | Device | Extensions of lent accounts the device does not run, whole, at most 64. `providers` says how it gets on with each: `{"id", "title", "state", "why", "retry_at"}`, `state` one of `queued`, `installing`, `failed`, `needs_ok`, `needs_update`, `unavailable`, `off` and `not_running`. The home keeps `extensions` on disk and `providers` in memory |
 | `{"type": "providers.install"}` | Home | Try the missing providers again now. Sent only to a device whose last `providers.missing` had `providers`. It never makes a device install a package it does not trust |
 | `{"type": "status", "accounts", "more_accounts", "packages", "more_packages"}` | Device | Its accounts and packages with their state, at most every 5 seconds: at most 200 accounts and 100 packages in 60 KiB, texts cut to 128 characters (300 for `reason` and `error`). The home keeps the last report in memory |
+| `{"type": "computers.ask"}` | Device | Asks for the home's other computers, at most once a second. Only to a home whose `hello` has `computers` in `tells` |
+| `{"type": "computers", "since", "hours", "computers", "why"}` | Home | The answer: the home and its other devices, whether each is online, and its requests by tool and provider. No account, key or model. A device with chosen accounts gets an empty list and `why`: `limited` |
 | `{"type": "running", "requests"}` | Device | The requests running on it now, whole, at most 50 and at most once a second: when each started, its model, provider, account, client key ID and tool name. The home keeps them in memory while the device is connected |
 | `{"type": "lease.ask", "id"}` | Device | The provider refused the lease of account `id`; the home renews it if it can (at most every 30 seconds per account) and sends its accounts again |
 | `{"type": "usage", "seq", "records"}` | Device | Unacknowledged usage records, oldest first, at most 200 in 48 KiB, numbered from `seq` |

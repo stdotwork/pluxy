@@ -81,7 +81,8 @@ type message struct {
 	OS      string `json:"os,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 
-	Tells []string `json:"tells,omitempty"`
+	Tells   []string `json:"tells,omitempty"`
+	MovedTo string   `json:"moved_to,omitempty"`
 }
 
 type leasesMessage struct {

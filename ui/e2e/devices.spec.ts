@@ -12,8 +12,8 @@ test("Add a computer on a core that listens only on loopback says no other compu
   const main = page.locator("body");
   await expect(main.getByText("Link this pluxy to your home")).toBeVisible();
 
-  const recovery = main.getByRole("region", { name: "Replace a lost home" });
-  await expect(recovery.getByRole("button", { name: "Make this pluxy the home" })).toBeVisible();
+  const recovery = main.getByRole("region", { name: "Move, back up or restore" });
+  await expect(recovery.getByRole("button", { name: "Restore the sign-ins" })).toBeVisible();
   await expect(main.getByRole("button", { name: "Link to a home" })).toBeVisible();
   await main.getByRole("button", { name: "Add a computer", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add a computer" });

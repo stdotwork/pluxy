@@ -30,6 +30,7 @@ type route struct {
 	way
 	client *http.Client
 	dialed atomic.Pointer[netip.Addr]
+	name   string
 }
 
 func (n *Node) routeTo(w way) *route {
@@ -99,6 +100,7 @@ func (r *route) meet(ctx context.Context, homeID string) error {
 	case d.CoreID != homeID:
 		return &anotherPluxyError{address: r.address, name: cmpOr(clean(d.Name), d.CoreID)}
 	}
+	r.name = clean(d.Name)
 	return nil
 }
 

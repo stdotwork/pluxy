@@ -269,6 +269,10 @@ type DevicesReply struct {
 	Codes    []JoinCode    `json:"codes"`
 	Accounts []LentAccount `json:"accounts"`
 	HomeAddresses
+
+	// SignInsFolder is where this core keeps its sign-ins: a copy of it brings them back with
+	// POST /home/take-over.
+	SignInsFolder string `json:"sign_ins_folder,omitempty"`
 }
 
 const (
@@ -373,6 +377,9 @@ type LinkEnded struct {
 	At      time.Time `json:"at"`
 	Home    *LinkHome `json:"home,omitempty"`
 	Message string    `json:"message,omitempty"`
+
+	// MovedTo is the name of the computer that is the home now, when the old home said it moved.
+	MovedTo string `json:"moved_to,omitempty"`
 }
 
 // LinkAddress is one address of the home this core knows, in the order it prefers them: Kind is as
@@ -502,6 +509,24 @@ type TakeOverReply struct {
 	MovesCancelled []string `json:"moves_cancelled,omitempty"`
 	Unlinked       bool     `json:"unlinked"`
 	HomeTold       bool     `json:"home_told"`
+}
+
+// MoveHomeRequest moves the home this core is to the core that made the join code Join. Check only
+// looks whether that would work, and changes nothing.
+type MoveHomeRequest struct {
+	Join  string `json:"join"`
+	Check bool   `json:"check,omitempty"`
+}
+
+// MoveHomeReply names the new home. SignInsTravel is false when the two computers reach each other
+// only without encryption: the sign-ins then stay where they are. Unlinked are the devices this core
+// let go of, which link to the new home with a join code of its own.
+type MoveHomeReply struct {
+	Home          LinkHome `json:"home"`
+	SignInsTravel bool     `json:"sign_ins_travel"`
+	Moved         bool     `json:"moved"`
+	SignIns       []string `json:"sign_ins"`
+	Unlinked      []string `json:"unlinked"`
 }
 
 // HomesNearby is what GET /link/homes answers: the pluxy homes found on the machines the network

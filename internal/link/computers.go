@@ -40,7 +40,9 @@ func (h *Home) tellComputers(ctx context.Context, c *homeConn, device string) er
 	h.mu.Lock()
 	f, now := h.onComputersAsk, time.Now()
 	tooSoon := now.Sub(c.toldComputers) < computersEvery/2
-	c.toldComputers = now
+	if !tooSoon {
+		c.toldComputers = now
+	}
 	h.mu.Unlock()
 	limit, linked := h.LimitOf(device)
 	if f == nil || !linked || tooSoon {
