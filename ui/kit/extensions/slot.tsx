@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Piece, PieceContext, SlotReply, SlotSuggestion } from "../api/pieces";
-import { Button } from "../base";
+import { Button, StateChip } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { rich, strings } from "../strings";
@@ -94,7 +94,7 @@ export function offersOf(reply: SlotReply | undefined): Offers {
   };
 }
 
-function RegistryOffer(props: { suggestion: SlotSuggestion; onInstalled: () => void }) {
+function RegistryOffer(props: { suggestion: SlotSuggestion; onInstalled: () => void; home?: boolean }) {
   const { api } = useKit();
   const s = props.suggestion;
   const installer = useInstaller(() => props.onInstalled());
@@ -105,11 +105,32 @@ function RegistryOffer(props: { suggestion: SlotSuggestion; onInstalled: () => v
     installer.start({ mode: "install", name: s.title, run: (consent) => api.installSuggested(s, consent) });
   return (
     <li class="slot-offer" data-part="slot-suggestion" data-package={s.id} data-busy={busy ? "" : undefined}>
-      <span class="slot-offer-kind">
-        {t("extension")} · {tierText(s)}
-      </span>
-      <span class="slot-offer-title">{s.title}</span>
-      <span class="slot-offer-line">{s.summary}</span>
+      {props.home ? (
+        <>
+          <span class="pc-mark" aria-hidden="true">
+            <Icon name="extensions" size={16} />
+          </span>
+          <div class="slot-offer-copy">
+            <h3 class="slot-offer-title">{s.title}</h3>
+            <span class="slot-offer-line">{s.summary}</span>
+          </div>
+          <div class="slot-offer-trust">
+            <StateChip
+              tone={s.tier === "bundled" || s.tier === "verified" || s.tier === "pick" ? "muted" : "warn"}
+            >
+              {tierText(s)}
+            </StateChip>
+          </div>
+        </>
+      ) : (
+        <>
+          <span class="slot-offer-kind">
+            {t("extension")} · {tierText(s)}
+          </span>
+          <span class="slot-offer-title">{s.title}</span>
+          <span class="slot-offer-line">{s.summary}</span>
+        </>
+      )}
       <Button
         variant="secondary"
         size="small"
@@ -138,7 +159,7 @@ interface KeyedReply {
 export function useSlot(slot: SlotId, context: PieceContext = {}) {
   const { api } = useKit();
   const key = `${slot}|${context.account ?? ""}|${context.request ?? ""}|${context.package ?? ""}`;
-  const keyed = useLoad(async (): Promise<Reply<KeyedReply>> => {
+  const keyed = useLoad("extensionCards", async (): Promise<Reply<KeyedReply>> => {
     const r = await api.slot(slot, context);
     return { ...r, body: r.body && { key, reply: r.body } };
   });
@@ -196,6 +217,10 @@ export function Slot(props: {
   const offers = props.fits ? all.offers.filter((o) => props.fits?.(o.id)) : all.offers;
   const hiddenNote = justHidden && !shown;
   if (pieces.length === 0 && offers.length === 0 && !hiddenNote) return null;
+  const home = props.slot === "home.card" && props.context?.package === undefined;
+  const suggestions = offers.map((o) => (
+    <RegistryOffer key={o.id} suggestion={o} onInstalled={loaded.reload} home={home} />
+  ));
   const hasCards = pieces.length > 0 || offers.length > 0;
   const title = pieces.length > 0 ? props.title : (props.offerTitle ?? props.title);
   return (
@@ -217,7 +242,7 @@ export function Slot(props: {
           )}
         </header>
       )}
-      {hasCards && (
+      {(pieces.length > 0 || (!home && offers.length > 0)) && (
         <ul class="slot-grid">
           {pieces.map((p) => (
             <li key={`${p.package}/${p.id}`} class="slot-piece">
@@ -226,14 +251,14 @@ export function Slot(props: {
                 now={now}
                 showPackage={props.context?.package === undefined}
                 detail={props.context?.package !== undefined}
+                home={home}
               />
             </li>
           ))}
-          {offers.map((o) => (
-            <RegistryOffer key={o.id} suggestion={o} onInstalled={loaded.reload} />
-          ))}
+          {!home && suggestions}
         </ul>
       )}
+      {home && offers.length > 0 && <ul class="slot-suggestions">{suggestions}</ul>}
       {offers.length > 0 && (
         <a class="slot-more" href={`#/extensions?slot=${encodeURIComponent(props.slot)}`}>
           {more > 0 ? t("moreCount", { count: more }) : t("more")}

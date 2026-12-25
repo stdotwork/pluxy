@@ -1,11 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { useHeadSlot, useMedia } from "./appFrame";
+import { FrameContext, useFrameSlot, useHeadSlot, useMedia, useTabTrap } from "./appFrame";
 import { Tabs } from "./base";
 import { type Command, rank } from "./commands";
 import { HostedContext } from "./hosted";
 import { Icon } from "./icons";
 import { groupLabel, type Nav, type Route, SETTINGS_GROUPS, settingsLabel } from "./nav";
+import { RefreshContext, type RefreshHub } from "./refresh";
+import { RefreshControl } from "./refreshControl";
+import { RefreshNotice } from "./refreshNotice";
 import { strings } from "./strings";
 import { HeadContext } from "./ui";
 
@@ -82,6 +85,7 @@ export function SettingsModal(props: {
   onClose: () => void;
   extra?: ComponentChildren;
   end?: ComponentChildren;
+  refresh: RefreshHub;
   children: ComponentChildren;
 }) {
   const { nav, route } = props;
@@ -93,9 +97,11 @@ export function SettingsModal(props: {
   const [active, setActive] = useState(0);
   const [target, setTarget] = useState<{ title: string; n: number }>();
   const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   const body = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   const slot = useHeadSlot();
+  const framed = useFrameSlot();
 
   const results = findSettings(query, props.commands);
   const at = Math.min(active, Math.max(0, results.length - 1));
@@ -184,10 +190,14 @@ export function SettingsModal(props: {
           <Icon name="chevron" size={14} />
         </button>
       ) : (
-        section.label
+        <>
+          <Icon name={section.icon} />
+          {section.label}
+        </>
       )}
     </h1>
   );
+  const refresh = <RefreshControl hub={props.refresh} short={compact} />;
   const close = (
     <button
       type="button"
@@ -204,15 +214,12 @@ export function SettingsModal(props: {
       {SETTINGS_GROUPS.map((group) => {
         const list = nav.sections.filter((s) => s.group === group);
         if (list.length === 0) return null;
-        const label = groupLabel(group);
         return (
           <div class="sm-group" key={group} data-group={group}>
-            {label && (
-              <h2 class="sm-group-label" id={`${id}-${group}`}>
-                {label}
-              </h2>
-            )}
-            <ul class="sm-list" aria-labelledby={label ? `${id}-${group}` : undefined}>
+            <h2 class="sm-group-label" id={`${id}-${group}`}>
+              {groupLabel(group)}
+            </h2>
+            <ul class="sm-list" aria-labelledby={`${id}-${group}`}>
               {list.map((s) => (
                 <li key={s.id}>
                   <a
@@ -281,6 +288,7 @@ export function SettingsModal(props: {
               onKeyDown={onFieldKey}
             />
           </label>
+          {compact && refresh}
           {compact && close}
           {searching &&
             (results.length === 0 ? (
@@ -332,11 +340,19 @@ export function SettingsModal(props: {
               <slot.Actions />
             </div>
             {props.end}
+            {!compact && refresh}
             {!compact && close}
           </header>
+          <RefreshNotice hub={props.refresh} />
           <div class="sm-body" ref={body} data-pane data-section={section.id}>
             <HeadContext.Provider value={slot.head}>
-              <HostedContext.Provider value={{ query: route.query }}>{props.children}</HostedContext.Provider>
+              <FrameContext.Provider value={framed.slot}>
+                <RefreshContext.Provider value={props.refresh}>
+                  <HostedContext.Provider value={{ query: route.query }}>
+                    {props.children}
+                  </HostedContext.Provider>
+                </RefreshContext.Provider>
+              </FrameContext.Provider>
             </HeadContext.Provider>
             {props.extra}
           </div>

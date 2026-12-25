@@ -635,6 +635,40 @@ func TestSelfUpdateStopWhileCoreWaitsToRestartStopsIt(t *testing.T) {
 	}
 }
 
+func TestSelfUpdateWhileARestartWaitsRestartsIntoTheNewVersion(t *testing.T) {
+	t.Parallel()
+	s := fakeReleases(t)
+	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
+	in := installRelease(t, s, "1.0.0")
+	u := newUpstream(t)
+	u.respond = u.streamReply
+	config := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(config, restartableConfig(t, u, "127.0.0.1:0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
+	core := startInstalledCore(t, env, in.link, config)
+	cli := append(slices.Clone(env), "PLUXY_URL="+core.base, "PLUXY_MANAGEMENT_KEY="+managementKey)
+	stream := (&restartable{upstream: u, base: core.base}).startStream(t)
+	restarted := startInstalledCLI(t, cli, in.link, "restart")
+	core.logs.waitFor(t, "restart asked for")
+	updated := startInstalledCLI(t, cli, in.link, "update")
+	core.logs.waitFor(t, "pluxy 1.1.0 is installed")
+	close(u.release)
+	if got := <-stream; !strings.Contains(got, "data: [DONE]") {
+		t.Errorf("the stream that ran through the restart and the update:\n%s", got)
+	}
+	if r := <-updated; r.code != 0 || !strings.Contains(r.stdout, "Updated pluxy from 1.0.0 to 1.1.0") {
+		t.Errorf("pluxy update while a restart waited: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if r := <-restarted; r.code != 0 {
+		t.Errorf("pluxy restart with an update installed while it waited: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if v := core.version(t); v != "1.1.0" {
+		t.Errorf("core answers as %s, want 1.1.0", v)
+	}
+}
+
 func TestSelfUpdateWithNoCoreRunningUpdatesTheProgramItself(t *testing.T) {
 	t.Parallel()
 	s := fakeReleases(t)
@@ -677,18 +711,6 @@ func TestSelfUpdateWithNoCoreRunningUpdatesTheProgramItself(t *testing.T) {
 	if r.code != 6 || !strings.Contains(r.stderr, "built from source") {
 		t.Fatalf("pluxy update from a source build: exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-}
-
-func (l *coreLog) count(prefix string) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := 0
-	for _, line := range l.lines {
-		if strings.HasPrefix(line, prefix) {
-			n++
-		}
-	}
-	return n
 }
 
 func (l *coreLog) nextListen(t *testing.T, seen int) string {

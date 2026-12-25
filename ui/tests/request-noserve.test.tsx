@@ -61,8 +61,8 @@ test("it lists each account's models and says both fixes, with a link per accoun
   });
   expect(m.text()).toContain("These accounts serve:");
   expect(all(m.root, "li").map((item) => all(item, "span").map((part) => part.textContent))).toEqual([
-    ["name of a", "fake-gpt-1, fake-gpt-mini"],
-    ["name of b", "fake-gpt-1"],
+    ["name of a", "Add an alias", "fake-gpt-1, fake-gpt-mini"],
+    ["name of b", "Add an alias", "fake-gpt-1"],
   ]);
   expect(all(m.root, "a").map((link) => link.textContent)).toEqual(["Add an alias", "Add an alias", "Tools"]);
   expect(m.text()).toContain("set the tool's model to one of these (Tools has the text for each tool)");

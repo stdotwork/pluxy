@@ -1,12 +1,13 @@
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions, type SetupClient } from "../api";
+import { Button } from "../base";
 import { Focus, FocusedContext } from "../focus";
 import { Icon } from "../icons";
 import { StatePane, tryAgainWord } from "../parts";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { Button, Notice, useKit, useLoad } from "../ui";
+import { Notice, useKit, useLoad } from "../ui";
 import {
   type Choices,
   connectedTools,
@@ -82,8 +83,18 @@ function Rail(props: {
   const n = props.before.length + props.steps.indexOf(props.at) + 1;
   const count = props.before.length + props.steps.length;
   return (
-    <nav class="setup-rail" data-part="setup-rail" aria-label={t("steps")}>
-      <p class="setup-rail-count">{t("stepOf", { n, count })}</p>
+    <nav
+      class="setup-rail"
+      data-part="setup-rail"
+      aria-label={t("steps")}
+      style={{ "--setup-progress": String((n - 1) / Math.max(1, count - 1)) }}
+    >
+      <p class="setup-rail-count">
+        {t("stepOf", { n, count })}
+        <span class="setup-rail-now" aria-hidden="true">
+          {t(`rail.${props.at}`)}
+        </span>
+      </p>
       <ol>
         {props.before.map((label) => (
           <li key={label} data-state="done">
@@ -128,15 +139,10 @@ function Rail(props: {
   );
 }
 
-function Frame(props: {
-  focused: boolean;
-  bar?: ComponentChildren;
-  rail: ComponentChildren;
-  children: ComponentChildren;
-}) {
+function Frame(props: { focused: boolean; rail: ComponentChildren; children: ComponentChildren }) {
   if (props.focused) {
     return (
-      <Focus part="setup-focus" width="wide" bar={props.bar} above={props.rail}>
+      <Focus part="setup-focus" width="wide" above={props.rail}>
         {props.children}
       </Focus>
     );
@@ -160,8 +166,8 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const options = props.options;
   const tools = useToolsState({ lookAgain: true });
   const { setup: loaded, accounts } = tools;
-  const packages = useLoad(api.packages);
-  const status = useLoad(api.status);
+  const packages = useLoad("packages", api.packages);
+  const status = useLoad("status", api.status);
   const setup = loaded.data;
   const accountList = accounts.data?.accounts;
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
@@ -324,6 +330,12 @@ export function SetupPage(props: { options?: SetupOptions }) {
     finishing,
     switchBusy,
     setSwitchBusy,
+    later:
+      setup.first_run && current !== "done" ? (
+        <Button size="small" variant="ghost" disabled={finishing || switchBusy} onClick={() => finish()}>
+          {t("finishLater")}
+        </Button>
+      ) : undefined,
   };
 
   const View = STEP_VIEWS[current];
@@ -344,17 +356,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   );
   return (
     <SetupStateContext.Provider value={state}>
-      <Frame
-        focused={focused}
-        rail={rail}
-        bar={
-          setup.first_run && current !== "done" ? (
-            <Button variant="ghost" disabled={finishing || switchBusy} onClick={() => finish()}>
-              {t("finishLater")}
-            </Button>
-          ) : undefined
-        }
-      >
+      <Frame focused={focused} rail={rail}>
         <div class="setup-turn" key={current}>
           {problemText && <Notice tone="danger">{problemText}</Notice>}
           <View nav={nav} options={options} />

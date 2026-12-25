@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isLoopbackHost } from "../kit/loopback";
+import { isEveryHost, isLoopbackHost, programOrigin } from "../kit/loopback";
 
 interface HostsTable {
   loopback: string[];
@@ -37,4 +37,18 @@ test("isLoopbackHost handles unbracketed IPv6 and rejects invalid or partial hos
   for (const h of ["", "::", "::2", "::ffff:10.0.0.1", "127.1", "127.256.0.1", "127.00.0.1", "[::1"]) {
     expect(isLoopbackHost(h), h).toBe(false);
   }
+});
+
+test("the hosts that stand for every address are told apart from ones a program can call", () => {
+  for (const h of ["", "0.0.0.0", "::", "[::]"]) expect(isEveryHost(h), h).toBe(true);
+  for (const h of ["127.0.0.1", "::1", "[::1]", "192.168.1.20", "10.0.0.0", "localhost"])
+    expect(isEveryHost(h), h).toBe(false);
+});
+
+test("a page opened at every address gives programs the loopback one, and any other origin as it is", () => {
+  expect(programOrigin("http://0.0.0.0:8317")).toBe("http://127.0.0.1:8317");
+  expect(programOrigin("http://[::]:8317")).toBe("http://[::1]:8317");
+  expect(programOrigin("http://192.168.1.20:8317")).toBe("http://192.168.1.20:8317");
+  expect(programOrigin("https://pluxy.example.com")).toBe("https://pluxy.example.com");
+  expect(programOrigin(undefined)).toBeUndefined();
 });

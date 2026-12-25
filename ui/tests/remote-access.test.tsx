@@ -135,10 +135,13 @@ test("shows how other computers reach pluxy, and shares it on the tailnet", asyn
   expect(m.text()).not.toContain("firewall");
   expect(m.text()).toContain("To fix: pluxy serve --listen 0.0.0.0:7589");
   expect(m.text()).toContain("On tailnet lab.ts.net as homebox.");
+  expect(m.text()).toContain("Not shared");
+  expect(m.text()).toContain("1 of 1 online");
   expect(m.text()).toContain("laptop");
   await flip(shareSwitch(m.root), true);
   expect(w.calls.some((c) => c.method === "POST" && c.path === "/network/tailscale/share")).toBe(true);
   expect(m.text()).toContain(`Shared at ${SHARED}.`);
+  expect(m.text()).toContain("Shared on tailnet");
   expect(shareSwitch(m.root).checked).toBe(true);
 });
 
@@ -155,10 +158,23 @@ test("asks before it stops sharing, and keeps sharing when told to", async () =>
   expect(dialog.textContent).toContain(`Devices linked to this pluxy through ${SHARED} go offline`);
   await press(dialog, "Keep sharing");
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  expect(shareSwitch(m.root).checked).toBe(true);
   await flip(shareSwitch(m.root), false);
   await press(all(m.root, "dialog")[0] as FakeNode, "Stop sharing");
   expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/network/tailscale/share")).toBe(true);
   expect(m.text()).not.toContain(`Shared at ${SHARED}`);
+});
+
+test("shows a broken share and keeps the stop control available while Tailscale is down", async () => {
+  const method = tailscale({ state: "trouble", url: SHARED }, "not_running");
+  const w = world({ methods: [method] });
+  const m = await w.mount();
+  expect(m.text()).toContain("Share needs attention");
+  expect(m.text()).toContain(`Shared at ${SHARED}, but the share does not work now.`);
+  expect(shareSwitch(m.root).checked).toBe(true);
+  await flip(shareSwitch(m.root), false);
+  await press(all(m.root, "dialog")[0] as FakeNode, "Stop sharing");
+  expect(w.calls.some((c) => c.method === "DELETE")).toBe(true);
 });
 
 test("says what fixes a share Tailscale refuses, and reads the network again", async () => {

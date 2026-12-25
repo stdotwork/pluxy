@@ -41,8 +41,8 @@ class ReleaseCheck(unittest.TestCase):
                          ".github/workflows/release.yml", ".github/workflows/ci.yml"):
                 with self.subTest(event=event, path=path):
                     self.assertEqual(select(event, path)["release-check"], "true")
-            self.assertEqual(select(event, "docs/install.md", "install.sh")["release-check"], "true")
-            self.assertEqual(select(event, "docs/install.md")["release-check"], "false")
+            self.assertEqual(select(event, "docs/user/install.md", "install.sh")["release-check"], "true")
+            self.assertEqual(select(event, "docs/user/install.md")["release-check"], "false")
             self.assertEqual(select(event, "ui/kit/button.tsx")["release-check"], "false")
         self.assertEqual(select("pull_request", "install.sh", full=True)["release-check"], "true")
 
