@@ -70,8 +70,8 @@ test("panel shows core, switches layout and theme live, and recovers from custom
     ["Local", ["local-1"]],
     ["Alpha", ["alpha-1", "alpha-2"]],
   ] as const) {
-    const row = page.locator('[data-part="home-quota"] [data-part="home-provider"]').filter({
-      has: page.locator(".hq-name", { hasText: new RegExp(`^${provider}`) }),
+    const row = page.locator('[data-part="home-map"] [data-part="home-provider"]').filter({
+      has: page.locator(".hm-name", { hasText: new RegExp(`^${provider}`) }),
     });
     await expect(row).toHaveAttribute("data-state", "ok");
     await expect(row.locator(".serving-words")).toHaveText(

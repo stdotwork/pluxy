@@ -9,6 +9,7 @@ import {
   type SetupClient,
 } from "../api";
 import { Button, LinkButton, Select, type SelectOption, StateChip } from "../base";
+import { useColourBook } from "../charts";
 import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply, type Tagged } from "../host";
 import { Icon } from "../icons";
@@ -171,6 +172,7 @@ export type ToolNotes = (clients: SetupClient[]) => { above?: ComponentChildren;
 
 export function ToolMark(props: { id: string; name?: string; size?: "medium" | "large" }) {
   const mark = toolMarkKind(props.id, props.name);
+  const colours = useColourBook();
   const size = props.size ?? "medium";
   if (mark.kind === "provider") {
     return (
@@ -219,7 +221,7 @@ export function ToolMark(props: { id: string; name?: string; size?: "medium" | "
       class="tool-mark-tile tool-mark-initial"
       data-tool-mark={props.id}
       data-size={size}
-      data-series={mark.series}
+      data-series={colours.slotOf("tool", props.id)}
       aria-hidden="true"
     >
       {mark.letter}

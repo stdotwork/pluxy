@@ -67,11 +67,11 @@ async function addSamples(page: Page) {
     stale.className = "home";
     stale.dataset.stale = "";
     stale.innerHTML =
-      '<a class="hq-row"><span class="hq-name">Serving</span><span class="serving-words">2 of 3 serving</span><span class="hq-turn" data-turn="now">In use</span></a>';
+      '<span class="hm-node"><span class="hm-text"><span class="hm-name">Claude</span><span class="hm-note"><span class="serving-words">2 of 3 serving</span></span></span></span>';
     host.append(stale);
     const off = document.createElement("div");
     off.className = "home";
-    off.innerHTML = '<a class="hq-row" data-state="off"><span class="hq-name">Turned off</span></a>';
+    off.innerHTML = '<a class="ha-tile" data-group="off"><span class="ha-name">Turned off</span></a>';
     host.append(off);
     document.querySelector("main")?.prepend(host);
   }, PLAN_STEPS);
@@ -145,10 +145,9 @@ for (const theme of THEMES) {
           '#look-samples .b-plan[data-tier="20"]',
           '#look-samples .b-plan[data-tier="free"]',
           "#look-samples .provider-mark[data-initial]",
-          "#look-samples .home[data-stale] .hq-name",
+          "#look-samples .home[data-stale] .hm-name",
           "#look-samples .home[data-stale] .serving-words",
-          "#look-samples .home[data-stale] .hq-turn",
-          '#look-samples .hq-row[data-state="off"] .hq-name',
+          '#look-samples .ha-tile[data-group="off"] .ha-name',
         ].join(", "),
       );
       const measured = await measureContrast(parts);

@@ -85,6 +85,22 @@ pages use the names.
   the label cannot say what the control does.
 - **Empty and error states:** one line and one action.
 
+## Charts
+
+Charts come from `kit/charts` (`StackedBars`, `Spark`, `Ring`, `Heatmap`, `Flow`); a page never draws its own.
+`e2e/specimen/charts.tsx` shows each one.
+
+- **Colour names a thing.** Each provider, tool and computer has one colour everywhere: ask `useColours()`
+  for it, by kind and ID. Accounts and models get one for as long as the page is open. A chart shows at most
+  eight; the rest is “Other”, in grey. Red and amber stay for problems, on `meter` and `tone` tokens.
+- The colours are `color.chart-1` to `color.chart-8`. `tests/chart-colours.test.ts` holds every pair of them
+  apart for colour-blind people too, in light and dark. Change one there first.
+- Every chart has details on hover and on keyboard focus (arrow keys move between marks), and says the same
+  numbers as text: “Show the numbers” opens a table, and a flow lists its links for a screen reader.
+- Text is never in a series colour. A swatch beside it carries the colour.
+- The previous period is a dashed grey line, never a second colour.
+- Moving dots mean requests running now. With reduced motion they stand still.
+
 ## Motion
 
 Motion follows Emil Kowalski's rules ([emilkowalski/skills](https://github.com/emilkowalski/skills)):

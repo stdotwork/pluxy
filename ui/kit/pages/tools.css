@@ -316,6 +316,16 @@
     border-color: color-mix(in srgb, var(--px-color-chart-6) 36%, var(--px-color-border));
   }
 
+  .tool-mark-initial[data-series="7"] {
+    background: color-mix(in srgb, var(--px-color-chart-7) 16%, var(--px-color-surface));
+    border-color: color-mix(in srgb, var(--px-color-chart-7) 36%, var(--px-color-border));
+  }
+
+  .tool-mark-initial[data-series="8"] {
+    background: color-mix(in srgb, var(--px-color-chart-8) 16%, var(--px-color-surface));
+    border-color: color-mix(in srgb, var(--px-color-chart-8) 36%, var(--px-color-border));
+  }
+
   .tool-mark-other {
     color: var(--px-color-text-muted);
   }
@@ -329,7 +339,6 @@
   .tools-another .tool-row {
     container-type: inline-size;
     position: relative;
-    border-bottom: 0;
   }
 
   .tools-list .tool-rows > .tool-row + .tool-row::before,

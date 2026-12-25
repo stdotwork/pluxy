@@ -3488,7 +3488,8 @@ fn a_stopped_applys_write_in_a_large_file_is_taken_out_and_an_unreadable_one_is_
     let e = tx
         .clear("s", &pins(&tx, "s", &sel), &Json, &mut none)
         .unwrap_err();
-    let named = format!("{}: ", std::fs::canonicalize(&a).unwrap().display());
+    let full = std::fs::canonicalize(&a).unwrap().display().to_string();
+    let named = format!("{}: ", full.strip_prefix(r"\\?\").unwrap_or(&full));
     assert!(e.message.starts_with(&named), "{e}");
     assert_eq!(e.message.matches(&named).count(), 1, "{e}");
     assert_eq!(read(&a).unwrap(), "{\"digits\": ");

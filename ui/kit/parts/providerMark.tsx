@@ -1,3 +1,4 @@
+import { useColourBook } from "../charts/colours";
 import { Icon } from "../icons";
 import { providerName } from "./account";
 import { providerColour } from "./accountLine";
@@ -102,6 +103,7 @@ export function ProviderMark(props: {
   named?: boolean;
 }) {
   const id = providerId(props.extension);
+  const colours = useColourBook();
   const mark = Object.hasOwn(MARKS, id) ? MARKS[id] : undefined;
   const size = props.size ?? "medium";
   const tint = size === "large" ? { style: { "--mark-tint": providerColour(props.extension) } } : {};
@@ -118,7 +120,7 @@ export function ProviderMark(props: {
         data-part="provider-mark"
         data-provider={id || undefined}
         data-size={size}
-        data-series={seriesOf(id || "?")}
+        data-series={colours.slotOf("provider", id || "?")}
         data-initial=""
         {...name}
       >

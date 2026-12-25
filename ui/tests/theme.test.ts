@@ -124,7 +124,7 @@ describe("the kit and the theme contract", () => {
       )
       .join("\n");
     const drawn = new Set<string>();
-    for (const m of source.matchAll(/\b(?:data-)?part=(?:"([^"]*)"|\{([^}]*)\})/g)) {
+    for (const m of source.matchAll(/\b(?:data-)?part(?:=|": )(?:"([^"]*)"|\{([^}]*)\})/g)) {
       const names =
         m[1] !== undefined
           ? m[1].split(/\s+/)
