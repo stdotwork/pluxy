@@ -12,6 +12,11 @@ pluxy tool connect claude-code
 pluxy tool test claude-code
 ```
 
+In the panel and the desktop app, **Tools** does the same. Each row says which file Connect changes.
+A connected tool shows the model it starts with, the account that answered it last, and its requests
+over the last 24 hours. **Test** sends one short request as that tool, and **Undo** takes back the
+connect or disconnect you just made.
+
 Restart the tool so it reads its new settings. `pluxy tool test` sends one short request through
 pluxy with the tool's saved key and model; send a message from the tool itself to check the whole
 path.

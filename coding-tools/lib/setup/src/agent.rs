@@ -108,7 +108,7 @@ pub fn clear_agent_tools(
     let pins = pins(files)?;
     let tx = Transactions::new(vault, data);
     let sels: Vec<Selection> = pins.iter().map(|p| p.selection.clone()).collect();
-    let preview = tx.preview(AGENT_TOOLS, &sels)?;
+    let preview = tx.preview(AGENT_TOOLS, &sels, merge)?;
     if preview["applied"] != json!(true) {
         return Ok(reply(
             json!({"outcome": "unchanged", "changed": []}),

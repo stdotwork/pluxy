@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,6 +113,19 @@ func installStoppableCodex(t *testing.T, h http.Handler) (stopNextConnectEditing
 	return func(path string) { writeTestFile(t, stop, path) }
 }
 
+func listedClient(t *testing.T, h http.Handler, id string) management.SetupClient {
+	t.Helper()
+	var s management.Setup
+	if err := json.Unmarshal(manageCall(t, h, http.MethodGet, "/setup", "").Body.Bytes(), &s); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(s.Found.Clients, func(c management.SetupClient) bool { return c.ID == id })
+	if i < 0 {
+		t.Fatalf("GET /setup lists no %s: %+v", id, s.Found.Clients)
+	}
+	return s.Found.Clients[i]
+}
+
 func TestDisconnectAfterAConnectStoppedPartwayTakesItsSettingsOut(t *testing.T) {
 	home := connectHome(t)
 	h, _ := startManagementCore(t, servingCore)
@@ -122,6 +136,10 @@ func TestDisconnectAfterAConnectStoppedPartwayTakesItsSettingsOut(t *testing.T) 
 	writeTestFile(t, config, mine)
 	writeTestFile(t, sign, chatGPTSignIn)
 
+	if now := setupClientNamed(t, h, "codex"); now.State != stateNotConfigured || now.SettingsLeft {
+		t.Fatalf("GET /setup before the connect lists %+v, want it not connected", now)
+	}
+
 	stopNextConnectEditing(config)
 	rec := manageCall(t, h, http.MethodPost, "/setup/clients/codex/connect", `{"agent_tools":false}`)
 	if rec.Code != http.StatusServiceUnavailable && rec.Code != http.StatusBadGateway {
@@ -131,7 +149,14 @@ func TestDisconnectAfterAConnectStoppedPartwayTakesItsSettingsOut(t *testing.T) 
 		t.Fatalf("config after the stop, want pluxy's settings and the edit:\n%s", b)
 	}
 
+	if now := listedClient(t, h, "codex"); now.State != stateNotConfigured || !now.SettingsLeft || !now.ConnectedByPluxy {
+		t.Errorf("GET /setup after the stop lists %+v, want it not connected, with pluxy's settings left", now)
+	}
+
 	code, off, body := connectCall(t, h, "disconnect", "codex")
+	if off.Client.State != stateNotConfigured || off.Client.SettingsLeft {
+		t.Errorf("the tool after disconnect = %+v, want nothing left", off.Client)
+	}
 	if code != http.StatusOK || len(off.Files) != 3 || off.Files[0].Change != management.ClientFileMerged || !off.KeyRemoved {
 		t.Errorf("disconnect = %d %s, want config.toml merged and the client key removed", code, body)
 	}

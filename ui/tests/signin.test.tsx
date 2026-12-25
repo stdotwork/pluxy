@@ -31,7 +31,7 @@ test("the sign-in screen has the key field and one line with the command that ma
   const text = m.text();
   expect(text).toContain("Management key");
   expect(text).toContain(
-    "Lost it? Run pluxy key rotate-management --show-key on the computer pluxy runs on.",
+    "On the computer pluxy runs on, pluxy panel opens this page signed in. From another computer, pluxy key rotate-management --show-key there makes a new key.",
   );
   expect(text).not.toContain("The management key is the password for this page.");
   expect(text).not.toContain("when it was installed");

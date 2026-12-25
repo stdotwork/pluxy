@@ -298,7 +298,7 @@ test("a sign-in code core refuses leaves the tab signed out and says what to do"
     return why;
   };
   expect(await asked(401, { error: { code: "unauthorized", message: "used" } })).toBe(
-    "This sign-in link was already used or is more than a minute old. Open the panel from the pluxy app again, or sign in with the management key.",
+    "This sign-in link was already used or is more than a minute old. Open the panel from the pluxy app or with pluxy panel again, or sign in with the management key.",
   );
   expect(await asked(403, { error: { code: "local_only", message: "taken only by pluxy's panel" } })).toBe(
     "The reply from pluxy was 403: taken only by pluxy's panel",

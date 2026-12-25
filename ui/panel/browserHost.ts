@@ -57,7 +57,7 @@ export function watchPref(name: string, fn: (value: string | null) => void) {
 const SIGN_IN = "/panel/sign-in";
 const SIGN_IN_TIMEOUT_MS = 10_000;
 const LINK_REFUSED =
-  "This sign-in link was already used or is more than a minute old. Open the panel from the pluxy app again, or sign in with the management key.";
+  "This sign-in link was already used or is more than a minute old. Open the panel from the pluxy app or with pluxy panel again, or sign in with the management key.";
 
 export interface BrowserHost extends Host {
   signInWithCode(code: string): Promise<string | undefined>;

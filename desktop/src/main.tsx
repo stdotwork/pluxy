@@ -40,6 +40,7 @@ import { RemoveRow } from "./removal";
 import {
   createKeepRunningStore,
   createStartupStore,
+  KeepRunningRow,
   KeepRunningStoreContext,
   StartupStoreContext,
 } from "./startup";
@@ -207,6 +208,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       view: { catalog, unread, offers },
       extraTools,
       loadDevice,
+      keepRunning: conn.mode === "managed" ? () => <KeepRunningRow /> : undefined,
       onRefresh,
     });
     return [

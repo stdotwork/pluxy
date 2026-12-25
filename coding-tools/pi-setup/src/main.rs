@@ -433,7 +433,7 @@ fn preview_in(
     };
     let sels = named(&sels, names);
     let (mut v, [config, settings]) = pinned_read(CHANGED, || {
-        let v = tx.preview(SET, &sels)?;
+        let v = tx.preview(SET, &sels, &PiMerge)?;
         let (_, a) = Target::resolve(&sels[0])?.read_now()?;
         let (_, b) = Target::resolve(&sels[1])?.read_now()?;
         Ok((v, [a, b]))
@@ -461,7 +461,7 @@ fn preview_in(
 }
 
 fn applied_to(tx: &Transactions, sels: &[Selection; 3]) -> bool {
-    tx.preview(SET, sels)
+    tx.preview(SET, sels, &PiMerge)
         .is_ok_and(|v| v["applied"] == json!(true))
 }
 

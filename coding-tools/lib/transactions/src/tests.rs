@@ -295,7 +295,7 @@ fn stow(t: &Tmp) -> (PathBuf, PathBuf) {
 }
 
 fn pins(tx: &Transactions, set: &str, sel: &[Selection]) -> Vec<Pin> {
-    let p = tx.preview(set, sel).unwrap();
+    let p = tx.preview(set, sel, &Json).unwrap();
     p["targets"]
         .as_array()
         .unwrap()
@@ -382,7 +382,9 @@ fn apply_writes_only_the_link_target_and_keeps_the_link() {
     std::fs::create_dir(&data).unwrap();
     let tx = Transactions::new(&mem, &data);
     let before = link_of(&link);
-    let p = tx.preview("s", &[Selection::File(link.clone())]).unwrap();
+    let p = tx
+        .preview("s", &[Selection::File(link.clone())], &Json)
+        .unwrap();
     assert_eq!(p["targets"][0]["link"], REL);
     assert_eq!(p["targets"][0]["target"], json!(target));
     let pins: Vec<Pin> = vec![Pin::from_json(&p["targets"][0]).unwrap()];
@@ -471,7 +473,7 @@ fn root_link(dir_link: fn(&Path, &Path), file_link: bool) {
         if p == "inner.json" && !file_link {
             continue;
         }
-        let e = tx.preview("r", &[sel(p)]).unwrap_err();
+        let e = tx.preview("r", &[sel(p)], &Json).unwrap_err();
         assert!(e.message.contains(says), "{p}: {e}");
     }
     let pins = pins(&tx, "r", &[sel("a.json"), sel("sub/b.json")]);
@@ -572,7 +574,7 @@ fn clear_keeps_later_edits_and_restore_puts_the_original_back() {
         "{\"editor\": \"vim\", \"model\": \"mine\", \"proxy\": \"p\", \"theme\": \"light\"}\n",
     )
     .unwrap();
-    let pv = tx.preview("s", &sel).unwrap();
+    let pv = tx.preview("s", &sel, &Json).unwrap();
     assert_eq!(
         (pv["applied"].clone(), pv["edited"].clone()),
         (json!(true), json!([true, false]))
@@ -626,7 +628,7 @@ fn adopt_records_what_an_earlier_apply_kept_so_clear_and_restore_work() {
         Selection::File(settings.clone()),
         Selection::File(other.clone()),
     ];
-    let p = tx.preview("s", &sel).unwrap();
+    let p = tx.preview("s", &sel, &Json).unwrap();
     let carried = json!([
         {"original": pluxy_program::base64(b"{\"theme\": \"light\"}\n"), "original_mode": 0o640,
          "applied": pluxy_program::base64(b"{\"theme\": \"light\", \"model\": \"m\"}\n")},
@@ -636,7 +638,7 @@ fn adopt_records_what_an_earlier_apply_kept_so_clear_and_restore_work() {
         .adopt("s", &json!({"targets": p["targets"], "carried": carried}))
         .unwrap();
     assert_eq!(o["outcome"], "adopted");
-    let pv = tx.preview("s", &sel).unwrap();
+    let pv = tx.preview("s", &sel, &Json).unwrap();
     assert_eq!(
         (pv["applied"].clone(), pv["edited"].clone()),
         (json!(true), json!([false, false]))
@@ -669,7 +671,9 @@ fn adopt_refuses_bytes_that_are_not_base64_and_a_set_applied_elsewhere() {
     let (mem, data) = (Mem::default(), t.at("data"));
     std::fs::create_dir(&data).unwrap();
     let tx = Transactions::new(&mem, &data);
-    let pa = tx.preview("s", &[Selection::File(a.clone())]).unwrap();
+    let pa = tx
+        .preview("s", &[Selection::File(a.clone())], &Json)
+        .unwrap();
     let e = tx
         .adopt("s", &json!({"targets": pa["targets"], "carried": [{"original": "not base64!", "original_mode": null, "applied": null}]}))
         .unwrap_err();
@@ -677,7 +681,7 @@ fn adopt_refuses_bytes_that_are_not_base64_and_a_set_applied_elsewhere() {
     assert_eq!(tx.status().unwrap()["sets"], json!({}));
     tx.adopt("s", &json!({"targets": pa["targets"], "carried": [null]}))
         .unwrap();
-    let pb = tx.preview("s", &[Selection::File(b)]).unwrap();
+    let pb = tx.preview("s", &[Selection::File(b)], &Json).unwrap();
     let e = tx
         .adopt("s", &json!({"targets": pb["targets"], "carried": [null]}))
         .unwrap_err();
@@ -826,7 +830,7 @@ fn a_file_larger_than_one_backup_is_cleared_restored_and_reconciled_byte_for_byt
 
     let over = text(MAX_FILE / 10);
     std::fs::write(&a, &over).unwrap();
-    let e = tx.preview("s", &sel).unwrap_err();
+    let e = tx.preview("s", &sel, &Json).unwrap_err();
     assert!(e.message.ends_with("a.json is larger than 4 MiB"), "{e}");
     assert_eq!(read(&a).unwrap(), over);
 }
@@ -1032,7 +1036,11 @@ fn a_retargeted_link_leaves_a_way_back() {
         .unwrap();
     relink(&alt);
     let p = pins(&tx, "s", &[Selection::File(target.clone())]);
-    assert!(tx.preview("s", &[Selection::File(target.clone())]).unwrap()["applied"] == true);
+    assert!(
+        tx.preview("s", &[Selection::File(target.clone())], &Json)
+            .unwrap()["applied"]
+            == true
+    );
     tx.clear("s", &p, &Json, &mut none).unwrap();
     assert_eq!(read(&target).unwrap(), "{\"theme\": \"light\"}\n");
     relink(Path::new(REL));
@@ -1770,7 +1778,7 @@ fn one_file_under_two_names_is_refused() {
         [Selection::File(a.clone()), Selection::File(a.clone())],
         [Selection::File(a.clone()), Selection::File(b.clone())],
     ] {
-        let e = tx.preview("s", &sel).unwrap_err();
+        let e = tx.preview("s", &sel, &Json).unwrap_err();
         assert!(e.message.contains("named twice"), "{e}");
     }
 }
@@ -1823,7 +1831,7 @@ fn a_file_selected_in_another_case_keeps_its_name() {
             Selection::File(t.at("x/New.JSON")),
         ],
     ] {
-        let e = tx.preview("s", &sel).unwrap_err();
+        let e = tx.preview("s", &sel, &Json).unwrap_err();
         assert!(e.message.contains("named twice"), "{e}");
     }
 }
@@ -1862,7 +1870,7 @@ fn a_file_selected_by_its_short_name_keeps_its_long_name() {
         .collect();
     assert_eq!(names, ["a-long-settings-name.json"]);
     let e = tx
-        .preview("s", &[Selection::File(long), Selection::File(short)])
+        .preview("s", &[Selection::File(long), Selection::File(short)], &Json)
         .unwrap_err();
     assert!(e.message.contains("named twice"), "{e}");
 }
@@ -2215,7 +2223,9 @@ fn the_data_folder_is_made_at_the_first_state_write_and_not_before() {
     );
     let tx = Transactions::new(&mem, &data);
     assert_eq!(tx.status().unwrap()["sets"], json!({}));
-    let p = tx.preview("s", &[Selection::File(file.clone())]).unwrap();
+    let p = tx
+        .preview("s", &[Selection::File(file.clone())], &Json)
+        .unwrap();
     assert!(!t.at("home/.local").exists(), "a read made the data folder");
     let pins = vec![Pin::from_json(&p["targets"][0]).unwrap()];
     tx.apply("s", &pins, &values(json!({"a": 1})), &Json, &mut none)
@@ -2263,7 +2273,9 @@ fn a_link_where_the_data_folder_goes_is_refused() {
     let tx = Transactions::new(&mem, &data);
     let e = tx.status().unwrap_err();
     assert!(e.message.contains("not a folder of this user's"), "{e}");
-    let e = tx.preview("s", &[Selection::File(file)]).unwrap_err();
+    let e = tx
+        .preview("s", &[Selection::File(file)], &Json)
+        .unwrap_err();
     assert!(e.message.contains("not a folder of this user's"), "{e}");
     assert_eq!(std::fs::read_dir(t.at("elsewhere")).unwrap().count(), 0);
 }
@@ -2366,14 +2378,14 @@ fn wsl_real_targets_on_a_windows_drive_are_refused() {
         },
     ];
     for s in &refused {
-        let e = tx.preview("s", std::slice::from_ref(s)).unwrap_err();
+        let e = tx.preview("s", std::slice::from_ref(s), &Json).unwrap_err();
         assert_eq!(
             e.message, "This file is on a Windows drive; set it up from Windows local.",
             "{s:?}"
         );
     }
     let p = tx
-        .preview("s", &[Selection::File(home_file.clone())])
+        .preview("s", &[Selection::File(home_file.clone())], &Json)
         .unwrap();
     assert_eq!(p["targets"][0]["target"], json!(home_file));
     let p = tx
@@ -2383,6 +2395,7 @@ fn wsl_real_targets_on_a_windows_drive_are_refused() {
                 root: t.at("cfg"),
                 path: "settings.json".into(),
             }],
+            &Json,
         )
         .unwrap();
     assert_eq!(p["targets"][0]["target"], json!(home_file));
@@ -2401,7 +2414,7 @@ fn wsl_real_the_first_write_makes_the_data_folder_and_files_are_the_users() {
     let mem = Mem::default();
     let tx = Transactions::new(&mem, &data);
     let p = tx
-        .preview("s", &[Selection::File(t.at("settings.json"))])
+        .preview("s", &[Selection::File(t.at("settings.json"))], &Json)
         .unwrap();
     assert!(!t.at("state").exists(), "a preview made the data folder");
     let pinned = vec![Pin::from_json(&p["targets"][0]).unwrap()];
@@ -2459,7 +2472,7 @@ fn in_wsl_a_file_mounted_from_a_windows_drive_is_refused_even_alone() {
     let mem = Mem::default();
     let tx = Transactions::new(&mem, t.at("data"));
     let e = in_wsl(&[(&file, "9p")], || {
-        tx.preview("s", &[Selection::File(file.clone())])
+        tx.preview("s", &[Selection::File(file.clone())], &Json)
     })
     .unwrap_err();
     assert_eq!(e.message, ON_DRIVE);
@@ -2470,12 +2483,13 @@ fn in_wsl_a_file_mounted_from_a_windows_drive_is_refused_even_alone() {
                 root: t.at("home"),
                 path: "settings.json".into(),
             }],
+            &Json,
         )
     })
     .unwrap_err();
     assert_eq!(e.message, ON_DRIVE);
     let p = in_wsl(&[(&file, "9p")], || {
-        tx.preview("s", &[Selection::File(other.clone())])
+        tx.preview("s", &[Selection::File(other.clone())], &Json)
     })
     .unwrap();
     assert_eq!(p["targets"][0]["target"], json!(other));
@@ -2494,7 +2508,10 @@ fn in_wsl_a_root_on_a_windows_drive_is_refused() {
         path: "settings.json".into(),
     };
     let drive = t.at("drive");
-    let e = in_wsl(&[(&drive, "9p")], || tx.preview("s", &[root("drive")])).unwrap_err();
+    let e = in_wsl(&[(&drive, "9p")], || {
+        tx.preview("s", &[root("drive")], &Json)
+    })
+    .unwrap_err();
     assert_eq!(e.message, ON_DRIVE);
     let c = t.at("mnt/c");
     std::fs::create_dir_all(&c).unwrap();
@@ -2506,6 +2523,7 @@ fn in_wsl_a_root_on_a_windows_drive_is_refused() {
                 root: t.at("drive"),
                 path: "settings.json".into(),
             }],
+            &Json,
         )
     });
     assert!(e.is_ok(), "{e:?}");
@@ -2519,6 +2537,7 @@ fn in_wsl_a_root_on_a_windows_drive_is_refused() {
                 root: wslmnt.clone(),
                 path: "settings.json".into(),
             }],
+            &Json,
         )
     })
     .unwrap_err();
@@ -2530,11 +2549,17 @@ fn in_wsl_a_root_on_a_windows_drive_is_refused() {
                 root: t.at("home/to-drive"),
                 path: "settings.json".into(),
             }],
+            &Json,
         )
     })
     .unwrap_err();
     assert_eq!(e.message, ON_DRIVE);
-    assert!(in_wsl(&[(&drive, "9p")], || tx.preview("s", &[root("home")])).is_ok());
+    assert!(in_wsl(&[(&drive, "9p")], || tx.preview(
+        "s",
+        &[root("home")],
+        &Json
+    ))
+    .is_ok());
 }
 
 #[cfg(target_os = "linux")]
@@ -2544,7 +2569,9 @@ fn in_wsl_recovery_does_not_touch_a_journalled_target_now_on_a_windows_drive() {
     let file = t.put("home/settings.json", "{}\n");
     let mem = Mem::default();
     let tx = Transactions::new(&mem, t.at("data"));
-    let p = tx.preview("s", &[Selection::File(file.clone())]).unwrap();
+    let p = tx
+        .preview("s", &[Selection::File(file.clone())], &Json)
+        .unwrap();
     let pin = Pin::from_json(&p["targets"][0]).unwrap();
     for point in [t.at("home"), file.clone()] {
         let e = in_wsl(&[(&point, "9p")], || Target::pinned(&pin).map(|_| ())).unwrap_err();
@@ -3174,7 +3201,7 @@ fn a_target_shows_and_is_kept_with_no_verbatim_prefix() {
     let tx = Transactions::new(&mem, &data);
     for selected in [&file, &verbatim] {
         let p = tx
-            .preview("s", &[Selection::File(selected.clone())])
+            .preview("s", &[Selection::File(selected.clone())], &Json)
             .unwrap();
         assert_eq!(
             p["targets"][0]["target"],
@@ -3183,7 +3210,9 @@ fn a_target_shows_and_is_kept_with_no_verbatim_prefix() {
             selected.display()
         );
     }
-    let p = tx.preview("s", &[Selection::File(file.clone())]).unwrap();
+    let p = tx
+        .preview("s", &[Selection::File(file.clone())], &Json)
+        .unwrap();
     let pins = vec![Pin::from_json(&p["targets"][0]).unwrap()];
     std::fs::remove_file(&file).unwrap();
     std::fs::write(&file, "{}\n").unwrap();
@@ -3204,7 +3233,9 @@ fn a_state_kept_with_verbatim_targets_still_matches_its_files() {
     let file = t.put("home/settings.json", "{}\n");
     let (mem, data) = (Mem::default(), t.at("data"));
     let tx = Transactions::new(&mem, &data);
-    let p = tx.preview("s", &[Selection::File(file.clone())]).unwrap();
+    let p = tx
+        .preview("s", &[Selection::File(file.clone())], &Json)
+        .unwrap();
     let pins = vec![Pin::from_json(&p["targets"][0]).unwrap()];
     tx.apply("s", &pins, &values(json!({"a": 1})), &Json, &mut none)
         .unwrap();
@@ -3214,7 +3245,9 @@ fn a_state_kept_with_verbatim_targets_still_matches_its_files() {
     let old = kept.replace(&escaped(&plain), &escaped(&format!(r"\\?\{plain}")));
     assert_ne!(old, kept);
     std::fs::write(data.join(STATE), old).unwrap();
-    let p = tx.preview("s", &[Selection::File(file.clone())]).unwrap();
+    let p = tx
+        .preview("s", &[Selection::File(file.clone())], &Json)
+        .unwrap();
     assert_eq!(p["applied"], json!(true));
     let status = tx.status().unwrap();
     assert_eq!(status["sets"]["s"]["targets"][0]["target"], json!(file));
@@ -3531,6 +3564,8 @@ fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original(
             (false, false) => json!({"theme": "light", "mine": 1, "edit": true}),
         };
         assert_eq!(settings_at(&a), left, "{case}");
+        let in_the_file = tx.preview("s", sel, &Json).unwrap()["settings_left"].clone();
+        assert_eq!(in_the_file, stops && !applied_before, "{case}");
         let taken_out = !stops && !applied_before;
         assert_eq!(mode_of(&a), if taken_out { 0o640 } else { 0o600 }, "{case}");
         if then == ApplyAfterAnotherConflict {
@@ -3546,7 +3581,11 @@ fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original(
         }
         let p = pins(&tx, "s", sel);
         assert!(tx.can_undo("s", &p).unwrap(), "{case}");
-        assert_eq!(tx.preview("s", sel).unwrap()["can_undo"], true, "{case}");
+        assert_eq!(
+            tx.preview("s", sel, &Json).unwrap()["can_undo"],
+            true,
+            "{case}"
+        );
         tx.clear("s", &p, &Json, &mut none).unwrap();
         let mut want = json!({"theme": "light", "mine": 1, "edit": true});
         if then == ApplyAfterAnotherConflict {
@@ -3570,7 +3609,11 @@ fn what_an_unfinished_apply_leaves_in_an_edited_file_never_becomes_its_original(
         );
         let p = pins(&tx, "s", sel);
         assert!(!tx.can_undo("s", &p).unwrap(), "{case}");
-        assert_eq!(tx.preview("s", sel).unwrap()["can_undo"], false, "{case}");
+        assert_eq!(
+            tx.preview("s", sel, &Json).unwrap()["can_undo"],
+            false,
+            "{case}"
+        );
     }
 }
 
@@ -3656,6 +3699,40 @@ fn a_value_chosen_after_a_failed_apply_was_taken_out_is_the_persons_own() {
             assert_eq!(settings_at(&a), chosen, "{case}");
         }
     }
+}
+
+#[test]
+fn a_preview_says_settings_are_left_only_while_the_file_still_holds_them() {
+    let mine = "{\"model\": \"mine\"}\n";
+    let t = Tmp::new();
+    let a = t.put("one/a.json", mine);
+    let (mem, data) = (Mem::default(), t.at("data"));
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone())];
+    let read = || {
+        let v = tx.preview("s", &sel, &Json).unwrap();
+        (
+            v["applied"] == true,
+            v["can_undo"] == true,
+            v["settings_left"] == true,
+        )
+    };
+    assert_eq!(read(), (false, false, false));
+    let j = crash(&tx, &mem, "s", &sel, 0, json!({"url": "pluxy"}));
+    edit(&a, "edit");
+    tx.reconcile(&[j]).unwrap();
+    assert_eq!(read(), (false, true, true));
+    std::fs::write(&a, mine).unwrap();
+    assert_eq!(read(), (false, true, false));
+    tx.apply(
+        "s",
+        &pins(&tx, "s", &sel),
+        &values(json!({"url": "pluxy"})),
+        &Json,
+        &mut none,
+    )
+    .unwrap();
+    assert_eq!(read(), (true, true, false));
 }
 
 #[test]
