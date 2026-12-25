@@ -675,7 +675,7 @@ export function AccountsPage() {
   const failure = (why: string, a?: Account) =>
     a ? p.text(t("failure", { name: naming.of(a), error: why }), accountIdentities(a)) : why;
 
-  const runBatch = async (action: BatchAction, chosen: Account[] = selected) => {
+  const runBatch = async (action: BatchAction, chosen: Account[] = selected, until?: Date) => {
     setAsking(undefined);
     setActing(action);
     setReport(undefined);
@@ -696,7 +696,7 @@ export function AccountsPage() {
             ? await api.removeAccount(a.id)
             : action === "clearCooldown"
               ? await api.resetCooldown(a.id)
-              : await api.setDisabled(a.id, action === "turnOff");
+              : await api.setDisabled(a.id, action === "turnOff", until);
         if (r.status === 401) {
           unauthorized();
           return;
@@ -714,7 +714,7 @@ export function AccountsPage() {
     setActing(undefined);
     refocus();
     if (!toasts || !before) return;
-    offerUndo(turnedBy(before, { off: action === "turnOff", accounts: turned }), {
+    offerUndo(turnedBy(before, { off: action === "turnOff", accounts: turned, until }), {
       api,
       toasts,
       unauthorized,
@@ -785,7 +785,7 @@ export function AccountsPage() {
         location.hash = openHash(a.id);
       },
       ...(!line.status.shared && { refresh: refreshOne }),
-      turn: (_, off) => runBatch(off ? "turnOff" : "turnOn", [a]),
+      turn: (_, off, until) => runBatch(off ? "turnOff" : "turnOn", [a], until),
       ...(canTest(a, line.status) && { test: () => tests.run([a]) }),
       ...(first !== undefined && { first: () => useFirst(a, first) }),
       ...(own && { rename: () => setRenaming(a), remove: () => setAsking([a]) }),

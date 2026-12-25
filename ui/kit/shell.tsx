@@ -49,7 +49,8 @@ import { CopyButton } from "./pages/copyButton";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
 import { SetupReturn } from "./pages/setupReturn";
 import { SettingRow } from "./parts";
-import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
+import { backOnToast, turnedBackOn } from "./parts/turnOff";
+import { maskIdentifier, PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
 import type { PulseTarget } from "./pulse";
 import { createRefreshHub } from "./refresh";
 import { SettingsModal } from "./settingsModal";
@@ -537,6 +538,13 @@ export function Shell(props: {
     () => (signedIn ? events.subscribe(["package.changed"], () => extensionsChanged()) : undefined),
     [signedIn, events, extensionsChanged],
   );
+  useEffect(() => {
+    if (!signedIn) return;
+    return events.subscribe(["account.changed"], (signal) => {
+      const name = signal.kind === "event" ? turnedBackOn(signal.event.data) : undefined;
+      if (name !== undefined) toasts.show(backOnToast(privacy.on ? maskIdentifier(name) : name));
+    });
+  }, [signedIn, events, toasts, privacy]);
   useEffect(() => {
     if (!signedIn) return;
     const feed = createNotificationFeed({ host, show: (n) => toasts.show(notificationToast(n)) });

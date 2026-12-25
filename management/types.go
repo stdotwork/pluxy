@@ -265,6 +265,7 @@ type Account struct {
 	Kind            string             `json:"kind,omitempty"`
 	State           string             `json:"state"`
 	Disabled        bool               `json:"disabled,omitempty"`
+	DisabledUntil   *time.Time         `json:"disabled_until,omitempty"`
 	Reason          string             `json:"reason,omitempty"`
 	Name            string             `json:"name"`
 	Label           string             `json:"label,omitempty"`
@@ -366,7 +367,9 @@ type AccountReply struct {
 
 type AccountPatch struct {
 	Disabled *bool `json:"disabled,omitempty"`
-	OnlyHere *bool `json:"only_here,omitempty"`
+	// DisabledUntil goes with Disabled set to true: core turns the account on again at that time.
+	DisabledUntil *time.Time `json:"disabled_until,omitempty"`
+	OnlyHere      *bool      `json:"only_here,omitempty"`
 	// OnlyIf makes a change of OnlyHere apply only while it holds; a core that does not know it
 	// refuses the whole patch.
 	OnlyIf *AccountCondition `json:"only_if,omitempty"`

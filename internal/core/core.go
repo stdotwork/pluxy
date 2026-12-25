@@ -1330,8 +1330,8 @@ func (c *Core) accountsChanged() {
 	c.checkAccounts(s, inService(accounts))
 }
 
-func (c *Core) setConfigAccountOff(id string, off bool) error {
-	err := c.off.set(id, off, c.reserved)
+func (c *Core) setConfigAccountOff(id string, off bool, until *time.Time) error {
+	err := c.off.set(id, off, until, c.reserved)
 	c.accountsChanged()
 	return err
 }

@@ -82,6 +82,8 @@ type AccountChanged struct {
 	State    string     `json:"state"`
 	Until    *time.Time `json:"until,omitempty"`
 	Reason   string     `json:"reason,omitempty"`
+	// TurnedBackOn is true when core turned the account on at the time it was turned off until.
+	TurnedBackOn bool `json:"turned_back_on,omitempty"`
 }
 
 type QuotaUpdated struct {

@@ -42,6 +42,7 @@ type Record struct {
 	Version       uint64              `json:"version"`
 	State         string              `json:"state"`
 	Disabled      bool                `json:"disabled,omitempty"`
+	OffUntil      *time.Time          `json:"off_until,omitempty"`
 	Reason        string              `json:"reason,omitempty"`
 	Label         string              `json:"label,omitempty"`
 	Named         bool                `json:"named,omitempty"`

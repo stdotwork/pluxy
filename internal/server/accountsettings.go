@@ -25,6 +25,7 @@ type AccountSettings struct {
 	Added          time.Time          `json:"added"`
 	Label          string             `json:"label,omitempty"`
 	Disabled       bool               `json:"disabled,omitempty"`
+	DisabledUntil  *time.Time         `json:"disabled_until,omitempty"`
 	Priority       int                `json:"priority,omitempty"`
 	Weight         *int               `json:"weight,omitempty"`
 	QuotaOnly      bool               `json:"quota_only,omitempty"`
@@ -45,7 +46,7 @@ type AccountSettings struct {
 
 func (m *Management) AccountSettings(r cred.Record) (AccountSettings, error) {
 	a := r.Account
-	s := AccountSettings{Account: r.ID, Extension: r.Extension, Added: r.CreatedAt.UTC(), Disabled: r.Disabled,
+	s := AccountSettings{Account: r.ID, Extension: r.Extension, Added: r.CreatedAt.UTC(), Disabled: r.Disabled, DisabledUntil: r.OffUntil,
 		Priority: a.Priority, Weight: a.Weight, QuotaOnly: a.QuotaOnly, SpendPaidUsage: a.SpendPaidUsage,
 		DisableCooling: a.DisableCooling, MaxConcurrency: a.MaxConcurrency, RequestRetry: a.RequestRetry, Prefix: a.Prefix,
 		Models: a.Models, ExcludedModels: a.ExcludedModels, ModelAlias: a.ModelAlias, Timeouts: a.Timeouts,
@@ -148,9 +149,9 @@ func (m *Management) RestoreAccountSettings(kept AccountSettings, check func(now
 		}
 		return nil
 	}
-	label, disabled := kept.Label, kept.Disabled
+	label, turn := kept.Label, cred.Switch{Off: kept.Disabled, Until: kept.DisabledUntil}
 	if cur.Home != "" {
-		before, after, err = m.creds.UpdateAccount(id, same, nil, &disabled, nil)
+		before, after, err = m.creds.UpdateAccount(id, same, nil, &turn, nil)
 		if err != nil {
 			return before, after, nil, err
 		}
@@ -164,7 +165,7 @@ func (m *Management) RestoreAccountSettings(kept AccountSettings, check func(now
 		}
 		return nil
 	}
-	before, after, err = m.creds.UpdateAccount(id, same, change, &disabled, &label)
+	before, after, err = m.creds.UpdateAccount(id, same, change, &turn, &label)
 	if errors.Is(err, cred.ErrNotFound) {
 		err = goneError(id)
 	}

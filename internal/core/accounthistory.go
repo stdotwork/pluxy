@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,12 +20,20 @@ import (
 var errChangedSinceRead = errors.New("changed since it was read (If-Match names another version); read it again")
 
 func (c *Core) accountChanged(m *server.Management, r *http.Request, before, after cred.Record) {
+	c.keepAccountChange(m, before, after, clientOf(r), "")
+}
+
+func (c *Core) keepTurnOn(m *server.Management, before, after cred.Record) {
+	c.keepAccountChange(m, before, after, "core", "turned on again at the time it was turned off until")
+}
+
+func (c *Core) keepAccountChange(m *server.Management, before, after cred.Record, by, why string) {
 	was, err := m.KeptRecord(before)
 	if err == nil {
 		var now []byte
 		if now, err = m.KeptRecord(after); err == nil {
 			names := changedNames(was, now)
-			c.history.recordChange(management.HistoryAccount, after.ID, was, now, clientOf(r), namesWhy(names), names)
+			c.history.recordChange(management.HistoryAccount, after.ID, was, now, by, cmp.Or(why, namesWhy(names)), names)
 			return
 		}
 	}

@@ -4,6 +4,7 @@ import type { IconName } from "./icons";
 import { GO_KEY_OF, type Nav, settingsLabel } from "./nav";
 import { settingName, settingPlace } from "./pages/settingFields";
 import { accountCondition, accountHref, accountName, conditionWord, providerName } from "./parts/account";
+import { offChoices } from "./parts/turnOff";
 import { PLACE_WORDS, SECTION_WORDS, SETTING_ROWS, type SettingWords, VIEW_WORDS } from "./searchWords";
 import { strings } from "./strings";
 
@@ -32,6 +33,7 @@ export interface Command {
   target?: string;
   extension?: ExtensionCommand;
   run?: () => Promise<Outcome> | Outcome;
+  onlyFor?: readonly string[];
 }
 
 export type GroupId = "recent" | "actions" | "pages" | "accounts" | "settings" | "extensions";
@@ -199,6 +201,54 @@ export function accountCommands(
   }));
 }
 
+const cmd = strings("command.accounts", {
+  tomorrow: "Turn off {name} until tomorrow",
+  reset: "Turn off {name} until its limit resets",
+  mine: "Turn off {name}",
+  on: "Turn on {name}",
+  turnedOff: "Turned off",
+  turnedOn: "Turned on",
+});
+
+const SWITCH_WORDS = [
+  "turn",
+  "off",
+  "on",
+  "until",
+  "tomorrow",
+  "pause",
+  "stop",
+  "disable",
+  "enable",
+  "resets",
+];
+
+export function accountSwitches(
+  accounts: Account[],
+  show: (a: Account) => string,
+  turn: (a: Account, off: boolean, until?: Date) => Promise<string | undefined>,
+  now = Date.now(),
+): Command[] {
+  const command = (a: Account, key: string, label: string, off: boolean, until?: Date): Command => ({
+    id: `account-switch:${key}:${a.id}`,
+    kind: "action",
+    label,
+    hint: providerName(a.extension),
+    keywords: off ? ["pause", "stop", "disable"] : ["enable", "resume"],
+    icon: off ? "circlePause" : "serving",
+    onlyFor: SWITCH_WORDS,
+    run: async () => {
+      const failed = await turn(a, off, until);
+      return failed === undefined ? { done: cmd(off ? "turnedOff" : "turnedOn") } : { failed };
+    },
+  });
+  return accounts.flatMap((a) => {
+    const name = show(a);
+    if (a.disabled) return [command(a, "on", cmd("on", { name }), false)];
+    return offChoices(a, now).map((c) => command(a, c.kind, cmd(c.kind, { name }), true, c.until));
+  });
+}
+
 export function extensionCommands(list: ExtensionCommand[]): Command[] {
   return list.map((c) => ({
     id: `extension-command:${c.package}/${c.name}`,
@@ -229,6 +279,8 @@ export function rank(query: string, c: Command): number | undefined {
   const label = fold(c.label);
   const labelWords = label.split(/[\s\-_/.·]+/).filter(Boolean);
   const other = [c.hint ?? "", ...(c.keywords ?? [])].map(fold);
+  if (c.onlyFor && !words(query).some((w) => w.length > 1 && c.onlyFor?.some((o) => o.startsWith(w))))
+    return undefined;
   let worst = 0;
   for (const word of words(query)) {
     let best: number | undefined;

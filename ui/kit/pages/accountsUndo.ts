@@ -1,6 +1,7 @@
 import { type Account, type api, problem } from "../api";
 import type { Toasts } from "../base/toasts";
 import { answerWithin } from "../host";
+import { backWhen } from "../parts/account";
 import { strings } from "../strings";
 import { READ_MS } from "./home.helpers";
 
@@ -19,6 +20,7 @@ const t = strings("accounts.undo", {
     one: "Could not turn {count} account back off",
     other: "Could not turn {count} accounts back off",
   },
+  backItself: "On again by itself {when}.",
   nothing: "Nothing left to undo",
   changedSince: {
     one: "{count} was changed or removed since.",
@@ -52,13 +54,14 @@ export async function readNow(from: Api): Promise<Snapshot> {
 export interface Turned {
   off: boolean;
   accounts: readonly Account[];
+  until?: Date;
 }
 
 export function turnedBy(before: Snapshot, done: Turned): Turned {
   const other = new Set(
     before.kind === "read" ? before.accounts.filter((a) => !!a.disabled !== done.off).map((a) => a.id) : [],
   );
-  return { off: done.off, accounts: done.accounts.filter((a) => other.has(a.id)) };
+  return { ...done, accounts: done.accounts.filter((a) => other.has(a.id)) };
 }
 
 export type PutBack =
@@ -124,7 +127,7 @@ export function offerUndo(turned: Turned, deps: UndoDeps, again?: { why: string 
       : count === 1 && first
         ? t(turned.off ? "turnedOffOne" : "turnedOnOne", { name: deps.nameOf(first) })
         : t(turned.off ? "turnedOff" : "turnedOn", { count }),
-    body: again?.why,
+    body: again?.why ?? (turned.until && t("backItself", { when: backWhen(turned.until.getTime()) })),
     undo: () => deps.running(undo(turned, deps)),
   });
 }

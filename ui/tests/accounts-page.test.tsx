@@ -986,7 +986,17 @@ test("a row turns its account off, and Remove asks about that account alone", as
   const off = all(page.root, "button").find((b) => attr(b, "aria-label") === "Turn off b");
   if (!off) throw new Error("no Turn off b");
   await click(off);
+  const pick = async (label: string) =>
+    click(
+      all(page.root, "button").find(
+        (b) => attr(b, "role") === "menuitem" && b.textContent === label,
+      ) as FakeNode,
+    );
+  await pick("Until tomorrow");
   expect(page.changes()).toEqual(["PATCH /accounts/b"]);
+  const body = page.calls.find((c) => c.method === "PATCH")?.body as { disabled_until: string };
+  const back = new Date(body.disabled_until);
+  expect([back > new Date(), back.getHours(), back.getMinutes()]).toEqual([true, 0, 0]);
   await pickFrom(page.root, "a", "Remove…");
   expect(page.text()).toContain("Remove a?");
   await click(button(page.root, "Remove"));

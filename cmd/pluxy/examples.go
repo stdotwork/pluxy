@@ -319,6 +319,7 @@ var commandExamples = map[string][]example{
 	},
 	"account disable": {
 		{"pluxy account disable acc_3f2a9c1b", "turn an account off so requests skip it"},
+		{"pluxy account disable acc_3f2a9c1b --until tomorrow", "turn it off for today; it is on again by itself tomorrow"},
 	},
 	"account clear": {
 		{"pluxy account clear acc_3f2a9c1b", "forget a cooldown or refusal routing holds against an account"},

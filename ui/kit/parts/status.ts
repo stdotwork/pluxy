@@ -7,6 +7,7 @@ import { clockText, shortDuration } from "../time";
 import {
   accountCondition,
   accountHref,
+  backWhen,
   type Condition,
   leftPercent,
   providerName,
@@ -77,6 +78,8 @@ const t = strings("parts.status", {
     "pluxy is installing the {provider} AI service on this computer. It serves when that is done.",
   didNotStartWhy: "The {provider} AI service did not start, so nothing reaches it.",
   offWhy: "You turned it off. pluxy sends it no requests.",
+  offUntil: "Off until {when}",
+  offUntilWhy: "You turned it off. pluxy turns it on again by itself {when}.",
   asideWhy:
     "{provider} requests use your {serving}. It is used only if you add it to a fallback in Order & fallbacks: a list of what to try once your {serving} are out.",
   asideChained: "{provider} requests use your {serving}. Your fallback for {model} uses it.",
@@ -373,13 +376,17 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
     (c.group === "serving" || c.group === "waiting");
 
   switch (c.kind) {
-    case "off":
-      return make("off", t("turnedOff"), t("offWhy"), {
+    case "off": {
+      const back = Date.parse(a.disabled_until ?? "");
+      const when = back > ctx.now ? backWhen(back, ctx.now) : undefined;
+      const word = when ? t("offUntil", { when }) : t("turnedOff");
+      return make("off", word, when ? t("offUntilWhy", { when }) : t("offWhy"), {
         kind: "run",
         label: t("turnOn"),
         run: "turnOn",
         primary: false,
       });
+    }
     case "broken":
       return make("unreadable", t("unreadable"), t("unreadableWhy"), {
         kind: "link",

@@ -4,6 +4,8 @@ import type { Toast, Toasts } from "./toasts";
 
 const t = strings("base.toast", { dismiss: "Dismiss", undo: "Undo", notifications: "Notifications" });
 
+const ROOM_GAP = 8;
+
 function useToastList(store: Toasts): readonly Toast[] {
   const [list, setList] = useState(store.list);
   useEffect(() => {
@@ -73,10 +75,30 @@ function ToastCard(props: { toast: Toast; undo: () => void; dismiss: () => void 
   );
 }
 
+function useRoom(stack: { current: HTMLElement | null }, shown: number) {
+  useLayoutEffect(() => {
+    const el = stack.current;
+    const root = document.documentElement;
+    if (!el || shown === 0 || typeof ResizeObserver !== "function") return;
+    const measure = () =>
+      root.style.setProperty("--toast-room", `${Math.ceil(el.offsetHeight + ROOM_GAP)}px`);
+    measure();
+    const kept = document.activeElement;
+    if (kept && kept !== document.body && !el.contains(kept)) kept.scrollIntoView?.({ block: "nearest" });
+    const sized = new ResizeObserver(measure);
+    sized.observe(el);
+    return () => {
+      sized.disconnect();
+      root.style.removeProperty("--toast-room");
+    };
+  }, [shown]);
+}
+
 export function ToastStack(props: { store: Toasts }) {
   const { store } = props;
   const list = useToastList(store);
   const stack = useRef<HTMLElement>(null);
+  useRoom(stack, list.length);
   const cameFrom = useRef<HTMLElement>(undefined);
   const giveFocusBack = () => {
     if (!stack.current?.contains(document.activeElement)) return;

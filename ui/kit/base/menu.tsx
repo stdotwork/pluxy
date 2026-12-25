@@ -13,7 +13,14 @@ export interface MenuItem {
 
 type Focus = "first" | "last";
 
-export function MenuButton(props: { label: string; items: readonly MenuItem[]; icon?: IconName }) {
+export function MenuButton(props: {
+  label: string;
+  items: readonly MenuItem[];
+  icon?: IconName;
+  text?: string;
+  busy?: boolean;
+  title?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<Placement | undefined>(undefined);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -98,13 +105,16 @@ export function MenuButton(props: { label: string; items: readonly MenuItem[]; i
         class="b-button b-menu-trigger"
         data-part="menu-button"
         data-slot="button"
-        data-variant="ghost"
+        data-variant={props.text ? "secondary" : "ghost"}
         data-size="small"
-        data-icon-only=""
+        data-icon-only={props.text ? undefined : ""}
+        title={props.title}
+        aria-busy={props.busy ? "true" : undefined}
+        disabled={props.busy}
         aria-haspopup="menu"
         aria-expanded={open ? "true" : "false"}
         aria-controls={open ? id : undefined}
-        aria-label={props.label}
+        aria-label={props.text === props.label ? undefined : props.label}
         onClick={() => (open ? close(false) : openAt("first"))}
         onKeyDown={(e) => {
           if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -112,7 +122,8 @@ export function MenuButton(props: { label: string; items: readonly MenuItem[]; i
           openAt(e.key === "ArrowUp" ? "last" : "first");
         }}
       >
-        <Icon name={props.icon ?? "more"} size={16} />
+        <Icon name={props.icon ?? "more"} size={props.text ? 14 : 16} />
+        {props.text}
       </button>
       {open && (
         <div

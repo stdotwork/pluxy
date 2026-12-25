@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/route"
 	mgmt "github.com/stdotwork/pluxy/management"
@@ -68,7 +69,7 @@ func TestPatchConfigAccountUnban(t *testing.T) {
 		}
 	}
 
-	m.TurnOff = func(string, bool) error { return errors.New("disk full") }
+	m.TurnOff = func(string, bool, *time.Time) error { return errors.New("disk full") }
 	req := httptest.NewRequest(http.MethodPatch, "/accounts/cfg-acct", strings.NewReader(`{"disabled": false}`))
 	req.SetPathValue("id", "cfg-acct")
 	rec := httptest.NewRecorder()
@@ -99,8 +100,8 @@ func TestPatchConfigAccountTurnOffAndOn(t *testing.T) {
 	state := route.NewState()
 	off := map[string]bool{}
 	m := NewManagement(func() *Config { return cfg }, nil, state)
-	m.TurnedOff = func(id string) bool { return off[id] }
-	m.TurnOff = func(id string, v bool) error { off[id] = v; return nil }
+	m.TurnedOff = func(id string) (bool, *time.Time) { return off[id], nil }
+	m.TurnOff = func(id string, v bool, _ *time.Time) error { off[id] = v; return nil }
 	patch := func(body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPatch, "/accounts/cfg-acct", strings.NewReader(body))
 		req.SetPathValue("id", "cfg-acct")
@@ -140,7 +141,7 @@ func TestPatchConfigAccountTurnOffAndOn(t *testing.T) {
 		t.Fatalf("PATCH disabled:false: %d %s, off=%v", rec.Code, rec.Body, off)
 	}
 
-	m.TurnOff = func(string, bool) error { return errors.New("disk full") }
+	m.TurnOff = func(string, bool, *time.Time) error { return errors.New("disk full") }
 	if rec := patch(`{"disabled": true}`); rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "disk full") {
 		t.Fatalf("PATCH when the change cannot be saved: %d %s, want 500 with the reason", rec.Code, rec.Body)
 	}
@@ -164,7 +165,7 @@ func TestAnAccountWhoseExtensionDoesNotRunIsNoProvider(t *testing.T) {
 	if len(asked) != 1 || asked[0] {
 		t.Errorf("the gap was asked for lent = %v, want once for an account that is not lent", asked)
 	}
-	m.TurnedOff = func(string) bool { return true }
+	m.TurnedOff = func(string) (bool, *time.Time) { return true, nil }
 	if v, _ := m.View("cfg-acct"); v.Health.State != mgmt.HealthDisabled {
 		t.Errorf("a turned-off account shows %q, want disabled", v.Health.State)
 	}

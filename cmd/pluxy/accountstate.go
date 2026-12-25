@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"errors"
+	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -73,13 +74,95 @@ func accountSource(a management.Account) string {
 }
 
 func accountSwitch(verb string, disabled bool, summary string) command {
-	return command{words: "account " + verb, args: []string{"id"}, routes: []string{"PATCH /accounts/{id}"}, summary: summary,
+	c := command{words: "account " + verb, args: []string{"id"}, routes: []string{"PATCH /accounts/{id}"}, summary: summary,
 		run: func(x *invocation) error {
+			patch := management.AccountPatch{Disabled: &disabled}
+			if x.opts.until != "" {
+				until, err := x.offUntil(x.opts.until, time.Now())
+				if err != nil {
+					return err
+				}
+				patch.DisabledUntil = &until
+			}
 			var r management.AccountReply
-			return x.call(http.MethodPatch, accountPath(x.args[0]), nil, management.AccountPatch{Disabled: &disabled}, &r, func() {
-				x.printf("account %s %sd\n", x.cell(accountShown(r.Account.ID, r.Account.Name)), verb)
+			return x.call(http.MethodPatch, accountPath(x.args[0]), nil, patch, &r, func() {
+				back := ""
+				if t := r.Account.DisabledUntil; t != nil {
+					back = " until " + t.Local().Format(time.DateTime)
+				}
+				x.printf("account %s %sd%s\n", x.cell(accountShown(r.Account.ID, r.Account.Name)), verb, back)
 			})
 		}}
+	if disabled {
+		c.routes = append(c.routes, "GET /accounts")
+		c.flags = func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.until, "until", "", "turn it on again by itself then: tomorrow (midnight here), reset (when its fullest limit resets), a duration such as 8h, or a time such as 18:00 or 2026-12-27T09:00:00+11:00 (default: it stays off until you turn it on)")
+		}
+	}
+	return c
+}
+
+func (x *invocation) offUntil(said string, now time.Time) (time.Time, error) {
+	if said == "reset" {
+		return x.limitReset(now)
+	}
+	until, ok := timeAhead(said, now)
+	if !ok {
+		return time.Time{}, usageError{fmt.Sprintf("--until %q: give tomorrow, reset, a duration such as 8h, or a time such as 18:00 or 2026-12-27T09:00:00+11:00", said)}
+	}
+	if !until.After(now) {
+		return time.Time{}, usageError{fmt.Sprintf("--until %q has passed: give a time in the future", said)}
+	}
+	return until, nil
+}
+
+func timeAhead(said string, now time.Time) (time.Time, bool) {
+	if said == "tomorrow" {
+		return time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()), true
+	}
+	if d, err := time.ParseDuration(said); err == nil {
+		return now.Add(d), true
+	}
+	if t, err := time.Parse(time.RFC3339, said); err == nil {
+		return t, true
+	}
+	if t, err := time.Parse("15:04", said); err == nil {
+		at := time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, now.Location())
+		if !at.After(now) {
+			at = time.Date(now.Year(), now.Month(), now.Day()+1, t.Hour(), t.Minute(), 0, 0, now.Location())
+		}
+		return at, true
+	}
+	return time.Time{}, false
+}
+
+func (x *invocation) limitReset(now time.Time) (time.Time, error) {
+	var r management.AccountsReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/accounts", nil, nil, &r); err != nil {
+		return time.Time{}, err
+	}
+	for _, a := range r.Accounts {
+		if a.ID != x.args[0] && a.PublicID != x.args[0] && a.Name != x.args[0] {
+			continue
+		}
+		if a.Quota != nil && a.Quota.Quota != nil {
+			if t, ok := fullestReset(a.Quota.Quota.Limits, now); ok {
+				return t, nil
+			}
+		}
+		return time.Time{}, usageError{fmt.Sprintf("--until reset: pluxy knows no reset time for account %s; give a time instead", accountShown(a.ID, a.Name))}
+	}
+	return time.Time{}, usageError{fmt.Sprintf("no account %q: pluxy account list shows them", x.args[0])}
+}
+
+func fullestReset(limits []protocol.QuotaLimit, now time.Time) (time.Time, bool) {
+	fullest, at := -1.0, time.Time{}
+	for _, l := range limits {
+		if resets := time.Unix(l.ResetsAt, 0); l.UsedPercent != nil && *l.UsedPercent > fullest && resets.After(now) {
+			fullest, at = *l.UsedPercent, resets
+		}
+	}
+	return at, !at.IsZero()
 }
 
 func runAccountClear(x *invocation) error {
