@@ -941,33 +941,47 @@ func TestTimedOutSocketSaysWhetherTheUpstreamHadAnswered(t *testing.T) {
 	}
 }
 
-func TestSocketThatTimesOutDuringTheUploadSaysSo(t *testing.T) {
-	dead := dieDuringUploads(t)
-	u := newStatefulUpstream(t)
-	p := testSockets(t, nil)
-	acct := newInputAccount(u, true)
-	c := newClaudeConversation()
-	mustTurn(t, p, acct, c)
-	c.answered(1, "a")
-	ctx, s, a, err := accountFor(context.Background(), acct)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := c.request(t)
-	ur, err := buildRequest(req, "codex", s, a, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn, ok := newTurn(ctx, sdk.Call{Account: protocol.Account{ID: "codex"}, Request: req}, ur, ur.body, s, a)
-	held := p.claim(turn)
-	if !ok || held == nil {
-		t.Fatal("the second turn does not continue the first")
-	}
-	dead.Store(true)
-	_, _, err = p.exchange(ctx, turn, held, held.last, a, &sdk.Stream{})
-	var op *net.OpError
-	if !errors.As(err, &op) || !errors.Is(op, syscall.ETIMEDOUT) {
-		t.Errorf("the turn ended with %v, which hides the connection's timeout", err)
+func TestSocketThatTimesOutDuringTheUploadSaysWhetherTheUpstreamHadAnswered(t *testing.T) {
+	for _, frame := range []bool{false, true} {
+		t.Run(fmt.Sprintf("frame=%v", frame), func(t *testing.T) {
+			uploads := dieDuringUploads(t)
+			u := newStatefulUpstream(t)
+			p := testSockets(t, nil)
+			acct := newInputAccount(u, true)
+			c := newClaudeConversation()
+			mustTurn(t, p, acct, c)
+			c.answered(1, "a")
+			ctx, s, a, err := accountFor(context.Background(), acct)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := c.request(t)
+			ur, err := buildRequest(req, "codex", s, a, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn, ok := newTurn(ctx, sdk.Call{Account: protocol.Account{ID: "codex"}, Request: req}, ur, ur.body, s, a)
+			held := p.claim(turn)
+			if !ok || held == nil {
+				t.Fatal("the second turn does not continue the first")
+			}
+			if frame {
+				uploads.answer = func() {
+					_ = u.connections[0].Write(context.Background(), websocket.MessageText, []byte(rateLimitsFrame))
+				}
+			}
+			uploads.dead.Store(true)
+			var answered atomic.Bool
+			ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotFirstResponseByte: func() { answered.Store(true) }})
+			_, _, err = p.exchange(ctx, turn, held, held.last, a, &sdk.Stream{})
+			var op *net.OpError
+			if !errors.As(err, &op) || !errors.Is(op, syscall.ETIMEDOUT) {
+				t.Errorf("the turn ended with %v, which hides the connection's timeout", err)
+			}
+			if answered.Load() != frame {
+				t.Errorf("the trace says answered: %v", answered.Load())
+			}
+		})
 	}
 }
 

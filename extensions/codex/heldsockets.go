@@ -290,18 +290,30 @@ func (x *exchange) write(message []byte) error {
 	if err == nil {
 		return nil
 	}
-	x.stopReading()
-	select {
-	case <-x.socket.ended:
-		if websocket.CloseStatus(x.socket.err) == websocket.StatusMessageTooBig {
-			return errTooBig
+	defer x.stopReading()
+	patience := time.After(closeFrameWait)
+	for {
+		select {
+		case <-x.socket.msgs:
+			x.answered()
+			continue
+		case <-x.socket.ended:
+			if websocket.CloseStatus(x.socket.err) == websocket.StatusMessageTooBig {
+				return errTooBig
+			}
+			err = x.socket.readTimeoutOr(err)
+		case <-x.ctx.Done():
+			return x.ctx.Err()
+		case <-patience:
 		}
-		err = x.socket.readTimeoutOr(err)
-	case <-x.ctx.Done():
-		return x.ctx.Err()
-	case <-time.After(closeFrameWait):
+		return fmt.Errorf("the upstream WebSocket was lost: %w", err)
 	}
-	return fmt.Errorf("the upstream WebSocket was lost: %w", err)
+}
+
+func (x *exchange) answered() {
+	if trace := httptrace.ContextClientTrace(x.ctx); trace != nil && trace.GotFirstResponseByte != nil {
+		trace.GotFirstResponseByte()
+	}
 }
 
 func (x *exchange) next() ([]byte, error) {
@@ -324,8 +336,8 @@ func (x *exchange) reply() (*http.Response, error) {
 			}
 			return nil, err
 		}
-		if trace := httptrace.ContextClientTrace(x.ctx); len(x.pending) == 0 && trace != nil && trace.GotFirstResponseByte != nil {
-			trace.GotFirstResponseByte()
+		if len(x.pending) == 0 {
+			x.answered()
 		}
 		x.pending = append(x.pending, frame)
 		var head struct {

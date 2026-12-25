@@ -23,9 +23,8 @@ const openAIBeta = "responses_websockets=2026-02-06"
 var (
 	wsIdleTimeout       = 5 * time.Minute
 	wsFirstFrameTimeout = sdk.DefaultHeaderTimeout
+	wsDialTimeout       = 30 * time.Second
 )
-
-const wsDialTimeout = 30 * time.Second
 
 var wsClient = sdk.NewClient(sdk.TuneTransport(func(t *http.Transport) {
 	t.ForceAttemptHTTP2 = false
@@ -226,6 +225,8 @@ func (w *wsConn) refusedWrite(ctx context.Context, writeErr error, start time.Ti
 		select {
 		case <-w.msgs:
 			heard = true
+		case <-ctx.Done():
+			return ctx.Err()
 		case <-w.ended:
 			if !heard && errors.Is(w.readTimeoutOr(writeErr), syscall.ETIMEDOUT) {
 				return sdk.SilentBeforeReply(ctx, "acknowledgement", time.Since(start).Round(time.Millisecond))
@@ -435,7 +436,7 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream WebSocket unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)}
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream WebSocket unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: true}
 	}
 	conn.SetReadLimit(llm.MaxNonStreamedReplyBytes)
 	c := &wsConn{c: conn, msgs: make(chan []byte), ended: make(chan struct{})}
