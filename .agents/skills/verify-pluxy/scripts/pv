@@ -120,7 +120,7 @@ refuse_other_target() {
 
 is_own_config() {
   [[ -n "$1" && -f "$core_json" ]] || return 1
-  [[ "$(cd "$PV_RUN/cwd" && realpath -m -- "$1")" == "$(realpath -m -- "$(json_get "$core_json" config)")" ]]
+  [[ "$(cd "$PV_RUN/cwd" && realpath -m -s -- "$1")" == "$(realpath -m -s -- "$(json_get "$core_json" config)")" ]]
 }
 
 refuse_init_of_other_config() {

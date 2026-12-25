@@ -76,8 +76,8 @@ pluxy ext install --sha256 <digest> ./my-package
 If the package changed in between, its digest no longer matches and nothing is installed.
 
 `pluxy ext keys add <name> <key>` trusts a publisher's key. The packages that a registry signed with it
-marks as verified then show as verified, except those tagged `cloaking` or `filter-rewrite`. The key
-changes nothing for the registry's other packages.
+marks `verified` or `pick` then show as verified, except those tagged `cloaking` or `filter-rewrite`.
+The key changes nothing for the registry's other packages.
 
 pluxy never starts a package whose files changed after you installed it.
 
