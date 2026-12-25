@@ -41,6 +41,8 @@ const t = strings("devicesMap", {
   running: "{count} running",
   missing: "Cannot use {providers}",
   missingMany: "Cannot use {count} providers",
+  adding: "Adding {providers}",
+  addingMany: "Adding {count} providers",
   noAccounts: "Gets no accounts",
   outdated: "Older pluxy",
   keepsSignIns: "Keeps the sign-ins",
@@ -97,6 +99,10 @@ export function problemText(c: Computer): string | undefined {
       return p.providers.length > 2
         ? t("missingMany", { count: p.providers.length })
         : t("missing", { providers: p.providers.map((id) => providerName(id)).join(", ") });
+    case "adding":
+      return p.providers.length > 2
+        ? t("addingMany", { count: p.providers.length })
+        : t("adding", { providers: p.providers.map((id) => providerName(id)).join(", ") });
     case "noAccounts":
       return t("noAccounts");
     default: {
@@ -104,6 +110,16 @@ export function problemText(c: Computer): string | undefined {
       return _exhaustive;
     }
   }
+}
+
+export function Problem(props: { computer: Computer }) {
+  const adding = props.computer.problem?.kind === "adding";
+  return (
+    <span class="dnet-problem" data-kind={props.computer.problem?.kind}>
+      <Icon name={adding ? "download" : "alert"} size={13} />
+      <span>{problemText(props.computer)}</span>
+    </span>
+  );
 }
 
 export function Hours(props: { hourly: readonly number[]; top: number }) {
@@ -166,10 +182,7 @@ function ComputerCard(props: { computer: Computer; top: number }) {
       </span>
       <span class="dnet-line">
         {problem ? (
-          <span class="dnet-problem">
-            <Icon name="alert" size={13} />
-            <span>{problem}</span>
-          </span>
+          <Problem computer={c} />
         ) : c.state !== "online" ? (
           <span class="dnet-muted">
             <StateLine computer={c} />

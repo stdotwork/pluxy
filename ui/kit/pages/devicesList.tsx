@@ -1,8 +1,7 @@
 import { type Choice, Search, SegmentedControl } from "../base";
-import { Icon } from "../icons";
 import { strings } from "../strings";
 import { COMPUTER_FILTERS, type Computer, type ComputerFilter, passes } from "./computers";
-import { count, HereTag, Hours, problemText, StateLine, Tools } from "./devicesMap";
+import { count, HereTag, Hours, Problem, problemText, StateLine, Tools } from "./devicesMap";
 
 const t = strings("devicesList", {
   title: "All computers",
@@ -78,10 +77,7 @@ export function ComputerList(props: {
                   </span>
                   <span class="dlist-status">
                     {problem ? (
-                      <span class="dnet-problem">
-                        <Icon name="alert" size={13} />
-                        <span>{problem}</span>
-                      </span>
+                      <Problem computer={c} />
                     ) : running > 0 ? (
                       <span class="dnet-running">{t("running", { count: running })}</span>
                     ) : (

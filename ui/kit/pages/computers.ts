@@ -7,6 +7,7 @@ import type {
   Device,
   DevicesReply,
   LinkStatus,
+  MissingProvider,
 } from "../api/devices";
 import type { UsageGroup } from "../api/usage";
 import { providerName } from "../parts/account";
@@ -19,7 +20,10 @@ export const MOST_ON_MAP = 8;
 
 export type ComputerState = "online" | "offline" | "never" | "connecting";
 
-export type ComputerProblem = { kind: "missing"; providers: string[] } | { kind: "noAccounts" };
+export type ComputerProblem =
+  | { kind: "missing"; providers: string[]; details?: MissingProvider[] }
+  | { kind: "adding"; providers: string[]; details: MissingProvider[] }
+  | { kind: "noAccounts" };
 
 export interface Computer {
   id: string;
@@ -60,7 +64,15 @@ export function olderThan(version: string | undefined, than: string | undefined)
   return false;
 }
 
+const ADDING = new Set(["queued", "installing"]);
+
+function lacking(details: MissingProvider[]): ComputerProblem {
+  const kind = details.every((p) => ADDING.has(p.state)) ? "adding" : "missing";
+  return { kind, providers: details.map((p) => p.id), details };
+}
+
 function problemOf(d: Device): ComputerProblem | undefined {
+  if (d.online && d.providers?.length) return lacking(d.providers);
   if (d.missing_providers?.length) return { kind: "missing", providers: d.missing_providers };
   if (d.limited_to?.length === 0) return { kind: "noAccounts" };
   return undefined;
@@ -134,6 +146,7 @@ export function networkOf(input: NetworkInput, p: Privacy = privacyMasks(false))
     here: true,
     state: "online",
     version,
+    problem: linked && link.providers?.length ? lacking(link.providers) : undefined,
     outdated: linked && olderThan(version, link.home?.version),
     traffic: traffic.get(""),
   };
@@ -248,7 +261,7 @@ export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean 
     case "offline":
       return c.state !== "online";
     case "attention":
-      return c.problem !== undefined || c.outdated;
+      return (c.problem !== undefined && c.problem.kind !== "adding") || c.outdated;
     default: {
       const _exhaustive: never = filter;
       return _exhaustive;

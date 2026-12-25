@@ -24,6 +24,10 @@ const now = () => new Date().toISOString();
 
 const none: LinkStatus = { state: "none", core_id: id("c0"), name: HERE };
 const homeAt = { core_id: id("d0"), name: HOME, address: HOME_AT, version: "1.4.0" };
+const LACKS = [
+  { id: "pluxy/codex", state: "unavailable" },
+  { id: "pluxy/gemini", state: "needs_ok" },
+];
 const linked: LinkStatus = {
   ...none,
   state: "linked",
@@ -31,6 +35,7 @@ const linked: LinkStatus = {
   linked_at: now(),
   since: now(),
   home: homeAt,
+  providers: LACKS,
   addresses: [
     { url: HOME_AT, kind: "tailnet", in_use: true },
     { url: "http://192.168.1.20:7589", kind: "home", error: `${HOME} did not answer` },
@@ -50,6 +55,7 @@ const devices: Partial<DevicesReply> = {
     last_seen: now(),
     address: `${name.toLowerCase()}.tail.lab`,
     missing_providers: ["pluxy/codex"],
+    providers: i === 0 ? LACKS : undefined,
     limited_to: [],
   })),
   requests: [
@@ -204,6 +210,9 @@ test("no page of a linked device names its home or itself while names are hidden
   await expectHidden(page);
 
   await open(page, "#/devices/home");
+  await expect(
+    page.getByText("Ma***op cannot use the accounts of 2 providers", { exact: false }),
+  ).toBeVisible();
   const details = page.getByLabel("Details: Ma***er");
   await expect(details).toContainText("http://Ma***er.tail.lab:7589");
   await details.getByText("Addresses of your home").click();
@@ -314,6 +323,8 @@ test("a home's pages name no computer while names are hidden, and tell two alike
   await map.locator(`[data-node="${id("1abcde")}"]`).click();
   const details = page.getByLabel("Details: Ma***ne · 1abcde");
   await expect(details).toContainText("Ma***ne.tail.lab");
+  await expect(details).toContainText("Ma***ne · 1abcde cannot use the accounts of 2 providers");
+  await expect(details).toContainText("someone at Ma***ne · 1abcde has to look first");
   await details.getByRole("button", { name: "Unlink", exact: true }).click();
   await expect(details.getByText("Unlink Ma***ne · 1abcde?", { exact: false })).toBeVisible();
   await expectHidden(page);
