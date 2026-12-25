@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/stdotwork/pluxy/management"
@@ -216,7 +215,7 @@ func (e *unreachableError) Unwrap() []error { return []error{ErrUnreachable, e.c
 
 func connectError(err error) error {
 	switch another := (*anotherPluxyError)(nil); {
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case refused(err):
 		return errHomeRefused
 	case errors.Is(err, errPlainRefused), errors.Is(err, errWeaker), errors.Is(err, ErrUnreachable), errors.As(err, &another):
 		return err

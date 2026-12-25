@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
@@ -660,7 +659,7 @@ func (c *Core) moveOff(rec *switchRecord) (string, error) {
 		c.setTaken(to, have)
 	} else {
 		bound, err := c.listeners.Listen(rec.Before)
-		if errors.Is(err, syscall.EADDRINUSE) {
+		if PortInUse(err) {
 			host, _, _ := net.SplitHostPort(rec.Before)
 			bound, err = c.listeners.Listen(net.JoinHostPort(host, "0"))
 			to = bound
@@ -788,7 +787,7 @@ func (c *Core) listenWhenFree(ctx context.Context, addr string) (string, error) 
 		if err == nil {
 			return bound, nil
 		}
-		if !errors.Is(err, syscall.EADDRINUSE) || time.Now().After(deadline) {
+		if !PortInUse(err) || time.Now().After(deadline) {
 			return "", fmt.Errorf("taking %s: %w", addr, err)
 		}
 		select {
