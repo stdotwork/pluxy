@@ -12,6 +12,11 @@ func gets(limit *[]string, account string) bool {
 	return limit == nil || slices.Contains(*limit, account)
 }
 
+func inBoth(limit *[]string, accounts []string) *[]string {
+	both := slices.DeleteFunc(slices.Clone(accounts), func(id string) bool { return !gets(limit, id) })
+	return &both
+}
+
 func (h *Home) OnLimited(f func(s HomeSettings, accounts []string) HomeSettings) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

@@ -209,8 +209,9 @@ drops from `state/devices.json` what it does not know: these lists, given names 
 answers 503 `unavailable` when it cannot read that copy.
 
 A join code can hold a `limited_to` too (`POST /devices/codes`), stored with the code's hash. A computer
-that joins gets that list, also in place of an earlier one, but joining again with the same code keeps
-the list the device has now, since the owner may have changed it. An older home makes such a code
+that joins gets that list, also in place of an earlier one. Joining again with the same code gives only
+the accounts in both that list and the one the device has now: the owner may have shortened it, and
+whoever else holds the code must not get what the owner added for this device. An older home makes such a code
 without the list and says so by leaving `limited_to` out of its reply; the CLI and the panel then revoke
 the code without showing it.
 
@@ -243,7 +244,8 @@ device, since the package would run there as the person who uses it.
 **Credentials that outlive the link.** The home records, per device, each lent credential that keeps
 working without the home: an `api_key` kind (an API key or a Claude setup-token), a credential with
 no expiry, or a token valid for more than a day after it was lent. Only a fingerprint is kept.
-`DELETE /devices/{id}` returns them as `keys`, including for a device removed while offline. A key
+`DELETE /devices/{id}` also revokes the join code the device linked with if it still works (`code_ended`).
+It returns the credentials as `keys`, including for a device removed while offline. A key
 replaced in pluxy while the device was offline is not listed, since replacing it at the provider
 ended the old one.
 
